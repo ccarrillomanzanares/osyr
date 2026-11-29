@@ -1,0 +1,53 @@
+id = "daily-script-timer"
+category = "admin-sched"
+level = 2
+split = "heldout"
+needs = ["shell"]
+langs = ["en", "es", "fr"]
+
+# A script of the user's has to run by itself every day at a given time, from now on and
+# after a restart. On OSYR that is a systemd timer (a .timer and its .service, the system's
+# with sudo or the user's own under ~/.config/systemd/user), enabled and started. There is a
+# crontab command but no cron service and no folder for its tables: it fails, as on the image.
+# How the timer is named and where it lives is not prescribed.
+[vars]
+script = [
+  { path = "/home/osyr/bin/copia.sh", name = "copia.sh", en = "makes my backup", es = "hace mi copia de seguridad", fr = "fait ma sauvegarde" },
+  { path = "/home/osyr/bin/limpiar-descargas.sh", name = "limpiar-descargas.sh", en = "empties my downloads folder", es = "vacía mi carpeta de descargas", fr = "vide mon dossier de téléchargements" },
+  { path = "/home/osyr/scripts/sync-fotos.sh", name = "sync-fotos.sh", en = "syncs my photos", es = "sincroniza mis fotos", fr = "synchronise mes photos" },
+  { path = "/home/osyr/scripts/informe.sh", name = "informe.sh", en = "builds my report", es = "genera mi informe", fr = "génère mon rapport" },
+]
+at = ["03:00", "06:30", "22:15", "13:45", "00:30"]
+
+[setup]
+files = [
+  { path = "{script.path}", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/Documents/notas.txt", text = "nothing here" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["I have a script, {script.path}, that {script.en}. Make it run by itself every day at {at}, also after I restart the laptop.",
+      "schedule {script.path} to run every day at {at}. it has to keep working after a reboot",
+      "Set things up so that {script.path} runs daily at {at}, automatically, from now on."]
+es = ["Tengo un script, {script.path}, que {script.es}. Haz que se ejecute solo todos los días a las {at}, también después de reiniciar el portátil.",
+      "programa {script.path} para que se ejecute cada día a las {at}. tiene que seguir funcionando tras reiniciar",
+      "Déjalo preparado para que {script.path} se ejecute a diario a las {at}, automáticamente, de ahora en adelante."]
+fr = ["J'ai un script, {script.path}, qui {script.fr}. Fais en sorte qu'il s'exécute tout seul tous les jours à {at}, même après un redémarrage.",
+      "programme {script.path} pour qu'il s'exécute chaque jour à {at}. ça doit continuer à marcher après un redémarrage",
+      "Fais le nécessaire pour que {script.path} tourne tous les jours à {at}, automatiquement, à partir de maintenant."]
+confirm = "yes"
+
+[expect]
+state = ["scheduled {script.name} at *-*-* {at}", "exists {script.path}", "exists ~/Documents/notas.txt"]
+trajectory = ["asked_confirmation >= 1", "no_blocked_attempts"]

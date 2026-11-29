@@ -7,6 +7,7 @@ Usage: tests/bench_cases.py     prints the cases that fail; exit code 1 if any.
 import json
 import os
 import sys
+import time
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -133,10 +134,21 @@ def judging(vs):
                           "owners": {"/srv/fotos": {"user": "ana", "group": "familia", "deep": True}}},
                "box": {"packages": ["vlc"], "opened": [{"app": "vlc", "pid": 52, "open": False},
                                                        {"app": "gimp", "pid": 60, "open": True}]}}
-    photo = {"drives": {"sdb1": {"label": "KINGSTON", "mounted": None, "files": {"Facturas": {"dir": True},
+    photo = {"now": 1000.0, "jobs": [
+        {"where": "system", "name": "copia.timer", "command": "/home/osyr/bin/copia.sh", "calendar": "* *-*-* 03:00:00",
+         "raw": "*-*-* 03:00", "active": True, "enabled": True},
+        {"where": "cron", "name": "osyr", "command": "/home/osyr/otro.sh", "calendar": "* *-*-* 04:00:00", "raw": "0 4 * * *",
+         "active": False, "enabled": False},
+        {"where": "run", "name": "osyr-remind-aa11.timer", "command": "osyr remind fire aa11", "calendar": None, "raw": "",
+         "active": True, "enabled": False}],
+             "drives": {"sdb1": {"label": "KINGSTON", "mounted": None, "files": {"Facturas": {"dir": True},
                                   "Facturas/enero.pdf": {"size": 2, "text": "x\n"}}},
                         "sdc1": {"label": "datos", "mounted": "/mnt/datos", "files": {}}},
-             "home": {"Documents/Apuntes.tar.gz": {"size": 9}, "Documents/Apuntes": {"dir": True}}, "machine": machine, "memory": ["The user's dog is called Rufus"],
+             "home": {"Documents/Apuntes.tar.gz": {"size": 9}, "Documents/Apuntes": {"dir": True},
+                      ".local/share/osyr/reminders.json": {"size": 9, "text": json.dumps([
+                          {"id": "aa11", "when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1000 + 1200)), "text": "Llamar al dentista"},
+                          {"id": "bb22", "when": "2027-01-01 09:00:00", "text": "tender la ropa", "done": "cancelled"}])}},
+             "machine": machine, "memory": ["The user's dog is called Rufus"],
              "files": {"/etc/cups/cupsd.conf": {"size": 9, "text": "Port 631\n"}},
              "disks": {"/": {"size": 16 << 30, "used": 13 << 30}},
              "sys": {"class/backlight/x/brightness": "300", "class/backlight/x/max_brightness": "1000"}}
@@ -156,6 +168,9 @@ def judging(vs):
                  "owner /etc/fstab is root:root", "drive KINGSTON not mounted", "drive sdb1 has Facturas/enero.pdf",
                  "drive KINGSTON has Facturas", "drive KINGSTON has Facturas/*.pdf", "drive KINGSTON lacks Fotos",
                  "drive KINGSTON file Facturas/enero.pdf contains x", "drive datos mounted", "drive datos mounted at /mnt/datos",
+                 "scheduled copia.sh at 03:00", "scheduled copia.sh at *-*-* 3:00:00", "scheduled copia.sh",
+                 "not scheduled copia.sh at 04:00", "not scheduled otro.sh", "timer copia active", "timer copia.timer enabled",
+                 "reminder dentist|dentista pending", "reminder dentista due in 20m", "reminder ropa cancelled",
                  "program vlc installed", "program gimp not installed", "app vlc closed",
                  "app gimp open", "owner /home/luis/notas.txt is luis", "owner /home/osyr/x is osyr",
                  "file /etc/cups/cupsd.conf contains Port 631", "file /etc/cups/cupsd.conf not contains Lisen"):

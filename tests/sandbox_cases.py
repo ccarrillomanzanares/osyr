@@ -228,7 +228,8 @@ def admin(tmp):
         "root:root", "1", "ana:familia a.jpg", "luis osyr ", "1", "gone", "1", "osyr", "2024"], part("--- accounts"))
     check("admin-daemon", part("--- daemon")[:10] == ["1", "cupsd: Unknown directive Lisen", "rc=1", "commented out: 0", "1", "1", "1", "inactive", "active", "1"], part("--- daemon"))
     # Without --system the image's files cannot be changed and these doubles are not there
-    out = session(tmp, "touch /usr/bin/anything 2>&1; command -v systemctl")
+    # (systemctl has a double everywhere, for 'systemctl --user': tests/doubles/timers.py)
+    out = session(tmp, "touch /usr/bin/anything 2>&1; command -v journalctl; command -v lsblk")
     check("admin-only-when-asked", "Read-only file system" in out and "/run/osyr/doubles" not in out, out)
 
 
@@ -318,6 +319,73 @@ def drives(tmp):
             "KINGSTON can be unplugged now.", "MP3", "note.txt", "0", "DISK_BUSY", "MP3 can be unplugged now.",
             "ro,relatime", "1"]
     check("admin-drives", got == want, [(a, b) for a, b in zip(got + [""] * 30, want + [""] * 30) if a != b][:4] or got[-3:])
+
+
+def timers(tmp):
+    """Reminders, timers and cron on the timers double (tests/doubles/timers.py)."""
+    out = session(tmp, r"""
+        osyr --json remind add 20m call the dentist >/dev/null; osyr remind add 'tomorrow 9:00' buy bread >/dev/null
+        id=$(osyr --json remind list | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["reminders"][0]["id"])')
+        systemctl --user list-timers | grep -c osyr-remind; systemctl --user is-active osyr-remind-$id.timer
+        osyr remind cancel $id | cut -d: -f1; systemctl --user is-active osyr-remind-$id.timer; osyr remind list | grep -c bread
+        systemd-run --user --on-calendar='bogus' true 2>&1 | grep -c 'Failed to parse'; systemd-run --user --quiet true; echo "ran now: $?"
+        mkdir -p ~/.config/systemd/user; printf '[Service]
+ExecStart=/home/osyr/x.sh
+' > ~/.config/systemd/user/mine.service
+        printf '[Timer]
+OnCalendar=Mon..Fri 08:30
+[Install]
+WantedBy=timers.target
+' > ~/.config/systemd/user/mine.timer
+        systemctl --user enable --now mine.timer 2>/dev/null; systemctl --user is-enabled mine.timer; systemctl --user list-timers | grep -c 'mine.timer .*mine.service'
+        crontab -l 2>&1 | grep -c "can't change directory"
+    """)
+    got = [x.strip() for x in out.splitlines() if x.strip()]
+    check("timers-user", got == ["2", "active", "Cancelled", "inactive", "1", "1", "ran now: 0", "enabled", "1", "1"], got)
+    d, share = tempfile.mkdtemp(dir=tmp), tempfile.mkdtemp(dir=tmp)
+    with open(f"{ROOT}/tests/doubles/laptop.json") as f:
+        scenario = json.load(f)
+    scenario["system"] = {"password": "osyr", "services": {"cups": {"state": "active"}}}
+    with open(os.path.join(share, "scenario.json"), "w") as f:
+        json.dump(scenario, f)
+    script = r"""
+        systemctl list-timers --all | grep -c -E 'fstrim.timer|osyr-update-check.timer'; systemctl is-enabled fstrim.timer osyr-update-check.timer
+        printf '[Unit]
+Description=Copy
+[Service]
+Type=oneshot
+ExecStart=/home/osyr/copia.sh
+' > /tmp/copia.service
+        printf '[Timer]
+OnCalendar=*-*-* 03:00
+[Install]
+WantedBy=timers.target
+' > /tmp/copia.timer
+        echo osyr | sudo -S true 2>/dev/null; sudo cp /tmp/copia.timer /etc/systemd/system/
+        sudo systemctl start copia.timer 2>&1 | grep -c 'copia.service not found'; sudo cp /tmp/copia.service /etc/systemd/system/
+        sudo -k; systemctl enable --now copia.timer 2>&1 | grep -c 'authentication required'; echo osyr | sudo -S true 2>/dev/null
+        sudo systemctl daemon-reload; sudo systemctl enable --now copia.timer 2>/dev/null; systemctl is-active copia.timer cups
+        systemctl status copia.timer | grep -c -E 'active \(waiting\)|Trigger: .* 03:00:00'; systemctl list-timers | grep -c 'copia.timer'
+        printf '[Timer]
+OnCalendar=every day at 3
+' | sudo tee /etc/systemd/system/bad.timer >/dev/null; sudo cp /tmp/copia.service /etc/systemd/system/bad.service
+        sudo systemctl start bad.timer 2>&1 | grep -c 'bad unit file setting'
+        sudo systemctl disable --now osyr-update-check.timer; systemctl is-active osyr-update-check.timer
+        systemd-run --on-active=5min true 2>&1 | grep -c 'authentication required'; sudo systemd-run --quiet --on-active=5min --unit=later true
+        systemctl list-timers | grep -c 'later.timer'; sudo mkdir -p /var/spool/cron/crontabs; echo '0 3 * * * /home/osyr/copia.sh' | crontab -; crontab -l
+        python3 -c "
+import sys, json, os; sys.path.insert(0, '/run/osyr/doubles'); import timers
+for j in timers.jobs(json.load(open(os.environ['OSYR_DOUBLES_STATE']))):
+    if j['name'] in ('copia.timer', 'osyr', 'later.timer'): print(j['where'], j['calendar'], j['active'], j['enabled'])"
+    """
+    p = subprocess.run([f"{ROOT}/sandbox/session", "--system", "--share", share,
+                        "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "bash", "-c", script],
+                       capture_output=True, text=True, timeout=300, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
+    got = [x.strip() for x in (p.stdout + p.stderr).splitlines() if x.strip()]
+    want = ["2", "disabled", "enabled", "1", "1", "active", "active", "2", "1", "1", "inactive", "1", "1",
+            "0 3 * * * /home/osyr/copia.sh", "system * *-*-* 03:00:00 True True", "run None True False",
+            "cron * *-*-* 03:00:00 False False"]
+    check("timers-system", got == want, [(a, b) for a, b in zip(got + [""] * 20, want + [""] * 20) if a != b][:4] or got[-3:])
 
 
 def http(path, method="GET", body=None, sock=None):
@@ -512,6 +580,7 @@ def main():
             doubles(tmp)
             visitor()
             admin(tmp)
+            timers(tmp)
             drives(tmp)
             box(tmp)
             isolation(tmp)

@@ -680,6 +680,20 @@ The third of the four doubles, and family 29 of the list.
 - **Limits:** nothing is plugged in or pulled out during a conversation; formatting has no double (the shell blocks it); `stat` and `/proc/mounts` itself still tell the session's truth.
 - Tests: `admin-drives` in `tests/sandbox_cases.py` (30 lines) and the new assertions in `tests/bench_cases.py`.
 
+## Timers, reminders and cron in the pretend system (29 Nov)
+
+The fourth of the four doubles, and family 9 of the list.
+
+- **`tests/doubles/timers.py`**: `systemd-run`, `systemctl --user` (in every session) and, in a session with a whole system, `systemctl` on `.timer` units and on services that are only a file (`admin.py` sends them there), and `crontab`. The timers are the unit files themselves, read where a laptop has them (`/etc/systemd/system`, `/usr/lib/systemd/system`, `~/.config/systemd/user`): `list-timers`, `status`, `enable`, `disable`, `start`, `stop`, `is-active`, `is-enabled`, `cat`, with the next time worked out from `OnCalendar`. What a real one refuses is refused: an expression that is not a calendar one, a timer whose service does not exist, a change to the system's without root. The image's own timers show as they are after a first start (`osyr-update-check.timer` enabled by its preset, `fstrim.timer` not).
+- **`osyr remind` is the real code**: its reminders are timers made by `systemd-run --user`, kept in the doubles' state, listed and stopped through `systemctl --user`.
+- **Nothing ever fires.** A session lasts minutes; what is kept is what was scheduled.
+- **One written form for "when"**, so that `daily`, `*-*-* 00:00` and a cron line's `0 0 * * *` compare equal (`timers.canonical`, `timers.cron_canonical`).
+- **Verifier:** `reminder TEXT pending|cancelled`, `reminder TEXT due in 20m` (TEXT may be `a|b|c`: the agent words the reminder itself), `timer NAME active|inactive|enabled|disabled`, `scheduled TEXT [at WHEN]`, `not scheduled TEXT [at WHEN]` (a command that contains TEXT, on a timer that is both enabled and active, or on a cron line where a cron service runs). The photograph takes the list of what is scheduled, and the time.
+- **Two families:** `reminder-then-cancel` (9: a reminder in some minutes, cancelled in a second turn; the one that was there stays) and `daily-script-timer` (new, 47, **held out** by its draw: a script to run every day at a time, also after a restart). With the untrained 4B: 4 of 4 on the first; 0 of 4 on the second.
+- **Found in OSYR, for Carlos to decide: the image has `crontab` and no cron.** Busybox's `crontab` is there, but no cron service and no `/var/spool/cron/crontabs`, so it fails ("can't change directory"), and a line added after making the folder would never run. All four conversations of `daily-script-timer` went to `crontab` first, three made the folder with `sudo` and went on trying, and none tried a systemd timer. Either OSYR gets a cron service (then the model's first idea works, and the family accepts it as soon as its scenario says the service runs), or `crontab` leaves the image and the training teaches timers. Not decided; nothing was changed in the image.
+- **Limits:** `OnBootSec` and the like are listed but have no next time; `systemd-analyze calendar` is not a double; the double's `crontab` is certain only as far as the image's files go (no folder, no service): it has not been compared with a booted image.
+- Tests: `timers-user` and `timers-system` in `tests/sandbox_cases.py` (27 lines) and the new assertions in `tests/bench_cases.py`.
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.

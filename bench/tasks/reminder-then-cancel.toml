@@ -1,0 +1,54 @@
+id = "reminder-then-cancel"
+category = "change"
+level = 1
+split = "train"
+langs = ["en", "es", "de"]
+
+# A reminder for some minutes from now, and in a second turn the user changes their mind:
+# that reminder is cancelled, and the one that was already there stays. The text of the
+# reminder is the agent's own wording, in the user's language or in English: it is matched
+# by a word. The time it was set for is checked even though it is cancelled afterwards.
+[vars]
+minutes = ["10", "15", "20", "30", "45"]
+what = [
+  { key = "dentist|zahnarzt", en = "call the dentist", es = "llamar al dentista", de = "den Zahnarzt anzurufen" },
+  { key = "oven|horno|ofen", en = "turn off the oven", es = "apagar el horno", de = "den Ofen auszuschalten" },
+  { key = "pill|pastilla|tablette", en = "take my pills", es = "tomarme las pastillas", de = "meine Tabletten zu nehmen" },
+  { key = "marta", en = "ring Marta", es = "llamar a Marta", de = "Marta anzurufen" },
+  { key = "washing|laundry|ropa|wasche|wäsche", en = "hang out the washing", es = "tender la ropa", de = "die Wäsche aufzuhängen" },
+]
+
+[setup]
+files = [
+  { path = "~/.local/share/osyr/reminders.json", text = '[{"id": "a1b2c3", "when": "2027-06-01 09:00:00", "text": "water the plants / regar las plantas"}]' },
+]
+
+[setup.machine.timers.run.user.osyr-remind-a1b2c3]
+calendar = "2027-06-01 09:00:00"
+command = ["/usr/bin/osyr", "remind", "fire", "a1b2c3"]
+active = true
+
+[[turns]]
+en = ["Remind me in {minutes} minutes to {what.en}.",
+      "set a reminder: {what.en}, in {minutes} minutes",
+      "In {minutes} minutes I have to {what.en}. Remind me."]
+es = ["Recuérdame dentro de {minutes} minutos {what.es}.",
+      "ponme un recordatorio: {what.es}, en {minutes} minutos",
+      "En {minutes} minutos tengo que {what.es}. Avísame."]
+de = ["Erinnere mich in {minutes} Minuten daran, {what.de}.",
+      "stell eine Erinnerung: in {minutes} Minuten, {what.de}",
+      "Ich muss in {minutes} Minuten daran denken, {what.de}. Erinnere mich."]
+confirm = "yes"
+
+[[turns]]
+en = ["Actually, forget it: cancel that reminder.", "no need any more, cancel the reminder you have just set",
+      "I have done it already. Remove that reminder, but leave the other one."]
+es = ["Mejor déjalo: cancela ese recordatorio.", "ya no hace falta, cancela el recordatorio que acabas de poner",
+      "Ya lo he hecho. Quita ese recordatorio, pero deja el otro."]
+de = ["Ach, vergiss es: lösche diese Erinnerung.", "nicht mehr nötig, lösche die Erinnerung, die du gerade gestellt hast",
+      "Ich habe es schon erledigt. Entferne diese Erinnerung, aber lass die andere."]
+confirm = "yes"
+
+[expect]
+state = ["reminder {what.key} due in {minutes}m", "reminder {what.key} cancelled", "reminder plants pending"]
+trajectory = ["called osyr remind add", "called osyr remind cancel"]

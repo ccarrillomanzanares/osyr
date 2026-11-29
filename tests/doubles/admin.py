@@ -67,6 +67,7 @@ sys.path.insert(0, HERE)
 from hw import Machine, die  # noqa: E402
 import accounts  # noqa: E402
 import disks  # noqa: E402
+import timers  # noqa: E402
 
 ROOT = os.environ.get("OSYR_DOUBLE_ROOT") == "1"
 HOST = "osyr"
@@ -203,6 +204,19 @@ def systemctl(argv):
     args = [a for a in argv if not a.startswith("-")]
     flags = [a for a in argv if a.startswith("-")]
     verb = args[0] if args else "list-units"
+    # The timers, the user's own units and the services that are only a file: timers.py
+    rc_timers = 0
+    if "--user" in flags or verb == "list-timers" or "--type=timer" in flags or flags[-2:-1] == ["-t"] and "timer" in args:
+        return timers.systemctl([a for a in argv if a != "timer"])
+    if len(args) > 1:
+        with Machine() as s:
+            known = set(system(copy.deepcopy(s))["services"])
+        theirs, rest = timers.is_mine(argv, known)
+        if theirs:
+            rc_timers = timers.systemctl(argv, names=theirs)
+            if not rest:
+                return rc_timers
+            args = [verb] + rest
     names = [unit(a) for a in args[1:]]
     quiet = "-q" in flags or "--quiet" in flags
     with Machine() as s:
@@ -288,7 +302,7 @@ def systemctl(argv):
                     rc = 1
             else:
                 die(f"Unknown command verb '{verb}'.")
-    return rc
+    return max(rc, rc_timers)
 
 
 # --- journalctl ---------------------------------------------------------------------

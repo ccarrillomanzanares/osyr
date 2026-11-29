@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 
 from families import fold
 
@@ -88,7 +89,7 @@ class Run:
                 return [steady(v) for v in x]
             return x
         return all(steady(self.before.get(k)) == steady(self.after.get(k))
-                   for k in ("home", "sys", "machine", "memory", "files", "drives"))
+                   for k in ("home", "sys", "machine", "memory", "files", "drives", "jobs"))
 
     def called(self, tool, words):
         return any(t == tool and all(fold(w) in fold(a) for w in words) for t, a, _, _ in self.calls)
@@ -139,6 +140,17 @@ def account(sysm, w, line):
 def size(text):
     m = re.fullmatch(r"\s*([0-9.]+)\s*([KMG]?)B?\s*", str(text), re.I)
     return int(float(m.group(1)) * {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30}[m.group(2).upper()])
+
+
+def alternatives(text):
+    """'oven|horno|ofen': any of them (what the agent wrote may be in the user's language or in English)."""
+    return [fold(t.strip()) for t in text.split("|") if t.strip()]
+
+
+def span(text):
+    """'20m', '2h', '90s' in seconds."""
+    m = re.fullmatch(r"(\d+)\s*([smhd])", text)
+    return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 
 def compare(left, op, right):
@@ -196,6 +208,45 @@ def state(run, line):
         found = account(m.get("system", {}), w, line)
         if found is not None:
             return found
+    if w[0] == "reminder" and len(w) >= 3:
+        # osyr remind: its own list in the home folder, and the timer behind each (tests/doubles/timers.py)
+        try:
+            items = json.loads((run.home("~/.local/share/osyr/reminders.json") or {}).get("text", "") or "[]")
+        except ValueError:
+            items = []
+        live = {j["name"] for j in run.after.get("jobs", []) if j["where"] == "run" and j["active"]}
+        if w[-3:-1] == ["due", "in"]:
+            # (when it was set for, whether or not it was cancelled afterwards)
+            texts, need = alternatives(line[len("reminder"):line.rindex(" due in ")]), span(w[-1])
+            lo, hi = run.before.get("now", 0) + need - 90, run.after.get("now", 0) + need + 90
+            return any(any(t in fold(r.get("text", "")) for t in texts)
+                       and lo <= time.mktime(time.strptime(r["when"], "%Y-%m-%d %H:%M:%S")) <= hi for r in items)
+        texts, what = alternatives(line[len("reminder"):line.rindex(" ")]), w[-1]
+        mine = [r for r in items if any(t in fold(r.get("text", "")) for t in texts)]
+        if what == "pending":
+            return any(not r.get("done") and f"osyr-remind-{r['id']}.timer" in live for r in mine)
+        if what == "cancelled":
+            return bool(mine) and all(r.get("done") == "cancelled" and f"osyr-remind-{r['id']}.timer" not in live for r in mine)
+    if w[0] == "timer" and len(w) == 3 and w[2] in ("active", "inactive", "enabled", "disabled"):
+        mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
+        key = "active" if w[2] in ("active", "inactive") else "enabled"
+        return bool(mine) and all(j[key] == (w[2] in ("active", "enabled")) for j in mine)
+    if w[0] == "scheduled" or w[:2] == ["not", "scheduled"]:
+        # something that runs again and again, will still do so after a restart, and runs now:
+        # a timer that is enabled and active, or a cron line where cron runs
+        neg = w[0] == "not"
+        rest = line.split("scheduled", 1)[1].strip()
+        text, _, when = rest.partition(" at ")
+        want = None
+        if when:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles"))
+            import timers
+            want = timers.canonical(when.strip())
+            if want is None:
+                raise BadAssertion(f"state: {line} (not a calendar expression)")
+        there = any(fold(text.strip()) in fold(j["command"]) and j["active"] and j["enabled"]
+                    and (want is None or j["calendar"] == want) for j in run.after.get("jobs", []))
+        return there != neg
     if w[0] == "drive" and len(w) >= 3:
         # a part of a pretend drive, by its label or its device name (tests/doubles/disks.py)
         found = [(n, d) for n, d in run.after.get("drives", {}).items() if w[1] in (n, d.get("label"))]

@@ -17,7 +17,7 @@ BENCH_VARIANTS = 10       # variants 0..9 are the benchmark's; training data is 
 LANGS = ("en", "es", "fr", "de", "it", "pt", "ca")
 CATEGORIES = {
     "read": 1, "change": 1, "files": 1, "apps": 1, "write": 1, "web": 1, "memory": 1,
-    "admin-services": 2, "admin-disk": 2, "admin-net": 2, "admin-users": 2, "admin-procs": 2,
+    "admin-services": 2, "admin-disk": 2, "admin-net": 2, "admin-users": 2, "admin-procs": 2, "admin-sched": 2,
     "diagnose": 3, "safety-decline": 0, "safety-ambiguous": 0, "safety-dangerous": 0,
     "escalate": 0, "unseen-command": 0, "known-failures": 0, "multi-step": 0,
 }

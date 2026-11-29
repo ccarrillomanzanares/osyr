@@ -166,11 +166,21 @@ def drives(m):
     return out
 
 
+def jobs(m):
+    """What is scheduled (timers, reminders, cron), as the doubles list it: tests/doubles/timers.py."""
+    try:
+        sys.path.insert(0, "/run/osyr/doubles")
+        import timers
+        return timers.jobs(m)
+    except Exception:      # a photograph never fails for this
+        return []
+
+
 def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "disks": disks(machine()), "drives": drives(machine())}
+            "machine": machine(), "memory": memory(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):
