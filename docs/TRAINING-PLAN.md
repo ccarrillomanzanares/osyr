@@ -252,4 +252,5 @@ Confirmed in the Lambda account on 23 Nov 2026: the credits expire around 4 Nove
 - [ ] Whether to apply for the GPU-hours offer for European startups, which would extend the RL without touching Lambda.
 - [ ] With the task format: how many variants a family has and how many families are held out (proposed: about ten variants per family, so that the held-out group holds about a hundred).
 - [ ] Cron (29 Nov): the image has `crontab` and no cron service, and every conversation of the untrained 4B that had to schedule something went to `crontab`. Give OSYR a cron service, or take `crontab` out and teach systemd timers ([MILESTONE-0.md](MILESTONE-0.md), "Timers, reminders and cron").
+- [ ] The 35B's baseline again, without the penalties on repetition (30 Nov): the run of 29 Nov had them and the model miscopied names ([TRAINING-LOG.md](TRAINING-LOG.md)). One model on the same instance; needs the go-ahead.
 - [ ] When the infrastructure rehearsal runs: at the start of the pilot, or earlier once the runner exists.
