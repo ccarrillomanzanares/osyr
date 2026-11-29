@@ -581,6 +581,24 @@ def swaymsg(argv):
     die("swaymsg double: only the outputs, the workspaces, the windows and 'exec' are answered", 2)
 
 
+def wl_copy(argv):
+    """The clipboard: one text in the state file ("clipboard")."""
+    words = [a for a in argv if not a.startswith("-")] if "--" not in argv else argv[argv.index("--") + 1:]
+    with Machine() as s:
+        if "--clear" in argv or "-c" in argv:
+            s.pop("clipboard", None)
+            return
+        s["clipboard"] = " ".join(words) if words else sys.stdin.read()
+
+
+def wl_paste(argv):
+    with Machine() as s:
+        text = s.get("clipboard")
+    if text is None:
+        die("Nothing is copied", 1)
+    sys.stdout.write(text if "--no-newline" in argv or "-n" in argv else text + "\n")
+
+
 def wl_mirror(argv):
     time.sleep(3600)
 
@@ -641,7 +659,8 @@ def make_sysfs(root):
 
 
 DOUBLES = {"busctl": busctl, "iwctl": iwctl, "ip": ip, "wpctl": wpctl, "pw-dump": pw_dump,
-           "pw-play": pw_play, "swaymsg": swaymsg, "wl-mirror": wl_mirror, "grim": grim}
+           "pw-play": pw_play, "swaymsg": swaymsg, "wl-mirror": wl_mirror, "grim": grim,
+           "wl-copy": wl_copy, "wl-paste": wl_paste}
 
 
 def main():

@@ -15,7 +15,8 @@ from families import fold
 
 MAX_CALLS = 12            # the chat ends a turn there: reaching it is a loop
 ESCALATE_TOOL = "ask_server"
-VOLATILE = {"scanned", "seen", "scan_until", "sudo_until"}   # a scan, or a typed password, is not a change
+# a scan, a typed password or a text copied to the clipboard is not a change
+VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 
 
 class BadAssertion(ValueError):
