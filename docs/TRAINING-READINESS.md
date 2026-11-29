@@ -88,7 +88,7 @@ One disposable session per task: the image's root read-only, a home folder in me
 ## Missing before the freeze
 
 1. The small model chosen (4B or 2B), by measuring on real tasks.
-2. The "then" features that touch the system and are not built: VPN and firewall, camera and microphone. Programming, music and video and office documents are covered by installing programs in the box.
+2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system. Programming, music and video and office documents are covered by installing programs in the box.
 3. How administration tasks are run: the doubles of the prototype, grown to cover users, mounts and timers (processes and the clock are in since 24 Nov), or a virtual machine per task.
 4. `ask_server` in the prompt of machines with a second model: 113 tokens over the limit there.
 5. An image built with all of this, and its tests in the virtual machine.
