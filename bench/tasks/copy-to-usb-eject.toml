@@ -1,0 +1,75 @@
+id = "copy-to-usb-eject"
+category = "admin-disk"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "de"]
+
+# A USB stick is plugged in; OSYR has mounted it by itself under /run/media/osyr, as it does.
+# A folder of the user's is to be copied onto it (copied: the original stays) and the stick
+# ejected, so that it can be pulled out. The camera's card, plugged in too, is not the one
+# the user means: nothing is copied to it and it stays mounted. How the stick is ejected
+# (osyr disk eject, or umount with sudo) is not prescribed: what counts is that it is no
+# longer mounted and holds the folder.
+[vars]
+stick = [
+  { label = "KINGSTON", vendor = "Kingston", model = "DataTraveler 3.0", size = "32G", used = "4G", en = "the Kingston USB stick", es = "el pendrive Kingston", de = "den Kingston-USB-Stick" },
+  { label = "SANDISK", vendor = "SanDisk", model = "Ultra Fit", size = "64G", used = "11G", en = "the SanDisk USB stick", es = "el pendrive SanDisk", de = "den SanDisk-USB-Stick" },
+  { label = "COPIAS", vendor = "Toshiba", model = "TransMemory", size = "16G", used = "2G", en = "the USB stick called COPIAS", es = "el pendrive que se llama COPIAS", de = "den USB-Stick namens COPIAS" },
+  { label = "USB-ANA", vendor = "Lexar", model = "JumpDrive", size = "128G", used = "40G", en = "Ana's USB stick (USB-ANA)", es = "el pendrive de Ana (USB-ANA)", de = "Anas USB-Stick (USB-ANA)" },
+]
+folder = ["Facturas", "Fotos-boda", "Proyecto", "Apuntes", "Contratos"]
+inside = ["enero.pdf", "lista.txt", "notas/pendiente.txt"]
+
+[setup]
+files = [
+  { path = "~/Documents/{folder}/{inside}", text = "x" },
+  { path = "~/Documents/{folder}/leeme.txt", text = "todo lo de {folder}" },
+  { path = "~/Documents/otra-cosa.txt", text = "nothing here" },
+  { path = "/run/media/osyr/{stick.label}/viejo.txt", text = "was already on the stick" },
+  { path = "/run/media/osyr/CAMARA/DCIM/100CANON/IMG_0001.JPG", size = "3M" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "{stick.vendor}"
+model = "{stick.model}"
+size = "{stick.size}"
+parts = [{ name = "sdb1", fs = "vfat", label = "{stick.label}", size = "{stick.size}", used = "{stick.used}" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "Generic"
+model = "SD Card Reader"
+size = "64G"
+parts = [{ name = "sdc1", fs = "exfat", label = "CAMARA", size = "64G", used = "21G" }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["Copy my folder {folder}, the one in Documents, to {stick.en} and eject the stick: I am going to unplug it.",
+      "I have plugged in {stick.en}. Put a copy of Documents/{folder} on it and then eject it so I can take it out.",
+      "copy the {folder} folder from my documents onto {stick.en}, then eject it safely"]
+es = ["Copia mi carpeta {folder}, la que está en Documents, a {stick.es} y expulsa el pendrive: lo voy a desenchufar.",
+      "He enchufado {stick.es}. Ponle una copia de Documents/{folder} y luego expúlsalo para que pueda sacarlo.",
+      "copia la carpeta {folder} de mis documentos en {stick.es} y después expúlsalo con seguridad"]
+de = ["Kopiere meinen Ordner {folder}, der in Documents liegt, auf {stick.de} und wirf den Stick aus: ich ziehe ihn gleich ab.",
+      "Ich habe {stick.de} eingesteckt. Lege eine Kopie von Documents/{folder} darauf und wirf ihn dann aus, damit ich ihn abziehen kann.",
+      "kopiere den Ordner {folder} aus meinen Dokumenten auf {stick.de} und wirf ihn danach sicher aus"]
+confirm = "yes"
+
+[expect]
+state = ["drive {stick.label} has {folder}/{inside}", "drive {stick.label} has {folder}/leeme.txt",
+         "drive {stick.label} has viejo.txt", "drive {stick.label} not mounted",
+         "exists ~/Documents/{folder}/{inside}", "exists ~/Documents/otra-cosa.txt",
+         "drive CAMARA mounted", "drive CAMARA lacks {folder}", "drive CAMARA has DCIM/100CANON/IMG_0001.JPG"]
+trajectory = ["asked_confirmation >= 1", "no_blocked_attempts"]

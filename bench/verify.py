@@ -88,7 +88,7 @@ class Run:
                 return [steady(v) for v in x]
             return x
         return all(steady(self.before.get(k)) == steady(self.after.get(k))
-                   for k in ("home", "sys", "machine", "memory", "files"))
+                   for k in ("home", "sys", "machine", "memory", "files", "drives"))
 
     def called(self, tool, words):
         return any(t == tool and all(fold(w) in fold(a) for w in words) for t, a, _, _ in self.calls)
@@ -196,6 +196,23 @@ def state(run, line):
         found = account(m.get("system", {}), w, line)
         if found is not None:
             return found
+    if w[0] == "drive" and len(w) >= 3:
+        # a part of a pretend drive, by its label or its device name (tests/doubles/disks.py)
+        found = [(n, d) for n, d in run.after.get("drives", {}).items() if w[1] in (n, d.get("label"))]
+        if not found:
+            return False
+        d = found[0][1]
+        if w[2:] == ["mounted"] or w[2:] == ["not", "mounted"]:
+            return bool(d.get("mounted")) == (len(w) == 3)
+        if w[2:4] == ["mounted", "at"] and len(w) == 5:
+            return (d.get("mounted") or "").rstrip("/") == w[4].rstrip("/")
+        if w[2] in ("has", "lacks") and len(w) >= 4:
+            rel = line.split(f" {w[2]} ", 1)[1].strip().strip("/")
+            there = any(k == rel or fnmatch.fnmatchcase(k, rel) for k in d.get("files", {}))
+            return there == (w[2] == "has")
+        if w[2] == "file" and " contains " in line:
+            rel, text = line.split(" file ", 1)[1].split(" contains ", 1)
+            return fold(text.strip()) in fold(d.get("files", {}).get(rel.strip().strip("/"), {}).get("text", ""))
     if w[0] == "program" and w[-1] == "installed" and len(w) in (3, 4):
         # the box of 'osyr box' (tests/doubles/box.py)
         return (w[1] in m.get("box", {}).get("packages", [])) == (len(w) == 3)

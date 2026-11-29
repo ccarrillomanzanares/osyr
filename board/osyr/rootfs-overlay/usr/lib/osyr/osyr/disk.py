@@ -12,6 +12,7 @@ from .result import Result, fail
 
 BASE = os.environ.get("OSYR_MEDIA", "/run/media/osyr")
 HELPER = "/usr/lib/osyr/osyr-automount"
+FAKE_MOUNTS = os.environ.get("OSYR_MOUNTS")   # a file to read instead of /proc/mounts (tests/doubles/disks.py)
 
 
 def human(n):
@@ -22,16 +23,28 @@ def human(n):
     return f"{n:.1f} TB"
 
 
+def room(mnt):
+    """(size, free) of what is mounted there, as text; "?" for a disk pulled out without ejecting
+    (the mount is still listed, the disk is not)."""
+    if FAKE_MOUNTS:      # the tests: the disks are doubles, and so is the df that knows their size
+        try:
+            w = subprocess.run(["df", "-Pk", mnt], capture_output=True, text=True, timeout=10).stdout.splitlines()[-1].split()
+            return human(int(w[1]) * 1024), human(int(w[3]) * 1024)
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            return "?", "?"
+    try:
+        u = shutil.disk_usage(mnt)
+        return human(u.total), human(u.free)
+    except OSError:
+        return "?", "?"
+
+
 def mounted():
     out = []
-    for line in open("/proc/mounts"):
+    for line in open(FAKE_MOUNTS or "/proc/mounts"):
         src, mnt, fs = line.split()[:3]
         if mnt.startswith(BASE + "/"):
-            try:
-                u = shutil.disk_usage(mnt)
-                size, free = human(u.total), human(u.free)
-            except OSError:  # pulled out without ejecting: the mount is still listed, the disk is not
-                size, free = "?", "?"
+            size, free = room(mnt)
             out.append({"name": os.path.basename(mnt), "path": mnt, "device": src, "fs": fs,
                         "size": size, "free": free})
     return out

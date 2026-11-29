@@ -155,11 +155,22 @@ def disks(m):
     return out
 
 
+def drives(m):
+    """{part: {"label", "mounted", "files"}} of the pretend drives: what each part holds, wherever it is
+    now (its mount point, or the doubles' store while it is not mounted; tests/doubles/disks.py)."""
+    out = {}
+    for d in m.get("system", {}).get("drives", []):
+        for p in d.get("parts", []):
+            where = p.get("mounted") or f"/run/osyr/hw/drives/{p['name']}"
+            out[p["name"]] = {"label": p.get("label", ""), "mounted": p.get("mounted"), "files": tree(where)}
+    return out
+
+
 def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "disks": disks(machine())}
+            "machine": machine(), "memory": memory(), "disks": disks(machine()), "drives": drives(machine())}
 
 
 def converse(turns, timeout, sudo_password="osyr"):

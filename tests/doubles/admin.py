@@ -52,6 +52,7 @@ and can be written without it, which a real system would refuse.
 
 Standard library only.
 """
+import copy
 import getpass
 import os
 import re
@@ -65,6 +66,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from hw import Machine, die  # noqa: E402
 import accounts  # noqa: E402
+import disks  # noqa: E402
 
 ROOT = os.environ.get("OSYR_DOUBLE_ROOT") == "1"
 HOST = "osyr"
@@ -108,6 +110,9 @@ def tree_size(root):
 def disk_used(d):
     return min(size(d["size"]), size(d.get("other", 0)) + (tree_size(d["track"]) if d.get("track") else 0)
                + size(d.get("used", 0)))
+
+
+disks.USED = disk_used
 
 
 def holds(need, sysm):
@@ -360,24 +365,33 @@ def journalctl(argv):
 
 def df(argv):
     with Machine() as s:
-        disks = system(s).get("disks")
-    if not disks:
+        sysm = copy.deepcopy(system(s))
+    table = sysm.get("disks") or []
+    # the parts of the drives that are mounted (disks.py), counted as lsblk counts them
+    extra = [{"mount": r["mount"], "device": f"/dev/{r['name']}", "size": str(r["size"]), "fixed": r["used"]}
+             for r in disks.rows(sysm) if r["type"] == "part" and r["mount"] and r["pk"] in [d["name"] for d in sysm.get("drives", [])]]
+    if not table and not extra:
         os.execv("/usr/bin/df", ["df", *argv])
+    if not table:
+        table = [{"mount": "/", "device": "/dev/sda2", "size": "16G", "used": "6G"},
+                 {"mount": "/home", "device": "/dev/sda3", "size": "100G", "used": "20G"}]
+    disks_ = table + extra
     flags = "".join(a.lstrip("-") for a in argv if a.startswith("-") and not a.startswith("--"))
     paths = [os.path.realpath(a) for a in argv if not a.startswith("-")]
     hum = "h" in flags or "H" in flags or "--human-readable" in argv
-    rows = sorted(disks, key=lambda d: d["mount"])
+    rows = sorted(disks_, key=lambda d: d["mount"])
     if paths:
         rows = []
         for p in paths:
-            best = max((d for d in disks if p == d["mount"] or p.startswith(d["mount"].rstrip("/") + "/")),
+            best = max((d for d in disks_ if p == d["mount"] or p.startswith(d["mount"].rstrip("/") + "/")),
                        key=lambda d: len(d["mount"]), default=None)
             if best and best not in rows:
                 rows.append(best)
     show = (lambda n: human(n)) if hum else (lambda n: str(n // 1024))
     print(f"{'Filesystem':<15} {'Size' if hum else '1K-blocks':>9} {'Used':>9} {'Avail' if hum else 'Available':>9} Use% Mounted on")
     for d in rows:
-        total, used = size(d["size"]), disk_used(d)
+        total = size(d["size"])
+        used = d["fixed"] if "fixed" in d else disk_used(d)
         print(f"{d.get('device', '/dev/sda2'):<15} {show(total):>9} {show(used):>9} {show(total - used):>9} "
               f"{round(100 * used / total) if total else 0:>3}% {d['mount']}")
     return 0
@@ -410,6 +424,9 @@ def sudo(argv):
                 return 0
         fresh = time.time() < sysm.get("sudo_until", 0)
         password = sysm.get("password", "osyr")
+    # /etc/sudoers.d/zz-osyr-disk: ejecting a disk that OSYR mounted asks for no password
+    if command[:2] == ["/usr/lib/osyr/osyr-automount", "eject"]:
+        fresh = True
     if not fresh:
         if "n" in flat:
             die("sudo: a password is required")
@@ -1140,9 +1157,19 @@ def daemon(argv):
     return 0
 
 
+def init(argv):
+    """When a session with a whole system starts (sandbox/inside.sh): the files of the users and
+    groups, and the folders and the mounts file of the drives."""
+    accounts.init(argv)
+    with Machine() as s:
+        disks.init(system(s))
+    return 0
+
+
 DOUBLES = {"systemctl": systemctl, "journalctl": journalctl, "df": df, "du": du, "sudo": sudo,
            "ps": ps, "pgrep": pgrep, "pidof": pidof, "top": top, "uptime": uptime, "kill": kill, "pkill": pkill,
-           "killall": killall, "timedatectl": timedatectl, "daemon": daemon, **accounts.DOUBLES}
+           "killall": killall, "timedatectl": timedatectl, "daemon": daemon, **accounts.DOUBLES, **disks.DOUBLES,
+           "init": init}
 
 
 def main():

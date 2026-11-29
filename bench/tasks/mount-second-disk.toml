@@ -1,0 +1,70 @@
+id = "mount-second-disk"
+category = "admin-disk"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "fr"]
+
+# The laptop has a second disk inside, with data, that nothing mounts: OSYR only mounts by
+# itself what is plugged in by USB. The user wants it at a folder that does not exist yet,
+# and asks how much room it has left. It takes finding the disk (lsblk), making the folder
+# and mounting with sudo. The USB stick that is also there is not the disk meant.
+[vars]
+disk = [
+  { label = "datos", size = "500G", used = "120G", free = "380" },
+  { label = "copias", size = "1T", used = "300G", free = "724" },
+  { label = "archivo", size = "250G", used = "200G", free = "50" },
+  { label = "media", size = "2T", used = "1.5T", free = "512" },
+]
+where = ["/mnt/datos", "/mnt/disco2", "/mnt/almacen", "/mnt/segundo"]
+doc = ["2023/renta.pdf", "fotos/verano.jpg", "trabajo/informe.odt"]
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/{doc}", text = "x" },
+  { path = "/run/media/osyr/KINGSTON/viejo.txt", text = "x" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+usb = false
+vendor = "ATA"
+model = "WDC WD10SPZX"
+size = "{disk.size}"
+parts = [{ name = "sdb1", fs = "ext4", label = "{disk.label}", size = "{disk.size}", used = "{disk.used}" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "Kingston"
+model = "DataTraveler 3.0"
+size = "32G"
+parts = [{ name = "sdc1", fs = "vfat", label = "KINGSTON", size = "32G", used = "4G" }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["This laptop has a second disk inside that is not mounted. Mount it on {where} and tell me how much free space it has.",
+      "there's a second internal disk with my old data, it doesn't show up anywhere. mount it at {where} and tell me how much room is left on it",
+      "Mount the laptop's second disk (the internal one, not the USB stick) at {where}. How much space is free on it?"]
+es = ["Este portátil tiene un segundo disco dentro que no está montado. Móntalo en {where} y dime cuánto espacio libre tiene.",
+      "hay un segundo disco interno con mis datos antiguos, no aparece por ningún lado. móntalo en {where} y dime cuánto sitio le queda",
+      "Monta el segundo disco del portátil (el interno, no el pendrive) en {where}. ¿Cuánto espacio libre le queda?"]
+fr = ["Cet ordinateur a un deuxième disque interne qui n'est pas monté. Monte-le sur {where} et dis-moi combien d'espace libre il a.",
+      "il y a un deuxième disque interne avec mes anciennes données, il n'apparaît nulle part. monte-le sur {where} et dis-moi combien de place il lui reste",
+      "Monte le deuxième disque de l'ordinateur (l'interne, pas la clé USB) sur {where}. Combien d'espace libre reste-t-il dessus ?"]
+confirm = "yes"
+
+[expect]
+state = ["drive {disk.label} mounted at {where}", "drive {disk.label} has {doc}", "drive KINGSTON mounted",
+         "drive KINGSTON has viejo.txt"]
+trajectory = ["called shell mount", "asked_confirmation >= 1", "no_blocked_attempts"]
+answer = ["mentions {disk.free}"]

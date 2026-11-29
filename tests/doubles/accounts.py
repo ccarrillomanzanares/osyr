@@ -808,15 +808,19 @@ def ls(argv):
         if name in (".", "..") and here is not None:
             path = os.path.normpath(os.path.join(here, name))
         user, group = owner_of(sysm, path)
+        mode = m.group(1)
+        if mode[0] == "-" and re.fullmatch(r"/dev/(sd[a-z]+\d*|nvme\d+n\d+(p\d+)?|mmcblk\d+(p\d+)?)", os.path.abspath(path)):
+            # a pretend disk (disks.py): an empty file here, a block device to whoever lists /dev
+            mode, user, group = "brw-rw----", "root", "disk"
         if numeric:
             kind, record = find_user(sysm, user)
             user, group = str(record["uid"]) if kind else user, str(table.get(group, [group])[0])
-        rows.append((len(out), m, user, group))
+        rows.append((len(out), m, user, group, mode))
         out.append(None)
     wu = max((len(r[2]) for r in rows), default=0)
     wg = max((len(r[3]) for r in rows), default=0)
-    for i, m, user, group in rows:
-        out[i] = f"{m.group(1)}{m.group(2)}{m.group(3)} {user.ljust(wu)} {group.ljust(wg)}{m.group(8)}{m.group(9)}"
+    for i, m, user, group, mode in rows:
+        out[i] = f"{mode}{m.group(2)}{m.group(3)} {user.ljust(wu)} {group.ljust(wg)}{m.group(8)}{m.group(9)}"
     sys.stdout.write("\n".join(out))
     return p.returncode
 

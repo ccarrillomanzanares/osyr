@@ -132,7 +132,7 @@ set -- bwrap \
     --setenv WAYLAND_DISPLAY wayland-1 --setenv SWAYSOCK /run/user/1000/sway-ipc.1000.640.sock \
     --setenv OSYR_DOUBLES_STATE /run/osyr/hw/state.json --setenv OSYR_INTERNET 1 \
     --setenv OSYR_SANDBOX 1 --setenv OSYR_SANDBOX_CONTEXT "$CONTEXT" \
-    $( [ "$SYSTEM" = 1 ] && printf '%s' "--setenv OSYR_SYSTEM_LOCKED 1 --setenv BASH_ENV /run/osyr/doubles/admin/bashrc" ) \
+    $( [ "$SYSTEM" = 1 ] && printf '%s' "--setenv OSYR_SYSTEM_LOCKED 1 --setenv BASH_ENV /run/osyr/doubles/admin/bashrc --setenv OSYR_MOUNTS /run/osyr/hw/mounts" ) \
     --chdir /home/osyr \
     ${CODE:+--ro-bind "$CODE/usr/lib/osyr" /usr/lib/osyr} \
     ${CODE:+--ro-bind "$CODE/usr/bin/osyr-chat" /usr/bin/osyr-chat} \

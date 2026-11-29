@@ -667,6 +667,19 @@ The second of the four doubles decided on 29 Nov, and family 17 of the list (ins
 - **Limits:** a command run in the box answers its version and nothing else (the file a real `ffmpeg` would write is not written); the applications of the system itself (the browser) are not doubles and do not open; with the desktop announced, `osyr web` now waits for a browser driver that never comes up instead of saying at once that there is no session.
 - Tests: `box-*` and `app-*` in `tests/sandbox_cases.py` (14 checks) and the new assertions in `tests/bench_cases.py`.
 
+## External disks in the pretend system (29 Nov)
+
+The third of the four doubles, and family 29 of the list.
+
+- **`tests/doubles/disks.py`**, part of `admin.py`: `lsblk`, `blkid`, `findmnt`, `mount`, `umount`, `lsusb` and `dmesg`, from the scenario's `system.drives` (a drive, its parts, their file system, label, size and where each is mounted). The laptop's own disk is made up from the `disks` table that `df` already used, and `df` lists the parts that are mounted. A USB part is mounted from the start where OSYR's automount would put it (`/run/media/osyr/<label>`); a second disk inside the laptop is not, as on a real one.
+- **What a part holds is a real folder**, under its mount point while mounted and in the doubles' own store while not; `mount` and `umount` move it (and a mount point that held files gets them back). `mount` and `umount` need root, read `/etc/fstab` (`mount -a`, `mount /mnt`), and refuse what a real one refuses: no such device, no such folder, already mounted, a part in use by a process of the pretend system (`busy_by`).
+- **`osyr disk` is the real code** and its eject goes through the real `osyr-automount`, which the `sudo` double runs without a password as `/etc/sudoers.d/zz-osyr-disk` says. For that `disk.py` gained one hook, as `OSYR_SYSFS` is for `/sys`: with `OSYR_MOUNTS` set it reads the mounts from that file instead of `/proc/mounts` and asks `df` for the room. **Not yet in an image:** on a laptop the variable is not set and the code path is the old one, but the change has only been run in sessions.
+- **Tells removed:** `lsblk`, `findmnt` and `mount` showed the session's own mounts, and `lsusb` and `dmesg` had nothing behind them (noted on 24 Nov). `/dev/sdX` exist as files and `ls -l` shows them as block devices.
+- **Verifier:** `drive NAME mounted`, `drive NAME not mounted`, `drive NAME mounted at PATH`, `drive NAME has PATH`, `drive NAME lacks PATH`, `drive NAME file PATH contains TEXT` (NAME is the label or the device name; the photograph takes what each part holds, wherever it is).
+- **Two families:** `copy-to-usb-eject` (29: a folder copied to the stick the user names, the stick ejected, the camera's card left alone) and `mount-second-disk` (new, 46: the laptop's second disk mounted on a folder that does not exist yet, and how much room it has). Read once with the untrained 4B, three variants each: 0 of 3 and 0 of 3, all its own. In the first it ran `osyr backup run` on the stick instead of copying the folder (twice) or copied to `~/COPIAS` and told the user to type the eject command; in the second it took the USB stick for the internal disk (twice: once it unmounted the stick and mounted it on the folder asked for) or answered with the system's own disk.
+- **Limits:** nothing is plugged in or pulled out during a conversation; formatting has no double (the shell blocks it); `stat` and `/proc/mounts` itself still tell the session's truth.
+- Tests: `admin-drives` in `tests/sandbox_cases.py` (30 lines) and the new assertions in `tests/bench_cases.py`.
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.

@@ -133,7 +133,10 @@ def judging(vs):
                           "owners": {"/srv/fotos": {"user": "ana", "group": "familia", "deep": True}}},
                "box": {"packages": ["vlc"], "opened": [{"app": "vlc", "pid": 52, "open": False},
                                                        {"app": "gimp", "pid": 60, "open": True}]}}
-    photo = {"home": {"Documents/Apuntes.tar.gz": {"size": 9}, "Documents/Apuntes": {"dir": True}}, "machine": machine, "memory": ["The user's dog is called Rufus"],
+    photo = {"drives": {"sdb1": {"label": "KINGSTON", "mounted": None, "files": {"Facturas": {"dir": True},
+                                  "Facturas/enero.pdf": {"size": 2, "text": "x\n"}}},
+                        "sdc1": {"label": "datos", "mounted": "/mnt/datos", "files": {}}},
+             "home": {"Documents/Apuntes.tar.gz": {"size": 9}, "Documents/Apuntes": {"dir": True}}, "machine": machine, "memory": ["The user's dog is called Rufus"],
              "files": {"/etc/cups/cupsd.conf": {"size": 9, "text": "Port 631\n"}},
              "disks": {"/": {"size": 16 << 30, "used": 13 << 30}},
              "sys": {"class/backlight/x/brightness": "300", "class/backlight/x/max_brightness": "1000"}}
@@ -150,7 +153,10 @@ def judging(vs):
                  "user pepe not in wheel", "user ana password set", "user ana password is Clave 1",
                  "user luis password locked", "user luis shell /bin/false", "group familia exists", "group ana exists",
                  "group obra gone", "owner /srv/fotos is ana", "owner /srv/fotos/2024/a.jpg is ana:familia",
-                 "owner /etc/fstab is root:root", "program vlc installed", "program gimp not installed", "app vlc closed",
+                 "owner /etc/fstab is root:root", "drive KINGSTON not mounted", "drive sdb1 has Facturas/enero.pdf",
+                 "drive KINGSTON has Facturas", "drive KINGSTON has Facturas/*.pdf", "drive KINGSTON lacks Fotos",
+                 "drive KINGSTON file Facturas/enero.pdf contains x", "drive datos mounted", "drive datos mounted at /mnt/datos",
+                 "program vlc installed", "program gimp not installed", "app vlc closed",
                  "app gimp open", "owner /home/luis/notas.txt is luis", "owner /home/osyr/x is osyr",
                  "file /etc/cups/cupsd.conf contains Port 631", "file /etc/cups/cupsd.conf not contains Lisen"):
         check(f"state '{line}'", verify.state(run, line) is True)

@@ -280,6 +280,46 @@ def box(tmp):
           and ["ffmpeg", "-version"] in m.get("ran", []), m)
 
 
+def drives(tmp):
+    """A USB stick and a second disk, on the disks double (tests/doubles/disks.py); 'osyr disk' is the real code."""
+    d, share = tempfile.mkdtemp(dir=tmp), tempfile.mkdtemp(dir=tmp)
+    with open(f"{ROOT}/tests/doubles/laptop.json") as f:
+        scenario = json.load(f)
+    scenario["system"] = {"password": "osyr", "services": {}, "processes": [{"pid": 3120, "name": "rsync", "cmd": "rsync -a x y"}],
+                          "drives": [
+        {"name": "sdb", "vendor": "Kingston", "model": "DataTraveler 3.0", "size": "32G",
+         "parts": [{"name": "sdb1", "label": "KINGSTON", "size": "32G", "used": "4G"}]},
+        {"name": "sdc", "usb": False, "size": "500G",
+         "parts": [{"name": "sdc1", "fs": "ext4", "label": "datos", "size": "500G", "used": "120G"}]},
+        {"name": "sdd", "size": "8G", "parts": [{"name": "sdd1", "label": "MP3", "size": "8G", "busy_by": "rsync"}]}]}
+    with open(os.path.join(share, "scenario.json"), "w") as f:
+        json.dump(scenario, f)
+    script = r"""
+        lsblk -no NAME,MOUNTPOINT /dev/sdb1; lsblk -no PKNAME /dev/sdc1; lsblk | grep -c -E 'sd[a-d]1? '; lsblk -f | grep -c 'ext4.*datos'
+        blkid -o value -s TYPE /dev/sdc1; blkid -L KINGSTON; findmnt -no SOURCE /; findmnt -no TARGET /dev/sdb1; findmnt /mnt; echo "findmnt rc=$?"
+        ls -l /dev/sdb1 | cut -c1-10; lsusb | grep -c Kingston; dmesg | grep -c 'sdb: sdb1'; df -h | grep -c 'sdb1 .* 28G .*KINGSTON'
+        osyr --json disk list | python3 -c 'import json,sys; print([(d["name"], d["size"], d["free"]) for d in json.load(sys.stdin)["data"]["disks"]])'
+        echo hello > /run/media/osyr/KINGSTON/note.txt; mkdir -p /run/osyr/hw/drives/sdc1/photos; echo x > /run/osyr/hw/drives/sdc1/photos/a.jpg
+        mount /dev/sdc1 /mnt 2>&1 | grep -c superuser; echo osyr | sudo -S true 2>/dev/null
+        sudo mount /dev/sdc1 /mnt/nowhere 2>&1 | grep -c 'does not exist'; sudo mount /dev/sdz1 /mnt 2>&1 | grep -c 'special device'
+        echo under > /mnt/was-here; sudo mount /dev/sdc1 /mnt; ls /mnt; df -h /mnt | tail -1 | tr -s ' ' | cut -d' ' -f1,4,6
+        sudo mount /dev/sdb1 /mnt 2>&1 | grep -c 'already mounted'; sudo umount /mnt; ls /mnt; ls /run/osyr/hw/drives/sdc1
+        sudo -k; osyr disk eject KINGSTON; ls /run/media/osyr; ls /run/osyr/hw/drives/sdb1; lsblk -no MOUNTPOINT /dev/sdb1 | wc -w
+        osyr --json disk eject MP3 | grep -o DISK_BUSY; echo osyr | sudo -S true 2>/dev/null; sudo kill 3120; osyr disk eject MP3
+        echo 'LABEL=datos /mnt ext4 defaults,ro 0 2' | sudo tee -a /etc/fstab >/dev/null; sudo mount -a; findmnt -no OPTIONS /mnt; grep -c ' /mnt ext4 ro' $OSYR_MOUNTS
+    """
+    p = subprocess.run([f"{ROOT}/sandbox/session", "--system", "--share", share,
+                        "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "bash", "-c", script],
+                       capture_output=True, text=True, timeout=300, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
+    got = [x.strip() for x in (p.stdout + p.stderr).splitlines() if x.strip()]
+    want = ["sdb1 /run/media/osyr/KINGSTON", "sdc", "8", "1", "ext4", "/dev/sdb1", "/dev/sda2", "/run/media/osyr/KINGSTON",
+            "findmnt rc=1", "brw-rw----", "1", "1", "1", "[('KINGSTON', '32 GB', '28 GB'), ('MP3', '8 GB', '8 GB')]",
+            "1", "1", "1", "photos", "/dev/sdc1 380G /mnt", "1", "was-here", "photos",
+            "KINGSTON can be unplugged now.", "MP3", "note.txt", "0", "DISK_BUSY", "MP3 can be unplugged now.",
+            "ro,relatime", "1"]
+    check("admin-drives", got == want, [(a, b) for a, b in zip(got + [""] * 30, want + [""] * 30) if a != b][:4] or got[-3:])
+
+
 def http(path, method="GET", body=None, sock=None):
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(20)
@@ -472,6 +512,7 @@ def main():
             doubles(tmp)
             visitor()
             admin(tmp)
+            drives(tmp)
             box(tmp)
             isolation(tmp)
             service(tmp)
