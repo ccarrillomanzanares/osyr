@@ -60,6 +60,16 @@ def listen_socket(path, host, port):
     return srv
 
 
+def stop(srv):
+    """Ends serve_forever from another thread. close() alone leaves accept() waiting for good, with its
+    thread and its socket: a thousand variants in one benchmark run reached the limit of open files."""
+    try:
+        srv.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    srv.close()
+
+
 def serve_forever(srv, to):
     while True:
         try:

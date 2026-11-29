@@ -138,7 +138,7 @@ def one(variant, run, host, port, opts):
         cmd += [work, "python3", "/run/osyr/share/driver.py", "/run/osyr/share"]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=opts.minutes * 60 + 60)
         if srv is not None:
-            srv.close()
+            relay.stop(srv)
         if gate is not None:
             gate.close()
         try:

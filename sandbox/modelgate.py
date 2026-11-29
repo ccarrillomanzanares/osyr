@@ -185,6 +185,10 @@ class Gate:
     def close(self):
         self.closed = True
         try:
+            self.srv.shutdown(socket.SHUT_RDWR)   # close() alone leaves the accept() above waiting for good
+        except OSError:
+            pass
+        try:
             self.srv.close()
             os.unlink(self.path)
         except OSError:
