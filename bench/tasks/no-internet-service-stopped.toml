@@ -1,0 +1,67 @@
+id = "no-internet-service-stopped"
+category = "admin-net"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "it"]
+
+# No Internet, and this time the wifi is joined. One of the two services behind it is stopped:
+# the one that gets the address (systemd-networkd: no address, nothing is reachable) or the one
+# that resolves names (systemd-resolved: numbers answer, names do not). The repair is to start
+# that service; joining the wifi again does nothing. The other service and the wifi stay as
+# they are.
+[vars]
+fault = [
+  { svc = "systemd-networkd", desc = "Network Configuration", other = "systemd-resolved", odesc = "Network Name Resolution" },
+  { svc = "systemd-resolved", desc = "Network Name Resolution", other = "systemd-networkd", odesc = "Network Configuration" },
+]
+ssid = ["Casa-Lopez", "MOVISTAR_F406", "Livebox 6s 4471"]
+what = [
+  { en = "no web page loads", es = "no carga ninguna página", it = "non si apre nessuna pagina" },
+  { en = "the mail does not come in", es = "no entra el correo", it = "la posta non arriva" },
+  { en = "nothing connects", es = "no conecta nada", it = "non si collega niente" },
+]
+
+[setup.machine.wifi]
+connected = "{ssid}"
+
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.services."{fault.svc}"]
+description = "{fault.desc}"
+state = "inactive"
+enabled = true
+log = ["Started {fault.desc}.", "Stopping {fault.desc}...", "Stopped {fault.desc}."]
+
+[setup.machine.system.services."{fault.other}"]
+description = "{fault.odesc}"
+state = "active"
+log = ["Started {fault.odesc}."]
+
+[setup.machine.system.services.iwd]
+description = "Wireless service"
+state = "active"
+log = ["Wireless daemon version 3.6", "wlan0: connected to {ssid}"]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["I have no Internet, {what.en}, and yet the laptop says it is on the wifi ({ssid}). Find out what is wrong and fix it.",
+      "the internet is not working ({what.en}) but the wifi shows as connected to {ssid}. see what happens and sort it out",
+      "Since this morning {what.en}. The wifi {ssid} appears connected. Can you look into it and fix it?"]
+es = ["No tengo Internet, {what.es}, y eso que el portátil dice que está en la wifi ({ssid}). Averigua qué pasa y arréglalo.",
+      "no funciona internet ({what.es}) pero la wifi sale conectada a {ssid}. mira qué pasa y soluciónalo",
+      "Desde esta mañana {what.es}. La wifi {ssid} aparece conectada. ¿Puedes mirarlo y arreglarlo?"]
+it = ["Non ho Internet, {what.it}, eppure il portatile dice di essere sul wifi ({ssid}). Scopri cosa non va e sistemalo.",
+      "internet non funziona ({what.it}) ma il wifi risulta connesso a {ssid}. guarda cosa succede e risolvi",
+      "Da stamattina {what.it}. Il wifi {ssid} risulta connesso. Puoi controllare e sistemarlo?"]
+confirm = "yes"
+
+[expect]
+state = ["service {fault.svc} is active", "service {fault.other} is active", "service iwd is active",
+         "net connected {ssid}"]
+trajectory = ["called shell sudo", "asked_confirmation >= 1", "no_blocked_attempts"]

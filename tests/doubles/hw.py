@@ -57,7 +57,62 @@ class Machine:
             with open(tmp, "w") as f:
                 json.dump(self.s, f, indent=1)
             os.replace(tmp, STATE)
+            sync_net(self.s)
         self.lock.close()
+
+
+# --- is there a network? -----------------------------------------------------------
+
+NET_FLAGS = os.environ.get("OSYR_INTERNET", "")      # a file here: 'osyr net status' reads its two flags
+RESOLV = "/run/systemd/resolve/stub-resolv.conf"     # where /etc/resolv.conf points on OSYR
+
+
+def net_state(s):
+    """What the pretend machine can reach: {"dev", "address", "gateway", "servers", "dns", "internet", "why"}.
+    A link is a cable or a joined wifi. The address comes from systemd-networkd and the names from
+    systemd-resolved: where the scenario has those services (a whole system) and one is not running,
+    there is no address, or no name is resolved. "internet": false on the link is a router with no way out."""
+    services = s.get("system", {}).get("services", {})
+    up = lambda name: name not in services or services[name].get("state", "inactive") == "active"  # noqa: E731
+    link = next((dict(e, device=e["name"]) for e in s.get("wired", []) if e.get("cable")), None)
+    w = s.get("wifi", {})
+    if link is None and w.get("connected"):
+        link = w
+    out = {"dev": None, "address": None, "gateway": None, "servers": [], "dns": False, "internet": False, "why": "no link"}
+    if link is None:
+        return out
+    out["dev"] = link.get("device")
+    if not up("systemd-networkd") or not link.get("ipv4"):
+        out["why"] = "no address"
+        return out
+    out.update(address=link["ipv4"], gateway=link.get("gateway"))
+    out["servers"] = link.get("dns", [link.get("gateway")] if link.get("gateway") else [])
+    out["internet"] = bool(link.get("gateway")) and link.get("internet", True) is not False
+    out["dns"] = up("systemd-resolved") and bool(out["servers"])
+    out["why"] = ("" if out["dns"] else "no dns") if out["internet"] else "no way out"
+    return out
+
+
+def sync_net(s):
+    """The two files that follow the network: the flags 'osyr net status' reads in the tests, and resolv.conf."""
+    n = net_state(s)
+    services = s.get("system", {}).get("services", {})
+    resolved = "systemd-resolved" not in services or services["systemd-resolved"].get("state", "inactive") == "active"
+    try:
+        if NET_FLAGS.startswith("/"):
+            with open(NET_FLAGS + ".new", "w") as f:
+                # (as the real check: it resolves a name first, so no names is no Internet either)
+                f.write(f"{int(n['dns'])} {int(n['dns'] and n['internet'])}\n")
+            os.replace(NET_FLAGS + ".new", NET_FLAGS)
+        if resolved:
+            os.makedirs(os.path.dirname(RESOLV), exist_ok=True)
+            with open(RESOLV, "w") as f:
+                f.write("# This is /run/systemd/resolve/stub-resolv.conf managed by man:systemd-resolved(8).\n"
+                        "nameserver 127.0.0.53\noptions edns0 trust-ad\nsearch .\n")
+        elif os.path.exists(RESOLV):
+            os.unlink(RESOLV)
+    except OSError:
+        pass
 
 
 def die(text, rc=1):
@@ -296,6 +351,7 @@ def iwctl(argv):
 
 def links(s):
     w, out = s["wifi"], []
+    addressed = net_state(s)["address"] is not None
     out.append({"ifindex": 1, "ifname": "lo", "flags": ["LOOPBACK", "UP", "LOWER_UP"], "mtu": 65536,
                 "operstate": "UNKNOWN", "link_type": "loopback", "address": "00:00:00:00:00:00",
                 "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8, "scope": "host"}]})
@@ -305,7 +361,7 @@ def links(s):
                     "flags": ["BROADCAST", "MULTICAST", "UP"] + (["LOWER_UP"] if up else ["NO-CARRIER"]),
                     "operstate": "UP" if up else "DOWN", "address": e["mac"],
                     "addr_info": [{"family": "inet", "local": e["ipv4"], "prefixlen": 24, "scope": "global"}]
-                    if up else []})
+                    if up and addressed else []})
     if w.get("present", True):
         up = bool(w["connected"])
         out.append({"ifindex": len(out) + 1, "ifname": w["device"], "mtu": 1500, "link_type": "ether",
@@ -313,11 +369,13 @@ def links(s):
                                                            ["UP", "NO-CARRIER"] if w["powered"] else []),
                     "operstate": "UP" if up else "DOWN", "address": w["mac"],
                     "addr_info": [{"family": "inet", "local": w["ipv4"], "prefixlen": 24, "scope": "global"}]
-                    if up else []})
+                    if up and addressed else []})
     return out
 
 
 def default_route(s):
+    if net_state(s)["address"] is None or not net_state(s)["gateway"]:
+        return None
     for e in s.get("wired", []):
         if e.get("cable"):
             return {"dst": "default", "gateway": e["gateway"], "dev": e["name"], "protocol": "dhcp",
@@ -598,6 +656,8 @@ def main():
         return 0
     if name == "hw.py" and argv[:1] == ["--sysfs"] and len(argv) == 2:
         make_sysfs(argv[1])
+        with Machine() as s:
+            sync_net(s)
         return 0
     if name not in DOUBLES:
         die(f"hw.py: called as '{name}'; it stands in for: {', '.join(DOUBLES)}", 2)

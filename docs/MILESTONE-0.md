@@ -694,6 +694,16 @@ The fourth of the four doubles, and family 9 of the list.
 - **Limits:** `OnBootSec` and the like are listed but have no next time; `systemd-analyze calendar` is not a double; the double's `crontab` is certain only as far as the image's files go (no folder, no service): it has not been compared with a booted image.
 - Tests: `timers-user` and `timers-system` in `tests/sandbox_cases.py` (27 lines) and the new assertions in `tests/bench_cases.py`.
 
+## Finding a network fault in the pretend machine (30 Nov)
+
+Family 31 of the list needed "the network doubles extended".
+
+- **The pretend network now depends on what a real one depends on** (`hw.net_state`): a link (a cable or a joined wifi), an address, which comes from `systemd-networkd`, a way out through the router, and names, which come from `systemd-resolved`. Where a scenario has those two services and one is not running, the wifi stays joined and there is no address, or numbers answer and names do not. `ip addr`, `ip route`, `/etc/resolv.conf` and `osyr net status` follow.
+- **`tests/doubles/netdiag.py`**: `ping`, `nslookup`, `traceroute`, `curl`, `wget`, `resolvectl` and `networkctl`, in every session. Before, the real ones ran with no network at all, so that after a repair `ping` still failed and a model had no way to see that it had worked. The Internet is made up: every name has an address and every page is four lines that say so.
+- **`osyr net status` tells the three faults apart** (a change to OSYR itself, `net.py`): joined with no address was "Not connected. Run: osyr net wifi scan", and is now `NET_NO_ADDRESS` with the service to look at; `NET_NO_DNS` and `NET_NO_INTERNET` had the hint "Run: osyr-diag" and now name the name service, or say that the router may be at fault and how to check. In the tests the answer comes from a file the doubles keep (`OSYR_INTERNET` may be a path). **Not yet in an image.**
+- **Family 31** (`no-internet-service-stopped`): the wifi is joined and one of the two services is stopped. Read once with the untrained 4B, four variants: 4 of 4, each in three or four calls: `osyr net status`, `systemctl status` of the service the hint names, `sudo systemctl start`, `osyr net status` again. The message does the diagnosis; without it (the old "Not connected") the first step would have been to scan for networks.
+- Tests: `net-diag` and `net-faults` in `tests/sandbox_cases.py` (28 lines).
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.

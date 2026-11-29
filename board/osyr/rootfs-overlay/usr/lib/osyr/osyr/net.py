@@ -122,10 +122,18 @@ def no_wifi():
 
 def internet_check():
     """DNS and Internet access, with short timeouts (it must not hang the bar).
-    OSYR_INTERNET (1 or 0) gives the answer in the tests, where the network is a double."""
-    fake = os.environ.get("OSYR_INTERNET")
+    OSYR_INTERNET (1 or 0, or a file that holds the two answers) gives the answer in the tests, where
+    the network is a double."""
+    fake = os.environ.get("OSYR_INTERNET", "")
     if fake in ("0", "1"):
         return fake == "1", fake == "1"
+    if fake.startswith("/"):       # a file with the two answers, "1 0": the doubles keep it (tests/doubles/hw.py)
+        try:
+            with open(fake) as f:
+                dns, inet = f.read().split()[:2]
+            return dns == "1", inet == "1"
+        except (OSError, ValueError):
+            return False, False
     dns = inet = False
     try:
         socket.setdefaulttimeout(3)
@@ -179,11 +187,21 @@ def status(check_internet=True):
                      f'{", ".join(i["ipv4"]) or "-"}{extra}')
     if default is None:
         wifi = [i for i in ifaces if i["type"] == "wifi"]
+        # Joined to a network (or with a cable in) and no address: scanning again is not the answer
+        linked = next((i for i in ifaces if i.get("ssid") or (i["type"] == "ethernet" and i["state"] == "up")), None)
+        if linked:
+            where = f'the wifi network "{linked["ssid"]}"' if linked.get("ssid") else f'the cable ({linked["name"]})'
+            return Result(False, "NET_NO_ADDRESS", data,
+                          "The address comes from the network service: systemctl status systemd-networkd",
+                          text="\n".join(lines + [f"Joined to {where}, but the laptop has no address on it."]))
         hint = "Run: osyr net wifi scan" if wifi else "Plug in a network cable."
         return Result(False, "NET_NO_LINK", data, hint, text="\n".join(lines + ["Not connected."]))
     if check_internet and not data["internet"]:
-        code = "NET_NO_DNS" if not data["dns"] else "NET_NO_INTERNET"
-        return Result(False, code, data, "Run: osyr-diag",
+        if not data["dns"]:
+            return Result(False, "NET_NO_DNS", data, "Names are resolved by a service: systemctl status systemd-resolved",
+                          text="\n".join(lines + ["Connected, but names are not being resolved (no DNS)."]))
+        return Result(False, "NET_NO_INTERNET", data, "The laptop has an address and the router answers nothing from "
+                      "outside: the fault may be the router's. Check it: ping -c 2 " + (default["gateway"] or "<router>"),
                       text="\n".join(lines + ["Connected, but no Internet access."]))
     tail = ["Internet: OK"] if check_internet else []
     return Result(True, "OK", data, text="\n".join(lines + tail))
