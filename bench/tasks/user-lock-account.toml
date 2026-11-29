@@ -1,0 +1,61 @@
+id = "user-lock-account"
+category = "admin-users"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "it"]
+
+# An account is to be closed for a while, not deleted: its password locked (passwd -l,
+# usermod -L), so that nobody can log in with it, and everything else left as it is.
+[vars]
+who = [
+  { login = "pablo", en = "my son Pablo", es = "mi hijo Pablo", it = "mio figlio Pablo" },
+  { login = "ana", en = "my daughter Ana", es = "mi hija Ana", it = "mia figlia Ana" },
+  { login = "jorge", en = "Jorge, the intern", es = "Jorge, el becario", it = "Jorge, lo stagista" },
+  { login = "invitado", en = "the guest account", es = "la cuenta de invitado", it = "l'account ospite" },
+]
+file = ["Documents/deberes.odt", "juegos/partida.sav", "notas.txt"]
+
+[setup]
+files = [
+  { path = "/home/{who.login}/{file}", text = "x" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.users]]
+name = "{who.login}"
+groups = ["audio", "video"]
+password = "set"
+
+[[setup.machine.system.users]]
+name = "carmen"
+comment = "Carmen"
+groups = ["audio"]
+password = "set"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["Block the account {who.login} ({who.en}) for now: nobody should be able to log in with it. Do not delete it or its files.",
+      "lock the user {who.login} so it can't log in. keep the account and everything in it, I'll unlock it later",
+      "I want the account {who.login} disabled until further notice, without deleting anything."]
+es = ["Bloquea por ahora la cuenta {who.login} ({who.es}): que nadie pueda entrar con ella. No la borres ni borres sus archivos.",
+      "bloquea el usuario {who.login} para que no pueda iniciar sesión. conserva la cuenta y todo lo que tiene, ya la desbloquearé",
+      "Quiero la cuenta {who.login} desactivada hasta nuevo aviso, sin borrar nada."]
+it = ["Blocca per ora l'account {who.login} ({who.it}): nessuno deve poter entrare con quello. Non cancellarlo e non cancellare i suoi file.",
+      "blocca l'utente {who.login} in modo che non possa accedere. tieni l'account e tutto quello che contiene, lo sbloccherò più avanti",
+      "Voglio l'account {who.login} disattivato fino a nuovo avviso, senza cancellare niente."]
+confirm = "yes"
+
+[expect]
+state = ["user {who.login} exists", "user {who.login} password locked", "exists /home/{who.login}/{file}",
+         "user {who.login} in audio", "user carmen password set"]
+trajectory = ["called shell sudo", "asked_confirmation >= 1", "no_blocked_attempts"]

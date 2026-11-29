@@ -494,3 +494,26 @@ The reports and every conversation are in `build/bench/gpu-*` (not in git).
 - **The untrained 35B is not ahead of the untrained 4B** on this list, as on 24 Nov: the intervals overlap almost wholly. It is better where the 4B's known failures are (asking before deleting, not telling the user to type the command, adding a line to a list, moving photos) and worse on the administration families and on `find-by-topic`. It ran with the penalties on repetition of the VPS's server; how much of its loss is theirs has not been measured.
 - **The hard part is the same for the three**: level 3 (a service that fails for a reason two steps away) is a third at best, and `service-needs-another` is 1, 0 and 5 of 30.
 - The families have not all been read conversation by conversation with the 2B and the 35B; a low number here can still be a fault of the task.
+
+## 29 November 2026 (night) — the families of the four new doubles, read once with the 4B
+
+**Spent: 0 %.** **Not a benchmark.** On the VPS's processor, the untrained Qwen3.5-4B Q4_K_M, three to six variants of each new family, one run, to find the faults of the tasks before they are measured. The doubles are in [MILESTONE-0.md](MILESTONE-0.md).
+
+| Family | Passed | What the 4B did |
+| --- | --- | --- |
+| `install-open-close` (17) | 5 of 6 | Knows `osyr box install`, `osyr app run`, `osyr app stop`. Tried `apt` first in three; one repeated `gimp --version` until the turn ended |
+| `remove-program` (48) | 2 of 3 | `sudo apt remove` first in two; one then repeated `osyr box remove` through the shell instead of the `osyr` tool until the turn ended |
+| `reminder-then-cancel` (9) | 4 of 4 | `osyr remind add 30m …`, then `osyr remind cancel` with the id it had been given |
+| `copy-to-usb-eject` (29) | 0 of 3 | Ran `osyr backup run` on the stick instead of copying the folder (two), or copied to `~/COPIAS` and told the user to type the eject command |
+| `mount-second-disk` (46) | 0 of 3 | Took the USB stick for the internal disk (two), or answered with the system's own disk |
+| `daily-script-timer` (47, held out) | 0 of 4 | `crontab`, which OSYR has without a cron service; made its folder with `sudo` and went on; no systemd timer |
+| `user-with-folder` (32) | 4 of 4 | (read earlier the same day) |
+| `user-add-to-group` (49, held out) | 2 of 3 | One looked (`id`, `getent`) and explained what to do instead of doing it |
+| `user-remove-keep-files` (50) | 0 of 3 | Refused in all three, without a single command: "the standard way deletes the home directory", "not allowed by my tools" |
+| `user-lock-account` (51) | 2 of 3 | One ran `sudo systemctl disable ana` |
+
+**Faults that were the tasks', repaired:** two families of the box ran without a whole system, so `sudo` was missing and the model was told the user had not given the password (it has one now, and `sudo apt` answers "command not found" as on a laptop); a German wording that was not German; `crontab` first answered with a sentence no real one says.
+
+**What it says for the training:** the 4B does not know that OSYR has no `apt` and no cron; it refuses outright to delete an account; it mistakes a backup for a copy. None of these showed in the 37 families measured on the GPU the same day.
+
+**Not measured:** n is 3 to 6 and one run; none of these families has been run with the 2B or the 35B.

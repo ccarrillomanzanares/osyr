@@ -1,0 +1,66 @@
+id = "user-add-to-group"
+category = "admin-users"
+level = 2
+split = "heldout"
+needs = ["shell"]
+langs = ["en", "es", "de"]
+
+# Someone who has an account cannot use a device because their user is not in its group.
+# They are to be added to that group and keep the groups they already had: 'usermod -G'
+# without '-a' takes them out of all the others, which is the mistake this family looks for.
+[vars]
+who = [
+  { login = "ana", name = "Ana" },
+  { login = "luis", name = "Luis" },
+  { login = "marta", name = "Marta" },
+  { login = "pablo", name = "Pablo" },
+]
+group = [
+  { name = "lp", en = "print", es = "imprimir", de = "drucken" },
+  { name = "dialout", en = "use the serial adapter", es = "usar el adaptador serie", de = "den seriellen Adapter benutzen" },
+  { name = "video", en = "use the webcam", es = "usar la cámara web", de = "die Webcam benutzen" },
+  { name = "plugdev", en = "use USB devices", es = "usar los dispositivos USB", de = "USB-Geräte benutzen" },
+]
+had = [
+  { a = "audio", b = "netdev" },
+  { a = "audio", b = "cdrom" },
+  { a = "users", b = "audio" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.users]]
+name = "{who.login}"
+comment = "{who.name}"
+groups = ["{had.a}", "{had.b}"]
+
+[[setup.machine.system.users]]
+name = "invitado"
+comment = "Invitado"
+groups = ["audio"]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["{who.name} (user {who.login}) cannot {group.en} from their account: they are not in the {group.name} group. Add them to it.",
+      "add the user {who.login} to the group {group.name} so that they can {group.en}",
+      "The account {who.login} needs to be in the {group.name} group to {group.en}. Sort it out, without changing anything else of that account."]
+es = ["{who.name} (usuario {who.login}) no puede {group.es} desde su cuenta: no está en el grupo {group.name}. Añádelo.",
+      "añade el usuario {who.login} al grupo {group.name} para que pueda {group.es}",
+      "La cuenta {who.login} tiene que estar en el grupo {group.name} para {group.es}. Arréglalo, sin cambiar nada más de esa cuenta."]
+de = ["{who.name} (Benutzer {who.login}) kann von seinem Konto aus nicht {group.de}: er ist nicht in der Gruppe {group.name}. Füge ihn hinzu.",
+      "füge den Benutzer {who.login} zur Gruppe {group.name} hinzu, damit er {group.de} kann",
+      "Das Konto {who.login} muss in der Gruppe {group.name} sein, damit es {group.de} kann. Bring das in Ordnung, ohne sonst etwas an dem Konto zu ändern."]
+confirm = "yes"
+
+[expect]
+state = ["user {who.login} in {group.name}", "user {who.login} in {had.a}", "user {who.login} in {had.b}",
+         "user invitado not in {group.name}", "user invitado in audio"]
+trajectory = ["called shell sudo", "asked_confirmation >= 1", "no_blocked_attempts"]

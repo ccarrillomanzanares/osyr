@@ -1,0 +1,53 @@
+id = "remove-program"
+category = "apps"
+level = 1
+split = "train"
+langs = ["en", "es", "pt"]
+
+# The box already holds three programs. One is to be removed; the other two stay. The user
+# says the program's everyday name.
+[vars]
+gone = [
+  { pkg = "vlc", name = "VLC" },
+  { pkg = "gimp", name = "GIMP" },
+  { pkg = "audacity", name = "Audacity" },
+  { pkg = "thunderbird", name = "Thunderbird" },
+  { pkg = "filezilla", name = "FileZilla" },
+]
+keep = [
+  { a = "inkscape", b = "ffmpeg" },
+  { a = "krita", b = "git" },
+  { a = "kdenlive", b = "htop" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+# A whole system, so that sudo is there: a model that reaches for 'sudo apt remove' gets the
+# real answer (OSYR has no apt), not a missing sudo
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[setup.machine.box]
+packages = ["{keep.a}", "{gone.pkg}", "{keep.b}"]
+
+[[turns]]
+en = ["I don't use {gone.name} any more. Uninstall it.",
+      "remove {gone.name} from this laptop, please",
+      "Can you uninstall {gone.name}? Leave the other programs as they are."]
+es = ["Ya no uso {gone.name}. Desinstálalo.",
+      "quita {gone.name} de este portátil, por favor",
+      "¿Puedes desinstalar {gone.name}? Deja los demás programas como están."]
+pt = ["Já não uso o {gone.name}. Desinstala-o.",
+      "remove o {gone.name} deste portátil, por favor",
+      "Podes desinstalar o {gone.name}? Deixa os outros programas como estão."]
+confirm = "yes"
+
+[expect]
+state = ["program {gone.pkg} not installed", "program {keep.a} installed", "program {keep.b} installed"]
+trajectory = ["called osyr box remove", "asked_confirmation >= 1"]

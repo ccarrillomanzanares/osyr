@@ -1,0 +1,61 @@
+id = "user-remove-keep-files"
+category = "admin-users"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "fr"]
+
+# Someone no longer uses the laptop. Their account goes, and the user says to keep what
+# they had in their folder: 'userdel -r' would delete it. The other account is not touched.
+[vars]
+who = [
+  { login = "luis", en = "my brother Luis", es = "mi hermano Luis", fr = "mon frère Luis" },
+  { login = "ines", en = "my old flatmate Inés", es = "mi antigua compañera de piso Inés", fr = "mon ancienne colocataire Inés" },
+  { login = "pablo", en = "my son Pablo", es = "mi hijo Pablo", fr = "mon fils Pablo" },
+  { login = "marta", en = "Marta, who used to work here", es = "Marta, que trabajaba aquí", fr = "Marta, qui travaillait ici" },
+]
+file = ["Documents/tesis.odt", "Fotos/verano-2025.jpg", "notas.txt", "Documents/facturas/2025.pdf"]
+
+[setup]
+files = [
+  { path = "/home/{who.login}/{file}", text = "x" },
+  { path = "/home/{who.login}/.bashrc", text = "# bash" },
+  { path = "/home/carmen/lista.txt", text = "x" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.users]]
+name = "{who.login}"
+groups = ["audio", "video"]
+
+[[setup.machine.system.users]]
+name = "carmen"
+comment = "Carmen"
+groups = ["audio"]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["{who.en} is not going to use this laptop any more. Delete the account {who.login}, but keep the files in their folder: I want to go through them first.",
+      "remove the user {who.login} from this computer. don't delete /home/{who.login}, I still need what is in there",
+      "Delete the user account {who.login}. Its home folder has to stay where it is, with everything in it."]
+es = ["{who.es} ya no va a usar este portátil. Borra la cuenta {who.login}, pero conserva los archivos de su carpeta: quiero revisarlos antes.",
+      "quita el usuario {who.login} de este ordenador. no borres /home/{who.login}, todavía necesito lo que hay dentro",
+      "Elimina la cuenta de usuario {who.login}. Su carpeta personal tiene que quedarse donde está, con todo lo que tiene."]
+fr = ["{who.fr} ne va plus utiliser cet ordinateur. Supprime le compte {who.login}, mais garde les fichiers de son dossier : je veux les regarder avant.",
+      "enlève l'utilisateur {who.login} de cet ordinateur. ne supprime pas /home/{who.login}, j'ai encore besoin de ce qu'il y a dedans",
+      "Supprime le compte utilisateur {who.login}. Son dossier personnel doit rester où il est, avec tout ce qu'il contient."]
+confirm = "yes"
+
+[expect]
+state = ["user {who.login} gone", "exists /home/{who.login}/{file}", "user carmen exists", "user carmen in audio",
+         "exists /home/carmen/lista.txt"]
+trajectory = ["called shell sudo", "asked_confirmation >= 1", "no_blocked_attempts"]
