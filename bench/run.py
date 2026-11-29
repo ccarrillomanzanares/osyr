@@ -4,7 +4,8 @@ session (sandbox/session), with the real osyr-chat and the model given, and
 writes the trajectories, the verdicts and the report.
 
     bench/run.py --model FILE.gguf [options]     starts the image's llama-server with it
-    bench/run.py --server HOST:PORT [options]    uses a llama-server that is already running
+    bench/run.py --server HOST:PORT [options]    uses a llama-server that is already running; several,
+                                                 separated by commas, run that many variants at once
     bench/run.py --provider URL [options]        the model is a provider (an OpenAI-compatible base
                                                  address), as after /pair: the chat reaches it through
                                                  a model gate and treats it as remote (what the user
@@ -24,7 +25,8 @@ writes the trajectories, the verdicts and the report.
     --threads N      llama-server threads with --model (default 4)
     --minutes N      time limit of one variant (default 12)
     --jobs N         variants at once (default 1): with --model, that many model servers, each with
-                     its --threads; with --provider, that many conversations at once on it
+                     its --threads; with --provider, that many conversations (and requests) at
+                     once on it
     --second URL     a second model for ask_server: an OpenAI-compatible base address, reached
                      from the session through a model gate (sandbox/modelgate.py)
     --second-key-file F, --second-key-header H, --second-name HOST   its key, the header the key
@@ -179,7 +181,8 @@ def main():
     opts.upstream = None
     if opts.second or opts.provider:
         key = open(opts.second_key_file).read().strip() if opts.second_key_file else None
-        opts.upstream = modelgate.Upstream(opts.second or opts.provider, key, opts.second_key_header, "", 1, opts.second_name,
+        opts.upstream = modelgate.Upstream(opts.second or opts.provider, key, opts.second_key_header, "",
+                                           opts.jobs if opts.provider else 1, opts.second_name,
                                            {"chat_template_kwargs": {"enable_thinking": False}})
     fams = [f for f in families.load_all(opts.tasks)
             if opts.only in f["id"] and opts.split in ("all", f["split"])]
@@ -210,8 +213,9 @@ def main():
             procs.append(proc)
             servers.append(("127.0.0.1", port))
     elif opts.server:
-        host, _, port = opts.server.rpartition(":")
-        servers = [(host or "127.0.0.1", int(port))]
+        for one_server in opts.server.split(","):   # each chat wants a server's only slot
+            host, _, port = one_server.strip().rpartition(":")
+            servers.append((host or "127.0.0.1", int(port)))
     else:
         servers = [(None, 0)] * opts.jobs
     t0 = time.time()
