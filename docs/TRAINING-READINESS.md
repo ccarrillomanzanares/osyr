@@ -11,7 +11,7 @@ The "first priority" features of the plan are all built: the shell with protecti
 | Piece | State |
 | --- | --- |
 | Tools | `osyr(command)`, `shell(command, timeout)`, `clipboard(action, text)`, `remember(text)`, `look(question)`. Off by default: `write(path, content)` and `edit(path, old, new)` (`OSYR_WRITE=1`). Only for the local model and only when a second model is set up: `ask_server(task)` |
-| Fixed prompt, measured on 24 Nov with the 4B's tokenizer | **2,000 tokens** with the shell (1,696 without it; 2,353 with the write tools too), after cutting 150 on 24 Nov. With `ask_server` offered, 113 more: 2,113, over the limit of 2,000 only on machines with a second model. The limit is 1,500 after the fine-tuning |
+| Fixed prompt, measured on 24 Nov with the 4B's tokenizer | **2,000 tokens** with the shell (1,696 without it; 2,353 with the write tools too), after cutting 150 on 24 Nov. With `ask_server` offered, 113 more: 2,113, inside the limit of 2,150 that machines with a second model have since 29 Nov (2,000 everywhere else). The limit is 1,500 after the fine-tuning |
 | Commands inside `osyr` | The list is written in the tool description; anything else is refused before running (`USAGE`) and goes back to the model with a hint |
 | Confirmation | Every `osyr` command that is not in the read-only list, and every shell command that changes something, asks: yes, always (a saved permission), or no. A "no" is final for the rest of the turn. Sensitive commands ask a second time with what the command explains (`CONFIRM_REQUIRED`). Destructive shell commands are blocked (`BLOCKED`) |
 | Tool output | JSON, trimmed to 4,000 characters; the shell's whole output is saved to a file the result names |
@@ -87,10 +87,10 @@ One disposable session per task: the image's root read-only, a home folder in me
 
 ## Missing before the freeze
 
-1. The small model chosen (4B or 2B), by measuring on real tasks.
-2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system. Programming, music and video and office documents are covered by installing programs in the box.
-3. How administration tasks are run: the doubles of the prototype, grown to cover users, mounts and timers (processes and the clock are in since 24 Nov), or a virtual machine per task.
-4. `ask_server` in the prompt of machines with a second model: 113 tokens over the limit there.
+1. The small model chosen (4B or 2B), by measuring on real tasks. The criterion (29 Nov): the one that solves more tasks, whatever the wait.
+2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system: Carlos tries it himself with a guided test that is prepared for him, and what fails is repaired when it is needed. Programming, music and video and office documents are covered by installing programs in the box.
+3. The doubles of the administration prototype grown to cover users and permissions, external disks and USB, scheduled tasks and programs in the box (decided on 29 Nov: all four in the first round; processes and the clock are in since 24 Nov). The tasks run on the doubles on the VPS; whether a group of them is repeated on the real image when an instance is rented is still open.
+4. Done on 29 Nov by decision: the limit is 2,150 tokens on machines with a second model, so `ask_server` fits.
 5. An image built with all of this, and its tests in the virtual machine.
 6. The decisions below.
 

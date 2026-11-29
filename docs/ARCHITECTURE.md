@@ -14,7 +14,7 @@ The difference from the previous system is not the base but the design order: th
 | Base | LFS 13 + sven (Arch packages) | Buildroot, immutable image with A/B update |
 | Extra software | sven over the root, which gets modified | A Debian container per user (`osyr box`) |
 | Agent interface | 29 tools, free-text output | 3 fixed tools (`osyr`, `clipboard`, `look`): almost everything goes through the `osyr` CLI with JSON |
-| Fixed prompt | ~7,000 tokens with 8K of context | ≤ 2,000 tokens until the model is fine-tuned; ≤ 1,500 after |
+| Fixed prompt | ~7,000 tokens with 8K of context | ≤ 2,000 tokens until the model is fine-tuned (2,150 on machines with a second model, for `ask_server`); ≤ 1,500 after |
 | Local model | Qwen3.5-9B Q4 (6.2 GB) | Qwen3.5-4B fine-tuned for OSYR |
 | Server model | Qwen3.6-35B-A3B untrained | Qwen3.6-35B-A3B fine-tuned (and teacher of the 4B) |
 | Kept | — | Local + server, voice and vision, WarGames look |
