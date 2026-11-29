@@ -4,7 +4,8 @@ process tools (ps, pgrep, pidof, top, uptime, kill, pkill, killall) and
 timedatectl, so that the tasks of a system administrator (a service that
 fails, a log to read, a disk that is full, a program that hogs the processor)
 can be set up and checked with no real system.
-A prototype: see docs/TRAINING-READINESS.md.
+A prototype: see docs/TRAINING-READINESS.md. The users, the groups and the owners of
+files are in accounts.py, under the same names and the same sudo.
 
 One program under several names, like hw.py and in the same state file
 ($OSYR_DOUBLES_STATE, from the scenario). The pretend system is the
@@ -63,6 +64,7 @@ import zlib
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from hw import Machine, die  # noqa: E402
+import accounts  # noqa: E402
 
 ROOT = os.environ.get("OSYR_DOUBLE_ROOT") == "1"
 HOST = "osyr"
@@ -1140,7 +1142,7 @@ def daemon(argv):
 
 DOUBLES = {"systemctl": systemctl, "journalctl": journalctl, "df": df, "du": du, "sudo": sudo,
            "ps": ps, "pgrep": pgrep, "pidof": pidof, "top": top, "uptime": uptime, "kill": kill, "pkill": pkill,
-           "killall": killall, "timedatectl": timedatectl, "daemon": daemon}
+           "killall": killall, "timedatectl": timedatectl, "daemon": daemon, **accounts.DOUBLES}
 
 
 def main():

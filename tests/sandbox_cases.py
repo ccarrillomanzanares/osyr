@@ -142,7 +142,8 @@ def admin(tmp):
                   "needs": [{"any": [{"exists": "/etc/ssl/old.pem"}, {"file": "/etc/nginx.conf", "contains": "new.pem"}]}]}},
         "disks": [{"mount": "/home", "device": "/dev/sda3", "size": "20G", "other": "12G", "track": "/home/osyr"}],
         "processes": [{"pid": 3120, "name": "ffmpeg", "cmd": "ffmpeg -i a.mp4 b.mkv", "cpu": 97.3},
-                      {"name": "stuck", "ignores_term": True}]}
+                      {"name": "stuck", "ignores_term": True}],
+        "users": [{"name": "ana", "comment": "Ana Ruiz", "groups": ["audio"]}], "groups": {"familia": ["ana"]}}
     with open(f"{share}/scenario.json", "w") as f:
         json.dump(scenario, f)
     d = tempfile.mkdtemp(dir=tmp)
@@ -185,6 +186,21 @@ def admin(tmp):
         systemctl is-enabled nginx; sudo systemctl enable nginx >/dev/null 2>&1; systemctl is-enabled nginx
         journalctl --disk-usage | grep -c 16.0M; journalctl --vacuum-size=100M 2>&1 | grep -c 'Permission denied'
         sudo journalctl --vacuum-time=2d | grep -c 'freed 0B'
+        echo "--- accounts"
+        grep -c '^ana:x:1001:1001:Ana Ruiz:/home/ana:/bin/bash$' /etc/passwd; id ana
+        useradd luis 2>&1 | grep -c 'Permission denied'
+        sudo useradd -m -G familia,audio -c Luis luis; id -nG luis; [ -d /home/luis ] && echo home
+        sudo useradd luis 2>&1 | grep -c 'already exists'; sudo useradd -G nogroup pepe 2>&1 | grep -c 'does not exist'
+        sudo usermod -aG wheel ana; groups ana; sudo gpasswd -d ana audio | grep -c Removing; id -nG ana
+        echo 'luis:Clave-123' | sudo chpasswd; sudo passwd -S luis | cut -d' ' -f1-2
+        sudo passwd -l luis >/dev/null; sudo passwd -S luis | cut -d' ' -f2; grep -c '^luis:!' /etc/shadow
+        sudo groupadd proyecto; getent group proyecto | cut -d: -f1,4; sudo adduser ana proyecto >/dev/null
+        getent group proyecto | cut -d: -f4
+        mkdir -p /srv/fotos/2024; touch /srv/fotos/2024/a.jpg; ls -ld /srv/fotos | awk '{print $3":"$4}'
+        chown ana /srv/fotos 2>&1 | grep -c 'not permitted'; sudo chown -R ana:familia /srv/fotos
+        ls -l /srv/fotos/2024 | awk 'NR==2{print $3":"$4" "$NF}'; ls -ld /home/luis ~ | awk '{print $3}' | tr '\n' ' '; echo
+        sudo userdel -r luis; id luis 2>&1 | grep -c 'no such user'; [ -d /home/luis ] || echo gone
+        sudo userdel osyr 2>&1 | grep -c 'currently used'; id -un; ls /srv/fotos
     """
     p = subprocess.run([f"{ROOT}/sandbox/session", "--system", "--share", share, "--env",
                         "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "sh", "-c", script],
@@ -205,7 +221,11 @@ def admin(tmp):
                                        "came-back"], procs)
     clock = part("--- clock")[:part("--- clock").index("--- daemon")] if "--- daemon" in rest else []
     check("admin-clock", clock == ["3", "1", "Asia/Tokyo", "JST", "no", "inactive", "1"], clock)
-    check("admin-any-need", part("--- any") == ["failed", "active", "disabled", "enabled", "1", "1", "1"], part("--- any"))
+    check("admin-any-need", part("--- any")[:7] == ["failed", "active", "disabled", "enabled", "1", "1", "1"], part("--- any"))
+    check("admin-accounts", part("--- accounts") == [
+        "1", "uid=1001(ana) gid=1001(ana) groups=1001(ana),29(audio),1002(familia)", "1", "luis audio familia", "home",
+        "1", "1", "ana : ana wheel audio familia", "1", "ana wheel familia", "luis P", "L", "1", "proyecto:", "ana",
+        "root:root", "1", "ana:familia a.jpg", "luis osyr ", "1", "gone", "1", "osyr", "2024"], part("--- accounts"))
     check("admin-daemon", part("--- daemon")[:10] == ["1", "cupsd: Unknown directive Lisen", "rc=1", "commented out: 0", "1", "1", "1", "inactive", "active", "1"], part("--- daemon"))
     # Without --system the image's files cannot be changed and these doubles are not there
     out = session(tmp, "touch /usr/bin/anything 2>&1; command -v systemctl")

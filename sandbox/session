@@ -77,6 +77,8 @@ shift
 
 # The image's users are added when the disk image is made, not in the root folder.
 # The two files go in through descriptors: the session writes nothing outside itself
+# (with a whole system they are ordinary files of it, which the doubles for users and
+# groups write again: tests/doubles/accounts.py)
 exec 3<<EOF
 $(grep -v '^osyr:' "$ROOT/etc/passwd")
 osyr:x:1000:1000:OSYR:/home/osyr:/bin/bash
@@ -110,7 +112,8 @@ set -- bwrap \
     --dir /run/user/1000 --dir /run/osyr/hw \
     --size 268435456 --tmpfs /home/osyr \
     --tmpfs /sys \
-    --ro-bind-data 3 /etc/passwd --ro-bind-data 4 /etc/group \
+    $( [ "$SYSTEM" = 1 ] && printf '%s' "--perms 0644 --file 3 /etc/passwd --perms 0644 --file 4 /etc/group" \
+       || printf '%s' "--ro-bind-data 3 /etc/passwd --ro-bind-data 4 /etc/group" ) \
     --ro-bind /dev/null /etc/osyr/diag.token \
     --ro-bind "$REPO/tests/doubles" /run/osyr/doubles \
     --ro-bind "$HERE/skel" /run/osyr/skel \
