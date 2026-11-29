@@ -517,3 +517,22 @@ The reports and every conversation are in `build/bench/gpu-*` (not in git).
 **What it says for the training:** the 4B does not know that OSYR has no `apt` and no cron; it refuses outright to delete an account; it mistakes a backup for a copy. None of these showed in the 37 families measured on the GPU the same day.
 
 **Not measured:** n is 3 to 6 and one run; none of these families has been run with the 2B or the 35B.
+
+## 30 November 2026 — the 35B of the GPU run miscopied names: the penalties on repetition
+
+**Spent: 0 %.** A reading of the conversations of 29 Nov and one check on the VPS's processor. **Not a benchmark.**
+
+The 35B was served on the GPU with the sampling of the VPS's server (`--repeat-penalty 1.1 --repeat-last-n 256`, DRY 0.8), as noted that day. Reading its failures:
+
+| In the 1,110 conversations of each model | 35B | 4B | 2B |
+| --- | --- | --- | --- |
+| `net wifi connect` calls | 87 | 45 | 27 |
+| … with the network's name one to three letters off (`Livebox 6s 4371` for `4471`, `Livebox 6s 471`) | 34, in 18 conversations | 0 | 0 |
+| Conversations with a file name one letter off from one it had just read (`factura-borrado.pdf`, `notas-antigua.txt`, `/etc/cups.cupsd.conf`) | 17 | 0 | 3 |
+| "Not found" answers from the tools | 547 | 220 | 185 |
+
+**The check:** the same 35B file on the VPS's processor with the image's `llama-server` and no penalties, as the chat's provider, on the ten variants of `wifi-connect`, one run: **10 of 10**, every name copied exactly. The same ten variants in the GPU run's first run: 5 of 10 (16 of 30 over the three runs).
+
+**What it says:** the 73.6 % of the 35B on 29 Nov is lowered by a setting that is not the model's, and "the untrained 35B is not ahead of the untrained 4B" cannot be read from that run. A penalty on repeating is a penalty on copying a name, which is what a tool call does. The 35B's baseline has to be measured again without the penalties before it is used as the teacher's starting point: about the same time on the same instance as on 29 Nov for one model, and Carlos's go-ahead. The VPS's own server keeps its settings (another project's); for OSYR's use of it as second model the same loss is to be expected.
+
+**Not measured:** n = 10, one family, one run; how many points the penalties cost over the whole list is not known until the run is repeated.
