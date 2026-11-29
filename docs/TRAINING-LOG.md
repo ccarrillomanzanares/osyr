@@ -490,7 +490,7 @@ The reports and every conversation are in `build/bench/gpu-*` (not in git).
 
 ### What it says
 
-- **The 2B is far behind the 4B untrained**: 49 % against 76 %, and nothing at all in ten families (the services, the processes, packing a folder, moving photos). The choice of the small model is by tasks solved after training (decision of 29 Nov), so this is the starting point, not the verdict.
+- **The 2B is far behind the 4B untrained**: 49 % against 76 %, and nothing at all in nine families (the services, the processes, packing a folder, moving photos). The choice of the small model is by tasks solved after training (decision of 29 Nov), so this is the starting point, not the verdict.
 - **The untrained 35B is not ahead of the untrained 4B** on this list, as on 24 Nov: the intervals overlap almost wholly. It is better where the 4B's known failures are (asking before deleting, not telling the user to type the command, adding a line to a list, moving photos) and worse on the administration families and on `find-by-topic`. It ran with the penalties on repetition of the VPS's server; how much of its loss is theirs has not been measured.
 - **The hard part is the same for the three**: level 3 (a service that fails for a reason two steps away) is a third at best, and `service-needs-another` is 1, 0 and 5 of 30.
 - The families have not all been read conversation by conversation with the 2B and the 35B; a low number here can still be a fault of the task.
