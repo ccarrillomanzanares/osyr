@@ -1,6 +1,6 @@
 # Training readiness — inventory
 
-13 November 2026, brought up to date on 24 November · **Partial.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is the part the repository can answer by itself, at the code of 24 November (after v0.33.0). It becomes the frozen description of the interface when stage 0 ends.
+13 November 2026, brought up to date on 24 and 29 November · **Partial.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is the part the repository can answer by itself, at the code of 24 November (after v0.33.0). It becomes the frozen description of the interface when stage 0 ends.
 
 ## Verdict today
 
@@ -68,14 +68,14 @@ This decides how many instances can run in parallel in containers.
 | Files, memory, help | **Yes** | The session's home folder, in memory |
 | Sound, wifi and network, Bluetooth, displays | **Yes, since 23 Nov** | The doubles of `tests/doubles` (`wpctl`, `pw-dump`, `pw-play`, `busctl`, `iwctl`, `ip`, `swaymsg`), with the machine in one JSON file per scenario |
 | The shell | **Yes** | Inside the disposable session (`sandbox/session`): no network, a read-only system, nothing kept |
-| Disks | Partly: `OSYR_MEDIA` moves the mount folder; ejecting needs the real helper | `/run/media`, `sudo` |
+| Disks | **Yes, since 29 Nov**: USB sticks and a second disk are doubles (`tests/doubles/disks.py`); `osyr disk` is the real code, reading the mounts from `OSYR_MOUNTS`, and its eject runs the real helper | `lsblk`, `blkid`, `findmnt`, `mount`, `umount`, `lsusb`, `dmesg` |
 | Browser | Not in the session: it has no network and no display. With a headless browser and pages served locally it could | WebDriver |
 | Looking at the screen | Yes with a fixed image (`look --file`) and a vision server; not in the session today | `grim`, the model |
-| Reminders | **No**: they are systemd timers | `systemd-run`, `systemctl` |
+| Reminders and scheduled tasks | **Yes, since 29 Nov** (`tests/doubles/timers.py`): what is scheduled is kept, listed and cancelled; nothing ever fires | `systemd-run`, `systemctl` on timers and `--user`, `crontab` |
 | Services, logs, disk usage, `sudo` | **A prototype since 24 Nov**: `sandbox/session --system` (every file of the image can be changed, in memory) and the doubles of `tests/doubles/admin.py` | `systemctl`, `journalctl`, `df`, `du`, `sudo` |
 | Processes and the clock | **A prototype since 24 Nov**, in the same doubles: a made-up list of processes (the ones every OSYR laptop has, one per active service, the scenario's own) that can be listed and ended, and a time zone and synchronisation that follow the clock's service. Nothing really runs: `/proc/<pid>` and `htop` do not show them | `ps`, `pgrep`, `pidof`, `top`, `uptime`, `kill`, `pkill`, `killall`, `timedatectl` |
-| Users, mounts, timers, packages | **No** | `useradd`, `mount`, `systemd-run`, `apt` |
-| Installing software and applications | **No** in the session (`podman` needs what the container does not have); tested in the virtual machine | `podman`, `sway` |
+| Users, groups and owners | **Yes, since 29 Nov** (`tests/doubles/accounts.py`) | `useradd`, `usermod`, `userdel`, `passwd`, `gpasswd`, `id`, `getent`, `chown`, `ls -l` and the rest |
+| Installing software and applications | **Yes, since 29 Nov**: a `podman` double with a catalogue of Debian packages (`tests/doubles/box.py`) under the real `osyr box` and `osyr app`, and windows and workspaces in the `swaymsg` double. The real thing is tested in the virtual machine | `podman`, `swaymsg` |
 | Backups | Partly: `rsync` to any folder | `rsync` |
 | Voice | Partly: recognition and speech run on files; recording does not | `pw-record` |
 
@@ -89,7 +89,7 @@ One disposable session per task: the image's root read-only, a home folder in me
 
 1. The small model chosen (4B or 2B), by measuring on real tasks. The criterion (29 Nov): the one that solves more tasks, whatever the wait.
 2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system: Carlos tries it himself, with no test written for it, and says so if it fails; it is repaired then. Programming, music and video and office documents are covered by installing programs in the box.
-3. The doubles of the administration prototype grown to cover users and permissions, external disks and USB, scheduled tasks and programs in the box (decided on 29 Nov: all four in the first round; processes and the clock are in since 24 Nov). The tasks run on the doubles on the VPS; whether a group of them is repeated on the real image when an instance is rented is still open.
+3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The tasks run on the doubles on the VPS; whether a group of them is repeated on the real image when an instance is rented is still open. One decision came out of it: the image has `crontab` and no cron.
 4. Done on 29 Nov by decision: the limit is 2,150 tokens on machines with a second model, so `ask_server` fits.
 5. An image built with all of this, and its tests in the virtual machine.
 6. The decisions below.
