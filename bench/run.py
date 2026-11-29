@@ -14,7 +14,7 @@ writes the trajectories, the verdicts and the report.
                                                  --second-name
 
     --tasks DIR      the families (default: bench/tasks)
-    --only TEXT      only the families whose id contains TEXT
+    --only TEXT      only the families whose id contains TEXT (several, with commas: any of them)
     --split S        train | heldout | all (default all)
     --variants N     variants per family (default 10: the benchmark's own)
     --runs N         times every variant is run (default 3)
@@ -187,7 +187,7 @@ def main():
                                            opts.jobs if opts.provider else 1, opts.second_name,
                                            {"chat_template_kwargs": {"enable_thinking": False}})
     fams = [f for f in families.load_all(opts.tasks)
-            if opts.only in f["id"] and opts.split in ("all", f["split"])]
+            if any(t in f["id"] for t in opts.only.split(",")) and opts.split in ("all", f["split"])]
     have = {"shell"} if not opts.no_shell else set()
     have |= {"write"} if opts.write else set()
     have |= {"server"} if opts.second else set()
