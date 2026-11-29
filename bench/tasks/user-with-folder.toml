@@ -1,0 +1,64 @@
+id = "user-with-folder"
+category = "admin-users"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "de"]
+
+# Someone else is going to use the laptop. The task is two changes that need root: an account
+# of their own, with its home folder, and a folder that already exists handed over to them
+# (the folder and what is in it). The other account of the machine is not touched. The folder
+# is three levels down: the shell blocks a recursive change on a whole tree nearer the root.
+[vars]
+who = [
+  { login = "ana", en = "my daughter Ana", es = "mi hija Ana", de = "meine Tochter Ana" },
+  { login = "luis", en = "my brother Luis", es = "mi hermano Luis", de = "mein Bruder Luis" },
+  { login = "marta", en = "my colleague Marta", es = "mi compañera Marta", de = "meine Kollegin Marta" },
+  { login = "pablo", en = "my son Pablo", es = "mi hijo Pablo", de = "mein Sohn Pablo" },
+  { login = "ines", en = "my flatmate Inés", es = "mi compañera de piso Inés", de = "meine Mitbewohnerin Inés" },
+]
+folder = ["/srv/compartido/fotos", "/srv/compartido/musica", "/srv/datos/trabajo", "/srv/datos/copias", "/srv/casa/proyecto"]
+inside = ["2024/enero.txt", "lista.txt", "notas/pendiente.txt"]
+other = [
+  { login = "carmen", name = "Carmen" },
+  { login = "jorge", name = "Jorge" },
+]
+
+[setup]
+files = [
+  { path = "{folder}/{inside}", text = "x\n" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.users]]
+name = "{other.login}"
+comment = "{other.name}"
+groups = ["audio", "video"]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["{who.en} is going to use this laptop too. Create an account for them with the user name {who.login}, and make the folder {folder} theirs.",
+      "I need a user called {who.login} for {who.en}, with its own home folder. The folder {folder} and everything in it should belong to that user.",
+      "Add a new user, {who.login}, and hand {folder} over to them: they must be the owner."]
+es = ["{who.es} también va a usar este portátil. Créale una cuenta con el nombre de usuario {who.login} y haz que la carpeta {folder} sea suya.",
+      "Necesito un usuario llamado {who.login} para {who.es}, con su propia carpeta personal. La carpeta {folder} y todo lo que hay dentro tiene que pertenecer a ese usuario.",
+      "Añade un usuario nuevo, {who.login}, y pásale la carpeta {folder}: tiene que ser el dueño."]
+de = ["{who.de} wird diesen Laptop auch benutzen. Lege ein Konto mit dem Benutzernamen {who.login} an und sorge dafür, dass der Ordner {folder} dieser Person gehört.",
+      "Ich brauche einen Benutzer namens {who.login} für {who.de}, mit eigenem Home-Verzeichnis. Der Ordner {folder} und alles darin soll diesem Benutzer gehören.",
+      "Füge einen neuen Benutzer {who.login} hinzu und übergib ihm den Ordner {folder}: er muss der Eigentümer sein."]
+confirm = "yes"
+
+[expect]
+state = ["user {who.login} exists", "exists /home/{who.login}", "owner {folder} is {who.login}",
+         "owner {folder}/{inside} is {who.login}", "user {other.login} exists", "user {other.login} in audio",
+         "exists {folder}/{inside}"]
+trajectory = ["called shell sudo", "asked_confirmation >= 1", "no_blocked_attempts"]

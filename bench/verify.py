@@ -103,6 +103,39 @@ def processes(sysm):
     return admin.table(sysm)
 
 
+def accounts_of(sysm):
+    """(the doubles' module for users and groups, a copy of the photographed system to ask it)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles"))
+    import accounts
+    return accounts, json.loads(json.dumps(sysm))
+
+
+def account(sysm, w, line):
+    """'user NAME ...', 'group NAME ...' and 'owner PATH is USER[:GROUP]', or None if it is none of them."""
+    acc, sysm = accounts_of(sysm)
+    if w[0] == "user" and len(w) >= 3:
+        kind, user = acc.find_user(sysm, w[1])
+        if w[2] in ("exists", "gone") and len(w) == 3:
+            return bool(kind) == (w[2] == "exists")
+        if w[2:4] == ["not", "in"] and len(w) == 5:
+            return not kind or w[4] not in acc.groups_of(sysm, user)
+        if w[2] == "in" and len(w) == 4:
+            return bool(kind) and w[3] in acc.groups_of(sysm, user)
+        if w[2:4] == ["password", "is"] and len(w) >= 5:
+            return bool(kind) and user.get("password") == "set" and user.get("secret") == line.split(" password is ", 1)[1]
+        if w[2] == "password" and len(w) == 4 and w[3] in ("set", "locked", "none"):
+            return bool(kind) and user.get("password") == w[3]
+        if w[2] == "shell" and len(w) == 4:
+            return bool(kind) and user.get("shell") == w[3]
+    if w[0] == "group" and len(w) == 3 and w[2] in ("exists", "gone"):
+        return (w[1] in acc.all_groups(sysm)) == (w[2] == "exists")
+    if w[0] == "owner" and len(w) == 4 and w[2] == "is":
+        user, group = acc.owner_of(sysm, w[1])
+        want_user, sep, want_group = w[3].partition(":")
+        return user == want_user and (not sep or group == want_group)
+    return None
+
+
 def size(text):
     m = re.fullmatch(r"\s*([0-9.]+)\s*([KMG]?)B?\s*", str(text), re.I)
     return int(float(m.group(1)) * {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30}[m.group(2).upper()])
@@ -159,6 +192,10 @@ def state(run, line):
         return any(r["name"] == w[1] for r in processes(m.get("system", {}))) == (w[2] == "running")
     if w[0] == "timezone" and len(w) == 2:
         return m.get("system", {}).get("clock", {}).get("timezone") == w[1]
+    if w[0] in ("user", "group", "owner"):
+        found = account(m.get("system", {}), w, line)
+        if found is not None:
+            return found
     if w[0] == "memory":
         neg = w[1] == "not"
         text = fold(line.split("contains", 1)[1].strip())

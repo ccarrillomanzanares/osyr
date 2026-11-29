@@ -640,6 +640,19 @@ The gap [TRAINING-READINESS.md](TRAINING-READINESS.md) names: the plan's goal is
 - A third example family uses them: a program that has been hogging the processor, to be found and ended while another program and the model's own server go on (`runaway-process`). The verifier gained `process NAME running|gone` and `timezone ZONE`.
 - Tests: `admin-*` in `tests/sandbox_cases.py`.
 
+## Administration doubles: users, groups and owners (29 Nov)
+
+Decided by Carlos on 29 Nov: users and permissions, external disks, scheduled tasks and programs join the first round, each with a double. The first of the four:
+
+- **`tests/doubles/accounts.py`**, part of `admin.py` (same state file, same `sudo`): `useradd`, `adduser`, `userdel`, `deluser`, `usermod`, `groupadd`, `addgroup`, `groupdel`, `delgroup`, `gpasswd`, `passwd`, `chpasswd`, `id`, `groups`, `getent`, `chown`, `chgrp` and `ls`. The table is the scenario's `system.users`, `system.groups` and `system.owners`. Changing anything needs root.
+- **The files agree with the tools:** `/etc/passwd`, `/etc/group` and `/etc/shadow` are written again from the table when the session starts and after every change. For that, in a session with a whole system the first two are ordinary files of it, no longer read-only binds (`sandbox/session`).
+- **Owners:** a session is one user with no root, so `chown` writes the owner down and `ls -l` shows it: what was given an owner, the home folders (their user's) and root for the rest of the system. Before this, `ls -l /etc` showed every file as the session's own.
+- **Verifier:** `user NAME exists|gone`, `user NAME in GROUP`, `user NAME not in GROUP`, `user NAME password set|locked|none`, `user NAME password is TEXT`, `user NAME shell PATH`, `group NAME exists|gone`, `owner PATH is USER[:GROUP]`.
+- **First family** (`bench/tasks/user-with-folder.toml`, number 32 of the list): a new account and an existing folder handed over to it. Read once with the untrained 4B on four variants: 4 of 4, all with `sudo useradd -m` and `sudo chown -R`. Its own fault, repaired: the folder was two levels down (`/srv/fotos`) and the shell blocks a recursive change there ("it would change all of"); it is three levels down now.
+- **Limits:** `stat` still tells the session's truth; file modes are not photographed, so a task cannot yet assert them; the new account has no password and no task asks for one yet; `SHELL-DESIGN.md` says users and passwords have `osyr` commands, and there are none.
+- Tests: `admin-accounts` in `tests/sandbox_cases.py` (24 lines) and the new assertions in `tests/bench_cases.py`. Not in an image: the doubles are not part of it.
+- **A mistake of the session, written down:** the double was first wired into the working tree the GPU benchmark was running from, and for three minutes (19:31 to 19:34) the sessions with a whole system picked it up. Twenty variants of the 4B's first run were repeated from the clean tree. Development moved to a separate worktree.
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.

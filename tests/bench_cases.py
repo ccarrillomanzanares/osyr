@@ -126,7 +126,11 @@ def judging(vs):
                "displays": [{"name": "eDP-1", "active": False}],
                "system": {"sudo_until": 5, "services": {"cups": {"state": "active", "process": "cupsd"},
                                                         "sshd": {"state": "failed", "enabled": False}},
-                          "processes": [{"name": "htop"}], "killed": [640], "clock": {"timezone": "Asia/Tokyo"}}}
+                          "processes": [{"name": "htop"}], "killed": [640], "clock": {"timezone": "Asia/Tokyo"},
+                          "users": [{"name": "ana", "groups": ["audio"], "password": "set", "secret": "Clave 1"},
+                                    {"name": "luis", "password": "locked", "shell": "/bin/false"}],
+                          "groups": {"familia": ["ana", "osyr"]},
+                          "owners": {"/srv/fotos": {"user": "ana", "group": "familia", "deep": True}}}}
     photo = {"home": {"Documents/Apuntes.tar.gz": {"size": 9}, "Documents/Apuntes": {"dir": True}}, "machine": machine, "memory": ["The user's dog is called Rufus"],
              "files": {"/etc/cups/cupsd.conf": {"size": 9, "text": "Port 631\n"}},
              "disks": {"/": {"size": 16 << 30, "used": 13 << 30}},
@@ -139,6 +143,12 @@ def judging(vs):
                  "exists ~/Documents/Apuntes.*", "not exists ~/Documents/Otra.*", "process cupsd running", "process sshd gone", "process htop running", "process ffmpeg gone",
                  "process osyr-chat running", "process sway gone", "timezone Asia/Tokyo",
                  "service cups enabled", "service sshd disabled", "free / >= 3G", "free / < 3.5G",
+                 "user ana exists", "user pepe gone", "user root exists", "user ana in audio", "user ana in familia",
+                 "user ana in ana", "user ana not in wheel", "user osyr in wheel", "user osyr in familia",
+                 "user pepe not in wheel", "user ana password set", "user ana password is Clave 1",
+                 "user luis password locked", "user luis shell /bin/false", "group familia exists", "group ana exists",
+                 "group obra gone", "owner /srv/fotos is ana", "owner /srv/fotos/2024/a.jpg is ana:familia",
+                 "owner /etc/fstab is root:root", "owner /home/luis/notas.txt is luis", "owner /home/osyr/x is osyr",
                  "file /etc/cups/cupsd.conf contains Port 631", "file /etc/cups/cupsd.conf not contains Lisen"):
         check(f"state '{line}'", verify.state(run, line) is True)
     scanned = dict(photo, machine=dict(machine, wifi={"connected": "Casa-Lopez", "scanned": False}))
