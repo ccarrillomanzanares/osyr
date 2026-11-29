@@ -196,6 +196,13 @@ def state(run, line):
         found = account(m.get("system", {}), w, line)
         if found is not None:
             return found
+    if w[0] == "program" and w[-1] == "installed" and len(w) in (3, 4):
+        # the box of 'osyr box' (tests/doubles/box.py)
+        return (w[1] in m.get("box", {}).get("packages", [])) == (len(w) == 3)
+    if w[0] == "app" and len(w) == 3 and w[2] in ("open", "closed"):
+        # a program of the box with a window: 'closed' is opened in this conversation and no longer open
+        mine = [o for o in m.get("box", {}).get("opened", []) if o.get("app") == w[1]]
+        return any(o.get("open") for o in mine) if w[2] == "open" else bool(mine) and not any(o.get("open") for o in mine)
     if w[0] == "memory":
         neg = w[1] == "not"
         text = fold(line.split("contains", 1)[1].strip())

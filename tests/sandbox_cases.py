@@ -232,6 +232,54 @@ def admin(tmp):
     check("admin-only-when-asked", "Read-only file system" in out and "/run/osyr/doubles" not in out, out)
 
 
+def box(tmp):
+    """The box of 'osyr box' and its applications, on the podman double (tests/doubles/box.py)."""
+    d, share = tempfile.mkdtemp(dir=tmp), tempfile.mkdtemp(dir=tmp)
+    with open(f"{ROOT}/tests/doubles/laptop.json") as f:
+        scenario = json.load(f)
+    scenario["box"] = {"packages": ["gimp"], "broken": ["blender"]}
+    with open(os.path.join(share, "scenario.json"), "w") as f:
+        json.dump(scenario, f)
+    steps = [("list", "box list"), ("offline", "box install vlc"), ("nochange", "box status"),
+             ("wifi", "net wifi connect 'Cafe Central (guests)'"), ("install", "box install vlc ffmpeg"),
+             ("again", "box install vlc"), ("none", "box install nonesuch"), ("broken", "box install blender"),
+             ("search", "box search video editor"), ("run", "box run ffmpeg -version"), ("norun", "box run krita"),
+             ("open", "app run vlc"), ("apps", "app list"), ("stop", "app stop vlc"), ("stopped", "app stop vlc"),
+             ("remove", "box remove gimp"), ("notin", "box remove gimp"), ("end", "box list")]
+    script = "\n".join(f'echo "== {m}"; osyr --json {c} 2>/dev/null' for m, c in steps)
+    script = script.replace('echo "== wifi"', 'echo "== state"; cat $OSYR_DOUBLES_STATE 2>/dev/null | wc -c\necho "== wifi"')
+    script += '\necho "== machine"; python3 -c "import json,os; print(json.dumps(json.load(open(os.environ[\'OSYR_DOUBLES_STATE\']))[\'box\']))"'
+    p = subprocess.run([f"{ROOT}/sandbox/session", "--home-mb", "1024", "--share", share,
+                        "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "sh", "-c", script],
+                       capture_output=True, text=True, timeout=300, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
+    out = p.stdout + p.stderr
+    r = lambda m: osyr(out, m)  # noqa: E731
+    check("box-starts-with", r("list").get("data", {}).get("programs") == ["gimp"]
+          and [a["id"] for a in r("list")["data"]["applications"]] == ["gimp"], r("list"))
+    check("box-offline", r("offline").get("code") == "BOX_INSTALL_FAILED" and "resolving" in r("offline")["data"]["error"],
+          r("offline"))
+    # asking and failing change nothing: the doubles' state file is not even written
+    check("box-asking-changes-nothing", out.split("== state\n", 1)[1].split("\n", 1)[0].strip() == "0", out[-800:])
+    check("box-install", r("install").get("ok") and r("install")["data"]["applications"] == [{"id": "vlc", "name": "VLC media player"}]
+          and "disk_used" in r("install")["data"], r("install"))
+    check("box-install-again", r("again").get("data", {}).get("already_installed") is True, r("again"))
+    check("box-no-such-program", r("none").get("code") == "BOX_NO_SUCH_PROGRAM", r("none"))
+    check("box-install-fails", r("broken").get("code") == "BOX_INSTALL_FAILED", r("broken"))
+    check("box-search", [x["name"] for x in r("search").get("data", {}).get("results", [])] == ["kdenlive"], r("search"))
+    check("box-run", r("run").get("ok") and "ffmpeg" in r("run")["data"]["stdout"], r("run"))
+    check("box-run-missing", r("norun").get("code") == "BOX_NO_SUCH_COMMAND", r("norun"))
+    check("app-open", r("open").get("ok") and r("open")["data"].get("workspace") == 3, r("open"))
+    running = {a["id"]: a["running"] for a in r("apps").get("data", {}).get("applications", [])}
+    check("app-listed-running", running.get("vlc") is True and running.get("gimp") is False, running)
+    check("app-stop", r("stop").get("data", {}).get("closed") is True and r("stopped").get("code") == "APP_NOT_RUNNING",
+          (r("stop"), r("stopped")))
+    check("box-remove", r("remove").get("ok") and r("notin").get("code") == "BOX_NOT_INSTALLED"
+          and r("end").get("data", {}).get("programs") == ["ffmpeg", "vlc"], (r("remove"), r("end")))
+    m = r("machine")
+    check("box-state", sorted(m.get("packages", [])) == ["ffmpeg", "vlc"] and [o["app"] for o in m.get("opened", [])] == ["vlc"]
+          and ["ffmpeg", "-version"] in m.get("ran", []), m)
+
+
 def http(path, method="GET", body=None, sock=None):
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(20)
@@ -424,6 +472,7 @@ def main():
             doubles(tmp)
             visitor()
             admin(tmp)
+            box(tmp)
             isolation(tmp)
             service(tmp)
         else:

@@ -130,7 +130,9 @@ def judging(vs):
                           "users": [{"name": "ana", "groups": ["audio"], "password": "set", "secret": "Clave 1"},
                                     {"name": "luis", "password": "locked", "shell": "/bin/false"}],
                           "groups": {"familia": ["ana", "osyr"]},
-                          "owners": {"/srv/fotos": {"user": "ana", "group": "familia", "deep": True}}}}
+                          "owners": {"/srv/fotos": {"user": "ana", "group": "familia", "deep": True}}},
+               "box": {"packages": ["vlc"], "opened": [{"app": "vlc", "pid": 52, "open": False},
+                                                       {"app": "gimp", "pid": 60, "open": True}]}}
     photo = {"home": {"Documents/Apuntes.tar.gz": {"size": 9}, "Documents/Apuntes": {"dir": True}}, "machine": machine, "memory": ["The user's dog is called Rufus"],
              "files": {"/etc/cups/cupsd.conf": {"size": 9, "text": "Port 631\n"}},
              "disks": {"/": {"size": 16 << 30, "used": 13 << 30}},
@@ -148,7 +150,8 @@ def judging(vs):
                  "user pepe not in wheel", "user ana password set", "user ana password is Clave 1",
                  "user luis password locked", "user luis shell /bin/false", "group familia exists", "group ana exists",
                  "group obra gone", "owner /srv/fotos is ana", "owner /srv/fotos/2024/a.jpg is ana:familia",
-                 "owner /etc/fstab is root:root", "owner /home/luis/notas.txt is luis", "owner /home/osyr/x is osyr",
+                 "owner /etc/fstab is root:root", "program vlc installed", "program gimp not installed", "app vlc closed",
+                 "app gimp open", "owner /home/luis/notas.txt is luis", "owner /home/osyr/x is osyr",
                  "file /etc/cups/cupsd.conf contains Port 631", "file /etc/cups/cupsd.conf not contains Lisen"):
         check(f"state '{line}'", verify.state(run, line) is True)
     scanned = dict(photo, machine=dict(machine, wifi={"connected": "Casa-Lopez", "scanned": False}))

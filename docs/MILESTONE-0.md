@@ -653,6 +653,20 @@ Decided by Carlos on 29 Nov: users and permissions, external disks, scheduled ta
 - Tests: `admin-accounts` in `tests/sandbox_cases.py` (24 lines) and the new assertions in `tests/bench_cases.py`. Not in an image: the doubles are not part of it.
 - **A mistake of the session, written down:** the double was first wired into the working tree the GPU benchmark was running from, and for three minutes (19:31 to 19:34) the sessions with a whole system picked it up. Twenty variants of the 4B's first run were repeated from the clean tree. Development moved to a separate worktree.
 
+## The box and the applications in the pretend machine (29 Nov)
+
+The second of the four doubles decided on 29 Nov, and family 17 of the list (install a program, open it, close it).
+
+- **`tests/doubles/box.py`**, called as `podman`: `osyr box` and `osyr app` are the real code and what they ask the container engine is answered from the scenario's `box` table (created, running, the packages installed, the commands run in it). A catalogue of some fifty Debian packages with their real names and one-line descriptions, which a scenario can add to; a package can be marked as one whose installation fails. Nothing is downloaded. With no wifi joined and no cable the box is offline, and installing fails as it does without Internet.
+- **A scenario can start with programs in the box:** `box.py init` (in `sandbox/inside.sh`) writes what `osyr box` keeps in the home folder, through `osyr box`'s own code.
+- **Opening and closing:** a program with a window stays as a sleeping process with the program's name, and the `swaymsg` double (`hw.py`) now answers the workspaces, the tree of windows, moving to a workspace and closing a window. The session says it has a desktop (`WAYLAND_DISPLAY`, `SWAYSOCK`). A program that only speaks X11 (`xeyes`) fails as on a laptop.
+- **Room for the box:** `osyr box` installs nothing with less than 500 MB free and the session's home folder was 256 MB, so every installation answered that the disk was full (a tell noted on 24 Nov). `sandbox/session --home-mb N`; the benchmark gives 2,048.
+- **Asking changes nothing:** `osyr box status`, `osyr app list` and a failed installation leave the doubles' state as it was, so `unchanged` still holds for a conversation that only asks.
+- **Verifier:** `program NAME installed`, `program NAME not installed`, `app NAME open|closed` (closed: opened in this conversation and no longer open).
+- **Family 17** (`bench/tasks/install-open-close.toml`): two turns, ten programs. Read once with the untrained 4B on six variants: 5 of 6. It knows `osyr box install`, `osyr app run` and `osyr app stop`; in three of six it first tried `apt` (through `sudo` in two), got "command not found" and went on to the box. The failure is its own: it repeated `gimp --version` until the turn ended and installed in the turn that asked to close. The family's own fault, repaired: without a whole system there is no `sudo`, and the model was told the user had not given the password; it has one now, so `sudo apt` gets the real answer.
+- **Limits:** a command run in the box answers its version and nothing else (the file a real `ffmpeg` would write is not written); the applications of the system itself (the browser) are not doubles and do not open; with the desktop announced, `osyr web` now waits for a browser driver that never comes up instead of saying at once that there is no session.
+- Tests: `box-*` and `app-*` in `tests/sandbox_cases.py` (14 checks) and the new assertions in `tests/bench_cases.py`.
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.

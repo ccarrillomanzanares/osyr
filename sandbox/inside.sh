@@ -12,6 +12,8 @@ python3 /run/osyr/doubles/hw.py --sysfs /sys
 [ "${OSYR_SANDBOX_SKEL:-1}" = 0 ] || cp -r /run/osyr/skel/. "$HOME"/
 mkdir -p "$HOME/.config/osyr" "$HOME/.local/state/osyr" "$HOME/.local/share/osyr"
 : > "$HOME/.local/state/osyr/firstboot-done"
+# A box that the scenario starts with programs in: what 'osyr box' keeps of it (tests/doubles/box.py)
+python3 /run/osyr/doubles/box.py init || true
 if [ -S /run/osyr/model.sock ]; then
     # The model is outside: a relay gives the chat a local address for it
     python3 /run/osyr/relay.py 127.0.0.1 8090 /run/osyr/model.sock &

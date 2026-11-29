@@ -26,7 +26,7 @@ ASK = re.compile(rb"\[y/(a/)?N\] $")
 PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 SUDO = re.compile(rb"\[sudo\] password for \w+: $")
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
-       ".bash_history", ".python_history")   # what a conversation writes by itself; not "the machine changed"
+       ".bash_history", ".python_history", ".local/share/osyr/box/lists")   # what a conversation writes by itself; not "the machine changed"
 TEXT_MAX = 65536
 
 
@@ -104,6 +104,9 @@ def machine():
             with open(path) as f:
                 state = json.load(f)
             state.pop("sysfs", None)
+            # the programs of the box that were opened: whether each is still open now
+            for o in state.get("box", {}).get("opened", []):
+                o["open"] = os.path.exists(f"/proc/{o['pid']}")
             return state
     return {}
 

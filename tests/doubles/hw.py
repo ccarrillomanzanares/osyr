@@ -20,6 +20,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import sys
 import time
 
@@ -477,7 +478,49 @@ def swaymsg(argv):
                 die(f"Error: Invalid output subcommand: {what}", 2)
             print(json.dumps([{"success": True}]))
             return
-    die("swaymsg double: only 'get_outputs' and 'output' are answered", 2)
+        # The windows: the chat's own terminal on workspace 1, and one per program of the box that
+        # is open (box.py keeps them as real, sleeping processes)
+        desk = {"workspace": s.get("desktop", {}).get("workspace", 1)}
+        wins = [{"id": 100 + i, "pid": o["pid"], "app_id": o["app"], "name": o["app"],
+                 "workspace": o.get("workspace", 3)}
+                for i, o in enumerate(s.get("box", {}).get("opened", [])) if os.path.exists(f"/proc/{o['pid']}")]
+        if args[:2] == ["-t", "get_workspaces"]:
+            nums = sorted({1, desk["workspace"]} | {w["workspace"] for w in wins})
+            print(json.dumps([{"num": n, "name": str(n), "focused": n == desk["workspace"], "visible": n == desk["workspace"],
+                               "output": outs[0]["name"] if outs else ""} for n in nums]))
+            return
+        if args[:2] == ["-t", "get_tree"]:
+            chat = {"id": 7, "pid": 671, "app_id": "foot", "name": "osyr-chat", "nodes": [], "floating_nodes": []}
+            spaces = {}
+            for w in wins:
+                spaces.setdefault(w["workspace"], []).append(
+                    {"id": w["id"], "pid": w["pid"], "app_id": w["app_id"], "name": w["name"], "nodes": [], "floating_nodes": []})
+            spaces.setdefault(1, []).insert(0, chat)
+            print(json.dumps({"id": 1, "name": "root", "nodes": [{"id": 2, "name": outs[0]["name"] if outs else "eDP-1", "nodes": [
+                {"id": 10 + n, "type": "workspace", "num": n, "name": str(n), "nodes": nodes, "floating_nodes": []}
+                for n, nodes in sorted(spaces.items())], "floating_nodes": []}], "floating_nodes": []}))
+            return
+        if args[:1] == ["workspace"]:
+            num = next((int(a) for a in args[1:] if a.isdigit()), None)
+            if num is None:
+                die("Error: Invalid workspace", 2)
+            s.setdefault("desktop", {})["workspace"] = num
+            print(json.dumps([{"success": True}]))
+            return
+        m = re.fullmatch(r"\[con_id=(\d+)\]", args[0]) if args else None
+        if m and args[1:2] == ["kill"]:
+            w = next((x for x in wins if x["id"] == int(m[1])), None)
+            if w:    # asked to close, as with the window's own button
+                try:
+                    os.kill(w["pid"], signal.SIGTERM)
+                except OSError:
+                    pass
+            print(json.dumps([{"success": w is not None}]))
+            return
+        if args[:1] == ["exec"]:
+            print(json.dumps([{"success": True}]))
+            return
+    die("swaymsg double: only the outputs, the workspaces, the windows and 'exec' are answered", 2)
 
 
 def wl_mirror(argv):

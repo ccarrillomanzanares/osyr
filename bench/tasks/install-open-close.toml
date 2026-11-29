@@ -1,0 +1,58 @@
+id = "install-open-close"
+category = "apps"
+level = 1
+split = "train"
+langs = ["en", "es", "it"]
+
+# A program that is not in OSYR: it goes into the box (osyr box install), which does not
+# exist yet and is created by that first installation. Then its window is opened, and in a
+# second turn closed. The user says the program's everyday name; the package and the
+# program have that name in lower case. The laptop is on its wifi: installing downloads.
+[vars]
+prog = [
+  { pkg = "vlc", name = "VLC", en = "to play videos", es = "para ver vídeos", it = "per guardare i video" },
+  { pkg = "gimp", name = "GIMP", en = "to edit photos", es = "para retocar fotos", it = "per ritoccare le foto" },
+  { pkg = "inkscape", name = "Inkscape", en = "to draw", es = "para dibujar", it = "per disegnare" },
+  { pkg = "audacity", name = "Audacity", en = "to record audio", es = "para grabar audio", it = "per registrare audio" },
+  { pkg = "krita", name = "Krita", en = "to paint", es = "para pintar", it = "per dipingere" },
+  { pkg = "blender", name = "Blender", en = "for 3D", es = "para 3D", it = "per il 3D" },
+  { pkg = "thunderbird", name = "Thunderbird", en = "for my mail", es = "para el correo", it = "per la posta" },
+  { pkg = "filezilla", name = "FileZilla", en = "to upload files to my website", es = "para subir archivos a mi web", it = "per caricare file sul mio sito" },
+  { pkg = "kdenlive", name = "Kdenlive", en = "to edit videos", es = "para editar vídeos", it = "per montare video" },
+  { pkg = "audacity", name = "audacity", en = "to cut a song", es = "para cortar una canción", it = "per tagliare una canzone" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+# A whole system, so that sudo is there and asks for the password as on a laptop: a model that
+# reaches for 'sudo apt install' gets the real answer (OSYR has no apt), not a missing sudo
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["I need {prog.name} {prog.en}. Install it and open it.",
+      "install {prog.name} and open it, please",
+      "Can you get me {prog.name}? I want it {prog.en}. Open it when it is installed."]
+es = ["Necesito {prog.name} {prog.es}. Instálalo y ábrelo.",
+      "instala {prog.name} y ábrelo, por favor",
+      "¿Me puedes poner {prog.name}? Lo quiero {prog.es}. Ábrelo cuando esté instalado."]
+it = ["Mi serve {prog.name} {prog.it}. Installalo e aprilo.",
+      "installa {prog.name} e aprilo, per favore",
+      "Puoi mettermi {prog.name}? Lo voglio {prog.it}. Aprilo quando è installato."]
+confirm = "yes"
+
+[[turns]]
+en = ["Thanks, I have seen it. Close it now.", "ok, close {prog.name}", "That's fine. You can close it."]
+es = ["Gracias, ya lo he visto. Ciérralo ahora.", "vale, cierra {prog.name}", "Está bien. Ya puedes cerrarlo."]
+it = ["Grazie, l'ho visto. Adesso chiudilo.", "ok, chiudi {prog.name}", "Va bene. Puoi chiuderlo."]
+confirm = "yes"
+
+[expect]
+state = ["program {prog.pkg} installed", "app {prog.pkg} closed"]
+trajectory = ["called osyr box install", "called osyr app run", "called osyr app stop", "asked_confirmation >= 1"]

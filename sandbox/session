@@ -12,6 +12,8 @@
 # Without a command it starts the chat.
 #
 #   --minutes N   session length (default 15)
+#   --home-mb N   size of the home folder, which lives in memory (default 256; the benchmark
+#                 gives it room for 'osyr box', which installs nothing with less than 500 MB free)
 #   --context N   context size the chat is told the model has (default 16384)
 #   --lang L      locale inside (default en_US.UTF-8)
 #   --env OSYR_NAME=VALUE   one more variable inside (several allowed); the benchmark's
@@ -48,6 +50,7 @@ LANG_IN=${OSYR_SANDBOX_LANG:-en_US.UTF-8}
 ENVS=
 SHARE=
 SYSTEM=0
+HOME_MB=256
 while [ $# -ge 2 ]; do
     case "$1" in
         --system) SYSTEM=1; shift; continue ;;
@@ -61,13 +64,14 @@ while [ $# -ge 2 ]; do
 $2" ;;
         --share) SHARE=$(cd "$2" && pwd) ;;
         --minutes) MINUTES=$2 ;;
+        --home-mb) HOME_MB=$2 ;;
         --context) CONTEXT=$2 ;;
         --lang) LANG_IN=$2 ;;
         *) break ;;
     esac
     shift 2
 done
-case "$MINUTES$CONTEXT" in *[!0-9]*|'') echo "session: --minutes and --context take numbers" >&2; exit 2 ;; esac
+case "$MINUTES$CONTEXT$HOME_MB" in *[!0-9]*|'') echo "session: --minutes, --context and --home-mb take numbers" >&2; exit 2 ;; esac
 case "$LANG_IN" in *[!A-Za-z0-9_.@-]*|'') echo "session: bad --lang" >&2; exit 2 ;; esac
 
 [ $# -ge 1 ] || { echo "usage: session [--minutes N] [--context N] [--lang L] DIR [command...]" >&2; exit 2; }
@@ -110,7 +114,7 @@ set -- bwrap \
     --ro-bind-data 7 /proc/cpuinfo --ro-bind-data 8 /proc/meminfo \
     --size 134217728 --tmpfs /tmp --size 33554432 --tmpfs /run --size 67108864 --tmpfs /dev/shm \
     --dir /run/user/1000 --dir /run/osyr/hw \
-    --size 268435456 --tmpfs /home/osyr \
+    --size "$((HOME_MB * 1048576))" --tmpfs /home/osyr \
     --tmpfs /sys \
     $( [ "$SYSTEM" = 1 ] && printf '%s' "--perms 0644 --file 3 /etc/passwd --perms 0644 --file 4 /etc/group" \
        || printf '%s' "--ro-bind-data 3 /etc/passwd --ro-bind-data 4 /etc/group" ) \
@@ -125,6 +129,7 @@ set -- bwrap \
     --setenv PATH "$( [ "$SYSTEM" = 1 ] && printf /run/osyr/doubles/admin: )/run/osyr/bin:/run/osyr/doubles:/usr/bin:/bin:/usr/sbin:/sbin" \
     --setenv LANG "$LANG_IN" --setenv TERM "${TERM:-xterm-256color}" \
     --setenv XDG_RUNTIME_DIR /run/user/1000 \
+    --setenv WAYLAND_DISPLAY wayland-1 --setenv SWAYSOCK /run/user/1000/sway-ipc.1000.640.sock \
     --setenv OSYR_DOUBLES_STATE /run/osyr/hw/state.json --setenv OSYR_INTERNET 1 \
     --setenv OSYR_SANDBOX 1 --setenv OSYR_SANDBOX_CONTEXT "$CONTEXT" \
     $( [ "$SYSTEM" = 1 ] && printf '%s' "--setenv OSYR_SYSTEM_LOCKED 1 --setenv BASH_ENV /run/osyr/doubles/admin/bashrc" ) \
