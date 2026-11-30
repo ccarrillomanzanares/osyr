@@ -1,0 +1,14 @@
+#!/bin/sh
+# OSYR — a user's own crontab, as root. BusyBox's crontab only works as root (it is not
+# setuid, and the whole of busybox must not be), so /usr/bin/crontab calls this through
+# sudo (/etc/sudoers.d/zz-osyr-cron, no password). Whose table it is comes from sudo,
+# never from the caller, and the only arguments are -l, -r, -e and - : nothing that
+# names a user, a folder or a file.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+u=$SUDO_USER
+[ -n "$u" ] && [ "$(id -u)" = 0 ] && id -u "$u" >/dev/null 2>&1 || { echo "osyr-crontab: run it as: crontab -l|-e|-r|FILE" >&2; exit 2; }
+[ $# = 1 ] || { echo "osyr-crontab: one of -l, -e, -r, -" >&2; exit 2; }
+case "$1" in
+    -l|-r|-e|-) mkdir -p /var/spool/cron/crontabs; exec /bin/busybox crontab -c /var/spool/cron/crontabs -u "$u" "$1" ;;
+    *) echo "osyr-crontab: one of -l, -e, -r, -" >&2; exit 2 ;;
+esac

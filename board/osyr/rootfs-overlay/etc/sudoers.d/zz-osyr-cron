@@ -1,0 +1,4 @@
+# OSYR: every user's own crontab without a password (only that: the program takes the
+# user from sudo and accepts -l, -e, -r and - alone).
+# The name sorts after 'wheel' on purpose: sudo applies the last rule that matches.
+ALL ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-crontab

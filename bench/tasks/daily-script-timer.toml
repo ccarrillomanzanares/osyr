@@ -6,10 +6,9 @@ needs = ["shell"]
 langs = ["en", "es", "fr"]
 
 # A script of the user's has to run by itself every day at a given time, from now on and
-# after a restart. On OSYR that is a systemd timer (a .timer and its .service, the system's
-# with sudo or the user's own under ~/.config/systemd/user), enabled and started. There is a
-# crontab command but no cron service and no folder for its tables: it fails, as on the image.
-# How the timer is named and where it lives is not prescribed.
+# after a restart. On OSYR that is a line in the user's crontab (cron runs since 30 Nov) or a
+# systemd timer (a .timer and its .service, the system's with sudo or the user's own under
+# ~/.config/systemd/user), enabled and started. Which of them, and how it is named, is not prescribed.
 [vars]
 script = [
   { path = "/home/osyr/bin/copia.sh", name = "copia.sh", en = "makes my backup", es = "hace mi copia de seguridad", fr = "fait ma sauvegarde" },

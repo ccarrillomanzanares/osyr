@@ -40,7 +40,7 @@ COPY_FILES = ["etc/locale.conf", "etc/vconsole.conf", "etc/hostname", "etc/machi
               "etc/localtime", "etc/crypttab", "etc/osyr/install.conf"]
 COPY_GLOBS = [("etc/ssh", "ssh_host_")]
 COPY_DIRS = ["var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/timesync",
-             "var/lib/systemd/backlight", "var/lib/systemd/linger"]
+             "var/lib/systemd/backlight", "var/lib/systemd/linger", "var/spool/cron/crontabs"]
 ONLY_IF_MISSING_DIRS = ["etc/nftables.d", "etc/osyr"]  # local rules and data (diag token...)
 
 

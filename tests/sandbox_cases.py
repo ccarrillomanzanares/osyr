@@ -338,10 +338,10 @@ OnCalendar=Mon..Fri 08:30
 WantedBy=timers.target
 ' > ~/.config/systemd/user/mine.timer
         systemctl --user enable --now mine.timer 2>/dev/null; systemctl --user is-enabled mine.timer; systemctl --user list-timers | grep -c 'mine.timer .*mine.service'
-        crontab -l 2>&1 | grep -c "can't change directory"
+        crontab -l 2>&1 | grep -c "can't open 'osyr'"; crontab -u root -l 2>&1 | grep -c "your own table"
     """)
     got = [x.strip() for x in out.splitlines() if x.strip()]
-    check("timers-user", got == ["2", "active", "Cancelled", "inactive", "1", "1", "ran now: 0", "enabled", "1", "1"], got)
+    check("timers-user", got == ["2", "active", "Cancelled", "inactive", "1", "1", "ran now: 0", "enabled", "1", "1", "1"], got)
     d, share = tempfile.mkdtemp(dir=tmp), tempfile.mkdtemp(dir=tmp)
     with open(f"{ROOT}/tests/doubles/laptop.json") as f:
         scenario = json.load(f)
@@ -372,7 +372,7 @@ OnCalendar=every day at 3
         sudo systemctl start bad.timer 2>&1 | grep -c 'bad unit file setting'
         sudo systemctl disable --now osyr-update-check.timer; systemctl is-active osyr-update-check.timer
         systemd-run --on-active=5min true 2>&1 | grep -c 'authentication required'; sudo systemd-run --quiet --on-active=5min --unit=later true
-        systemctl list-timers | grep -c 'later.timer'; sudo mkdir -p /var/spool/cron/crontabs; echo '0 3 * * * /home/osyr/copia.sh' | crontab -; crontab -l
+        systemctl list-timers | grep -c 'later.timer'; systemctl is-active cron; echo '0 3 * * * /home/osyr/copia.sh' | crontab -; crontab -l
         python3 -c "
 import sys, json, os; sys.path.insert(0, '/run/osyr/doubles'); import timers
 for j in timers.jobs(json.load(open(os.environ['OSYR_DOUBLES_STATE']))):
@@ -382,9 +382,9 @@ for j in timers.jobs(json.load(open(os.environ['OSYR_DOUBLES_STATE']))):
                         "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "bash", "-c", script],
                        capture_output=True, text=True, timeout=300, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
     got = [x.strip() for x in (p.stdout + p.stderr).splitlines() if x.strip()]
-    want = ["2", "disabled", "enabled", "1", "1", "active", "active", "2", "1", "1", "inactive", "1", "1",
+    want = ["2", "disabled", "enabled", "1", "1", "active", "active", "2", "1", "1", "inactive", "1", "1", "active",
             "0 3 * * * /home/osyr/copia.sh", "system * *-*-* 03:00:00 True True", "run None True False",
-            "cron * *-*-* 03:00:00 False False"]
+            "cron * *-*-* 03:00:00 True True"]
     check("timers-system", got == want, [(a, b) for a, b in zip(got + [""] * 20, want + [""] * 20) if a != b][:4] or got[-3:])
 
 

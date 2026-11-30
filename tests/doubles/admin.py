@@ -222,6 +222,8 @@ def systemctl(argv):
     with Machine() as s:
         sysm = system(s)
         services = sysm["services"]
+        if "cron" not in services and "crond" in services:      # OSYR's crond.service has Alias=cron.service
+            names = ["crond" if n == "cron" else n for n in names]
         if verb == "list-units" or (not args and flags):
             failed = "--failed" in flags or "--state=failed" in flags
             print("  UNIT                         LOAD   ACTIVE   SUB     DESCRIPTION")
@@ -497,6 +499,8 @@ BASE = [
     (671, 640, "osyr", "foot", "foot osyr-chat"),
     (674, 671, "osyr", "osyr-chat", "python3 /usr/bin/osyr-chat"),
 ]
+CROND = {"description": "cron (BusyBox crond): runs each user's crontab", "state": "active", "enabled": True,
+         "process": "crond", "user": "root", "command": "/usr/sbin/crond -f -S -l 8 -c /var/spool/cron/crontabs"}
 SHELL_PID = 680     # the terminal the listing is asked from
 SIGNALS = {"HUP": 1, "INT": 2, "QUIT": 3, "KILL": 9, "USR1": 10, "USR2": 12, "TERM": 15, "CONT": 18, "STOP": 19}
 
@@ -1176,7 +1180,10 @@ def init(argv):
     groups, and the folders and the mounts file of the drives."""
     accounts.init(argv)
     with Machine() as s:
-        disks.init(system(s))
+        sysm = system(s)
+        if not any(n in sysm["services"] for n in timers.CRON_SERVICES):
+            sysm["services"]["crond"] = dict(CROND)       # every OSYR laptop has it (since 30 Nov)
+        disks.init(sysm)
     return 0
 
 

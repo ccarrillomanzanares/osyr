@@ -134,6 +134,9 @@ echo "post-build: sound: $(ls "$TARGET_DIR/etc/alsa/conf.d" 2>/dev/null | tr '\n
 WANTS="$TARGET_DIR/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS"
 ln -sf /etc/systemd/system/osyr-llama.service "$WANTS/osyr-llama.service"
+# cron: BusyBox has crond and crontab; OSYR gives them a service and a folder (30 Nov)
+ln -sf /etc/systemd/system/crond.service "$WANTS/crond.service"
+ln -sf /etc/systemd/system/crond.service "$TARGET_DIR/etc/systemd/system/cron.service"
 for unit in iwd.service systemd-networkd.service systemd-resolved.service bluetooth.service; do
     for d in usr/lib/systemd/system lib/systemd/system; do
         if [ -f "$TARGET_DIR/$d/$unit" ]; then

@@ -1,0 +1,13 @@
+#!/bin/sh
+# OSYR — crontab for an ordinary user. BusyBox's only works as root; this one hands the
+# user's own table to /usr/lib/osyr/osyr-crontab through sudo, without a password.
+# Root (and 'sudo crontab ...') gets BusyBox's as it is.
+[ "$(id -u)" = 0 ] && exec /bin/busybox crontab "$@"
+usage() { echo "Usage: crontab -l | -e | -r | FILE | -   (your own table; another user's: sudo crontab -u USER ...)" >&2; exit 1; }
+[ $# = 1 ] || usage
+case "$1" in
+    -l|-r|-e|-) exec sudo -n /usr/lib/osyr/osyr-crontab "$1" ;;
+    -*) usage ;;
+    *) [ -f "$1" ] && [ -r "$1" ] || { echo "crontab: can't open '$1'" >&2; exit 1; }
+       exec sudo -n /usr/lib/osyr/osyr-crontab - < "$1" ;;
+esac

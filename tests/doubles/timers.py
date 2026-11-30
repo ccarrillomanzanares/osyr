@@ -27,12 +27,11 @@ began. Besides the files there are the timers made on the spot by systemd-run
     "started": ["backup.service"]              services of a file started by hand
   }
 
-Cron: the table is kept and listed, and its lines count as scheduled only if
-the scenario has a cron service running ("crond", "cron" or "cronie" active in
-system.services). An OSYR laptop has none, and no folder for the tables either:
-there crontab fails as busybox's does on the image ("can't change directory to
-'/var/spool/cron/crontabs'") until someone makes the folder, and after that it
-takes the table and nothing ever runs it, which is the truth of that system.
+Cron: OSYR has a cron service (crond.service, since 30 Nov) and every user can
+change their own table ('crontab -l', '-r', '-e', a file or '-'); another user's
+is root's to change ('sudo crontab -u USER'). The table is kept and listed, and
+its lines count as scheduled while cron runs: always, unless the scenario has a
+cron service ("crond", "cron" or "cronie" in system.services) that is not active.
 
 'When' is compared in one written form, so that 'daily', '*-*-* 00:00' and a cron
 line's '0 0 * * *' are the same: "DAYS YEAR-MONTH-DAY HOUR:MINUTE:SECOND", each
@@ -340,8 +339,10 @@ def cron_lines(text):
 
 
 def cron_running(s):
+    """OSYR runs cron; it is down only where the scenario's own cron service is."""
     services = s.get("system", {}).get("services", {})
-    return any(services.get(n, {}).get("state") == "active" for n in CRON_SERVICES)
+    mine = [services[n] for n in CRON_SERVICES if n in services]
+    return not mine or any(v.get("state") == "active" for v in mine)
 
 
 def jobs(s):
@@ -717,15 +718,12 @@ def crontab(argv):
         else:
             source = a
         i += 1
+    if not is_root() and (len(argv) != 1 or "-u" in argv or "-c" in argv):
+        # OSYR's /usr/bin/crontab for an ordinary user: their own table and nothing else
+        die("Usage: crontab -l | -e | -r | FILE | -   (your own table; another user's: sudo crontab -u USER ...)")
     if who == "osyr" and is_root() and "-u" not in argv:
         who = "root"
-    if who not in ("osyr", "root") or (who == "root" and not is_root()):
-        die("crontab: must be suid to work properly")
     with Machine() as s:
-        if not cron_running(s) and not os.path.isdir("/var/spool/cron/crontabs"):
-            # the OSYR image: busybox's crontab is there, the folder of the tables and the service are not.
-            # (Once someone makes the folder the table is kept, and still nothing runs it: see jobs())
-            die("crontab: can't change directory to '/var/spool/cron/crontabs': No such file or directory")
         tables = table(s).get("cron", {})
         if action == "-l":
             if who not in tables:

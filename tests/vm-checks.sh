@@ -404,6 +404,24 @@ python3 -c "import json; d=json.load(open('$R')); d.append({'id':'old001','when'
 m=$(osyr remind restore --json | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().strip().splitlines()[-1])["data"].get("missed"))')
 [ "$m" = 1 ] && pass remind-restore || fail remind-restore "missed=$m"
 
+# --- [cron] cron: the service runs, and a user's own crontab works without a password ------------
+[ "$(systemctl is-active crond)" = active ] && [ "$(systemctl is-active cron)" = active ] && pass cron-service || \
+    fail cron-service "crond is $(systemctl is-active crond), cron is $(systemctl is-active cron)"
+sudo -k
+rm -f /tmp/cron-ran
+echo '* * * * * touch /tmp/cron-ran' | crontab - 2>/tmp/cron.err && [ "$(crontab -l 2>>/tmp/cron.err)" = '* * * * * touch /tmp/cron-ran' ] \
+    && pass cron-own-table || fail cron-own-table "$(tr '\n' ' ' < /tmp/cron.err | cut -c1-200)"
+# The helper takes nothing that names a user or a folder, and the table itself is root's to write
+sudo -n /usr/lib/osyr/osyr-crontab -u root >/dev/null 2>&1; r1=$?
+sudo -n /usr/lib/osyr/osyr-crontab -c /etc/sudoers.d - </dev/null >/dev/null 2>&1; r2=$?
+( echo x >> /var/spool/cron/crontabs/osyr ) 2>/dev/null; r3=$?
+[ "$r1" != 0 ] && [ "$r2" != 0 ] && [ "$r3" != 0 ] && [ ! -e /var/spool/cron/crontabs/root ] && pass cron-helper-narrow || \
+    fail cron-helper-narrow "exits $r1 $r2 $r3; $(ls /var/spool/cron/crontabs | tr '\n' ' ')"
+i=0; while [ ! -e /tmp/cron-ran ] && [ $i -lt 100 ]; do sleep 2; i=$((i + 1)); done
+[ -e /tmp/cron-ran ] && [ "$(stat -c %U /tmp/cron-ran)" = osyr ] && pass cron-runs || \
+    fail cron-runs "$(ls -l /tmp/cron-ran 2>&1); $(journalctl -u crond -b --no-pager | tail -3 | tr '\n' ' ')"
+crontab -r 2>/dev/null; crontab -l >/dev/null 2>&1 && fail cron-remove "the table is still there" || pass cron-remove
+
 # --- [disks] USB and external disks: mounted automatically (osyr-automount), osyr disk ---------
 d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["name"]=="OSYRTEST"][0]' 2>/dev/null)
 [ "$d" = /run/media/osyr/OSYRTEST ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"

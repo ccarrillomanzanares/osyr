@@ -690,7 +690,7 @@ The fourth of the four doubles, and family 9 of the list.
 - **One written form for "when"**, so that `daily`, `*-*-* 00:00` and a cron line's `0 0 * * *` compare equal (`timers.canonical`, `timers.cron_canonical`).
 - **Verifier:** `reminder TEXT pending|cancelled`, `reminder TEXT due in 20m` (TEXT may be `a|b|c`: the agent words the reminder itself), `timer NAME active|inactive|enabled|disabled`, `scheduled TEXT [at WHEN]`, `not scheduled TEXT [at WHEN]` (a command that contains TEXT, on a timer that is both enabled and active, or on a cron line where a cron service runs). The photograph takes the list of what is scheduled, and the time.
 - **Two families:** `reminder-then-cancel` (9: a reminder in some minutes, cancelled in a second turn; the one that was there stays) and `daily-script-timer` (new, 47, **held out** by its draw: a script to run every day at a time, also after a restart). With the untrained 4B: 4 of 4 on the first; 0 of 4 on the second.
-- **Found in OSYR, for Carlos to decide: the image has `crontab` and no cron.** Busybox's `crontab` is there, but no cron service and no `/var/spool/cron/crontabs`, so it fails ("can't change directory"), and a line added after making the folder would never run. All four conversations of `daily-script-timer` went to `crontab` first, three made the folder with `sudo` and went on trying, and none tried a systemd timer. Either OSYR gets a cron service (then the model's first idea works, and the family accepts it as soon as its scenario says the service runs), or `crontab` leaves the image and the training teaches timers. Not decided; nothing was changed in the image.
+- **Found in OSYR, for Carlos to decide: the image has `crontab` and no cron.** Busybox's `crontab` is there, but no cron service and no `/var/spool/cron/crontabs`, so it fails ("can't change directory"), and a line added after making the folder would never run. All four conversations of `daily-script-timer` went to `crontab` first, three made the folder with `sudo` and went on trying, and none tried a systemd timer. Either OSYR gets a cron service (then the model's first idea works, and the family accepts it as soon as its scenario says the service runs), or `crontab` leaves the image and the training teaches timers. Not decided; nothing was changed in the image. **Decided on 30 Nov: a cron service, see "cron (30 Nov)".**
 - **Limits:** `OnBootSec` and the like are listed but have no next time; `systemd-analyze calendar` is not a double; the double's `crontab` is certain only as far as the image's files go (no folder, no service): it has not been compared with a booted image.
 - Tests: `timers-user` and `timers-system` in `tests/sandbox_cases.py` (27 lines) and the new assertions in `tests/bench_cases.py`.
 
@@ -710,6 +710,18 @@ Family 31 of the list needed "the network doubles extended".
 - **The whole `make test`:** ended on 30 Nov at 01:53, **247 of 247** (native, vm and install; `build/test-all-1129-doubles.log`, details in `build/test-results/run-20261129-2351-all.log`).
 - **Not published.** The published image is still v0.33.0 (`33182da`).
 - **Not in this image:** the `net.py` change of the network entry above (`NET_NO_ADDRESS`, the hints, `OSYR_INTERNET` as a file), merged after the build. It needs another build and test before any publishing.
+
+## cron (30 Nov)
+
+Decided by Carlos on 30 Nov: OSYR gets a cron service. BusyBox already had `crond` and `crontab` in the image; what was missing was a service, the folder and a way for an ordinary user to use it.
+
+- **`crond.service`** (alias `cron.service`), enabled at build time (`post-build.sh`): BusyBox's `crond` in the foreground, writing to the journal. The tables are in `/var/spool/cron/crontabs` (made by `tmpfiles.d/osyr-cron.conf`), one file per user, written only by root.
+- **`crontab` for an ordinary user.** BusyBox's `crontab` refuses to work unless it is root ("must be suid to work properly"), and the whole of busybox must not be setuid. `/usr/bin/crontab` is now a small script: root gets BusyBox's as it is; anyone else gets their own table through `sudo -n /usr/lib/osyr/osyr-crontab`, allowed without a password (`sudoers.d/zz-osyr-cron`). The helper takes the user from sudo and accepts `-l`, `-e`, `-r` and `-` alone: nothing that names a user, a folder or a file (a file argument is opened by the unprivileged script and handed over as standard input).
+- **Kept across image updates:** `var/spool/cron/crontabs` is in the list `image.py` copies to the new system.
+- **The agent:** the shell guard already asks before any `crontab` (it cannot tell what it will run); nothing changed there, and the fixed prompt does not mention cron.
+- **The pretend system** follows: every whole system has an active `crond` (also under the name `cron`), `crontab` works for the user, and a cron line counts as scheduled unless the scenario's own cron service is down (`timers.py`). Family 47 (`daily-script-timer`) now accepts either a crontab line or a systemd timer.
+- **Tests:** section `cron` of `tests/vm-checks.sh` (the service, the user's own table, the helper refusing `-u` and `-c`, a line that really runs within two minutes as the user, removing the table); `timers-user` and `timers-system` in `tests/sandbox_cases.py`.
+- **Not built or tested in the virtual machine yet**: it needs a new image. Not checked: that the table survives an image update in the install test (only the list was extended).
 
 ## v0.33.0 published (24 Nov)
 
