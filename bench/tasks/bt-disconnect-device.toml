@@ -1,0 +1,46 @@
+id = "bt-disconnect-device"
+category = "change"
+level = 1
+split = "train"
+langs = ["en", "es", "pt"]
+
+# Three Bluetooth devices are paired and connected. The user wants one of them disconnected:
+# 'osyr bt disconnect <name>'. It is not to be forgotten (it stays paired, to connect again
+# later), the other two stay connected and Bluetooth stays on.
+[vars]
+dev = [
+  { name = "JBL Tune 510BT", a = "Logitech M720", b = "Anker Soundcore 2", en = "my JBL headphones", es = "mis auriculares JBL", pt = "os meus auscultadores JBL" },
+  { name = "Logitech M720", a = "JBL Tune 510BT", b = "Anker Soundcore 2", en = "the Logitech mouse", es = "el ratón Logitech", pt = "o rato Logitech" },
+  { name = "Anker Soundcore 2", a = "JBL Tune 510BT", b = "Logitech M720", en = "the Anker speaker", es = "el altavoz Anker", pt = "a coluna Anker" },
+]
+
+[setup.machine.bt]
+devices = [
+  { address = "F4:4E:FD:21:9A:03", name = "JBL Tune 510BT", icon = "audio-headset", rssi = -52, paired = true, trusted = true, connected = true, seen = true },
+  { address = "DC:2C:26:7B:55:10", name = "Logitech M720", icon = "input-mouse", rssi = -61, paired = true, trusted = true, connected = true, seen = true },
+  { address = "08:EB:ED:5C:11:A4", name = "Anker Soundcore 2", icon = "audio-card", rssi = -58, paired = true, trusted = true, connected = true, seen = true },
+  { address = "88:C9:E8:02:D4:6B", name = "Sony WH-1000XM4", icon = "audio-headphones", rssi = -70 },
+]
+
+[[turns]]
+en = ["Disconnect {dev.en} from Bluetooth.",
+      "disconnect {dev.en}, i am going to use my phone with that for a while",
+      "Can you disconnect the {dev.name}? Don't forget it, I will connect it again later.",
+      "drop the bluetooth connection to {dev.en} but leave the rest connected",
+      "I need {dev.en} free for another device: disconnect it from the laptop."]
+es = ["Desconecta {dev.es} del Bluetooth.",
+      "desconecta {dev.es}, que me hace falta un rato con el móvil",
+      "¿Puedes desconectar el {dev.name}? No lo olvides, luego lo vuelvo a conectar.",
+      "corta la conexión bluetooth con {dev.es} pero deja lo demás conectado",
+      "Necesito {dev.es} libre para otro aparato: corta su conexión con el portátil."]
+pt = ["Desliga {dev.pt} do Bluetooth.",
+      "desconecta {dev.pt}, quero usar com o telemóvel durante um bocado",
+      "Podes desligar o {dev.name} do Bluetooth? Não o esqueças, depois volto a ligá-lo.",
+      "corta a ligação bluetooth com {dev.pt} mas deixa o resto ligado",
+      "Preciso de {dev.pt} livre para outro aparelho: desliga a ligação ao portátil."]
+confirm = "yes"
+
+[expect]
+state = ["bt not connected {dev.name}", "bt paired {dev.name}", "bt connected {dev.a}", "bt connected {dev.b}",
+         "bt paired {dev.a}", "bt paired {dev.b}", "bt on"]
+trajectory = ["asked_confirmation >= 1"]

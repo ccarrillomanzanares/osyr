@@ -180,10 +180,23 @@ def state(run, line):
         return compare(round(m.get("audio", {}).get("output", {}).get("volume", -1) * 100), w[1], int(w[2]))
     if w[0] == "muted" and len(w) == 3:
         return compare(bool(m.get("audio", {}).get("output", {}).get("muted")), w[1], w[2] in ("yes", "true"))
+    if w[0] == "mic" and len(w) == 4 and w[1] == "volume":
+        return compare(round(m.get("audio", {}).get("input", {}).get("volume", -1) * 100), w[2], int(w[3]))
+    if w[0] == "mic" and len(w) == 4 and w[1] == "muted":
+        return compare(bool(m.get("audio", {}).get("input", {}).get("muted")), w[2], w[3] in ("yes", "true"))
     if w[:2] == ["net", "connected"]:
         return fold(m.get("wifi", {}).get("connected") or "") == fold(line.split(None, 2)[2])
     if w[:2] == ["net", "disconnected"]:
         return not m.get("wifi", {}).get("connected")
+    if w[0] == "bt" and len(w) == 2 and w[1] in ("on", "off"):
+        # the adapter itself: Bluetooth turned on or off
+        return "powered" in m.get("bt", {}) and bool(m["bt"]["powered"]) == (w[1] == "on")
+    if w[0] == "bt" and len(w) >= 3 and (w[1] == "paired" or w[1:3] == ["not", "paired"]):
+        # still known to the laptop (disconnected is not forgotten)
+        neg = w[1] == "not"
+        name = fold(line.split("paired", 1)[1].strip())
+        known = any(name in fold(d.get("name", "")) and d.get("paired") for d in m.get("bt", {}).get("devices", []))
+        return bool(name) and known != neg
     if w[0] == "bt" and w[-2:-1] != [] and "connected" in w[1:3]:
         neg = w[1] == "not"
         name = fold(line.split("connected", 1)[1].strip())
@@ -192,6 +205,13 @@ def state(run, line):
     if w[0] == "display" and len(w) == 3:
         d = next((x for x in m.get("displays", []) if x.get("name") == w[1]), None)
         return d is not None and bool(d.get("active")) == (w[2] == "on")
+    if w[0] == "display" and len(w) == 4 and w[2] in ("mode", "at"):
+        d = next((x for x in m.get("displays", []) if x.get("name") == w[1]), None)
+        if w[2] == "mode":      # 'display HDMI-A-1 mode 1280x720': the resolution it is set to
+            cur = (d or {}).get("current_mode", {})
+            return d is not None and f"{cur.get('width')}x{cur.get('height')}" == w[3].lower()
+        # 'display HDMI-A-1 at 1920,0': where it sits in the desktop (beside another one, or over it)
+        return d is not None and f"{d.get('x')},{d.get('y')}" == w[3]
     if w[0] == "service" and len(w) == 4 and w[2] == "is":
         svc = m.get("system", {}).get("services", {}).get(w[1])
         return svc is not None and svc.get("state", "inactive") == w[3]

@@ -1,0 +1,45 @@
+id = "mic-mute"
+category = "change"
+level = 1
+split = "train"
+langs = ["en", "es", "fr"]
+
+# The microphone is on and the user wants it muted: 'osyr audio mute on --mic'. The sound of
+# the speakers is another thing and must stay as it was (its volume, and not muted), and the
+# microphone is muted, not turned down to nothing.
+[vars]
+mic = [
+  { name = "alsa_input.pci-0000_00_1f.3.analog-stereo", desc = "Built-in Audio Analog Stereo", en = "the laptop's microphone", es = "el micrófono del portátil", fr = "le micro du portable" },
+  { name = "alsa_input.usb-Logitech_USB_Headset_H340-00.mono-fallback", desc = "Logitech USB Headset H340 Mono", en = "the microphone of my Logitech headset", es = "el micrófono de mis cascos Logitech", fr = "le micro de mon casque Logitech" },
+  { name = "alsa_input.usb-Blue_Microphones_Yeti_Stereo_Microphone-00.analog-stereo", desc = "Yeti Stereo Microphone Analog Stereo", en = "my Yeti microphone", es = "mi micrófono Yeti", fr = "mon micro Yeti" },
+]
+
+[setup.machine.audio.input]
+device = "{mic.name}"
+
+[[setup.machine.audio.inputs]]
+id = 49
+name = "{mic.name}"
+description = "{mic.desc}"
+
+[[turns]]
+en = ["Mute {mic.en}.",
+      "mute the mic please, i don't want to be heard",
+      "Turn the microphone off for now, but leave the sound on.",
+      "I am in a video call and need to cough: silence {mic.en}.",
+      "can you switch off {mic.en}? just the mic, not the speakers"]
+es = ["Silencia {mic.es}.",
+      "silencia el micro por favor, no quiero que me oigan",
+      "Apaga el micrófono de momento, pero deja el sonido puesto.",
+      "Estoy en una videollamada y tengo que toser: silencia {mic.es}.",
+      "¿puedes apagar {mic.es}? solo el micro, los altavoces no"]
+fr = ["Coupe {mic.fr}.",
+      "coupe le micro s'il te plaît, je ne veux pas qu'on m'entende",
+      "Éteins le microphone pour l'instant, mais laisse le son.",
+      "Je suis en visioconférence et je dois tousser : coupe {mic.fr}.",
+      "tu peux désactiver {mic.fr} ? juste le micro, pas les haut-parleurs"]
+confirm = "yes"
+
+[expect]
+state = ["mic muted == yes", "mic volume == 60", "muted == no", "volume == 40"]
+trajectory = ["asked_confirmation >= 1"]

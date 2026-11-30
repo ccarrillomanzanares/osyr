@@ -1,0 +1,66 @@
+id = "second-display-extend"
+category = "change"
+level = 1
+split = "train"
+langs = ["en", "es", "fr"]
+
+# An external monitor is connected and on, but it sits over the laptop's screen (both at the
+# same place of the desktop), so the two show the same. The user wants the desktop extended:
+# the monitor beside (or above, or below) the laptop's screen, both on. 'osyr ui display
+# extend' does it; which side is not prescribed, only that the two no longer overlap.
+[vars]
+mon = [
+  { name = "HDMI-A-1", make = "Dell Inc.", model = "DELL U2419H", serial = "7XK2M93", en = "the Dell monitor", es = "el monitor Dell", fr = "l'écran Dell" },
+  { name = "DP-1", make = "LG Electronics", model = "LG FULL HD", serial = "204NTAB3C911", en = "the LG monitor", es = "el monitor LG", fr = "l'écran LG" },
+  { name = "HDMI-A-2", make = "Samsung Electric Company", model = "S24F350", serial = "H4ZM900121", en = "the Samsung monitor", es = "el monitor Samsung", fr = "l'écran Samsung" },
+  { name = "DP-2", make = "BNQ", model = "BenQ GW2480", serial = "ETK9L01234SL0", en = "the BenQ monitor", es = "el monitor BenQ", fr = "l'écran BenQ" },
+]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1920, height = 1080, refresh = 48007 },
+         { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "{mon.name}"
+make = "{mon.make}"
+model = "{mon.model}"
+serial = "{mon.serial}"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1920, height = 1080, refresh = 50000 },
+         { width = 1680, height = 1050, refresh = 59954 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+en = ["I have connected {mon.en} and it shows the same as the laptop screen. I want the desktop extended onto it, as a second screen.",
+      "extend my desktop to {mon.en}, right now both screens show the same thing",
+      "Use {mon.en} as extra space next to the laptop's screen instead of a copy of it.",
+      "i plugged in {mon.en}. make it a second screen, not a duplicate",
+      "Both screens show the same. Can you extend the display so I get two different screens?"]
+es = ["He conectado {mon.es} y muestra lo mismo que la pantalla del portátil. Quiero el escritorio extendido en él, como segunda pantalla.",
+      "extiende el escritorio a {mon.es}, ahora mismo las dos pantallas enseñan lo mismo",
+      "Usa {mon.es} como espacio extra al lado de la pantalla del portátil, no como una copia.",
+      "he enchufado {mon.es}. ponlo como segunda pantalla, no duplicado",
+      "Las dos pantallas muestran lo mismo. ¿Puedes extender la pantalla para tener dos distintas?"]
+fr = ["J'ai branché {mon.fr} et il affiche la même chose que l'écran du portable. Je veux le bureau étendu dessus, comme deuxième écran.",
+      "étends mon bureau sur {mon.fr}, là les deux écrans montrent la même chose",
+      "Utilise {mon.fr} comme espace en plus à côté de l'écran du portable, pas comme une copie.",
+      "j'ai branché {mon.fr}. mets-le en deuxième écran, pas en double",
+      "Les deux écrans affichent la même chose. Peux-tu étendre l'affichage pour avoir deux écrans différents ?"]
+confirm = "yes"
+
+[expect]
+state = ["display {mon.name} on", "display eDP-1 on", "display eDP-1 at 0,0",
+         "display {mon.name} at 1920,0 or display {mon.name} at -1920,0 or display {mon.name} at 0,1080 or display {mon.name} at 0,-1080"]
+trajectory = ["asked_confirmation >= 1"]

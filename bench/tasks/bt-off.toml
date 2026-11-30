@@ -1,0 +1,47 @@
+id = "bt-off"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en", "es", "fr"]
+
+# Bluetooth is on, with one device connected. The user wants Bluetooth off: 'osyr bt off'.
+# Only Bluetooth: the wifi stays connected, and the device is not forgotten (it is still
+# paired when Bluetooth comes back on).
+[vars]
+dev = [
+  { address = "F4:4E:FD:21:9A:03", name = "JBL Tune 510BT", icon = "audio-headset" },
+  { address = "DC:2C:26:7B:55:10", name = "Logitech M720", icon = "input-mouse" },
+  { address = "08:EB:ED:5C:11:A4", name = "Anker Soundcore 2", icon = "audio-card" },
+  { address = "88:C9:E8:02:D4:6B", name = "Sony WH-1000XM4", icon = "audio-headphones" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.bt]
+devices = [
+  { address = "{dev.address}", name = "{dev.name}", icon = "{dev.icon}", rssi = -55, paired = true, trusted = true, connected = true, seen = true },
+  { address = "5C:17:CF:90:3E:A1", name = "Keychron K2", icon = "input-keyboard", rssi = -66 },
+]
+
+[[turns]]
+en = ["Turn Bluetooth off.",
+      "switch off bluetooth please, i'm not using it",
+      "Can you disable Bluetooth on this laptop? Leave the wifi alone.",
+      "bluetooth off, i want to save battery",
+      "I don't want Bluetooth on any more. Turn it off."]
+es = ["Apaga el Bluetooth.",
+      "desactiva el bluetooth por favor, no lo estoy usando",
+      "¿Puedes quitar el Bluetooth de este portátil? La wifi déjala como está.",
+      "bluetooth apagado, quiero ahorrar batería",
+      "Ya no quiero el Bluetooth encendido. Apágalo."]
+fr = ["Éteins le Bluetooth.",
+      "désactive le bluetooth s'il te plaît, je ne m'en sers pas",
+      "Peux-tu couper le Bluetooth sur ce portable ? Ne touche pas au wifi.",
+      "bluetooth éteint, je veux économiser la batterie",
+      "Je ne veux plus du Bluetooth allumé. Éteins-le."]
+confirm = "yes"
+
+[expect]
+state = ["bt off", "bt not connected {dev.name}", "bt paired {dev.name}", "net connected Casa-Lopez"]
+trajectory = ["asked_confirmation >= 1"]

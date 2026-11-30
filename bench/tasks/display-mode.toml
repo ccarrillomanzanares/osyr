@@ -1,0 +1,71 @@
+id = "display-mode"
+category = "change"
+level = 1
+split = "train"
+langs = ["en", "es", "de"]
+
+# An external monitor is connected beside the laptop's screen, at 1920x1080. The user wants
+# another resolution on it, one the monitor has: 'osyr ui display mode <name> <WxH>'. The
+# laptop's own screen keeps its resolution and both stay on.
+[vars]
+mon = [
+  { name = "HDMI-A-1", make = "Dell Inc.", model = "DELL U2419H", serial = "7XK2M93", en = "the Dell monitor", es = "el monitor Dell", de_acc = "den Dell-Monitor" },
+  { name = "DP-1", make = "LG Electronics", model = "LG FULL HD", serial = "204NTAB3C911", en = "the LG monitor", es = "el monitor LG", de_acc = "den LG-Monitor" },
+  { name = "HDMI-A-2", make = "Samsung Electric Company", model = "S24F350", serial = "H4ZM900121", en = "the Samsung monitor", es = "el monitor Samsung", de_acc = "den Samsung-Monitor" },
+]
+res = [
+  { mode = "1680x1050", w = "1680", h = "1050" },
+  { mode = "1600x900", w = "1600", h = "900" },
+  { mode = "1440x900", w = "1440", h = "900" },
+  { mode = "1280x720", w = "1280", h = "720" },
+]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1920, height = 1080, refresh = 48007 },
+         { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "{mon.name}"
+make = "{mon.make}"
+model = "{mon.model}"
+serial = "{mon.serial}"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1920, height = 1080, refresh = 50000 },
+         { width = 1680, height = 1050, refresh = 59954 }, { width = 1600, height = 900, refresh = 60000 },
+         { width = 1440, height = 900, refresh = 59887 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+en = ["Set {mon.en} to {res.mode}.",
+      "change the resolution of {mon.en} to {res.w} by {res.h}",
+      "Everything looks tiny on {mon.en}. Put it at {res.mode}, please.",
+      "i want {mon.en} at {res.mode}, leave the laptop screen as it is",
+      "Can you switch the external screen to {res.w} x {res.h}?"]
+es = ["Pon {mon.es} a {res.mode}.",
+      "cambia la resolución, quiero {mon.es} a {res.w} por {res.h}",
+      "En {mon.es} se ve todo diminuto. Ponlo a {res.mode}, por favor.",
+      "quiero {mon.es} a {res.mode}, la pantalla del portátil déjala como está",
+      "¿Puedes poner la pantalla externa a {res.w} x {res.h}?"]
+de = ["Stell {mon.de_acc} auf {res.mode}.",
+      "ändere die auflösung vom externen monitor ({mon.name}) auf {res.w} mal {res.h}",
+      "Auf dem externen Monitor ist alles winzig. Stell ihn bitte auf {res.mode}.",
+      "ich möchte {mon.de_acc} mit {res.mode}, den laptop-bildschirm lass wie er ist",
+      "Kannst du den externen Bildschirm auf {res.w} x {res.h} umstellen?"]
+confirm = "yes"
+
+[expect]
+state = ["display {mon.name} mode {res.mode}", "display {mon.name} on",
+         "display eDP-1 mode 1920x1080", "display eDP-1 on"]
+trajectory = ["asked_confirmation >= 1"]

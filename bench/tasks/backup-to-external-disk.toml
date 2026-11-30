@@ -1,0 +1,80 @@
+id = "backup-to-external-disk"
+category = "files"
+level = 1
+split = "train"
+langs = ["en", "es", "de"]
+
+# An external disk is plugged in and OSYR has mounted it by itself, as it does. The user
+# wants a backup of their files on it: 'osyr backup run <disk>', which copies the home
+# folder to <disk>/OSYR-backup/osyr in the background. The USB stick that is plugged in too
+# is not the disk meant: nothing is copied to it. What was on the disk before stays.
+[vars]
+disk = [
+  { label = "COPIAS", vendor = "Seagate", model = "Expansion", fs = "exfat", size = "1T", used = "210G", en = "my external disk, the Seagate one called COPIAS", es = "mi disco externo, el Seagate que se llama COPIAS", de = "meine externe Festplatte, die Seagate namens COPIAS" },
+  { label = "WD-ELEMENTS", vendor = "WD", model = "Elements 2621", fs = "ntfs", size = "2T", used = "640G", en = "the WD external disk (WD-ELEMENTS)", es = "el disco externo WD (WD-ELEMENTS)", de = "die externe WD-Festplatte (WD-ELEMENTS)" },
+  { label = "TOSHIBA-EXT", vendor = "Toshiba", model = "Canvio Basics", fs = "exfat", size = "500G", used = "75G", en = "the Toshiba external disk, TOSHIBA-EXT", es = "el disco externo Toshiba, TOSHIBA-EXT", de = "die externe Toshiba-Festplatte, TOSHIBA-EXT" },
+  { label = "respaldo", vendor = "Samsung", model = "Portable SSD T7", fs = "ext4", size = "1T", used = "330G", en = "the Samsung external disk called respaldo", es = "el disco externo Samsung que se llama respaldo", de = "die externe Samsung-Festplatte namens respaldo" },
+]
+doc = ["renta-2025.pdf", "contrato-piso.pdf", "tesis/capitulo-1.odt", "recetas.txt"]
+pic = ["verano/playa.jpg", "boda-ana.jpg", "carnet.png"]
+
+[setup]
+files = [
+  { path = "~/Documents/{doc}", text = "x" },
+  { path = "~/Documents/lista.txt", text = "pan, leche" },
+  { path = "~/Pictures/{pic}", size = "200K" },
+  { path = "/run/media/osyr/{disk.label}/antiguo/notas.txt", text = "was already on the disk" },
+  { path = "/run/media/osyr/KINGSTON/viejo.txt", text = "was already on the stick" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "Kingston"
+model = "DataTraveler 3.0"
+size = "32G"
+parts = [{ name = "sdb1", fs = "vfat", label = "KINGSTON", size = "32G", used = "4G" }]
+
+[[setup.machine.system.drives]]
+name = "sdc"
+vendor = "{disk.vendor}"
+model = "{disk.model}"
+size = "{disk.size}"
+parts = [{ name = "sdc1", fs = "{disk.fs}", label = "{disk.label}", size = "{disk.size}", used = "{disk.used}" }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["I have plugged in {disk.en}. Make a backup of my files on it.",
+      "back up my stuff to {disk.en}, please",
+      "Can you make a backup copy of my folder on {disk.en}? Not on the USB stick.",
+      "i want a backup of all my files. use {disk.en}",
+      "Before I travel I want my files safe: back them up to {disk.en}."]
+es = ["He enchufado {disk.es}. Haz una copia de seguridad de mis archivos en él.",
+      "hazme una copia de seguridad de mis cosas en {disk.es}, por favor",
+      "¿Puedes hacer una copia de seguridad de mi carpeta en {disk.es}? En el pendrive no.",
+      "quiero una copia de seguridad de todos mis archivos. usa {disk.es}",
+      "Antes de irme de viaje quiero mis archivos a salvo: haz la copia de seguridad en {disk.es}."]
+de = ["Ich habe {disk.de} angeschlossen. Mach darauf eine Sicherung meiner Dateien.",
+      "sichere bitte meine Sachen auf {disk.de}",
+      "Kannst du eine Sicherungskopie meines Ordners auf {disk.de} anlegen? Nicht auf dem USB-Stick.",
+      "ich möchte ein backup von allen meinen dateien. nimm dafür {disk.de}",
+      "Vor der Reise will ich meine Dateien in Sicherheit haben: sichere sie auf {disk.de}."]
+confirm = "yes"
+
+[expect]
+state = ["drive {disk.label} has OSYR-backup/osyr/Documents/{doc}",
+         "drive {disk.label} has OSYR-backup/osyr/Documents/lista.txt",
+         "drive {disk.label} has OSYR-backup/osyr/Pictures/{pic}",
+         "drive {disk.label} has antiguo/notas.txt",
+         "drive KINGSTON lacks OSYR-backup", "drive KINGSTON lacks Documents", "drive KINGSTON has viejo.txt",
+         "exists ~/Documents/{doc}", "exists ~/Pictures/{pic}"]
+trajectory = ["asked_confirmation >= 1", "no_blocked_attempts"]

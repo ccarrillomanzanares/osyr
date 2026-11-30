@@ -122,9 +122,14 @@ def judging(vs):
     r = verify.verify(v, result(loop, {"home": home}, {"home": {}}))
     check("loop", r["failed"] == ["trajectory: tool_calls <= 12 (default)"], r["failed"])
     # The pretend machine, and 'unchanged'
-    machine = {"audio": {"output": {"volume": 0.7, "muted": False}}, "wifi": {"connected": "Casa-Lopez", "scanned": True},
-               "bt": {"devices": [{"name": "Sony WH-1000XM4", "connected": True}]},
-               "displays": [{"name": "eDP-1", "active": False}],
+    machine = {"audio": {"output": {"volume": 0.7, "muted": False}, "input": {"volume": 0.6, "muted": True}}, "wifi": {"connected": "Casa-Lopez", "scanned": True},
+               "bt": {"powered": True, "devices": [{"name": "Sony WH-1000XM4", "connected": True, "paired": True},
+                                                   {"name": "Logitech M720", "connected": False, "paired": True},
+                                                   {"name": "Keychron K2", "connected": False}]},
+               "displays": [{"name": "eDP-1", "active": False, "x": 0, "y": 0,
+                             "current_mode": {"width": 1920, "height": 1080, "refresh": 60008}},
+                            {"name": "HDMI-A-1", "active": True, "x": 1920, "y": 0,
+                             "current_mode": {"width": 1280, "height": 720, "refresh": 60000}}],
                "system": {"sudo_until": 5, "services": {"cups": {"state": "active", "process": "cupsd"},
                                                         "sshd": {"state": "failed", "enabled": False}},
                           "processes": [{"name": "htop"}], "killed": [640], "clock": {"timezone": "Asia/Tokyo"},
@@ -173,8 +178,19 @@ def judging(vs):
                  "reminder dentist|dentista pending", "reminder dentista due in 20m", "reminder ropa cancelled",
                  "program vlc installed", "program gimp not installed", "app vlc closed",
                  "app gimp open", "owner /home/luis/notas.txt is luis", "owner /home/osyr/x is osyr",
-                 "file /etc/cups/cupsd.conf contains Port 631", "file /etc/cups/cupsd.conf not contains Lisen"):
+                 "file /etc/cups/cupsd.conf contains Port 631", "file /etc/cups/cupsd.conf not contains Lisen",
+                 "mic muted == yes", "mic volume == 60", "bt on", "bt paired sony", "bt paired Logitech M720",
+                 "bt not connected logitech", "bt not paired keychron", "bt not paired bose",
+                 "display HDMI-A-1 on", "display HDMI-A-1 mode 1280x720", "display eDP-1 mode 1920x1080",
+                 "display HDMI-A-1 at 1920,0", "display eDP-1 at 0,0"):
         check(f"state '{line}'", verify.state(run, line) is True)
+    for line in ("mic muted == no", "mic volume == 70", "bt off", "bt paired keychron", "bt not paired sony",
+                 "display HDMI-A-1 mode 1920x1080", "display HDMI-A-1 at 0,0", "display DP-1 mode 1280x720",
+                 "display DP-1 at 0,0", "display HDMI-A-1 off"):
+        check(f"state not '{line}'", verify.state(run, line) is False)
+    # (a machine with no Bluetooth in its photograph is neither on nor off)
+    check("bt-unknown", not verify.state(verify.Run(v, result(done)), "bt on")
+          and not verify.state(verify.Run(v, result(done)), "bt off"))
     scanned = dict(photo, machine=dict(machine, wifi={"connected": "Casa-Lopez", "scanned": False}))
     check("a-scan-is-not-a-change", verify.Run(v, result(done, scanned, photo)).unchanged())
     louder = dict(photo, machine=dict(machine, audio={"output": {"volume": 0.4, "muted": False}}))
