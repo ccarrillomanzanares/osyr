@@ -9,6 +9,10 @@ Usage: scripts/image-manifest.py IMG XZ VERSION COMMIT OUTPUT [--key KEY] [--upd
           of the models (usr/share/osyr/models) zeroed. Machines that already have those
           models (same sha256) download this (~400 MB) and copy their own; otherwise the
           whole image. The manifest carries UPDATE_* and MODELS.
+  --files LIST   the list of files made by scripts/image-files.py (osyr-COMMIT12.files.xz),
+          published next to the image with its objects/: the manifest carries FILES,
+          FILES_SHA256, FILES_SIZE and OBJECTS, and machines that know them update file
+          by file. Older ones ignore them.
 Writes OUTPUT (osyr.img.xz.manifest) and OUTPUT.sig, signed with the release
 key (~/.ssh/osyr-release, or --key) in the osyr-image namespace. Machines
 verify it with /etc/osyr/update-signers.
@@ -170,6 +174,12 @@ def update_image(img, off, size, out):
             f"MODELS={','.join(f'{p}:{d}:{n}' for p, d, n in models)}\n")
 
 
+def files_fields(path):
+    """Manifest fields for the list of files (published under its own name)."""
+    return (f"FILES={os.path.basename(path)}\nFILES_SHA256={sha256(path)}\n"
+            f"FILES_SIZE={os.path.getsize(path)}\nOBJECTS=objects\n")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("img")
@@ -183,6 +193,7 @@ def main():
     # Models new in this version: they go inside the small image, because machines
     # do not have them yet and their updater is all-or-nothing
     p.add_argument("--keep", action="append", default=[], metavar="PREFIX")
+    p.add_argument("--files", metavar="LIST")
     a = p.parse_args()
     KEEP.extend(a.keep)
     off, size = root_partition(a.img)
@@ -192,6 +203,8 @@ def main():
             f"ROOT_OFFSET={off}\nROOT_SIZE={size}\nROOT_SHA256={sha256(a.img, off, size)}\n")
     if a.update:
         text += update_image(a.img, off, size, a.update)
+    if a.files:
+        text += files_fields(a.files)
     open(a.out, "w").write(text)
     if os.path.exists(a.out + ".sig"):
         os.unlink(a.out + ".sig")

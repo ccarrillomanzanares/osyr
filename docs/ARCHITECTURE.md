@@ -71,6 +71,42 @@ The base only changes as a whole, through the A/B update; whatever is not in it 
 
 In OSYR the A/B is our own and is done (v0.27): two roots, GRUB chooses with `grubenv`, the new one boots once on trial and, if it does not get to work, the previous one comes in next time; RAUC was evaluated and was not needed. In addition, the overlay code is updated through git with signed tags (`osyr update code`), almost always without rebooting.
 
+### File-by-file image update (designed 30 Nov 2026, for v0.35.0)
+
+**Today** (`osyr/image.py`, `scripts/publish.sh img`, `scripts/image-manifest.py`). `releases/` holds `osyr.img.xz` (the USB image), `osyr-update.img.xz` (the root partition alone, with the data of the large models zeroed, 0.4 GB) and `osyr.img.xz.manifest` + `.sig`: lines of `KEY=value` signed with the release key (`ssh-keygen -Y`, namespace `osyr-image`, checked against `/etc/osyr/update-signers`) with the version, the commit and the sha256 of both downloads, of the root as written and of each model. The laptop verifies the signature, refuses a version that is not later (git ancestry), downloads the small file if its own models have the listed sha256 (the whole image otherwise), checks the sha256 of the download, writes the root raw to the free partition while hashing it again, runs `e2fsck`, gives it a new UUID, grows it, copies its own models in, moves the machine's state (`migrate`), brings the slot up to the latest signed code and sets `try=` in `grubenv`. GRUB boots the new slot once; `osyr-boot-ok` makes it the good one if the desktop and the model start, and otherwise the next boot is the old slot. **Nothing outside the root changes:** on an installed disk the kernel is `/boot/bzImage` inside each root; the ESP holds only GRUB (written by `osyr-install`, never updated), `grub.cfg` and `grubenv`, which `set_boot` rewrites.
+
+**What changes.** A rebuilt ext4 puts the same files in other blocks, so the saving is in files: between v0.33.0 and v0.34.0, 11 files have new content. The update builds the free slot from the running system's own files and downloads only those that differ.
+
+- **Published, next to what is published today** (only with `OSYR_FILE_UPDATE=1 scripts/publish.sh img`):
+  - `osyr-<commit12>.files.xz`: the list (`scripts/image-files.py build`, read from the root of `osyr.img` mounted read-only). One line per entry of the root: type (directory, file, symlink, hard link, device, fifo, socket), mode, owner, group, modification time, size, sha256, size of its object, link target or device numbers, extended attributes, path. 19,878 entries, 0.7 MB.
+  - `objects/ab/<sha256>.xz`: one per different content, the xz of the file. Empty files need none. The large models (the same files `MODELS` names) get none either: a machine copies its own.
+  - Four more lines in the signed manifest: `FILES`, `FILES_SHA256`, `FILES_SIZE`, `OBJECTS`. Installed versions that do not know them ignore them and update as they always did; `osyr.img.xz` and `osyr-update.img.xz` are still published and still described by the same lines.
+- **Trust.** The manifest signs the sha256 of the list; the list carries the sha256 and every attribute of every file. A file enters the new slot only if its content has the listed sha256, wherever it came from (this disk or the network), so an object needs no signature of its own. The list is parsed strictly even though it is signed: no absolute paths, no `..`, nothing under a path that is not a listed directory.
+- **On the laptop** (`files_update` in `image.py`): download the list and check it against the manifest; `mkfs.ext4` on the free partition (the same command `osyr-install` uses for both slots; new UUID and label); for each entry, in order: make the directory, symlink or node, or copy the file from the running root (a bind mount of `/`, so `/home` and `/tmp` do not get in the way; never following a symlink) while hashing it. A file that is missing, of another size or with another sha256 is taken from its object: downloaded to `/home/.osyr-update-objects` (`curl`, four at a time, each exactly the listed size), unpacked with `xz` up to the listed size and hashed. Then hard links, then owner, mode, extended attributes and time of everything. Files not in the list are never copied, so there is nothing to remove.
+- **Checked before it can boot.** The slot is unmounted and mounted again read-only (what is read is the disk, not memory) and walked: every entry found must be in the list and every listed entry present, with its type, mode, owner, time, link target, device numbers, extended attributes, hard-link identity, size and sha256 read again. One difference and the slot is discarded. Only after that do `migrate`, the code sync and `set_boot` run, exactly as today.
+- **The way back is the same**: the running slot is only read; `try=` is written last; GRUB and `osyr-boot-ok` do not change.
+- **Fallback to the whole image**, inside the same `apply` and saying why: the manifest has no `FILES`; `FILE_UPDATE=no` in `/etc/osyr/update.conf`; a model on this computer is not the listed one; more than 2,000 files or more than half of `UPDATE_SIZE` would be downloaded; an object is missing or damaged; no space; any error or failed check. The old path then runs unchanged and writes over whatever the attempt left.
+- **Kernel and boot files**: `/boot/bzImage` and `/boot/grub` are ordinary files of the list. The boot loader on the ESP is not touched, as today.
+- **On the server**: the first version published this way adds 518 MB of objects (14,607 files) and the list; each later version adds only its new contents (v0.33.0 → v0.34.0: 11 objects, 24 kB) plus 0.7 MB of list. `image-files.py publish` copies the new objects and the list before the manifest is replaced, and then deletes the lists older than the previous version and the objects no remaining list names. So releases/ carries about 0.5 GB more, steady.
+- **`check`** downloads the list and compares sizes only: "about 0.7 MB to download" is an estimate; `apply` compares contents.
+
+**What can go wrong, and how it shows.**
+
+| Risk | Detected or covered by |
+|---|---|
+| A file of the running system was edited, updated by `osyr update code` or damaged | its sha256 differs: its object is downloaded |
+| A file changes while it is copied | the read-only check after remounting; then the whole image |
+| The filesystem is made by the laptop's `mkfs.ext4`, not by the build: other features, inode numbers and directory order | nothing in the image depends on inode numbers (hard links are rebuilt from the list); it is how slot A is made at install. If GRUB or the new kernel could not read it, the trial boot fails and GRUB goes back |
+| Times: only whole seconds are kept, and only the modification time | the image has no fractions; Python's `.pyc` files need the second and get it |
+| Extended attributes and capabilities | the image has none today; they are listed, set and checked, and an attribute not in the list fails the check |
+| The slot is too small, or `/home` is full | checked before `mkfs` (sizes plus 5 % and 256 MB) and before downloading (256 MB spare); running out half way is an error like any other |
+| Thousands of small requests | not attempted: above 2,000 files or half the whole download, the whole image |
+| The server pruned an object while a laptop still had the older manifest | the download fails: the whole image |
+| An object that unpacks to gigabytes | read only up to the listed size, then refused |
+| `/home/.osyr-update` | not used for objects: versions before this one delete it file by file and would stop at a directory |
+
+**Rejected**: casync/desync (a chunk store and a new tool in the image for what 300 lines of Python do, and chunks are not what the signature would cover); rsync (needs a daemon on the server and trusts it for the result); zsync (block-based over one file: the 26 % of blocks that differ); squashfs with deltas (changes the root to read-only squashfs: another project); bsdiff/xdelta of the image (one patch per pair of versions, and gigabytes of memory); one pack per pair of versions (the laptop's files are not always those of a published version: `update code` and the user change them).
+
 ## Graphical environment: Wayland
 
 sway + foot terminal with a WarGames look; the main interaction is the keyboard and the agent's terminal. Local model, own server and API-key provider speak the same OpenAI-compatible API, so for the agent they are interchangeable.
@@ -109,7 +145,7 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 | `osyr app` | `list`, `run <name> [file]`, `stop` | Open and close applications, the base's and the box's |
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
 | `osyr box` | `install`, `remove`, `search`, `list`, `run`, `update`, `reset`, `status` | Programs in the user's Debian container (the "package manager") |
-| `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; whole image in the other A/B slot (GRUB) |
+| `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; new system in the other A/B slot (GRUB), file by file or the whole image |
 | `osyr ai` | `status`, `model`, `server` | Local model, remote server, voice |
 | `osyr ui` | `theme`, `keyboard`, `screen` | WarGames theme, keyboard, screenshot |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |

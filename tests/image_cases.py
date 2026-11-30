@@ -6,8 +6,21 @@ A temporary git repository with two unrelated histories stands in for the OSYR
 clone: the one before the history was started again (12 Nov 2026) and the one
 after. image.is_newer() must offer the new image to a machine built from the old
 history, with or without the old commit in its clone, and never go back.
+
+The file-by-file update (file_cases): two temporary trees stand in for the root of
+the published version and for the running system, a third directory for the free
+slot, and a directory served as file:// for releases/. The list and the objects are
+made by scripts/image-files.py and the manifest is signed with a test key, as
+publish.sh does. What needs a real partition (mkfs, mounting) is left to the VM test.
 """
+import contextlib
+import hashlib
+import importlib.util
+import io
+import lzma
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,6 +53,367 @@ def built(date):
     os.makedirs(os.path.join(TMP, "etc", "osyr"), exist_ok=True)
     with open(image.code.BUILD_INFO, "w") as f:
         f.write(f"COMMIT=x\nDIRTY=no\n{'DATE=' + date if date else ''}\n")
+
+
+def script(name):
+    """A script from scripts/ as a module (their names have a hyphen)."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), os.path.join(ROOT, "scripts", name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write(root, path, data=b"", mode=0o644, mtime=1700000000):
+    p = os.path.join(root, path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+    os.chmod(p, mode)
+    os.utime(p, (mtime, mtime))
+    return p
+
+
+def tree(root, version):
+    """The root of version 1 (the running one) or 2 (the published one)."""
+    blob = bytes(range(256)) * 800  # the same in both: copied, never downloaded
+    model = hashlib.sha256(b"model").digest() * 40000  # 1.28 MB: no object of its own
+    os.makedirs(root)
+    write(root, "boot/bzImage", b"kernel %d" % version)
+    write(root, "usr/bin/tool", b"#!/bin/sh\necho " + b"x" * version + b"\n", 0o755)
+    write(root, "usr/bin/sudo", b"setuid", 0o4755)
+    write(root, "usr/lib/libbig.so", blob, 0o755, 1700000123)
+    write(root, "usr/bin/git", b"git", 0o755)
+    os.link(f"{root}/usr/bin/git", f"{root}/usr/bin/git-shell")
+    os.symlink("usr/lib", f"{root}/lib")
+    os.symlink("lib" if version == 2 else "usr/lib", f"{root}/lib64")
+    write(root, "etc/conf", b"value=%d\n" % version)  # same size, other content
+    write(root, "etc/same", b"same\n", 0o600 if version == 2 else 0o644, 1700000000 + version)
+    write(root, "etc/empty")
+    write(root, "etc/twin", b"same\n")
+    write(root, "usr/share/a b/ñ \n%41.txt", b"odd name\n")
+    write(root, "usr/share/osyr/models/big.gguf", model)
+    os.makedirs(f"{root}/var/empty")
+    os.chmod(f"{root}/var/empty", 0o700)
+    os.mkfifo(f"{root}/var/pipe", 0o640)
+    if version == 1:
+        write(root, "etc/old-only", b"gone in version 2\n")
+        os.symlink("same", f"{root}/etc/was-link")  # a symlink is never followed for content
+    else:
+        write(root, "etc/new-only", b"new in version 2\n")
+        write(root, "etc/was-link", b"same\n")
+    for d, _, _ in os.walk(root):
+        os.utime(d, (1700000500, 1700000500))
+
+
+def snapshot(root):
+    """{path: everything that must be the same in two equal trees}."""
+    out, inodes = {}, {}
+    for d, dirs, files in os.walk(root):
+        for name in [""] + dirs + files:
+            p = os.path.join(d, name).rstrip("/")
+            st = os.lstat(p)
+            row = [stat.S_IFMT(st.st_mode), st.st_uid, st.st_gid, int(st.st_mtime)]
+            if stat.S_ISLNK(st.st_mode):
+                row.append(os.readlink(p))
+            else:
+                row.append(stat.S_IMODE(st.st_mode))
+            if stat.S_ISREG(st.st_mode):
+                row += [open(p, "rb").read(), st.st_nlink,
+                        inodes.setdefault(st.st_ino, os.path.relpath(p, root))]
+            out[os.path.relpath(p, root)] = row
+    return out
+
+
+def file_cases(check):
+    files = script("image-files")
+    manifest_py = script("image-manifest")
+    v1, v2, www = f"{TMP}/v1", f"{TMP}/v2", f"{TMP}/www"
+    tree(v1, 1)
+    tree(v2, 2)
+    os.makedirs(www)
+    image.WORK = f"{TMP}/work"
+    image.OBJECTS_DIR = f"{TMP}/downloads"
+    commit = "c" * 40
+    built = files.build(v2, www, commit, jobs=1)
+    name = os.path.basename(built["list"])
+
+    # The manifest, signed like publish.sh does (a test key in update-signers)
+    key = f"{TMP}/key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key], check=True)
+    pub = open(key + ".pub").read().split()
+    with open(image.code.SIGNERS, "w") as f:
+        f.write(f'test@osyr namespaces="osyr-image" {pub[0]} {pub[1]}\n')
+    with open(image.code.CONF, "w") as f:
+        f.write(f"IMAGE_URL=file://{www}/osyr.img.xz\n")
+    old_format = (f"VERSION=v9.9.9\nCOMMIT={commit}\nIMAGE=osyr.img.xz\nIMAGE_SHA256={'0' * 64}\n"
+                  f"IMAGE_SIZE=4000000000\nROOT_OFFSET=1048576\nROOT_SIZE=7516192768\nROOT_SHA256={'0' * 64}\n"
+                  f"UPDATE_IMAGE=osyr-update.img.xz\nUPDATE_SHA256={'0' * 64}\nUPDATE_SIZE=400000000\n"
+                  f"UPDATE_ROOT_SHA256={'0' * 64}\nMODELS=\n")
+
+    def sign(text):
+        m = f"{www}/osyr.img.xz.manifest"
+        open(m, "w").write(text)
+        if os.path.exists(m + ".sig"):
+            os.unlink(m + ".sig")
+        subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "osyr-image", m], check=True,
+                       capture_output=True)
+
+    def refused(f, *args, word=""):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                f(*args)
+        except image.ImageError as e:
+            return word in str(e)
+        return False
+
+    def fill(*args):
+        with contextlib.redirect_stdout(io.StringIO()):  # (its progress lines)
+            return image.fill_tree(*args)
+
+    sign(old_format)
+    m = image.latest()
+    check("files-old-manifest-whole-image", not image.has_files(m) and image.files_estimate(m, v1) is None)
+    sign(old_format + manifest_py.files_fields(built["list"]))
+    m = image.latest()
+    check("files-manifest", image.has_files(m) and m["FILES"] == name and m["OBJECTS"] == "objects")
+    # a machine with the code before this one reads the same manifest as it always did
+    whole = image.plan(m, check_hash=False)
+    check("files-manifest-old-readers", whole["KIND"] == "full" and whole["URL"].endswith("/osyr.img.xz")
+          and whole["IMAGE_SIZE"] == "4000000000")
+    with open(image.code.CONF, "a") as f:
+        f.write("FILE_UPDATE=no\n")
+    check("files-turned-off", not image.has_files(m))
+    with open(image.code.CONF, "w") as f:
+        f.write(f"IMAGE_URL=file://{www}/osyr.img.xz\n")
+
+    entries = image.fetch_list(m)
+    by = {e.path: e for e in entries}
+    check("files-list", len(entries) == len(snapshot(v2)) and by["."].kind == "d"
+          and by["usr/bin/git-shell"].kind == "h" and by["usr/bin/git-shell"].link == "usr/bin/git"
+          and by["lib64"].link == "lib" and by["var/pipe"].kind == "p" and by["usr/bin/sudo"].mode == 0o4755
+          and "usr/share/a b/ñ \n%41.txt" in by, str(sorted(by)))
+    check("files-model-has-no-object", by["usr/share/osyr/models/big.gguf"].csize is None
+          and by["usr/lib/libbig.so"].csize and by["etc/empty"].csize is None
+          and not os.path.exists(f"{www}/objects/{image.object_name(by['etc/empty'].sha)}"))
+    check("files-same-content-one-object", by["etc/same"].sha == by["etc/twin"].sha
+          and built["objects"] == len({e.sha for e in entries if e.kind == "f" and e.csize}))
+
+    # The list is only taken if it is the one the manifest signs
+    good = open(built["list"], "rb").read()
+    other = lzma.compress(lzma.decompress(good).replace(b"\t755\t", b"\t777\t"))
+    open(built["list"], "wb").write(other)
+    check("files-list-tampered", refused(image.fetch_list, m, word="signed manifest"))
+    open(built["list"], "wb").write(good[:-1])
+    check("files-list-cut", refused(image.fetch_list, m, word="signed manifest"))
+    open(built["list"], "wb").write(good)
+    check("files-list-name", refused(image.fetch_list, dict(m, FILES="../" + name), word="bad file names")
+          and refused(image.fetch_list, dict(m, OBJECTS="../objects"), word="bad file names"))
+
+    # ...and a list that says strange things is refused even if signed
+    text = lzma.decompress(good).decode()
+    row = "f\t644\t0\t0\t1\t1\t" + "a" * 64 + "\t9\t\t\t"
+    for case, bad in (("header", text.replace("osyr-files 1", "osyr-files 2")),
+                      ("dotdot", text + row + "etc/../../x\n"),
+                      ("absolute", text + row + "/etc/x\n"),
+                      ("no-parent", text + row + "nowhere/x\n"),
+                      ("under-a-symlink", text + row + "lib/x\n"),
+                      ("twice", text + row + "etc/conf\n"),
+                      ("hard-link-to-nothing", text + "h\t644\t0\t0\t1\t\t\t\tetc/none\t\tetc/x\n"),
+                      ("short-hash", text + row.replace("a" * 64, "a" * 63) + "etc/x\n"),
+                      ("mode", text + row.replace("\t644\t", "\t17777\t") + "etc/x\n"),
+                      ("empty", "# osyr-files 1\n")):
+        check(f"files-list-refuses-{case}", refused(image.parse_list, bad), case)
+    check("files-list-accepts-a-good-row", len(image.parse_list(text + row + "etc/x\n")) == len(entries) + 1)
+
+    # check: about how much, comparing sizes only (conf has the same size: not counted)
+    want = {p for p in ("boot/bzImage", "usr/bin/tool", "etc/conf", "etc/new-only", "etc/was-link")}
+    sizes = sum(by[p].csize for p in want - {"etc/conf", "boot/bzImage"})
+    check("files-estimate", image.files_estimate(m, v1) == sizes + len(good), str(image.files_estimate(m, v1)))
+
+    # The update: v1 is the running system, slot the free one
+    slot = f"{TMP}/slot"
+    os.makedirs(f"{slot}/lost+found")  # what mkfs leaves
+    write(slot, "junk", b"left by something else")
+    got = fill(m, entries, v1, slot, image.files_limit(m))
+    check("files-downloads-only-what-changed", got["fetched"] == len(want)
+          and got["bytes"] == sum(by[p].csize for p in want) == got["downloaded"]
+          and got["copied"] == sum(1 for e in entries if e.kind == "f" and e.size) - len(want), str(got))
+    try:
+        image.verify_tree(entries, slot)
+        check("files-verified", True)
+    except image.ImageError as e:
+        check("files-verified", False, str(e))
+    a, b = snapshot(v2), snapshot(slot)
+    check("files-result-is-the-published-root", a == b,
+          str([p for p in set(a) | set(b) if a.get(p) != b.get(p)]))
+    check("files-objects-kept-until-verified", len(os.listdir(image.OBJECTS_DIR)) == len(want))
+
+    # A second time: the objects are already in /home
+    shutil.rmtree(slot)
+    os.makedirs(slot)
+    got = fill(m, entries, v1, slot, image.files_limit(m))
+    check("files-resumes", got["downloaded"] == 0 and got["fetched"] == len(want) and snapshot(slot) == a, str(got))
+
+    # Nothing but the signed list passes the last check
+    def spoil(case, word, change, undo):
+        change()
+        check(f"files-verify-refuses-{case}", refused(image.verify_tree, entries, slot, word=word), case)
+        undo()
+        check(f"files-verify-ok-after-{case}", not refused(image.verify_tree, entries, slot), case)
+
+    def rewrite(path, data):
+        st = os.lstat(f"{slot}/{path}")
+        with open(f"{slot}/{path}", "wb") as f:
+            f.write(data)
+        os.utime(f"{slot}/{path}", (st.st_mtime, st.st_mtime))
+
+    def touch_dir(path):
+        os.utime(f"{slot}/{path}", (by[path].mtime, by[path].mtime))
+
+    spoil("an-extra-file", "not in the list", lambda: write(slot, "etc/extra", b"x"),
+          lambda: (os.unlink(f"{slot}/etc/extra"), touch_dir("etc")))
+    spoil("an-extra-directory", "not in the list", lambda: os.mkdir(f"{slot}/var/empty/x"),
+          lambda: (os.rmdir(f"{slot}/var/empty/x"), touch_dir("var/empty")))
+    spoil("other-content", "content", lambda: rewrite("etc/conf", b"value=7\n"),
+          lambda: rewrite("etc/conf", b"value=2\n"))
+    spoil("other-mode", "mode", lambda: os.chmod(f"{slot}/usr/bin/sudo", 0o755),
+          lambda: os.chmod(f"{slot}/usr/bin/sudo", 0o4755))
+    spoil("other-directory-mode", "mode", lambda: os.chmod(f"{slot}/var/empty", 0o777),
+          lambda: os.chmod(f"{slot}/var/empty", 0o700))
+    spoil("other-time", "time", lambda: os.utime(f"{slot}/usr/lib/libbig.so", (5, 5)),
+          lambda: os.utime(f"{slot}/usr/lib/libbig.so", (1700000123, 1700000123)))
+
+    def relink(target):
+        os.unlink(f"{slot}/lib64")
+        os.symlink(target, f"{slot}/lib64")
+        os.utime(f"{slot}/lib64", (by["lib64"].mtime,) * 2, follow_symlinks=False)
+        touch_dir(".")
+    spoil("other-symlink", "symlink target", lambda: relink("/tmp"), lambda: relink("lib"))
+
+    def unlink_hard(copy):
+        os.unlink(f"{slot}/usr/bin/git-shell")
+        if copy:
+            shutil.copy2(f"{slot}/usr/bin/git", f"{slot}/usr/bin/git-shell")
+        else:
+            os.link(f"{slot}/usr/bin/git", f"{slot}/usr/bin/git-shell")
+        touch_dir("usr/bin")
+    spoil("a-copy-for-a-hard-link", "", lambda: unlink_hard(True), lambda: unlink_hard(False))
+
+    def remove_and_back(path):
+        saved = open(f"{slot}/{path}", "rb").read()
+        os.unlink(f"{slot}/{path}")
+        return lambda: (write(slot, path, saved, by[path].mode, by[path].mtime),
+                        touch_dir(os.path.dirname(path)))
+    back = []
+    spoil("a-missing-file", "missing", lambda: back.append(remove_and_back("etc/twin")), lambda: back[0]())
+
+    def fifo_to_file(to_file):
+        os.unlink(f"{slot}/var/pipe")
+        if to_file:
+            write(slot, "var/pipe", b"", 0o640, by["var/pipe"].mtime)
+        else:
+            os.mkfifo(f"{slot}/var/pipe", 0o640)
+            os.chmod(f"{slot}/var/pipe", 0o640)
+            os.utime(f"{slot}/var/pipe", (by["var/pipe"].mtime,) * 2)
+        touch_dir("var")
+    spoil("other-type", "type", lambda: fifo_to_file(True), lambda: fifo_to_file(False))
+
+    # Extended attributes (capabilities are one), where the temporary directory has them
+    try:
+        os.setxattr(f"{v2}/usr/bin/tool", "user.osyr.test", b"\x00\x01cap")
+        has_xattr = True
+    except OSError:
+        has_xattr = False
+    if has_xattr:
+        os.utime(f"{v2}/usr/bin/tool", (1700000000, 1700000000))
+        out = f"{TMP}/www-x"
+        r = files.build(v2, out, "d" * 40, have=f"{www}/objects", jobs=1)
+        ex = image.parse_list(lzma.decompress(open(r["list"], "rb").read()).decode())
+        check("files-xattr-listed", dict((e.path, e) for e in ex)["usr/bin/tool"].xattrs
+              == (("user.osyr.test", b"\x00\x01cap"),) and r["new_objects"] == 0)
+        check("files-verify-refuses-missing-xattr", refused(image.verify_tree, ex, slot,
+                                                            word="extended attributes"))
+        shutil.rmtree(slot)
+        os.makedirs(slot)
+        fill(m, ex, v1, slot)
+        check("files-xattr-set", os.getxattr(f"{slot}/usr/bin/tool", "user.osyr.test") == b"\x00\x01cap"
+              and not refused(image.verify_tree, ex, slot))
+        os.setxattr(f"{slot}/etc/conf", "user.extra", b"1")
+        check("files-verify-refuses-extra-xattr", refused(image.verify_tree, ex, slot,
+                                                          word="extended attributes"))
+        os.removexattr(f"{v2}/usr/bin/tool", "user.osyr.test")
+        os.utime(f"{v2}/usr/bin/tool", (1700000000, 1700000000))
+
+    def fresh():
+        shutil.rmtree(slot, ignore_errors=True)
+        os.makedirs(slot)
+        shutil.rmtree(image.OBJECTS_DIR, ignore_errors=True)
+
+    # Objects: what is unpacked must be the file in the list
+    obj = f"{www}/objects/{image.object_name(by['etc/conf'].sha)}"
+    saved = open(obj, "rb").read()
+    open(obj, "wb").write(lzma.compress(b"value=7\n"))  # other content: xz gives another size or not
+    fresh()
+    check("files-object-other-content", refused(image.fill_tree, m, entries, v1, slot))
+    open(obj, "wb").write(saved[:-9] + bytes([saved[-9] ^ 1]) + saved[-8:])  # same size, damaged
+    fresh()
+    check("files-object-damaged", refused(image.fill_tree, m, entries, v1, slot, word="signed list"))
+    os.unlink(obj)
+    fresh()
+    check("files-object-not-published", refused(image.fill_tree, m, entries, v1, slot, word="not published"))
+    open(obj, "wb").write(saved)
+    # an object that unpacks to more than its file is cut at the listed size and refused
+    bomb = f"{TMP}/bomb.xz"
+    open(bomb, "wb").write(lzma.compress(b"value=2\n" + b"\0" * 50_000_000))
+    check("files-object-longer-than-listed", refused(image.unpack_object, bomb, f"{TMP}/bomb.out", by["etc/conf"],
+                                                     word="signed list")
+          and not os.path.exists(f"{TMP}/bomb.out"))
+
+    # When it is not worth it, or not possible: ImageError, and apply takes the whole image
+    fresh()
+    check("files-too-much-to-download", refused(image.fill_tree, m, entries, v1, slot, 10, word="files changed"))
+    fresh()
+    image.MAX_OBJECTS, keep = 2, image.MAX_OBJECTS
+    check("files-too-many-changed", refused(image.fill_tree, m, entries, v1, slot, word="files changed"))
+    image.MAX_OBJECTS = keep
+    with open(f"{v1}/usr/share/osyr/models/big.gguf", "r+b") as f:
+        f.write(b"another model")
+    fresh()
+    check("files-other-model-on-this-computer", refused(image.fill_tree, m, entries, v1, slot,
+                                                        word="not published on its own"))
+    check("files-estimate-same-size-model", image.files_estimate(m, v1) is not None)
+    os.truncate(f"{v1}/usr/share/osyr/models/big.gguf", 5)
+    check("files-estimate-other-model", image.files_estimate(m, v1) is None)
+
+    # Publishing: releases/ keeps the new version and the previous one
+    rel = f"{TMP}/releases"
+    os.makedirs(rel)
+    stages = {}
+    for n, c in ((1, "1" * 40), (2, "2" * 40), (3, "3" * 40)):
+        src, out = f"{TMP}/pub{n}", f"{TMP}/out{n}"
+        os.makedirs(src)
+        write(src, "etc/common", b"in every version\n")
+        write(src, f"etc/only-{n}", b"only in version %d\n" % n)
+        if n < 3:
+            write(src, "etc/first-two", b"in versions 1 and 2\n")
+        r = files.build(src, out, c, have=f"{rel}/objects", jobs=1)
+        stages[n] = (r, files.publish(out, rel, c))
+        os.utime(f"{rel}/{files.list_name(c)}", (1700000000 + n, 1700000000 + n))
+        # (the manifest is published after the files, as publish.sh does)
+        open(f"{rel}/osyr.img.xz.manifest", "w").write(f"FILES={files.list_name(c)}\n")
+
+    def published(n):
+        return all(os.path.exists(f"{rel}/objects/{files.object_path(d)}")
+                   for d in files.listed_objects(f"{rel}/{files.list_name(str(n) * 40)}"))
+    check("publish-only-new-objects", stages[1][0]["new_objects"] == 3 and stages[2][0]["new_objects"] == 1
+          and stages[2][1]["copied"] == 1, str(stages[2]))
+    check("publish-keeps-two-versions", sorted(f for f in os.listdir(rel) if f.endswith(".files.xz"))
+          == [files.list_name("2" * 40), files.list_name("3" * 40)] and published(2) and published(3))
+    only1 = hashlib.sha256(b"only in version 1\n").hexdigest()
+    check("publish-prunes-older-objects", not os.path.exists(f"{rel}/objects/{files.object_path(only1)}")
+          and stages[3][1]["removed"] == 1 and stages[2][1]["removed"] == 0, str(stages[3][1]))
+    r = files.publish(f"{TMP}/out3", rel, "3" * 40)  # again: nothing changes
+    check("publish-again-changes-nothing", r["copied"] == 0 and r["removed"] == 0 and published(2) and published(3))
 
 
 def main():
@@ -84,6 +458,8 @@ def main():
     except image.ImageError:
         check("new-commit-must-exist", True)
 
+    file_cases(check)
+    shutil.rmtree(TMP, ignore_errors=True)
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

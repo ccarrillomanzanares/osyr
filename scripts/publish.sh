@@ -6,6 +6,8 @@
 #                             With vX.Y.Z it signs that tag on the image's commit
 #                             (scripts/release.sh); without it, the commit must already have one.
 #                             The changelog (web/changelog.html) must have its entry.
+#                             OSYR_FILE_UPDATE=1 also publishes the list of files and the
+#                             objects of the file-by-file update (see files_build below).
 #   scripts/publish.sh vbox   osyr.img -> osyr.ova (+ .sha256): VirtualBox VM ready to
 #                             import; its disk is booted in QEMU before publishing
 #   scripts/publish.sh web    the website (ccmai.org/osyr) from the web/ templates with
@@ -134,6 +136,51 @@ publish() {
     echo "sha256 $local_sum"
 }
 
+# files_build: the list of every file in the image's root and one object per content
+# (scripts/image-files.py), so that machines download only the files that changed.
+# Only with OSYR_FILE_UPDATE=1: without it nothing here is made and what is published is
+# what it always was. The root is read from osyr.img itself, mounted read-only (as
+# root: owners and unreadable files), so the list describes what machines get.
+files_build() {
+    FILES_LIST=""
+    [ "$OSYR_FILE_UPDATE" = 1 ] || return 0
+    fdir="$ROOT/build/files-$COMMIT"
+    mnt="$fdir.mnt"
+    # partition 2 of the MBR table: "offset size" in bytes
+    geo=$(python3 -c 'import struct, sys
+e = open(sys.argv[1], "rb").read(512)[446 + 16:446 + 32]
+lba, n = struct.unpack("<II", e[8:16])
+assert e[4] == 0x83
+print(lba * 512, n * 512)' "$IMG")
+    mkdir -p "$fdir" "$mnt"
+    sudo mount -o "ro,loop,noload,offset=${geo% *},sizelimit=${geo#* }" "$IMG" "$mnt"
+    sudo python3 -B "$ROOT/scripts/image-files.py" build "$mnt" "$fdir" --commit "$FULL" \
+        --have "$RELEASES/objects" ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} || \
+        { sudo umount "$mnt"; echo "The list of files could not be made: nothing is published" >&2; exit 1; }
+    sudo umount "$mnt"
+    rmdir "$mnt"
+    sudo chown -R "$(id -u):$(id -g)" "$fdir"
+    FILES_LIST="$fdir/osyr-$(echo "$FULL" | cut -c1-12).files.xz"
+    [ -f "$FILES_LIST" ] || { echo "Missing $FILES_LIST" >&2; exit 1; }
+}
+
+# The new objects and the list go to releases/ before the manifest that names them; the
+# lists of versions before the previous one, and the objects only they used, are deleted.
+files_publish() {
+    [ -n "$FILES_LIST" ] || return 0
+    sudo python3 -B "$ROOT/scripts/image-files.py" publish "$fdir" "$RELEASES" --commit "$FULL"
+    name=$(basename "$FILES_LIST")
+    curl -fsS -A OSYR/1.0 "$URL/$name" | cmp -s - "$FILES_LIST" || \
+        { echo "ERROR: the website serves a different list of files" >&2; exit 1; }
+    # one object, as a machine asks for it
+    obj=$(cd "$fdir/objects" && find . -name '*.xz' | head -1 | sed 's|^\./||')
+    if [ -n "$obj" ]; then
+        curl -fsS -A OSYR/1.0 "$URL/objects/$obj" | cmp -s - "$fdir/objects/$obj" || \
+            { echo "ERROR: the website does not serve objects/$obj" >&2; exit 1; }
+    fi
+    echo "PUBLISHED $URL/$name and objects/ (file-by-file update)"
+}
+
 # manifest XZ: osyr.img.xz.manifest and .sig (checked by 'osyr update image') and
 # osyr-update.img.xz: the root without the models (~400 MB), for machines that already
 # have them. Generated, and the signature verified, BEFORE publishing anything: if it
@@ -143,8 +190,9 @@ manifest_build() {
     m="$ROOT/build/osyr-$COMMIT.img.xz.manifest"
     upd="$ROOT/build/osyr-$COMMIT-update.img.xz"
     # OSYR_UPDATE_KEEP: models new in this version (e.g. usr/share/osyr/models/piper)
+    files_build
     python3 "$ROOT/scripts/image-manifest.py" "$IMG" "$1" "$TAG" "$FULL" "$m" --update "$upd" \
-        ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"}
+        ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} ${FILES_LIST:+--files "$FILES_LIST"}
     ssh-keygen -Y verify -f "$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-signers" \
         -I osyr-release@ccmai.org -n osyr-image -s "$m.sig" < "$m" >/dev/null || \
         { echo "The manifest does not verify against update-signers: nothing is published" >&2; exit 1; }
@@ -172,6 +220,7 @@ img)
     manifest_build "$out"
     publish "$upd" osyr-update.img.xz
     publish "$out" osyr.img.xz
+    files_publish
     manifest_publish
     web
     ;;
@@ -183,6 +232,7 @@ manifest)
         { echo "$out is not the published image" >&2; exit 1; }
     manifest_build "$out"
     publish "$upd" osyr-update.img.xz
+    files_publish
     manifest_publish
     ;;
 vbox)

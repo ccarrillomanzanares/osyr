@@ -3,26 +3,33 @@
 Only on an OSYR installed on disk (osyr-install leaves root B free for this).
   check     downloads the signed manifest (osyr.img.xz.manifest + .sig, next to the
             published image) and says whether there is a newer version
-  apply     downloads osyr.img.xz to /home (resumes if cut off), checks its sha256,
-            writes its root to the free slot, carries over the system state
+  apply     file by file when the version is published that way (see "file by file"
+            below): the free slot is built from this system's own files plus the few
+            that changed, downloaded one by one. Otherwise, or if that fails, the whole
+            root: downloads osyr.img.xz to /home (resumes if cut off), checks its sha256
+            and writes its root to the free slot. Then it carries over the system state
             (password, wifi, Bluetooth, language, time, /home, changed settings),
             brings it up to the latest code and sets it to boot ONCE (try)
   confirm   osyr-boot-ok.service: the trial boot reached multi-user, it stays
   fallback  emergency.service: if the trial boot fails, restart into the previous one
   rollback  go back to the version in the other slot (with the current state)
 Trust: the manifest is signed by the release key (ssh-keygen, namespace
-osyr-image, /etc/osyr/update-signers) and carries the sha256 of the image and of
-the root. A root is never written unverified, and the version never goes back
-(git ancestry).
+osyr-image, /etc/osyr/update-signers) and carries the sha256 of the image, of
+the root and of the list of files. A root is never written unverified, and the
+version never goes back (git ancestry).
 """
+import base64
 import calendar
+import collections
 import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
+import urllib.parse
 
 from . import slots
 from . import update as code
@@ -72,13 +79,15 @@ def image_url():
     return code.read_kv(code.CONF).get("IMAGE_URL", DEFAULT_URL)
 
 
-def get(url, timeout=30):
+def get(url, timeout=30, limit=None):
+    """limit: read at most that many bytes (a list whose signed size is known)."""
     if url.startswith("file://"):
-        return open(url[7:], "rb").read()
+        with open(url[7:], "rb") as f:
+            return f.read(limit)
     import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+        return r.read(limit)
 
 
 def principals():
@@ -247,6 +256,398 @@ def is_newer(new, base):
     return int(r.stdout.strip()) > built
 
 
+# --- file by file ----------------------------------------------------------------------
+#
+# A version published with FILES in its manifest carries a signed list of everything in
+# its root (scripts/image-files.py) and one compressed object per different content. The
+# free slot gets a new filesystem; every file comes from the running system if its
+# sha256 is the one in the list, and from a downloaded object otherwise. Then the slot
+# is mounted again read-only and every entry is checked against the list: nothing that
+# the release key did not sign stays in it. Whatever fails here raises ImageError and
+# 'apply' goes on with the whole image, as before. docs/ARCHITECTURE.md has the design.
+
+OBJECTS_DIR = os.environ.get("OSYR_UPDATE_OBJECTS", "/home/.osyr-update-objects")
+LIST_HEADER = "# osyr-files 1"
+MAX_OBJECTS = 2000  # more changed files than this: the whole image is the better download
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+FILE_TYPES = {"d": stat.S_IFDIR, "f": stat.S_IFREG, "h": stat.S_IFREG, "l": stat.S_IFLNK,
+              "c": stat.S_IFCHR, "b": stat.S_IFBLK, "p": stat.S_IFIFO, "s": stat.S_IFSOCK}
+
+Entry = collections.namedtuple("Entry", "kind mode uid gid mtime size sha csize link xattrs path")
+
+
+def has_files(m):
+    """The published version can be installed file by file (and it is not turned off
+    with FILE_UPDATE=no in /etc/osyr/update.conf)."""
+    return (all(m.get(k) for k in ("FILES", "FILES_SHA256", "FILES_SIZE", "OBJECTS"))
+            and code.read_kv(code.CONF).get("FILE_UPDATE", "yes").lower() != "no")
+
+
+def parse_list(text):
+    """The list of files as [Entry], refusing anything that is not what
+    scripts/image-files.py writes (the list is signed; this is a second lock)."""
+    lines = text.split("\n")
+    if lines[0] != LIST_HEADER:
+        raise ImageError("the list of files has a format this OSYR does not know")
+    out, kinds = [], {}
+    hexdigits = set("0123456789abcdef")
+    for n, line in enumerate(lines[1:], 2):
+        if not line:
+            continue
+        f = line.split("\t")
+        try:
+            if len(f) != 11 or f[0] not in FILE_TYPES:
+                raise ValueError("fields")
+            kind = f[0]
+            mode, uid, gid, mtime = int(f[1], 8), int(f[2]), int(f[3]), int(f[4])
+            path = urllib.parse.unquote(f[10], errors="surrogateescape")
+            link = urllib.parse.unquote(f[8], errors="surrogateescape")
+            parts = path.split("/")
+            if mode > 0o7777 or min(uid, gid) < 0 or "\0" in path or path in kinds:
+                raise ValueError("attributes")
+            if path == ".":
+                if out or kind != "d":
+                    raise ValueError("root")
+            elif not out or any(p in ("", ".", "..") for p in parts) \
+                    or kinds.get("/".join(parts[:-1]) or ".") != "d":
+                raise ValueError("path")
+            size = sha = csize = None
+            if kind == "f":
+                size, sha = int(f[5]), f[6]
+                csize = int(f[7]) if f[7] else None
+                if size < 0 or len(sha) != 64 or set(sha) - hexdigits or (csize is not None and csize <= 0) \
+                        or (size == 0 and sha != EMPTY_SHA256):
+                    raise ValueError("content")
+            elif kind == "h":
+                if kinds.get(link) != "f":
+                    raise ValueError("hard link")
+            elif kind == "l":
+                if not link or "\0" in link:
+                    raise ValueError("symlink")
+            elif kind in "cb":
+                major, minor = link.split(":")
+                link = os.makedev(int(major), int(minor))
+            xattrs = []
+            for item in filter(None, f[9].split(",")):
+                name, value = item.split("=", 1)
+                xattrs.append((urllib.parse.unquote(name), base64.b64decode(value, validate=True)))
+        except (ValueError, TypeError, OverflowError) as e:
+            raise ImageError(f"the list of files is not valid (line {n}: {e})")
+        kinds[path] = kind
+        out.append(Entry(kind, mode, uid, gid, mtime, size, sha, csize, link, tuple(xattrs), path))
+    if not out:
+        raise ImageError("the list of files is empty")
+    return out
+
+
+def fetch_list(m):
+    """Downloads the list the signed manifest names and checks its sha256."""
+    name, size = m["FILES"], int(m["FILES_SIZE"])
+    if "/" in name or name.startswith(".") or "/" in m["OBJECTS"] or m["OBJECTS"].startswith("."):
+        raise ImageError("bad file names in the manifest")
+    url = m["URL"].rsplit("/", 1)[0] + "/" + name
+    try:
+        data = get(url, limit=size + 1)
+    except OSError as e:
+        raise ImageError(f"cannot download {url}: {getattr(e, 'reason', e)}")
+    if len(data) != size or hashlib.sha256(data).hexdigest() != m["FILES_SHA256"]:
+        raise ImageError("the list of files does not match the signed manifest")
+    p = subprocess.run(["xz", "-dc"], input=data, capture_output=True)
+    if p.returncode != 0:
+        raise ImageError("the list of files cannot be unpacked")
+    return parse_list(p.stdout.decode("ascii", "replace"))
+
+
+def _copy(read, dst, size):
+    """read() -> dst, at most size bytes; returns (sha256, bytes). Blocks of zeros are
+    left as holes."""
+    h = hashlib.sha256()
+    done = 0
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        while done <= size:
+            b = read(min(BLOCK, size + 1 - done))
+            if not b:
+                break
+            h.update(b)
+            if b.count(0) == len(b):
+                os.lseek(fd, len(b), os.SEEK_CUR)
+            else:
+                _write_all(fd, b)
+            done += len(b)
+        os.ftruncate(fd, min(done, size))
+    finally:
+        os.close(fd)
+    return h.hexdigest(), done
+
+
+def copy_verified(src, dst, e):
+    """The running system's file to the new slot, if it is the one in the list."""
+    try:
+        fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb", buffering=0) as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size != e.size:
+            return False
+        digest, n = _copy(f.read, dst, e.size)
+    if digest != e.sha or n != e.size:
+        os.unlink(dst)
+        return False
+    return True
+
+
+def object_name(sha):
+    return f"{sha[:2]}/{sha}.xz"
+
+
+def fetch_objects(base, wanted):
+    """Downloads the objects {sha256: compressed size} to /home; the ones already there
+    with their size are not downloaded again. Returns the bytes downloaded."""
+    where = OBJECTS_DIR
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    for f in os.listdir(where):
+        if f[:-3] not in wanted or not f.endswith(".xz"):
+            os.unlink(os.path.join(where, f))
+    todo = {s: n for s, n in wanted.items()
+            if not (os.path.exists(f"{where}/{s}.xz") and os.path.getsize(f"{where}/{s}.xz") == n)}
+    total = sum(todo.values())
+    free = shutil.disk_usage(where).free
+    if total + 256 * 1024 ** 2 > free:
+        raise ImageError(f"not enough free space in /home for the changed files: {total / 1e6:.0f} MB needed")
+    if not todo:
+        return 0
+    if base.startswith("file://"):
+        for s in todo:
+            try:
+                shutil.copyfile(f"{base[7:]}/{object_name(s)}", f"{where}/{s}.xz")
+            except OSError as e:
+                raise ImageError(f"object {s[:12]} is not published: {e}")
+    else:
+        def quoted(text):  # inside "" in a curl config file
+            return text.replace("\\", "\\\\").replace('"', '\\"')
+        conf = os.path.join(where, "curl.conf")
+        with open(conf, "w") as f:
+            for s in todo:
+                if os.path.exists(f"{where}/{s}.xz"):
+                    os.unlink(f"{where}/{s}.xz")  # wrong size: not something to resume
+                f.write(f'url = "{quoted(base)}/{object_name(s)}"\noutput = "{quoted(where)}/{s}.xz"\n')
+        p = subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-delay", "5", "-A", USER_AGENT,
+                            "--max-filesize", str(max(todo.values())), "--parallel", "--parallel-max", "4",
+                            "-K", conf], capture_output=True, text=True)
+        os.unlink(conf)
+        if p.returncode != 0:
+            raise ImageError(f"downloading the changed files stopped: {p.stderr.strip()[-200:]}")
+    for s, n in todo.items():
+        if not os.path.exists(f"{where}/{s}.xz") or os.path.getsize(f"{where}/{s}.xz") != n:
+            raise ImageError(f"object {s[:12]} does not have the size in the list")
+    return total
+
+
+def unpack_object(path, dst, e):
+    """An object (xz) to its file in the new slot; its content must be the listed one."""
+    x = subprocess.Popen(["xz", "-dc", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        digest, n = _copy(x.stdout.read, dst, e.size)
+        whole = n == e.size and x.wait(timeout=60) == 0  # xz read it to its end and found it sound
+    finally:
+        x.kill()
+        x.wait()
+    if digest != e.sha or not whole:
+        os.unlink(dst)
+        raise ImageError(f"the downloaded {e.path} is not the file in the signed list")
+
+
+def set_attributes(entries, dst):
+    """Owner, mode, extended attributes and time of every entry (directories included,
+    so this goes after the last file is written)."""
+    for e in entries:
+        if e.kind == "h":
+            continue
+        p = os.path.join(dst, e.path)
+        os.chown(p, e.uid, e.gid, follow_symlinks=False)  # (it clears setuid and capabilities)
+        if e.kind != "l":
+            os.chmod(p, e.mode)
+        for name, value in e.xattrs:
+            os.setxattr(p, name, value, follow_symlinks=False)
+        os.utime(p, (e.mtime, e.mtime), follow_symlinks=False)
+
+
+def fill_tree(m, entries, src, dst, limit=None):
+    """Builds in dst (an empty filesystem) the root the list describes, from src (the
+    running root) and downloaded objects. limit: most bytes worth downloading this way.
+    Returns {"copied": files taken from src, "fetched": files downloaded,
+    "bytes": bytes downloaded}."""
+    kinds = {e.path: e.kind for e in entries}
+    for name in os.listdir(dst):  # (mkfs leaves lost+found: kept only if the list has it)
+        p = os.path.join(dst, name)
+        if os.path.isdir(p) and not os.path.islink(p):
+            if kinds.get(name) != "d":
+                shutil.rmtree(p)
+        else:
+            os.unlink(p)
+    total = sum(e.size for e in entries if e.kind == "f") or 1
+    done, shown, copied = 0, -1, 0
+    need = []
+    for e in entries:
+        p = os.path.join(dst, e.path)
+        if e.kind == "d":
+            if not os.path.isdir(p) or os.path.islink(p):
+                os.mkdir(p, 0o700)
+        elif e.kind == "f":
+            if e.size == 0:
+                os.close(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            elif copy_verified(os.path.join(src, e.path), p, e):
+                copied += 1
+            elif e.csize is None:
+                raise ImageError(f"{e.path} on this computer is not the new version's, and it is not "
+                                 "published on its own")
+            else:
+                need.append(e)
+            done += e.size
+            if done * 10 // total != shown:
+                shown = done * 10 // total
+                print(f"  copying this system to the other slot: {shown * 10}%", flush=True)
+        elif e.kind == "l":
+            os.symlink(e.link, p)
+        elif e.kind != "h":
+            os.mknod(p, FILE_TYPES[e.kind] | 0o600, e.link if e.kind in "cb" else 0)
+    wanted = {e.sha: e.csize for e in need}
+    size = sum(wanted.values())
+    if len(wanted) > MAX_OBJECTS or (limit is not None and size > limit):
+        raise ImageError(f"{len(need)} files changed ({size / 1e6:.0f} MB)")
+    fetched = 0
+    if need:
+        print(f"Downloading the {len(need)} files that changed ({size / 1e6:.1f} MB)...", flush=True)
+        fetched = fetch_objects(m["URL"].rsplit("/", 1)[0] + "/" + m["OBJECTS"], wanted)
+        for e in need:
+            unpack_object(f"{OBJECTS_DIR}/{e.sha}.xz", os.path.join(dst, e.path), e)
+    for e in entries:
+        if e.kind == "h":
+            os.link(os.path.join(dst, e.link), os.path.join(dst, e.path), follow_symlinks=False)
+    set_attributes(entries, dst)
+    return {"copied": copied, "fetched": len(need), "bytes": size, "downloaded": fetched}
+
+
+def verify_tree(entries, dst):
+    """dst holds exactly what the signed list says: every entry with its type, mode,
+    owner, time, link, extended attributes and content (read again), and nothing else."""
+    by = {e.path: e for e in entries}
+    links = collections.Counter(e.link for e in entries if e.kind == "h")
+    found = {".": os.lstat(dst)}
+
+    def walk(rel):
+        with os.scandir(os.path.join(dst, rel)) as it:
+            for x in it:
+                path = x.name if rel == "." else f"{rel}/{x.name}"
+                st = found[path] = x.stat(follow_symlinks=False)
+                if stat.S_ISDIR(st.st_mode):
+                    walk(path)
+    walk(".")
+
+    def bad(path, what):
+        raise ImageError(f"the new system does not match the signed list: {path}: {what}")
+
+    for path in found:
+        if path not in by:
+            bad(path, "not in the list")
+    for e in entries:
+        if e.path not in found:
+            bad(e.path, "missing")
+    for e in entries:
+        st = found[e.path]
+        p = os.path.join(dst, e.path)
+        if stat.S_IFMT(st.st_mode) != FILE_TYPES[e.kind]:
+            bad(e.path, "type")
+        if e.kind == "h":  # the same file as its first name, which is checked as "f"
+            if st.st_ino != found[e.link].st_ino:
+                bad(e.path, "hard link")
+            continue
+        if e.kind != "l" and stat.S_IMODE(st.st_mode) != e.mode:
+            bad(e.path, "mode")
+        if (st.st_uid, st.st_gid) != (e.uid, e.gid):
+            bad(e.path, "owner")
+        if int(st.st_mtime) != e.mtime:
+            bad(e.path, "time")
+        have = tuple((n, os.getxattr(p, n, follow_symlinks=False))
+                     for n in sorted(os.listxattr(p, follow_symlinks=False)))
+        if have != tuple(sorted(e.xattrs)):
+            bad(e.path, "extended attributes")
+        if e.kind == "f":
+            if st.st_size != e.size or st.st_nlink != 1 + links[e.path]:
+                bad(e.path, "size or links")
+            if file_sha256(p) != e.sha:
+                bad(e.path, "content")
+        elif e.kind == "l":
+            if os.readlink(p) != e.link:
+                bad(e.path, "symlink target")
+        elif e.kind in "cb":
+            if st.st_rdev != e.link:
+                bad(e.path, "device")
+
+
+def files_estimate(m, root=None):
+    """About how many bytes 'apply' would download file by file, or None if it would
+    take the whole image. Quick: compares sizes, not contents. root: the running one."""
+    try:
+        if not has_files(m):
+            return None
+        total = int(m["FILES_SIZE"])
+        for e in fetch_list(m):
+            if e.kind != "f" or e.size == 0:
+                continue
+            try:
+                st = os.lstat(os.path.join(root or code.ROOT, e.path))
+                same = stat.S_ISREG(st.st_mode) and st.st_size == e.size
+            except OSError:
+                same = False
+            if not same:
+                if e.csize is None:
+                    return None
+                total += e.csize
+        return total if total <= files_limit(m) else None
+    except (ImageError, OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def files_limit(m):
+    """Above half of the whole download, the whole image is used: it is one request
+    that resumes, and what it writes is checked as a single sha256."""
+    return int(m.get("UPDATE_SIZE") or m["IMAGE_SIZE"]) // 2
+
+
+def files_update(m, dev, target, mounts):
+    """The free slot (dev) made from this system's files and the changed ones. On
+    return dev holds the verified new root, not mounted. ImageError (or OSError): dev
+    is in an unknown state and the caller writes the whole image over it."""
+    entries = fetch_list(m)
+    with open(dev, "rb") as f:
+        cap = f.seek(0, 2)
+    size = sum(e.size for e in entries if e.kind == "f")
+    if size * 1.05 + 256 * 1024 ** 2 > cap:
+        raise ImageError(f"the new system ({size / 2**30:.1f} GiB) does not fit in its partition")
+    for e in entries:  # (before erasing the slot: a model of another size ends this at once)
+        if e.kind == "f" and e.size and e.csize is None:
+            here = os.path.join(code.ROOT, e.path)
+            if not os.path.isfile(here) or os.path.getsize(here) != e.size:
+                raise ImageError(f"{e.path} on this computer is not the new version's")
+    # A bind mount of / sees the root without what is mounted on top (/home, /tmp...)
+    src = mounts.mount(code.ROOT, f"{WORK}/cur", "--bind")
+    run(["mkfs.ext4", "-q", "-F", "-L", f"osyr-{target}", dev])
+    new = mounts.mount(dev, f"{WORK}/new")
+    stats = fill_tree(m, entries, src, new, files_limit(m))
+    mounts.close()
+    run(["sync"])
+    # mounted again: what is checked is what the disk holds, not what memory remembers
+    print("Checking every file of the new system against the signed list...", flush=True)
+    new = mounts.mount(dev, f"{WORK}/new", "-o", "ro")
+    verify_tree(entries, new)
+    mounts.close()
+    shutil.rmtree(OBJECTS_DIR, ignore_errors=True)
+    return stats
+
+
 # --- check -----------------------------------------------------------------------------
 
 def state():
@@ -276,8 +677,13 @@ def image_check(args):
         return Result(True, "UPDATE_NONE", data, text=f"OSYR {m['VERSION']} is the latest version "
                       f"and this computer has it (or a newer one).")
     gb = data["download"] / 1e9
+    size = f"{gb:.1f} GB to download"
+    small = files_estimate(m)  # file by file: only what changed
+    if small is not None:
+        data["download"] = small
+        size = f"about {max(small / 1e6, 0.1):.1f} MB to download"
     return Result(True, "UPDATE_AVAILABLE", data, "Type /update in the OSYR chat (or: sudo osyr update image apply)",
-                  text=f"New OSYR version: {m['VERSION']} ({gb:.1f} GB to download).")
+                  text=f"New OSYR version: {m['VERSION']} ({size}).")
 
 
 # --- apply -----------------------------------------------------------------------------
@@ -619,15 +1025,36 @@ def image_apply(args):
     try:
         os.makedirs(os.path.dirname(idle), exist_ok=True)
         open(idle, "w").close()
-        d = plan(m)
-        path = download(d)
-        print(f"Writing the new system to {dev} (several minutes)...", flush=True)
-        write_root(path, d, dev)
-        run(["e2fsck", "-fy", dev], check=False)  # 0 or 1: clean or fixed
-        # its own UUID: the USB has the same one and GRUB could boot the other
-        run(["tune2fs", "-U", "random", "-L", f"osyr-{target}", dev])
-        if shutil.which("resize2fs"):
-            run(["resize2fs", dev], check=False)
+        path = None
+        if has_files(m):
+            # File by file: only what changed is downloaded. Whatever goes wrong, the
+            # whole image is written over the slot, as when the version has no list.
+            try:
+                print(f"Building the new system on {dev} from this one (several minutes)...", flush=True)
+                got = files_update(m, dev, target, mounts)
+                print(f"  {got['copied']} files from this system, {got['fetched']} downloaded "
+                      f"({got['bytes'] / 1e6:.1f} MB)", flush=True)
+                d = dict(m, KIND="files")
+            except (ImageError, OSError, subprocess.SubprocessError, ValueError) as e:
+                mounts.close()
+                shutil.rmtree(OBJECTS_DIR, ignore_errors=True)
+                if run(["findmnt", "-n", "-S", dev], check=False).stdout.strip():
+                    raise ImageError(f"{dev} is still mounted after a failed attempt ({e}): restart and try again")
+                print(f"Updating file by file was not possible ({e}): downloading the whole system.",
+                      flush=True)
+                d = None
+        else:
+            d = None
+        if d is None:
+            d = plan(m)
+            path = download(d)
+            print(f"Writing the new system to {dev} (several minutes)...", flush=True)
+            write_root(path, d, dev)
+            run(["e2fsck", "-fy", dev], check=False)  # 0 or 1: clean or fixed
+            # its own UUID: the USB has the same one and GRUB could boot the other
+            run(["tune2fs", "-U", "random", "-L", f"osyr-{target}", dev])
+            if shutil.which("resize2fs"):
+                run(["resize2fs", dev], check=False)
         new = mounts.mount(dev, f"{WORK}/new")
         if d["KIND"] == "update":
             copy_models(d, new)
@@ -641,7 +1068,8 @@ def image_apply(args):
         esp = esp_dir(sig, mounts)
         set_boot(sig, esp, cur, target)
         mounts.close()
-        os.unlink(path)
+        if path:
+            os.unlink(path)
     except (ImageError, slots.SlotError, OSError, subprocess.SubprocessError, ValueError, RuntimeError) as e:
         mounts.close()
         return fail("UPDATE_IMAGE_FAILED", "Run the update again; this system was not changed.",
