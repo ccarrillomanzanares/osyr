@@ -211,6 +211,8 @@ def systemctl(argv):
     if len(args) > 1:
         with Machine() as s:
             known = set(system(copy.deepcopy(s))["services"])
+        if "crond" in known:
+            known.add("cron")           # its alias, a file in the image: not a unit of timers.py
         theirs, rest = timers.is_mine(argv, known)
         if theirs:
             rc_timers = timers.systemctl(argv, names=theirs)
