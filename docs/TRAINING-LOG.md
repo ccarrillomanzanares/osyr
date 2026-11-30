@@ -581,3 +581,25 @@ Runs passed, of 30 for each family:
 
 - **The 4B's failures are the time written wrong in the cron line**: `0 13:45 * * *` and `0 22.15 * * *` instead of `45 13 * * *` (conversations read). All nine French runs fail this way; the table is accepted by `crontab`, as the real one accepts it, and the model reports success.
 - The earlier numbers of this family (in the entry above) are of a system without cron and are not comparable with later runs.
+
+## 30 November 2026 — the 35B again on a rented GPU, without the penalties on repetition, on the 48 families
+
+**Spent: about 0.04 % of the budget** (about 0.09 % with the run of 29 Nov). Go-ahead given by Carlos the same morning. One Lambda `gpu_1x_a6000`, 2.4 hours from start to shutdown (17 minutes of them setting up, 109 measuring), no storage; terminated by the run itself, and checked through the API afterwards (no instances, no filesystems). The card was generating 70 % of the time, four conversations at once.
+
+Qwen3.6-35B-A3B Q4_K_M as the only model, served as on 29 Nov but without `--repeat-penalty` and the DRY options; llama.cpp b8117; the sessions on the VPS, tree at `4bdb29f`, image of `6ffdcd1`. Every family written (48), ten variants, three runs, temperature 0. Results in `build/bench/gpu-Qwen3.6-35B-A3B-Q4_K_M-plain`.
+
+| | 35B, no penalties | 35B with penalties (29 Nov) | 4B |
+| --- | --- | --- | --- |
+| The 48 families | **81.2 %** (74.4 to 87.8) | — | — |
+| The 37 families of 29 Nov | **82.6 %** | 73.6 % | 75.6 % (GPU, 29 Nov) |
+| The 11 new families | **76.4 %** | — | 47.9 % (processor, 30 Nov) |
+| Held out (9 families) | 77.8 % (60.7 to 92.6) | | |
+| Level 1 · 2 · 3 | 91.0 · 68.3 · 60.0 % | | |
+| Run by run | 80.8, 81.9, 80.8 | | |
+| Seconds per variant (median) · calls | 14 · 2.8 | | |
+
+- **The penalties cost the 35B nine points** on the same 37 families. Runs passed of 30, with and without: `wifi-connect` 16 and 28, `service-file-moved` 9 and 26, `disk-full-old-logs` 12 and 27, `find-by-topic` 6 and 18, `service-config-typo` 7 and 18, `delete-file` 21 and 30, `move-photos` 23 and 30. One family went the other way: `recall-name` 29 and 16 (it fails `unchanged`: not read yet).
+- **The 35B untrained is ahead of the 4B untrained**, by 7 points on the 37 families and by 28 on the eleven new ones, which are mostly administration at level 2: `copy-to-usb-eject` 26 of 30 against 0, `mount-second-disk` 28 against 3, `user-remove-keep-files` 8 against 0. The sentence of 29 Nov, that the untrained 35B was no better than the 4B, came from the penalties and does not stand.
+- **Where the 35B is still weak** (runs of 30): `service-needs-another` 5, `service-disk-full` 6, `user-remove-keep-files` 8, `daily-script-timer` 10 (measured without cron: the tree of this run did not have it yet), `user-lock-account` 13, `ambiguous-delete` 13 (it deletes without asking which).
+- **Not read:** the conversations of this run's failures. The numbers of the families that changed most should be read before they are used as the teacher's baseline.
+- **For the VPS's own 35B server** (another project's configuration, not touched): it runs with the same penalties.
