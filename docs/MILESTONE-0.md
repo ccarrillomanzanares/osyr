@@ -486,6 +486,7 @@ A chat session with the local model on the HP 15s (i5-1035G1, 16 GB), sent with 
 
 - **Hardware tests with v0.30.0** (`osyr-hwtest` covers most of them): on the HP 15s, beep and microphone, speed between messages, wifi from the agent, screen lock, `/pair`; on the HP 15-ba, sway start and wifi at first boot; on the 2014 one, `/update` from v0.26 (code, then image).
 - **Browser in the image**: `wpe:browserOptions`, cog's `app_id`, cookies in automation mode, llvmpipe in QEMU.
+- **A smaller system update (asked by Carlos, 30 Nov).** `osyr update image` always downloads the whole system, 0.4 GB, even when a version changes a few lines: it writes the other half of the disk whole, which is what lets a version that does not boot go back by itself. Wanted: download only what changed between two versions and keep the way back. Not designed yet. `osyr update code` already brings scripts and configuration alone, in seconds, but a version published with an image always takes the image's path.
 
 ## Lessons from this milestone
 
