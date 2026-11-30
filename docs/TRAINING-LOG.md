@@ -625,3 +625,31 @@ The agent was told on 30 Nov about commands the CLI already had (all of Bluetoot
 - **So the commands stay**, and the limit of the prompt stays at 2,100 (2,200 with a second model).
 - Where: a `gpu_1x_a6000` on Lambda, the sessions on the VPS. The instance was up 2 h 10 min, 31 of them building the model server and 94 measuring; terminated and confirmed gone by the API, no filesystem. Spent: about 0.03 % of the budget; about 0.13 % in total. Results in `build/bench/gpu-morecmd-Qwen3.5-4B-Q4_K_M`.
 
+## 30 November 2026 (late) — the six new families with the 4B, and a first try of the image test on a rented instance
+
+One instance (`gpu_1x_a6000`, Lambda), with go-ahead, for two things at once.
+
+**The six families written today** (backup to an external disk, second display, its resolution, microphone, Bluetooth disconnect and off), untrained 4B with the longer list of commands, ten variants and three runs: **83.3 %** (150 of 180).
+
+| Family | Passed | What fails most |
+| --- | --- | --- |
+| `backup-to-external-disk` | 30 of 30 | |
+| `bt-off` | 30 of 30 | |
+| `second-display-extend` | 27 of 30 | the monitor not placed beside the laptop's screen |
+| `bt-disconnect-device` | 24 of 30 | the wrong device ends disconnected or forgotten |
+| `mic-mute` | 21 of 30 | the microphone is not muted |
+| `display-mode` | 18 of 30 | the resolution asked for is not the one set |
+
+The failing conversations are not read yet, so the families do not count until they are (the rule of the format).
+
+**The image's full test on the instance, with KVM: it does not work there yet.** 25 of 39 and it stopped; the same image passed on the VPS in the morning, so these are faults of the place, not of OSYR:
+
+- The instance has Python 3.10 and the tests need 3.11 (`tomllib`): `sandbox-cases` and `bench-cases` fail at once.
+- The local model did not load in the native tests (`LOADING MODEL ... FAILED`); not understood yet. The four GPU servers of the benchmark and the build of llama.cpp were running on the same machine at the time.
+- The virtual machine showed no login prompt in ten minutes (`vm-boots`), and the install test timed out. Not understood yet; `qemu.log` only complains about sound.
+- To do before the next try: a newer Python on the instance, run the image test alone on it, and read `qemu.log` and the serial output.
+
+The instance was up 1 h 29 min, terminated and confirmed gone by the API, no filesystem. Spent: about 0.02 % of the budget; about 0.15 % in total. Results in `build/bench/gpu-six-Qwen3.5-4B-Q4_K_M` and `build/test-results-lambda`.
+
+**The 2014 laptop, on v0.34.0:** `osyr-hwtest --auto` over the tunnel: 31 right, 3 warnings, none failed. The warnings: its remote provider answers 401 to `look`, no Bluetooth device in range, and the browser loses its cookies when it closes (known). It has no battery.
+
