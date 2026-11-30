@@ -568,4 +568,4 @@ Runs passed, of 30 for each family:
 
 - **Read before believing the zeros:** conversations of the three families at zero and of `mount-second-disk` were read for both models. The failures are the models', not the tasks' or the doubles'.
 - **The same picture as on the GPU run**, with more distance: on these families, most of them administration at level 2, the 4B is at about half and the 2B close to nothing. Three things the 4B does not know are worth training on their own: a backup is not a copy, an account can be deleted keeping its folder (`userdel` without `-r`), and OSYR schedules with systemd timers.
-- **Not comparable with the 37 families of 29 November as one number:** that run was served on a GPU and this one on the processor (same model files and settings). The two together are 48 of the 51 families; the 35B has not run these eleven.
+- **Not comparable with the 37 families of 29 November as one number:** that run was served on a GPU and this one on the processor (same model files and settings). The two together are the 48 families written so far, of the 51 in the list; the 35B has not run these eleven.
