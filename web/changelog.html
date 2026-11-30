@@ -57,6 +57,15 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.34.0 — 2026-11-30</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>Scheduled tasks with cron: OSYR now runs a cron service, and every user has their own table (<code>crontab -e</code>, <code>crontab -l</code>, <code>crontab -r</code>). Before, the <code>crontab</code> command was there but nothing ran what it saved.</li><li><code>osyr files find</code> also lists the folders whose name matches the words, not only the files.</li></ul>
+<h3>changes</h3>
+<ul><li><code>osyr net status</code> tells two faults apart that it used to report as one: connected to the network with no address, and with an address but no name resolution (DNS).</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.33.0 — 2026-11-24</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>
