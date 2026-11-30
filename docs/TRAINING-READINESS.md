@@ -11,7 +11,7 @@ The "first priority" features of the plan are all built: the shell with protecti
 | Piece | State |
 | --- | --- |
 | Tools | `osyr(command)`, `shell(command, timeout)`, `clipboard(action, text)`, `remember(text)`, `look(question)`. Off by default: `write(path, content)` and `edit(path, old, new)` (`OSYR_WRITE=1`). Only for the local model and only when a second model is set up: `ask_server(task)` |
-| Fixed prompt, measured on 24 Nov with the 4B's tokenizer | **2,000 tokens** with the shell (1,696 without it; 2,353 with the write tools too), after cutting 150 on 24 Nov. With `ask_server` offered, 113 more: 2,113, inside the limit of 2,150 that machines with a second model have since 29 Nov (2,000 everywhere else). The limit is 1,500 after the fine-tuning |
+| Fixed prompt, measured on 30 Nov with the 4B's tokenizer | **2,083 tokens** with the shell, after adding the commands of 30 Nov (2,010 before them, counted the same way). With `ask_server` offered, 113 more: 2,196. The limit is 2,100, and 2,200 on machines with a second model, since 30 Nov (it was 2,000 and 2,150); 1,500 after the fine-tuning |
 | Commands inside `osyr` | The list is written in the tool description; anything else is refused before running (`USAGE`) and goes back to the model with a hint |
 | Confirmation | Every `osyr` command that is not in the read-only list, and every shell command that changes something, asks: yes, always (a saved permission), or no. A "no" is final for the rest of the turn. Sensitive commands ask a second time with what the command explains (`CONFIRM_REQUIRED`). Destructive shell commands are blocked (`BLOCKED`) |
 | Tool output | JSON, trimmed to 4,000 characters; the shell's whole output is saved to a file the result names |
@@ -25,11 +25,11 @@ The tool description is shorter than the CLI. If these should be usable by the a
 
 | CLI command | In the agent's list |
 | --- | --- |
-| `bt on`, `bt off`, `bt disconnect`, `bt remove` | No (only `status`, `scan`, `connect`) |
-| `audio volume --mic`, `audio mute --mic` | No |
-| `sys power apply --profile` | No (only reading `sys power`) |
-| `ui display mode`, `ui display off`, `ui display on` | No (only `list`, `extend`, `mirror`; `ui screenshot` is in the list since 24 Nov) |
-| `box update`, `box reset`, `box status` | No |
+| `bt on`, `bt off`, `bt disconnect`, `bt remove` | Yes, since 30 Nov |
+| `audio volume --mic`, `audio mute --mic` | Yes, since 30 Nov |
+| `ui display mode`, `ui display off`, `ui display on` | Yes, since 30 Nov (`ui display scale` is not) |
+| `box update`, `box reset` | Yes, since 30 Nov (`box status` is not: `box list` says the same to the agent) |
+| `sys power apply --profile` | No: it needs root and the profile follows the power source by itself |
 | `ai gpu on|off`, `ai local get|use|remove` | No, on purpose: the user types `/gpu` and `/model` |
 | `ai add`, `ai remove`, `ai second` | No, on purpose: adding a provider goes through `/pair` |
 | `update …` | No, on purpose: the user types `/update` |
@@ -96,7 +96,7 @@ One disposable session per task: the image's root read-only, a home folder in me
 
 ## Still to be answered by Carlos
 
-- Which of the CLI commands the agent is not told about should be added to its list.
+- Answered on 30 Nov: the commands of Bluetooth, the microphone, the displays and the box were added, with a wider limit for the prompt, to be kept if the 4B does not score lower.
 - Answered on 30 Nov: the first round trains the control of the system only; the browser and looking at the screen wait for the second.
 - The ten things an ordinary user will ask most in a week, to check that each has a command.
 - Answered on 30 Nov: there is no written catalogue of the previous agent's failures.
