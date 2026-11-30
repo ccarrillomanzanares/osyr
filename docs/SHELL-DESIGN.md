@@ -77,7 +77,7 @@ When the question is shown, the system adds one plain line for the commands it k
 | Files nobody edits by hand | `/etc/fstab`, `/etc/passwd`, `/etc/group`, `/etc/pam.d`, `/var/lib/osyr` | A mistake locks the user out or stops the boot |
 | Deleting the whole home folder | `rm -rf ~`, `rm -rf ~/*`, `rm -rf .` in the home folder | The A/B system does not protect it |
 | Boot and update machinery | Writing in `/boot`, GRUB, the A/B slots, `/etc/osyr/update-signers`, `efibootmgr` | Could leave the machine unable to start or accept forged updates |
-| Privileges | Editing `/etc/sudoers*`, `/etc/shadow`, `/etc/passwd` by hand, `sudo su`, `sudo bash`, `sudo -s`, `sudo -i`, `chmod u+s` | A root shell would dodge every check. Users and passwords have `osyr` commands |
+| Privileges | Editing `/etc/sudoers*`, `/etc/shadow`, `/etc/passwd` by hand, `sudo su`, `sudo bash`, `sudo -s`, `sudo -i`, `chmod u+s` | A root shell would dodge every check. Users and passwords go through the ordinary commands (`sudo useradd`, `sudo passwd`…), which ask for confirmation; `osyr` has no command for them (decided 30 Nov 2026) |
 | Running code from the network | `curl … \| sh`, `wget -O- … \| bash` | Software is installed with `osyr ext` and `osyr box` |
 | Reading secrets | `/etc/shadow`, `~/.ssh/id_*`, wifi passwords (`/var/lib/iwd`), the browser profile, `~/.config/osyr/` provider keys, `~/.gnupg` | They would end up in the conversation, and with a remote provider on someone else's server |
 | The agent's own guard rails | Killing or editing `osyr-chat`, the classifier, the audit log | It must not be able to switch itself off |

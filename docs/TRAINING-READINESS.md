@@ -4,7 +4,7 @@
 
 ## Verdict today
 
-The "first priority" features of the plan are all built: the shell with protections, installing software (`osyr box`), opening and closing applications (`osyr app`), writing and editing files with undo (off by default), and handing a task to the second model (`ask_server`). The pretend hardware and the disposable session exist, and so does a runner for the benchmark. OSYR is **not yet ready to freeze**: the small model is not chosen, two of the "then" features (VPN and firewall, camera and microphone) are not built, the administration tasks only have a prototype to run on, and the benchmark's format and families wait for approval.
+The "first priority" features of the plan are all built: the shell with protections, installing software (`osyr box`), opening and closing applications (`osyr app`), writing and editing files with undo (off by default), and handing a task to the second model (`ask_server`). The pretend hardware and the disposable session exist, and so does a runner for the benchmark. OSYR is **not yet ready to freeze**: two of the "then" features (VPN and firewall, camera and microphone) are not built, the administration tasks only have a prototype to run on, and the benchmark's format and families wait for approval.
 
 ## What the model sees
 
@@ -87,7 +87,7 @@ One disposable session per task: the image's root read-only, a home folder in me
 
 ## Missing before the freeze
 
-1. The small model chosen (4B or 2B), by measuring on real tasks. The criterion (29 Nov): the one that solves more tasks, whatever the wait.
+1. Done on 30 Nov: the small model is the Qwen3.5-4B, the one that solves more tasks ([TRAINING-LOG.md](TRAINING-LOG.md)).
 2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system: Carlos tries it himself, with no test written for it, and says so if it fails; it is repaired then. Programming, music and video and office documents are covered by installing programs in the box.
 3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The tasks run on the doubles on the VPS; whether a group of them is repeated on the real image when an instance is rented is still open. One decision came out of it: the image had `crontab` and no cron; since 30 Nov OSYR has a cron service and the doubles follow.
 4. Done on 29 Nov by decision: the limit is 2,150 tokens on machines with a second model, so `ask_server` fits.
@@ -97,6 +97,6 @@ One disposable session per task: the image's root read-only, a home folder in me
 ## Still to be answered by Carlos
 
 - Which of the CLI commands the agent is not told about should be added to its list.
-- Whether the browser and looking at the screen are part of the training or only the control of the system.
+- Answered on 30 Nov: the first round trains the control of the system only; the browser and looking at the screen wait for the second.
 - The ten things an ordinary user will ask most in a week, to check that each has a command.
-- Whether the catalogue of real failures of the previous agent exists in writing, and where.
+- Answered on 30 Nov: there is no written catalogue of the previous agent's failures.

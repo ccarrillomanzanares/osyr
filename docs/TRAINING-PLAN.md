@@ -33,6 +33,8 @@ This document is meant to be read by the agent working on the `osyr` repository 
 | VPN, firewall, camera and microphone (29 Nov) | Not handled by the agent for now. The VPN moves to the second round. The firewall stays as it is: nftables with its fixed rules, no `osyr` command. The camera and the microphone have to work for the browser and the programs as in any other system, with no command of the agent's own |
 | The fixed prompt with a second model (29 Nov) | On machines with a second model the limit is 2,150 tokens until the fine-tuning, so that `ask_server` fits (2,113 measured); 2,000 everywhere else |
 | Administration in the first round (29 Nov) | Besides services, logs, full disks, processes and the clock: users and permissions, external disks and USB, scheduled tasks, and installing and removing programs in the box. The pretend system gains a double for each |
+| The first round trains the control of the system only (30 Nov) | The browser and looking at the screen stay out of the training and of the benchmark for now; they are for the second round |
+| No written catalogue of the previous agent's failures (30 Nov) | It does not exist; the failures come from the benchmark's own runs |
 | Choosing the small model (29 Nov) | The one that solves more tasks, even if the wait is longer: the fine-tuning does not make a model faster |
 | Graphical applications (13 Nov) | They open in another workspace, as in `ARCHITECTURE.md`; the agent's console stays the main screen and the agent says how to come back |
 | The small model on the minimum profile (14 Nov) | The untrained 4B is too slow on the HP 15s, the reference 16 GB laptop (about 32 s for a simple request), so the Qwen3.5-2B joins the 4B as a candidate and the wait on that laptop is a criterion of the choice. The 0.8B is ruled out: about a third of the provisional tasks ([TRAINING-LOG.md](TRAINING-LOG.md)) |
@@ -241,7 +243,7 @@ Confirmed in the Lambda account on 23 Nov 2026: the credits expire around 4 Nove
 
 ## Carlos's pending decisions
 
-- [ ] Choose the small model once the candidates are measured.
+- [x] Choose the small model once the candidates are measured. **The Qwen3.5-4B, 30 Nov 2026**: it solves more tasks than the 2B on every group measured (47.9 % against 12.7 % on the eleven newest families).
 - [x] Approve the shell design: what is blocked, what asks for confirmation and what goes through. Approved on 13 Nov 2026 as built ([SHELL-DESIGN.md](SHELL-DESIGN.md)); it can still be adjusted until the interface is frozen.
 - [ ] Approve the task format and the list of categories before the 30–50 tasks are written. Waits until the features are built (13 Nov): the tasks depend on the interface that is left. **The list of families was approved on 24 Nov 2026** (forty-five, in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)); nine of them are held out, drawn at random by level (24 Nov). The format's other questions (variants per family, judged checks) are still open.
 - [ ] Go-ahead for every Lambda instance start (instance, hours and share of the budget).
@@ -250,7 +252,7 @@ Confirmed in the Lambda account on 23 Nov 2026: the credits expire around 4 Nove
 - [ ] Whether to use the Nemotron tokens to generate requests, once the licence is checked.
 - [ ] After the first round: what goes into the second.
 - [ ] Whether to apply for the GPU-hours offer for European startups, which would extend the RL without touching Lambda.
-- [ ] With the task format: how many variants a family has and how many families are held out (proposed: about ten variants per family, so that the held-out group holds about a hundred).
+- [x] With the task format: how many variants a family has and how many families are held out. **Ten variants per family and nine families held out, 30 Nov 2026**, as written and measured so far.
 - [x] Cron (29 Nov): the image had `crontab` and no cron service, and every conversation of the untrained 4B that had to schedule something went to `crontab`. **Decided on 30 Nov: OSYR gets a cron service** ([MILESTONE-0.md](MILESTONE-0.md), "cron").
 - [x] The 35B's baseline again, without the penalties on repetition (30 Nov): the run of 29 Nov had them and the model miscopied names ([TRAINING-LOG.md](TRAINING-LOG.md)). Go-ahead given on 30 Nov; run the same day on every family written.
 - [ ] When the infrastructure rehearsal runs: at the start of the pilot, or earlier once the runner exists.
