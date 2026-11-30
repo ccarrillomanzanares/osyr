@@ -10,3 +10,5 @@ models/whisper/
 # permisos locales de Claude Code
 .claude/settings.local.json
 models/piper/
+# models that are measured and do not go into the image
+models/candidates/
