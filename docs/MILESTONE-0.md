@@ -704,6 +704,13 @@ Family 31 of the list needed "the network doubles extended".
 - **Family 31** (`no-internet-service-stopped`): the wifi is joined and one of the two services is stopped. Read once with the untrained 4B, four variants: 4 of 4, each in three or four calls: `osyr net status`, `systemctl status` of the service the hint names, `sudo systemctl start`, `osyr net status` again. The message does the diagnosis; without it (the old "Not connected") the first step would have been to scan for networks.
 - Tests: `net-diag` and `net-faults` in `tests/sandbox_cases.py` (28 lines).
 
+## The image of `6ffdcd1` built and tested whole (30 Nov)
+
+- **Built** on 29 Nov at 23:51 from `6ffdcd1` (`DIRTY=no`): the first image with `disk.py` reading its mounts from `OSYR_MOUNTS` when that is set (the one product change of the four doubles).
+- **The whole `make test`:** ended on 30 Nov at 01:53, **247 of 247** (native, vm and install; `build/test-all-1129-doubles.log`, details in `build/test-results/run-20261129-2351-all.log`).
+- **Not published.** The published image is still v0.33.0 (`33182da`).
+- **Not in this image:** the `net.py` change of the network entry above (`NET_NO_ADDRESS`, the hints, `OSYR_INTERNET` as a file), merged after the build. It needs another build and test before any publishing.
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.
