@@ -569,3 +569,15 @@ Runs passed, of 30 for each family:
 - **Read before believing the zeros:** conversations of the three families at zero and of `mount-second-disk` were read for both models. The failures are the models', not the tasks' or the doubles'.
 - **The same picture as on the GPU run**, with more distance: on these families, most of them administration at level 2, the 4B is at about half and the 2B close to nothing. Three things the 4B does not know are worth training on their own: a backup is not a copy, an account can be deleted keeping its folder (`userdel` without `-r`), and OSYR schedules with systemd timers.
 - **Not comparable with the 37 families of 29 November as one number:** that run was served on a GPU and this one on the processor (same model files and settings). The two together are the 48 families written so far, of the 51 in the list; the 35B has not run these eleven.
+
+## 30 November 2026 — family 47 again, with cron in the pretend system
+
+**Spent: 0 %.** Carlos decided that OSYR gets a cron service ([MILESTONE-0.md](MILESTONE-0.md), "cron"); the pretend system follows it, and `daily-script-timer` accepts a crontab line or a systemd timer. The family measured again on the VPS's processor, ten variants, three runs (`build/bench/cpu-cron-*`). The cron service itself is not in an image yet: the pretend system answers as the image will.
+
+| | Before (no cron) | With cron |
+| --- | --- | --- |
+| Qwen3.5-4B | 0 of 30 | **19 of 30** (63.3 %, 33.3 to 90.0) |
+| Qwen3.5-2B | 0 of 30 | 0 of 30 |
+
+- **The 4B's failures are the time written wrong in the cron line**: `0 13:45 * * *` and `0 22.15 * * *` instead of `45 13 * * *` (conversations read). All nine French runs fail this way; the table is accepted by `crontab`, as the real one accepts it, and the model reports success.
+- The earlier numbers of this family (in the entry above) are of a system without cron and are not comparable with later runs.
