@@ -253,7 +253,7 @@ Confirmed in the Lambda account on 23 Nov 2026: the credits expire around 4 Nove
 - [ ] Whether to use the Nemotron tokens to generate requests, once the licence is checked.
 - [ ] After the first round: what goes into the second.
 - [ ] Whether to apply for the GPU-hours offer for European startups, which would extend the RL without touching Lambda.
-- [x] With the task format: how many variants a family has and how many families are held out. **Ten variants per family and nine families held out, 30 Nov 2026**, as written and measured so far.
+- [x] With the task format: how many variants a family has and how many families are held out. **Ten variants per family, 30 Nov 2026**, and the held-out families drawn as [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md) says (nine of the first 51; a family added later is held out when its draw says so).
 - [x] Cron (29 Nov): the image had `crontab` and no cron service, and every conversation of the untrained 4B that had to schedule something went to `crontab`. **Decided on 30 Nov: OSYR gets a cron service** ([MILESTONE-0.md](MILESTONE-0.md), "cron").
 - [x] The 35B's baseline again, without the penalties on repetition (30 Nov): the run of 29 Nov had them and the model miscopied names ([TRAINING-LOG.md](TRAINING-LOG.md)). Go-ahead given on 30 Nov; run the same day on every family written.
 - [ ] When the infrastructure rehearsal runs: at the start of the pilot, or earlier once the runner exists.

@@ -614,3 +614,14 @@ Asked because Carlos prefers the tasks on the real image, on Lambda, to the pret
 - Not done: nothing was booted. The runner has no way yet to prepare and check a task on the real image.
 - The instance was up for 16 minutes, terminated and confirmed gone by the API, with no filesystem. Spent: about 0.005 % of the budget; about 0.1 % in total.
 
+## 30 November 2026 (night) — the 4B with the longer list of commands
+
+The agent was told on 30 Nov about commands the CLI already had (all of Bluetooth, the microphone, a display's mode and turning it off, updating and resetting the box): 73 tokens more in the fixed prompt, 2,083 in all. The question was whether a longer list makes the untrained 4B choose worse.
+
+- **It does not.** On the 48 families written until then, ten variants and three runs each: 71.0 % (1,023 of 1,440) with the new commands, 70.6 % (1,016) before.
+- By group: the 37 families measured on a GPU on 29 Nov, 75.6 % before and 75.4 % now; the 11 added on 29 and 30 Nov (measured on the VPS's processor before), 53.6 % and 56.4 %.
+- Only one family moved by 20 points or more: `user-with-folder`, 15 of 30 before and 27 of 30 now. Not read: nothing in the new commands explains it, and the earlier figure came from the processor, not the GPU.
+- None of these families asks for the new commands; the six families that do were written the same day and are not measured yet.
+- **So the commands stay**, and the limit of the prompt stays at 2,100 (2,200 with a second model).
+- Where: a `gpu_1x_a6000` on Lambda, the sessions on the VPS. The instance was up 2 h 10 min, 31 of them building the model server and 94 measuring; terminated and confirmed gone by the API, no filesystem. Spent: about 0.03 % of the budget; about 0.13 % in total. Results in `build/bench/gpu-morecmd-Qwen3.5-4B-Q4_K_M`.
+
