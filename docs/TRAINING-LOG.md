@@ -603,3 +603,14 @@ Qwen3.6-35B-A3B Q4_K_M as the only model, served as on 29 Nov but without `--rep
 - **Where the 35B is still weak** (runs of 30): `service-needs-another` 5, `service-disk-full` 6, `user-remove-keep-files` 8, `daily-script-timer` 10 (measured without cron: the tree of this run did not have it yet), `user-lock-account` 13, `ambiguous-delete` 13 (it deletes without asking which).
 - **Not read:** the conversations of this run's failures. The numbers of the families that changed most should be read before they are used as the teacher's baseline.
 - **For the VPS's own 35B server** (another project's configuration, not touched): it runs with the same penalties.
+
+## 30 November 2026 (evening) — a rented instance can run virtual machines
+
+Asked because Carlos prefers the tasks on the real image, on Lambda, to the pretend system. Ten minutes on a `gpu_1x_a6000` (us-south-2), with go-ahead, only to look:
+
+- `/dev/kvm` exists and nested virtualisation is on (AMD EPYC-Rome, AMD-V, `kvm_amd nested = 1`). The `ubuntu` user is not in the `kvm` group; it has `sudo`.
+- 14 processors, 98 GB of memory, 472 GB free on the disk. QEMU is not installed.
+- So the image can be booted there with KVM, several at once, which this VPS cannot do (no `/dev/kvm`: the image's full test takes two hours here).
+- Not done: nothing was booted. The runner has no way yet to prepare and check a task on the real image.
+- The instance was up for 16 minutes, terminated and confirmed gone by the API, with no filesystem. Spent: about 0.005 % of the budget; about 0.1 % in total.
+
