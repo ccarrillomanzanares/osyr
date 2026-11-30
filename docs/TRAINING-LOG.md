@@ -536,3 +536,36 @@ The 35B was served on the GPU with the sampling of the VPS's server (`--repeat-p
 **What it says:** the 73.6 % of the 35B on 29 Nov is lowered by a setting that is not the model's, and "the untrained 35B is not ahead of the untrained 4B" cannot be read from that run. A penalty on repeating is a penalty on copying a name, which is what a tool call does. The 35B's baseline has to be measured again without the penalties before it is used as the teacher's starting point: about the same time on the same instance as on 29 Nov for one model, and Carlos's go-ahead. The VPS's own server keeps its settings (another project's); for OSYR's use of it as second model the same loss is to be expected.
 
 **Not measured:** n = 10, one family, one run; how many points the penalties cost over the whole list is not known until the run is repeated.
+
+## 30 November 2026 (morning) — the eleven new families measured, the 4B and the 2B
+
+**Spent: 0 %.** On the VPS's processor, three sessions at a time, the two untrained models in Q4_K_M with the server of the image built from `6ffdcd1`; the tree at `129dee0`. The eleven families written on 29 and 30 November, ten variants, three runs, temperature 0. Results in `build/bench/cpu-new-Qwen3.5-4B-Q4_K_M` and `cpu-new-Qwen3.5-2B-Q4_K_M`.
+
+| | Qwen3.5-4B | Qwen3.5-2B |
+| --- | --- | --- |
+| All eleven families | **47.9 %** (25.5 to 70.9) | **12.7 %** (2.7 to 25.8) |
+| Level 1 (3 families) | 86.7 % | 30.0 % |
+| Level 2 (8 families) | 33.3 % | 6.2 % |
+| Run by run | 48.2, 48.2, 47.3 | 12.7, 11.8, 13.6 |
+| Seconds per variant (median) · calls | 49 · 3.6 | 24 · 2.5 |
+| Minutes for the whole run | 105 | 60 |
+
+Runs passed, of 30 for each family:
+
+| Family | 4B | 2B | What went wrong |
+| --- | --- | --- | --- |
+| `reminder-then-cancel` (9) | 30 | 0 | The 2B called `remember` (the memory) for the reminder and again to "cancel" it, and said it was done |
+| `install-open-close` (17) | 27 | 18 | The 2B installs and does not open the program |
+| `user-add-to-group` (49, held out) | 27 | 4 | |
+| `no-internet-service-stopped` (31) | 23 | 5 | The service that was stopped is not started |
+| `remove-program` (48) | 21 | 9 | |
+| `user-with-folder` (32) | 15 | 0 | The account is not made |
+| `user-lock-account` (51) | 12 | 0 | |
+| `mount-second-disk` (46) | 3 | 6 | `lsblk` shows the unmounted disk and the model answers with the system's own disk without mounting anything |
+| `copy-to-usb-eject` (29) | 0 | 0 | 4B: `osyr backup run` on the stick in 18 of 30, then says the folder is copied; the rest copy to `~/NAME` or never find the folder. One of them asked `osyr files find Contratos` and was told there was nothing, with `~/Documents/Contratos` there: the search does not seem to match folder names (not looked into) |
+| `user-remove-keep-files` (50) | 0 | 0 | 4B: 27 of 30 refuse without a single command. 2B: the same, 27 of 30 |
+| `daily-script-timer` (47, held out) | 0 | 0 | 4B: `crontab` in all 30 (OSYR has no cron). 2B: no change at all, it tells the user how to edit a crontab |
+
+- **Read before believing the zeros:** conversations of the three families at zero and of `mount-second-disk` were read for both models. The failures are the models', not the tasks' or the doubles'.
+- **The same picture as on the GPU run**, with more distance: on these families, most of them administration at level 2, the 4B is at about half and the 2B close to nothing. Three things the 4B does not know are worth training on their own: a backup is not a copy, an account can be deleted keeping its folder (`userdel` without `-r`), and OSYR schedules with systemd timers.
+- **Not comparable with the 37 families of 29 November as one number:** that run was served on a GPU and this one on the processor (same model files and settings). The two together are 48 of the 51 families; the 35B has not run these eleven.
