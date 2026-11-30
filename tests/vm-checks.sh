@@ -427,6 +427,9 @@ sudo -k
 mkdir -p ~/Documents/Bills; echo "Electricity bill October 54 EUR" > ~/Documents/Bills/bill-october.txt
 [ "$(osyr files find bill --json | wj 'd["data"]["files"][0]["path"]')" = "~/Documents/Bills/bill-october.txt" ] \
     && pass files-find || fail files-find "$(osyr files find bill 2>&1 | tail -2)"
+# A folder is found by its name too
+[ "$(osyr files find bills --json | wj 'd["data"]["folders"][0]')" = "~/Documents/Bills/" ] \
+    && pass files-find-folder || fail files-find-folder "$(osyr files find bills 2>&1 | tail -2)"
 osyr files read Documents/Bills/bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 EUR" && pass files-read || fail files-read "?"
 # Words as people say them ("the bill of October") and a bare file name
 [ "$(osyr files find 'the bill of October' --json | wj 'd["data"]["files"][0]["path"]')" = "~/Documents/Bills/bill-october.txt" ] \

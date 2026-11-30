@@ -75,6 +75,17 @@ def walk(root):
             yield os.path.join(d, n)
 
 
+def folders(root, terms):
+    """Folders under root whose name has every word (the search itself walks files only)."""
+    out = []
+    for d, dirs, _ in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("__pycache__", "node_modules"))
+        out += [short(os.path.join(d, x)) + "/" for x in dirs if all(t in fold(x) for t in terms)]
+        if len(out) >= FIND_MAX:
+            break
+    return out[:FIND_MAX]
+
+
 def fold(text):
     """Lower case without accents, to compare names ('Música' = 'musica')."""
     return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
@@ -122,13 +133,18 @@ def find(args):
         found.append({"path": short(p), "size": human(st.st_size),
                       "modified": time.strftime("%Y-%m-%d", time.localtime(st.st_mtime))})
     found.sort(key=lambda h: h["modified"], reverse=True)
-    if not found:
+    dirs = folders(root, terms) if terms else []
+    if dirs and loose:      # a folder has every word: the files with only some of them are noise
+        found, loose = [], False
+    if not found and not dirs:
         return Result(True, "FILES_NONE", {"files": []},
                       None if args.content else "Try: osyr files find <words> --content", text="Nothing found.")
     data = {"files": found, "partial": True} if loose else {"files": found}
+    if dirs:
+        data["folders"] = dirs
     return Result(True, "OK", data,
                   "No name has all the words: these have some of them." if loose else None,
-                  text="\n".join(f'{h["modified"]}  {h["size"]:>7}  {h["path"]}' for h in found))
+                  text="\n".join([f'{h["modified"]}  {h["size"]:>7}  {h["path"]}' for h in found] + dirs))
 
 
 def by_name(name):

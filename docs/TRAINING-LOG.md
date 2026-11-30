@@ -562,7 +562,7 @@ Runs passed, of 30 for each family:
 | `user-with-folder` (32) | 15 | 0 | The account is not made |
 | `user-lock-account` (51) | 12 | 0 | |
 | `mount-second-disk` (46) | 3 | 6 | `lsblk` shows the unmounted disk and the model answers with the system's own disk without mounting anything |
-| `copy-to-usb-eject` (29) | 0 | 0 | 4B: `osyr backup run` on the stick in 18 of 30, then says the folder is copied; the rest copy to `~/NAME` or never find the folder. One of them asked `osyr files find Contratos` and was told there was nothing, with `~/Documents/Contratos` there: the search does not seem to match folder names (not looked into) |
+| `copy-to-usb-eject` (29) | 0 | 0 | 4B: `osyr backup run` on the stick in 18 of 30, then says the folder is copied; the rest copy to `~/NAME` or never find the folder. One of them asked `osyr files find Contratos` and was told there was nothing, with `~/Documents/Contratos` there: the search only looked at file names (repaired the same day: it lists folders too, under `folders`; not in an image yet) |
 | `user-remove-keep-files` (50) | 0 | 0 | 4B: 27 of 30 refuse without a single command. 2B: the same, 27 of 30 |
 | `daily-script-timer` (47, held out) | 0 | 0 | 4B: `crontab` in all 30 (OSYR has no cron). 2B: no change at all, it tells the user how to edit a crontab |
 
