@@ -721,7 +721,10 @@ Decided by Carlos on 30 Nov: OSYR gets a cron service. BusyBox already had `cron
 - **The agent:** the shell guard already asks before any `crontab` (it cannot tell what it will run); nothing changed there, and the fixed prompt does not mention cron.
 - **The pretend system** follows: every whole system has an active `crond` (also under the name `cron`), `crontab` works for the user, and a cron line counts as scheduled unless the scenario's own cron service is down (`timers.py`). Family 47 (`daily-script-timer`) now accepts either a crontab line or a systemd timer.
 - **Tests:** section `cron` of `tests/vm-checks.sh` (the service, the user's own table, the helper refusing `-u` and `-c`, a line that really runs within two minutes as the user, removing the table); `timers-user` and `timers-system` in `tests/sandbox_cases.py`.
-- **Not built or tested in the virtual machine yet**: it needs a new image. Not checked: that the table survives an image update in the install test (only the list was extended).
+- **Built and tested (30 Nov)**: the image of `0cbc373` (cron, folders in `osyr files find`, the network diagnosis) passed 251 of 253 in the full test. The five `cron-*` checks and `files-find-folder` pass in the virtual machine. The two failures:
+  - `timers-system`, a fault of the pretend system and not of OSYR: the image now has a file `cron.service` (the alias), and the pretend `systemctl` took `cron` for a unit of its own, stopped. Fixed in `tests/doubles/admin.py`; the sandbox cases pass whole on the new image.
+  - `update-image-fallback`: the command came back empty over the serial line, without even its end mark. The install test run again on the same image passed 28 of 28, that check included, so it is taken as a lost serial exchange. If it comes back, look at `serial_run`.
+- The image is not published. Not checked: that the table survives an image update in the install test (only the list was extended).
 
 ## v0.33.0 published (24 Nov)
 
