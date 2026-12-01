@@ -4,6 +4,8 @@
     real_remote.py state      prints the machine as it stands (JSON)
     real_remote.py run        reads a job (JSON) on its input, prints the result (JSON)
     real_remote.py restore    reads settings (JSON) on its input and puts them back
+    real_remote.py warm       the local model's fixed prompt processed and saved, as osyr-chat
+                              does when it opens, without its time limit (see warm())
 
 bench/real.py copies this file and bench/driver.py to one folder of the machine
 (~/bench-real) and runs it there over ssh, as the user of the graphical session.
@@ -258,6 +260,38 @@ def run(job):
     return result
 
 
+def warm():
+    """The local model's fixed prompt, processed and saved the way osyr-chat does it when it opens
+    (warm_prefix), only without its five-minute limit. On a slow computer (the 2014 laptop: about
+    13 minutes) that limit is always passed, nothing is saved, and every new conversation starts by
+    processing the whole fixed prompt again, which with the first message passes the chat's own
+    limit of ten minutes now and then ("ERROR: timed out"). Saved once, every chat restores it.
+    Returns whether it is saved now."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+    loader.exec_module(chat)
+    post = chat.local_post
+    chat.local_post = lambda path, body, timeout=300: post(path, body, timeout=max(timeout, 3600))
+    t0 = time.time()
+    chat.warm_prefix()
+    # saved if it can be restored now (it takes milliseconds)
+    try:
+        props = json.load(chat.urllib.request.urlopen(chat.BASE + "/props", timeout=5))
+        pr = post("/apply-template", {"messages": [{"role": "system", "content": chat.system_prompt()},
+                                                    {"role": "user", "content": "@@Q@@"}],
+                                       "tools": chat.tools_now(), "chat_template_kwargs": {"enable_thinking": False}})
+        prefix = pr["prompt"][:pr["prompt"].index("@@Q@@")]
+        prefix = prefix[:prefix.rindex("<|im_start|>user")]
+        name = "prefix-" + chat.hashlib.sha256((os.path.basename(props.get("model_path") or "") + "\0" + prefix)
+                                              .encode()).hexdigest()[:16] + ".bin"
+        post("/slots/0?action=restore", {"filename": name}, timeout=60)
+        return {"saved": True, "file": name, "seconds": round(time.time() - t0, 1)}
+    except Exception as e:      # noqa: BLE001 (whatever it was, it is not saved)
+        return {"saved": False, "error": f"{type(e).__name__}: {e}"[:300], "seconds": round(time.time() - t0, 1)}
+
+
 def stop(*_):
     raise KeyboardInterrupt
 
@@ -279,7 +313,7 @@ def main():
         shot = photo()
         out = {"photo": shot, "settings": settings(shot), "ai": data("ai", "status"),
                "power": data("sys", "power"), "thermal": data("sys", "thermal")}
-    elif what in ("run", "restore"):
+    elif what in ("run", "restore", "warm"):
         # One at a time: a run whose caller went away goes on here and puts its own settings
         # back; a 'restore' sent meanwhile waits for it instead of changing the machine under
         # a conversation (it happened once: the brightness jumped back during one)
@@ -287,6 +321,8 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX)
             if what == "run":
                 out = run(json.load(sys.stdin))
+            elif what == "warm":
+                out = warm()
             else:
                 now, wrong = put_back(json.load(sys.stdin))
                 out = {"end": now, "not_restored": wrong}

@@ -342,6 +342,11 @@ def main():
                   + "".join(f"; {n}" for n in v["real"]["notes"]) + f"\n      {v['turns'][0]['user']}\n      {v['expect']}")
         return 0
     os.makedirs(os.path.join(out, "runs"), exist_ok=True)
+    if opts.local and todo:
+        # once: the fixed prompt saved, so that each chat restores it instead of taking minutes
+        got = remote(opts.host, "warm", timeout=4000)
+        print(f"local model's fixed prompt: {'saved' if got.get('saved') else 'NOT saved: ' + str(got.get('error'))}"
+              f" ({got.get('seconds')} s)", flush=True)
     if not os.path.exists(os.path.join(out, "start.json")):
         with open(os.path.join(out, "start.json"), "w") as f:
             json.dump(state["settings"], f)
