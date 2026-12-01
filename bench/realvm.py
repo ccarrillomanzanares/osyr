@@ -330,8 +330,8 @@ class Monitor:
 class VM:
     """QEMU on a qcow2 overlay, its serial console and monitor on sockets in 'work'."""
 
-    def __init__(self, work, mem="2G", smp=None):
-        self.work, self.mem = work, mem
+    def __init__(self, work, mem=None, smp=None):
+        self.work, self.mem = work, mem or os.environ.get("OSYR_REALVM_MEM", "3G")
         self.smp = smp or os.environ.get("OSYR_REALVM_SMP", "4")
         self.kvm = os.access("/dev/kvm", os.W_OK)
         self.proc = None
@@ -376,6 +376,19 @@ class VM:
             if "failed" in out or "cancelled" in out:
                 raise RuntimeError(out)
             time.sleep(2)
+        return False
+
+    def resume(self, seconds=600):
+        """After -incoming: waits for the state to be loaded and lets the machine run (it was
+        saved paused, and QEMU keeps a paused machine paused)."""
+        end = time.time() + seconds
+        while time.time() < end:
+            out = self.monitor.cmd("info status")
+            if "inmigrate" not in out and "paused" in out:
+                self.monitor.cmd("cont")
+            elif "running" in out:
+                return True
+            time.sleep(1)
         return False
 
     def stop(self):
@@ -435,8 +448,18 @@ def prepare(work, image):
                        "systemctl is-active osyr-llama", root=True)
         if rc != 0:
             raise RuntimeError(f"the relay did not start: {out[-300:]}")
-        say("the model relay is osyr-llama; waiting for the system to settle")
-        time.sleep(30)
+        say("the model relay is osyr-llama; waiting for the boot to end and the session to be up")
+        # The console's login comes long before the end of the boot without KVM: the machine is
+        # saved only when systemd says it is done and the graphical session and the chat run
+        # A laptop in use: the first-boot questions answered (only marked: the password stays
+        # osyr, the families' own), so the session's terminal goes on to the chat
+        rc, state = s.sh("timeout 1200 systemctl is-system-running --wait; "
+                         "mkdir -p ~/.local/state/osyr && touch ~/.local/state/osyr/firstboot-done; "
+                         "for i in $(seq 600); do pkill -f '^python3 /usr/bin/osyr-firstboot'; "
+                         "pgrep -x sway >/dev/null && pgrep -f '^python3 /usr/bin/osyr-chat' >/dev/null && break; "
+                         "sleep 1; done; pgrep -x sway; pgrep -af '^python3 /usr/bin/osyr-chat'; uptime", 1900)
+        say(f"settled: {' '.join(state.split())[:200]}")
+        time.sleep(20)
         s.sh("sync; echo 3 > /proc/sys/vm/drop_caches", root=True)
         t1 = time.time()
         vm.save(os.path.join(work, "state"))
@@ -462,6 +485,8 @@ def run_variant(work, variant, script, model_port, label="run"):
     t0 = time.time()
     vm = VM(work).start(disk, incoming=os.path.join(work, "state"), log=f"{label}/qemu.log")
     try:
+        if not vm.resume():
+            raise RuntimeError("the saved machine did not start")
         s = vm.serial
         s.send("")
         if not s.quiet():
@@ -520,6 +545,7 @@ def main():
     ap.add_argument("--image", default=os.path.join(ROOT, "build", "output", "images", "osyr.img"))
     ap.add_argument("--label")
     o = ap.parse_args()
+    o.dir = os.path.abspath(o.dir)
     if o.what == "prepare":
         prepare(o.dir, o.image)
         return 0
@@ -534,7 +560,7 @@ def main():
     model = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "scripted_model.py"), str(port), script_path],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        label = o.label or f"{variant['id'].replace('#', '-')}-{os.path.splitext(os.path.basename(script_path))[0]}"
+        label = o.label or os.path.splitext(os.path.basename(script_path))[0]
         result, verdict, times = run_variant(o.dir, variant, script, port, label)
     finally:
         model.kill()
