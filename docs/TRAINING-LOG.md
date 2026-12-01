@@ -767,6 +767,6 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
 
 ### Also seen
 
-- **The laptop restarted once, at about 20:22**, during the first try of the warm-up (the same load as a conversation: the CPU at 100 % and about 80 °C). The journal is not kept across restarts, so the cause is not known; nothing was asked to restart it, and the settings came back as they were. Nothing like it in the other two hours of the same load.
+- **The laptop restarted once, at about 20:22**, during the first try of the warm-up (the same load as a conversation: the CPU at 100 % and about 80 °C). The journal is not kept across restarts, so the cause is not known; nothing was asked to restart it, and the settings came back as they were. Nothing like it in the other two hours of the same load. Explained afterwards: it was the update to v0.35.1, which Carlos started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
 - Results in `build/bench-real/hp-a8-local` (the conversations in `runs/`), on the laptop in `~/bench-real/runs`.
 

@@ -796,7 +796,7 @@ Carlos now uses Claude as the provider on the laptop and asked the assistant how
   - **No battery:** the 4B said "fully charged" or "100 %" on a laptop with no battery (3 of 3 wrong). No scenario has a machine without one; `osyr sys power` only gives `"battery": null`. Either a hint there ("no battery") or a variant in `read-battery`, or both.
   - **The local model's warm-up never saves on a slow computer:** osyr-chat gives the fixed prompt 5 minutes; the A8 needs about 12, so every new chat processes it again and the first answer can pass the chat's own 10-minute limit (`ERROR: timed out`, seen once). Saved once (by the bench, with osyr-chat's own code and a longer limit), chats there start in seconds. A longer limit for that one request in `warm_prefix` would do it.
   - **The laptop's remote provider (Ollama Cloud) answers 401:** its key no longer works, so its agent has no working model unless switched to the local one.
-  - The laptop restarted once during the runs (about 20:22), cause unknown (the journal is not kept).
+  - The laptop restarted once during the runs (about 20:22), cause unknown (the journal is not kept). Explained afterwards: it was the update to v0.35.1, which Carlos started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
 
 ## v0.33.0 published (24 Nov)
 
