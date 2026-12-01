@@ -55,6 +55,7 @@ def run(model):
 def main():
     failed, names = [], []
     complete = chat.complete  # the real one: run() puts a scripted model in its place
+    request = chat.request    # the real one: later cases stream canned chunks instead
 
     def check(name, ok, detail=""):
         names.append(name)
@@ -255,8 +256,183 @@ def main():
     check("throttle-count-per-core", chat.thermal.throttle_count() == 5 + 7 + 9, str(chat.thermal.throttle_count()))
     check("heat-in-log", chat.heat().get("throttles") == 21, str(chat.heat()))
 
+    claude_cases(check, complete, request)
+
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
+
+
+def claude_cases(check, complete, request):
+    """Claude through Anthropic's Messages API (osyr/claude.py), against the stand-in in
+    tests/mock_anthropic.py: whole turns of the real chat loop, with the real shell tool."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import mock_anthropic
+    stand = mock_anthropic.Stand()
+    chat.complete, chat.request = complete, request
+    claude = chat.claude
+    cache = {"type": "ephemeral"}
+    p = {"name": "claude", "url": stand.url, "api": "anthropic", "api_key": mock_anthropic.KEY,
+         "model": "claude-sonnet-5-5", "context": 1000000, "local": False}
+    sess = chat.Session(dict(p))
+    messages = [{"role": "system", "content": chat.SYSTEM}]
+
+    def play(text, *script, msgs=None):
+        stand.script[:] = list(script)
+        n0 = len(stand.requests)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            chat.turn(messages if msgs is None else msgs, sess, text)
+        return out.getvalue(), [r["body"] for r in stand.requests[n0:]], [r["headers"] for r in stand.requests[n0:]]
+
+    def logged(kind, n=1):
+        evs = [json.loads(x) for x in open(chat.LOG).read().splitlines()]
+        return [e for e in evs if e["event"] == kind][-n:]
+
+    def marks(b):
+        return [x for x in mock_anthropic.Stand.blocks(b) if "cache_control" in x]
+
+    # A whole turn: a tool call, its result, the answer
+    out, reqs, hdrs = play("what is in my folder?",
+                           {"think": True, "text": "Let me look.", "tools": [("shell", {"command": "ls"})]},
+                           {"think": True, "text": "It has a.txt."})
+    b1, b2 = (reqs + [{}, {}])[:2]
+    names_sent = [t["name"] for t in b1.get("tools", [])]
+    check("claude-request-shape", len(reqs) == 2 and b1["model"] == "claude-sonnet-5-5"
+          and b1["max_tokens"] == claude.MAX_TOKENS and b1["stream"] is True
+          and b1["output_config"] == {"effort": "low"} and "thinking" not in b1 and "tool_choice" not in b1
+          and not {"temperature", "top_p", "top_k", "stream_options"} & set(b1)
+          and names_sent == [t["function"]["name"] for t in chat.TOOLS]
+          and b1["tools"][0]["input_schema"] == chat.TOOLS[0]["function"]["parameters"]
+          and hdrs[0]["anthropic-version"] == claude.VERSION and hdrs[0]["x-api-key"] == mock_anthropic.KEY,
+          f"{len(reqs)} requests; {str(b1)[:400]}")
+    check("claude-system-cached", b1["system"] == [{"type": "text", "text": chat.SYSTEM, "cache_control": cache}],
+          str(b1.get("system"))[:200])
+    check("claude-cache-breakpoints", all(len(marks(b)) == 2 and b["messages"][-1]["content"][-1].get("cache_control")
+                                          == cache for b in (b1, b2)), [marks(b) for b in (b1, b2)])
+    a = b2["messages"][1]["content"] if len(b2.get("messages", [])) > 2 else []
+    res = b2["messages"][2]["content"] if len(b2.get("messages", [])) > 2 else []
+    kept = next((m for m in messages if m.get("anthropic_content")), {}).get("anthropic_content")
+    check("claude-tool-round", [x["type"] for x in a] == ["thinking", "text", "tool_use"]
+          and a[2]["input"] == {"command": "ls"} and [x["type"] for x in res] == ["tool_result"]
+          and res[0]["tool_use_id"] == a[2]["id"] and "a.txt" in res[0]["content"]
+          and kept == a and a[0]["signature"].startswith("sig"), f"{a} {res}")
+    check("claude-answer", messages[-1]["content"] == "It has a.txt." and "Let me look." in out
+          and "It has a.txt." in out and not stand.problems, f"{out[-300:]} {stand.problems}")
+    r1, r2 = logged("reply", 2)
+    check("claude-log-cache", r1["exact"] and r1["cache_read_input_tokens"] == 0 and r1["cache_creation_input_tokens"] > 0
+          and r1["prompt_tokens"] > r1["cache_creation_input_tokens"] - 1
+          and r2["cache_read_input_tokens"] == r1["prompt_tokens"] and r2["tools"] == [], f"{r1} {r2}")
+
+    # The next turn sends the conversation back unchanged and reads it from the cache
+    out, reqs, _ = play("and the hidden files?", {"think": True, "text": "None."})
+    r3 = logged("reply")[0]
+    b3 = reqs[0] if reqs else {}
+    same = mock_anthropic.canon(b3.get("messages", [])[:3]) == mock_anthropic.canon(b2["messages"][:3])
+    check("claude-second-turn-reads-cache", same and r3["cache_read_input_tokens"] == r2["prompt_tokens"]
+          and r3["cache_creation_input_tokens"] < r3["cache_read_input_tokens"] / 4
+          and "from the cache" in out and messages[-1]["content"] == "None.", f"{r3} {out[-200:]}")
+    check("claude-user-after-results", [m["role"] for m in b3["messages"]] == ["user", "assistant", "user", "assistant", "user"],
+          [m["role"] for m in b3.get("messages", [])])
+
+    # Two calls at once: both results in one user message
+    out, reqs, _ = play("two things", {"think": True, "tools": [("shell", {"command": "pwd"}),
+                                                                ("shell", {"command": "echo hi"})]},
+                        {"text": "Both done."})
+    last = reqs[-1]["messages"][-1]["content"] if reqs else []
+    check("claude-parallel-results-together", len(reqs) == 2 and [x["type"] for x in last] == ["tool_result"] * 2
+          and messages[-1]["content"] == "Both done." and not stand.problems, f"{last} {stand.problems}")
+
+    # An answer with only reasoning: nothing kept to send back, and the next request is valid
+    out, reqs, _ = play("think only", {"think": True})
+    out, reqs, _ = play("and say it", {"text": "Said."})
+    check("claude-empty-answer", messages[-3] == {"role": "assistant", "content": ""} and messages[-1]["content"] == "Said."
+          and [m["role"] for m in reqs[0]["messages"]][-2:] == ["assistant", "user"] and not stand.problems,
+          f"{messages[-3:]} {stand.problems}")
+
+    # A refusal: a plain message, and nothing of the turn is kept (or sent again)
+    n = len(messages)
+    out, reqs, _ = play("something it declines", {"refusal": "cyber", "text": "I"})
+    check("claude-refusal", "Claude declined to answer this (cyber)" in out and len(messages) == n
+          and logged("refusal")[0]["category"] == "cyber", f"{out} {len(messages)}/{n}")
+
+    # Busy: retried (retry-after 0), then the answer
+    out, reqs, _ = play("busy?", {"http": 529, "type": "overloaded_error", "message": "Overloaded",
+                                  "headers": {"retry-after": "0"}}, {"text": "Back."})
+    check("claude-529-retried", len(reqs) == 2 and "busy (overloaded_error)" in out and messages[-1]["content"] == "Back.",
+          out)
+    # The monthly spend cap is not retried: it keeps failing
+    n = len(messages)
+    out, reqs, _ = play("cap?", {"http": 429, "type": "rate_limit_error", "message": "You have reached your API usage limits",
+                                 "code": "enforced_spend_limit_reached"})
+    check("claude-spend-cap-not-retried", len(reqs) == 1 and "You have reached your API usage limits (HTTP 429, "
+          "rate_limit_error)" in out and len(messages) == n, out)
+    # An error: Anthropic's own message, shown plainly; the turn is not kept
+    out, reqs, _ = play("bad?", {"http": 400, "type": "invalid_request_error", "message": "messages.3: scripted problem"})
+    check("claude-error-shown", "ERROR: Claude API: messages.3: scripted problem (HTTP 400, invalid_request_error)" in out
+          and len(messages) == n and logged("error")[0]["type"] == "invalid_request_error", out)
+    out, reqs, _ = play("cut?", {"stream_error": "overloaded_error", "text": "Half an"})
+    check("claude-error-mid-stream", "ERROR: Claude API: Overloaded" in out and len(messages) == n, out)
+
+    # Too long for the model: older turns forgotten (their reasoning with them), then answered
+    users = sum(1 for m in messages if m["role"] == "user")
+    out, reqs, _ = play("long?", {"http": 400, "type": "invalid_request_error",
+                                  "message": "prompt is too long: 1000600 tokens > 1000000 maximum"},
+                        {"think": True, "text": "Fine."})
+    sent = reqs[-1]["messages"] if reqs else []
+    check("claude-too-long-trims", len(reqs) == 2 and "older messages forgotten" in out
+          and sum(1 for m in messages if m["role"] == "user") == users
+          and not any(x.get("type") == "thinking" for m in sent[:-1] for x in m["content"])
+          and messages[-1]["content"] == "Fine." and not stand.problems, f"{out} {stand.problems}")
+
+    # Something before kept reasoning changed: the API rejects the block; without it, it goes through
+    i = max(k for k, m in enumerate(messages) if m["role"] == "user")
+    messages[i]["content"] += " (changed)"
+    out, reqs, _ = play("next?", {"text": "Recovered."})
+    check("claude-thinking-mismatch-recovers", len(reqs) == 2 and "earlier reasoning left out" in out
+          and messages[-1]["content"] == "Recovered." and not any(
+              x.get("type") == "thinking" for m in messages for x in m.get("anthropic_content") or []), out)
+
+    # A conversation that began with the local model (OpenAI shape, its own call ids) goes on with Claude
+    mixed = [{"role": "system", "content": chat.SYSTEM}, {"role": "user", "content": "volume?"},
+             {"role": "assistant", "content": "", "tool_calls": [
+                 {"id": "call 0", "type": "function", "function": {"name": "osyr", "arguments": '{"command": "audio status"}'}},
+                 {"id": "call1", "type": "function", "function": {"name": "osyr", "arguments": "not json"}}]},
+             {"role": "tool", "tool_call_id": "call 0", "content": '{"ok": true}'},
+             {"role": "tool", "tool_call_id": "call1", "content": '{"ok": false}'},
+             {"role": "assistant", "content": "It is at 40%."}]
+    out, reqs, _ = play("and now?", {"text": "Still 40%."}, msgs=mixed)
+    m = reqs[0]["messages"] if reqs else []
+    check("claude-from-local-history", [x["role"] for x in m] == ["user", "assistant", "user", "assistant", "user"]
+          and [x["id"] for x in m[1]["content"]] == ["call_0", "call1"] and m[1]["content"][1]["input"] == {}
+          and [x["tool_use_id"] for x in m[2]["content"]] == ["call_0", "call1"]
+          and mixed[-1]["content"] == "Still 40%." and not stand.problems, f"{m} {stand.problems}")
+
+    # The OpenAI path does not get Claude's kept blocks
+    sent = []
+
+    class Cap:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout=None, context=None):
+        sent.append(json.loads(req.data))
+        return Cap()
+
+    real = chat.urllib.request.urlopen
+    chat.urllib.request.urlopen = urlopen
+    try:
+        other = types.SimpleNamespace(provider={"name": "x", "url": "http://127.0.0.1:9/v1", "local": False,
+                                                "model": "m", "llama_cpp": False},
+                                      tools=True, ctx=types.SimpleNamespace(reply_tokens=lambda: 2048))
+        chat.request(messages, other)
+    finally:
+        chat.urllib.request.urlopen = real
+    check("openai-path-without-claude-blocks", sent and "anthropic_content" not in json.dumps(sent[0])
+          and len(sent[0]["messages"]) == len(messages) and "anthropic_content" in json.dumps(messages), str(sent)[:200])
+    stand.close()
 
 
 if __name__ == "__main__":

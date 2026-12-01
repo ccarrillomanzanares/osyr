@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 
 from . import ai as aiconf
+from . import claude
 from .result import Result, fail
 
 MAX_WIDTH = 1024
@@ -72,6 +73,11 @@ def describe(question, png, provider=None, usage=None):
     usage gets the server's token counts (prompt_tokens, completion_tokens), also when
     the answer is empty: those tokens were spent all the same."""
     p = provider or aiconf.provider()
+    if aiconf.messages_api(p):  # Claude: its own API (the image as a base64 image block)
+        answer = claude.describe_image(question, png, p, usage=usage)
+        if not answer:
+            raise EmptyAnswer("the model gave an empty answer")
+        return answer
     url = "data:image/png;base64," + base64.b64encode(png).decode()
     body = {"messages": [{"role": "user", "content": [
         {"type": "text", "text": question},
@@ -117,7 +123,7 @@ def look(args):
         hint = "The model in use may not support images." if e.code in (400, 500) else "Run: osyr ai status"
         return fail("LOOK_MODEL_FAILED", hint, {"error": f"HTTP {e.code}: {body}"},
                     text=f"The model could not look at the screen: HTTP {e.code}")
-    except EmptyAnswer as e:
+    except (EmptyAnswer, claude.ClaudeError) as e:
         return fail("LOOK_MODEL_FAILED", "Try /look again, or another model with: osyr ai use",
                     {"error": str(e)}, text=f"The model could not look at the screen: {e}")
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:

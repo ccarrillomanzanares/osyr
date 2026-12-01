@@ -1,6 +1,7 @@
 """osyr ai — AI model: the local one (llama-server) and external providers.
 
-Providers are servers with an OpenAI-compatible API. They are stored in
+Providers are servers with an OpenAI-compatible API; Anthropic's is used through its own
+Messages API instead, for prompt caching (claude.py, messages_api below). They are stored in
 ~/.config/osyr/ai.json (0600: it holds the keys). Each one's context size is
 worked out when it is added:
   1. llama.cpp:   /props -> n_ctx (the server's real one)
@@ -106,7 +107,16 @@ ANTHROPIC_VERSION = "2023-06-01"
 
 
 def is_anthropic(p):
-    return (urllib.parse.urlsplit(p.get("url") or "").hostname or "") in ANTHROPIC_HOSTS
+    """Anthropic's API: by its host, or "api": "anthropic" in the provider (the tests' stand-in)."""
+    return (p.get("api") == "anthropic"
+            or (urllib.parse.urlsplit(p.get("url") or "").hostname or "") in ANTHROPIC_HOSTS)
+
+
+def messages_api(p):
+    """Whether the chat talks to the provider through Anthropic's own Messages API (claude.py:
+    prompt caching) rather than its OpenAI-compatible layer. "api": "openai" in the provider
+    (ai.json) goes back to the OpenAI-compatible layer."""
+    return is_anthropic(p) and p.get("api") != "openai"
 
 
 def headers(p):

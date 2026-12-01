@@ -34,6 +34,7 @@ if __name__ == "__main__":
     procname.own("osyr-chat")
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
+from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
 from osyr import look as looker  # noqa: E402
 from osyr import thermal  # noqa: E402  (how hot the CPU is, for the log)
@@ -523,11 +524,22 @@ def handover_view(messages, task):
     return out
 
 
-def request(messages, sess, stream=True):
+def outgoing(messages, sess):
+    """The conversation as the provider gets it: today's system prompt and, during a handover,
+    the second model's view."""
     if messages and messages[0]["role"] == "system":
         messages = [{"role": "system", "content": system_prompt(sess.provider["local"])}] + messages[1:]
     if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
         messages = handover_view(messages, getattr(sess, "handover_task", ""))
+    return messages
+
+
+def request(messages, sess, stream=True):
+    messages = outgoing(messages, sess)
+    # What Claude answered through the Messages API is kept on its message (claude.py):
+    # not for an OpenAI-compatible server, which may reject fields it does not know
+    messages = [{k: v for k, v in m.items() if k != "anthropic_content"} if "anthropic_content" in m else m
+                for m in messages]
     body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
     if stream:
         body["stream_options"] = {"include_usage": True}
@@ -554,8 +566,56 @@ def request(messages, sess, stream=True):
     return urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p))
 
 
+def complete_claude(messages, sess):
+    """complete() for Claude, through Anthropic's Messages API (osyr/claude.py): the history is
+    turned into Messages blocks with cache breakpoints, the answer's events are read as they
+    come, and its blocks are left in sess.claude_blocks for _turn to keep on the message."""
+    p = sess.provider
+    b = claude.body(outgoing(messages, sess), p, tools_now(p["local"]) if sess.tools else None)
+
+    def waiting(err, wait):
+        dbg("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
+        print(f"{DIM}[{p['name']} is busy ({err.type}); trying again in {wait:.0f} s]{RESET}")
+
+    def show(piece):
+        sys.stdout.write(piece)
+        sys.stdout.flush()
+
+    t0 = time.monotonic()
+    with claude.post(p, b, on_wait=waiting) as r:
+        rep = claude.read_stream(r, on_text=show)
+    dt = time.monotonic() - t0
+    if rep.text:
+        sys.stdout.write("\n")
+    c = claude.counts(rep.usage)
+    sess.last = {"seconds": round(dt, 1), "tokens": c["tokens"], "prompt_tokens": c["prompt_tokens"],
+                 "cache_read_input_tokens": c["cache_read_input_tokens"],
+                 "cache_creation_input_tokens": c["cache_creation_input_tokens"],
+                 "chars": len(rep.text), "exact": True, "stop": rep.stop_reason}
+    if c["prompt_tokens"]:
+        sess.ctx.calibrate(messages, c["prompt_tokens"])
+    # Kept to be sent back unchanged; an answer with only reasoning (no text, no call) is not
+    # kept: the API allows leaving out the last thinking blocks, and the message is then empty
+    sess.claude_blocks = rep.content if (rep.text or rep.calls) else None
+    if rep.stop_reason == "refusal":
+        raise claude.Refusal(rep.stop_details)
+    if rep.stop_reason in ("max_tokens", "model_context_window_exceeded"):
+        print(f"{DIM}[the answer was cut off: it reached the length limit"
+              + (f"; the call to {', '.join(rep.cut)} was not complete and did not run" if rep.cut else "")
+              + "]" + RESET)
+    calls = [{"id": x["id"], "name": x["name"], "arguments": json.dumps(x.get("input") or {}, ensure_ascii=False)}
+             for x in rep.calls]
+    if not calls and c["tokens"] and dt > 0:
+        cached = (f"; {c['cache_read_input_tokens']:,} of {c['prompt_tokens']:,} input tokens from the cache"
+                  if c["cache_read_input_tokens"] else "")
+        print(f"{DIM}[{c['tokens']} tokens, {c['tokens'] / dt:.1f} tok/s{cached}]{RESET}")
+    return rep.text, calls
+
+
 def complete(messages, sess):
     """One model reply, written as it arrives. (text, calls)."""
+    if aiconf.messages_api(getattr(sess, "provider", None) or {}):
+        return complete_claude(messages, sess)
     reply, calls = [], {}
     t0, ntok = time.monotonic(), 0
     usage = timings = None
@@ -955,7 +1015,7 @@ def _run_look(question, sess, used=None):
         why = e.read().decode(errors="replace").strip()[:300]
         return {"ok": False, "code": "LOOK_MODEL_FAILED",
                 "data": {"error": f"HTTP {e.code}" + (f": {why}" if why else "")}}
-    except looker.EmptyAnswer as e:
+    except (looker.EmptyAnswer, claude.ClaudeError) as e:  # Claude's error message, or its refusal
         return {"ok": False, "code": "LOOK_MODEL_FAILED", "data": {"error": str(e)}}
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "code": "LOOK_NO_SCREEN", "data": {"error": str(e)}}
@@ -1128,13 +1188,37 @@ def _turn(messages, sess, spoken_lang):
     start = len(messages) - 1
     if sess.ctx.trim(messages):
         print(f"{DIM}[older messages forgotten to make room]{RESET}")
+        claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
     answer = ""
+    stripped = False
     for _ in range(MAX_STEPS):
+        sess.claude_blocks = None
         try:
             sess.wait_warm()  # so they do not compete for the server's single slot
             content, calls = complete(messages, sess)
         except KeyboardInterrupt:
             print("\n[interrupted]")
+            del messages[start:]
+            return
+        except claude.Refusal as e:
+            dbg("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **heat(), tools=[], empty=False)
+            dbg("refusal", **pinfo(sess.provider), category=e.category)
+            print(f"\n{e}")
+            del messages[start:]  # nothing of the declined turn is sent again
+            return
+        except claude.APIError as e:
+            dbg("error", **pinfo(sess.provider), http=e.status, type=e.type, body=e.message[:300])
+            if e.thinking_mismatch and not stripped and claude.strip_thinking(messages):
+                # Something before Claude's kept reasoning changed (a handover's note, forgotten
+                # turns): the API rejects those blocks. Without them, the same request goes through.
+                stripped = True
+                print(f"{DIM}[earlier reasoning left out: the conversation changed]{RESET}")
+                continue
+            if e.too_long and sess.ctx.trim(messages, force=True):
+                claude.strip_thinking(messages)
+                print(f"{DIM}[older messages forgotten to make room]{RESET}")
+                continue
+            print(f"\nERROR: {e}")
             del messages[start:]
             return
         except urllib.error.HTTPError as e:
@@ -1162,6 +1246,8 @@ def _turn(messages, sess, spoken_lang):
             msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
                                   "function": {"name": c["name"], "arguments": c["arguments"]}}
                                  for i, c in enumerate(calls)]
+        if getattr(sess, "claude_blocks", None) is not None:
+            msg["anthropic_content"] = sess.claude_blocks  # sent back as it came (claude.py)
         messages.append(msg)
         answer = content
         if not calls:

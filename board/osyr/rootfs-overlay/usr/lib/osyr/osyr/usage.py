@@ -74,10 +74,33 @@ def is_local(e):
     return e.get("local") is True or e.get("provider") == "local"
 
 
+# --- Prompt caching (Claude through its Messages API, from 1 Dec 2026) ----------------------------
+# Its reply events also carry cache_read_input_tokens (input read from the cache, billed at a small
+# fraction of the input price) and cache_creation_input_tokens (written to it, a little above the
+# input price). Both are already part of prompt_tokens, so "input" stays all the input. A row (of
+# the summary, or of a count) gets cache_read_tokens and cache_write_tokens only once a request of
+# it used the cache, so rows written before 1 Dec, without them, still read as no cache at all.
+
+CACHED = (("cache_read_input_tokens", "cache_read_tokens"), ("cache_creation_input_tokens", "cache_write_tokens"))
+
+
+def cached(e):
+    """The cache counts of one logged event, by the names a row uses (only those above zero)."""
+    return {dst: _int(e.get(src)) for src, dst in CACHED if _int(e.get(src))}
+
+
+def add_cached(row, r):
+    """Adds the cache counts of a row (or of cached(event)) to another row."""
+    for _, k in CACHED:
+        if _int(r.get(k)):
+            row[k] = _int(row.get(k)) + _int(r.get(k))
+
+
 # --- The daily summary ----------------------------------------------------------------------------
 # {"version": 1, "since": "2026-12-01T20:15:02", "days": {"2026-12-01": [{"provider": "claude",
 #  "model": "claude-sonnet-5-5", "local": false, "requests": 3, "input_tokens": 9100,
-#  "output_tokens": 310, "exact": 3, "approximate": 0}, ...], ...}}
+#  "output_tokens": 310, "exact": 3, "approximate": 0, "cache_read_tokens": 5400,
+#  "cache_write_tokens": 2900}, ...], ...}}  (the two cache keys only once a request used the cache)
 # "since": the first event it holds (or the first day kept, once older days are dropped).
 # Written whole to a temporary file and renamed over the old one, under a lock
 # (usage.json.lock), so two chats writing at once both count and a reader never sees half.
@@ -135,6 +158,7 @@ def record(e, path=None):
             row["output_tokens"] = _int(row.get("output_tokens")) + _int(e.get("tokens"))
             n = "exact" if e.get("exact") is True else "approximate"
             row[n] = _int(row.get(n)) + 1
+            add_cached(row, cached(e))
             keep = sorted(s["days"])[-KEEP_DAYS:]
             if len(keep) < len(s["days"]):
                 s["days"] = {d: s["days"][d] for d in keep}
@@ -172,7 +196,7 @@ def _rows(evs, summary):
         yield e["_when"].date(), {"provider": e.get("provider"), "model": e.get("model"), "local": is_local(e),
                                   "requests": 1, "input_tokens": _int(e.get("prompt_tokens")),
                                   "output_tokens": _int(e.get("tokens")),
-                                  "approximate": 0 if e.get("exact") is True else 1}
+                                  "approximate": 0 if e.get("exact") is True else 1, **cached(e)}
     for day, rows in ((summary or {}).get("days") or {}).items():
         d = date.fromisoformat(day)
         for r in rows:
@@ -197,6 +221,7 @@ def tally(rows, start, end, provider=None):
             row["approximate"] += _int(r.get("approximate"))
         for k in ("requests", "input_tokens", "output_tokens"):
             row[k] += _int(r.get(k))
+        add_cached(row, r)
     providers = sorted(out.values(), key=lambda r: (r["provider"], r["model"]))
     return {"from": start.isoformat(), "to": end.isoformat(), "providers": providers, "local": local}
 
@@ -211,6 +236,13 @@ def month(first, today):
     label = ("This month" if first <= today <= last else
              "Last month" if last == today.replace(day=1) - timedelta(days=1) else "Month")
     return {"label": label, "month": f"{first:%Y-%m}", "name": f"{first:%B %Y}", "from": first, "to": min(last, today)}
+
+
+def cached_text(row):
+    if not row.get("cache_read_tokens") and not row.get("cache_write_tokens"):
+        return ""
+    return (f'   (cache: {row.get("cache_read_tokens", 0):,} read, '
+            f'{row.get("cache_write_tokens", 0):,} written)')
 
 
 def fmt(row):
@@ -286,7 +318,7 @@ def usage(args):
         if not w["providers"] and not w["local"]["requests"]:
             lines.append("  nothing")
         for r in w["providers"]:
-            lines.append(f'  {(r["provider"] + " " + r["model"]):<{width}}  {fmt(r)}'
+            lines.append(f'  {(r["provider"] + " " + r["model"]):<{width}}  {fmt(r)}' + cached_text(r)
                          + (f'   ({r["approximate"]} approximate)' if r["approximate"] else ""))
             approximate = approximate or r["approximate"] > 0
         if w["local"]["requests"]:
