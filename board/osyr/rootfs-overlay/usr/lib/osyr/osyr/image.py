@@ -926,7 +926,7 @@ def sync_code(dst):
     env = dict(os.environ, OSYR_UPDATE_ROOT=dst, OSYR_UPDATE_STATE=f"{dst}/var/lib/osyr",
                OSYR_UPDATE_SRC=code.SRC)
     osyr = [sys.executable, "-B", "-c", "import sys; sys.path.insert(0, '/usr/lib/osyr'); "
-            "from osyr.cli import main; sys.exit(main())"]
+            "from osyr import procname; procname.own('osyr'); from osyr.cli import main; sys.exit(main())"]
     p = subprocess.run(osyr + ["update", "code", "apply", "--json"], env=env, capture_output=True,
                        text=True, stdin=subprocess.DEVNULL, timeout=600)
     try:

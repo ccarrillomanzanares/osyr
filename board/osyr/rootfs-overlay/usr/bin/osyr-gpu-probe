@@ -14,6 +14,14 @@ import glob
 import os
 import sys
 
+if __name__ == "__main__":
+    sys.path.insert(0, "/usr/lib/osyr")
+    try:
+        from osyr import procname  # its own name in ps and pgrep, not python3
+        procname.own("osyr-gpu-probe")
+    except ImportError:
+        pass
+
 EGL_PLATFORM_GBM_KHR = 0x31D7
 SOFTWARE = {"kms_swrast", "swrast", "llvmpipe", "softpipe", "zink"}
 

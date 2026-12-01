@@ -12,6 +12,14 @@ import shutil
 import subprocess
 import sys
 
+if __name__ == "__main__":
+    sys.path.insert(0, "/usr/lib/osyr")
+    try:
+        from osyr import procname  # its own name in ps and pgrep, not python3
+        procname.own("osyr-help")
+    except ImportError:
+        pass
+
 HELP = os.environ.get("OSYR_HELP", "/usr/share/osyr/help.md")
 BRIGHT, GREEN, DIM, BOLD, RESET = "\033[92m", "\033[32m", "\033[2;32m", "\033[1m", "\033[0m"
 

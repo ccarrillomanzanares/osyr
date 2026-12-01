@@ -12,6 +12,9 @@ import sys
 import time
 
 sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-diskwatch")
 from osyr import notify  # noqa: E402
 
 PATTERNS = re.compile(r"(I/O error|Medium not present|critical medium error|EXT4-fs error|"

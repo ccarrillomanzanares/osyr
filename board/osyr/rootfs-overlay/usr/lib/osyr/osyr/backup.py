@@ -110,7 +110,8 @@ def start(args, restore):
 
 def worker():
     """The background process: rsync, then record and announce the result."""
-    from . import notify
+    from . import notify, procname
+    procname.own("osyr-backup")   # not python3 in ps and pgrep (the job, sys.argv[1], stays on its command line)
     job = json.loads(sys.argv[1])
     os.makedirs(job["dst"], exist_ok=True)
     p = subprocess.run(rsync_cmd(job["src"], job["dst"], job["fs"], job["restore"]),

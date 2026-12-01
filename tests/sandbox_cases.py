@@ -6,6 +6,7 @@ model gate against the fake provider. Needs the built image root
 tried here (they are systemd's)."""
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -590,6 +591,45 @@ class Browser:
         return None, out
 
 
+def own_names(tmp):
+    """OSYR's Python programs carry their own process name, not python3 (osyr/procname.py,
+    1 Dec 2026): every one of them asks for it, and the helper does it (no image needed)."""
+    overlay = f"{ROOT}/board/osyr/rootfs-overlay"
+    for d in ("usr/bin", "usr/lib/osyr"):
+        for name in sorted(os.listdir(f"{overlay}/{d}")):
+            path = f"{overlay}/{d}/{name}"
+            if os.path.isfile(path):
+                with open(path, "rb") as f:
+                    text = f.read()
+                if text.startswith(b"#!") and b"python" in text.split(b"\n", 1)[0]:
+                    check(f"own-name-asked {name}", f'procname.own("{name}")'.encode() in text, path)
+    show = ("print(open('/proc/self/comm').read().strip()); "
+            "print(open('/proc/self/cmdline', 'rb').read().rstrip(b'\\0').decode())")
+    script = f"{tmp}/osyr-names-test"
+    with open(script, "w") as f:
+        f.write("import sys\nsys.path.insert(0, sys.argv[1])\nfrom osyr import procname\n"
+                f"procname.own('osyr-names-test')\n{show}\n")
+    lib = f"{overlay}/usr/lib/osyr"
+    out = subprocess.run(["python3", "-I", script, lib, "two words"], capture_output=True, text=True).stdout.split("\n")
+    check("own-name-script", out[:2] == ["osyr-names-test", f"{script}\0{lib}\0two words"], out)
+    # Started with -c (the backup's worker): the name takes the interpreter's words' place
+    out = subprocess.run(["python3", "-I", "-c", f"import sys; sys.path.insert(0, {lib!r}); from osyr import procname; "
+                          f"procname.own('osyr-backup'); {show}", "job"], capture_output=True, text=True).stdout.split("\n")
+    check("own-name-dash-c", out[:2] == ["osyr-backup", "osyr-backup\0job"], out)
+    if not os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
+        return
+    # The real chat in a session, with the image's Python and procps: pgrep -x finds it by its name
+    out = session(tmp, """osyr-chat </dev/null >/dev/null 2>&1 & c=$!
+        for i in $(seq 20); do [ "$(cat /proc/$c/comm)" = osyr-chat ] && break; sleep 0.5; done
+        echo "comm=$(cat /proc/$c/comm)"; echo "args=$(tr '\\0' ' ' < /proc/$c/cmdline)"
+        echo "pgrep=$(pgrep -x osyr-chat) chat=$c"; echo "python3=$(pgrep -c -x python3)"
+        echo "f-python3=$(pgrep -c -f '^python3 ')"; kill $c""")
+    check("own-name-chat", "comm=osyr-chat\n" in out and "args=/usr/bin/osyr-chat " in out, out[-400:])
+    m = re.search(r"pgrep=(\d+) chat=(\d+)", out)
+    check("own-name-chat-pgrep", m is not None and m[1] == m[2], out[-400:])
+    check("own-name-chat-not-python3", "\npython3=0\n" in out and "\nf-python3=0\n" in out, out[-400:])
+
+
 def visitor():
     import ipaddress
     import types
@@ -665,6 +705,7 @@ def service(tmp):
 def main():
     with tempfile.TemporaryDirectory(prefix="osyr-sandbox-") as tmp:
         gate(tmp)
+        own_names(tmp)
         if os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
             doubles(tmp)
             display_mic_doc(tmp)

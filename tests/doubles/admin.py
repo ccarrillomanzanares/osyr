@@ -499,7 +499,7 @@ BASE = [
     (619, 602, "osyr", "wireplumber", "/usr/bin/wireplumber"),
     (640, 596, "osyr", "sway", "sway"),
     (671, 640, "osyr", "foot", "foot osyr-chat"),
-    (674, 671, "osyr", "osyr-chat", "python3 /usr/bin/osyr-chat"),
+    (674, 671, "osyr", "osyr-chat", "/usr/bin/osyr-chat"),   # its own name, not python3 (osyr/procname.py)
 ]
 CROND = {"description": "cron (BusyBox crond): runs each user's crontab", "state": "active", "enabled": True,
          "process": "crond", "user": "root", "command": "/usr/sbin/crond -f -S -l 8 -c /var/spool/cron/crontabs"}

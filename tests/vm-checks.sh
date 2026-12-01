@@ -229,6 +229,22 @@ t=$(sed -n 's/.*saved \(\/tmp\/[^ ]*\.tar\.gz\).*/\1/p' /tmp/diag.out)
 [ -n "$t" ] && gzip -dc "$t" | tar -tf - | grep -q 'screenshots/osyr-' && pass diag-screenshots || fail diag-screenshots "$(tail -2 /tmp/diag.out)"
 gzip -dc "$t" | tar -tf - | grep -q 'audio.txt' && pass diag-audio || fail diag-audio "no audio.txt"
 
+# --- [names] OSYR's programs by their own names, never python3 -----------------------------------
+# osyr/procname.py (1 Dec 2026): `pkill python3`, meant for a script of the user's, must not end
+# the chat, the bar or OSYR's services. A chat started here (its greeting takes seconds), the
+# bar and the disk watcher of the session, and no python3 process that is one of OSYR's
+osyr-chat </dev/null >/dev/null 2>&1 & c=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x osyr-chat | grep -qx "$c" && break; sleep 1; done
+pgrep -x osyr-chat | grep -qx "$c" && pass name-chat || fail name-chat "comm=$(cat /proc/$c/comm 2>/dev/null) $(pgrep -ax osyr-chat | tr '\n' ' ')"
+tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && pass name-chat-cmdline || \
+    fail name-chat-cmdline "$(tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null)"
+for p in osyr-status osyr-diskwatch; do
+    pgrep -x $p >/dev/null && pass "name-$p" || fail "name-$p" "$(pgrep -af $p | head -2 | tr '\n' ' ')"
+done
+py=$(pgrep -ax python3 | grep osyr)
+[ -z "$py" ] && pass name-no-osyr-python3 || fail name-no-osyr-python3 "$(echo "$py" | head -3 | tr '\n' ' ')"
+kill $c 2>/dev/null; wait $c 2>/dev/null
+
 # --- [desktop] Desktop: lock, notifications, displays -------------------------------------------
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 for p in swayidle mako; do pgrep -x $p >/dev/null && pass "desktop-$p" || fail "desktop-$p" "not running"; done
