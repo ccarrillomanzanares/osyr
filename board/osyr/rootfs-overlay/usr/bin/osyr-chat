@@ -200,10 +200,10 @@ TOOLS = [
             "bt on | bt off\n"
             "- sys selftest: test the hardware | sys thermal: CPU temperature and throttling | "
             "sys power: battery charge, plugged in or not, power profile\n"
-            "- ai status | ai list: providers | ai models [provider]: models it offers\n"
+            "- ai status | ai list: providers | ai models [provider]: models it offers | ai usage: tokens used\n"
             "- ai advise: is this computer fast enough for the local model | "
-            "ai local list: models on this computer (to change them, the user types /model)\n"
-            "- ai use <provider|local> [--model <id>]: switch AI (to add one, tell the user to type /pair)\n"
+            "ai local list: local models (to change them, the user types /model)\n"
+            "- ai use <provider|local> [--model <id>]: switch AI (to add one, the user types /pair)\n"
             "- remind add <when> <text>: reminder or alarm; when = 10m, 1h30m, 18:30, "
             "'tomorrow 9:00' or '2026-10-30 09:00' (quoted if it has spaces)\n"
             "- remind list | remind cancel <id>\n"
@@ -272,7 +272,7 @@ def tools_now(local=True):
     return TOOLS
 # Queries the agent can run without asking (they change nothing)
 READ_ONLY = [("net", "status"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
-             ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "local", "list"), ("ai", "gpu", "status"),
+             ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
@@ -582,8 +582,15 @@ def complete(messages, sess):
     dt = time.monotonic() - t0
     if reply:
         sys.stdout.write("\n")
-    sess.last = {"seconds": round(dt, 1), "tokens": (timings or {}).get("predicted_n") or ntok,
-                 "prompt_tokens": (usage or {}).get("prompt_tokens"), "chars": sum(map(len, reply))}
+    # Output tokens as the server counts them (what a provider bills; 'osyr ai usage' sums them).
+    # Counting the streamed pieces gave a remote model's output too low, and 0 for an answer
+    # that only calls tools (1 Dec 2026): kept only for a server that says nothing.
+    told = (usage or {}).get("completion_tokens")
+    if told is None:
+        told = (timings or {}).get("predicted_n")
+    sess.last = {"seconds": round(dt, 1), "tokens": ntok if told is None else told,
+                 "prompt_tokens": (usage or {}).get("prompt_tokens"), "chars": sum(map(len, reply)),
+                 "exact": told is not None}
     if usage:
         sess.ctx.calibrate(messages, usage.get("prompt_tokens"))
     if not calls:
@@ -592,7 +599,7 @@ def complete(messages, sess):
             print(f"{DIM}[{timings['predicted_n']} tokens, "
                   f"{timings.get('predicted_per_second', 0):.1f} tok/s]{RESET}")
         elif ntok and dt > 0:
-            print(f"{DIM}[{ntok} tokens, {ntok / dt:.1f} tok/s]{RESET}")
+            print(f"{DIM}[{told or ntok} tokens, {(told or ntok) / dt:.1f} tok/s]{RESET}")
     return "".join(reply), [calls[i] for i in sorted(calls)]
 
 
@@ -924,17 +931,20 @@ def prev_is_password(args, i):
 def run_look(question, sess):
     print(f"{DIM}[look: {question}]{RESET}")
     t0 = time.monotonic()
-    res = _run_look(question, sess)
+    used = {}  # the server's token counts, for 'osyr ai usage'
+    res = _run_look(question, sess, used)
+    counts = ({"prompt_tokens": used.get("prompt_tokens"), "tokens": used["completion_tokens"], "exact": True}
+              if used.get("completion_tokens") is not None else {})
     dbg("look", **pinfo(sess.provider), ok=res.get("ok"), code=res.get("code"),
-        seconds=round(time.monotonic() - t0, 1), **heat(),
+        seconds=round(time.monotonic() - t0, 1), **counts, **heat(),
         **({"error": res["data"]["error"][:300]} if not res.get("ok") else
            {"chars": len(res["data"]["answer"])}))
     return res
 
 
-def _run_look(question, sess):
+def _run_look(question, sess, used=None):
     try:
-        answer = looker.describe(question, looker.capture(), sess.provider)
+        answer = looker.describe(question, looker.capture(), sess.provider, usage=used)
         return {"ok": True, "data": {"answer": answer}}
     except urllib.error.HTTPError as e:
         # the reason given by the server (e.g. the model does not accept images)

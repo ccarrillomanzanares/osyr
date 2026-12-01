@@ -5,7 +5,8 @@ Usage: tests/turn_cases.py     prints the cases that fail; exit code 1 if any.
 The model is replaced by a list of replies; the shell tool is the real one, in a
 temporary home folder. Checks how a turn ends: a normal answer, a model that
 repeats the same call, one that never stops asking for tools and one that looks
-at the screen twice; and the throttling count that goes into the chat log.
+at the screen twice; the tokens of each answer and each look, as the server counts
+them; and the throttling count that goes into the chat log.
 """
 import contextlib
 import importlib.machinery
@@ -53,6 +54,7 @@ def run(model):
 
 def main():
     failed, names = [], []
+    complete = chat.complete  # the real one: run() puts a scripted model in its place
 
     def check(name, ok, detail=""):
         names.append(name)
@@ -94,7 +96,7 @@ def main():
     # check alone would let the model look again and again (minutes each on a laptop)
     looks = [0]
 
-    def fake_look(question, sess):
+    def fake_look(question, sess, used=None):
         looks[0] += 1
         return {"ok": True, "data": {"answer": f"a terminal, seen {looks[0]}"}}
 
@@ -183,6 +185,47 @@ def main():
           and valid(["ui", "display", "mode", "1600x900"]) is None)
     desc = next(t for t in chat.TOOLS if t["function"]["name"] == "osyr")["function"]["description"]
     check("mic-described", "audio mic mute|unmute" in desc and "--mic for the microphone" not in desc, desc[:400])
+
+    # The tokens of each answer are the server's (1 Dec: an answer that only called a tool
+    # was logged with 0 output tokens, and a remote model's text by the pieces streamed)
+    def stream(*chunks):
+        @contextlib.contextmanager
+        def request(messages, sess):
+            yield [b"data: " + json.dumps(c).encode() + b"\n" for c in chunks] + [b"data: [DONE]\n"]
+        return request
+
+    call = {"index": 0, "id": "toolu_1", "function": {"name": "osyr", "arguments": '{"command": "ai usage"}'}}
+    chat.request = stream({"choices": [{"delta": {"tool_calls": [call]}}]},
+                          {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+                          {"choices": [], "usage": {"prompt_tokens": 2782, "completion_tokens": 57}})
+    sess = types.SimpleNamespace(ctx=types.SimpleNamespace(calibrate=lambda m, n: None))
+    with contextlib.redirect_stdout(io.StringIO()):
+        text, calls = complete([{"role": "user", "content": "q"}], sess)
+    check("tool-call-tokens", calls[0]["name"] == "osyr" and sess.last["tokens"] == 57
+          and sess.last["prompt_tokens"] == 2782 and sess.last["exact"] is True, sess.last)
+    chat.request = stream({"choices": [{"delta": {"content": "Four tokens "}}]},
+                          {"choices": [{"delta": {"content": "in two pieces."}}]},
+                          {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 4}})
+    with contextlib.redirect_stdout(io.StringIO()):
+        complete([{"role": "user", "content": "q"}], sess)
+    check("text-tokens-from-usage", sess.last["tokens"] == 4 and sess.last["exact"] is True, sess.last)
+    chat.request = stream({"choices": [{"delta": {"content": "No "}}]}, {"choices": [{"delta": {"content": "usage"}}]})
+    with contextlib.redirect_stdout(io.StringIO()):
+        complete([{"role": "user", "content": "q"}], sess)
+    check("tokens-without-usage", sess.last["tokens"] == 2 and sess.last["exact"] is False, sess.last)
+
+    # A look at the screen logs the tokens it used (they count in 'osyr ai usage')
+    def looked(question, sess, used=None):
+        used.update(prompt_tokens=1200, completion_tokens=33)
+        return {"ok": True, "data": {"answer": "a terminal"}}
+
+    chat._run_look = looked
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.run_look("what is there?", types.SimpleNamespace(provider={"name": "claude", "model": "m", "local": False,
+                                                                        "url": "https://api.anthropic.com/v1"}))
+    last = json.loads(open(chat.LOG).read().splitlines()[-1])
+    check("look-tokens-logged", last["event"] == "look" and last["prompt_tokens"] == 1200 and last["tokens"] == 33
+          and last["exact"] is True, last)
 
     # Throttling: a core's counter is the same on its two threads and counts once
     sysfs = os.path.join(HOME, "sys")

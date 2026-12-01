@@ -449,6 +449,8 @@ def register(sub):
     ad.set_defaults(func=_advise)
     from . import models as local_models  # "models" is the command above
     local_models.register(s)
+    from . import usage
+    usage.register(s)
     sc = s.add_parser("second", help="the provider the local model hands hard tasks to (a name, or 'off')")
     sc.add_argument("name", nargs="?")
     sc.set_defaults(func=second_cmd)

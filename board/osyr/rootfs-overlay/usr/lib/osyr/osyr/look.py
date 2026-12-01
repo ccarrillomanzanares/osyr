@@ -67,8 +67,10 @@ def has_vision(p):
         return False
 
 
-def describe(question, png, provider=None):
-    """Asks the model about the image; returns the text of the answer."""
+def describe(question, png, provider=None, usage=None):
+    """Asks the model about the image; returns the text of the answer. A dict given as
+    usage gets the server's token counts (prompt_tokens, completion_tokens), also when
+    the answer is empty: those tokens were spent all the same."""
     p = provider or aiconf.provider()
     url = "data:image/png;base64," + base64.b64encode(png).decode()
     body = {"messages": [{"role": "user", "content": [
@@ -88,7 +90,10 @@ def describe(question, png, provider=None):
     req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
                                  data=json.dumps(body).encode(), headers=aiconf.headers(p))
     with urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p)) as r:
-        msg = json.load(r)["choices"][0]["message"]
+        resp = json.load(r)
+    if usage is not None and isinstance(resp.get("usage"), dict):
+        usage.update(resp["usage"])
+    msg = resp["choices"][0]["message"]
     answer = (msg.get("content") or "").strip()
     if not answer:
         if (msg.get("reasoning_content") or msg.get("reasoning") or "").strip():
