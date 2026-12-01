@@ -267,6 +267,8 @@ def native():
         report("advise-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/models_cases.py"], capture_output=True, text=True)
         report("models-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/provider_cases.py"], capture_output=True, text=True)
+        report("provider-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sandbox_cases.py"], capture_output=True, text=True)
         report("sandbox-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bench_cases.py"], capture_output=True, text=True)

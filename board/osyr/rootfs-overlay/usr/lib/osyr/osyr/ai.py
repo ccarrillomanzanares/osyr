@@ -4,7 +4,7 @@ Providers are servers with an OpenAI-compatible API. They are stored in
 ~/.config/osyr/ai.json (0600: it holds the keys). Each one's context size is
 worked out when it is added:
   1. llama.cpp:   /props -> n_ctx (the server's real one)
-  2. /v1/models:  context_length / max_model_len / meta.n_ctx, if given
+  2. /v1/models:  context_length / max_model_len / max_input_tokens (Anthropic) / meta.n_ctx, if given
   3. Ollama (also Ollama Cloud): /api/show -> model_info.<arch>.context_length
   4. table of known models
   5. the user is asked (or --context N)
@@ -17,6 +17,7 @@ import os
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .result import Result, fail
@@ -96,8 +97,25 @@ def second_cmd(args):
 USER_AGENT = "OSYR/1.0"
 
 
+# Anthropic's API answers chat/completions in the OpenAI way, but its /v1/models is its own:
+# without "anthropic-version" it answers 400, and its keys go in "x-api-key". Both headers are
+# accepted on every endpoint there, so they are always sent to it (1 Dec 2026: pairing Claude
+# failed with HTTP 400 on the first /models).
+ANTHROPIC_HOSTS = ("api.anthropic.com",)
+ANTHROPIC_VERSION = "2023-06-01"
+
+
+def is_anthropic(p):
+    return (urllib.parse.urlsplit(p.get("url") or "").hostname or "") in ANTHROPIC_HOSTS
+
+
 def headers(p):
     h = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
+    if is_anthropic(p):
+        h["anthropic-version"] = ANTHROPIC_VERSION
+        if p.get("api_key"):
+            h["x-api-key"] = p["api_key"]
+        return h
     if p.get("api_key"):
         hdr = p.get("key_header") or "Authorization"
         h[hdr] = ("Bearer " + p["api_key"]) if hdr.lower() == "authorization" else p["api_key"]
@@ -144,7 +162,7 @@ def detect_context(p):
         models = get_json(p["url"].rstrip("/") + "/models", p).get("data", [])
         for m in models:
             if p.get("model") in (None, "", m.get("id")) or len(models) == 1:
-                for k in ("context_length", "max_model_len", "context_window"):
+                for k in ("context_length", "max_model_len", "context_window", "max_input_tokens"):
                     if m.get(k):
                         return int(m[k]), "server /models"
                 meta = m.get("meta") or {}
