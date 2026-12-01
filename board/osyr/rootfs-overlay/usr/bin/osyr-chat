@@ -29,6 +29,9 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-chat")
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)

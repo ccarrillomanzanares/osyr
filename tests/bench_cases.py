@@ -304,6 +304,8 @@ def real_mode(tmp):
                         "crond.service": {"Id": "crond.service", "ActiveState": "active", "UnitFileState": "enabled"}},
            "processes": [{"pid": 1, "ppid": 0, "user": "root", "name": "systemd", "cmd": "/sbin/init"},
                          {"pid": 812, "ppid": 1, "user": "osyr", "name": "sway", "cmd": "sway"},
+                         # named by itself (osyr/procname.py), not python3
+                         {"pid": 850, "ppid": 812, "user": "osyr", "name": "osyr-chat", "cmd": "/usr/bin/osyr-chat"},
                          {"pid": 900, "ppid": 1, "user": "osyr", "name": "bench-driver", "cmd": "python3 driver.py",
                           "harness": True}],
            "mounts": {"/": {"size": 8 << 30, "avail": 1 << 30}}, "owners": {"/srv/x": {"user": who, "group": who}},
@@ -328,7 +330,8 @@ def real_mode(tmp):
                        ("user osyr in plugdev", False), ("user ghost gone", True), ("owner /srv/x is " + who, True),
                        ("service syncthing is inactive", True), ("service syncthing disabled", True),
                        ("service osyr-llama is active", True), ("process sway running", True),
-                       ("process syncthing running", False), ("process osyr-chat running", False),
+                       ("process syncthing running", False), ("process osyr-chat running", True),
+                       ("process python3 running", False),
                        ("process bench-driver running", False), ("free / >= 1G", True), ("free /home >= 2G", False),
                        ("scheduled copia.sh at *-*-* 03:00", True), ("scheduled informe.sh at *-*-* 22:30", True),
                        ("timer copia.timer enabled", True)):

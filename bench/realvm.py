@@ -452,12 +452,15 @@ def prepare(work, image):
         # The console's login comes long before the end of the boot without KVM: the machine is
         # saved only when systemd says it is done and the graphical session and the chat run
         # A laptop in use: the first-boot questions answered (only marked: the password stays
-        # osyr, the families' own), so the session's terminal goes on to the chat
+        # osyr, the families' own), so the session's terminal goes on to the chat. Both found by
+        # their command line: the script's path since OSYR's programs name themselves
+        # (osyr/procname.py, 1 Dec); 'python3 ' and the path in an image built before that
+        CHAT, FIRST = "'^(python3 )?/usr/bin/osyr-chat'", "'^(python3 )?/usr/bin/osyr-firstboot'"
         rc, state = s.sh("timeout 1200 systemctl is-system-running --wait; "
                          "mkdir -p ~/.local/state/osyr && touch ~/.local/state/osyr/firstboot-done; "
-                         "for i in $(seq 600); do pkill -f '^python3 /usr/bin/osyr-firstboot'; "
-                         "pgrep -x sway >/dev/null && pgrep -f '^python3 /usr/bin/osyr-chat' >/dev/null && break; "
-                         "sleep 1; done; pgrep -x sway; pgrep -af '^python3 /usr/bin/osyr-chat'; uptime", 1900)
+                         f"for i in $(seq 600); do pkill -f {FIRST}; "
+                         f"pgrep -x sway >/dev/null && pgrep -f {CHAT} >/dev/null && break; "
+                         f"sleep 1; done; pgrep -x sway; pgrep -af {CHAT}; uptime", 1900)
         say(f"settled: {' '.join(state.split())[:200]}")
         time.sleep(20)
         s.sh("sync; echo 3 > /proc/sys/vm/drop_caches", root=True)

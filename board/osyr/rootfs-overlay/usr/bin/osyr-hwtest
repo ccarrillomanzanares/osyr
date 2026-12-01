@@ -28,6 +28,9 @@ import time
 import urllib.request
 
 sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-hwtest")
 from osyr import power, remind, sys as osyr_sys, thermal  # noqa: E402
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),

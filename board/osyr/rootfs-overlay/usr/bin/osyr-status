@@ -15,6 +15,9 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-status")
 from osyr import ai as aiconf, audio, net, notify, thermal, voice  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")

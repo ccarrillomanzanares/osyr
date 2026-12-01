@@ -18,6 +18,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-automount")
 from osyr import notify  # noqa: E402
 
 BASE = "/run/media/osyr"
