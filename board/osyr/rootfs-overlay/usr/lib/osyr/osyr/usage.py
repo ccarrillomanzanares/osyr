@@ -79,8 +79,32 @@ def tally(evs, days, today, provider=None):
         row["requests"] += 1
         row["input_tokens"] += _int(e.get("prompt_tokens"))
         row["output_tokens"] += _int(e.get("tokens"))
-    providers = sorted(rows.values(), key=lambda r: (r["provider"], r["model"]))
+        add_cached(row, e)
+    providers =sorted(rows.values(), key=lambda r: (r["provider"], r["model"]))
     return {"days": days, "from": start.isoformat(), "providers": providers, "local": local}
+
+
+# --- Prompt caching (Claude through its Messages API, from 1 Dec 2026) -------------------
+# Its reply events also carry cache_read_input_tokens (input read from the cache, billed at
+# a small fraction of the input price) and cache_creation_input_tokens (written to it, a
+# little above the input price). Both are already part of prompt_tokens, so "input" stays
+# all the input; a row gets these two keys only once a request of it used the cache.
+
+CACHED = (("cache_read_input_tokens", "cache_read_tokens"), ("cache_creation_input_tokens", "cache_write_tokens"))
+
+
+def add_cached(row, e):
+    for src, dst in CACHED:
+        n = _int(e.get(src))
+        if n:
+            row[dst] = row.get(dst, 0) + n
+
+
+def cached_text(row):
+    if not row.get("cache_read_tokens") and not row.get("cache_write_tokens"):
+        return ""
+    return (f'   (cache: {row.get("cache_read_tokens", 0):,} read, '
+            f'{row.get("cache_write_tokens", 0):,} written)')
 
 
 def label(days):
@@ -120,7 +144,7 @@ def usage(args):
         if not w["providers"] and not w["local"]["requests"]:
             lines.append("  nothing")
         for r in w["providers"]:
-            lines.append(f'  {(r["provider"] + " " + r["model"]):<{width}}  {fmt(r)}'
+            lines.append(f'  {(r["provider"] + " " + r["model"]):<{width}}  {fmt(r)}' + cached_text(r)
                          + (f'   ({r["approximate"]} approximate)' if r["approximate"] else ""))
             approximate = approximate or r["approximate"] > 0
         if w["local"]["requests"]:
