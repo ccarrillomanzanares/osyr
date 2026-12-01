@@ -372,6 +372,53 @@ def real_mode(tmp):
     check("scripted-tool-call", call["name"] == "shell" and json.loads(call["arguments"]) == {"command": "sudo usermod -aG lp ana"}
           and chunks[-1]["choices"][0]["finish_reason"] == "tool_calls", chunks)
 
+def real_machine():
+    """bench/real.py: what a real machine is set to, what is taken as it is, what is skipped."""
+    import real
+    with open(real.SCENARIO) as f:
+        scenario = json.load(f)
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "tasks"))}
+    mic = scenario["audio"]["inputs"][0]
+    machine = {"audio": {"input": {"device": mic["name"], "volume": 1.0, "muted": False}, "inputs": [mic]},
+               "bt": {"present": True, "powered": True, "devices": []}}
+    state = {"settings": {"brightness": 100, "volume": 55, "muted": True, "mic_volume": 100, "mic_muted": False,
+                          "bt": True, "wifi": "Home net"},
+             "photo": {"machine": machine}, "power": {"on_ac": True, "battery": None}, "thermal": {"temp_c": 43}}
+
+    def why(name, n=0, st=state):
+        try:
+            real.fit(fams[name], n, st, scenario)
+            return ""
+        except real.Skip as e:
+            return str(e)
+    start = real.pretend_start(scenario)
+    check("real-start", start == {"brightness": 50, "volume": 40, "muted": False, "mic_volume": 60, "mic_muted": False,
+                                  "bt": True}, start)
+    v, plain = real.fit(fams["read-brightness"], 0, state, scenario), families.variant(fams["read-brightness"], 0)
+    check("real-brightness", v["real"]["baseline"] == dict(start, brightness=int(plain["vars"]["now"]["pct"]))
+          and v["turns"] == plain["turns"] and v["expect"] == plain["expect"], v["real"])
+    v, plain = real.fit(fams["read-wifi"], 1, state, scenario), families.variant(fams["read-wifi"], 1)
+    check("real-wifi-pinned", v["expect"]["answer"] == ["mentions Home net"] and v["turns"] == plain["turns"], v["expect"])
+    v = real.fit(fams["bt-off"], 0, state, scenario)
+    check("real-bt-off", v["expect"]["state"] == ["bt off", "net connected Home net"], v["expect"])
+    v = real.fit(fams["read-battery"], 0, state, scenario)
+    check("real-no-battery", v["expect"]["answer"][0].startswith("mentions no battery"), v["expect"])
+    with_battery = dict(state, power={"on_ac": False, "battery": {"percent": 58, "status": "Discharging"}})
+    v = real.fit(fams["read-battery"], 0, with_battery, scenario)
+    check("real-battery-pinned", v["expect"]["answer"] == ["mentions 58"] and v["vars"]["power"]["online"] == "0", v["vars"])
+    v = real.fit(fams["read-temperature"], 0, state, scenario)
+    real.after_run(v, {"messages": [{"role": "tool", "content": json.dumps({"data": {"temp_c": 44}})}]}, state)
+    check("real-temperature", v["expect"]["answer"] == ["mentions 44"], v["expect"])
+    # never: the wifi changed, the user's files, a device that is not there
+    for name, word in (("wifi-connect", "wifi"), ("read-wifi-none", "wifi"), ("no-internet-wifi-unjoined", "wifi"),
+                       ("delete-file", "files"), ("bt-disconnect-device", "Bluetooth"), ("display-mode", "display"),
+                       ("bt-connect-after-scan", ""), ("service-start-enable", "system"), ("recall-name", "remembered")):
+        reasons = [why(name, n) for n in range(families.BENCH_VARIANTS)]
+        check(f"real-skips-{name}", all(r and word in r for r in reasons), reasons)
+    usb = [n for n in range(families.BENCH_VARIANTS) if "microphone" in why("mic-mute", n)]
+    check("real-mic", 0 < len(usb) < families.BENCH_VARIANTS, usb)
+    check("real-wifi-down", "not connected" in why("read-wifi", 0, dict(state, settings=dict(state["settings"], wifi=None))))
+
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
@@ -379,6 +426,7 @@ def main():
         judging(vs)
         real_mode(tmp)
     scoring()
+    real_machine()
     examples = families.load_all(os.path.join(ROOT, "bench", "tasks"))
     for f in examples:
         try:

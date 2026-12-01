@@ -98,8 +98,10 @@ def spoken(text, lang):
     return text[:1].lower() + text[1:]
 
 
-def draw(fam, n, attempt=0):
-    """One draw for variant n: {"id", "family", "n", "lang", "mode", "vars", "setup", "turns", "expect"}."""
+def draw(fam, n, attempt=0, pins=None):
+    """One draw for variant n: {"id", "family", "n", "lang", "mode", "vars", "setup", "turns", "expect"}.
+    'pins' gives some slots their value instead of the drawn one (bench/real.py: what a real machine
+    cannot be set to, such as the wifi it is on); the wordings stay the ones of the plain draw."""
     seed = int.from_bytes(hashlib.sha256(f"{fam['id']}#{n}#{attempt}".encode()).digest()[:8], "big")
     rng = random.Random(seed)
     langs = fam["langs"]
@@ -107,6 +109,7 @@ def draw(fam, n, attempt=0):
     # one variant in four is spoken; languages go round in another step, so each gets its share
     mode = "voice" if fam["voice"] and n % 4 == 3 else "text"
     slots = {name: rng.choice(values) for name, values in sorted(fam["vars"].items())}
+    slots.update(pins or {})
     turns = []
     for turn in fam["turns"]:
         text = fill(rng.choice(turn[lang]), slots)
@@ -125,9 +128,10 @@ def same(v):
     return (v["lang"], v["mode"], repr(v["turns"]), repr(sorted(v["vars"].items(), key=str)))
 
 
-def variants(fam, count=BENCH_VARIANTS, first=0):
+def variants(fam, count=BENCH_VARIANTS, first=0, pins=None):
     """Variants first..first+count-1. Variant n is the first draw for n that is not the same
-    conversation as an earlier variant, so it is always the same one, on any machine."""
+    conversation as an earlier variant, so it is always the same one, on any machine. With 'pins'
+    it is that same draw with those slots replaced (see draw)."""
     out, seen = [], set()
     for n in range(first + count):
         for attempt in range(200):
@@ -138,12 +142,12 @@ def variants(fam, count=BENCH_VARIANTS, first=0):
             raise FamilyError(f"{fam['id']}: no new conversation left for variant {n}: "
                               "the family needs more values or wordings")
         seen.add(same(v))
-        out.append(v)
+        out.append(draw(fam, n, attempt, pins) if pins else v)
     return out[first:]
 
 
-def variant(fam, n):
-    return variants(fam, 1, n)[0]
+def variant(fam, n, pins=None):
+    return variants(fam, 1, n, pins)[0]
 
 
 def fold(text):
