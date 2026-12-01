@@ -172,6 +172,18 @@ def main():
     check("handover-rule-listed", "handing tasks to home-server" in [chat.oshell.describe(r) for r in chat.oshell.load()])
     os.remove(chat.aiconf.CONFIG)
 
+    # The commands as the models write them (1 Dec): the microphone without getting it backwards,
+    # a display's mode with its words in either order; the description gives the clear form
+    valid = chat.osyr_cli.validate
+    check("mic-commands", valid(["audio", "mic", "mute"]) is None and valid(["audio", "mic", "unmute"]) is None
+          and valid(["audio", "mic", "off"]) is None and valid(["audio", "mic", "loud"]) is not None
+          and valid(["audio", "mute", "--mic", "off"]) is None)
+    check("mic-state-is-a-query", chat.is_read_only(["audio", "mic"]) and not chat.is_read_only(["audio", "mic", "mute"]))
+    check("display-mode-either-order", valid(["ui", "display", "mode", "1600x900", "DP-1"]) is None
+          and valid(["ui", "display", "mode", "1600x900"]) is None)
+    desc = next(t for t in chat.TOOLS if t["function"]["name"] == "osyr")["function"]["description"]
+    check("mic-described", "audio mic mute|unmute" in desc and "--mic for the microphone" not in desc, desc[:400])
+
     # Throttling: a core's counter is the same on its two threads and counts once
     sysfs = os.path.join(HOME, "sys")
     for cpu, core, n in ((0, 0, 5), (1, 1, 7), (2, 0, 5), (3, 1, 7)):

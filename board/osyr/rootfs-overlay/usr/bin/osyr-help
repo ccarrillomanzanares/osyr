@@ -48,6 +48,8 @@ def inline(text, color):
 def render(md, color):
     out, rows = [], []
     for line in md.splitlines() + [""]:
+        if line.startswith("<!--"):  # search words for 'osyr doc', not shown
+            continue
         if line.startswith("|"):
             rows.append(line)
             continue

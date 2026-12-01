@@ -6,6 +6,10 @@ applied at once and saved per monitor model (make, model and serial number)
 in ~/.config/sway/config.d/50-osyr-displays.conf: when it is plugged in again,
 sway sets it up as it was. Sway does not mirror displays: wl-mirror does, a
 full-screen window on the target display that copies the source one.
+
+'mode' takes the display's name and the resolution in either order, and
+without a name it changes the only display, or the only external one; when
+the name is missing or unknown, the error lists the names there are.
 """
 import json
 import os
@@ -101,6 +105,30 @@ def show(outs):
     return "\n".join(lines)
 
 
+RESOLUTION = re.compile(r"\d+x\d+(@[\d.]+Hz)?", re.I)
+
+
+def which(outs):
+    """The display meant when none is named: the only one, or the only external one."""
+    if len(outs) == 1:
+        return outs[0]
+    ext = [o for o in outs if not o["internal"]]
+    return ext[0] if len(ext) == 1 else None
+
+
+def no_display(outs, act, name, value=None):
+    """Which display? The error names the ones there are and gives the whole command."""
+    names = [o["name"] for o in outs]
+    # on/off: no name in the example, it must not steer which screen goes dark
+    example = "<name>" if act in ("on", "off") or not names else \
+        next((o["name"] for o in outs if not o["internal"]), names[0])
+    cmd = f"osyr ui display {act} {example}" + (f" {value}" if value else "")
+    known = ", ".join(f'{o["name"]} ({o["description"]})' if o["description"] else o["name"] for o in outs)
+    first = f'No display called "{name}".' if name else "Which display? Name it."
+    return fail("UI_NO_DISPLAY", f"Name one of {', '.join(names)}, e.g. {cmd}",
+                {"name": name, "displays": names}, text=f"{first} Displays: {known}.")
+
+
 def display(args):
     outs = outputs()
     if outs is None:
@@ -109,10 +137,18 @@ def display(args):
     if act == "list":
         return Result(True, "OK", {"displays": outs}, text=show(outs))
 
-    o = find(outs, args.name) if args.name else None
-    if act in ("on", "off", "mode", "scale") and o is None:  # extend/mirror: optional name
-        return fail("UI_NO_DISPLAY", "Run: osyr ui display list", {"name": args.name},
-                    text=f'No display called "{args.name}".')
+    if act == "mode":  # the name and the resolution in either order; the name may be left out
+        words = [w for w in (args.name, args.value) if w]
+        i = next((i for i, w in enumerate(words) if RESOLUTION.fullmatch(w)), None)
+        res = words.pop(i).lower().replace("hz", "Hz") if i is not None else None
+        args.name, args.value = (words[0] if words else None), (res or (words[1] if len(words) > 1 else None))
+        o = find(outs, args.name) if args.name else which(outs)
+        if o is None:
+            return no_display(outs, act, args.name, res)
+    else:
+        o = find(outs, args.name) if args.name else None
+    if act in ("on", "off", "scale") and o is None:  # extend/mirror: optional name
+        return no_display(outs, act, args.name, args.value if act == "scale" else None)
 
     if act == "on":
         ok, msg = apply(o, "enable")
@@ -206,5 +242,6 @@ def register(sub):
     d.add_argument("action", nargs="?",
                    choices=["list", "on", "off", "mode", "scale", "extend", "mirror"])
     d.add_argument("name", nargs="?", help="display name (e.g. HDMI-A-1) or part of its model")
-    d.add_argument("value", nargs="?", help="mode (1920x1080[@60Hz]), scale (1.25) or side for extend")
+    d.add_argument("value", nargs="?", help="mode (1920x1080[@60Hz]), scale (1.25) or side for extend; "
+                   "for mode, the two in either order, and without a name the only external display")
     d.set_defaults(func=display)
