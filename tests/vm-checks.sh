@@ -176,6 +176,17 @@ rm -f ~/.config/osyr/voice.json
 check audio-mute osyr audio mute on
 osyr audio status --json | grep -q '"muted": true' && pass audio-muted || fail audio-muted "not muted"
 osyr audio mute off >/dev/null
+# The microphone: 'audio mic mute|unmute' (and 'off|on'), and the old 'mute --mic off', which unmutes
+if osyr audio status --json | grep -q '"input": {'; then
+    [ "$(osyr audio mic mute --json | wj 'd["data"]["microphone"]')" = muted ] && \
+        [ "$(osyr audio status --json | wj 'd["data"]["input"]["muted"]')" = True ] && pass audio-mic-mute || \
+        fail audio-mic-mute "$(osyr audio status 2>&1 | tr '\n' ' ')"
+    [ "$(osyr audio mic unmute --json | wj 'd["data"]["microphone"]')" = on ] && \
+        [ "$(osyr audio mic off --json | wj 'd["data"]["muted"]')" = True ] && pass audio-mic-unmute || \
+        fail audio-mic-unmute "$(osyr audio status 2>&1 | tr '\n' ' ')"
+    [ "$(osyr audio mute --mic off --json | wj 'd["data"]["microphone"]')" = on ] && pass audio-mic-old-form || \
+        fail audio-mic-old-form "$(osyr audio mic 2>&1 | tr '\n' ' ')"
+fi
 [ -x /opt/whisper/bin/whisper-cli ] && ls /usr/share/osyr/models/whisper/*.bin >/dev/null 2>&1 && pass voice-installed || fail voice-installed "whisper or model missing"
 # The image's real whisper (its own ggml, not llama.cpp's): one second of audio
 python3 -c "import wave; w=wave.open('/tmp/s.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(32000))"
@@ -232,6 +243,16 @@ python3 -c "import sys; sys.path.insert(0,'/usr/lib/osyr'); from osyr import not
     && pass notify-send || fail notify-send "mako did not take it"
 n=$(osyr ui display list --json | python3 -c 'import json,sys; print(len(json.loads(sys.stdin.read().strip().splitlines()[-1])["data"]["displays"]))')
 [ "${n:-0}" -ge 1 ] && pass display-list || fail display-list "no displays"
+# 'mode' with the resolution first, and without a name: the only display, or the only external one
+dl=$(osyr ui display list --json)
+d0=$(echo "$dl" | wj 'd["data"]["displays"][0]["name"] + " " + d["data"]["displays"][0]["mode"].split("@")[0]')
+[ "$(osyr ui display mode "${d0#* }" "${d0%% *}" --json | jcode)" = OK ] && pass display-mode-res-first || \
+    fail display-mode-res-first "$(osyr ui display mode "${d0#* }" "${d0%% *}" 2>&1 | tr '\n' ' ')"
+one=$(echo "$dl" | wj '(lambda ds, ex: (ds if len(ds) == 1 else ex if len(ex) == 1 else [{"mode": "-"}])[0]["mode"].split("@")[0])(d["data"]["displays"], [o for o in d["data"]["displays"] if not o["internal"]])')
+[ "$one" = - ] && res=1920x1080 || res=$one
+r=$(osyr ui display mode "$res" --json | jcode)
+{ [ "$one" != - ] && [ "$r" = OK ]; } || { [ "$one" = - ] && [ "$r" = UI_NO_DISPLAY ]; } && pass display-mode-no-name || \
+    fail display-mode-no-name "one=$one code=$r"
 if [ "${n:-0}" -ge 2 ]; then
     check display-extend osyr ui display extend right
     osyr ui display list --json | grep -q '"position": \[[1-9]' && pass display-extended || fail display-extended "second display not placed to the right"
@@ -458,6 +479,10 @@ osyr files read bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 E
 command -v pdftotext >/dev/null && pass files-pdf || fail files-pdf "no pdftotext"
 osyr doc screen lock --json | wj '[s["topic"] for s in d["data"]["sections"]]' | grep -q "locked" && pass doc-topic || fail doc-topic "?"
 [ "$(osyr doc quantum physics --json | jcode)" = DOC_NOT_FOUND ] && pass doc-not-found || fail doc-not-found "?"
+# Running something on a schedule: found with the words people use, in English and Spanish
+for q in schedule cron 'every day' 'programar tarea cada día'; do
+    osyr doc $q --json | wj 'd["data"]["sections"][0]["topic"]' | grep -q "on a schedule" || { fail doc-schedule "$q"; q=; break; }
+done; [ -n "$q" ] && pass doc-schedule
 rm -rf ~/Documents/Bills
 
 # --- [browser] Browser (osyr web: cog driven by WebDriver) ------------------------------------------

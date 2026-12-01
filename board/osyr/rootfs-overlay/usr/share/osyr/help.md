@@ -61,6 +61,28 @@ The copy is made of normal files you can open on any computer, so it is not encr
 
 Notices appear in the top right corner: reminders, low battery, updates, temperature. They go away after a few seconds or when you click them; reminders and urgent ones (battery almost empty) stay until you click. Missed one? `makoctl restore` shows the last one again.
 
+## Running something on a schedule (cron, timers)
+
+To run a program or script by itself at set times (every day at 06:30, every hour, on Mondays), OSYR has cron: a table of lines, each a time and a command. Each person has their own table. The lines keep working after a restart, but the computer has to be on at that time: a time missed while it was off is not made up later. Ask the assistant ("run my sync script every day at 6:30") or type:
+
+- `crontab -l` shows your table; `crontab -r` deletes all of it.
+- `crontab -` replaces the whole table with what it reads from standard input, so give it the lines you already have plus the new one: `(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/scripts/sync.sh') | crontab -`. Check it afterwards with `crontab -l`.
+- `crontab -e` opens the table in an editor: it needs a person at the keyboard, so the assistant uses `crontab -` instead.
+
+A line is five time fields and then the command: minute (0-59), hour (0-23), day of the month (1-31), month (1-12) and day of the week (0-7; 0 and 7 are Sunday). `*` means every one. Write the command with full paths.
+
+| Line | Runs |
+|---|---|
+| `30 6 * * * /home/osyr/scripts/sync.sh` | every day at 06:30 |
+| `0 * * * * /home/osyr/scripts/check.sh` | every hour, on the hour |
+| `0 9 * * 1 /home/osyr/scripts/report.sh` | every Monday at 09:00 |
+
+A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers of your own (`systemctl --user`, with their files in your `.config/systemd` folder) only run while you are logged in.
+
+To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications).
+
+<!-- search: schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
+
 ## Updates
 
 OSYR checks for updates once a day (and 15 minutes after starting) and tells you with a notice. It never installs anything by itself.
@@ -129,6 +151,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr net status` | network and Internet |
 | `osyr net wifi scan`, `osyr net wifi connect <name>` | wifi networks |
 | `osyr audio status`, `osyr audio test` | sound |
+| `osyr audio mic mute`, `osyr audio mic unmute` | the microphone off (it hears nothing) or on again |
 | `osyr audio voice` | the assistant's voice: `speaker <n>`, `listen fast` or `listen accurate` |
 | `osyr bt status`, `osyr bt scan`, `osyr bt connect <device>` | Bluetooth |
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |

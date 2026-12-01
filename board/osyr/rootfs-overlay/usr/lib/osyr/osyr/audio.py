@@ -137,9 +137,38 @@ def mute(args):
         return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
     now = get_volume(target)
     refresh_bar()
-    what = "Mic" if args.mic else "Sound"
+    if args.mic:
+        return mic_result(now)
     return Result(True, "OK", {"muted": now[1] if now else None},
-                  text=f'{what} {"muted" if now and now[1] else "on"}.')
+                  text=f'Sound {"muted" if now and now[1] else "on"}.')
+
+
+def mic_result(now):
+    """The microphone's state in plain words: 'mute ... off' reads easily as 'microphone off'."""
+    muted = now[1] if now else None
+    if muted is None:
+        return Result(True, "OK", {"muted": None, "microphone": None}, "Run: osyr audio status",
+                      text="Could not read the microphone's state.")
+    return Result(True, "OK", {"muted": muted, "microphone": "muted" if muted else "on"},
+                  "Turn it back on: osyr audio mic unmute" if muted else "Mute it: osyr audio mic mute",
+                  text="Microphone muted: it hears nothing." if muted else "Microphone on: it can hear.")
+
+
+# audio mic <word>: what the microphone should be. 'off' is the microphone off, i.e. muted
+MIC_STATES = {"mute": "1", "off": "1", "unmute": "0", "on": "0"}
+
+
+def mic(args):
+    cur = get_volume(SOURCE)
+    if cur is None:
+        return no_audio()
+    if args.state:
+        rc, _, err = run(["wpctl", "set-mute", SOURCE, MIC_STATES[args.state]])
+        if rc != 0:
+            return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
+        cur = get_volume(SOURCE)
+        refresh_bar()
+    return mic_result(cur)
 
 
 def test(args):
@@ -284,8 +313,13 @@ def register(sub):
     v.set_defaults(func=volume)
     m = s.add_parser("mute", help="mute or unmute")
     m.add_argument("state", nargs="?", choices=["on", "off", "toggle"])
-    m.add_argument("--mic", action="store_true", help="the microphone instead of the output")
+    m.add_argument("--mic", action="store_true", help="the microphone instead of the output "
+                   "(clearer: osyr audio mic mute|unmute)")
     m.set_defaults(func=mute)
+    mi = s.add_parser("mic", help="the microphone: mute or unmute it, or see its state")
+    mi.add_argument("state", nargs="?", choices=list(MIC_STATES),
+                    help="mute (or off): it hears nothing; unmute (or on): it hears")
+    mi.set_defaults(func=mic)
     t = s.add_parser("test", help="play a short spoken test")
     t.add_argument("text", nargs="?")
     t.add_argument("--voice", default="es", help="espeak voice (default: es)")

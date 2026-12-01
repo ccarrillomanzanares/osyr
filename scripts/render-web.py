@@ -47,6 +47,8 @@ def md_html(md):
             items.clear()
 
     for line in md.splitlines():
+        if line.startswith("<!--"):  # search words for 'osyr doc', not shown
+            continue
         if line.startswith("|"):
             rows.append(line)
             continue

@@ -26,8 +26,8 @@ The tool description is shorter than the CLI. If these should be usable by the a
 | CLI command | In the agent's list |
 | --- | --- |
 | `bt on`, `bt off`, `bt disconnect`, `bt remove` | Yes, since 30 Nov |
-| `audio volume --mic`, `audio mute --mic` | Yes, since 30 Nov |
-| `ui display mode`, `ui display off`, `ui display on` | Yes, since 30 Nov (`ui display scale` is not) |
+| `audio volume --mic`, `audio mute --mic` | Yes, since 30 Nov; since 1 Dec the microphone is muted with `audio mic mute\|unmute` and the list no longer gives `audio mute --mic` (it still works) |
+| `ui display mode`, `ui display off`, `ui display on` | Yes, since 30 Nov (`ui display scale` is not); since 1 Dec `mode` takes its two words in either order, and no name for the only external display |
 | `box update`, `box reset` | Yes, since 30 Nov (`box status` is not: `box list` says the same to the agent) |
 | `sys power apply --profile` | No: it needs root and the profile follows the power source by itself |
 | `ai gpu on|off`, `ai local get|use|remove` | No, on purpose: the user types `/gpu` and `/model` |
@@ -40,7 +40,7 @@ Yes. The verifier of a task, and the agent itself, can check each change:
 
 | Change | Read back with |
 | --- | --- |
-| `audio volume`, `audio mute` | `audio status` |
+| `audio volume`, `audio mute`, `audio mic mute\|unmute` | `audio status` (the microphone also `audio mic`) |
 | `audio voice speaker`, `audio voice listen` | `audio voice status` |
 | `ui brightness <n>`, `ui lock <n>` | The same command without a value |
 | `ui display extend`, `mirror` | `ui display list` |

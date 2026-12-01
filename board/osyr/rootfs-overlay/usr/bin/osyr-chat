@@ -183,8 +183,8 @@ TOOLS = [
             "- net wifi scan | net wifi connect <ssid> | net wifi disconnect\n"
             "  (never put a wifi password in the command or ask for it in the chat: "
             "OSYR asks the user for it privately)\n"
-            "- audio status: volume and devices | audio volume <0-100|up|down> | "
-            "audio mute <on|off> (both: --mic for the microphone) | audio test\n"
+            "- audio status: volume and devices | audio volume <0-100|up|down> [--mic] | "
+            "audio mute <on|off> | audio mic mute|unmute | audio test\n"
             "- audio voice status: your voice and listening mode | audio voice speaker <n>: another "
             "voice | audio voice listen fast|accurate: fast = quicker, more mistakes\n"
             "- ui brightness: read the screen brightness | ui brightness <percent>: set it, "
@@ -755,9 +755,9 @@ def is_read_only(args):
         return False
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
-    # Without a value, volume and brightness only query; plain 'sys power' too
+    # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
     # (by prefix, 'sys power apply' would pass without asking)
-    return words in (["audio", "volume"], ["audio", "voice"], ["ui", "brightness"], ["ui", "lock"],
+    return words in (["audio", "volume"], ["audio", "mic"], ["audio", "voice"], ["ui", "brightness"], ["ui", "lock"],
                      ["sys", "power"])
 
 

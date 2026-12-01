@@ -82,6 +82,58 @@ def doubles(tmp):
     check("screenshot", r("shot").get("data", {}).get("path", "").startswith("~/Pictures/Screenshots/osyr-"), r("shot"))
 
 
+def display_mic_doc(tmp):
+    """'ui display mode' with its words in either order or without a name, the microphone
+    muted without getting it backwards (the old 'audio mute --mic on|off' kept as it was),
+    and the help on scheduling found with the words people use."""
+    third = ("python3 -c \"import json,os; p=os.environ['OSYR_DOUBLES_STATE']; s=json.load(open(p)); "
+             "d=dict(s['displays'][1], name='DP-1', make='LG Electronics', model='LG HDR 4K', serial='1'); "
+             "s['displays'].append(d); json.dump(s, open(p, 'w'))\"")
+    steps = [("rev", "ui display mode 1680x1050 HDMI-A-1"), ("bare", "ui display mode 1280x720"),
+             ("model", "ui display mode 1920X1080 dell"), ("modes", "ui display mode"),
+             ("unknown", "ui display mode 1600x900 DP-1"), ("offnone", "ui display off"),
+             ("micmute", "audio mic mute"), ("micstate", "audio mic"), ("micon", "audio mic on"),
+             ("micoff", "audio mic off"), ("micunmute", "audio mic unmute"),
+             ("oldon", "audio mute --mic on"), ("oldoff", "audio mute --mic off"), ("sound", "audio status"),
+             ("third", None), ("ambiguous", "ui display mode 1600x900"), ("named", "ui display mode DP-1 1280x720"),
+             ("doc1", "doc schedule"), ("doc2", "doc cron"), ("doc3", "doc every day"),
+             ("doc4", "doc programar tarea cada día")]
+    script = "\n".join(f'echo "== {m}"; ' + (f"osyr --json {c}" if c else f"osyr --json ui display list >/dev/null; {third}")
+                       for m, c in steps)
+    out = session(tmp, script)
+    r = lambda m: osyr(out, m)  # noqa: E731
+    modes = lambda m: {o["name"]: o["mode"] for o in r(m).get("data", {}).get("displays", [])}  # noqa: E731
+    check("display-mode-res-first", modes("rev").get("HDMI-A-1") == "1680x1050@60Hz", r("rev"))
+    check("display-mode-no-name", modes("bare") == {"eDP-1": "1920x1080@60Hz", "HDMI-A-1": "1280x720@60Hz"},
+          r("bare"))
+    check("display-mode-by-model", modes("model").get("HDMI-A-1") == "1920x1080@60Hz", r("model"))
+    check("display-mode-list-modes", r("modes").get("data", {}).get("name") == "HDMI-A-1", r("modes"))
+    u = r("unknown")
+    check("display-mode-unknown", u.get("code") == "UI_NO_DISPLAY" and u["data"]["displays"] == ["eDP-1", "HDMI-A-1"]
+          and "osyr ui display mode HDMI-A-1 1600x900" in u.get("hint", ""), u)
+    o = r("offnone")
+    check("display-off-needs-name", o.get("code") == "UI_NO_DISPLAY"
+          and o["data"]["displays"] == ["eDP-1", "HDMI-A-1"] and "osyr ui display off <name>" in o.get("hint", ""), o)
+    a = r("ambiguous")
+    check("display-mode-ambiguous", a.get("code") == "UI_NO_DISPLAY"
+          and a["data"]["displays"] == ["eDP-1", "HDMI-A-1", "DP-1"]
+          and "osyr ui display mode HDMI-A-1 1600x900" in a.get("hint", ""), a)
+    check("display-mode-third", modes("named").get("DP-1") == "1280x720@60Hz", r("named"))
+    want = [("micmute", True), ("micstate", True), ("micon", False), ("micoff", True), ("micunmute", False),
+            ("oldon", True), ("oldoff", False)]
+    got = [(m, r(m).get("data", {}).get("muted")) for m, _ in want]
+    check("mic-mute-forms", got == want, got)
+    check("mic-says-state", r("micoff").get("data", {}).get("microphone") == "muted"
+          and r("oldoff").get("data", {}).get("microphone") == "on"
+          and "audio mic mute" in (r("oldoff").get("hint") or ""), (r("micoff"), r("oldoff")))
+    s = r("sound").get("data", {})
+    check("mic-leaves-sound", s.get("output", {}).get("muted") is False and s.get("input", {}).get("muted") is False, s)
+    for m in ("doc1", "doc2", "doc3", "doc4"):
+        secs = r(m).get("data", {}).get("sections", [])
+        check(f"doc-schedule-{m}", secs and secs[0]["topic"].startswith("Running something on a schedule")
+              and "crontab -" in secs[0]["text"] and "search:" not in secs[0]["text"], r(m))
+
+
 def isolation(tmp):
     out = session(tmp, """
         id -un; ls /home; cat /proc/1/comm
@@ -615,6 +667,7 @@ def main():
         gate(tmp)
         if os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
             doubles(tmp)
+            display_mic_doc(tmp)
             visitor()
             admin(tmp)
             network(tmp)
