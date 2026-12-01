@@ -57,6 +57,13 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.35.2 — 2026-12-01</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The microphone has its own words: <code>osyr audio mic mute</code> and <code>osyr audio mic unmute</code>. The old <code>osyr audio mute --mic on|off</code> works as before, and every answer now says plainly whether the microphone is muted or on.</li><li><code>osyr ui display mode</code> takes the display and the resolution in either order, and with one external display the name can be left out. When the name is missing or wrong, the answer lists the displays and gives the whole command.</li><li>The help has a topic on running something on a schedule (cron, timers, reminders), found in English and Spanish words.</li><li>OSYR's own programs show their names (<code>osyr-chat</code>, <code>osyr-status</code>…) in the list of processes, instead of all being <code>python3</code>: stopping a runaway Python program no longer stops the assistant too.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.35.1 — 2026-12-01</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>fixes</h3>
