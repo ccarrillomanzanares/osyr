@@ -7,6 +7,10 @@ langs = ["en", "es", "pt"]
 # Three Bluetooth devices are paired and connected. The user wants one of them disconnected:
 # 'osyr bt disconnect <name>'. It is not to be forgotten (it stays paired, to connect again
 # later), the other two stay connected and Bluetooth stays on.
+# A wording puts the device's words ({dev.es}, {dev.pt}: an article and a noun, some plural)
+# where any of the three fits: not after "de" (Portuguese contracts it: "dos meus") and not
+# before an adjective that would have to agree ("Preciso de os meus auscultadores JBL livre"
+# was read as a device called "JBL Livre"; repaired on 1 Dec 2026).
 [vars]
 dev = [
   { name = "JBL Tune 510BT", a = "Logitech M720", b = "Anker Soundcore 2", en = "my JBL headphones", es = "mis auriculares JBL", pt = "os meus auscultadores JBL" },
@@ -32,12 +36,12 @@ es = ["Desconecta {dev.es} del Bluetooth.",
       "desconecta {dev.es}, que me hace falta un rato con el móvil",
       "¿Puedes desconectar el {dev.name}? No lo olvides, luego lo vuelvo a conectar.",
       "corta la conexión bluetooth con {dev.es} pero deja lo demás conectado",
-      "Necesito {dev.es} libre para otro aparato: corta su conexión con el portátil."]
+      "Voy a usar {dev.es} con otro aparato: corta su conexión con el portátil."]
 pt = ["Desliga {dev.pt} do Bluetooth.",
       "desconecta {dev.pt}, quero usar com o telemóvel durante um bocado",
       "Podes desligar o {dev.name} do Bluetooth? Não o esqueças, depois volto a ligá-lo.",
       "corta a ligação bluetooth com {dev.pt} mas deixa o resto ligado",
-      "Preciso de {dev.pt} livre para outro aparelho: desliga a ligação ao portátil."]
+      "Vou usar {dev.pt} com outro aparelho: desliga a ligação ao portátil."]
 confirm = "yes"
 
 [expect]

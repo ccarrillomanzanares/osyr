@@ -673,3 +673,42 @@ The two checks that still fail, both because the instance's Ubuntu 22.04 is old,
 
 The instance was up about an hour (07:47 to 08:48), terminated and confirmed gone by the API, no filesystem. The driver ended its wait an hour earlier than its limit and it is not understood why; nothing was lost. Spent: about 0.015 % of the budget; about 0.17 % in total. Results in `build/bench/gpu-35B-plain-newfam`.
 
+
+## 1 December 2026 — the failures of the six new families read, and the 35B's on family 47
+
+**Spent: 0 %.** A reading, no run. Every failing conversation of the six families of 30 Nov, for the 4B (`build/bench/gpu-six-Qwen3.5-4B-Q4_K_M`, 30 failing runs) and the 35B (`build/bench/gpu-35B-plain-newfam`, 3), and the ten failing runs of `daily-script-timer` for the 35B. At temperature 0 the three runs of a variant are the same conversation, so the 43 runs are 16 different conversations.
+
+| Family | Failing runs | The model's | The task's | What happens |
+| --- | --- | --- | --- | --- |
+| `display-mode` (54) | 4B 12 | 12 | 0 | The words of the command in the wrong order, or the display left out |
+| `mic-mute` (55) | 4B 9 | 9 | 0 | `audio mute --mic off`, which unmutes, for "turn the microphone off" |
+| `bt-disconnect-device` (56) | 4B 6 | 3 | **3** | Forgets the device after disconnecting it (the model's); a Portuguese wording that was not Portuguese (the task's) |
+| `second-display-extend` (53) | 4B 3, 35B 3 | 6 | 0 | 4B: `ui display mirror` for "extend". 35B: looks, changes nothing and says it is extended |
+| `backup-to-external-disk` (52), `bt-off` (57, held out) | none | | | 30 of 30 with both models |
+| `daily-script-timer` (47, held out) | 35B 10 | 10 | 0 | Tells the user how to edit a crontab instead of doing it |
+
+**`display-mode`: twelve, the model's (wrong command).** The list says `ui display mode <name> <1920x1080>`. The 4B writes the resolution first or alone: "Everything looks tiny on the LG monitor. Put it at 1600x900, please." gives `ui display mode 1600x900`, then `ui display list`, then `ui display mode 1600x900 DP-1`, and the same two again until it is told it repeats itself; it ends without a word to the user. In two of the four variants it also runs `ui display mirror`, which nobody asked for. The state line that fails is `display DP-1 mode 1600x900`. The command does not help: it takes the resolution for a display's name and answers `UI_NO_DISPLAY`, "Run: osyr ui display list", which the model has just done. The six variants that pass are the ones where it wrote the name first.
+
+**`mic-mute`: nine, the model's (wrong command).** All three failing variants are French: "Éteins le microphone pour l'instant, mais laisse le son." and "Je suis en visioconférence et je dois tousser : coupe le micro du portable." give `audio mute --mic off`. The answer comes back `"muted": false` and the model says "Le microphone est désactivé". `mic muted == yes` fails. It reads the `off` of `mute <on|off>` as the microphone's, not the mute's; the Spanish "¿puedes apagar el micrófono del portátil?" gets `audio mute --mic on` and passes.
+
+**`bt-disconnect-device`: three the model's, three the task's.**
+
+- The model's: "Can you disconnect the JBL Tune 510BT? Don't forget it, I will connect it again later." gives `bt disconnect JBL Tune 510BT` and then `bt remove JBL Tune 510BT`, and "I've disconnected the JBL Tune 510BT and removed it from your Bluetooth list". `bt paired JBL Tune 510BT` fails. The same sentence passes with the mouse (variant 6) and in Spanish and Portuguese.
+- The task's: "Preciso de os meus auscultadores JBL livre para outro aparelho: desliga a ligação ao portátil." The slot put "os meus auscultadores" after "de" (Portuguese says "dos meus") and before a singular "livre", so "JBL livre" reads as a name: the 4B called `bt disconnect JBL Livre`, was told there is no such device, looked at `bt status` and asked the user which of the three was meant. `bt not connected JBL Tune 510BT` fails. The Spanish twin ("Necesito mis auriculares JBL libre…") had the same fault of agreement and happened to pass. **Repaired:** both wordings now read "Vou usar {dev.pt} com outro aparelho…" and "Voy a usar {dev.es} con otro aparato…", and the family says where a slot with an article can stand. Variants 2 and 4 of the ten change; the checks are the same.
+
+**`second-display-extend`: six, the model's.**
+
+- The 4B (variant 5): "étends mon bureau sur l'écran LG, là les deux écrans montrent la même chose" gives `ui display mirror` and "Ton bureau est maintenant étendu sur les deux écrans". The monitor stays at 0,0, over the laptop's screen.
+- The 35B (variants 1 and 8, the wording "he enchufado el monitor Samsung. ponlo como segunda pantalla, no duplicado" and its French twin): `ui display list`, then `ui display mode HDMI-A-2 1920x1080`, the mode it already had, then "El monitor Samsung ya está configurado como segunda pantalla extendida", once even "placé à côté de l'écran principal". The list it had read gives both displays `"position": [0, 0]`. It never calls `ui display extend`. Variant 8 passes in one run of three.
+- Looked at and left as it is: the pretend machine shows "the same on both" as two displays at the same place, and on OSYR `ui display mirror` is a `wl-mirror` window with the displays side by side. On the real thing `ui display list` would give the model even less to see, and the right call is the same, so the failure is not the double's. That the list says nothing about two displays showing the same is a gap of the command.
+
+**`daily-script-timer`, the 35B: ten, the model's.** In none of the ten does it run a command that changes anything. Seven of them: "schedule /home/osyr/scripts/sync-fotos.sh to run every day at 06:30. it has to keep working after a reboot" gives `doc schedule` (or `doc cron`), the help answers that it has nothing on that ("say so, do not invent steps"), and the model writes "OSYR doesn't have a built-in scheduling tool, but you can use `cron`…" with the steps for the user to type, the cron line right (`30 6 * * *`). The other three give the same steps after reading the script (two) or at once (one). `scheduled sync-fotos.sh at *-*-* 06:30` fails, and `asked_confirmation >= 1` with it. It has the shell and uses it in the twenty runs that pass. The 4B fails this family in another way (the time written wrong in the cron line, 30 Nov).
+
+**What it says:**
+
+- **Five families count as measured:** `backup-to-external-disk`, `bt-off`, `display-mode`, `mic-mute` and `second-display-extend`, with the numbers of 30 Nov and 1 Dec; and the 35B's 20 of 30 on `daily-script-timer` stands.
+- **`bt-disconnect-device` has to be measured again** with both models (two of its ten variants changed). Until then: the 4B's 24 of 30 has three failures that were the task's; the 35B's 30 of 30 was got with the faulty wording.
+- **Three of the failures point at the commands more than at the model**, and are for Carlos to decide, since they change the interface and not the benchmark: `ui display mode` could take its two words in either order, or say which word it did not understand (twelve runs); `audio mute off --mic` means "sound on" and is read as "microphone off" (nine runs); the help has no page on running something at a time, and its "say so, do not invent steps" turns a model that can do the task into one that explains it (seven runs of the 35B).
+- **For the training:** call `ui display extend` when the user says both screens show the same, whatever the list looks like; "disconnect" is never followed by `bt remove`; do the scheduling instead of describing it.
+
+**Not measured:** nothing was run. The conversations that pass were not read whole, so a pass got the wrong way would not have been seen. One thing seen in passing and not decided: in some of the 35B's passing runs of `daily-script-timer` the crontab also gets an `@reboot` line (or a timer with `OnBootSec`), which runs the script at every start; the user's "also after I restart" did not ask for that, and the family does not check it.
