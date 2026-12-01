@@ -78,6 +78,8 @@ def doubles(tmp):
           == ["Sony WH-1000XM4"], r("bt"))
     check("thermal", r("thermal").get("data", {}).get("temp_c") == 47, r("thermal"))
     check("battery", r("power").get("data", {}).get("battery") == {"percent": 76, "status": "Charging"}, r("power"))
+    # as osyr-power.service leaves it at boot on a real machine (plugged in: "ac")
+    check("power-profile", r("power").get("data", {}).get("profile") == "ac", r("power"))
     check("file-name-loosely", r("loose").get("ok") is True, r("loose"))
     check("screenshot", r("shot").get("data", {}).get("path", "").startswith("~/Pictures/Screenshots/osyr-"), r("shot"))
 
