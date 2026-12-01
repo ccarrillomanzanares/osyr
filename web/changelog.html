@@ -57,6 +57,13 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.35.1 — 2026-12-01</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>fixes</h3>
+<ul><li>Adding Anthropic Claude as a provider (<code>osyr ai pair</code>) failed with "HTTP 400" before any model could be chosen: OSYR now talks to Anthropic's API the way it expects, lists its models to choose from, and reads each model's context size from it. The pairing page suggests <code>claude-opus-5-5</code> when the model is left empty.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.35.0 — 2026-12-01</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>
