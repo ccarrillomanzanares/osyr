@@ -327,6 +327,13 @@ def claude_cases(check, complete, request):
     check("claude-parallel-results-together", len(reqs) == 2 and [x["type"] for x in last] == ["tool_result"] * 2
           and messages[-1]["content"] == "Both done." and not stand.problems, f"{last} {stand.problems}")
 
+    # An answer with only reasoning: nothing kept to send back, and the next request is valid
+    out, reqs, _ = play("think only", {"think": True})
+    out, reqs, _ = play("and say it", {"text": "Said."})
+    check("claude-empty-answer", messages[-3] == {"role": "assistant", "content": ""} and messages[-1]["content"] == "Said."
+          and [m["role"] for m in reqs[0]["messages"]][-2:] == ["assistant", "user"] and not stand.problems,
+          f"{messages[-3:]} {stand.problems}")
+
     # A refusal: a plain message, and nothing of the turn is kept (or sent again)
     n = len(messages)
     out, reqs, _ = play("something it declines", {"refusal": "cyber", "text": "I"})

@@ -590,7 +590,9 @@ def complete_claude(messages, sess):
                  "chars": len(rep.text), "exact": True, "stop": rep.stop_reason}
     if c["prompt_tokens"]:
         sess.ctx.calibrate(messages, c["prompt_tokens"])
-    sess.claude_blocks = rep.content
+    # Kept to be sent back unchanged; an answer with only reasoning (no text, no call) is not
+    # kept: the API allows leaving out the last thinking blocks, and the message is then empty
+    sess.claude_blocks = rep.content if (rep.text or rep.calls) else None
     if rep.stop_reason == "refusal":
         raise claude.Refusal(rep.stop_details)
     if rep.stop_reason in ("max_tokens", "model_context_window_exceeded"):
