@@ -653,3 +653,23 @@ The instance was up 1 h 29 min, terminated and confirmed gone by the API, no fil
 
 **The 2014 laptop, on v0.34.0:** `osyr-hwtest --auto` over the tunnel: 31 right, 3 warnings, none failed. The warnings: its remote provider answers 401 to `look`, no Bluetooth device in range, and the browser loses its cookies when it closes (known). It has no battery.
 
+## 1 December 2026 (morning) — the image test on a rented instance, second try, and the 35B on the new families
+
+One instance (`gpu_1x_a6000`, Lambda, Ubuntu 22.04), with go-ahead, for both.
+
+**The image's full test with KVM: 239 of 241 in 24 minutes** (two hours on the VPS, which has no KVM). The virtual machine boots in ten seconds; the installs (BIOS, UEFI, encrypted and plain) pass. What was wrong the night before:
+
+- The local model "not loading" was this run's own doing: the script that starts the GPU servers killed every `llama-server`, the test's included. It now kills only its own.
+- Python 3.10: the test runs in a 3.11 environment made on the instance.
+- The virtual machine "not booting" did not come back; it had followed from the model's failure.
+
+The two checks that still fail, both because the instance's Ubuntu 22.04 is old, not because of OSYR:
+
+- `sandbox-cases`: its `systemd-run` does not know `OOMPolicy=` for a scope, which the disposable session sets.
+- `install-setup`, so none of the `update-image-*` checks ran: its `e2fsck` 1.46 reports errors on the update's root, made by a newer e2fsprogs (`scripts/image-manifest.py` uses Buildroot's own when `build/output/host` is there, and it was not copied).
+- Next try: launch with Lambda's Ubuntu 24.04 image (`gpu-base-24-04`), which should settle both, and copy the three e2fsprogs tools of `build/output/host` if not. Not tried yet.
+
+**The 35B, untrained and without the penalties, on the six families of 30 Nov:** 98.3 % (177 of 180); only `second-display-extend` loses three. The 4B had 83.3 %. On `daily-script-timer` with cron in the pretend system: 20 of 30 (the 4B, 19).
+
+The instance was up about an hour (07:47 to 08:48), terminated and confirmed gone by the API, no filesystem. The driver ended its wait an hour earlier than its limit and it is not understood why; nothing was lost. Spent: about 0.015 % of the budget; about 0.17 % in total. Results in `build/bench/gpu-35B-plain-newfam`.
+
