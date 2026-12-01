@@ -307,9 +307,9 @@ m=$(osyr ai status --json | wj 'd["data"]["model"] if d["ok"] else "not-answerin
 a=$(osyr ai advise --json | wj '"%s %s" % (len(d["data"]["options"]), d["data"]["recommended"])')
 case "$a" in "3 local"|"3 server") pass ai-advise ;; *) fail ai-advise "$a" ;; esac
 
-# Tokens used, from the chat log: the three windows, whatever the log holds
-u=$(osyr ai usage --json | wj '"%s %s" % (d["ok"], [w["days"] for w in d["data"]["windows"]])')
-[ "$u" = "True [1, 7, 30]" ] && pass ai-usage || fail ai-usage "$u"
+# Tokens used, from the chat log and the daily summary: the five windows, whatever they hold
+u=$(osyr ai usage --json | wj '"%s %s" % (d["ok"], [w.get("days") or w["label"] for w in d["data"]["windows"]])')
+[ "$u" = "True [1, 7, 30, 'This month', 'Last month']" ] && pass ai-usage || fail ai-usage "$u"
 
 # --- [provider] External provider ------------------------------------------------------------------
 [ -n "$MOCKPORT" ] && {

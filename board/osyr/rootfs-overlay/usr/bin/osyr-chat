@@ -37,6 +37,7 @@ from osyr import ai as aiconf  # noqa: E402  (active provider: local or external
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
 from osyr import look as looker  # noqa: E402
 from osyr import thermal  # noqa: E402  (how hot the CPU is, for the log)
+from osyr import usage as usage_sum  # noqa: E402  (the daily summary of the tokens used)
 from osyr import memory  # noqa: E402  (what the person asked to remember)
 from osyr import net as osyrnet  # noqa: E402  (exact name of the wifi network)
 from osyr import shell as oshell  # noqa: E402  (runs the agent's shell commands; saved permissions)
@@ -75,11 +76,14 @@ def dbg(event, **kw):
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         if os.path.exists(LOG) and os.path.getsize(LOG) > LOG_MAX:
             os.replace(LOG, LOG + ".old")
+        e = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **kw}
         with open(LOG, "a") as f:
-            f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **kw},
-                               ensure_ascii=False) + "\n")
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
     except OSError:
-        pass
+        return
+    # A model's tokens also go to the daily summary next to the log, which the log's
+    # rotation does not touch ('osyr ai usage' shows whole months from it)
+    usage_sum.record(e, usage_sum.summary_path(LOG))
 
 
 def heat():

@@ -53,9 +53,9 @@ The first `/look` after a while takes a few more seconds: OSYR loads the part of
 
 ## Usage: tokens used
 
-`osyr ai usage` (or ask the assistant "how many tokens have I used?") adds up the tokens the assistant used today, in the last 7 days and in the last 30 days, per provider and model: input tokens (what it sent, the whole conversation each time) and output tokens (what the model wrote), and the number of requests. The model on this computer is shown apart: it costs nothing. `--days 3` for another period, `--provider <name>` for one provider only.
+`osyr ai usage` (or ask the assistant "how many tokens have I used?") adds up the tokens the assistant used today, in the last 7 and the last 30 days, this month and last month, per provider and model: input tokens (what it sent, the whole conversation each time) and output tokens (what the model wrote), and the number of requests. The model on this computer is shown apart: it costs nothing. `--days 3` for another period, `--month 2026-11` for a whole month, `--provider <name>` for one provider only.
 
-It counts only what this computer sent through the OSYR assistant: other uses of your account with that provider (another computer, another program) are not in it; the provider's own website shows the whole account. The count comes from the assistant's log, which keeps the last few thousand answers: the result says how far back it goes. It gives no prices.
+It counts only what this computer sent through the OSYR assistant: other uses of your account with that provider (another computer, another program) are not in it; the provider's own website shows the whole account. The count comes from a daily summary the assistant keeps for 3 years and, for what came before, from its log, which keeps only the last few thousand answers: the result says how far back it goes. It gives no prices.
 <!-- search: usage spent consumption anthropic claude openai bill billing consumo consumido gasto gastado gastados usado usados cuántos cuantos llevo factura -->
 
 ## Backups
@@ -174,7 +174,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr backup run <disk>`, `osyr backup status`, `osyr backup restore <disk>` | copy your folder to a USB or external disk, and bring it back |
 | `osyr box install <program>`, `osyr box search <words>`, `osyr box list` | install programs (see Installing programs above) |
 | `osyr app list`, `osyr app run <name>`, `osyr app stop <name>` | open and close applications |
-| `osyr ai usage` | tokens the assistant used (today, 7 and 30 days) |
+| `osyr ai usage` | tokens the assistant used (today, 7 and 30 days, this and last month) |
 | `osyr doc <words>` | this help, by topic |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |

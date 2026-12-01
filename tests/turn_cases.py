@@ -227,6 +227,21 @@ def main():
     check("look-tokens-logged", last["event"] == "look" and last["prompt_tokens"] == 1200 and last["tokens"] == 33
           and last["exact"] is True, last)
 
+    # The same logging adds the model's tokens to the daily summary next to the log (usage.json):
+    # the look above and the local model's replies of the turns before; other events do not
+    summary = os.path.join(os.path.dirname(chat.LOG), "usage.json")
+    s = json.load(open(summary))
+    rows = s["days"][last["t"][:10]]
+    look_row = next((r for r in rows if r["provider"] == "claude"), None)
+    local_row = next((r for r in rows if r["local"]), None)
+    requests = sum(1 for line in open(chat.LOG) if json.loads(line)["event"] in ("reply", "look"))
+    check("summary-from-chat-log", look_row == {"provider": "claude", "model": "m", "local": False, "requests": 1,
+                                                 "input_tokens": 1200, "output_tokens": 33, "exact": 1, "approximate": 0}
+          and local_row and sum(r["requests"] for r in rows) == requests > 1, rows)
+    before = open(summary).read()
+    chat.dbg("tool", tool="shell", code="OK")
+    check("summary-only-model-events", open(summary).read() == before)
+
     # Throttling: a core's counter is the same on its two threads and counts once
     sysfs = os.path.join(HOME, "sys")
     for cpu, core, n in ((0, 0, 5), (1, 1, 7), (2, 0, 5), (3, 1, 7)):
