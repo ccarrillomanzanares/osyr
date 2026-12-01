@@ -1,0 +1,1 @@
+[[{"shell": "sudo systemctl enable --now sshd"}, {"say": "The SSH server is running now and will start by itself at every boot."}]]

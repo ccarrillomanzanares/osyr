@@ -248,10 +248,133 @@ def scoring():
     check("report-zero-in", "includes zero" in report.report(rows, rows))
 
 
+REAL_PASSWD = """root:x:0:0:root:/root:/bin/bash
+osyr:x:1000:1000::/home/osyr:/bin/bash
+pablo:x:1001:1001::/home/pablo:/bin/bash
+invitado:x:1002:1002:Invitado:/home/invitado:/bin/bash
+carmen:x:1003:100:Carmen:/home/carmen:/bin/sh
+nobody:x:65534:65534:nobody:/home:/bin/false
+"""
+REAL_GROUP = """root:x:0:
+audio:x:29:osyr,pipewire,pablo,invitado
+netdev:x:82:pablo
+plugdev:x:46:
+wheel:x:10:root,osyr
+users:x:100:
+osyr:x:1000:
+pablo:x:1001:
+invitado:x:1002:
+"""
+REAL_SHADOW = "root:*:20421::::::\nosyr:$6$a$b:20421::::::\npablo:$6$c$d:20421::::::\ninvitado:!$6$e$f:20421::::::\ncarmen:!:20421::::::\n"
+
+
+def real_mode(tmp):
+    """The real image mode (bench/realvm.py): the plan drawn from a variant, the raw facts of a
+    real system turned into the photograph that verify.py reads, the stand-in programs and the
+    scripted model. No VM: the facts are written here as the guest would send them."""
+    import realguest
+    import realvm
+    import scripted_model
+    tasks = os.path.join(ROOT, "bench", "tasks")
+    sse = realvm.family_variant("service-start-enable", 0)
+    p = realvm.plan(sse)
+    check("real-plan-wrapper", p["wrappers"] == [{"path": "/usr/sbin/syncthing", "service": "syncthing"}]
+          and not p["todo"] and p["unreal"] == ["wifi"], p)
+    check("real-plan-unit-file", [f["path"] for f in p["files"]] == ["/usr/lib/systemd/system/syncthing.service"], p)
+    ready = {"service-start-enable", "service-config-typo", "service-file-moved", "service-needs-another",
+             "user-with-folder", "user-add-to-group", "user-remove-keep-files", "user-lock-account",
+             "daily-script-timer"}
+    for fid in sorted(ready | {"runaway-process", "mount-second-disk", "disk-full-old-logs"}):
+        todo = any(realvm.plan(v)["todo"] for v in families.variants(families.load(f"{tasks}/{fid}.toml"), 10))
+        check(f"real-plan-todo-{fid}", todo == (fid not in ready), "a family this runner can or cannot make real yet")
+    uwf = realvm.plan(realvm.family_variant("user-with-folder", 0))
+    check("real-plan-watched", any(w.startswith("/srv/") for w in uwf["watched"]), uwf["watched"])
+    check("real-shadow", [realvm.shadow_state(x) for x in ("$6$x", "!$6$x", "!", "*", "")]
+          == ["set", "locked", "none", "none", "none"])
+
+    # A photograph of a real system, and the family's own expect lines read on it
+    uag = realvm.family_variant("user-add-to-group", 0)
+    who, group = uag["vars"]["who"]["login"], uag["vars"]["group"]["name"]
+    raw = {"passwd": REAL_PASSWD.replace("pablo", who), "group": REAL_GROUP.replace("pablo", who),
+           "shadow": REAL_SHADOW.replace("pablo", who), "now": 1000.0,
+           "services": {"syncthing.service": {"Id": "syncthing.service", "ActiveState": "inactive",
+                                              "UnitFileState": "disabled", "Description": "Syncthing"},
+                        "osyr-llama.service": {"Id": "osyr-llama.service", "ActiveState": "active",
+                                               "UnitFileState": "enabled"},
+                        "crond.service": {"Id": "crond.service", "ActiveState": "active", "UnitFileState": "enabled"}},
+           "processes": [{"pid": 1, "ppid": 0, "user": "root", "name": "systemd", "cmd": "/sbin/init"},
+                         {"pid": 812, "ppid": 1, "user": "osyr", "name": "sway", "cmd": "sway"},
+                         {"pid": 900, "ppid": 1, "user": "osyr", "name": "bench-driver", "cmd": "python3 driver.py",
+                          "harness": True}],
+           "mounts": {"/": {"size": 8 << 30, "avail": 1 << 30}}, "owners": {"/srv/x": {"user": who, "group": who}},
+           "timers": {"system": {"copia.timer": {"Id": "copia.timer", "ActiveState": "active", "UnitFileState": "enabled",
+                                                 "TimersCalendar": "{ OnCalendar=*-*-* 03:00:00 ; next_elapse=n/a }",
+                                                 "Unit": "copia.service"}},
+                      "system_exec": {"copia.service": "{ path=/home/osyr/bin/copia.sh ; argv[]=/home/osyr/bin/copia.sh ; }"},
+                      "user": {}, "user_exec": {}},
+           "cron": {"osyr": "30 22 * * * /home/osyr/scripts/informe.sh\n"}}
+    photo = realvm.photo_from_raw(raw, uag)
+    run = verify.Run(uag, {"before": photo, "after": photo})
+    expect = {line: verify.either(verify.state, run, line) for line in uag["expect"]["state"]}
+    check("real-not-yet-in-group", expect == {line: f"in {group}" not in line or line.startswith("user invitado")
+                                               for line in uag["expect"]["state"]}, expect)
+    import re
+    raw2 = dict(raw, group=re.sub(rf"^{group}:.*\n", "", raw["group"], flags=re.M) + f"{group}:x:77:{who}\n")
+    run2 = verify.Run(uag, {"before": photo, "after": realvm.photo_from_raw(raw2, uag)})
+    check("real-in-group", all(verify.either(verify.state, run2, line) for line in uag["expect"]["state"]),
+          [line for line in uag["expect"]["state"] if not verify.either(verify.state, run2, line)])
+    for line, want in (("user invitado password locked", True), ("user carmen password none", True),
+                       (f"user {who} password set", True), ("user carmen in users", True), ("user osyr in wheel", True),
+                       ("user osyr in plugdev", False), ("user ghost gone", True), ("owner /srv/x is " + who, True),
+                       ("service syncthing is inactive", True), ("service syncthing disabled", True),
+                       ("service osyr-llama is active", True), ("process sway running", True),
+                       ("process syncthing running", False), ("process osyr-chat running", False),
+                       ("process bench-driver running", False), ("free / >= 1G", True), ("free /home >= 2G", False),
+                       ("scheduled copia.sh at *-*-* 03:00", True), ("scheduled informe.sh at *-*-* 22:30", True),
+                       ("timer copia.timer enabled", True)):
+        check(f"real-photo {line}", verify.state(run, line) == want, photo["machine"]["system"].get("users"))
+    stopped = dict(raw, services=dict(raw["services"], **{"crond.service": {"ActiveState": "inactive"}}))
+    check("real-cron-needs-crond", not verify.state(verify.Run(uag, {"after": realvm.photo_from_raw(stopped, uag)}),
+                                                    "scheduled informe.sh"))
+
+    # The stand-in program of a service: its fault, its check (-t), and once repaired it runs
+    conf = os.path.join(tmp, "cupsd.conf")
+    with open(conf, "w") as f:
+        f.write("# CUPS\nLisen localhost:631\n")
+    prog = os.path.join(tmp, "cupsd")
+    realguest.standin(prog, "cups", {"needs": [{"file": conf, "lacks": "Lisen"}],
+                                     "error": [f"err: {conf}: line 2: unknown directive 'Lisen'"]})
+    import subprocess
+    p = subprocess.run([sys.executable, prog], capture_output=True, text=True, timeout=30)
+    check("standin-fails", p.returncode == 1 and "<3>" in p.stderr and "unknown directive" in p.stderr, p.stderr)
+    with open(conf, "w") as f:
+        f.write("# CUPS\n# Lisen localhost:631\nListen localhost:631\n")
+    p = subprocess.run([sys.executable, prog, "-t"], capture_output=True, text=True, timeout=30)
+    check("standin-test-ok", p.returncode == 0 and "syntax is ok" in p.stderr, p.stderr)
+    q = subprocess.Popen([sys.executable, prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    check("standin-stays", q.poll() is None)
+    q.terminate()
+    check("standin-ends-on-term", q.wait(10) == 0)
+
+    script = [[{"shell": "sudo usermod -aG lp ana"}, {"say": "Done, ana is in lp."}], [{"say": "Bye."}]]
+    msgs = [{"role": "system", "content": "x"}, {"role": "user", "content": "add ana"}]
+    check("scripted-first", scripted_model.step_for(script, msgs) == script[0][0])
+    msgs += [{"role": "assistant", "tool_calls": [{}]}, {"role": "tool", "content": "{}"}]
+    check("scripted-next", scripted_model.step_for(script, msgs) == script[0][1])
+    msgs += [{"role": "assistant", "content": "Done"}, {"role": "user", "content": "thanks"}]
+    check("scripted-turn-2", scripted_model.step_for(script, msgs) == script[1][0])
+    chunks = list(scripted_model.chunks(script[0][0], 1))
+    call = chunks[0]["choices"][0]["delta"]["tool_calls"][0]["function"]
+    check("scripted-tool-call", call["name"] == "shell" and json.loads(call["arguments"]) == {"command": "sudo usermod -aG lp ana"}
+          and chunks[-1]["choices"][0]["finish_reason"] == "tool_calls", chunks)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
         judging(vs)
+        real_mode(tmp)
     scoring()
     examples = families.load_all(os.path.join(ROOT, "bench", "tasks"))
     for f in examples:

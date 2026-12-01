@@ -1,0 +1,1 @@
+[[{"shell": "sudo usermod -aG plugdev pablo"}, {"say": "pablo is now in plugdev and keeps audio and netdev."}]]
