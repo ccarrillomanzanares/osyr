@@ -57,6 +57,13 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.35.0 — 2026-12-01</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>A system update can download only the files that changed. From this version on, <code>osyr update image</code> builds the new system from the one that is running plus the files that differ, checks every file against the signed list and only then restarts into it. Between the last two versions that was under 1 MB instead of 0.4 GB. If anything does not match, it downloads the whole system as before. Going back to the previous version by itself, when the new one does not start, works the same. Updating to this version from an older one still downloads the whole system; the small download starts with the next one.</li><li>The assistant can do more by itself: turn Bluetooth on and off, disconnect or forget a device, set the microphone's volume or mute it, change a display's resolution or turn it off, and update or reset the box where programs are installed.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.34.0 — 2026-11-30</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>
