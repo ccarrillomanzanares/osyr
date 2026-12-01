@@ -127,6 +127,140 @@ def usage_cases():
     shutil.rmtree(tmp)
 
 
+def claude_cases():
+    """Claude through Anthropic's Messages API (osyr/claude.py): which providers take it, the
+    pieces of a request, errors and retries, a look at the screen against the stand-in in
+    tests/mock_anthropic.py, and the cached tokens in 'osyr ai usage'."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import mock_anthropic
+    from osyr import claude, look
+
+    real = {"url": "https://api.anthropic.com/v1", "api_key": "k", "model": "claude-sonnet-5-5"}
+    check("messages-api-for-anthropic", ai.messages_api(real) and ai.is_anthropic(real))
+    check("messages-api-flag", ai.messages_api({"url": "http://127.0.0.1:1/v1", "api": "anthropic"})
+          and ai.headers({"url": "http://127.0.0.1:1/v1", "api": "anthropic", "api_key": "k"}).get("x-api-key") == "k")
+    back = dict(real, api="openai")
+    check("openai-layer-on-request", not ai.messages_api(back) and ai.headers(back).get("x-api-key") == "k")
+    check("others-not-messages-api", not ai.messages_api({"url": "https://api.openai.com/v1"})
+          and not ai.messages_api({"url": "http://127.0.0.1:8083/v1", "local": True}))
+    check("messages-version", claude.headers(real)["anthropic-version"] == claude.VERSION
+          and claude.endpoint(real) == "https://api.anthropic.com/v1/messages")
+    check("effort-default", claude.effort(real) == "low" and claude.effort(dict(real, effort="high")) == "high"
+          and claude.effort(dict(real, effort="default")) is None)
+
+    # History -> Messages: results together and first, the question after them, ids made valid
+    hist = [{"role": "system", "content": "S"}, {"role": "user", "content": "q"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "a.1", "function": {"name": "osyr", "arguments": '{"command": "net status"}'}},
+                {"id": "b", "function": {"name": "look", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "a.1", "content": "r1"}, {"role": "tool", "tool_call_id": "b", "content": ""},
+            {"role": "user", "content": "go on"}]
+    system, msgs = claude.convert(hist)
+    check("convert", system == "S" and [m["role"] for m in msgs] == ["user", "assistant", "user"]
+          and [x["type"] for x in msgs[2]["content"]] == ["tool_result", "tool_result", "text"]
+          and msgs[1]["content"][0] == {"type": "tool_use", "id": "a_1", "name": "osyr", "input": {"command": "net status"}}
+          and msgs[2]["content"][0]["tool_use_id"] == "a_1" and msgs[2]["content"][1]["content"] == "(no output)", msgs)
+    b = claude.body(hist, real, tools=[{"type": "function", "function": {"name": "t", "description": "d",
+                                                                         "parameters": {"type": "object"}}}])
+    check("body", b["tools"] == [{"name": "t", "description": "d", "input_schema": {"type": "object"}}]
+          and b["messages"][-1]["content"][-1] == {"type": "text", "text": "go on", "cache_control": {"type": "ephemeral"}}
+          and "cache_control" not in json.dumps(hist), b)
+
+    # A stream cut at max_tokens in the middle of a tool call: the call is not kept or run
+    ev = [{"type": "message_start", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 90,
+                                                          "cache_creation_input_tokens": 5, "output_tokens": 1}}},
+          {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+          {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hi"}},
+          {"type": "content_block_stop", "index": 0},
+          {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "t1", "name": "osyr",
+                                                                        "input": {}}},
+          {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": '{"comm'}},
+          {"type": "something_new", "x": 1},
+          {"type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 40}},
+          {"type": "message_stop"}]
+    rep = claude.read_stream([("data: " + json.dumps(e)).encode() for e in ev])
+    check("stream-cut-call", rep.text == "Hi" and rep.calls == [] and rep.cut == ["osyr"] and rep.stop_reason == "max_tokens"
+          and claude.counts(rep.usage) == {"prompt_tokens": 105, "tokens": 40, "cache_read_input_tokens": 90,
+                                           "cache_creation_input_tokens": 5}, vars(rep))
+    try:
+        claude.read_stream([("data: " + json.dumps(e)).encode() for e in ev[:3]])
+        check("stream-incomplete", False, "no error")
+    except claude.APIError as e:
+        check("stream-incomplete", e.type == "incomplete_answer", str(e))
+
+    # Errors: Anthropic's JSON, or whatever a proxy answered
+    e = claude.parse_error(400, b'{"type": "error", "error": {"type": "invalid_request_error", "message": "prompt is '
+                                b'too long: 1000001 tokens > 1000000 maximum"}, "request_id": "req_1"}')
+    check("error-json", e.too_long and not e.thinking_mismatch and e.request_id == "req_1"
+          and str(e) == "Claude API: prompt is too long: 1000001 tokens > 1000000 maximum "
+                        "(HTTP 400, invalid_request_error) [request req_1]", str(e))
+    check("error-html", claude.parse_error(502, b"<html>Bad gateway</html>").message == "<html>Bad gateway</html>")
+    over = claude.APIError(529, "overloaded_error", "Overloaded")
+    check("retry-after", claude.retry_wait(over, {"retry-after": "3"}, 0) == 3.0
+          and claude.retry_wait(over, {"retry-after": "999"}, 0) == claude.MAX_WAIT
+          and claude.retry_wait(over, {}, 1) == 2.0 and claude.retry_wait(over, {}, claude.RETRIES) is None
+          and claude.retry_wait(over, {"x-should-retry": "false"}, 0) is None
+          and claude.retry_wait(claude.APIError(400, "invalid_request_error", "x"), {}, 0) is None)
+
+    stand = mock_anthropic.Stand()
+    p = {"name": "claude", "url": stand.url, "api": "anthropic", "api_key": mock_anthropic.KEY,
+         "model": "claude-sonnet-5-5", "local": False}
+    # A model that does not take effort: asked again without it, and remembered
+    stand.script[:] = [{"http": 400, "type": "invalid_request_error",
+                        "message": "output_config.effort: this model does not support effort"}, {"text": "ok"}]
+    q = dict(p)
+    with claude.post(q, claude.body([{"role": "user", "content": "hi"}], q)) as r:
+        rep = claude.read_stream(r)
+    check("effort-unsupported", rep.text == "ok" and q.get("_no_effort") and "output_config" in stand.requests[-2]["body"]
+          and "output_config" not in stand.requests[-1]["body"], [x["body"].keys() for x in stand.requests])
+
+    # A look at the screen: the PNG as a base64 image block, its tokens; a refusal says so
+    png = open(os.path.join(ROOT, "tests", "data", "osyr-session.png"), "rb").read()
+    used = {}
+    stand.script[:] = [{"text": "A terminal with the OSYR chat."}]
+    answer = look.describe("What is there?", png, p, usage=used)
+    sent = stand.requests[-1]["body"]
+    img = sent["messages"][0]["content"][0]
+    check("look-claude", answer == "A terminal with the OSYR chat." and "stream" not in sent
+          and img["type"] == "image" and img["source"]["media_type"] == "image/png"
+          and __import__("base64").b64decode(img["source"]["data"]) == png
+          and sent["messages"][0]["content"][1] == {"type": "text", "text": "What is there?"}
+          and used.get("prompt_tokens", 0) > 0 and used.get("completion_tokens", 0) > 0, (answer, used, stand.problems))
+    saved = ai.CONFIG
+    ai.CONFIG = os.path.join(tempfile.mkdtemp(prefix="osyr-claude-"), "ai.json")
+    ai.save({"active": "claude", "providers": {"claude": {k: v for k, v in p.items() if k not in ("name", "local")}}})
+    stand.script[:] = [{"refusal": "general_harms"}]
+    r = look.look(types.SimpleNamespace(question="What is there?", file=os.path.join(ROOT, "tests", "data", "osyr-session.png")))
+    check("look-claude-refusal", r.code == "LOOK_MODEL_FAILED" and "declined" in r.text and "general_harms" in r.text, r.text)
+    stand.script[:] = [{"http": 401, "type": "authentication_error", "message": "invalid x-api-key"}]
+    r = look.look(types.SimpleNamespace(question="What is there?", file=os.path.join(ROOT, "tests", "data", "osyr-session.png")))
+    check("look-claude-error", r.code == "LOOK_MODEL_FAILED" and "invalid x-api-key (HTTP 401, authentication_error)" in r.text,
+          r.text)
+    ai.CONFIG = saved
+    check("stand-saw-no-problems", not stand.problems, stand.problems)
+    stand.close()
+
+    # osyr ai usage: the cached input apart (already part of the input)
+    tmp = tempfile.mkdtemp(prefix="osyr-usage-cache-")
+    log = os.path.join(tmp, "chat.log")
+    t = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    with open(log, "w") as f:
+        for prompt, read, write in ((2747, 0, 2747), (2782, 2747, 35), (2947, 2782, 165)):
+            f.write(json.dumps({"t": t, "event": "reply", "provider": "claude", "model": "claude-sonnet-5-5",
+                                "local": False, "prompt_tokens": prompt, "tokens": 10, "exact": True,
+                                "cache_read_input_tokens": read, "cache_creation_input_tokens": write}) + "\n")
+        f.write(json.dumps({"t": t, "event": "reply", "provider": "ollama", "model": "m", "local": False,
+                            "prompt_tokens": 100, "tokens": 1, "exact": True}) + "\n")
+    saved, usage.LOG = usage.LOG, log
+    r = usage.usage(types.SimpleNamespace(days=1, provider=None, json=True))
+    usage.LOG = saved
+    rows = {x["provider"]: x for x in r.data["windows"][0]["providers"]}
+    check("usage-cache", rows["claude"]["input_tokens"] == 8476 and rows["claude"]["cache_read_tokens"] == 5529
+          and rows["claude"]["cache_write_tokens"] == 2947 and "cache_read_tokens" not in rows["ollama"]
+          and "(cache: 5,529 read, 2,947 written)" in r.text, (rows, r.text))
+    shutil.rmtree(tmp)
+
+
 def main():
     claude ={"url": "https://api.anthropic.com/v1", "api_key": "sk-ant-test", "key_header": "Authorization"}
     h = ai.headers(claude)
@@ -152,6 +286,7 @@ def main():
     server.server_close()
 
     usage_cases()
+    claude_cases()
 
     for b in bad:
         print("FAIL", b)
