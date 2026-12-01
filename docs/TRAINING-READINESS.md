@@ -1,6 +1,6 @@
 # Training readiness — inventory
 
-13 November 2026, brought up to date on 24 and 29 November · **Partial.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is the part the repository can answer by itself, at the code of 24 November (after v0.33.0). It becomes the frozen description of the interface when stage 0 ends.
+13 November 2026, brought up to date on 24 and 29 November and 1 December · **Partial.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is the part the repository can answer by itself, at the code of 24 November (after v0.33.0). It becomes the frozen description of the interface when stage 0 ends.
 
 ## Verdict today
 
@@ -79,7 +79,7 @@ This decides how many instances can run in parallel in containers.
 | Backups | Partly: `rsync` to any folder | `rsync` |
 | Voice | Partly: recognition and speech run on files; recording does not | `pw-record` |
 
-The administration tasks of level 2 and 3 (services, logs, users, disks) are the gap that matters: they are the goal of the plan. Two ways: doubles for `systemctl`, `journalctl`, `df` and the rest, which is cheap and runs hundreds at once but is only as real as the doubles; or the real image in a virtual machine per task, which is faithful and slow without KVM on the VPS. The prototype of 24 Nov is the first way, and its first two families already separate (30 % and 60 % with the untrained 4B, against 90 % at level 1). To be decided with the task format.
+The administration tasks of level 2 and 3 (services, logs, users, disks) are the gap that matters: they are the goal of the plan. Two ways: doubles for `systemctl`, `journalctl`, `df` and the rest, which is cheap and runs hundreds at once but is only as real as the doubles; or the real image in a virtual machine per task, which is faithful and slow without KVM on the VPS. The prototype of 24 Nov is the first way, and its first two families already separate (30 % and 60 % with the untrained 4B, against 90 % at level 1). **Decided by Carlos on 30 Nov: the second way, the real image in a VM, on a rented instance with KVM.** Since 1 Dec the mechanism exists (`bench/realvm.py`, design in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode"): the same family files and verifier, a VM per variant restored from a saved machine in 2 s, the setup made real inside, the real `osyr-chat` driven by the same driver, the photographs taken from the real system. Proved on the VPS without KVM with a scripted model on two families (five runs: the right commands pass, the wrong ones fail on the expected lines, about 70 s each). Of the sixteen admin families, nine can be run by it today (services, users, the timer); processes, disks and drives are designed and not written; `no-internet-service-stopped` (its wifi) and `runaway-process` (the chat's process is called `python3` on the real image) need a decision. Not tried: KVM, a real model, several VMs at once. Wifi, Bluetooth, battery, brightness and displays stay on the doubles.
 
 ## Resetting between tasks
 
@@ -89,7 +89,7 @@ One disposable session per task: the image's root read-only, a home folder in me
 
 1. Done on 30 Nov: the small model is the Qwen3.5-4B, the one that solves more tasks ([TRAINING-LOG.md](TRAINING-LOG.md)).
 2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system: Carlos tries it himself, with no test written for it, and says so if it fails; it is repaired then. Programming, music and video and office documents are covered by installing programs in the box.
-3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The tasks run on the doubles on the VPS; whether a group of them is repeated on the real image when an instance is rented is still open. One decision came out of it: the image had `crontab` and no cron; since 30 Nov OSYR has a cron service and the doubles follow.
+3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The tasks run on the doubles on the VPS; decided on 30 Nov: the administration ones run on the real image in a VM instead (mechanism proved on 1 Dec, see above). One decision came out of it: the image had `crontab` and no cron; since 30 Nov OSYR has a cron service and the doubles follow.
 4. Done on 29 Nov by decision: the limit is 2,150 tokens on machines with a second model, so `ask_server` fits.
 5. An image built with all of this, and its tests in the virtual machine.
 6. The decisions below.

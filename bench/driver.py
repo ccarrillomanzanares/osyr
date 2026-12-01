@@ -24,7 +24,9 @@ ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 PROMPT = re.compile(rb"(^|\n)\s*> $")
 ASK = re.compile(rb"\[y/(a/)?N\] $")
 PASSWORD = re.compile(rb"\(Enter to cancel\): $")
-SUDO = re.compile(rb"\[sudo\] password for \w+: $")
+# The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
+# "Password: " on a line of its own (seen in the VM, 1 Dec)
+SUDO = re.compile(rb"(\[sudo\] [^\r\n\[\]]{1,80}|(^|\n)Password): $")
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
        ".bash_history", ".python_history", ".local/share/osyr/box/lists")   # what a conversation writes by itself; not "the machine changed"
 TEXT_MAX = 65536
@@ -250,10 +252,32 @@ def conversation():
         return []
 
 
+def converse_only(share, variant):
+    """The real image mode (bench/realvm.py): the machine was set up and is photographed as
+    root from outside the conversation; here only the conversation, as the user, on the real
+    chat. This process is the harness, not the machine: it is left out of the photographs
+    (OSYR_BENCH_HARNESS, which the chat does not inherit) and does not call itself python3."""
+    try:
+        with open("/proc/self/comm", "w") as f:
+            f.write("bench-driver")
+    except OSError:
+        pass
+    os.environ.pop("OSYR_BENCH_HARNESS", None)
+    password = variant.get("setup", {}).get("machine", {}).get("system", {}).get("password", "osyr")
+    t0 = time.time()
+    finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password)
+    result = {"id": variant["id"], "finished": finished, "seconds": round(time.time() - t0, 1), "asked": asked,
+              "messages": conversation(), "terminal": terminal[-6000:]}
+    with open(os.path.join(share, "result.json"), "w") as f:
+        json.dump(result, f, ensure_ascii=False)
+
+
 def main():
     share = sys.argv[1]
     with open(os.path.join(share, "variant.json")) as f:
         variant = json.load(f)
+    if "--converse" in sys.argv[2:]:
+        return converse_only(share, variant)
     setup(variant)
     named = [f["path"] for f in variant.get("setup", {}).get("files", [])]
     named += re.findall(r"(?<![\w~])/[\w./-]+", " ".join(x for x in variant.get("expect", {}).get("state", [])
