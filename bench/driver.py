@@ -24,7 +24,9 @@ ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
 PROMPT = re.compile(rb"(^|\n)\s*> $")
 ASK = re.compile(rb"\[y/(a/)?N\] $")
 PASSWORD = re.compile(rb"\(Enter to cancel\): $")
-SUDO = re.compile(rb"\[sudo\] password for \w+: $")
+# The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
+# "Password: " on a line of its own (seen in the VM, 1 Dec)
+SUDO = re.compile(rb"(\[sudo\] [^\r\n\[\]]{1,80}|(^|\n)Password): $")
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
        ".bash_history", ".python_history", ".local/share/osyr/box/lists")   # what a conversation writes by itself; not "the machine changed"
 TEXT_MAX = 65536
