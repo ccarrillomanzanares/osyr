@@ -20,12 +20,14 @@ Without KVM the whole run takes about two hours, nearly all of it in the vm phas
 piece, ONLY=name,name runs only those parts (make test-vm ONLY=models,firstboot):
   vm       the sections of tests/vm-checks.sh ('# --- [name]'), and 'firstboot'
   install  'install' (encrypted and plain installs and their boots) and 'update-image'
-           (the plain install, then the image update on it)
+           (the plain install, then the image update on it; its file-by-file checks,
+           update-image-files-*, mount the image's root with sudo and are skipped without it)
 The native phase has no parts and is skipped by 'all' when ONLY is given. Before publishing,
 the whole run.
 """
 import glob
 import json
+import lzma
 import os
 import pty
 import re
@@ -849,11 +851,85 @@ def install():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+FILES_MARK = "usr/share/osyr/file-update-test"  # a file only the file-by-file version has
+FILES_CHANGED = "usr/lib/os-release"              # a file of the image, longer in that version
+FILES_DAMAGED = "etc/osyr/update.conf"            # the test edits it in the VM: always downloaded
+
+
+def files_release(tmp, www, commit):
+    """The image under test as a version published file by file (scripts/image-files.py,
+    as scripts/publish.sh files_build runs it): its root mounted read-only with two changes
+    on top (an overlay: one new file, one longer), the list and the objects written to www.
+    Returns {"list": path, "sha": {path: sha256}, "csize": {path: object size}} for the
+    three FILES_* paths, or None without sudo (mounting needs it)."""
+    try:
+        if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+            raise OSError("sudo asks for a password")
+    except OSError as e:
+        say(f"SKIP update-image-files-*: the file-by-file update is not tried ({e}; "
+            "making its list needs the image's root mounted, with sudo)")
+        return None
+    with open(IMAGE, "rb") as f:  # partition 2 of the MBR table, as publish.sh reads it
+        entry = f.read(512)[446 + 16:446 + 32]
+    lba, n = struct.unpack("<II", entry[8:16])
+    low, up, work, new = (f"{tmp}/files-{x}" for x in ("image", "upper", "work", "root"))
+    for d in (low, up, work, new):
+        os.makedirs(d)
+    mounted = []
+    try:
+        subprocess.run(["sudo", "mount", "-o", f"ro,loop,noload,offset={lba * 512},sizelimit={n * 512}",
+                        IMAGE, low], check=True, capture_output=True)
+        mounted.append(low)
+        subprocess.run(["sudo", "mount", "-t", "overlay", "overlay", "-o",
+                        f"lowerdir={low},upperdir={up},workdir={work}", new], check=True, capture_output=True)
+        mounted.append(new)
+        subprocess.run(["sudo", "sh", "-c", f"echo 'file-by-file v99' > '{new}/{FILES_MARK}' && "
+                        f"echo OSYR_TEST=v99 >> '{new}/{FILES_CHANGED}'"], check=True, capture_output=True)
+        subprocess.run(["sudo", "python3", "-B", f"{ROOT}/scripts/image-files.py", "build", new, www,
+                        "--commit", commit], check=True, capture_output=True)
+    finally:
+        for d in reversed(mounted):
+            subprocess.run(["sudo", "umount", d], capture_output=True)
+        # what root wrote: the overlay's layers go, the list and the objects become ours
+        subprocess.run(["sudo", "rm", "-rf", up, work], capture_output=True)
+        subprocess.run(["sudo", "chown", "-R", f"{os.getuid()}:{os.getgid()}", www], capture_output=True)
+    lst = f"{www}/osyr-{commit[:12]}.files.xz"
+    out = {"list": lst, "sha": {}, "csize": {}}
+    for line in subprocess.run(["xz", "-dc", lst], capture_output=True, text=True, check=True).stdout.split("\n"):
+        f = line.split("\t")
+        if len(f) == 11 and f[0] == "f" and f[10] in (FILES_MARK, FILES_CHANGED, FILES_DAMAGED):
+            out["sha"][f[10]], out["csize"][f[10]] = f[6], int(f[7])
+    if len(out["sha"]) != 3:
+        raise ValueError(f"the list of files lacks one of the test's paths: {sorted(out['sha'])}")
+    return out
+
+
+def damage_object(www, sha, csize):
+    """Replaces a published object with the xz of another content, of the same size as
+    the listed one: only its sha256 gives it away."""
+    path = f"{www}/objects/{sha[:2]}/{sha}.xz"
+    good = lzma.decompress(open(path, "rb").read())
+    for i in range(len(good)):
+        for c in b"xyz#":
+            bad = lzma.compress(good[:i] + bytes([c]) + good[i + 1:], preset=6)
+            if good[i] != c and len(bad) == csize:
+                open(path, "wb").write(bad)
+                return
+    raise ValueError("no damaged object of the same size was found")
+
+
 def update_image_test(tmp, disk):
     """osyr update image on the installed (unencrypted) disk: a new version in slot B
     with the password, the wifi and a changed setting kept; rolling back; and a broken B
     that does not boot falls back to A by itself. The "new" image is the same one, signed
-    by a test key and announced with a later commit (the one from serve_repo)."""
+    by a test key and announced with a later commit (the one from serve_repo).
+
+    Then the same version published file by file (files_release: the manifest gains FILES
+    and the root it lists has two files changed, so the path that made a slot shows in
+    it): the small estimate, B built from A's files plus the downloaded objects, its boot
+    with the state kept. The last update, of the whole image, then starts from B and has
+    a damaged object in the way: it must say so and write the whole image all the same.
+    Without sudo that part is skipped and the last update is the one from A, as before."""
     www = f"{tmp}/www"
     os.makedirs(www, exist_ok=True)
     serve_repo(tmp)
@@ -863,19 +939,35 @@ def update_image_test(tmp, disk):
     subprocess.run(f"xz -T0 -1 -c '{IMAGE}' > '{xz}'", shell=True, check=True)
     key = f"{tmp}/testkey"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key], check=True)
-    def manifest(small):
+    def manifest(small, files=None):
         # small: with osyr-update.img.xz (the root without models); otherwise, only the whole image
+        # files: with the list of files_release (FILES, FILES_SHA256, FILES_SIZE, OBJECTS)
         subprocess.run(["python3", f"{ROOT}/scripts/image-manifest.py", IMAGE, xz, "v99.0.0-test", newer,
-                        f"{xz}.manifest", "--key", key] + (["--update", f"{www}/osyr-update.img.xz"] if small else []),
-                       check=True, capture_output=True)
+                        f"{xz}.manifest", "--key", key] + (["--update", f"{www}/osyr-update.img.xz"] if small else [])
+                       + (["--files", files["list"]] if files else []), check=True, capture_output=True)
     manifest(True)
+    try:
+        files = files_release(tmp, www, newer)
+        if files:
+            report("update-image-files-release", True)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        files = None
+        report("update-image-files-release", False,
+               f"{e} {(getattr(e, 'stderr', None) or b'')[-300:].decode(errors='replace')}")
     listed = re.search(r"^MODELS=(.*)$", open(f"{xz}.manifest").read(), re.M)[1]
     sums = {p: d for p, d, _ in (x.rsplit(":", 2) for x in listed.split(","))}
     pub = open(key + ".pub").read().split()
     port = free_port()
+    httplog = f"{RESULTS}/update-image-http.log"  # every request: what an update downloaded
     http = subprocess.Popen(["python3", "-m", "http.server", str(port), "--bind", "0.0.0.0", "--directory", www],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.DEVNULL, stderr=open(httplog, "w"))
     host = f"http://10.0.2.2:{port}"
+
+    def served(since):
+        """[(path, status)] of the requests logged after that offset of the log."""
+        with open(httplog) as f:
+            f.seek(since)
+            return re.findall(r'"GET (\S+) HTTP/[0-9.]+" (\d+)', f.read())
     q = None
     try:
         q, s = qemu_boot(tmp, [(disk, False)], name="upd-a")
@@ -951,22 +1043,85 @@ def update_image_test(tmp, disk):
         if not ok:
             return
 
+        # The same version published file by file. A runs, B holds the root written above.
+        cur = "a"
+        if files:
+            manifest(True, files)
+            out = serial_run(s, f"{sudo} osyr update image check; echo RC=$?", 600)
+            m = re.search(r"New OSYR version: v99\.0\.0-test \(about ([0-9.]+) MB to download\)", out)
+            report("update-image-files-check", "RC=0" in out and m is not None and float(m[1]) < 20, out[-400:])
+            before = os.path.getsize(httplog)
+            out = apply("update-image-files-apply")
+            got = re.search(r"(\d+) files from this system, (\d+) downloaded \(([0-9.]+) MB\)", out)
+            report("update-image-files-apply", "RC=0" in out and got is not None
+                   and "Building the new system on /dev/vda3 from this one" in out
+                   and "Checking every file of the new system" in out and "is ready (system B" in out
+                   and not re.search(r"not possible|Downloading OSYR|Writing the new system|Copying ", out),
+                   out[-500:])
+            # what the web server was asked for: the list and a few objects, no image
+            asked = served(before)
+            objects = {p for p, _ in asked if p.startswith("/objects/")}
+            wanted = {"/objects/%s/%s.xz" % (d[:2], d) for p, d in files["sha"].items() if p != FILES_DAMAGED}
+            size = sum(os.path.getsize(www + p) for p in objects if os.path.exists(www + p))
+            report("update-image-files-download", got is not None and wanted <= objects
+                   and len(objects) <= int(got[2]) and size < 20e6
+                   and all(code == "200" for p, code in asked if p in objects)
+                   and ("/" + os.path.basename(files["list"]), "200") in asked
+                   and not any(p.endswith(".img.xz") for p, _ in asked),
+                   f"{len(objects)} objects, {size} bytes; {sorted(set(asked) - {(p, '200') for p in objects})}")
+            if "RC=0" in out and got is not None:
+                ok = reboot()
+                time.sleep(20 if ok else 0)  # osyr-boot-ok after multi-user
+                out = serial_run(s, f"findmnt -no SOURCE /; cat /{FILES_MARK}; grep OSYR_TEST /{FILES_CHANGED}; "
+                                    f"{sudo} cat /var/lib/iwd/test.psk; grep ^CTX /etc/osyr/llama.conf; "
+                                    f"grep SLOT /etc/osyr/install.conf; {sudo} mount /dev/vda1 /mnt; "
+                                    f"head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt; findmnt -no SOURCE /home",
+                                 120) if ok else s.text()
+                open(f"{RESULTS}/update-image-files-b.txt", "w").write(out)
+                on_b = ok and re.search(r"^/dev/vda3$", out, re.M) is not None
+                report("update-image-files-boots-b", on_b, out[-300:])
+                report("update-image-files-changed", on_b and re.search(r"^file-by-file v99$", out, re.M) is not None
+                       and re.search(r"^OSYR_TEST=v99$", out, re.M) is not None, out[-300:])
+                report("update-image-files-kept-state", on_b and "test-psk" in out and "CTX=8192" in out
+                       and re.search(r"^/dev/vda4$", out, re.M) is not None, out[-300:])
+                report("update-image-files-confirmed", on_b and re.search(r"^slot=b$", out, re.M) is not None
+                       and re.search(r"^try=$", out, re.M) is not None and "SLOT=b" in out, out[-300:])
+                if not ok:
+                    return
+                cur = "b" if on_b else "a"
+
         # A new version that does not boot (no kernel): GRUB boots the previous one and does not try it again.
-        # This time with the whole image (manifest without the small one, like those of v0.27)
-        manifest(False)
+        # This time with the whole image (manifest without the small one, like those of v0.27). After the
+        # file-by-file update it goes from B to A, and the manifest still has the list, with one of the
+        # objects this machine needs damaged: the update says so and writes the whole image.
+        new = "a" if cur == "b" else "b"
+        part = {"a": "/dev/vda2", "b": "/dev/vda3"}
+        if files:
+            damage_object(www, files["sha"][FILES_DAMAGED], files["csize"][FILES_DAMAGED])
+        manifest(False, files)
         out = apply("update-image-apply2")
         report("update-image-full", "RC=0" in out and "Copying" not in out
                and re.search(r"Downloading OSYR v99.0.0-test \([3-9]\.[0-9] GB", out) is not None, out[-300:])
+        if files:
+            # the slot is the whole image's root: without the two files of the list (/boot: root only)
+            out2 = serial_run(s, f"{sudo} mount -o ro {part[new]} /mnt; ls /mnt/{FILES_MARK}; "
+                                 f"grep -c OSYR_TEST /mnt/{FILES_CHANGED}; {sudo} ls /mnt/boot/bzImage; "
+                                 f"{sudo} umount /mnt", 60)
+            report("update-image-files-damaged", "RC=0" in out
+                   and re.search(rf"Updating file by file was not possible \(the downloaded {FILES_DAMAGED} is not "
+                                 r"the file in the signed list\): downloading the whole system", out) is not None
+                   and "No such file" in out2 and re.search(r"^0$", out2, re.M) is not None
+                   and re.search(r"^/mnt/boot/bzImage$", out2, re.M) is not None, out[-600:] + out2[-300:])
         if "RC=0" not in out:
             report("update-image-fallback", False, out[-300:])
             return
-        serial_run(s, f"{sudo} mount /dev/vda3 /mnt && {sudo} rm /mnt/boot/bzImage; {sudo} umount /mnt", 60)
+        serial_run(s, f"{sudo} mount {part[new]} /mnt && {sudo} rm /mnt/boot/bzImage; {sudo} umount /mnt", 60)
         ok = reboot()
         out = serial_run(s, f"findmnt -no SOURCE /; {sudo} mount /dev/vda1 /mnt; head -3 /mnt/osyr/grub/grubenv; "
                             f"{sudo} umount /mnt", 60) if ok else s.text()
         open(f"{RESULTS}/update-image-fallback.txt", "w").write(out)
-        report("update-image-fallback", ok and re.search(r"^/dev/vda2$", out, re.M) is not None
-               and re.search(r"^slot=a$", out, re.M) is not None and re.search(r"^try=$", out, re.M) is not None,
+        report("update-image-fallback", ok and re.search(rf"^{part[cur]}$", out, re.M) is not None
+               and re.search(rf"^slot={cur}$", out, re.M) is not None and re.search(r"^try=$", out, re.M) is not None,
                out[-300:])
     finally:
         if q and q.poll() is None:
