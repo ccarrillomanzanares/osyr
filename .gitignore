@@ -12,3 +12,4 @@ models/whisper/
 models/piper/
 # models that are measured and do not go into the image
 models/candidates/
+.claude/
