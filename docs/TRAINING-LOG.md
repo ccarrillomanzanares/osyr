@@ -712,3 +712,12 @@ The instance was up about an hour (07:47 to 08:48), terminated and confirmed gon
 - **For the training:** call `ui display extend` when the user says both screens show the same, whatever the list looks like; "disconnect" is never followed by `bt remove`; do the scheduling instead of describing it.
 
 **Not measured:** nothing was run. The conversations that pass were not read whole, so a pass got the wrong way would not have been seen. One thing seen in passing and not decided: in some of the 35B's passing runs of `daily-script-timer` the crontab also gets an `@reboot` line (or a timer with `OnBootSec`), which runs the script at every start; the user's "also after I restart" did not ask for that, and the family does not check it.
+
+## 1 December 2026 (evening) — the image test on a rented instance with Ubuntu 24.04, and the nightly test
+
+The full test of the published image (v0.35.0, `9d4fd34`) on a Lambda instance with KVM and Ubuntu 24.04 (`gpu-base-24-04`), with go-ahead: **261 of 262**, in about 50 minutes. Both faults of the 22.04 try are gone (`systemd-run` and `e2fsck`), and the file-by-file update checks ran and passed. The three checks that failed (`admin-drives`, `timers-system`, `sandbox-cases`) share one cause, again the instance's and not OSYR's: its bubblewrap 0.9 has no `--overlay-src`. `remote/image-test.sh` (in `~/lambda-run`, outside the repository) now builds bubblewrap 0.11 when the instance's lacks it; not tried yet.
+
+The instance was up 1 h 28 min, terminated and confirmed gone by the API, no filesystem. Spent: about 0.02 % of the budget; about 0.19 % in total.
+
+**From tonight the test runs by itself** (authorised by Carlos on 30 Nov, for this test only): the timer `osyr-night-test` runs `~/lambda-run/night-check.sh` at 02:00; if the image published on ccmai.org has not been tested yet, it starts an instance, tests, terminates it and checks that it is gone, with the watchdog every five minutes and a hard limit of 110 minutes. The result goes by mail, held until 08:30 (no mail at night, Carlos, 30 Nov).
+
