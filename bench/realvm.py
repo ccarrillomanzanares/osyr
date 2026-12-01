@@ -557,10 +557,12 @@ def main():
     with open(script_path) as f:
         script = json.load(f)
     port = free_port()
-    model = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "scripted_model.py"), str(port), script_path],
+    label = o.label or os.path.splitext(os.path.basename(script_path))[0]
+    os.makedirs(os.path.join(o.dir, label), exist_ok=True)
+    model = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "scripted_model.py"), str(port), script_path,
+                              os.path.join(o.dir, label, "model.jsonl")],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        label = o.label or os.path.splitext(os.path.basename(script_path))[0]
         result, verdict, times = run_variant(o.dir, variant, script, port, label)
     finally:
         model.kill()

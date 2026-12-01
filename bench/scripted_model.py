@@ -3,12 +3,12 @@
 tool calls and words it is given, in order. For proving the benchmark's machinery (the
 real image mode, bench/realvm.py) end to end without a model.
 
-    scripted_model.py PORT SCRIPT.json
+    scripted_model.py PORT SCRIPT.json [LOG.jsonl]
 
 SCRIPT is a list with one list of steps per user turn; a step is {"shell": "command"},
 {"call": NAME, "args": {...}} or {"say": "text"}. Within a turn, the reply to each request
 is the next step (counted by the assistant messages since the user's last one); after the
-last step it says "Done.". Every request is appended to SCRIPT.log.jsonl beside it.
+last step it says "Done.". Every request is appended to LOG (default: SCRIPT.log.jsonl).
 Standard library only.
 """
 import json
@@ -44,7 +44,7 @@ def chunks(step, n):
                timings={"predicted_n": 10, "predicted_per_second": 50.0})
 
 
-def serve(port, script_path):
+def serve(port, script_path, log_path=None):
     with open(script_path) as f:
         script = json.load(f)
     count = [0]
@@ -80,7 +80,7 @@ def serve(port, script_path):
             req = json.loads(body or b"{}")
             count[0] += 1
             step = step_for(script, req.get("messages", []))
-            with open(script_path + ".log.jsonl", "a") as f:
+            with open(log_path or script_path + ".log.jsonl", "a") as f:
                 f.write(json.dumps({"n": count[0], "step": step, "messages": req.get("messages", [])[1:]}) + "\n")
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -93,4 +93,4 @@ def serve(port, script_path):
 
 
 if __name__ == "__main__":
-    serve(int(sys.argv[1]), sys.argv[2])
+    serve(int(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
