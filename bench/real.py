@@ -376,7 +376,8 @@ def main():
             with open(results, "a") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             print(f"[{i + 1}/{len(todo)}] {'pass' if verdict['pass'] else 'FAIL'} {v['id']} ({v['lang']}"
-                  f"{' voice' if v['mode'] == 'voice' else ''}, {verdict['seconds']} s)"
+                  f"{' voice' if v['mode'] == 'voice' else ''}, {verdict['seconds']} s"
+                  f"{', the result left on the machine by an earlier call' if res.get('reused') else ''})"
                   + ("" if verdict["pass"] else f": {verdict['failed'][0]}"), flush=True)
     finally:
         # whatever happened, the machine is left as it was found the first time this label ran

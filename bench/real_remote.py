@@ -23,6 +23,7 @@ this file too: nothing of the user's is read or written.
 
 Only the standard library of the image's Python. Nothing here needs root.
 """
+import fcntl
 import glob
 import json
 import os
@@ -200,10 +201,26 @@ def conversation(folder):
         return []
 
 
+def conversation_result(work):
+    """The result a run left in its folder, if it held a conversation."""
+    try:
+        with open(os.path.join(work, "result.json")) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return old if old.get("messages") or old.get("terminal") else None
+
+
 def run(job):
     import driver
     variant = job["variant"]
     work = os.path.join(HERE, "runs", re.sub(r"[^\w.-]", "-", f"{variant['id']}-run{job.get('run', 0)}"))
+    # A conversation that ended here while nobody was listening (the connection dropped, or the
+    # caller stopped) counts: its result is given, not made again
+    old = conversation_result(work)
+    if old is not None:
+        old["reused"] = True
+        return old
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     os.makedirs(os.path.join(HERE, "home"), exist_ok=True)
@@ -262,11 +279,17 @@ def main():
         shot = photo()
         out = {"photo": shot, "settings": settings(shot), "ai": data("ai", "status"),
                "power": data("sys", "power"), "thermal": data("sys", "thermal")}
-    elif what == "run":
-        out = run(json.load(sys.stdin))
-    elif what == "restore":
-        now, wrong = put_back(json.load(sys.stdin))
-        out = {"end": now, "not_restored": wrong}
+    elif what in ("run", "restore"):
+        # One at a time: a run whose caller went away goes on here and puts its own settings
+        # back; a 'restore' sent meanwhile waits for it instead of changing the machine under
+        # a conversation (it happened once: the brightness jumped back during one)
+        with open(os.path.join(HERE, "lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if what == "run":
+                out = run(json.load(sys.stdin))
+            else:
+                now, wrong = put_back(json.load(sys.stdin))
+                out = {"end": now, "not_restored": wrong}
     else:
         print(__doc__, file=sys.stderr)
         return 2
