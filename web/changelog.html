@@ -57,6 +57,15 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.35.3 — 2026-12-01</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li><code>osyr ai usage</code> shows the tokens the assistant has used with each provider and model (today, the last 7 and 30 days), with the local model apart. It counts what this computer sent through OSYR, not other uses of the same API key. The assistant uses it when asked how much has been spent.</li></ul>
+<h3>fixes</h3>
+<ul><li>The output tokens of an external provider were counted too low, and as 0 when the answer only called a tool: they are now taken from what the provider reports.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.35.2 — 2026-12-01</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
