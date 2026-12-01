@@ -263,7 +263,7 @@ def run(job):
 def warm():
     """The local model's fixed prompt, processed and saved the way osyr-chat does it when it opens
     (warm_prefix), only without its five-minute limit. On a slow computer (the 2014 laptop: about
-    13 minutes) that limit is always passed, nothing is saved, and every new conversation starts by
+    12 minutes) that limit is always passed, nothing is saved, and every new conversation starts by
     processing the whole fixed prompt again, which with the first message passes the chat's own
     limit of ten minutes now and then ("ERROR: timed out"). Saved once, every chat restores it.
     Returns whether it is saved now."""

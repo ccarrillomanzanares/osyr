@@ -737,6 +737,17 @@ Decided by Carlos on 30 Nov: OSYR gets a cron service. BusyBox already had `cron
 - The image of `9d4fd34` (1 Dec, 01:53: the agent's longer list of commands, the six new families, the file-by-file update switched off) passed the full test whole, 253 of 253. Not published.
 - Published as **v0.34.0** on 30 Nov. The OVA followed the same night, booted in QEMU before. The 2014 laptop was updated from v0.33.0 with `/update` (system A to B, restarted by Carlos) and cron ran a user's line there within the minute. Not checked: that the table survives an image update in the install test (only the list was extended).
 
+## The benchmark on a real laptop (1 Dec)
+
+- **`bench/real.py`** runs benchmark variants on a real machine over ssh, as its user, nothing as root: the same families, driver, turns, confirmation answers and verifier as the pretend machine. Each variant runs whole on the machine (`bench/real_remote.py`): note the settings, set the pretend machine's starting ones (brightness, volume, both mutes, Bluetooth), photograph, talk to the real `osyr-chat`, photograph, put everything back. What cannot be set is taken as it is (the wifi, the temperature, a missing battery) or the variant is skipped with the reason (files, root, devices that are not there). `--local` uses the machine's own model without touching the user's settings. Format: "Real machine" in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md); tests in `tests/bench_cases.py`.
+- **First use, the 2014 laptop (v0.35.0, its own 4B):** 13 level-1 families, 31 conversations, 24 pass; on the pretend machine the same variants pass every time. Settings put back after each one and checked at the end. Details in [TRAINING-LOG.md](TRAINING-LOG.md), 1 Dec (evening).
+- **The doubles behave like the hardware** for every command these families use (brightness, volume, mutes, Bluetooth, network, temperature). One difference fixed: `osyr sys power` in a session said "profile not applied", which a booted OSYR never says (`sandbox/inside.sh`).
+- **Found, for Carlos to decide:**
+  - **No battery:** the 4B said "fully charged" or "100 %" on a laptop with no battery (3 of 3 wrong). No scenario has a machine without one; `osyr sys power` only gives `"battery": null`. Either a hint there ("no battery") or a variant in `read-battery`, or both.
+  - **The local model's warm-up never saves on a slow computer:** osyr-chat gives the fixed prompt 5 minutes; the A8 needs about 12, so every new chat processes it again and the first answer can pass the chat's own 10-minute limit (`ERROR: timed out`, seen once). Saved once (by the bench, with osyr-chat's own code and a longer limit), chats there start in seconds. A longer limit for that one request in `warm_prefix` would do it.
+  - **The laptop's remote provider (Ollama Cloud) answers 401:** its key no longer works, so its agent has no working model unless switched to the local one.
+  - The laptop restarted once during the runs (about 20:22), cause unknown (the journal is not kept).
+
 ## v0.33.0 published (24 Nov)
 
 - **Published on 24 Nov** from the image of `33182da` (`DIRTY=no`): `osyr.img.xz`, `osyr-update.img.xz`, the signed manifest and `osyr.ova`, with the signed tag `v0.33.0` on that commit, pushed to GitHub. It carries everything marked "in v0.33.0" above. The version before it, v0.32.0 (`9ebee2b`), is kept in `build/prev-9ebee2b-*`.

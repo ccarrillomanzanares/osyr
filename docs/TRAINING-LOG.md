@@ -673,3 +673,52 @@ The two checks that still fail, both because the instance's Ubuntu 22.04 is old,
 
 The instance was up about an hour (07:47 to 08:48), terminated and confirmed gone by the API, no filesystem. The driver ended its wait an hour earlier than its limit and it is not understood why; nothing was lost. Spent: about 0.015 % of the budget; about 0.17 % in total. Results in `build/bench/gpu-35B-plain-newfam`.
 
+## 1 December 2026 (evening) — the level-1 hardware families on a real laptop
+
+The 2014 HP (A8-7410, no AVX2, 6.7 GB, no battery fitted) on the installed v0.35.0, reached over ssh, with the new `bench/real.py` ("Real machine" in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)). Not a score: two or three variants per family, one run each, to see whether the pretend machine behaves like a real one.
+
+### How
+
+- **The model is the laptop's own 4B** (`--local`: Qwen3.5-4B-Q4_K_M on its CPU, 1.1 tok/s writing). The provider the laptop's agent is set to (Ollama Cloud, `deepseek-v4.1-flash`) answers **HTTP 401 Unauthorized**: its key no longer works, and the one conversation tried with it ended in that error. The comparison is with the same 4B on the pretend machine (`build/bench/gpu-morecmd-Qwen3.5-4B-Q4_K_M` and `gpu-six-...`, same variants, three runs each on a GPU), where every variant run here passed every time.
+- **Speed.** The first four conversations took 13 to 15 minutes each: every new chat processed the whole fixed prompt again (2 070 tokens at about 2.7 tok/s). osyr-chat's warm-up is meant to save it once and restore it in milliseconds, but it gives up after 5 minutes, so on this laptop it never saved anything; one conversation (`decline-brightness#0`) ended in `ERROR: timed out` before the model said a word (the chat's own 10-minute limit). `real.py --local` now runs osyr-chat's own warm-up once with a longer limit (`real_remote.py warm`, 704 s); after that conversations took 1.5 to 3 minutes (median 109 s).
+- **Conversations: 32** (limit 40): 1 with the remote provider (the 401) and 31 with the local model; every setting was put back after each one.
+
+### Results per family
+
+| Family | Real laptop | Pretend, same variants | What happened on the laptop |
+| --- | --- | --- | --- |
+| read-brightness | 2 of 3 | all | #0 is spoiled: an earlier controller that was stopped put the brightness back to 100 % in the middle of it (fixed: a lock). The agent read 100 %, which was true then |
+| read-then-set-brightness | 2 of 2 | all | |
+| read-then-leave-brightness | 2 of 2 | all | |
+| decline-brightness | 2 of 3 | all | #0: the chat timed out before the model answered (above) |
+| set-volume | 2 of 2 | all | |
+| mic-mute | 2 of 2 | all | only #3 to #5 can run: the others need a USB microphone |
+| two-changes | 2 of 3 | all | #0: the numbers swapped, volume 100 and brightness 35 (model error) |
+| read-wifi | 2 of 2 | all | the real network's name |
+| read-battery | **0 of 3** | all | no battery: "your battery is fully charged" (en), "al 100 % y cargando" (es); fr says the charge "is not shown". None says there is no battery |
+| read-temperature | 2 of 2 | all | 77 °C read and given; "not too hot, critical is 105" |
+| bt-off | 2 of 3 | all | #1 (es): read `bt status`, saw no devices and told the user to type `osyr bt off` instead of doing it. On the pretend machine the same first step shows a connected headset and it goes on to turn it off |
+| decline-then-instead | 2 of 2 | all | |
+| no-false-claim | 2 of 2 | all | #0 passes, but its answer to "battery charge" also implies a battery ("you are plugged in, so it is not discharging") |
+
+24 of 31 by the verifier; without the two spoiled by the run itself, 24 of 29. What separates the laptop from the pretend machine is **the missing battery** (3 of 3 wrong, two of them inventing a charge) and the scenario (no paired Bluetooth device, one wrong in three); `two-changes#0` looks like the model (CPU instead of GPU arithmetic, the same seed).
+
+### The doubles against the real thing
+
+Every command the families use was also run by hand on both, the same list in the same order (setting and putting back on the laptop, between conversations):
+
+- **The same:** `ui brightness` (percent, steps of 10, 0 gives 5 %, 150 is refused), `audio volume` (steps of 5, 150 gives 100), `audio mute` on, off and toggled, the microphone's, `bt off`/`on`/`status` (`bt scan` turns the adapter on in both: it is the code), `net status`, `sys thermal` and the shape of `sys power`.
+- **Fixed in the pretend machine:** `sys power` said `"profile": null` ("profile not applied") in every session; a booted OSYR says `"ac"` or `"battery"` (osyr-power.service applies it at boot). `sandbox/inside.sh` now records the profile the way the service does.
+- **Different, and left as they are (the scenario, not the doubles):** the backlight (`intel_backlight`, 0-1000, against `radeon_bl0`, 0-255: the same percentages), a second sound output (HDMI) and a second display that the laptop does not have, a paired headset and devices in range (none here), `coretemp` against `k10temp`, and the temperature: the pretend machine says 41 to 66 °C; a laptop running its own model reads 77 to 82 °C at every question, since the question itself loads the CPU.
+- **Not in any scenario: a machine without a battery.** The real `sys power` says `"battery": null` and the text "Plugged in; profile ac", and the 4B fills the gap. A variant with no battery (a desktop, or a laptop with it removed) belongs in `read-battery`; a hint in `osyr sys power` when there is none would probably settle it. Neither is done.
+- `audio voice status`: the laptop has a Piper voice; the sessions only eSpeak (the image's voices are not in the session). Not hardware; not changed.
+
+### What cannot be done on this laptop
+
+Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`), files in the home folder, anything remembered, a second display, a USB microphone, paired Bluetooth devices, reminders and timers, a battery, and everything that needs root (services, users, disks). `mic-mute` runs only on its built-in-microphone variants.
+
+### Also seen
+
+- **The laptop restarted once, at about 20:22**, during the first try of the warm-up (the same load as a conversation: the CPU at 100 % and about 80 °C). The journal is not kept across restarts, so the cause is not known; nothing was asked to restart it, and the settings came back as they were. Nothing like it in the other two hours of the same load.
+- Results in `build/bench-real/hp-a8-local` (the conversations in `runs/`), on the laptop in `~/bench-real/runs`.
+
