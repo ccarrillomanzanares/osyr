@@ -779,3 +779,7 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
   published commit), so the checks and the test update carried later changes. `lambda-imagetest.sh` now copies a
   checkout of the published commit (`TEST_COMMIT` from `night-check.sh`).
 - v0.35.4 published at 07:38 (Claude through the Messages API with a 1-hour prompt cache, `osyr ai usage` summary).
+- Real image mode on Lambda prepared (`bench/slotgate.py`, `realvm.py bench --server`, `~/lambda-run/lambda-realimage.sh`):
+  ten families, 4B then 35B, 300 conversations each. The launch at 20:01 was refused by Lambda (no A6000 capacity
+  in any region); nothing was started. Left for 3 Dec by Carlos's choice.
+- Claude's prompt cache tried against the real API on the laptop: 86 % of the input read from the cache (MILESTONE-0).
