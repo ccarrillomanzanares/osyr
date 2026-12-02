@@ -8,11 +8,24 @@ OSYR image in a virtual machine instead of the pretend system (docs/BENCH-TASK-F
     realvm.py run FAMILY N SCRIPT.json [--dir D]  one variant from the saved machine, with a
                                                   scripted model (bench/scripted_model.py)
                                                   standing in for the model; prints the verdict
+    realvm.py run FAMILY N --server HOST:PORT [--slot K] [--seed S]
+                                                  the same with a real model: a llama-server
+                                                  that is already running (its slot K)
+    realvm.py bench --server HOST:PORT[,...] [--slots N] [--only TEXT] [--split S]
+                    [--variants N] [--runs N] [--label NAME] [--out DIR] [--dir D]
+                                                  the benchmark's run, as bench/run.py's, on the
+                                                  families this mode can make real: one VM at a
+                                                  time per model slot (N slots on each server,
+                                                  default 1), results in OUT/LABEL as run.py
+                                                  writes them (results.jsonl, runs/, report.md);
+                                                  repeated with the same label it goes on
     realvm.py plan FAMILY N                       what would be made real (and what cannot)
 
 D defaults to build/realvm-work. Without KVM a boot takes minutes and each variant some more;
-with KVM the restore takes seconds. One VM at a time here; several at once is a loop over
-'run' with --dir copies of nothing but the per-variant overlay (see the design).
+with KVM the restore takes seconds. Every VM has its own overlay and its own sockets, and
+reaches the model through a gate of its own (bench/slotgate.py), so several run at once from
+the same saved machine. The memory and processors of the VMs (OSYR_REALVM_MEM, OSYR_REALVM_SMP)
+must be the same for 'prepare' and for what runs from it.
 
 Pieces: plan() (variant -> what to make real), photo_from_raw() (the guest's raw facts -> the
 photograph verify.py reads, in the doubles' shapes), VM (QEMU, its serial console and monitor).
@@ -30,6 +43,8 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -37,6 +52,8 @@ ROOT = os.path.dirname(HERE)
 DOUBLES = os.path.join(ROOT, "tests", "doubles")
 sys.path.insert(0, HERE)
 import families  # noqa: E402
+import report  # noqa: E402
+import slotgate  # noqa: E402
 import verify  # noqa: E402
 
 ME_HOME = "/home/osyr"
@@ -46,6 +63,8 @@ ENABLED = ("enabled", "enabled-runtime", "static", "alias", "indirect", "generat
 # machine.system keys made real here; the rest of a family's system is not yet (the run refuses it)
 REAL_SYSTEM = ("password", "services", "users")
 NOT_REAL_SYSTEM = ("up_minutes",)      # copied, cannot be real (a VM's own uptime)
+# families 'bench' leaves to the doubles although nothing in their plan is refused
+ON_THE_DOUBLES = {"no-internet-service-stopped": "stays on the doubles: its wifi cannot be real (decided 1 Dec)"}
 
 
 def doubles():
@@ -334,13 +353,12 @@ class VM:
         self.work, self.mem = work, mem or os.environ.get("OSYR_REALVM_MEM", "3G")
         self.smp = smp or os.environ.get("OSYR_REALVM_SMP", "4")
         self.kvm = os.access("/dev/kvm", os.W_OK)
-        self.proc = None
+        self.proc = self.socks = None
 
     def start(self, disk, incoming=None, log="qemu.log"):
-        ser, mon = f"{self.work}/serial.sock", f"{self.work}/monitor.sock"
-        for p in (ser, mon):
-            if os.path.exists(p):
-                os.unlink(p)
+        # each VM its own sockets, in a short path (a socket's path has a length limit)
+        self.socks = tempfile.mkdtemp(prefix="rvm-", dir="/tmp")
+        ser, mon = f"{self.socks}/serial.sock", f"{self.socks}/monitor.sock"
         cmd = ["qemu-system-x86_64", *(["-enable-kvm", "-cpu", "host"] if self.kvm else []),
                "-m", self.mem, "-smp", self.smp, "-drive", f"file={disk},format=qcow2,if=virtio",
                "-device", "qemu-xhci,id=xhci", "-display", "none",
@@ -402,6 +420,9 @@ class VM:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
+        if self.socks:
+            shutil.rmtree(self.socks, ignore_errors=True)
+            self.socks = None
 
 
 # --- prepare and run --------------------------------------------------------------------
@@ -472,8 +493,9 @@ def prepare(work, image):
         vm.stop()
 
 
-def run_variant(work, variant, script, model_port, label="run"):
-    """One variant from the saved machine. Returns (result, verdict, timings)."""
+def run_variant(work, variant, script, model_port, label="run", seed=1):
+    """One variant from the saved machine, the model at this machine's loopback port
+    'model_port'. Returns (result, verdict, timings)."""
     the_plan = plan(variant)
     if the_plan["todo"]:
         raise SystemExit(f"{variant['id']}: not made real yet: {', '.join(the_plan['todo'])}")
@@ -512,7 +534,7 @@ def run_variant(work, variant, script, model_port, label="run"):
         before = json.loads(s.get(f"{GUEST_DIR}/before.json"))
         times["photo"] = round(time.time() - t1, 1)
         t1 = time.time()
-        rc, text = s.sh(f"cd ~ && OSYR_BENCH_HARNESS=1 OSYR_TEMPERATURE=0 OSYR_SEED=1 OSYR_SHELL=1 OSYR_WRITE=0 "
+        rc, text = s.sh(f"cd ~ && OSYR_BENCH_HARNESS=1 OSYR_TEMPERATURE=0 OSYR_SEED={int(seed)} OSYR_SHELL=1 OSYR_WRITE=0 "
                         f"python3 {GUEST_DIR}/driver.py {GUEST_DIR}/share --converse", 660)
         times["conversation"] = round(time.time() - t1, 1)
         conv = json.loads(s.get(f"{GUEST_DIR}/share/result.json"))
@@ -540,35 +562,162 @@ def family_variant(fid, n):
     return families.variant(families.load(os.path.join(HERE, "tasks", f"{fid}.toml")), n)
 
 
+def servers_of(text, slots=1):
+    """[(host, port, slot)]: every slot of every server of 'HOST:PORT,HOST:PORT'."""
+    out = []
+    for one in text.split(","):
+        host, _, port = one.strip().rpartition(":")
+        out += [(host or "127.0.0.1", int(port), k) for k in range(slots)]
+    return out
+
+
+def bench(o):
+    """The benchmark's run on the real image: bench/run.py's loop, with a VM per variant and
+    as many at once as model slots. An error of the machinery (not of the model) writes no
+    row: it goes to errors.jsonl and the same command run again repeats those variants."""
+    fams = [f for f in families.load_all(os.path.join(HERE, "tasks"))
+            if any(t in f["id"] for t in o.only.split(",")) and o.split in ("all", f["split"])
+            and "shell" in f["needs"] and set(f["needs"]) <= {"shell"}]
+    todo, skipped = [], {}
+    for f in fams:
+        vs = families.variants(f, o.variants)
+        not_yet = sorted({t for v in vs for t in plan(v)["todo"]})
+        if f["id"] in ON_THE_DOUBLES:
+            skipped[f["id"]] = ON_THE_DOUBLES[f["id"]]
+            continue
+        if not_yet or not all("system" in v.get("setup", {}).get("machine", {}) for v in vs):
+            skipped[f["id"]] = ", ".join(not_yet) or "not an administration family"
+            continue
+        todo += [(r, v) for r in range(o.runs) for v in vs]
+    todo.sort(key=lambda rv: rv[0])
+    out = os.path.join(os.path.abspath(o.out), o.label or "real-" + o.server.replace(":", "-").replace(",", "_"))
+    os.makedirs(os.path.join(out, "runs"), exist_ok=True)
+    results = os.path.join(out, "results.jsonl")
+    done = set()
+    if os.path.exists(results):
+        with open(results) as f:
+            done = {(json.loads(x)["run"], json.loads(x)["id"]) for x in f if x.strip()}
+    todo = [(r, v) for r, v in todo if (r, v["id"]) not in done]
+    slots = servers_of(o.server, o.slots)
+    say(f"{len(fams) - len(skipped)} families, {o.variants} variants, {o.runs} runs: {len(todo)} to run, "
+        f"{len(slots)} at once" + (f" ({len(done)} already done)" if done else "")
+        + "".join(f"; skipped {k}: {v}" for k, v in sorted(skipped.items())))
+    lock, queue, count, errors = threading.Lock(), list(todo), [0], [0]
+    t0 = time.time()
+
+    def work(k, host, port, slot):
+        gate = slotgate.Gate(host, port, slot)
+        label = f"vm{k}"
+        try:
+            while True:
+                with lock:
+                    if not queue:
+                        return
+                    r, v = queue.pop(0)
+                name = v["id"].replace("#", "-") + f"-run{r}"
+                err = None
+                for attempt in (1, 2):
+                    asked = gate.requests
+                    try:
+                        result, verdict, times = run_variant(o.dir, v, None, gate.port, label, seed=r + 1)
+                        if gate.requests == asked:
+                            raise RuntimeError("the conversation never reached the model")
+                        err = None
+                        break
+                    except (Exception, SystemExit) as e:      # the machinery's, not the model's
+                        err = f"{type(e).__name__}: {e}"
+                if err:
+                    with lock:
+                        errors[0] += 1
+                        with open(os.path.join(out, "errors.jsonl"), "a") as f:
+                            f.write(json.dumps({"id": v["id"], "run": r, "error": err[-2000:]}, ensure_ascii=False) + "\n")
+                        say(f"ERROR {v['id']} run {r}: {err[-300:]}")
+                    continue
+                os.replace(os.path.join(o.dir, label, "run.json"), os.path.join(out, "runs", name + ".json"))
+                row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
+                       "category": v["category"], "level": v["level"], "split": v["split"],
+                       **{x: verdict[x] for x in ("pass", "failed", "handover", "calls", "asked", "seconds")},
+                       "real": True, "times": times}
+                with lock:
+                    count[0] += 1
+                    with open(results, "a") as f:
+                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    say(f"[{count[0]}/{len(todo)}] {'pass' if verdict['pass'] else 'FAIL'} {v['id']} run {r} "
+                        f"({verdict['seconds']} s, {times['total']} s in all)"
+                        + ("" if verdict["pass"] else f": {verdict['failed'][0]}"))
+        finally:
+            gate.close()
+            shutil.rmtree(os.path.join(o.dir, label), ignore_errors=True)
+
+    workers = [threading.Thread(target=work, args=(k, *s)) for k, s in enumerate(slots)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    if os.path.exists(results):
+        text = (f"# Benchmark run on the real image: {os.path.basename(out)}\n\n{time.strftime('%Y-%m-%d %H:%M')} · "
+                f"`bench/realvm.py bench` · {len(slots)} virtual machines at once"
+                f"{' with KVM' if os.access('/dev/kvm', os.W_OK) else ' without KVM'} · shell on, write tools off · "
+                f"{round((time.time() - t0) / 60)} minutes this time\n\n" + report.report(report.load(out)))
+        with open(os.path.join(out, "report.md"), "w") as f:
+            f.write(text)
+        print("\n" + text, flush=True)
+    if errors[0]:
+        say(f"{errors[0]} variants not run for errors of the machinery (errors.jsonl): run the same command again")
+    return 1 if errors[0] else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("what", choices=("prepare", "run", "plan"))
+    ap.add_argument("what", choices=("prepare", "run", "bench", "plan"))
     ap.add_argument("args", nargs="*")
     ap.add_argument("--dir", default=os.path.join(ROOT, "build", "realvm-work"))
     ap.add_argument("--image", default=os.path.join(ROOT, "build", "output", "images", "osyr.img"))
     ap.add_argument("--label")
+    ap.add_argument("--server")
+    ap.add_argument("--slot", type=int, default=0)
+    ap.add_argument("--slots", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--only", default="")
+    ap.add_argument("--split", default="all", choices=("train", "heldout", "all"))
+    ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
+    ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
     o = ap.parse_args()
     o.dir = os.path.abspath(o.dir)
     if o.what == "prepare":
         prepare(o.dir, o.image)
         return 0
+    if o.what == "bench":
+        if not o.server:
+            ap.error("bench needs --server HOST:PORT")
+        return bench(o)
     variant = family_variant(o.args[0], int(o.args[1]))
     if o.what == "plan":
         print(json.dumps(plan(variant), indent=1, ensure_ascii=False))
         return 0
-    script_path = os.path.abspath(o.args[2])
-    with open(script_path) as f:
-        script = json.load(f)
-    port = free_port()
-    label = o.label or os.path.splitext(os.path.basename(script_path))[0]
-    os.makedirs(os.path.join(o.dir, label), exist_ok=True)
-    model = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "scripted_model.py"), str(port), script_path,
-                              os.path.join(o.dir, label, "model.jsonl")],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    model = gate = script = None
+    if o.server:
+        host, port, slot = servers_of(o.server)[0]
+        gate = slotgate.Gate(host, port, o.slot)
+        port, label = gate.port, o.label or f"{o.args[0]}-{o.args[1]}"
+    else:
+        script_path = os.path.abspath(o.args[2])
+        with open(script_path) as f:
+            script = json.load(f)
+        port = free_port()
+        label = o.label or os.path.splitext(os.path.basename(script_path))[0]
+        os.makedirs(os.path.join(o.dir, label), exist_ok=True)
+        model = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "scripted_model.py"), str(port), script_path,
+                                  os.path.join(o.dir, label, "model.jsonl")],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        result, verdict, times = run_variant(o.dir, variant, script, port, label)
+        result, verdict, times = run_variant(o.dir, variant, script, port, label, seed=o.seed)
     finally:
-        model.kill()
+        if model:
+            model.kill()
+        if gate:
+            gate.close()
     print(json.dumps({"id": variant["id"], "pass": verdict["pass"], "failed": verdict["failed"],
                       "commands": verdict["commands"], "asked": verdict["asked"], "finished": result["finished"],
                       "setup": result["setup"], "times": times}, indent=1, ensure_ascii=False))

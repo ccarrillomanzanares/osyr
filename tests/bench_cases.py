@@ -372,6 +372,49 @@ def real_mode(tmp):
     check("scripted-tool-call", call["name"] == "shell" and json.loads(call["arguments"]) == {"command": "sudo usermod -aG lp ana"}
           and chunks[-1]["choices"][0]["finish_reason"] == "tool_calls", chunks)
 
+    # The slot gate: each VM's slot 0 is its own slot of one server; the answer comes back as it is
+    import slotgate
+    import socket
+    import threading
+    import urllib.request
+    path, body = slotgate.rewrite(b"/v1/chat/completions", json.dumps({"id_slot": 0, "messages": []}).encode(), 3)
+    check("gate-id-slot", path == b"/v1/chat/completions" and json.loads(body) == {"id_slot": 3, "messages": []}, body)
+    path, body = slotgate.rewrite(b"/slots/0?action=save", b'{"filename": "prefix-ab.bin"}', 2)
+    check("gate-slot-path", path == b"/slots/2?action=save" and json.loads(body) == {"filename": "slot2-prefix-ab.bin"},
+          (path, body))
+    check("gate-other-paths", slotgate.rewrite(b"/slots/01", b"", 2)[0] == b"/slots/01"
+          and slotgate.rewrite(b"/props", b"not json", 2) == (b"/props", b"not json"))
+    check("gate-servers", realvm.servers_of("127.0.0.1:9001, h:9002", 2)
+          == [("127.0.0.1", 9001, 0), ("127.0.0.1", 9001, 1), ("h", 9002, 0), ("h", 9002, 1)])
+    port = realvm.free_port()
+    log = os.path.join(tmp, "gate-model.jsonl")
+    spath = os.path.join(tmp, "gate-script.json")
+    with open(spath, "w") as f:
+        json.dump(script, f)
+    threading.Thread(target=scripted_model.serve, args=(port, spath, log), daemon=True).start()
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    gate = slotgate.Gate("127.0.0.1", port, 1)
+    base = f"http://127.0.0.1:{gate.port}"
+    with urllib.request.urlopen(base + "/health", timeout=10) as r:
+        check("gate-get", json.load(r) == {"status": "ok"})
+    req = urllib.request.Request(base + "/v1/chat/completions", headers={"Content-Type": "application/json"},
+                                 data=json.dumps({"id_slot": 0, "stream": True, "messages": msgs[:2]}).encode())
+    with urllib.request.urlopen(req, timeout=10) as r:
+        text = r.read().decode()
+    check("gate-stream", "usermod -aG lp ana" in text.replace("\\", "") and text.rstrip().endswith("data: [DONE]")
+          and gate.requests == 2, text[-300:])
+    gate.close()
+    try:
+        urllib.request.urlopen(base + "/health", timeout=3)
+        check("gate-closed", False)
+    except OSError:
+        check("gate-closed", True)
+
 def real_machine():
     """bench/real.py: what a real machine is set to, what is taken as it is, what is skipped."""
     import real
