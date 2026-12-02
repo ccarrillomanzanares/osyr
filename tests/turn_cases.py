@@ -270,7 +270,7 @@ def claude_cases(check, complete, request):
     stand = mock_anthropic.Stand()
     chat.complete, chat.request = complete, request
     claude = chat.claude
-    cache = {"type": "ephemeral"}
+    cache = {"type": "ephemeral", "ttl": "1h"}  # 1-hour lifetime (2 Dec 2026)
     p = {"name": "claude", "url": stand.url, "api": "anthropic", "api_key": mock_anthropic.KEY,
          "model": "claude-sonnet-5-5", "context": 1000000, "local": False}
     sess = chat.Session(dict(p))

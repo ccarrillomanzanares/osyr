@@ -57,6 +57,16 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.35.4 — 2026-12-02</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>Claude is reached through Anthropic's own API, with prompt caching: what repeats from one question to the next (the instructions and the conversation so far) is kept by Anthropic for an hour and costs a fraction of the normal price.</li>
+<li><code>osyr ai usage</code> keeps a daily summary for 3 years and also shows this month and last month, with the cached tokens apart.</li></ul>
+<h3>changes</h3>
+<ul><li>Claude thinks little before simple answers (effort "low"); it can be changed with <code>effort</code> in the provider's settings. When Claude declines a request, OSYR says so and does not try another model.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.35.3 — 2026-12-01</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>

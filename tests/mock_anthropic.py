@@ -133,7 +133,8 @@ class Stand:
         for x in marks:
             if x.get("type") in ("thinking", "redacted_thinking") or (x.get("type") == "text" and not x.get("text")):
                 bad.append(f"cache_control on a {x.get('type')} block")
-            if x["cache_control"] != {"type": "ephemeral"} and x["cache_control"].get("type") != "ephemeral":
+            cc = x["cache_control"]
+            if cc.get("type") != "ephemeral" or cc.get("ttl", "5m") not in ("5m", "1h") or set(cc) - {"type", "ttl"}:
                 bad.append(f"cache_control {x['cache_control']}")
         return bad
 

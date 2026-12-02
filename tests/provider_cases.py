@@ -376,7 +376,7 @@ def claude_cases():
     b = claude.body(hist, real, tools=[{"type": "function", "function": {"name": "t", "description": "d",
                                                                          "parameters": {"type": "object"}}}])
     check("body", b["tools"] == [{"name": "t", "description": "d", "input_schema": {"type": "object"}}]
-          and b["messages"][-1]["content"][-1] == {"type": "text", "text": "go on", "cache_control": {"type": "ephemeral"}}
+          and b["messages"][-1]["content"][-1] == {"type": "text", "text": "go on", "cache_control": claude.CACHE}
           and "cache_control" not in json.dumps(hist), b)
 
     # A stream cut at max_tokens in the middle of a tool call: the call is not kept or run
