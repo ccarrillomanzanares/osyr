@@ -770,3 +770,12 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
 - **The laptop restarted once, at about 20:22**, during the first try of the warm-up (the same load as a conversation: the CPU at 100 % and about 80 °C). The journal is not kept across restarts, so the cause is not known; nothing was asked to restart it, and the settings came back as they were. Nothing like it in the other two hours of the same load. Explained afterwards: it was the update to v0.35.1, which Carlos started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
 - Results in `build/bench-real/hp-a8-local` (the conversations in `runs/`), on the laptop in `~/bench-real/runs`.
 
+
+## 2 Dec 2026 — first complete nightly image test on Lambda
+
+- The 02:00 test of v0.35.3 ran to the end for the first time (bwrap 0.11 built on the instance): 273/275 checks
+  passed, instance on 02:00–03:08, termination confirmed by the API at 03:15.
+- The 2 failures (`ai-usage`, `update-no-reboot`) were not in the image: the test tree was main (newer than the
+  published commit), so the checks and the test update carried later changes. `lambda-imagetest.sh` now copies a
+  checkout of the published commit (`TEST_COMMIT` from `night-check.sh`).
+- v0.35.4 published at 07:38 (Claude through the Messages API with a 1-hour prompt cache, `osyr ai usage` summary).
