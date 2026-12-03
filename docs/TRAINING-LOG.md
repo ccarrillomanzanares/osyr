@@ -791,3 +791,21 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
   the push was tried locally. `last-tested-commit` put back so the night of 3–4 Dec tests v0.35.4 again.
 - The instance was ordered off at 02:43 and Lambda listed it as "terminating" until 05:31 (the watchdog repeated
   the order every 5 minutes). `night-check.sh` now clears timers left by such a night before arming new ones.
+
+## 3 Dec 2026 — first run on the real image with KVM (Lambda, A6000): the 4B
+
+- Instance on 07:30–10:24, gone by the API at 10:30; about 0.05 % of the budget. Another instance of other work on
+  the account was left alone (the scripts act on their own id only). `~/lambda-run/launch.sh` now tries the next
+  instance type when one has no capacity (A6000, A10 where 24 GB is enough, A100).
+- Worked: KVM, the saved state (prepared in 65 s, restored in 5 s), 8 VMs at once, 16–28 s per task in all.
+- **4B on the real image: 134 of 294 (46 %)**; on the doubles 157 of 300 (52 %). Passes of 30, real / doubles:
+  `daily-script-timer` 11/18, `service-config-typo` 14 of 24/11, `service-file-moved` 9/20,
+  `service-needs-another` 11/1, `service-start-enable` 26/27, `stop-after-failing` 9/17, `user-add-to-group` 24/24,
+  `user-lock-account` 9/12, `user-remove-keep-files` 0/0, `user-with-folder` 21/27. The big differences
+  (`service-file-moved`, `service-needs-another`, `stop-after-failing`, `daily-script-timer`) are to be read
+  conversation by conversation before the numbers are used. Results: `build/bench/real-gpu-Qwen3.5-4B-Q4_K_M`.
+- **The 35B did not run.** Two variants of `service-config-typo` failed in the machinery every time
+  (`get /run/osyr-bench/after.json` empty), and the two retries of the whole phase took 24 minutes each; with the
+  33 minutes of copying the image from the VPS, under 20 minutes were left. To fix before the next run: do not
+  repeat a variant that already failed twice in the machinery, find why those two fail, and take the image from
+  the published file instead of copying it.
