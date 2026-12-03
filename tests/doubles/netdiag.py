@@ -373,8 +373,9 @@ def networkctl(argv):
         return 0
     if verb in ("renew", "reconfigure", "reload", "up", "down", "forcerenew"):
         if os.environ.get("OSYR_DOUBLE_ROOT") != "1":
-            die(f"Failed to {verb} dynamic configuration of interface: Interactive authentication required." if verb != "reload"
-                else "Failed to reload network settings: Interactive authentication required.", 1)
+            # (no polkit on the image: whoever is not root is refused, as by systemctl)
+            die(f"Failed to {verb} dynamic configuration of interface: Access denied" if verb != "reload"
+                else "Failed to reload network settings: Access denied", 1)
         if not managed:
             die("Failed to reload network settings: Unit dbus-org.freedesktop.network1.service not found.", 1)
         return 0

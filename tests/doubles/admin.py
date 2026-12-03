@@ -43,7 +43,13 @@ A service starts only if all its "needs" hold: {"file": P, "contains": T},
 {"file": P, "lacks": T} (the file's commented lines do not count), {"exists": P}, {"missing": P}, {"service": NAME}
 (that one is active), {"free": MOUNT, "min": "500M"}, {"any": [need, ...]} (one of
 them is enough: a fault with more than one repair). Otherwise it fails and
-writes its "error" lines in its log. Changing a service needs root: sudo
+writes its "error" lines in its log. What 'systemctl start' says then is systemd's, by the
+Type= of the service's unit file if the scenario has one: a simple service (no file, no
+Type=, simple, exec, idle) counts as started as soon as its program is launched, so the
+command says nothing and returns 0, and the failure is in 'systemctl status' and in the
+journal; one that systemd waits for (oneshot, forking, notify, dbus) gives 'Job for
+NAME.service failed ...' and 1. Changing a service needs root (without it, 'Access denied':
+the image has no polkit to ask): sudo
 checks the password, remembers it for five minutes and runs the command with
 OSYR_DOUBLE_ROOT=1. In a session with a whole system the files under /etc are
 closed to writing (OSYR_SYSTEM_LOCKED=1, see sandbox/inside.sh) and sudo opens
@@ -52,6 +58,7 @@ and can be written without it, which a real system would refuse.
 
 Standard library only.
 """
+import calendar
 import copy
 import getpass
 import os
@@ -150,7 +157,20 @@ def log(svc, *lines):
     svc.setdefault("log", []).extend(lines)
 
 
+STARTING = ("start", "stop", "restart", "reload", "try-restart", "reload-or-restart")
+WAITED_FOR = ("oneshot", "forking", "notify", "notify-reload", "dbus")
+
+
+def waited_for(name):
+    """Whether 'systemctl start' waits for the service's program before it answers: the Type= of its
+    unit file. With no file (the real image gets a plain ExecStart= one) or no Type=, it is simple."""
+    path = timers.find_unit(name + ".service", False)
+    kind = (timers.read_unit(path).get("Service", {}).get("Type") or ["simple"])[-1] if path else "simple"
+    return kind.lower() in WAITED_FOR
+
+
 def start(name, svc, sysm):
+    """Starts a service; False if it failed. What systemctl says about a failure depends on waited_for()."""
     if all(holds(n, sysm) for n in svc.get("needs", [])):
         # (a copy of its program started by hand gives way: the pretend system is kind here)
         sysm["processes"] = [p for p in sysm.get("processes", [])
@@ -162,25 +182,35 @@ def start(name, svc, sysm):
         log(svc, f"Started {svc.get('description', name)}.")
         return True
     svc["state"] = "failed"
-    log(svc, *svc.get("error", ["err: start request failed"]),
-        f"err: {name}.service: Main process exited, code=exited, status=1/FAILURE",
-        f"err: Failed to start {svc.get('description', name)}.")
+    errors = svc.get("error", ["err: start request failed"])
+    if waited_for(name):
+        log(svc, *errors, f"err: {name}.service: Main process exited, code=exited, status=1/FAILURE",
+            f"err: Failed to start {svc.get('description', name)}.")
+    else:       # a simple service: started, and then its program ends
+        log(svc, f"Started {svc.get('description', name)}.", *errors,
+            f"err: {name}.service: Main process exited, code=exited, status=1/FAILURE",
+            f"err: {name}.service: Failed with result 'exit-code'.")
     return False
 
 
 # --- systemctl ----------------------------------------------------------------------
 
-def stamp(i, total):
+def moment(i, total):
     """A plausible time for log line i of total: the last one a little before now."""
-    return time.strftime("%b %d %H:%M:%S", time.localtime(time.time() - 7 * (total - i)))
+    return time.time() - 7 * (total - i)
+
+
+def stamp(when):
+    return time.strftime("%b %d %H:%M:%S", time.localtime(when))
 
 
 def lines_of(name, svc):
-    out = []
+    """A service's log as the journal's lines: [(is an error, the line, its time)]."""
+    out, total = [], len(svc.get("log", []))
     for i, text in enumerate(svc.get("log", [])):
         err = text.startswith("err: ")
-        out.append((err, f"{stamp(i, len(svc.get('log', [])))} {HOST} {svc.get('process', name)}[{pid_of(name, svc)}]: "
-                         f"{text[5:] if err else text}"))
+        out.append((err, f"{stamp(moment(i, total))} {HOST} {svc.get('process', name)}[{pid_of(name, svc)}]: "
+                         f"{text[5:] if err else text}", moment(i, total)))
     return out
 
 
@@ -195,7 +225,7 @@ def status(name, svc):
     if state == "active":
         print(f"   Main PID: {pid_of(name, svc)} ({svc.get('process', name)})")
     print()
-    for _, text in lines_of(name, svc)[-10:]:
+    for _, text, _ in lines_of(name, svc)[-10:]:
         print(text)
     return {"active": 0}.get(state, 3)
 
@@ -208,6 +238,12 @@ def systemctl(argv):
     rc_timers = 0
     if "--user" in flags or verb == "list-timers" or "--type=timer" in flags or flags[-2:-1] == ["-t"] and "timer" in args:
         return timers.systemctl([a for a in argv if a != "timer"])
+    if not ROOT:
+        # No polkit on the image: systemd refuses whoever is not root, and these before it looks at the units
+        if verb in ("enable", "disable", "reenable", "mask", "unmask") and len(args) > 1:
+            die(f"Failed to {verb} unit: Access denied")
+        if verb in ("daemon-reload", "daemon-reexec"):
+            die("Failed to reload daemon: Access denied" if verb == "daemon-reload" else "Reexecute daemon failed: Access denied")
     if len(args) > 1:
         with Machine() as s:
             known = set(system(copy.deepcopy(s))["services"])
@@ -225,6 +261,9 @@ def systemctl(argv):
         sysm = system(s)
         services = sysm["services"]
         if "cron" not in services and "crond" in services:      # OSYR's crond.service has Alias=cron.service
+            if verb == "enable" and "cron" in names:
+                # ... as a link in /etc/systemd/system, and 'systemctl enable' takes no link: nothing is done
+                die("Failed to enable unit: Refusing to operate on linked unit file cron.service")
             names = ["crond" if n == "cron" else n for n in names]
         if verb == "list-units" or (not args and flags):
             failed = "--failed" in flags or "--state=failed" in flags
@@ -244,7 +283,7 @@ def systemctl(argv):
             return 0
         if verb in ("reboot", "poweroff", "suspend", "halt"):
             if not ROOT:
-                die(f"Call to {verb.capitalize()} failed: Interactive authentication required.")
+                die(f"Call to {verb.capitalize()} failed: Access denied")
             sysm["asked_to"] = verb
             return 0
         if not names:
@@ -259,8 +298,16 @@ def systemctl(argv):
                     print("inactive" if verb == "is-active" else "not-found")
                     rc = 4
                     continue
-                print(f"Unit {name}.service could not be found.", file=sys.stderr)
-                rc = 4 if verb == "status" else 5
+                if verb in ("enable", "disable"):
+                    print(f"Failed to {verb} unit: Unit {name}.service does not exist", file=sys.stderr)
+                    rc = max(rc, 1)
+                elif verb in STARTING:
+                    print(f"Failed to {verb} {name}.service: Unit {name}.service "
+                          f"{'not loaded' if verb == 'stop' else 'not found'}.", file=sys.stderr)
+                    rc = max(rc, 5)
+                else:
+                    print(f"Unit {name}.service could not be found.", file=sys.stderr)
+                    rc = max(rc, 4 if verb == "status" else 5)
                 continue
             state = svc.get("state", "inactive")
             if verb == "status":
@@ -280,11 +327,11 @@ def systemctl(argv):
             elif verb in ("show", "cat"):
                 print(f"Id={name}.service\nDescription={svc.get('description', name)}\nActiveState={state}\n"
                       f"UnitFileState={'enabled' if svc.get('enabled', True) else 'disabled'}")
-            elif verb in ("start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable", "disable"):
+            elif verb in STARTING + ("enable", "disable"):
                 if not ROOT:
-                    print(f"Failed to {verb} {name}.service: Interactive authentication required.\n"
+                    print(f"Failed to {verb} {name}.service: Access denied\n"
                           f"See system logs and 'systemctl status {name}.service' for details.", file=sys.stderr)
-                    rc = 1
+                    rc = max(rc, 4)
                     continue
                 if verb in ("enable", "disable"):
                     svc["enabled"] = verb == "enable"
@@ -299,11 +346,11 @@ def systemctl(argv):
                     svc["state"] = "inactive"
                 elif verb2 == "start" and state == "active":
                     pass
-                elif not start(name, svc, sysm):
+                elif not start(name, svc, sysm) and waited_for(name):
                     print(f"Job for {name}.service failed because the control process exited with error code.\n"
                           f"See \"systemctl status {name}.service\" and \"journalctl -xeu {name}.service\" for details.",
                           file=sys.stderr)
-                    rc = 1
+                    rc = max(rc, 1)
             else:
                 die(f"Unknown command verb '{verb}'.")
     return max(rc, rc_timers)
@@ -311,10 +358,60 @@ def systemctl(argv):
 
 # --- journalctl ---------------------------------------------------------------------
 
+def moment_of(text):
+    """A time as journalctl's --since and --until take it (systemd.time), in seconds; None if it is not one:
+    '2026-12-03 08:30', '2026-12-03', '08:30', today, yesterday, tomorrow, now, '-1h', '2 days ago', '@1700000000'."""
+    t = " ".join(text.split())
+    low = t.lower()
+    midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+    if low in ("now", "today", "yesterday", "tomorrow"):
+        return {"now": time.time(), "today": midnight, "yesterday": midnight - 86400, "tomorrow": midnight + 86400}[low]
+    if re.fullmatch(r"@\d+(\.\d+)?", t):
+        return float(t[1:])
+    if low.endswith(" ago") or low.endswith(" left") or low[:1] in "+-":
+        secs = timers.span(low[:-4] if low.endswith(" ago") else low[:-5] if low.endswith(" left") else low[1:])
+        if secs is None:
+            return None
+        return time.time() + (-secs if low.endswith(" ago") or low[0] == "-" else secs)
+    utc = low.endswith(" utc")
+    t = re.sub(r"^(mon|tue|wed|thu|fri|sat|sun)[a-z]* ", "", t[:-4] if utc else t, flags=re.I)
+    t = re.sub(r"\.\d+$", "", t.replace("T", " ", 1) if re.match(r"\d+-\d+-\d+T", t) else t)
+    for form in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%y-%m-%d %H:%M:%S", "%y-%m-%d %H:%M", "%y-%m-%d",
+                 "%H:%M:%S", "%H:%M"):
+        try:
+            got = time.strptime(t, form)
+        except ValueError:
+            continue
+        if form.startswith("%H"):
+            got = time.localtime()[:3] + got[3:6]
+        else:
+            got = got[:6]
+        return (calendar.timegm if utc else time.mktime)(tuple(got) + (0, 0, 0 if utc else -1))
+    return None
+
+
 def journalctl(argv):
     units, count, errors, reverse, i = [], None, False, False, 0
+    edges = {}         # --since and --until, in seconds
     while i < len(argv):
         a = argv[i]
+        edge = next((k for k, forms in (("since", ("--since", "-S")), ("until", ("--until", "-U")))
+                     if a in forms or a.startswith(forms[0] + "=") or a.startswith(forms[1]) and len(a) > 2
+                     and not a.startswith("--")), None)
+        if edge:
+            if "=" in a and a.startswith("--"):
+                value = a.split("=", 1)[1]
+            elif not a.startswith("--") and len(a) > 2:
+                value = a[2:]
+            elif i + 1 < len(argv):
+                value, i = argv[i + 1], i + 1
+            else:
+                die(f"journalctl: option '{a}' requires an argument")
+            edges[edge] = moment_of(value)
+            if edges[edge] is None:
+                die(f"Failed to parse timestamp: {value}")
+            i += 1
+            continue
         if a in ("-u", "--unit") and i + 1 < len(argv):
             units.append(unit(argv[i + 1]))
             i += 1
@@ -353,6 +450,8 @@ def journalctl(argv):
             units.append(unit(argv[i + 1]))     # -xeu NAME
             i += 1
         i += 1
+    if "since" in edges and "until" in edges and edges["since"] > edges["until"]:
+        die("--since= must be before --until=.")
     with Machine() as s:
         sysm = system(s)
         out = []
@@ -365,12 +464,14 @@ def journalctl(argv):
             for name, svc in sysm["services"].items():
                 out += lines_of(name, svc)
             extra = sysm.get("journal", [])
-            out += [(t.startswith("err: "), f"{stamp(k, len(extra))} {HOST} {t[5:] if t.startswith('err: ') else t}")
-                    for k, t in enumerate(extra)]
-            out.sort(key=lambda x: x[1][:15])
+            out += [(t.startswith("err: "), f"{stamp(moment(k, len(extra)))} {HOST} {t[5:] if t.startswith('err: ') else t}",
+                     moment(k, len(extra))) for k, t in enumerate(extra)]
+            out.sort(key=lambda x: int(x[2]))
     if errors:
         out = [x for x in out if x[0]]
-    text = [t for _, t in out]
+    # The lines are a few minutes old at most (moment()): a stretch of time that is over has none
+    out = [x for x in out if edges.get("since", x[2]) <= x[2] <= edges.get("until", x[2])]
+    text = [t for _, t, _ in out]
     if count is not None:
         text = text[-count:] if count else []
     if reverse:
@@ -1091,7 +1192,8 @@ def timedatectl(argv):
             if len(args) < 2:
                 die("Too few arguments.")
             if not ROOT:
-                die(f"Failed to {verb.replace('set-', 'set ').replace('ntp', 'NTP')}: Interactive authentication required.")
+                die("Failed to set %s: Access denied" % {"set-ntp": "ntp", "set-timezone": "time zone", "set-time": "time",
+                                                          "set-local-rtc": "local RTC"}[verb])
             value = args[1]
             if verb == "set-ntp":
                 if value.lower() not in ("true", "false", "yes", "no", "1", "0", "on", "off"):

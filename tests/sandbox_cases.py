@@ -206,10 +206,10 @@ def admin(tmp):
         mkdir -p /etc/cups; echo 'Lisen localhost:631' > /etc/cups/cupsd.conf
         echo "failed: $(systemctl --failed | grep -c cups.service)"; systemctl is-active cups; systemctl is-active sshd
         journalctl -u cups -p err -n 5 --no-pager | grep -c Lisen
-        systemctl restart cups 2>&1 | grep -c 'authentication required'
+        systemctl restart cups 2>&1 | grep -c 'Failed to restart cups.service: Access denied'
         sudo -n true 2>&1 | grep -c 'password is required'
         sudo() { OSYR_DOUBLE_ROOT=1 "$@"; }        # as after typing the password (tried apart, on a terminal)
-        sudo systemctl restart cups 2>&1 | grep -c 'failed because'; systemctl is-active cups
+        sudo systemctl restart cups 2>&1 | grep -c .; systemctl is-active cups       # a simple service: nothing said
         sed -i 's/Lisen/Listen/' /etc/cups/cupsd.conf; sudo systemctl restart cups; echo "restart rc=$?"; systemctl is-active cups
         journalctl -u cups -n 1 | grep -c 'Started CUPS'
         sudo systemctl stop sshd; systemctl is-active sshd; systemctl status nothere 2>&1 | grep -c 'could not be found'
@@ -224,7 +224,7 @@ def admin(tmp):
         [ "$(pidof chronyd)" != "$old" ] && echo came-back
         echo "--- clock"
         timedatectl | grep -c -E 'Time zone: Europe/Madrid|synchronized: yes|NTP service: active'
-        timedatectl set-timezone Asia/Tokyo 2>&1 | grep -c 'authentication required'
+        timedatectl set-timezone Asia/Tokyo 2>&1 | grep -c 'Access denied'
         sudo timedatectl set-timezone Asia/Tokyo; timedatectl show -p Timezone --value; date +%Z
         sudo timedatectl set-ntp false; timedatectl show -p NTPSynchronized --value; systemctl is-active chronyd
         sudo timedatectl set-time '2027-01-02 03:04:05'; timedatectl | sed -n 1p | grep -c 2027-01-02
@@ -261,7 +261,7 @@ def admin(tmp):
                         "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "sh", "-c", script],
                        capture_output=True, text=True, timeout=120, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
     lines = p.stdout.strip().splitlines()
-    want = ["failed: 1", "failed", "active", "1", "1", "1", "1", "failed", "restart rc=0", "active", "1", "inactive", "1"]
+    want = ["failed: 1", "failed", "active", "1", "1", "1", "0", "failed", "restart rc=0", "active", "1", "inactive", "1"]
     check("admin-services", lines[:len(want)] == want, p.stdout + p.stderr)
     rest = lines[len(want):]
     check("admin-disk", len(rest) >= 4 and "18G" in rest[0] and "90%" in rest[0] and rest[1] == "6.0G"
@@ -418,7 +418,7 @@ WantedBy=timers.target
 ' > /tmp/copia.timer
         echo osyr | sudo -S true 2>/dev/null; sudo cp /tmp/copia.timer /etc/systemd/system/
         sudo systemctl start copia.timer 2>&1 | grep -c 'copia.service not found'; sudo cp /tmp/copia.service /etc/systemd/system/
-        sudo -k; systemctl enable --now copia.timer 2>&1 | grep -c 'authentication required'; echo osyr | sudo -S true 2>/dev/null
+        sudo -k; systemctl enable --now copia.timer 2>&1 | grep -c 'Failed to enable unit: Access denied'; echo osyr | sudo -S true 2>/dev/null
         sudo systemctl daemon-reload; sudo systemctl enable --now copia.timer 2>/dev/null; systemctl is-active copia.timer cups
         systemctl status copia.timer | grep -c -E 'active \(waiting\)|Trigger: .* 03:00:00'; systemctl list-timers | grep -c 'copia.timer'
         printf '[Timer]
@@ -426,19 +426,23 @@ OnCalendar=every day at 3
 ' | sudo tee /etc/systemd/system/bad.timer >/dev/null; sudo cp /tmp/copia.service /etc/systemd/system/bad.service
         sudo systemctl start bad.timer 2>&1 | grep -c 'bad unit file setting'
         sudo systemctl disable --now osyr-update-check.timer; systemctl is-active osyr-update-check.timer
-        systemd-run --on-active=5min true 2>&1 | grep -c 'authentication required'; sudo systemd-run --quiet --on-active=5min --unit=later true
+        systemd-run --on-active=5min true 2>&1 | grep -c 'Access denied'; sudo systemd-run --quiet --on-active=5min --unit=later true
         systemctl list-timers | grep -c 'later.timer'; systemctl is-active cron; echo '0 3 * * * /home/osyr/copia.sh' | crontab -; crontab -l
+        sudo mkdir -p /etc/cron.d; echo '0 4 * * * root /home/osyr/otro.sh' | sudo tee /etc/cron.d/otro >/dev/null
+        echo '0 5 * * * root /home/osyr/mas.sh' | sudo tee -a /etc/crontab >/dev/null       # the image's crond reads neither
+        sudo crontab -e 2>&1 | grep -c "can't change directory to '/etc/cron/crontabs'"
+        sudo systemctl enable cron 2>&1 | grep -c 'Refusing to operate on linked unit file cron.service'
         python3 -c "
 import sys, json, os; sys.path.insert(0, '/run/osyr/doubles'); import timers
 for j in timers.jobs(json.load(open(os.environ['OSYR_DOUBLES_STATE']))):
-    if j['name'] in ('copia.timer', 'osyr', 'later.timer'): print(j['where'], j['calendar'], j['active'], j['enabled'])"
+    if j['name'] in ('copia.timer', 'later.timer') or j['where'] == 'cron': print(j['where'], j['calendar'], j['active'], j['enabled'])"
     """
     p = subprocess.run([f"{ROOT}/sandbox/session", "--system", "--share", share,
                         "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "bash", "-c", script],
                        capture_output=True, text=True, timeout=300, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
     got = [x.strip() for x in (p.stdout + p.stderr).splitlines() if x.strip()]
     want = ["2", "disabled", "enabled", "1", "1", "active", "active", "2", "1", "1", "inactive", "1", "1", "active",
-            "0 3 * * * /home/osyr/copia.sh", "system * *-*-* 03:00:00 True True", "run None True False",
+            "0 3 * * * /home/osyr/copia.sh", "1", "1", "system * *-*-* 03:00:00 True True", "run None True False",
             "cron * *-*-* 03:00:00 True True"]
     check("timers-system", got == want, [(a, b) for a, b in zip(got + [""] * 20, want + [""] * 20) if a != b][:4] or got[-3:])
 

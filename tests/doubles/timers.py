@@ -28,10 +28,15 @@ began. Besides the files there are the timers made on the spot by systemd-run
   }
 
 Cron: OSYR has a cron service (crond.service, since 30 Nov) and every user can
-change their own table ('crontab -l', '-r', '-e', a file or '-'); another user's
-is root's to change ('sudo crontab -u USER'). The table is kept and listed, and
-its lines count as scheduled while cron runs: always, unless the scenario has a
-cron service ("crond", "cron" or "cronie" in system.services) that is not active.
+change their own table ('crontab -l', '-r', '-e', a file or '-'). Root's crontab is
+BusyBox's as it is, which looks in a folder the image does not have: 'sudo crontab
+...' fails ("can't change directory to '/etc/cron/crontabs'") unless it is told the
+folder cron reads, 'sudo crontab -c /var/spool/cron/crontabs [-u USER] ...'. The
+tables of that folder are kept and listed, and their lines count as scheduled while
+cron runs: always, unless the scenario has a cron service ("crond", "cron" or
+"cronie" in system.services) that is not active. Nothing else is cron's: the image's
+crond reads no /etc/crontab and no /etc/cron.d, so a file there schedules nothing.
+A table put in another folder with -c is kept under "FOLDER/USER" and never runs.
 
 'When' is compared in one written form, so that 'daily', '*-*-* 00:00' and a cron
 line's '0 0 * * *' are the same: "DAYS YEAR-MONTH-DAY HOUR:MINUTE:SECOND", each
@@ -60,6 +65,8 @@ SHORT = {"minutely": "* *-*-* *:*:00", "hourly": "* *-*-* *:00:00", "daily": "* 
          "quarterly": "* *-01,04,07,10-01 00:00:00", "semiannually": "* *-01,07-01 00:00:00"}
 SYSTEM_DIRS = ["/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"]
 CRON_SERVICES = ("crond", "cron", "cronie")
+CRON_DIR = "/var/spool/cron/crontabs"       # the one crond is started with (-c, in crond.service)
+CRON_DEFAULT = "/etc/cron/crontabs"         # the one the image's BusyBox has built in, which does not exist
 
 
 def is_root():
@@ -362,13 +369,9 @@ def jobs(s):
                         "calendar": canonical(u["calendar"]) if u.get("calendar") else None,
                         "raw": u.get("calendar") or u.get("after", ""), "active": bool(u.get("active", True)), "enabled": False})
     running = cron_running(s)
-    tables = dict(table(s).get("cron", {}))
-    for path in ["/etc/crontab"] + sorted(glob.glob("/etc/cron.d/*")):
-        try:
-            with open(path) as f:      # these have the user as a sixth field
-                tables[path] = "\n".join(re.sub(r"^((?:\S+\s+){5})\S+\s+", r"\1", ln) for ln in f.read().splitlines())
-        except OSError:
-            pass
+    # Only the users' tables in cron's folder: the image's crond (-c /var/spool/cron/crontabs) reads no
+    # /etc/crontab and no /etc/cron.d, and a table put in another folder ("FOLDER/USER") is not read either
+    tables = {who: text for who, text in table(s).get("cron", {}).items() if "/" not in who}
     for who, text in tables.items():
         for canon, cmd, line in cron_lines(text):
             out.append({"where": "cron", "name": who, "command": cmd, "calendar": canon, "raw": line.strip(),
@@ -450,6 +453,15 @@ def status(s, name, user):
     return 0 if active else 3
 
 
+def denied(verb, name):
+    """What systemd says to whoever is not root on the image (it has no polkit to ask); the exit code."""
+    if verb in ("enable", "disable"):
+        print(f"Failed to {verb} unit: Access denied", file=sys.stderr)
+        return 1
+    print(f"Failed to {verb} {name}: Access denied\nSee system logs and 'systemctl status {name}' for details.", file=sys.stderr)
+    return 4
+
+
 def systemctl(argv, names=None):
     """systemctl for timers, for the services that are only a file, and for the user's units.
     names: the units to act on (admin.py passes the ones that are this module's)."""
@@ -491,9 +503,16 @@ def systemctl(argv, names=None):
                         if not quiet:
                             print("inactive" if verb == "is-active" else "not-found")
                         rc = 4
+                    elif verb in ("enable", "disable"):
+                        print(f"Failed to {verb} unit: Unit {name} does not exist", file=sys.stderr)
+                        rc = max(rc, 1)
+                    elif verb in ("start", "restart", "stop"):
+                        print(f"Failed to {verb} {name}: Unit {name} {'not loaded' if verb == 'stop' else 'not found'}.",
+                              file=sys.stderr)
+                        rc = max(rc, 5)
                     else:
                         print(f"Unit {name} could not be found.", file=sys.stderr)
-                        rc = 4 if verb == "status" else 5
+                        rc = max(rc, 4 if verb == "status" else 5)
                     continue
                 u = read_unit(path)
                 desc = (u.get("Unit", {}).get("Description") or [name])[-1]
@@ -513,11 +532,9 @@ def systemctl(argv, names=None):
                 elif verb == "is-enabled":
                     if not quiet:
                         print("static")
+                elif verb in ("start", "restart", "stop", "enable", "disable") and not user and not is_root():
+                    rc = max(rc, denied(verb, name))
                 elif verb in ("start", "restart"):
-                    if not user and not is_root():
-                        print(f"Failed to {verb} {name}: Interactive authentication required.", file=sys.stderr)
-                        rc = 1
-                        continue
                     if not u.get("Service", {}).get("ExecStart"):
                         print(f"Failed to {verb} {name}: Unit {name} has a bad unit file setting.", file=sys.stderr)
                         rc = 1
@@ -574,9 +591,7 @@ def systemctl(argv, names=None):
                       f"UnitFileState={('enabled' if r['enabled'] else 'disabled') if d else 'transient'}")
             elif verb in ("start", "stop", "restart", "enable", "disable", "try-restart", "reload-or-restart"):
                 if not user and not is_root():
-                    print(f"Failed to {verb} {name}: Interactive authentication required.\n"
-                          f"See system logs and 'systemctl status {name}' for details.", file=sys.stderr)
-                    rc = 1
+                    rc = max(rc, denied(verb, name))
                     continue
                 if d is None:      # one made by systemd-run: it can only be stopped, and then it is gone
                     if verb in ("stop", "disable"):
@@ -680,9 +695,9 @@ def systemd_run(argv):
     if calendar is None and after is None:
         if "--scope" in flags or user or is_root():
             os.execvp(command[0], command)      # now, as a unit of its own: here, simply run
-        die("Failed to start transient service unit: Interactive authentication required.")
+        die("Failed to start transient service unit: Access denied")
     if not user and not is_root():
-        die("Failed to start transient timer unit: Interactive authentication required.")
+        die("Failed to start transient timer unit: Access denied")
     if calendar is not None and canonical(calendar) is None:
         die(f"Failed to parse calendar event specification: Invalid argument\n(the expression was: {calendar})")
     if after is not None and span(after) is None:
@@ -706,7 +721,7 @@ def systemd_run(argv):
 # --- crontab ----------------------------------------------------------------------------------
 
 def crontab(argv):
-    who, action, source, i = "osyr", None, None, 0
+    who, action, source, folder, i = "osyr", None, None, None, 0
     while i < len(argv):
         a = argv[i]
         if a == "-u" and i + 1 < len(argv):
@@ -714,20 +729,29 @@ def crontab(argv):
         elif a in ("-l", "-r", "-e"):
             action = a
         elif a == "-c" and i + 1 < len(argv):
-            i += 1
+            folder, i = argv[i + 1], i + 1
         else:
             source = a
         i += 1
-    if not is_root() and (len(argv) != 1 or "-u" in argv or "-c" in argv):
+    if not is_root() and (len(argv) != 1 or argv[0].startswith("-") and argv[0] not in ("-l", "-r", "-e", "-")):
         # OSYR's /usr/bin/crontab for an ordinary user: their own table and nothing else
         die("Usage: crontab -l | -e | -r | FILE | -   (your own table; another user's: sudo crontab -u USER ...)")
-    if who == "osyr" and is_root() and "-u" not in argv:
-        who = "root"
+    if is_root():
+        # BusyBox's own: it goes to its folder first, and the one built in is not in the image
+        folder = os.path.normpath(folder or CRON_DEFAULT)
+        if folder != CRON_DIR and not os.path.isdir(folder):
+            die(f"crontab: can't change directory to '{folder}': No such file or directory")
+        if "-u" not in argv:
+            who = "root"
+        if folder != CRON_DIR:
+            who = f"{folder}/{who}"         # kept, and never run: cron does not look there
+    elif source not in (None, "-") and not os.path.isfile(source):
+        die(f"crontab: can't open '{source}'")
     with Machine() as s:
         tables = table(s).get("cron", {})
         if action == "-l":
             if who not in tables:
-                die(f"crontab: can't open '{who}': No such file or directory")
+                die(f"crontab: can't open '{os.path.basename(who)}': No such file or directory")
             sys.stdout.write(tables[who])
             return 0
         if action == "-r":
