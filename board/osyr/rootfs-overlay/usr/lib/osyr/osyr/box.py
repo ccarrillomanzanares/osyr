@@ -169,9 +169,33 @@ def create():
              timeout=900)
 
 
+def own_runtime_folders():
+    """The folders of the session's folder that the box covers (HIDDEN_RUNTIME), made here
+    and the user's own, before the engine starts the box. One that is missing is made by
+    the engine as the place to mount the cover on, from inside the box and as the box's
+    administrator: outside, that is a uid of the user's subordinate range (100000), and
+    OSYR could no longer write in its own folder (the first 'box install' of a session
+    ended in PermissionError on box-started, 3 Dec). The session's folder is emptied at
+    every logout, so this is done at every start, not only when the box is created."""
+    for d in HIDDEN_RUNTIME:
+        path = os.path.join(runtime_dir(), d)
+        try:
+            foreign = os.lstat(path).st_uid != os.getuid()
+        except FileNotFoundError:
+            foreign = False
+        if foreign:
+            # Left by a start before this was done: the user cannot write in it, but the folder
+            # around it is theirs, so it can be taken away (it is empty: only ever a mount point)
+            try:
+                os.rmdir(path)
+            except OSError:
+                os.rename(path, f"{path}.foreign-{os.getpid()}")
+        os.makedirs(path, mode=0o700, exist_ok=True)
+
+
 def start():
+    own_runtime_folders()
     pm("start", NAME, timeout=120, check=True)
-    os.makedirs(os.path.join(runtime_dir(), "osyr"), exist_ok=True)
     open(os.path.join(runtime_dir(), "osyr", "box-started"), "w").close()
 
 

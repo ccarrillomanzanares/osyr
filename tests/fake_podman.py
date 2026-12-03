@@ -33,9 +33,17 @@ if ARGS[0] == "inspect":
 if ARGS[0] == "pull":
     sys.exit(1 if os.path.exists(os.path.join(STATE, "offline")) else 0)
 if ARGS[0] == "create":
-    put("box.json", {"running": False, "packages": []})
+    covered = [a.split("destination=")[1].split(",")[0] for a in ARGS if a.startswith("type=tmpfs,destination=")]
+    put("box.json", {"running": False, "packages": [], "covered": covered, "made_by_engine": []})
     sys.exit(0)
 if ARGS[0] in ("start", "stop"):
+    if ARGS[0] == "start":
+        # The real engine makes a missing mount point itself, as the box's administrator: the
+        # folder is then not the user's (a subordinate uid). Here it is only written down
+        for d in box.get("covered", []):
+            if not os.path.isdir(d) or os.stat(d).st_uid != os.getuid():
+                box["made_by_engine"].append(d)
+                os.makedirs(d, exist_ok=True)
     box["running"] = ARGS[0] == "start"
     put("box.json", box)
     sys.exit(0)

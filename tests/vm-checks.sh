@@ -698,6 +698,9 @@ r=$(osyr box search video --json | jcode); [ "$r" = BOX_NOT_CREATED ] && pass bo
 mkdir -p ~/.ssh && echo SECRET-KEY > ~/.ssh/id_test && echo visible > ~/box-visible.txt
 r=$(timeout 1500 osyr box install hello --json 2>/tmp/box-install.err)
 [ "$(echo "$r" | wj 'd["ok"] and d["data"]["installed"]')" = "['hello']" ] && pass box-install || fail box-install "$(echo "$r" | cut -c1-200) $(tail -2 /tmp/box-install.err | tr '\n' ' ')"
+# The session's folders the box covers stay the user's (a missing one is made by the engine as a uid of the box, 3 Dec)
+r=$(stat -c '%u' "$XDG_RUNTIME_DIR/osyr" "$XDG_RUNTIME_DIR/osyr/box-started" "$XDG_RUNTIME_DIR/containers" "$XDG_RUNTIME_DIR/libpod" "$XDG_RUNTIME_DIR/crun" 2>&1 | sort -u | tr '\n' ' ')
+[ "$r" = "$(id -u) " ] && pass box-runtime-folders-mine || fail box-runtime-folders-mine "$r"
 # GNU hello greets in the user's language, which the box inherits
 r=$(osyr box run hello --json); case "$(echo "$r" | wj 'd["data"]["stdout"].strip()')" in "Hello, world!"|"¡Hola mundo!") true ;; *) false ;; esac && pass box-run || fail box-run "$(echo "$r" | cut -c1-200)"
 # What the box sees: the user's files, as the same user; not the keys, not the assistant's settings

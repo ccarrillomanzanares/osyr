@@ -8,6 +8,7 @@ tested inside the image (tests/vm-checks.sh).
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,14 @@ def main():
     covers = [c for c in made if c.startswith("type=tmpfs,")]
     check("box-hidden-not-copied", covers and all(c.endswith(",notmpcopyup") for c in covers), text)
     check("ssh-folder-private", oct(os.stat(os.path.join(HOME, ".ssh")).st_mode & 0o777) == "0o700")
+    # The folders covered in the session's folder exist, the user's, before the engine starts the
+    # box: the engine would make a missing one as a uid of the box, and OSYR could not write there
+    run = os.path.join(HOME, "run")
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("runtime-folders-made-first", box["made_by_engine"] == [] and f"{run}/osyr" in box["covered"]
+          and all(os.stat(d).st_uid == os.getuid() for d in box["covered"]), box)
+    check("started-mark", os.path.exists(os.path.join(run, "osyr", "box-started")))
+    check("runtime-folder-private", oct(os.stat(os.path.join(run, "osyr")).st_mode & 0o777) == "0o700")
     check("language-set-up", any(c[0] == "exec" and "locale-gen" in c[-1] and "es_ES.UTF-8" in c[-1] for c in calls()))
 
     # An application with a window shows up for osyr app
@@ -104,6 +113,25 @@ def main():
     check("run", r.get("ok") and r["data"]["stdout"].strip() == "Hello, world!", r)
     r = osyr("box", "run", "nothere", "--version")
     check("run-missing", r.get("code") == "BOX_NO_SUCH_COMMAND" and "box install nothere" in r.get("hint", ""), r)
+
+    # A new session (its folder is emptied at logout): the box is started again, and the covered
+    # folders are again made before the engine can
+    shutil.rmtree(run)
+    os.makedirs(run)
+    before = sum(c[0] == "start" for c in calls())
+    r = osyr("box", "run", "hello")
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("new-session-restarts", r.get("ok") and sum(c[0] == "start" for c in calls()) == before + 1
+          and box["made_by_engine"] == [] and os.path.exists(os.path.join(run, "osyr", "box-started")), (r, box))
+    # A folder left by a start of before the fix, not the user's (here: the user seen as another
+    # uid): replaced by one that is, and the mark is written
+    p = subprocess.run([sys.executable, "-B", "-c", "import os\nfrom osyr import box\nmine = os.getuid()\n"
+                        "os.unlink(os.path.join(box.runtime_dir(), 'osyr', 'box-started'))\n"
+                        "seen = []\nreal = os.rmdir\nos.rmdir = lambda p: (seen.append(p), real(p))\n"
+                        "os.getuid = lambda: mine + 1\nbox.own_runtime_folders()\nos.getuid = lambda: mine\n"
+                        "box.start()\nprint(len(seen))"], capture_output=True, text=True, env=ENV, cwd=HOME)
+    check("foreign-folder-replaced", p.stdout.strip() == "4" and os.path.exists(os.path.join(run, "osyr", "box-started")),
+          p.stdout + p.stderr)
 
     # Applications: the system's (never the terminal) and the box's
     r = osyr("app", "list")
