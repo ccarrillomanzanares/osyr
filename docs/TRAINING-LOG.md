@@ -882,3 +882,19 @@ Read from the instance's logs and the 294 conversations; reproduced on the VPS w
 - Correction to the note above: the doubles runs of 30 Nov did not record the write setting per row, so "write on
   there, off on the image" is not confirmed. The doubles are to be measured again with the same settings
   (`~/lambda-run/lambda-doubles.sh`, prepared, not launched) before real and doubles are compared.
+
+### 3 Dec, night: the doubles measured again with the same settings, to compare with the real image
+
+- Instance (A6000) on 19:49–21:07, gone by the API at 21:17; about 0.03 % of the budget. Sessions on the VPS
+  (doubles in bwrap), models on the instance through the ssh tunnel and the slot gates. Same ten families, 10
+  variants, 3 runs, write tools on. 300 of 300 rows for each model.
+- **Doubles: 4B 166 of 300 (55 %), 35B plain 183 of 300 (61 %). Real image: 151 (50 %) and 179 (60 %).** The
+  doubles and the real image give nearly the same total, and the same order of the two models.
+- Passes of 30, real / doubles. 4B: `daily-script-timer` 9/12, `service-config-typo` 15/25, `service-file-moved`
+  15/16, `service-needs-another` 19/20, `service-start-enable` 30/29, `stop-after-failing` 9/7,
+  `user-add-to-group` 24/27, `user-lock-account` 6/6, `user-remove-keep-files` 0/0, `user-with-folder` 24/24.
+  35B: 30/30, 19/27, 20/24, 7/10, 24/25, 6/1, 30/29, 15/8, 7/6, 21/23.
+- Where they differ by more than a few: `service-config-typo` is easier on the doubles for both models (15→25 and
+  19→27); for the 35B `user-lock-account` (15 real, 8 doubles) and `stop-after-failing` (6 real, 1 doubles) are
+  harder on the doubles. These three are the doubles to look at next. The other seven are within 4 of 30.
+- Results: `build/bench/gpu-dec3-Qwen3.5-4B-Q4_K_M-write` and `gpu-dec3-Qwen3.6-35B-A3B-Q4_K_M-plain-write`.
