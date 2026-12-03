@@ -564,7 +564,9 @@ def doubles_as_image(tmp):
         and run("journalctl", "-u", "chronyd", "--until=yesterday") == none
         and run("journalctl", "-u", "chronyd", "-S", "tomorrow") == none
         and run("journalctl", "--since", "+1h", "-p", "err") == none, every)
-    check("double-journal-now", all(run("journalctl", "-u", "chronyd", *a)[1] == every for a in (
+    # the lines' stamps move with the clock: compared without them (the case failed when a second ticked between two calls)
+    bare = lambda text: [line[15:] for line in text.splitlines()]  # noqa: E731
+    check("double-journal-now", all(bare(run("journalctl", "-u", "chronyd", *a)[1]) == bare(every) for a in (
         ["--since", "1 hour ago"], ["--since=-10min", "--until", "now"], ["-S", "2023-10-24", "-U", "+1min"],
         ["--since", "@0"], ["--since", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 600))]))
         and run("journalctl", "--since", "-5min", "-p", "err")[1].count("\n") >= 2
