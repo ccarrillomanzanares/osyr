@@ -6,6 +6,7 @@ Usage: tests/bench_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import json
 import os
+import subprocess
 import sys
 import time
 import tempfile
@@ -463,11 +464,150 @@ def real_machine():
     check("real-wifi-down", "not connected" in why("read-wifi", 0, dict(state, settings=dict(state["settings"], wifi=None))))
 
 
+DOUBLE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import admin, timers
+timers.SYSTEM_DIRS = [sys.argv[2]]
+name, argv = sys.argv[3], sys.argv[4:]
+sys.exit((admin.DOUBLES.get(name) or getattr(timers, name))(argv) or 0)
+"""
+
+
+def doubles_as_image(tmp):
+    """The doubles (tests/doubles) say what the real image said (the runs of 3 Dec on the image): who is not
+    root is refused with 'Access denied', a simple service that dies at once started 'well', the journal
+    keeps to --since and --until, and cron is only the tables of /var/spool/cron/crontabs."""
+    units, state = os.path.join(tmp, "units"), os.path.join(tmp, "doubles-state.json")
+    os.makedirs(units)
+    for name, text in (("lircd", "[Service]\nExecStart=/usr/sbin/lircd\n"),
+                       ("mover", "[Service]\nType=oneshot\nExecStart=/usr/libexec/mover\n"),
+                       ("copia", "[Service]\nExecStart=/home/osyr/copia.sh\n")):
+        with open(os.path.join(units, name + ".service"), "w") as f:
+            f.write(text)
+    with open(os.path.join(units, "copia.timer"), "w") as f:
+        f.write("[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n")
+    broken = {"state": "inactive", "needs": [{"service": "not-there"}], "error": ["err: /dev/lirc0: No such device"]}
+    machine = {"system": {"services": {
+        "lircd": dict(broken, description="Infrared remote control daemon"),      # a unit file with no Type=
+        "mover": dict(broken, description="Mover"),                                # Type=oneshot
+        "gpsd": dict(broken, description="GPS daemon"),                            # no unit file: simple
+        "mariadb": {"state": "inactive", "enabled": False, "description": "MariaDB"},
+        "chronyd": {"state": "active", "description": "NTP client/server", "log": ["Selected source 1.2.3.4", "err: no reply"]},
+        "crond": {"state": "active", "enabled": True, "description": "cron"}},
+        "journal": ["kernel: usb 1-2: new device"]}}
+    with open(state, "w") as f:
+        json.dump(machine, f)
+
+    def run(name, *argv, root=False, stdin=None):
+        env = dict(os.environ, OSYR_DOUBLES_STATE=state, OSYR_DOUBLES_SCENARIO=state)
+        env.pop("OSYR_DOUBLE_ROOT", None)
+        if root:
+            env["OSYR_DOUBLE_ROOT"] = "1"
+        p = subprocess.run([sys.executable, "-c", DOUBLE, os.path.join(ROOT, "tests", "doubles"), units, name, *argv],
+                           capture_output=True, text=True, env=env, input=stdin, timeout=60)
+        return p.returncode, p.stdout, p.stderr
+
+    def services():
+        with open(state) as f:
+            return json.load(f)["system"]["services"]
+
+    # 1. Without root: systemd's words where there is no polkit, and its exit codes
+    for verb in ("start", "stop", "restart"):
+        check(f"double-denied-{verb}", run("systemctl", verb, "mariadb") == (
+            4, "", f"Failed to {verb} mariadb.service: Access denied\nSee system logs and 'systemctl status "
+            "mariadb.service' for details.\n"), run("systemctl", verb, "mariadb"))
+    check("double-denied-enable", run("systemctl", "enable", "mariadb") == (1, "", "Failed to enable unit: Access denied\n")
+          and run("systemctl", "enable", "--now", "mariadb", "copia.timer") == (1, "", "Failed to enable unit: Access denied\n")
+          and run("systemctl", "disable", "mariadb")[2] == "Failed to disable unit: Access denied\n"
+          and services()["mariadb"] == machine["system"]["services"]["mariadb"], run("systemctl", "enable", "mariadb"))
+    check("double-denied-timer", run("systemctl", "start", "copia.timer") == (
+        4, "", "Failed to start copia.timer: Access denied\nSee system logs and 'systemctl status copia.timer' for details.\n")
+        and run("systemctl", "start", "copia")[::2] == (4, "Failed to start copia.service: Access denied\nSee system logs "
+                                                       "and 'systemctl status copia.service' for details.\n"),
+        (run("systemctl", "start", "copia.timer"), run("systemctl", "start", "copia")))
+    check("double-denied-others", run("systemctl", "daemon-reload") == (1, "", "Failed to reload daemon: Access denied\n")
+          and run("systemctl", "daemon-reexec") == (1, "", "Reexecute daemon failed: Access denied\n")
+          and run("systemctl", "reboot")[2] == "Call to Reboot failed: Access denied\n"
+          and run("timedatectl", "set-timezone", "Asia/Tokyo")[2] == "Failed to set time zone: Access denied\n"
+          and run("systemd_run", "--on-active=5min", "true")[2] == "Failed to start transient timer unit: Access denied\n"
+          and run("systemctl", "daemon-reload", root=True) == (0, "", ""), run("systemctl", "daemon-reload"))
+    check("double-no-polkit-words", not any("authentication" in open(os.path.join(ROOT, "tests", "doubles", f)).read()
+                                             for f in ("admin.py", "timers.py", "netdiag.py")))
+    check("double-unit-not-there", run("systemctl", "start", "ssh", root=True) == (
+        5, "", "Failed to start ssh.service: Unit ssh.service not found.\n")
+        and run("systemctl", "stop", "ana", root=True) == (5, "", "Failed to stop ana.service: Unit ana.service not loaded.\n")
+        and run("systemctl", "enable", "ssh", root=True) == (1, "", "Failed to enable unit: Unit ssh.service does not exist\n")
+        and run("systemctl", "status", "ssh") == (4, "", "Unit ssh.service could not be found.\n"),
+        run("systemctl", "start", "ssh", root=True))
+
+    # 3. A simple service whose program ends at once: 'start' has nothing to say; one systemd waits for, it has
+    for name in ("lircd", "gpsd"):
+        got = run("systemctl", "start", name, root=True)
+        log = run("journalctl", "-u", name)[1]
+        check(f"double-simple-start-{name}", got == (0, "", "") and services()[name]["state"] == "failed"
+              and run("systemctl", "is-active", name)[:2] == (3, "failed\n") and "No such device" in log
+              and f"{name}.service: Failed with result 'exit-code'." in log and "Failed to start" not in log
+              and run("systemctl", "restart", name, root=True) == (0, "", ""), (got, log))
+    got = run("systemctl", "start", "mover", root=True)
+    check("double-oneshot-start", got[:2] == (1, "") and got[2].startswith("Job for mover.service failed because the control "
+                                                                           "process exited with error code.\n")
+          and "Failed to start Mover." in run("journalctl", "-u", "mover")[1], got)
+    check("double-start-well", run("systemctl", "start", "mariadb", root=True) == (0, "", "")
+          and services()["mariadb"]["state"] == "active")
+
+    # 4. The journal's lines are of now: a stretch of time that is over has none
+    every = run("journalctl", "-u", "chronyd")[1]
+    none = (0, "-- No entries --\n", "")
+    check("double-journal-past", every.count("\n") == 2 and run(
+        "journalctl", "-u", "chronyd", "--since", "2023-10-24 00:00", "--until", "2023-10-25 00:00") == none
+        and run("journalctl", "-u", "chronyd", "--until=yesterday") == none
+        and run("journalctl", "-u", "chronyd", "-S", "tomorrow") == none
+        and run("journalctl", "--since", "+1h", "-p", "err") == none, every)
+    check("double-journal-now", all(run("journalctl", "-u", "chronyd", *a)[1] == every for a in (
+        ["--since", "1 hour ago"], ["--since=-10min", "--until", "now"], ["-S", "2023-10-24", "-U", "+1min"],
+        ["--since", "@0"], ["--since", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 600))]))
+        and run("journalctl", "--since", "-5min", "-p", "err")[1].count("\n") >= 2
+        and "usb 1-2" in run("journalctl", "--since", "-5min")[1])
+    check("double-journal-bad-date", run("journalctl", "--since", "the other day") == (
+        1, "", "Failed to parse timestamp: the other day\n")
+        and run("journalctl", "--since", "now", "--until", "yesterday") == (1, "", "--since= must be before --until=.\n"))
+
+    # 2. cron: root's crontab is BusyBox's, with a folder that is not there; 'cron' is a link that enable refuses
+    nodir = (1, "", "crontab: can't change directory to '/etc/cron/crontabs': No such file or directory\n")
+    check("double-root-crontab", all(run("crontab", *a, root=True, stdin="0 3 * * * /x\n") == nodir for a in (
+        ["-e"], ["-l"], ["-"], ["-u", "osyr", "-l"], ["-u", "osyr", "-"])), run("crontab", "-e", root=True))
+    check("double-user-crontab", run("crontab", "-l") == (1, "", "crontab: can't open 'osyr': No such file or directory\n")
+          and run("crontab", "-", stdin="30 6 * * * /home/osyr/a.sh\n") == (0, "", "")
+          and run("crontab", "-l") == (0, "30 6 * * * /home/osyr/a.sh\n", "")
+          and run("crontab", "-u", "root", "-l")[0] == 1 and "your own table" in run("crontab", "-x")[2], run("crontab", "-l"))
+    there = "/var/spool/cron/crontabs"
+    check("double-root-crontab-folder", run("crontab", "-c", there, "-", root=True, stdin="0 4 * * * /root/b.sh\n") == (0, "", "")
+          and run("crontab", "-c", there, "-l", root=True)[1] == "0 4 * * * /root/b.sh\n"
+          and run("crontab", "-c", there, "-u", "osyr", "-l", root=True)[1] == "30 6 * * * /home/osyr/a.sh\n"
+          and run("crontab", "-c", tmp, "-", root=True, stdin="0 5 * * * /root/c.sh\n")[0] == 0
+          and run("crontab", "-c", tmp, "-l", root=True)[1] == "0 5 * * * /root/c.sh\n"
+          and "can't change directory to '/no/such'" in run("crontab", "-c", "/no/such", "-l", root=True)[2])
+    sys.path.insert(0, os.path.join(ROOT, "tests", "doubles"))
+    import timers
+    with open(state) as f:
+        jobs = [(j["name"], j["command"], j["active"]) for j in timers.jobs(json.load(f)) if j["where"] == "cron"]
+    check("double-cron-jobs", sorted(jobs) == [("osyr", "/home/osyr/a.sh", True), ("root", "/root/b.sh", True)], jobs)
+    check("double-enable-cron", run("systemctl", "enable", "cron", root=True) == (
+        1, "", "Failed to enable unit: Refusing to operate on linked unit file cron.service\n")
+        and run("systemctl", "enable", "--now", "cron", "mariadb", root=True)[0] == 1 and not services()["mariadb"]["enabled"]
+        and run("systemctl", "enable", "cron")[2] == "Failed to enable unit: Access denied\n"
+        and run("systemctl", "enable", "crond", root=True) == (0, "", "")
+        and run("systemctl", "restart", "cron", root=True) == (0, "", "")
+        and run("systemctl", "is-active", "cron")[1] == "active\n", run("systemctl", "enable", "cron", root=True))
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
         judging(vs)
         real_mode(tmp)
+        doubles_as_image(tmp)
     scoring()
     real_machine()
     examples = families.load_all(os.path.join(ROOT, "bench", "tasks"))
