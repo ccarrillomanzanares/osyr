@@ -865,7 +865,7 @@ Read from the instance's logs and the 294 conversations; reproduced on the VPS w
 - Seen on the way, not fixed (the image's, not the benchmark's): the first `osyr box install` on the real image ends
   in `INTERNAL_ERROR`, `PermissionError: /run/user/1000/osyr/box-started`. The box is made, but podman creates
   `/run/user/1000/osyr` for it owned by the container's root (uid 100000) when nothing made that folder before,
-  and `box.py` cannot write its mark there. In the VM, twice out of two.
+  and `box.py` cannot write its mark there. In the VM, twice out of two. (Fixed afterwards: `MILESTONE-0.md`, "The box's first start…".)
 - Not tried until an instance runs: the download from the instance (speed, and the fall-back to the copy), the
   phases' new exit codes there, a real model installing a program in the VM under KVM.
 
