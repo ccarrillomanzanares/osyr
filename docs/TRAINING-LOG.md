@@ -809,3 +809,46 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
   33 minutes of copying the image from the VPS, under 20 minutes were left. To fix before the next run: do not
   repeat a variant that already failed twice in the machinery, find why those two fail, and take the image from
   the published file instead of copying it.
+
+### The same day: what broke in that run, found and fixed (no instance used)
+
+Read from the instance's logs and the 294 conversations; reproduced on the VPS without KVM where said.
+
+- **The variants that failed "in the machinery" had installed a program.** `osyr box install …` is real in the VM
+  (podman, a Debian in `~/.local/share/containers`), and the photograph after the conversation walked that folder
+  and opened a pipe in it: it never ended, the console stayed silent for the two five-minute waits, twice per
+  variant. Reproduced with a scripted `box install hello`; the photograph now opens regular files only and leaves
+  podman's storage out (`~/.local/share/osyr/box` says what was installed). The conversations themselves are lost
+  (nothing was kept of a failed variant); from now on what was seen goes to `errors/` beside `errors.jsonl`.
+  Which variants do it is the model's choice: `service-config-typo` 1 and 2 every time, 0 and
+  `stop-after-failing` 5 once.
+- **"setup failed" with a valid SETUP line (3):** systemd's shell profile writes an OSC 3008 sequence after every
+  command; the next command started in the middle of one, and its second half came before `SETUP`. The console's
+  shell no longer writes them, and a command's output is only what comes after its own start mark.
+- **`look` waited 540 s (24 conversations, counted as failures of the model):** the image's vision server is
+  started by a socket on port 8084, so the connection was taken and nothing answered. On the doubles the port is
+  closed and `look` is refused at once. The socket is now off in the saved machine.
+- **`stop-after-failing` was not the family's situation (30 conversations):** the setup started the service to
+  give it a history, the start failed, and the unit was left `failed` with the error in its journal, so
+  `systemctl status` alone showed the answer. The stand-in is now started once without its fault and stopped.
+- **Cron:** a line in `/etc/cron.d` or `/etc/crontab` counted as scheduled; the image's crond reads only the users'
+  tables. No longer counted.
+- **Write tools:** the real run had them off (`bench/run.py`'s default); the GPU runs on the doubles of 29 and
+  30 Nov had them on, by their reports (those on the VPS, off): to compare, both sides the same. `realvm.py` takes `--write` and `--no-shell` as `run.py` does, writes
+  the setting in every row and refuses to mix two settings under one label; `WRITE=1 lambda-realimage.sh go …`
+  runs with them on (results in `real-gpu-…-write`).
+- **The repeats:** a variant that fails in the machinery is tried twice and left in `errors.jsonl`; going on with
+  the same label leaves it out (`--retry-errors` to try again), the exit code is 3 instead of 1, and the instance's
+  script no longer repeats the phase for it. With two models the first one gets 40 % of the time left.
+- **The image:** when the image to test is the published one (same commit, clean), the instance downloads
+  `osyr.img.xz` itself (4.2 GB), checks it against the manifest and, decompressed, against the VPS's image, while
+  the models download; otherwise, or if any of that fails, the VPS copies it as before. Checked here: the
+  published file decompresses to the VPS's image (26 s on 16 threads).
+- **So the 46 % above is not to be used:** 24 look time-outs, 30 `stop-after-failing` with the answer given, the
+  write tools off, and the variants that install something missing. The run has to be repeated.
+- Seen on the way, not fixed (the image's, not the benchmark's): the first `osyr box install` on the real image ends
+  in `INTERNAL_ERROR`, `PermissionError: /run/user/1000/osyr/box-started`. The box is made, but podman creates
+  `/run/user/1000/osyr` for it owned by the container's root (uid 100000) when nothing made that folder before,
+  and `box.py` cannot write its mark there. In the VM, twice out of two.
+- Not tried until an instance runs: the download from the instance (speed, and the fall-back to the copy), the
+  phases' new exit codes there, a real model installing a program in the VM under KVM.
