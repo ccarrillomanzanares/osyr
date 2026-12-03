@@ -783,3 +783,11 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
   ten families, 4B then 35B, 300 conversations each. The launch at 20:01 was refused by Lambda (no A6000 capacity
   in any region); nothing was started. Left for 3 Dec by Carlos's choice.
 - Claude's prompt cache tried against the real API on the laptop: 86 % of the input read from the cache (MILESTONE-0).
+
+## 3 Dec 2026 — nightly image test of v0.35.4: not valid, the test's own fault
+
+- 53/55, both failures in the test's set-up (`git push origin HEAD:main` refused): the checkout of the published
+  commit added on 2 Dec left `main` ahead of it. `lambda-imagetest.sh` now sets `main` to the tested commit;
+  the push was tried locally. `last-tested-commit` put back so the night of 3–4 Dec tests v0.35.4 again.
+- The instance was ordered off at 02:43 and Lambda listed it as "terminating" until 05:31 (the watchdog repeated
+  the order every 5 minutes). `night-check.sh` now clears timers left by such a night before arming new ones.
