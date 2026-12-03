@@ -868,3 +868,17 @@ Read from the instance's logs and the 294 conversations; reproduced on the VPS w
   and `box.py` cannot write its mark there. In the VM, twice out of two.
 - Not tried until an instance runs: the download from the instance (speed, and the fall-back to the copy), the
   phases' new exit codes there, a real model installing a program in the VM under KVM.
+
+### 3 Dec, evening: the real image again, both models, after the fixes
+
+- Instance (A6000) on 17:39–19:27, gone by the API at 19:36; about 0.03 % of the budget. The image was downloaded
+  from the published file; the 4B phase took 23 minutes and the 35B 56. 300 of 300 conversations for each model,
+  no machinery errors, none at the time limit. Write tools on (`--write`), recorded in every row.
+- **4B: 151 of 300 (50 %). 35B plain: 179 of 300 (60 %).** Passes of 30, 4B / 35B: `daily-script-timer` 9/30,
+  `service-config-typo` 15/19, `service-file-moved` 15/20, `service-needs-another` 19/7, `service-start-enable`
+  30/24, `stop-after-failing` 9/6, `user-add-to-group` 24/30, `user-lock-account` 6/15, `user-remove-keep-files`
+  0/7, `user-with-folder` 24/21. Results: `build/bench/real-gpu-Qwen3.5-4B-Q4_K_M-write` and
+  `real-gpu-Qwen3.6-35B-A3B-Q4_K_M-plain-write`.
+- Correction to the note above: the doubles runs of 30 Nov did not record the write setting per row, so "write on
+  there, off on the image" is not confirmed. The doubles are to be measured again with the same settings
+  (`~/lambda-run/lambda-doubles.sh`, prepared, not launched) before real and doubles are compared.
