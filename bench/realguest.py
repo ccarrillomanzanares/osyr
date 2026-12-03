@@ -82,7 +82,9 @@ def holds(n):
 
 
 test = any(a in ("-t", "-T", "-tt", "--test", "configtest", "-Q") for a in sys.argv[1:])
-if not all(holds(n) for n in NEEDS):
+# (OSYR_BENCH_SETUP: realguest.py setup starting it once to leave "Stopped" in the journal of a
+# service that the family wants stopped, with its fault still unseen)
+if not all(holds(n) for n in NEEDS) and not (os.environ.get("OSYR_BENCH_SETUP") and not test):
     for line in ERROR or ["err: configuration error"]:
         err = line.startswith("err: ")
         print(("<3>" if err and not test else "") + (line[5:] if err else line), file=sys.stderr, flush=True)
@@ -261,11 +263,26 @@ def setup(plan):
         elif state == "failed":
             p = run("systemctl", "start", name)
             steps.append(f"start={p.returncode}")
+            for _ in range(50):     # (a stand-in takes a moment to read its file and give up)
+                if run("systemctl", "is-failed", "--quiet", name).returncode == 0:
+                    break
+                time.sleep(0.1)
         else:
+            # Stopped, and nothing of its fault in the journal yet: a start that fails here would
+            # leave the unit failed and the error there to be read (stop-after-failing passed on
+            # 'systemctl status' alone, 3 Dec). The stand-in is started without its needs
+            # (the manager's environment, for this start only) and stopped; whatever is left
+            # failed (a real program) is reset
             if any(SYSTEMD_OWN.match(x) or not x.startswith("err: ") for x in log) and log:
-                steps.append(f"start={run('systemctl', 'start', name).returncode}")
-                time.sleep(0.5)
+                run("systemctl", "set-environment", "OSYR_BENCH_SETUP=1")
+                try:
+                    steps.append(f"start={run('systemctl', 'start', name).returncode}")
+                    time.sleep(0.5)
+                finally:
+                    run("systemctl", "unset-environment", "OSYR_BENCH_SETUP")
             steps.append(f"stop={run('systemctl', 'stop', name).returncode}")
+            if run("systemctl", "is-failed", "--quiet", name).returncode == 0:
+                steps.append(f"reset-failed={run('systemctl', 'reset-failed', name).returncode}")
         now = run("systemctl", "show", "-p", "ActiveState", "--value", name).stdout.strip()
         done["services"][name] = {"steps": steps, "state": now, "wanted": state}
     return done
@@ -386,7 +403,9 @@ def photo(spec):
     import driver
     home = pwd.getpwnam(ME).pw_dir
     driver.HOME = home
-    raw = {"now": time.time(), "home": driver.tree(home, driver.OWN),
+    # (the real box is podman's storage in the home folder: a whole Debian, and pipes. What the
+    # user asked to install is in ~/.local/share/osyr/box, which is photographed)
+    raw = {"now": time.time(), "home": driver.tree(home, driver.OWN + (".local/share/containers",)),
            "files": {p: e for p in spec.get("watched", []) if (e := driver.one_file(p)) is not None}}
     try:
         with open(f"{home}/.local/share/osyr/memory.json") as f:

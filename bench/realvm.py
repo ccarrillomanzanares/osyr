@@ -13,12 +13,21 @@ OSYR image in a virtual machine instead of the pretend system (docs/BENCH-TASK-F
                                                   that is already running (its slot K)
     realvm.py bench --server HOST:PORT[,...] [--slots N] [--only TEXT] [--split S]
                     [--variants N] [--runs N] [--label NAME] [--out DIR] [--dir D]
+                    [--write] [--no-shell] [--retry-errors]
                                                   the benchmark's run, as bench/run.py's, on the
                                                   families this mode can make real: one VM at a
                                                   time per model slot (N slots on each server,
                                                   default 1), results in OUT/LABEL as run.py
                                                   writes them (results.jsonl, runs/, report.md);
-                                                  repeated with the same label it goes on
+                                                  repeated with the same label it goes on.
+                                                  --write and --no-shell as bench/run.py's (the
+                                                  chat's tools: the same on both for a comparison).
+                                                  A variant that fails in the machinery is tried
+                                                  once more and then left in errors.jsonl (what
+                                                  was seen of it in errors/): the run goes on,
+                                                  ends with exit code 3 instead of 0, and going
+                                                  on later does not try it again without
+                                                  --retry-errors
     realvm.py plan FAMILY N                       what would be made real (and what cannot)
 
 D defaults to build/realvm-work. Without KVM a boot takes minutes and each variant some more;
@@ -171,9 +180,9 @@ def jobs_from(raw):
                             "raw": cal or "", "active": bool(t.get("ActiveState") == "active" and canon),
                             "enabled": bool(not transient and t.get("UnitFileState") in ENABLED)})
     running = raw.get("services", {}).get("crond.service", {}).get("ActiveState") == "active"
+    # Only the users' tables: the image's crond runs with -c /var/spool/cron/crontabs and never
+    # reads /etc/crontab or /etc/cron.d, so a line written there is not a scheduled job
     tables = dict(raw.get("cron", {}))
-    for path, text in raw.get("cron_files", {}).items():
-        tables[path] = "\n".join(re.sub(r"^((?:\S+\s+){5})\S+\s+", r"\1", ln) for ln in text.splitlines())
     for who, text in tables.items():
         for canon, cmd, line in timers.cron_lines(text):
             out.append({"where": "cron", "name": who, "command": cmd, "calendar": canon, "raw": line.strip(),
@@ -276,7 +285,9 @@ class Serial:
     def quiet(self, seconds=300):
         """No echo and no prompt from here on (the guest's bash on the console): what comes back
         is only what the commands print. Returns whether the shell answered."""
-        self.send("stty -echo; PS1=''; PS2=''")
+        # (PROMPT_COMMAND and PS0: systemd's profile writes an OSC 3008 sequence around every
+        # command; half of one, cut by the next command's start, came before a SETUP line, 3 Dec)
+        self.send("stty -echo; PS1=''; PS2=''; PS0=''; unset PROMPT_COMMAND")
         end = time.time() + seconds
         while time.time() < end:
             if self.sh("true", 20)[0] == 0:
@@ -289,11 +300,9 @@ class Serial:
         if root:
             cmd = f"echo osyr | sudo -S -p '' sh -c {shq(cmd)}"
         self.buf = b""
-        self.send(f"{cmd}; echo \"__RC$?_{token}\"")
+        self.send(f"echo __GO_{token}; {cmd}; echo \"__RC$?_{token}\"")
         m = self.wait(rb"__RC(\d+)_" + token.encode(), seconds)
-        text = ANSI.sub(b"", self.buf).decode(errors="replace").replace("\r", "")
-        body = re.sub(r"__RC\d+_" + token + r".*", "", text, flags=re.S)
-        return (int(m.group(1)) if m else None), body
+        return (int(m.group(1)) if m else None), between(self.buf, token)
 
     def put(self, path, data, root=False):
         """A file into the guest through the console: gzip, base64, one line at a time, each one
@@ -319,6 +328,16 @@ class Serial:
         if not m:
             raise RuntimeError(f"get {path}: {out[-300:]}")
         return gzip.decompress(base64.b64decode(m.group(1)))
+
+
+def between(buf, token):
+    """What one command printed: the console's text after the line __GO_token and before
+    __RCn_token, without terminal sequences. Whatever came before the first mark is not the
+    command's (the end of the one before, a prompt's own sequences, even cut in half)."""
+    text = ANSI.sub(b"", buf).decode(errors="replace").replace("\r", "")
+    text = re.sub(r"__RC\d+_" + token + r".*", "", text, flags=re.S)
+    go = text.find(f"__GO_{token}\n")
+    return text[go + len(token) + 6:] if go >= 0 else text
 
 
 def shq(text):
@@ -469,6 +488,15 @@ def prepare(work, image):
                        "systemctl is-active osyr-llama", root=True)
         if rc != 0:
             raise RuntimeError(f"the relay did not start: {out[-300:]}")
+        # The image's own vision model (port 8084, started by its socket at the first /look) is not
+        # the model under test and cannot load in this machine: the socket took the connection and
+        # 'look' waited its 600 s (24 conversations of the 4B ended at the time limit, 3 Dec). Off,
+        # as on the doubles: a look without a projector in the model outside is refused at once
+        s.sh("systemctl mask --runtime --now osyr-llama-vision-proxy.socket; "
+             "systemctl stop osyr-llama-vision-proxy.service osyr-llama-vision.service", root=True)
+        rc, out = s.sh("python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8084), 3)'")
+        if rc == 0:
+            raise RuntimeError("the vision model's port still answers")
         say("the model relay is osyr-llama; waiting for the boot to end and the session to be up")
         # The console's login comes long before the end of the boot without KVM: the machine is
         # saved only when systemd says it is done and the graphical session and the chat run
@@ -493,9 +521,11 @@ def prepare(work, image):
         vm.stop()
 
 
-def run_variant(work, variant, script, model_port, label="run", seed=1):
+def run_variant(work, variant, script, model_port, label="run", seed=1, write=False, shell=True):
     """One variant from the saved machine, the model at this machine's loopback port
-    'model_port'. Returns (result, verdict, timings)."""
+    'model_port'; write and shell are the chat's tools, as bench/run.py's --write and
+    --no-shell. Returns (result, verdict, timings). If it fails after the conversation, what
+    was seen is left in work/label/failed.json."""
     the_plan = plan(variant)
     if the_plan["todo"]:
         raise SystemExit(f"{variant['id']}: not made real yet: {', '.join(the_plan['todo'])}")
@@ -506,7 +536,10 @@ def run_variant(work, variant, script, model_port, label="run", seed=1):
         os.unlink(disk)
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", os.path.join(work, "base.qcow2"),
                     "-F", "qcow2", disk], check=True)
-    times = {}
+    times, seen = {}, {}
+    for old in ("run.json", "failed.json"):
+        if os.path.exists(os.path.join(out, old)):
+            os.unlink(os.path.join(out, old))
     t0 = time.time()
     vm = VM(work).start(disk, incoming=os.path.join(work, "state"), log=f"{label}/qemu.log")
     try:
@@ -530,16 +563,19 @@ def run_variant(work, variant, script, model_port, label="run", seed=1):
         setup_done = json.loads(m.group(1))
         times["setup"] = round(time.time() - t1, 1)
         t1 = time.time()
-        s.sh(f"python3 {GUEST_DIR}/realguest.py photo {GUEST_DIR}/spec.json {GUEST_DIR}/before.json", 300, root=True)
-        before = json.loads(s.get(f"{GUEST_DIR}/before.json"))
+        before = photograph(s, "before")
         times["photo"] = round(time.time() - t1, 1)
         t1 = time.time()
-        rc, text = s.sh(f"cd ~ && OSYR_BENCH_HARNESS=1 OSYR_TEMPERATURE=0 OSYR_SEED={int(seed)} OSYR_SHELL=1 OSYR_WRITE=0 "
+        # The chat's variables are bench/run.py's for the doubles (its 'env'), so that the agent's
+        # prompt and tools are the same in both modes; the doubles' own are not for a real machine
+        rc, text = s.sh(f"cd ~ && OSYR_BENCH_HARNESS=1 OSYR_TEMPERATURE=0 OSYR_SEED={int(seed)} "
+                        f"OSYR_SHELL={1 if shell else 0} OSYR_WRITE={1 if write else 0} "
                         f"python3 {GUEST_DIR}/driver.py {GUEST_DIR}/share --converse", 660)
         times["conversation"] = round(time.time() - t1, 1)
+        seen.update(conversation_rc=rc, console=text[-2000:])
         conv = json.loads(s.get(f"{GUEST_DIR}/share/result.json"))
-        s.sh(f"python3 {GUEST_DIR}/realguest.py photo {GUEST_DIR}/spec.json {GUEST_DIR}/after.json", 300, root=True)
-        after = json.loads(s.get(f"{GUEST_DIR}/after.json"))
+        seen["result"] = conv
+        after = photograph(s, "after")
         result = dict(conv, before=photo_from_raw(before, variant, the_plan), after=photo_from_raw(after, variant, the_plan),
                       setup=setup_done, mode="real")
         verdict = verify.verify(variant, result)
@@ -548,8 +584,26 @@ def run_variant(work, variant, script, model_port, label="run", seed=1):
             json.dump({"variant": variant, "plan": the_plan, "script": script, "result": result, "verdict": verdict,
                        "raw": {"before": before, "after": after}, "times": times}, f, ensure_ascii=False, indent=1)
         return result, verdict, times
+    except (Exception, SystemExit) as e:
+        if seen:        # the conversation that broke the machinery, for whoever reads errors.jsonl
+            with open(os.path.join(out, "failed.json"), "w") as f:
+                json.dump({"id": variant["id"], "error": f"{type(e).__name__}: {e}", "times": times, **seen}, f,
+                          ensure_ascii=False, indent=1)
+        raise
     finally:
         vm.stop()
+
+
+def photograph(s, name):
+    """The guest's raw facts (realguest.py photo), fetched. A photograph that does not end is
+    not waited for twice (once for it, once for a file it never wrote: ten minutes of an idle
+    machine per attempt, 3 Dec)."""
+    path = f"{GUEST_DIR}/{name}.json"
+    rc, text = s.sh(f"python3 {GUEST_DIR}/realguest.py photo {GUEST_DIR}/spec.json {path}", 300, root=True)
+    if rc != 0:
+        raise RuntimeError(f"photo {name}: " + ("did not end in 300 s" if rc is None else f"exit {rc}")
+                           + f": {text[-600:]}")
+    return json.loads(s.get(path))
 
 
 def free_port():
@@ -574,7 +628,10 @@ def servers_of(text, slots=1):
 def bench(o):
     """The benchmark's run on the real image: bench/run.py's loop, with a VM per variant and
     as many at once as model slots. An error of the machinery (not of the model) writes no
-    row: it goes to errors.jsonl and the same command run again repeats those variants."""
+    row: the variant is tried once more and then goes to errors.jsonl, and the run goes on.
+    The same command run again leaves those variants alone (they failed twice; on 3 Dec the
+    same six were repeated for 48 minutes and the second model never ran) unless
+    --retry-errors. Returns 0, or 3 when the run ended with variants in errors.jsonl."""
     fams = [f for f in families.load_all(os.path.join(HERE, "tasks"))
             if any(t in f["id"] for t in o.only.split(",")) and o.split in ("all", f["split"])
             and "shell" in f["needs"] and set(f["needs"]) <= {"shell"}]
@@ -597,10 +654,25 @@ def bench(o):
     if os.path.exists(results):
         with open(results) as f:
             done = {(json.loads(x)["run"], json.loads(x)["id"]) for x in f if x.strip()}
+        with open(results) as f:
+            rows = [json.loads(x) for x in f if x.strip()]
+        other = sorted({f"write tools {'on' if x.get('write') else 'off'}, shell {'on' if x.get('shell', True) else 'off'}"
+                        for x in rows if bool(x.get("write")) != o.write or x.get("shell", True) == o.no_shell})
+        if other:
+            raise SystemExit(f"{out} has rows run with {', '.join(other)}: another --label for this setting")
+    failed = set()
+    errors_file = os.path.join(out, "errors.jsonl")
+    if os.path.exists(errors_file) and not o.retry_errors:
+        with open(errors_file) as f:
+            failed = {(e["run"], e["id"]) for e in map(json.loads, filter(str.strip, f))} - done
     todo = [(r, v) for r, v in todo if (r, v["id"]) not in done]
+    left_out = [(r, v) for r, v in todo if (r, v["id"]) in failed]
+    todo = [(r, v) for r, v in todo if (r, v["id"]) not in failed]
     slots = servers_of(o.server, o.slots)
     say(f"{len(fams) - len(skipped)} families, {o.variants} variants, {o.runs} runs: {len(todo)} to run, "
         f"{len(slots)} at once" + (f" ({len(done)} already done)" if done else "")
+        + (f" ({len(left_out)} left out: they failed in the machinery before, see errors.jsonl; "
+           "--retry-errors tries them again)" if left_out else "")
         + "".join(f"; skipped {k}: {v}" for k, v in sorted(skipped.items())))
     lock, queue, count, errors = threading.Lock(), list(todo), [0], [0]
     t0 = time.time()
@@ -619,7 +691,8 @@ def bench(o):
                 for attempt in (1, 2):
                     asked = gate.requests
                     try:
-                        result, verdict, times = run_variant(o.dir, v, None, gate.port, label, seed=r + 1)
+                        result, verdict, times = run_variant(o.dir, v, None, gate.port, label, seed=r + 1,
+                                                             write=o.write, shell=not o.no_shell)
                         if gate.requests == asked:
                             raise RuntimeError("the conversation never reached the model")
                         err = None
@@ -627,9 +700,13 @@ def bench(o):
                     except (Exception, SystemExit) as e:      # the machinery's, not the model's
                         err = f"{type(e).__name__}: {e}"
                 if err:
+                    seen = os.path.join(o.dir, label, "failed.json")
+                    if os.path.exists(seen):
+                        os.makedirs(os.path.join(out, "errors"), exist_ok=True)
+                        os.replace(seen, os.path.join(out, "errors", name + ".json"))
                     with lock:
                         errors[0] += 1
-                        with open(os.path.join(out, "errors.jsonl"), "a") as f:
+                        with open(errors_file, "a") as f:
                             f.write(json.dumps({"id": v["id"], "run": r, "error": err[-2000:]}, ensure_ascii=False) + "\n")
                         say(f"ERROR {v['id']} run {r}: {err[-300:]}")
                     continue
@@ -637,7 +714,7 @@ def bench(o):
                 row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                        "category": v["category"], "level": v["level"], "split": v["split"],
                        **{x: verdict[x] for x in ("pass", "failed", "handover", "calls", "asked", "seconds")},
-                       "real": True, "times": times}
+                       "real": True, "write": o.write, "shell": not o.no_shell, "times": times}
                 with lock:
                     count[0] += 1
                     with open(results, "a") as f:
@@ -657,14 +734,16 @@ def bench(o):
     if os.path.exists(results):
         text = (f"# Benchmark run on the real image: {os.path.basename(out)}\n\n{time.strftime('%Y-%m-%d %H:%M')} · "
                 f"`bench/realvm.py bench` · {len(slots)} virtual machines at once"
-                f"{' with KVM' if os.access('/dev/kvm', os.W_OK) else ' without KVM'} · shell on, write tools off · "
+                f"{' with KVM' if os.access('/dev/kvm', os.W_OK) else ' without KVM'} · "
+                f"shell {'off' if o.no_shell else 'on'}, write tools {'on' if o.write else 'off'} · "
                 f"{round((time.time() - t0) / 60)} minutes this time\n\n" + report.report(report.load(out)))
         with open(os.path.join(out, "report.md"), "w") as f:
             f.write(text)
         print("\n" + text, flush=True)
-    if errors[0]:
-        say(f"{errors[0]} variants not run for errors of the machinery (errors.jsonl): run the same command again")
-    return 1 if errors[0] else 0
+    if errors[0] or left_out:
+        say(f"{errors[0] + len(left_out)} variants not run for errors of the machinery (errors.jsonl, errors/): "
+            "the same command with --retry-errors tries them again")
+    return 3 if errors[0] or left_out else 0
 
 
 def main():
@@ -683,6 +762,9 @@ def main():
     ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--no-shell", action="store_true")
+    ap.add_argument("--retry-errors", action="store_true")
     o = ap.parse_args()
     o.dir = os.path.abspath(o.dir)
     if o.what == "prepare":
@@ -712,7 +794,8 @@ def main():
                                   os.path.join(o.dir, label, "model.jsonl")],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        result, verdict, times = run_variant(o.dir, variant, script, port, label, seed=o.seed)
+        result, verdict, times = run_variant(o.dir, variant, script, port, label, seed=o.seed, write=o.write,
+                                             shell=not o.no_shell)
     finally:
         if model:
             model.kill()

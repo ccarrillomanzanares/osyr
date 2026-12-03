@@ -339,6 +339,33 @@ def real_mode(tmp):
     stopped = dict(raw, services=dict(raw["services"], **{"crond.service": {"ActiveState": "inactive"}}))
     check("real-cron-needs-crond", not verify.state(verify.Run(uag, {"after": realvm.photo_from_raw(stopped, uag)}),
                                                     "scheduled informe.sh"))
+    # (the image's crond reads the users' tables only: a line in /etc/cron.d is not a job)
+    etc = dict(raw, cron={}, cron_files={"/etc/cron.d/informe": "30 22 * * * root /home/osyr/scripts/informe.sh\n"})
+    check("real-cron-not-etc", not verify.state(verify.Run(uag, {"after": realvm.photo_from_raw(etc, uag)}),
+                                                "scheduled informe.sh"))
+
+    # What a command printed on the console: nothing of what came before its first mark (the
+    # second half of a terminal sequence the shell wrote after the command before)
+    buf = (b"1eef9070c6dd;exit=success\x1b\\__GO_ab12\r\n\x1b]3008;start=x\x1b\\SETUP {\"standins\": []}\r\n"
+           b"__RC0_ab12\r\n\x1b]3008;end=5;exit")
+    check("real-console-between", realvm.between(buf, "ab12") == 'SETUP {"standins": []}\n', realvm.between(buf, "ab12"))
+    check("real-console-no-mark", realvm.between(b"half\r\n", "ab12") == "half\n")
+
+    # A photograph never opens a pipe (the real box has them in the home folder): it would wait for ever
+    import driver
+    import threading
+    home = os.path.join(tmp, "pipes")
+    os.makedirs(home)
+    os.mkfifo(os.path.join(home, "ctl"))
+    with open(os.path.join(home, "nota.txt"), "w") as f:
+        f.write("hola\n")
+    got = {}
+    t = threading.Thread(target=lambda: got.update(tree=driver.tree(home), one=driver.one_file(os.path.join(home, "ctl"))),
+                         daemon=True)
+    t.start()
+    t.join(10)
+    check("photo-no-pipes", not t.is_alive() and list(got.get("tree", {})) == ["nota.txt"] and got.get("one") == {"size": 0},
+          got)
 
     # The stand-in program of a service: its fault, its check (-t), and once repaired it runs
     conf = os.path.join(tmp, "cupsd.conf")
@@ -350,6 +377,13 @@ def real_mode(tmp):
     import subprocess
     p = subprocess.run([sys.executable, prog], capture_output=True, text=True, timeout=30)
     check("standin-fails", p.returncode == 1 and "<3>" in p.stderr and "unknown directive" in p.stderr, p.stderr)
+    # (the setup's own start of a service that must be left stopped with its fault unseen)
+    q = subprocess.Popen([sys.executable, prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env=dict(os.environ, OSYR_BENCH_SETUP="1"))
+    time.sleep(1)
+    check("standin-setup-start", q.poll() is None)
+    q.terminate()
+    q.wait(10)
     with open(conf, "w") as f:
         f.write("# CUPS\n# Lisen localhost:631\nListen localhost:631\n")
     p = subprocess.run([sys.executable, prog, "-t"], capture_output=True, text=True, timeout=30)
@@ -415,6 +449,74 @@ def real_mode(tmp):
     except OSError:
         check("gate-closed", True)
 
+def real_bench(tmp):
+    """realvm.py bench with the VM and the gate taken out: a variant that fails in the machinery is
+    tried twice, written down with what was seen, never repeated by going on; two settings of the
+    chat's tools never under one label."""
+    import argparse
+    import contextlib
+    import io
+    import realvm
+    tries = {}
+
+    class Gate:
+        port = 1
+
+        def __init__(self, *a):
+            self.n = 0
+
+        @property
+        def requests(self):
+            self.n += 1
+            return self.n
+
+        def close(self):
+            pass
+
+    def run_variant(work, v, script, port, label="run", seed=1, write=False, shell=True):
+        tries[v["n"]] = tries.get(v["n"], 0) + 1
+        os.makedirs(os.path.join(work, label), exist_ok=True)
+        broken = v["n"] == 1
+        with open(os.path.join(work, label, "failed.json" if broken else "run.json"), "w") as f:
+            json.dump({"id": v["id"]}, f)
+        if broken:
+            raise RuntimeError("photo after: did not end in 300 s: ")
+        return {}, {"pass": True, "failed": [], "handover": None, "calls": 1, "asked": [1], "seconds": 1.0}, {"total": 1.0}
+
+    def bench(**more):
+        o = argparse.Namespace(only="service-start-enable", split="all", variants=3, runs=1, out=os.path.join(tmp, "rb"),
+                               label="t", server="127.0.0.1:1", slots=2, dir=os.path.join(tmp, "rb-work"), write=False,
+                               no_shell=False, retry_errors=False)
+        vars(o).update(more)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return realvm.bench(o)
+
+    real = realvm.run_variant, realvm.slotgate.Gate
+    realvm.run_variant, realvm.slotgate.Gate = run_variant, Gate
+    try:
+        rc = bench()
+        out = os.path.join(tmp, "rb", "t")
+        with open(os.path.join(out, "results.jsonl")) as f:
+            rows = [json.loads(x) for x in f]
+        with open(os.path.join(out, "errors.jsonl")) as f:
+            errors = [json.loads(x) for x in f]
+        check("real-bench-error-once-more", rc == 3 and tries == {0: 1, 1: 2, 2: 1} and len(rows) == 2 and len(errors) == 1
+              and all(r["write"] is False and r["shell"] is True for r in rows), (rc, tries, rows, errors))
+        check("real-bench-error-kept", os.listdir(os.path.join(out, "errors")) == ["service-start-enable-1-run0.json"])
+        rc = bench()
+        check("real-bench-goes-on-without", rc == 3 and tries == {0: 1, 1: 2, 2: 1}, (rc, tries))
+        rc = bench(retry_errors=True)
+        check("real-bench-retry-errors", rc == 3 and tries == {0: 1, 1: 4, 2: 1}, (rc, tries))
+        try:
+            bench(write=True)
+            mixed = "ran"
+        except SystemExit as e:
+            mixed = str(e)
+        check("real-bench-one-setting", "another --label" in mixed and tries == {0: 1, 1: 4, 2: 1}, mixed)
+    finally:
+        realvm.run_variant, realvm.slotgate.Gate = real
+
+
 def real_machine():
     """bench/real.py: what a real machine is set to, what is taken as it is, what is skipped."""
     import real
@@ -468,6 +570,7 @@ def main():
         fam, vs = drawing(tmp)
         judging(vs)
         real_mode(tmp)
+        real_bench(tmp)
     scoring()
     real_machine()
     examples = families.load_all(os.path.join(ROOT, "bench", "tasks"))
