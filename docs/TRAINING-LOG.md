@@ -809,3 +809,19 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
   33 minutes of copying the image from the VPS, under 20 minutes were left. To fix before the next run: do not
   repeat a variant that already failed twice in the machinery, find why those two fail, and take the image from
   the published file instead of copying it.
+- **Reading the conversations (same day): the 46 % against 52 % is not a measure of real against doubles yet.**
+  Doubles side: `build/bench/gpu-morecmd-Qwen3.5-4B-Q4_K_M` (30 Nov). Three faults cut across the families:
+  1. Not the same agent: the real mode ran the chat with `OSYR_WRITE=0` and the doubles with the write tools on, so
+     prompt and tools differ (`osyr` tool calls: 30 real, 306 doubles).
+  2. `look` hangs in the VM: 24 runs end unfinished at 540 s on `[look: What is on the screen?]`; on the doubles it
+     answers at once that there is no screen.
+  3. Run-to-run noise on both sides at temperature 0.
+  By family: `service-needs-another` (11/1) is the double's fault (it says `Interactive authentication required`,
+  the image `Access denied`, after which the model uses sudo), and the real side is understated by the `look` hang.
+  `stop-after-failing` (9/17): the real set-up leaves the unit `failed` with the error already in the journal, and
+  the double reports a failed start where the real `systemctl start` returns 0 in silence — a weakness of the model
+  that the double hides. `daily-script-timer` (11/18): both sides count `/etc/cron.d`, which the image's crond
+  never reads; without those false passes about 10 against 11. `service-file-moved` (9/20): mixed (`look`, a
+  `journalctl --since/--until` the double ignores, `Access denied`).
+  Usable today: `user-add-to-group`, `user-remove-keep-files`, and `user-lock-account` and `service-start-enable`
+  to within one variant. The fixes are being made (real mode's settings and set-up; the doubles' messages).
