@@ -16,6 +16,7 @@ import pty
 import re
 import select
 import signal
+import stat
 import sys
 import time
 
@@ -83,6 +84,11 @@ def tree(root, skip=()):
             path = os.path.join(base, name)
             try:
                 st = os.stat(path)
+                if not stat.S_ISREG(st.st_mode):
+                    # Never opened: a pipe has size 0 and opening it waits for ever for a writer
+                    # (the real box's, under ~/.local/share/containers: the photograph after
+                    # every conversation that installed something never ended, 3 Dec)
+                    continue
                 entry = {"size": st.st_size}
                 if st.st_size <= TEXT_MAX:
                     with open(path, "rb") as f:
@@ -130,7 +136,7 @@ def one_file(path):
     if os.path.isdir(path):
         return {"dir": True}
     entry = {"size": st.st_size}
-    if st.st_size <= TEXT_MAX:
+    if st.st_size <= TEXT_MAX and stat.S_ISREG(st.st_mode):     # (a pipe or a device is never opened)
         try:
             with open(path, "rb") as f:
                 entry["text"] = f.read().decode()
