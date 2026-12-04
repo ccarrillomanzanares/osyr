@@ -159,7 +159,16 @@ def password_is_factory():
 
 def set_password():
     """Cannot be skipped: the first start does not end while the password is the factory one.
-    True when the password is the person's own; False only if they leave (Ctrl+D)."""
+    True when the password is the person's own; False only if they leave (Ctrl+D).
+    Ctrl+C anywhere in the step (the title, the sudo check, the change itself) starts it again."""
+    while True:
+        try:
+            return password_step()
+        except KeyboardInterrupt:
+            print("\nThis step cannot be skipped. To leave without a password, press Ctrl+D.")
+
+
+def password_step():
     global SUDO_PASSWORD
     say("PASSWORD")
     if not password_is_factory():
@@ -305,8 +314,9 @@ def main():
         done = True
         try:
             done = step()
-        except KeyboardInterrupt:  # (the password step handles Ctrl+C itself)
+        except KeyboardInterrupt:  # (the password step handles Ctrl+C itself; if one gets out, it is not done)
             print("\nSkipped. Run it again with: osyr-firstboot --force")
+            done = step is not set_password
         except (OSError, subprocess.SubprocessError, ValueError) as e:
             # a failing step does not repeat the whole first start on every start
             print(f"This step failed ({e}); skipped. Run it again with: osyr-firstboot --force")

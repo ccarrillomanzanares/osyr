@@ -20,7 +20,7 @@ FLAG = "/run/osyr/factory-password"  # written at boot by osyr-factory-check: ac
 # Not a strength meter: it only shuts the doors that are open to anyone.
 ROWS = ("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "azertyuiop", "qsdfghjklm", "qwertzuiop",
         "yxcvbnm", "1qaz2wsx3edc", "qazwsxedc")
-WORDS = ("password", "contrasena", "passw0rd")
+WORDS = ("password", "contrasena", "contraseña", "passw0rd")
 
 
 def refusal(password, user=""):

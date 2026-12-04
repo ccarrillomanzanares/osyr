@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — does an account still have the factory password? Leaves a flag for `osyr sys status`.
 
 Started as root by osyr-factory-check.service: at boot, and again when /etc/shadow changes

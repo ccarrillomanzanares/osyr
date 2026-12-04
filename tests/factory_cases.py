@@ -253,6 +253,45 @@ state(fail=True)
 res, out = drive(fb.set_password, *["good-pass-9", "good-pass-9"] * 3)
 check("wizard-failing-chpasswd", res is False and out.count("Could not change it") == 3 and "keeps failing" in out, out)
 
+# Ctrl+C anywhere in the step (the title, the sudo check, the change itself) does not leave it
+real = {n: getattr(fb, n) for n in ("say", "password_is_factory", "sudo")}
+
+
+def once(fn):
+    """fn, but raising Ctrl+C the first time it is called."""
+    hit = []
+
+    def wrapper(*a, **k):
+        if not hit:
+            hit.append(1)
+            raise KeyboardInterrupt
+        return fn(*a, **k)
+    return wrapper
+
+
+for name, only_for in (("say", None), ("password_is_factory", None), ("sudo", "chpasswd")):
+    state()
+    fn = real[name]
+    if only_for:  # only the call that changes the password is interrupted
+        base, hit = fn, []
+
+        def fn(args, *a, _b=base, _h=hit, **k):
+            if args[:1] == [only_for] and not _h:
+                _h.append(1)
+                raise KeyboardInterrupt
+            return _b(args, *a, **k)
+        setattr(fb, name, fn)
+    else:
+        setattr(fb, name, once(fn))
+    try:
+        res, out = drive(fb.set_password, "good-pass-9", "good-pass-9", "good-pass-9", "good-pass-9")
+    except KeyboardInterrupt:
+        res, out = "the interrupt got out", ""
+    for n, f in real.items():
+        setattr(fb, n, f)
+    check(f"wizard-ctrl-c-in-{name}", res is True and "cannot be skipped" in out, f"{res} {out}")
+    check(f"wizard-ctrl-c-in-{name}-password-set", open(STATE + "/pw").read() == "good-pass-9")
+
 # main(): the flag is written only with a password of the person's own; the sentence on screen
 fb.FLAG = os.path.join(TMP, "state", "osyr", "firstboot-done")
 real_system = os.system
@@ -268,6 +307,11 @@ try:
         rc = fb.main()
     check("main-left-without-password", rc == 1 and not os.path.exists(fb.FLAG) and "osyr-firstboot" in out.getvalue(), out.getvalue())
     check("main-says-factory-on-screen", "known to everyone" in out.getvalue() and '"osyr"' in out.getvalue(), out.getvalue())
+    # an interrupt (or any error) that gets out of the password step never writes the flag
+    fb.set_password = lambda: (_ for _ in ()).throw(KeyboardInterrupt())
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = fb.main()
+    check("main-ctrl-c-in-password-step-does-not-finish", rc == 1 and not os.path.exists(fb.FLAG))
     fb.set_password = lambda: (_ for _ in ()).throw(OSError("disk"))
     with contextlib.redirect_stdout(io.StringIO()):
         rc = fb.main()
@@ -287,7 +331,15 @@ for name in ("system-auth", "login"):
     text = open(os.path.join(OVERLAY, "etc", "pam.d", name)).read()
     check(f"pam-{name}-no-nullok", "nullok" not in text, "an empty password would let anyone in")
 sway = open(os.path.join(OVERLAY, "etc", "sway", "config")).read()
-check("sway-chat-only-after-the-first-start", "osyr-firstboot && osyr-chat" in sway)
+line = next(l for l in sway.splitlines() if "osyr-firstboot" in l)
+check("sway-chat-only-with-the-flag", "firstboot-done" in line and "osyr-chat" in line and "&&" not in line
+      and "${XDG_STATE_HOME:-$HOME/.local/state}" in line and not any(v in line for v in ("$mod", "$term"[:0] or "$mod")),
+      line)
+chat = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
+check("chat-shows-the-warning", "factorypw.warning()" in chat and "import factorypw" in chat)
+check("check-script-isolated-python", open(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-factory-check")).readline().strip()
+      == "#!/usr/bin/python3 -I")
+check("rule-refuses-contrasena-with-n-tilde", factorypw.refusal("contraseña", "u") is not None)
 preset = open(os.path.join(OVERLAY, "etc", "systemd", "system-preset", "10-osyr.preset")).read()
 for unit in ("osyr-factory-check.service", "osyr-factory-check.path"):
     check(f"unit-{unit}", os.path.exists(os.path.join(OVERLAY, "etc", "systemd", "system", unit))
