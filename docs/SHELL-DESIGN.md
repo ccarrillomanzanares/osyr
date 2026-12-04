@@ -206,6 +206,19 @@ A program that only reads can stop being one with the right option: several have
 
 The table will not be complete either. A reader that passes still runs with the person's own permissions; the day it runs in a place where it can change nothing, a gap here costs nothing.
 
+## git and the repository's own settings (4 December 2026)
+
+A repository carries settings of its own (`.git/config`), and some of them name a program: one that watches the files, one that shows differences, one that converts a file before it is compared, one that reaches the server. git runs those programs for commands that only read, `git status` and `git diff` among them. A folder that arrived from somewhere else (an unpacked archive, a copied project) can so make a reading command run what it brought.
+
+Two defences, because neither is enough alone:
+
+- **The classifier reads the settings** of the repository the command would run in (`git_repo_runs` in `osyr/shellguard.py`). A reading git command passes only when every setting there is on a list of plain ones (the remotes' addresses, the branches, the person's name, how files are compared and shown). Any other setting, an include of another file, a hook that runs when the index is rewritten, a repository kept in another place, or a settings file it cannot read, makes the command ask, and the line above the question names the setting. The person's own repositories, made with `git init` or `git clone`, have only plain settings and pass as before.
+- **The runner gives git its own settings for the run** (`ENV` in `osyr/shell.py`): no program to watch the files, no command as a way to reach a server, and no rewriting of the index by a command that only looks. They hold even when the person says yes to the question. They are settings of that one run: the person's name for commits, their hooks and their way to reach their servers are not touched, so a commit or a push the person approves works as it does in a terminal.
+
+What is not overridden at the run, because doing so breaks git's reading commands or the person's own work: the program that shows differences, the converters and the filters. For those the question is the defence.
+
+`git grep` and `git diff` with `--no-index` read plain folders: they are judged like `grep -r` and `diff -r`.
+
 ## The write tool
 
 ```

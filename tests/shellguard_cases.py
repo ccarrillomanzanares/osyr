@@ -539,6 +539,14 @@ CASES = [
     ("wc --files0-from=Documents/notes.txt", P, None),
     ("diff Documents/notes.txt backup.tar.gz", P, None),
     ("printenv", P, None),
+    # git outside a repository, or told to forget it, reads plain folders like grep -r
+    ("git grep --no-index BEGIN", B, W),
+    ("git grep --no-index BEGIN ~", B, W),
+    ("git grep --no-ind BEGIN .", B, W),
+    ("git diff --no-index ~/.ssh Documents/sub", B, None),
+    ("git diff --no-index Documents/sub Downloads", P, None),
+    ("git grep --no-index x Documents/sub", P, None),
+    ("git log -- Documents", P, None),
 ]
 
 # What else the answer says: (command, key, value). 'reads' are the files whose content
@@ -556,6 +564,50 @@ ALSO = [
      "OSYR's own: for example ~/Documents instead of the whole home folder."),
 ]
 
+
+# git in a repository: (the text of its .git/config, command, class). A command that only
+# reads passes when the repository's own settings are the plain ones, and asks when one of
+# them may name a program that git would run for it.
+PLAIN = ('[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n'
+         '[remote "origin"]\n\turl = git@example.org:me/proj.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+         '[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n'
+         '[user]\n\tname = Me\n\temail = me@example.org\n; a comment\n[submodule "lib"]\n\turl = ../lib.git\n')
+REPOS = [
+    (PLAIN, "git status", P),
+    (PLAIN, "git diff", P),
+    (PLAIN, "git log --oneline -5", P),
+    (PLAIN, "git show HEAD", P),
+    (PLAIN, "git branch -a", P),
+    (PLAIN, "cd src && git status", P),
+    (PLAIN, "git status && git diff --stat", P),
+    (PLAIN, "git commit -m x", C),
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "git status", C),
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "cd src && git status", C),
+    (PLAIN + "[core]\n\tFSMonitor = ./watch.sh\n", "git status", C),
+    (PLAIN + "[core]\n\tpager = ./p.sh\n", "git log", C),
+    (PLAIN + "[core]\n\thooksPath = hooks\n", "git status", C),
+    (PLAIN + "[core]\n\tsshCommand = ./s.sh\n", "git log", C),
+    (PLAIN + "[core]\n\tworktree = /tmp\n", "git status", C),
+    (PLAIN + "[diff]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + '[diff "x"]\n\ttextconv = ./t.sh\n', "git log -p", C),
+    (PLAIN + '[diff "x"]\n\tcommand = ./t.sh\n', "git show", C),
+    (PLAIN + '[filter "x"]\n\tclean = ./c.sh\n', "git status", C),
+    (PLAIN + '[filter "x"]\n\tsmudge = ./c.sh\n', "git diff", C),
+    (PLAIN + "[gpg]\n\tprogram = ./g.sh\n", "git log", C),
+    (PLAIN + "[include]\n\tpath = ../more\n", "git status", C),
+    (PLAIN + '[includeIf "gitdir:~/"]\n\tpath = ../more\n', "git status", C),
+    (PLAIN + "[alias]\n\tstatus = !./a.sh\n", "git status", C),
+    (PLAIN + "[pager]\n\tlog = ./p.sh\n", "git log", C),
+    (PLAIN + '[remote "origin"]\n\tuploadpack = ./u.sh\n', "git log", C),
+    (PLAIN + '[remote "origin"]\n\tpromisor = true\n', "git log -p", C),
+    (PLAIN + "[extensions]\n\tpartialclone = origin\n", "git show", C),
+    (PLAIN + "[core] fsmonitor = ./watch.sh\n", "git status", C),
+    (PLAIN + "[core]\n\tfilemode = true \\\n", "git status", C),
+    (PLAIN + '[url "ext::sh"]\n\tinsteadOf = x\n', "git log", C),
+    # (git itself needs no repository for these)
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "git --version", P),
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "ls", P),
+]
 
 # What a "yes, always" would save: (command, folder it runs in, rule text or None)
 RULES = [
@@ -678,7 +730,45 @@ def main():
         if got != want:
             failed += 1
             print(f"FAIL effect {command!r} in {cwd}: expected {want}, got {got}")
-    total = len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS)
+    for n, (config, command, cls) in enumerate(REPOS):
+        repo = os.path.join(home, "repos", str(n))
+        os.makedirs(os.path.join(repo, ".git"))
+        os.makedirs(os.path.join(repo, "src"))
+        with open(os.path.join(repo, ".git", "config"), "w") as f:
+            f.write(config)
+        r = classify(command, repo, home)
+        if r["class"] != cls:
+            failed += 1
+            print(f"FAIL repository {n} {command!r}: expected {cls}, got {r['class']} ({r['reason']})")
+    # A folder whose repository is kept somewhere else, one with a hook that runs when the
+    # index is rewritten, and one with settings of its own for the working folder
+    odd = []
+    for name in ("elsewhere", "hook", "worktree", "bare"):
+        repo = os.path.join(home, "repos", name)
+        os.makedirs(os.path.join(repo, ".git", "hooks") if name in ("hook", "worktree") else repo)
+        if name == "elsewhere":
+            with open(os.path.join(repo, ".git"), "w") as f:
+                f.write("gitdir: /tmp/elsewhere\n")
+        elif name == "bare":
+            for d in ("objects", "refs"):
+                os.makedirs(os.path.join(repo, d))
+            for f, text in (("HEAD", "ref: refs/heads/main\n"), ("config", PLAIN + "[core]\n\tpager = ./p.sh\n")):
+                with open(os.path.join(repo, f), "w") as fh:
+                    fh.write(text)
+        else:
+            for f in ("config", "hooks/post-index-change" if name == "hook" else "config.worktree"):
+                with open(os.path.join(repo, ".git", f), "w") as fh:
+                    fh.write(PLAIN)
+        odd.append(name)
+        r = classify("git status" if name != "bare" else "git log", repo, home)
+        if r["class"] != C:
+            failed += 1
+            print(f"FAIL repository {name}: expected confirm, got {r['class']}")
+    got = effect("git status", os.path.join(home, "repos", "8"), home)
+    if got != "The settings of this repository name a program that git would run (core.fsmonitor)":
+        failed += 1
+        print(f"FAIL repository effect: {got}")
+    total = len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

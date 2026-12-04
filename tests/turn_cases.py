@@ -770,6 +770,34 @@ def guard_cases(check):
         asked.clear()
         messages, out, used = run([("", [shell("ls\ncat ~/.ssh/id_ed25519")]), ("Not done.", [])])
         check("second-line-blocked", not asked and tools(messages)[0]["code"] == "BLOCKED", f"{asked} {out}")
+
+        # git in a repository whose settings name a program to watch its files: 'git status'
+        # asks, saying why; and when the person says yes, that program is still not run (the
+        # runner gives git its own settings for that). A plain repository is not asked about.
+        import shutil
+        import subprocess
+        if shutil.which("git"):
+            repo = os.path.join(HOME, "repo")
+            os.makedirs(repo)
+            quiet = {"cwd": repo, "capture_output": True, "env": {**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}}
+            subprocess.run(["git", "init", "-q"], **quiet)
+            with open(os.path.join(repo, "a.txt"), "w") as f:
+                f.write("one\n")
+            subprocess.run(["git", "add", "-A"], **quiet)
+            asked.clear()
+            chat.ask = answering("yes")
+            messages, out, used = run([("", [shell(f"cd {repo} && git status --short")]), ("Done.", [])])
+            t = tools(messages)[0]
+            check("git-plain-repository", not asked and t["code"] == "OK" and "a.txt" in t["data"]["stdout"], f"{asked} {t}")
+            marker = os.path.join(HOME, "watched")
+            with open(os.path.join(repo, "watch.sh"), "w") as f:
+                f.write(f"#!/bin/sh\ntouch {marker}\n")
+            os.chmod(os.path.join(repo, "watch.sh"), 0o755)
+            subprocess.run(["git", "config", "core.fsmonitor", "./watch.sh"], **quiet)
+            messages, out, used = run([("", [shell(f"cd {repo} && git status --short")]), ("Done.", [])])
+            t = tools(messages)[0]
+            check("git-watcher-asks-and-is-not-run", len(asked) == 1 and "core.fsmonitor" in out and t["code"] == "OK"
+                  and "a.txt" in t["data"]["stdout"] and not os.path.exists(marker), f"{asked} {t} {out}")
     finally:
         chat.ask = real_ask
         chat.session_is(None)

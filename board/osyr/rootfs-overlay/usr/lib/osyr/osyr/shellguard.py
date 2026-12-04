@@ -641,6 +641,9 @@ def walked(prog, c, opts, ops, cwd, home):
         if set(mode) & set("cru") or flag("", ("--create", "--append", "--update")):
             return dirs, "h" in mode or flag("", ("--dereference",))
         return [], False
+    if prog == "git" and flag("", ("--no-index",)) and "--" not in opts[:1]:
+        # (outside a repository, or with this option, grep and diff read plain folders)
+        return dirs or (["."] if "grep" in ops[:1] else []), True
     if prog == "zip":
         return dirs[1:] if ops and dirs[:1] == ops[:1] else dirs, True
     if prog in ("cp", "rsync", "scp", "install"):
@@ -832,6 +835,80 @@ def git_reads(words):
     if verb == "reflog" and ops[:1] and ops[0] in ("expire", "delete", "drop"):
         return changes
     return None
+
+
+# Settings a repository may carry in its own .git/config without git running anything for a
+# command that only reads: whole sections, and the harmless keys of the others. Anything
+# else (a filter, a diff driver, a program to watch files or to reach a server, an include)
+# is taken as naming a program.
+GIT_SECTIONS = {"branch", "user", "author", "committer", "pull", "push", "fetch", "init", "color", "column",
+                "advice", "status", "log", "commit", "tag", "format", "rebase", "rerere", "gc", "pack", "index",
+                "feature", "i18n", "apply", "blame", "grep", "lfs", "gui", "http", "merge", "svn-remote", "gitflow"}
+GIT_KEYS = {
+    "core": {"repositoryformatversion", "filemode", "bare", "logallrefupdates", "ignorecase", "precomposeunicode",
+             "symlinks", "autocrlf", "eol", "safecrlf", "quotepath", "compression", "loosecompression",
+             "bigfilethreshold", "abbrev", "untrackedcache", "preloadindex", "commitgraph", "multipackindex",
+             "sparsecheckout", "sparsecheckoutcone", "longpaths", "protectntfs", "protecthfs", "trustctime",
+             "checkstat", "splitindex", "whitespace", "excludesfile"},
+    "remote": {"url", "fetch", "pushurl", "gh-resolved", "tagopt", "prune", "prunetags", "mirror", "skipdefaultupdate", "push"},
+    "submodule": {"url", "active", "branch", "path", "ignore", "fetchrecursesubmodules"},
+    "diff": {"renames", "algorithm", "colormoved", "context", "mnemonicprefix", "noprefix", "submodule",
+             "wserrorhighlight", "statgraphwidth", "indentheuristic", "renamelimit", "autorefreshindex",
+             "ignoresubmodules", "tool", "guitool"},
+}
+GIT_CONFIG_MAX = 256 * 1024
+
+
+def git_setting_runs(text):
+    """The first setting in the text of a .git/config that may make git run a program, as
+    'section.key'; None when every setting is a known harmless one."""
+    section, sub = "", None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line[0] in "#;":
+            continue
+        m = re.fullmatch(r'\[\s*([A-Za-z0-9-]+)(?:\.([^\]"\s]+)|\s+"((?:[^"\\]|\\.)*)")?\s*\]', line)
+        if m:
+            section, sub = m.group(1).lower(), m.group(2) or m.group(3)
+            continue
+        m = re.match(r"([A-Za-z][A-Za-z0-9-]*)\s*(=|$)", line)
+        if not m or not section or line.endswith("\\"):
+            return "a line it cannot read"
+        key = m.group(1).lower()
+        name = f"{section}.{sub}.{key}" if sub else f"{section}.{key}"
+        if section in GIT_SECTIONS and (sub is None or section in ("branch", "color", "lfs", "gui", "http",
+                                                                   "svn-remote", "gitflow")):
+            continue
+        if key in GIT_KEYS.get(section, ()) and ((sub is None) == (section in ("core", "diff"))):
+            continue
+        return name
+    return None
+
+
+def git_repo_runs(cwd):
+    """Why a git command that only reads may still run a program here: a setting of the
+    repository this folder is in. None when there is no repository, or its settings are plain."""
+    d = cwd
+    while True:
+        dot = os.path.join(d, ".git")
+        bare = all(os.path.exists(os.path.join(d, n)) for n in ("HEAD", "objects", "refs"))
+        if os.path.lexists(dot) or bare:
+            if not os.path.isdir(dot) and not bare:
+                return "this folder belongs to a repository kept somewhere else, whose settings are not checked"
+            gitdir = dot if os.path.isdir(dot) else d
+            if os.path.exists(os.path.join(gitdir, "config.worktree")) or os.path.exists(
+                    os.path.join(gitdir, "hooks", "post-index-change")):
+                return "the repository has settings or a hook of its own that are not checked"
+            try:
+                with open(os.path.join(gitdir, "config"), encoding="utf-8", errors="replace") as f:
+                    text = f.read(GIT_CONFIG_MAX + 1)
+            except OSError:
+                return None  # (git itself will not take it for a repository)
+            found = "a very long file" if len(text) > GIT_CONFIG_MAX else git_setting_runs(text)
+            return f"the settings of this repository name a program that git would run ({found})" if found else None
+        if d == os.path.dirname(d):
+            return None
+        d = os.path.dirname(d)
 
 
 def classify_simple(c, cwd, home):
@@ -1136,6 +1213,9 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, f"it changes a setting with {prog}")
     if prog == "git":
         why = git_reads(c.words[1:])
+        if not why and (ops[:1] or ["version"])[0] not in ("version", "help"):
+            # (a repository's own settings can name programs that even 'git status' runs)
+            why = git_repo_runs(cwd)
         if why:
             return result(CONFIRM, why)
         return result(PASS)
@@ -1433,6 +1513,9 @@ def effect(command, cwd=None, home=None):
                 line = delete_effect(opts, ops, cwd, home)
             elif prog == "systemctl":
                 line = service_effect(opts, ops)
+            elif prog == "git" and not git_reads(c.words[1:]):
+                why = git_repo_runs(cwd)
+                line = "T" + why[1:] if why else None
             elif prog in ("poweroff", "halt"):
                 line = POWER_OFF
             elif prog == "reboot":

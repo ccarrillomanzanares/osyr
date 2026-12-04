@@ -836,9 +836,28 @@ for name, command, want in [("search-documents", "grep -r keep ~/Documents/guard
 # A journal option that writes a file: asked first, and after the "no" the file is as it was
 res, text, asked = drive("journalctl --cursor-file " + doc + "/a.txt -n 1")
 print("PASS guard-journal-cursor-file" if asked == 1 and whole() else f"FAIL guard-journal-cursor-file: asked={asked}")
+# A repository whose settings name a program to watch its files: 'git status' asks first, and
+# the shell tool's own runner does not start that program even when the command is run
+import subprocess
+repo = doc + "/repo"
+os.makedirs(repo)
+subprocess.run(["git", "init", "-q"], cwd=repo)
+open(repo + "/watch.sh", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+os.chmod(repo + "/watch.sh", 0o755)
+res, text, asked = drive("cd " + repo + " && git status")
+print("PASS guard-git-plain-repository" if res.get("code") == "OK" and not asked else
+      f"FAIL guard-git-plain-repository: asked={asked} {json.dumps(res)[:160]}")
+subprocess.run(["git", "config", "core.fsmonitor", "./watch.sh"], cwd=repo)
+res, text, asked = drive("cd " + repo + " && git status")
+print("PASS guard-git-watcher-asks" if asked == 1 and whole() else f"FAIL guard-git-watcher-asks: asked={asked}")
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import shell
+res, _ = shell.run("git status", repo)
+print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() else
+      f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
 PYEOF
 python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
-[ "$(wc -l < /tmp/guard-drive.out)" -ge 30 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 33 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
 rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------
