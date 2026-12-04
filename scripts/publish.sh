@@ -269,7 +269,7 @@ vbox)
     rm -f "$out.tmp.ova"
     VBoxManage export "$vm" --output "$out.tmp.ova" --vsys 0 --product OSYR \
         --producturl https://ccmai.org/osyr --version "$COMMIT" \
-        --description "OSYR: an operating system with its own local AI assistant. Login: osyr / osyr (changed at first start)."
+        --description "OSYR: an operating system with its own local AI assistant. The first start makes you choose your own password; until then it is osyr / osyr."
     VBoxManage unregistervm "$vm" --delete
     mv "$out.tmp.ova" "$out"
     # Before publishing: the disk inside the .ova boots (QEMU reads its VMDK)

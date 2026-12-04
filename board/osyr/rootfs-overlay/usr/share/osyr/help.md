@@ -167,6 +167,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |
 | `osyr sys selftest` | test the hardware |
+| `osyr sys status` | what needs your attention, for example a password still the factory one |
 | `osyr-hwtest` | guided test of this computer (about 10 minutes: model, vision, browser, USB, battery...; asks a few questions) and send the result |
 | `osyr sys thermal`, `osyr sys power` | temperature and battery |
 | `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |

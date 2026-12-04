@@ -69,6 +69,34 @@ fb=$(fc-match -s "DejaVu Sans Mono" family | awk '!s[$0]++' | sed -n 2p)
 [ "$fb" = "Noto Color Emoji" ] && fc-list ':charset=1f680' family | grep -q 'Noto Color Emoji' \
     && pass emoji-font || fail emoji-font "fallback: $fb"
 
+# --- [factory] The factory password (osyr/osyr): the image as it ships, before the first start -----
+# (the checks that need the password still to be the factory one run only if PW is osyr)
+! grep -q nullok /etc/pam.d/system-auth /etc/pam.d/login && pass factory-pam-no-nullok || \
+    fail factory-pam-no-nullok "$(grep -n nullok /etc/pam.d/system-auth /etc/pam.d/login | tr '\n' ' ')"
+# libcrypt through ctypes reads the real hash in this image (it is what osyr-install and the boot check use)
+r=$(S python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import factorypw
+h = factorypw.shadow_hash("osyr")
+print(factorypw.matches(h, sys.argv[1]), factorypw.matches(h, sys.argv[1] + "x"), factorypw.is_factory("osyr") is True)' "$PW" 2>&1 | tail -1)
+[ "$r" = "True False $([ "$PW" = osyr ] && echo True || echo False)" ] && pass factory-hash-check || fail factory-hash-check "$r"
+systemctl is-enabled osyr-factory-check.service osyr-factory-check.path >/dev/null 2>&1 && \
+    [ "$(systemctl is-active osyr-factory-check.path)" = active ] && pass factory-check-units || \
+    fail factory-check-units "$(systemctl is-enabled osyr-factory-check.service osyr-factory-check.path 2>&1 | tr '\n' ' ')"
+if [ "$PW" = osyr ]; then
+    # the boot check left its flag (account names, no hash) and `osyr sys status` says what to do
+    f=$(cat /run/osyr/factory-password 2>/dev/null | tr '\n' ' ')
+    [ "$f" = "osyr root " ] && pass factory-flag-at-boot || fail factory-flag-at-boot "$f"
+    osyr sys status 2>&1 | grep -q 'factory password.*osyr-firstboot --force' && pass factory-status-warns || \
+        fail factory-status-warns "$(osyr sys status 2>&1 | tail -2 | tr '\n' ' ')"
+    # the installer refuses, with the way forward, before it looks at any disk
+    out=$(S osyr-install --disk /dev/vdz --confirm vdz --no-encrypt 2>&1); rc=$?
+    [ $rc = 1 ] && echo "$out" | grep -q 'factory password' && echo "$out" | grep -q 'osyr-firstboot --force' && \
+        pass factory-install-refuses || fail factory-install-refuses "rc=$rc $(echo "$out" | tail -2 | tr '\n' ' ')"
+    # the wizard: the question about the password is not optional (its answers are driven in tests/run.py: firstboot)
+    ! sed -n '/^def set_password/,/^def disclaimer/p' /usr/bin/osyr-firstboot | grep -q 'Y/n' && \
+        pass factory-wizard-no-optional-question || fail factory-wizard-no-optional-question "the password step still asks"
+fi
+
 # --- [network] Network ---------------------------------------------------------------------
 check net-status osyr net status
 [ "$(osyr net status --json | jcode)" = OK ] && pass net-json || fail net-json "not OK"
@@ -251,9 +279,9 @@ for p in swayidle mako; do pgrep -x $p >/dev/null && pass "desktop-$p" || fail "
 command -v swaylock >/dev/null && pass desktop-swaylock || fail desktop-swaylock "missing"
 # swaylock checks the password with PAM as osyr, that is, with unix_chkpwd:
 # without setuid it rejected all of them and the lock could not be removed
-printf '%s\0' "$PW" | /usr/sbin/unix_chkpwd osyr nullok && pass lock-password-ok || \
+printf '%s\0' "$PW" | /usr/sbin/unix_chkpwd osyr nonull && pass lock-password-ok || \
     fail lock-password-ok "$(ls -l /usr/sbin/unix_chkpwd)"
-printf '%s\0' "not-$PW" | /usr/sbin/unix_chkpwd osyr nullok 2>/dev/null && \
+printf '%s\0' "not-$PW" | /usr/sbin/unix_chkpwd osyr nonull 2>/dev/null && \
     fail lock-password-wrong "accepted a wrong password" || pass lock-password-wrong
 python3 -c "import sys; sys.path.insert(0,'/usr/lib/osyr'); from osyr import notify; sys.exit(0 if notify.send('OSYR test', 'notification') else 1)" \
     && pass notify-send || fail notify-send "mako did not take it"

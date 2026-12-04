@@ -47,6 +47,7 @@ from osyr import net as osyrnet  # noqa: E402  (exact name of the wifi network)
 from osyr import shell as oshell  # noqa: E402  (runs the agent's shell commands; saved permissions)
 from osyr import shellguard  # noqa: E402  (pass, confirm or block, before anything runs)
 from osyr import security  # noqa: E402  (how long sudo remembers the password for the assistant)
+from osyr import factorypw  # noqa: E402  (the warning while the factory password is in force)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 
@@ -1676,6 +1677,9 @@ def main():
         pass
     signal.signal(signal.SIGUSR1, on_voice)
 
+    warning = factorypw.warning()  # (written at boot by osyr-factory-check)
+    if warning:
+        print(f"{DIM}{warning}{RESET}\n")
     messages = [{"role": "system", "content": SYSTEM}]
     if cont_name:
         messages += load_chat(cont_name) or []
