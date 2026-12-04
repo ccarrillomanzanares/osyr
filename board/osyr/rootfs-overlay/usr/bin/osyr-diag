@@ -97,7 +97,7 @@ run power.txt sh -c 'osyr sys thermal; echo; osyr sys power; echo;
     for p in /sys/devices/system/cpu/cpufreq/policy0/*; do printf "%s: " "${p##*/}"; cat "$p" 2>/dev/null || echo; done;
     echo; cat /run/osyr/llama-power.conf 2>/dev/null; systemctl status osyr-power --no-pager 2>&1 | tail -5'
 # Only how many reminders there are: their text belongs to the user
-run reminders.txt sh -c 'osyr remind list --json | python3 -c "import json,sys; print(len(json.load(sys.stdin)[\"data\"][\"reminders\"]), \"reminder(s)\")"'
+run reminders.txt sh -c 'osyr remind list --json | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)[\"data\"][\"reminders\"]), \"reminder(s)\")"'
 run disks.txt sh -c 'lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS; echo; df -h'
 run pci.txt lspci -nnk
 run usb.txt lsusb
@@ -181,7 +181,7 @@ if [ -n "$list" ] && [ "$SEND_CHATS" = ask ]; then
     if [ -t 0 ]; then
         echo "OSYR diag: your last conversation(s) with the assistant (last 7 days):"
         for f in $list; do
-            q=$(python3 -c 'import json,sys
+            q=$(python3 -I -c 'import json,sys
 m=json.load(open(sys.argv[1])); m=m.get("messages", m) if isinstance(m, dict) else m
 u=[x.get("content") for x in m if isinstance(x, dict) and x.get("role") == "user" and isinstance(x.get("content"), str)]
 print((u[0] if u else "").replace("\n", " ")[:60])' "$f" 2>/dev/null)

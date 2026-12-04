@@ -273,6 +273,8 @@ def native():
         report("sandbox-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bench_cases.py"], capture_output=True, text=True)
         report("bench-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/security_cases.py"], capture_output=True, text=True)
+        report("security-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/memory_cases.py"], capture_output=True, text=True)
         report("memory-cases", p.returncode == 0, p.stdout.strip()[-300:])
         os.makedirs(f"{tmp}/work")
@@ -310,7 +312,7 @@ def native():
             f.write('#!/bin/sh\necho "FAKE-DIAG $*"\n')
         os.chmod(f"{fakebin}/osyr-diag", 0o755)
         # /install, /update, /update undo and /report: each launches its own program in the same window
-        ok, out = pty_run(chat, dict(chat_env, PATH=f"{fakebin}:{chat_env['PATH']}"), [
+        ok, out = pty_run(chat, dict(chat_env, PATH=f"{fakebin}:{chat_env['PATH']}", OSYR_TEST_SUDO=f"{fakebin}/sudo"), [
             (rb"> $", "/install"),
             (rb"FAKE-SUDO osyr-install\s*\r?\n\s*> $", "/update"),
             (rb"FAKE-SUDO osyr update apply\s*\r?\n\s*> $", "/update undo"),
@@ -332,7 +334,7 @@ def native():
                     f'exit 0\n')
         os.chmod(f"{livebin}/sudo", 0o755)
         before = set(glob.glob(f"{tmp}/.local/share/osyr/chats/*.json"))
-        ok, out = pty_run(chat, dict(chat_env, PATH=f"{livebin}:{chat_env['PATH']}", OSYR_SESSION_RELOAD=reload_file), [
+        ok, out = pty_run(chat, dict(chat_env, PATH=f"{livebin}:{chat_env['PATH']}", OSYR_TEST_SUDO=f"{livebin}/sudo", OSYR_SESSION_RELOAD=reload_file), [
             (rb"> $", "Hola, di solo: vale."),
             (rb"tok/s\]\s*\r?\n\s*> $", "/update"),
             (rb"conversation goes on \(1 earlier questions\)\]\s*> $", "/exit")], timeout=600)
