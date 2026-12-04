@@ -21,7 +21,7 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-firstboot")
-from osyr import factorypw  # noqa: E402
+from osyr import factorypw, security  # noqa: E402  (security.SUDO: sudo by its full path)
 from osyr.term import read_password  # noqa: E402
 
 DEFAULT_PASSWORD = "osyr"
@@ -132,7 +132,7 @@ def sudo(args, password, stdin_rest="", retry=True):
     reach the command (chpasswd, as if it were a user)."""
     global SUDO_PASSWORD
     try:
-        p = subprocess.run(["sudo", "-k", "-S", "-p", "", *args], input=f"{password}\n{stdin_rest}",
+        p = subprocess.run([security.SUDO, "-k", "-S", "-p", "", *args], input=f"{password}\n{stdin_rest}",
                            capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         return False, "it took too long"
@@ -149,7 +149,7 @@ def password_is_factory():
     """Is the osyr password still the one the image ships with? sudo with that password works
     only while it is; when the answer is not clear, it counts as still the factory one."""
     try:
-        p = subprocess.run(["sudo", "-k", "-S", "-p", "", "-v"], input=f"{DEFAULT_PASSWORD}\n",
+        p = subprocess.run([security.SUDO, "-k", "-S", "-p", "", "-v"], input=f"{DEFAULT_PASSWORD}\n",
                            capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return True

@@ -189,6 +189,7 @@ os.environ["PATH"] = BIN + os.pathsep + os.environ["PATH"]
 os.environ["FAKE_SUDO_STATE"] = STATE
 
 fb = load("osyr_firstboot", os.path.join(OVERLAY, "usr", "bin", "osyr-firstboot"))
+fb.security.SUDO = os.path.join(BIN, "sudo")  # the wizard calls sudo by its full path: here, the pretend one
 fb.say = lambda text, delay=0: print(text)
 fb.getpass.getuser = lambda: "carlos123"
 fb.ask = lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"asked {a}"))  # no question may be asked

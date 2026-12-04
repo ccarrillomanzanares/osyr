@@ -302,6 +302,27 @@ def sudoers_cases():
                                                    for r in rules[n]), str(rules))
     crontab = open(os.path.join(OVERLAY, "usr", "bin", "crontab")).read()
     check("crontab-calls-sudo-by-path", "exec sudo" not in crontab and crontab.count("/usr/bin/sudo -n") == 2)
+    # No program of the image starts sudo by its bare name (the PATH is the user's to change):
+    # Python programs use security.SUDO, shell scripts /usr/bin/sudo. Sentences shown to the
+    # person ("Run: sudo osyr ...") and the commands the model types are not calls.
+    bare = []
+    for sub in ("usr/bin", "usr/lib/osyr", "usr/lib/osyr/osyr"):
+        for name in sorted(os.listdir(os.path.join(OVERLAY, sub))):
+            path = os.path.join(OVERLAY, sub, name)
+            if not os.path.isfile(path) or name == "shellguard.py":  # (the classifier reads words, it starts nothing)
+                continue
+            with open(path, errors="replace") as f:
+                text = f.read()
+            if not (name.endswith(".py") or text.startswith("#!")):
+                continue
+            python = name.endswith(".py") or "python" in text.split("\n", 1)[0]
+            for n, line in enumerate(text.splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if python and re.search(r"""\[\s*["']sudo["']\s*[,\]]""", code):
+                    bare.append(f"{sub}/{name}:{n}")
+                if not python and re.search(r"(^|[;&|(]|\bexec|\bthen|\bdo)\s*sudo\s", code):
+                    bare.append(f"{sub}/{name}:{n}")
+    check("no-bare-sudo-in-the-image", not bare, str(bare))
 
 
 # --- full paths in osyr-automount (0.15) --------------------------------------------------------------
