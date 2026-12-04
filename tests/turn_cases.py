@@ -102,22 +102,104 @@ def main():
     check("session-resumed", os.environ.get(env) == name and len(old) > 1, f"{os.environ.get(env)} {name}")
     chat.session_is(None)
 
-    # The digest of the last conversation: after SYSTEM and the notes, and only when the chat set it
-    chat.memory.save([{"text": "The user's sister is called Ana", "date": "2026-12-01"}])
+    # The note about the last conversation: not in the system prompt (the fixed prefix is the same
+    # in every chat), in front of the first question of what is sent, and only when the chat read it
+    saved = chat.memory.chat_load(name)
+    check("answers-say-who", [m.get("provider") for m in saved if m["role"] == "assistant"] == ["local", "local"]
+          and all("provider" not in m for m in saved if m["role"] != "assistant"), saved)
     d = chat.memory.digest()
-    check("digest-of-last-chat", "The previous conversation (" in d and "- question" in d
-          and "Your last answer: Type /report." in d, d)
-    check("digest-off-by-default", chat.DIGEST == "" and "previous conversation" not in chat.system_prompt())
-    chat.DIGEST = d
-    full = chat.system_prompt()
-    check("digest-last-in-prompt", full.startswith(chat.SYSTEM + "\nWhat the user asked you to remember")
-          and full.endswith(d) and chat.system_prompt(digest=False) + d == full
-          and chat.system_prompt(local=False) == chat.SYSTEM + d, full[-400:])
+    check("digest-of-last-chat", d.startswith("(A note from OSYR, not typed by the user. The previous conversation, ")
+          and "- question" in d and d.endswith("Your last answer in it: Type /report.)"), d)
+    local, remote, other = (types.SimpleNamespace(provider={"local": n == "local", "name": n})
+                            for n in ("local", "claude", "ollama"))
+    talk = [{"role": "system", "content": chat.SYSTEM}, {"role": "user", "content": "first"},
+            {"role": "assistant", "content": "one", "provider": "local"}, {"role": "user", "content": "second"}]
+    off = {"text": "", "file": "", "open": False, "said": {}}
+    check("digest-off-by-default", chat.DIGEST == off and chat.outgoing(talk, local) == talk)
+    chat.read_digest()
+    before = json.dumps(talk)
+    out_l = chat.outgoing(talk, local)
+    check("digest-before-first-question", out_l[0]["content"] == chat.SYSTEM == chat.system_prompt()
+          and out_l[1] == {"role": "user", "content": d + "\n\nfirst"} and out_l[2:] == talk[2:]
+          and json.dumps(talk) == before and chat.outgoing(talk, local) == out_l
+          and chat.DIGEST["file"] == name and not chat.DIGEST["open"], out_l[:2])
+    # Older turns forgotten to make room: the note is in front of the question that is now the first
+    check("digest-after-trim", chat.outgoing(talk[:1] + talk[3:], local)[1:] == [{"role": "user", "content": d + "\n\nsecond"}])
+    # A conversation that does not begin with a question (never from the chat): a message of its own
+    check("digest-own-message", chat.outgoing(talk[:1] + talk[2:], local)[1:3] == [{"role": "user", "content": d}, talk[2]])
+
+    # That conversation was held on this computer: a remote provider gets nothing of it until the
+    # person says yes, asked once per conversation and provider; the local model needs no question
+    asked = []
+
+    def saying(reply):
+        def ask_yes(question):
+            asked.append(question)
+            return reply
+        return ask_yes
+
+    real_ask, real_keyboard = chat.ask_yes, chat.interactive
+    agreed = chat.memory.agreed
+    try:
+        check("digest-remote-unasked", chat.outgoing(talk, remote) == talk)
+        chat.interactive, chat.ask_yes = (lambda: False), saying(True)
+        chat.digest_question(remote.provider)
+        check("digest-no-keyboard", not asked and chat.outgoing(talk, remote) == talk and agreed(name, "claude") is None)
+        chat.interactive = lambda: True
+        chat.digest_question(local.provider)
+        check("digest-local-no-question", not asked and chat.outgoing(talk, local) == out_l)
+        chat.ask_yes = saying(False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.digest_question(remote.provider)
+            chat.digest_question(remote.provider)
+        check("digest-said-no", len(asked) == 1 and chat.memory.stamp(name) in asked[0] and "to claude" in asked[0]
+              and "held on this computer" in asked[0] and chat.outgoing(talk, remote) == talk
+              and agreed(name, "claude") is False and chat.outgoing(talk, local) == out_l, asked)
+        # The answer is kept with that conversation: the next chat does not ask again
+        chat.read_digest()
+        chat.ask_yes = saying(True)
+        chat.digest_question(remote.provider)
+        check("digest-no-remembered", len(asked) == 1 and chat.outgoing(talk, remote) == talk)
+        # Another provider is another question; a yes sends the note, to that one only
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.digest_question(other.provider)
+        check("digest-said-yes", len(asked) == 2 and "to ollama" in asked[1] and chat.outgoing(talk, other) == out_l
+              and chat.outgoing(talk, remote) == talk and agreed(name, "ollama") is True, asked)
+        chat.read_digest()
+        chat.ask_yes = saying(False)
+        chat.digest_question(other.provider)
+        check("digest-yes-remembered", len(asked) == 2 and chat.outgoing(talk, other) == out_l)
+        # One held with a remote provider has already left this computer: no question
+        chat.DIGEST["open"], chat.DIGEST["said"] = True, {}
+        chat.digest_question(remote.provider)
+        check("digest-remote-held-no-question", len(asked) == 2 and chat.outgoing(talk, remote) == out_l)
+        chat.read_digest()
+        chat.digest_question(other.provider)
+    finally:
+        chat.ask_yes, chat.interactive = real_ask, real_keyboard
+    # The request to an OpenAI-compatible server carries the note, and not who answered
+    sent = []
+
+    def urlopen(req, timeout=None, context=None):
+        sent.append(json.loads(req.data))
+        raise OSError("not sent")
+
+    real_open, chat.urllib.request.urlopen = chat.urllib.request.urlopen, urlopen
+    try:
+        chat.request(talk, types.SimpleNamespace(provider={"name": "ollama", "url": "http://127.0.0.1:9/v1", "local": False,
+                                                           "model": "m", "llama_cpp": False},
+                                                 tools=True, ctx=types.SimpleNamespace(reply_tokens=lambda: 2048)))
+    except OSError:
+        pass
+    finally:
+        chat.urllib.request.urlopen = real_open
+    m = sent[0]["messages"] if sent else []
+    check("digest-in-openai-request", [x["role"] for x in m] == ["system", "user", "assistant", "user"]
+          and m[1]["content"] == d + "\n\nfirst" and all(set(x) <= {"role", "content"} for x in m), m)
     with contextlib.redirect_stdout(io.StringIO()):
         chat.resume("", [{"role": "system", "content": "test"}])
-    check("digest-dropped-on-resume", chat.DIGEST == "")
+    check("digest-dropped-on-resume", chat.DIGEST == off)
     chat.session_is(None)
-    chat.memory.save([])
 
     # The same call with a different result is not a repeat (the folder changes in between)
     def changing(n):
@@ -385,7 +467,7 @@ def claude_cases(check, complete, request):
     # An answer with only reasoning: nothing kept to send back, and the next request is valid
     out, reqs, _ = play("think only", {"think": True})
     out, reqs, _ = play("and say it", {"text": "Said."})
-    check("claude-empty-answer", messages[-3] == {"role": "assistant", "content": ""} and messages[-1]["content"] == "Said."
+    check("claude-empty-answer", messages[-3] == {"role": "assistant", "content": "", "provider": "claude"} and messages[-1]["content"] == "Said."
           and [m["role"] for m in reqs[0]["messages"]][-2:] == ["assistant", "user"] and not stand.problems,
           f"{messages[-3:]} {stand.problems}")
 
@@ -447,42 +529,51 @@ def claude_cases(check, complete, request):
           and [x["tool_use_id"] for x in m[2]["content"]] == ["call_0", "call1"]
           and mixed[-1]["content"] == "Still 40%." and not stand.problems, f"{m} {stand.problems}")
 
-    # A new chat with the digest of the last conversation: it reaches Claude at the end of the system
-    # prompt, inside the cached block, and is the same in every request of the session (the cache holds)
+    # A new chat with the note about the last conversation: Claude gets the same system block as in
+    # any chat (cacheable across sessions) and the note in front of the first question, the same in
+    # every request of the session (the cache holds); the conversation kept and saved does not have it
     chat.session_is(None)
-    chat.DIGEST = chat.memory.digest()
+    chat.read_digest()
+    chat.DIGEST["said"]["claude"] = True  # (the person said yes; the question itself is played below)
     fresh = [{"role": "system", "content": chat.SYSTEM}]
     try:
         _, reqs, _ = play("do you remember what I asked before?",
                           {"text": "Let me see.", "tools": [("shell", {"command": "ls"})]}, {"text": "Yes."}, msgs=fresh)
         _, more, _ = play("and before that?", {"text": "No."}, msgs=fresh)
     finally:
-        digest, chat.DIGEST = chat.DIGEST, ""
-    systems = [b.get("system") for b in reqs + more]
+        digest = chat.DIGEST["text"]
+        chat.read_digest(False)
+    firsts = [b["messages"][0]["content"][0] for b in reqs + more]
     r4 = logged("reply")[0]
-    check("claude-digest-in-system", len(systems) == 3 and "The previous conversation (" in digest
-          and all(x == [{"type": "text", "text": chat.SYSTEM + digest, "cache_control": cache}] for x in systems)
-          and fresh[0]["content"] == chat.SYSTEM and not stand.problems, f"{str(systems)[-500:]} {stand.problems}")
+    first = {"type": "text", "text": digest + "\n\ndo you remember what I asked before?"}
+    check("claude-digest-first-question", len(firsts) == 3 and digest.startswith("(A note from OSYR")
+          and firsts[0] == dict(first, cache_control=cache) and firsts[1:] == [first] * 2
+          and all(b.get("system") == [{"type": "text", "text": chat.SYSTEM, "cache_control": cache}] for b in reqs + more)
+          and not stand.problems, f"{str(firsts)[-500:]} {stand.problems}")
     check("claude-digest-cache-holds", r4["cache_read_input_tokens"] > 0
           and r4["cache_creation_input_tokens"] < r4["cache_read_input_tokens"] / 4, r4)
+    kept = chat.memory.chat_load(os.path.basename(chat.SESSION_FILE))
+    check("claude-digest-not-saved", fresh[1]["content"] == "do you remember what I asked before?"
+          and "A note from OSYR" not in json.dumps(kept) and kept[0]["content"] == fresh[1]["content"]
+          and {m["provider"] for m in kept if m["role"] == "assistant"} == {"claude"}
+          and chat.memory.held_remote(kept), str(kept)[:300])
 
-    # The whole chat program as a person opens it (main, typed lines), Claude as the provider. A new
-    # chat sends the digest of the conversation before it, /clear keeps it as it was, and it is not
-    # sent after /resume, with --continue or in the sandbox
+    # The whole chat program as a person opens it (main, typed lines), Claude as the provider
     chat.aiconf.save({"active": "claude", "providers": {"claude": {k: v for k, v in p.items() if k not in ("name", "local")}}})
 
-    def program(lines, *argv, sandbox=False):
+    def program(lines, *argv, sandbox=False, keyboard=True):
         typed = iter(lines)
 
         def typing(prompt=""):
+            print(prompt, end="")
             try:
                 return next(typed)
             except StopIteration:
                 raise EOFError from None
 
-        n0, kept = len(stand.requests), (chat.os.system, sys.argv, chat.typewriter, chat.SANDBOX)
+        n0, kept = len(stand.requests), (chat.os.system, sys.argv, chat.typewriter, chat.SANDBOX, chat.interactive)
         chat.input, chat.os.system, chat.typewriter = typing, lambda command: 0, lambda *a, **k: None
-        sys.argv, chat.SANDBOX = ["osyr-chat", *argv], sandbox
+        sys.argv, chat.SANDBOX, chat.interactive = ["osyr-chat", *argv], sandbox, lambda: keyboard
         chat.session_is(None)
         out = io.StringIO()
         try:
@@ -490,26 +581,111 @@ def claude_cases(check, complete, request):
                 chat.main()
         finally:
             del chat.input
-            chat.os.system, sys.argv, chat.typewriter, chat.SANDBOX = kept
-            chat.DIGEST = ""
-        return [r["body"]["system"][0]["text"] for r in stand.requests[n0:]], out.getvalue()
+            chat.os.system, sys.argv, chat.typewriter, chat.SANDBOX, chat.interactive = kept
+            chat.read_digest(False)
+        sent = [r["body"] for r in stand.requests[n0:]]
+        return ([b["system"][0]["text"] for b in sent],
+                [[x["text"] for x in b["messages"][0]["content"] if x["type"] == "text"] for b in sent], out.getvalue())
 
-    before = chat.memory.digest()
-    systems, out = program(["which day is it?", "/clear", "and the hour?"])
-    check("program-new-chat-digest", len(systems) == 2 and "and before that?" in before
-          and systems == [chat.SYSTEM + before] * 2 and not stand.problems, f"{systems} {out[-300:]} {stand.problems}")
+    def only(name, msgs):
+        """The saved conversations are this one alone, begun a minute ago."""
+        for f in os.listdir(chat.memory.CHATS):
+            os.unlink(os.path.join(chat.memory.CHATS, f))
+        with open(os.path.join(chat.memory.CHATS, name), "w") as f:
+            json.dump(msgs, f)
+        return chat.memory.digest()
+
+    minute_ago = chat.time.strftime("%Y%m%d-%H%M%S", chat.time.localtime(chat.time.time() - 60)) + ".json"
+    hat = [{"role": "user", "content": "where is my hat?"}, {"role": "assistant", "content": "On the chair."}]
+    question = "Send a short summary of it to claude"
+    # The last conversation does not say who answered (saved before 4 Dec): it counts as held on
+    # this computer. Nobody to ask (no keyboard): no question, nothing of it sent, nothing decided
+    note = only(minute_ago, hat)
+    systems, firsts, out = program(["which day is it?"], keyboard=False)
+    check("program-no-keyboard", "- where is my hat?" in note and firsts == [["which day is it?"]] and question not in out
+          and chat.memory.agreed(minute_ago, "claude") is None, f"{firsts} {out[-300:]}")
+    # Asked before the first request; no: nothing of it is sent, and the next chat does not ask again
+    only(minute_ago, hat)
+    systems, firsts, out = program(["n", "which day is it?"])
+    check("program-asks-no", question in out and "held on this computer" in out and firsts == [["which day is it?"]]
+          and out.index(question) < out.index("OK.") and chat.memory.agreed(minute_ago, "claude") is False,
+          f"{firsts} {out[-400:]}")
+    only(minute_ago, hat)
+    systems, firsts, out = program(["which day is it?"])
+    check("program-no-not-asked-again", question not in out and firsts == [["which day is it?"]], f"{firsts} {out[-300:]}")
+    # Yes: the note goes with the first question, and still after /clear; the system block is the fixed one
+    only(minute_ago, hat)
+    os.unlink(chat.memory.AGREED)
+    systems, firsts, out = program(["y", "which day is it?", "/clear", "and the hour?"])
+    check("program-asks-yes", out.count(question) == 1 and systems == [chat.SYSTEM] * 2
+          and firsts == [[note + "\n\nwhich day is it?"], [note + "\n\nand the hour?"]] and not stand.problems
+          and chat.memory.agreed(minute_ago, "claude") is True, f"{firsts} {out[-300:]} {stand.problems}")
     last = chat.memory.chat_names()[0]
-    check("program-clear-starts-another", chat.memory.digest() != before and "and the hour?" in chat.memory.digest()
-          and len(chat.memory.chat_load(last)) == 2, chat.memory.digest())
-    systems, out = program(["/resume", "and the minute?"])
-    check("program-resume-no-digest", systems == [chat.SYSTEM] and "Resumed" in out
-          and len(chat.memory.chat_load(last)) == 4, f"{systems} {out[-300:]}")
-    systems, out = program(["and the second?"], "--continue", last)
-    check("program-continue-no-digest", systems == [chat.SYSTEM] and len(chat.memory.chat_load(last)) == 6,
-          f"{systems} {out[-300:]}")
-    systems, out = program(["hello"], sandbox=True)
-    check("program-sandbox-no-digest", systems == [chat.SYSTEM], f"{systems} {out[-300:]}")
+    check("program-saved-without-note", last != minute_ago and chat.first_question(last) == "and the hour?"
+          and chat.memory.chat_load(last) == [{"role": "user", "content": "and the hour?"},
+                                              {"role": "assistant", "content": "OK.", "provider": "claude",
+                                               "anthropic_content": [{"type": "text", "text": "OK."}]}],
+          chat.memory.chat_load(last))
+    # That one was held with Claude: the next chat tells Claude about it without a question
+    note = only(minute_ago, chat.memory.chat_load(last))
+    systems, firsts, out = program(["and the minute?"])
+    check("program-remote-held-no-question", "- and the hour?" in note and question not in out
+          and firsts == [[note + "\n\nand the minute?"]], f"{firsts} {out[-300:]}")
+    # No note after /resume, with --continue or in the sandbox
+    last = chat.memory.chat_names()[0]
+    systems, firsts, out = program(["/resume", "and the second?"])
+    check("program-resume-no-digest", systems == [chat.SYSTEM] and firsts == [["and the minute?"]] and "Resumed" in out
+          and len(chat.memory.chat_load(last)) == 4, f"{firsts} {out[-300:]}")
+    systems, firsts, out = program(["and then?"], "--continue", last)
+    check("program-continue-no-digest", systems == [chat.SYSTEM] and firsts == [["and the minute?"]]
+          and len(chat.memory.chat_load(last)) == 6, f"{firsts} {out[-300:]}")
+    systems, firsts, out = program(["hello"], sandbox=True)
+    check("program-sandbox-no-digest", systems == [chat.SYSTEM] and firsts == [["hello"]], f"{firsts} {out[-300:]}")
     chat.session_is(None)
+
+    # 'memory chat <n>' asked for by Claude, through the chat's own way of running osyr commands (the
+    # real command line, as a program called osyr): a conversation held on this computer is read
+    # only after the person's yes, asked with the chat's usual confirmation; the local model reads it at once
+    only(minute_ago, hat)
+    os.unlink(chat.memory.AGREED)
+    bindir = os.path.join(HOME, "bin")
+    os.makedirs(bindir, exist_ok=True)
+    with open(os.path.join(bindir, "osyr"), "w") as f:
+        f.write(f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {os.path.join(OVERLAY, 'lib', 'osyr')!r})\n"
+                "from osyr import cli\nsys.exit(cli.main())\n")
+    os.chmod(os.path.join(bindir, "osyr"), 0o755)
+    path, real_ask, asked = os.environ["PATH"], chat.ask_yes, []
+
+    def osyr(command, who, reply=None):
+        def ask_yes(question):
+            asked.append(question)
+            return reply
+        chat.ask_yes = ask_yes
+        with contextlib.redirect_stdout(io.StringIO()):
+            return chat.run_osyr(command, who)
+
+    os.environ["PATH"] = bindir + os.pathsep + path
+    try:
+        r = osyr("memory chats", sess)
+        check("tool-chats-remote", [c["first"] for c in r["data"]["chats"]] == [chat.memory.HELD_HERE] and not asked, r)
+        r = osyr("memory chat 1", sess, False)
+        check("tool-chat-remote-no", r["code"] == "USER_DECLINED" and "hat" not in json.dumps(r) and len(asked) == 1
+              and "held on this computer" in asked[0] and "to claude" in asked[0]
+              and chat.memory.agreed(minute_ago, "claude") is None, f"{r} {asked}")
+        r = osyr("memory chat 1", sess, True)
+        check("tool-chat-remote-yes", r["ok"] and "User: where is my hat?" in r["data"]["text"] and len(asked) == 2
+              and chat.memory.agreed(minute_ago, "claude") is True, f"{r} {asked}")
+        r = osyr("memory chat 1", sess)
+        check("tool-chat-remote-agreed", r["ok"] and len(asked) == 2, r)
+        only(minute_ago, hat)
+        os.unlink(chat.memory.AGREED)
+        here = types.SimpleNamespace(provider={"local": True, "name": "local"}, spoken_lang=None, speak_always=False)
+        r = osyr("memory chat 1", here)
+        check("tool-chat-local", r["ok"] and "On the chair." in r["data"]["text"] and len(asked) == 2
+              and osyr("memory chats", here)["data"]["chats"][0]["first"] == "where is my hat?", r)
+    finally:
+        os.environ["PATH"], chat.ask_yes = path, real_ask
+        os.environ.pop(chat.memory.REMOTE_ENV, None)
 
     # The OpenAI path does not get Claude's kept blocks
     sent = []

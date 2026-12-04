@@ -400,9 +400,13 @@ def native():
         subprocess.run(cli + ["ai", "add", "mock", "--url", f"http://127.0.0.1:{mport}/v1", "--api-key",
                               "secret123", "--key-header", "X-API-Key"], env=cenv, capture_output=True)
         subprocess.run(cli + ["ai", "use", "mock", "--confirm", "send-mock"], env=cenv, capture_output=True)
+        # (the conversations above were held with the local model: the chat asks before it tells
+        # a remote provider about the last one; no, and the conversation that follows is the mock's)
         ok, out = pty_run(chat, dict(chat_env, XDG_CONFIG_HOME=f"{tmp}/cfg"),
-                          [(rb"> $", "hello"), (rb"Remote answer", "/exit")], timeout=60)
+                          [(rb"to mock, so the assistant remembers it\? \[y/N\] $", "n"), (rb"> $", "hello"),
+                           (rb"Remote answer", "/exit")], timeout=60)
         report("chat-remote-provider", ok and "REMOTE AI: mock" in out, out[-200:])
+        report("chat-remote-asks-before-digest", "held on this computer" in out, out[-400:])
 
         # Switching to a remote provider while the local model is still warming up
         # (/pair right after opening the chat on a slow CPU): the remote answers at once

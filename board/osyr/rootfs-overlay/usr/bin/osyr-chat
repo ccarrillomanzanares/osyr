@@ -179,20 +179,70 @@ WRITE_TOOLS = [
 ]
 
 
-# A few lines about the last saved conversation (memory.digest), for a new chat to know what
-# "the program I asked you to install" is. Set once when the chat starts and not changed by
-# /clear: the provider's prompt cache and the local model's processed prompt need the system
-# prompt to stay the same for the whole session. Empty in the sandbox, and when the chat
-# continues or resumes a conversation (then the conversation itself is there).
-DIGEST = ""
+def system_prompt(local=True):
+    """SYSTEM and, with the local model, what the person asked to remember. It is
+    built on every request: what was saved applies from the next message, and it
+    is never sent to a remote provider (it is personal data)."""
+    return SYSTEM + (memory.prompt_block() if local else "")
 
 
-def system_prompt(local=True, digest=True):
-    """SYSTEM and, with the local model, what the person asked to remember, then DIGEST.
-    It is built on every request: a note saved applies from the next message, and the
-    notes are never sent to a remote provider (they are personal data). The digest goes
-    to any provider, and last: all that comes before it is the same in every chat."""
-    return SYSTEM + (memory.prompt_block() if local else "") + (DIGEST if digest else "")
+# A note about the last saved conversation (memory.digest), for a new chat to know what "the
+# program I asked you to install" is. It is not part of the system prompt (system + tools stay
+# the same in every chat: the local model's saved prefix and a provider's cache depend on it)
+# and not part of the conversation either: outgoing() puts it in front of the first question
+# of each request, so it is never saved, never counted as a question, and /clear cannot lose
+# it. Read once when the chat starts and the same for the whole session. Empty in the sandbox,
+# and when the chat continues or resumes a conversation (then the conversation itself is there).
+# A conversation held on this computer goes to a remote provider only if the person says so:
+#   file  the conversation it is about          open  held with a remote provider: no question
+#   said  {provider: yes or no}, as answered or remembered for that file (memory.agreed)
+DIGEST = {"text": "", "file": "", "open": False, "said": {}}
+
+
+def read_digest(on=True):
+    name, msgs = memory.last_chat() if on else (None, None)
+    DIGEST.update(text=memory.digest() if name else "", file=name or "",
+                  open=bool(name) and memory.held_remote(msgs), said={})
+
+
+def digest_goes(p):
+    """Is the note sent to this provider? Always to the local model; to a remote one, when the
+    conversation was held with a remote provider or the person agreed."""
+    return bool(DIGEST["text"]) and (p["local"] or DIGEST["open"] or DIGEST["said"].get(p["name"]) is True)
+
+
+def interactive():
+    return sys.stdin.isatty()
+
+
+def digest_question(p):
+    """Before the first request to a remote provider: may it be told about the last conversation,
+    held on this computer? Asked once per conversation and provider (the answer is kept); nobody
+    to ask (no keyboard) means not sent and not decided."""
+    if not DIGEST["text"] or p["local"] or DIGEST["open"] or p["name"] in DIGEST["said"]:
+        return
+    yes = memory.agreed(DIGEST["file"], p["name"])
+    if yes is None:
+        if not interactive():
+            return
+        yes = ask_yes(f'Your last conversation ({memory.stamp(DIGEST["file"])}) was held on this computer.\n'
+                      f'Send a short summary of it to {p["name"]}, so the assistant remembers it?')
+        memory.agree(DIGEST["file"], p["name"], yes)
+        print()
+    DIGEST["said"][p["name"]] = yes
+
+
+def with_digest(messages, p):
+    """The conversation with the note in front of its first question, in the same message:
+    one user message, which every chat template and API takes (two in a row, not all)."""
+    if not digest_goes(p):
+        return messages
+    note = DIGEST["text"]
+    i = next((k for k, m in enumerate(messages) if m.get("role") != "system"), len(messages))
+    first = messages[i] if i < len(messages) else None
+    if first and first.get("role") == "user" and isinstance(first.get("content"), str):
+        return messages[:i] + [dict(first, content=note + "\n\n" + first["content"])] + messages[i + 1:]
+    return messages[:i] + [{"role": "user", "content": note}] + messages[i:]
 TOOLS = [
     {"type": "function", "function": {
         "name": "osyr",
@@ -398,36 +448,26 @@ def warm_prefix():
     allow that with the vision projector loaded (501 "not supported by
     multimodal"): that is why vision runs in another server (VISION=ondemand).
     If anything fails, no harm done: the first message processes it as usual.
-
-    What is saved is the prompt without DIGEST, the same in every chat. With a digest,
-    this session's prompt is then processed over it and not saved (it changes with every
-    conversation: one file per chat otherwise). The server only reuses the text before
-    the digest, so the tools after it are processed again in every new chat.
     """
-    def prefix_of(system):
+    try:
+        props = json.load(urllib.request.urlopen(BASE + "/props", timeout=5))
+        model = os.path.basename(props.get("model_path") or "")
         pr = local_post("/apply-template", {
-            "messages": [{"role": "system", "content": system},
+            "messages": [{"role": "system", "content": system_prompt()},
                          {"role": "user", "content": "@@Q@@"}],
             "tools": tools_now(), "chat_template_kwargs": {"enable_thinking": False}})["prompt"]
         prefix = pr[:pr.index("@@Q@@")]
         prefix = prefix[:prefix.rindex("<|im_start|>user")] if "<|im_start|>user" in prefix else ""
-        return prefix if len(prefix) >= 200 else ""  # unknown template: do not guess where to cut
-
-    try:
-        props = json.load(urllib.request.urlopen(BASE + "/props", timeout=5))
-        model = os.path.basename(props.get("model_path") or "")
-        prefix = prefix_of(system_prompt(digest=False))
-        if not prefix:
-            return
+        if len(prefix) < 200:
+            return  # unknown template: do not guess where to cut
         name = "prefix-" + hashlib.sha256((model + "\0" + prefix).encode()).hexdigest()[:16] + ".bin"
         try:
             local_post("/slots/0?action=restore", {"filename": name}, timeout=60)
-        except urllib.error.HTTPError:  # not saved yet (or from another version)
-            local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
-            local_post("/slots/0?action=save", {"filename": name}, timeout=60)
-        mine = prefix_of(system_prompt()) if DIGEST else ""
-        if mine:
-            local_post("/completion", {"prompt": mine, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
+            return
+        except urllib.error.HTTPError:
+            pass  # not saved yet (or from another version)
+        local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
+        local_post("/slots/0?action=save", {"filename": name}, timeout=60)
     except (urllib.error.URLError, OSError, ValueError, KeyError):
         pass
 
@@ -455,7 +495,7 @@ class Context:
         return min(int(self.n_ctx * HISTORY_SHARE), self.n_ctx - self.reply_tokens()) - self.tools_tokens
 
     def estimate(self, messages):
-        chars = sum(msg_chars(m) for m in messages)
+        chars = sum(msg_chars(m) for m in messages) + len(DIGEST["text"])  # (the note outgoing() adds)
         return int(chars / self.chars_per_token) + 8 * len(messages)
 
     def calibrate(self, messages, prompt_tokens):
@@ -547,10 +587,12 @@ def handover_view(messages, task):
 
 
 def outgoing(messages, sess):
-    """The conversation as the provider gets it: today's system prompt and, during a handover,
-    the second model's view."""
+    """The conversation as the provider gets it: today's system prompt, the note about the
+    previous conversation in front of the first question and, during a handover, the second
+    model's view."""
     if messages and messages[0]["role"] == "system":
         messages = [{"role": "system", "content": system_prompt(sess.provider["local"])}] + messages[1:]
+    messages = with_digest(messages, sess.provider)
     if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
         messages = handover_view(messages, getattr(sess, "handover_task", ""))
     return messages
@@ -558,9 +600,11 @@ def outgoing(messages, sess):
 
 def request(messages, sess, stream=True):
     messages = outgoing(messages, sess)
-    # What Claude answered through the Messages API is kept on its message (claude.py):
+    # What Claude answered through the Messages API is kept on its message (claude.py), and
+    # who answered on every answer (memory.held_remote reads it in the saved conversation):
     # not for an OpenAI-compatible server, which may reject fields it does not know
-    messages = [{k: v for k, v in m.items() if k != "anthropic_content"} if "anthropic_content" in m else m
+    own = ("anthropic_content", "provider")
+    messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                 for m in messages]
     body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
     if stream:
@@ -907,6 +951,8 @@ def run_osyr(command, sess=None):
             return {"ok": False, "code": "SUDO_FAILED", "data": {},
                     "hint": "The user did not give the administrator password. Do not ask for it in the chat."}
     args = voice_args(args, sess)
+    if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
+        os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
     # 'audio voice listen fast' downloads 60 MB: on a slow link, well over the usual limit
     words = [a for a in args if not a.startswith("-")]
     slow = words[:3] == ["audio", "voice", "listen"] or words[:1] == ["box"]
@@ -1265,7 +1311,7 @@ def _turn(messages, sess, spoken_lang):
             return
         dbg("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **heat(),
             tools=[c["name"] for c in calls], empty=not content and not calls)
-        msg = {"role": "assistant", "content": content}
+        msg = {"role": "assistant", "content": content, "provider": sess.provider["name"]}
         if calls:
             msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
                                   "function": {"name": c["name"], "arguments": c["arguments"]}}
@@ -1463,7 +1509,7 @@ def resume(arg, messages):
     if old is None:
         print("No such conversation. See /history.")
         return messages
-    globals()["DIGEST"] = ""  # the conversation itself is here now
+    read_digest(False)  # the conversation itself is here now
     print(f"Resumed: {first_question(name)} ({sum(1 for m in old if m['role'] == 'user')} questions)")
     return messages[:1] + old
 
@@ -1560,7 +1606,7 @@ DISCLAIMER = ("OSYR is still in development and can make mistakes (so can its AI
 
 
 def main():
-    global WAITING_INPUT, DIGEST
+    global WAITING_INPUT
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
     rest = sys.argv[sys.argv.index("--continue") + 1:] if cont else []
@@ -1611,7 +1657,7 @@ def main():
         messages += load_chat(cont_name) or []
     if not SESSION_FILE:
         os.environ.pop(memory.SESSION_ENV, None)  # (a chat started from another chat's shell)
-    DIGEST = "" if SANDBOX or cont else memory.digest()
+    read_digest(not SANDBOX and not cont)
     # A code update not yet applied in this session (made from a terminal
     # before opening the chat): sway, bar... The chat is already the new one.
     sid, actions = live.pending_session()
@@ -1623,14 +1669,16 @@ def main():
         print(f"{DIM}[OSYR chat updated; the conversation goes on ({n} earlier questions)]{RESET}\n")
     sess = Session(provider)
     dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx)
+    digest_question(sess.provider)
     while True:
-        lang = None
+        lang, typed = None, True
         try:
             if os.path.exists(voice.paths()["inbox"]):
                 raise VoiceInput  # dictated while the chat was busy
             WAITING_INPUT = True
             text = input("> ").strip()
         except VoiceInput:
+            typed = False
             text, lang = read_inbox()
             if not text:
                 print()
@@ -1647,7 +1695,7 @@ def main():
             break
         if text == "/clear":
             messages = messages[:1]
-            session_is(None)  # (DIGEST stays as it was when the chat started)
+            session_is(None)  # (the note about the previous conversation stays: see DIGEST)
             print("Conversation cleared.")
             continue
         if text in ("/help", "/?"):
@@ -1724,6 +1772,7 @@ def main():
             print(f"Spoken replies {'on' if sess.speak_always else 'off'}.")
             continue
         if text == "/voice":
+            typed = False
             text, lang = record_until_enter()
             if not text:
                 continue
@@ -1735,7 +1784,7 @@ def main():
                 answer = res["data"]["answer"]
                 print(answer)
                 messages += [{"role": "user", "content": f"(I showed you my screen) {question}"},
-                             {"role": "assistant", "content": answer}]
+                             {"role": "assistant", "content": answer, "provider": sess.provider["name"]}]
                 if sess.speak_always:
                     voice.speak(answer)
                 save(messages)
@@ -1743,6 +1792,8 @@ def main():
                 print(f"Could not look at the screen: {res.get('data', {}).get('error')}")
             continue
         sess.follow_active()  # changed from another terminal (osyr ai use / pair): without restarting the chat
+        if typed:
+            digest_question(sess.provider)  # (a provider switched to since the chat started)
         turn(messages, sess, text, spoken_lang=lang)
         sess.follow_active()  # the agent may have switched providers
 

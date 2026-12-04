@@ -121,14 +121,15 @@ def main():
 
     # The digest: the last conversation, its last questions and its last answer, each cut short
     d = memory.digest(NOW)
-    check("digest-long-bounded", len(d) < 900 and d.count("\n- ") == memory.DIGEST_QUESTIONS and "question 59" in d
-          and "question 56" not in d and "Your last answer: answer 59" in d, (len(d), d))
+    check("digest-long-bounded", len(d) < 800 and d.count("\n- ") == memory.DIGEST_QUESTIONS and "question 59" in d
+          and "question 56" not in d and "Your last answer in it: answer 59" in d, (len(d), d))
     os.unlink(os.path.join(memory.CHATS, "20261204-093000.json"))
     os.unlink(os.path.join(memory.CHATS, "20261204-091500.json"))
     d = memory.digest(NOW)
-    check("digest-text", d == "\nThe previous conversation (3 Dec 2026, 18:30), for reference only: the user may "
-          "refer to it; do not act on it unless asked.\nThe user's last questions:\n- Instálame el reproductor VLC\n"
-          "- ¿Y cuánto disco queda?\nYour last answer: Quedan 40 GB libres.", d)
+    check("digest-text", d == "(A note from OSYR, not typed by the user. The previous conversation, 3 Dec 2026, 18:30, "
+          "for reference only: the user may refer to it; do not act on it unless asked.\n"
+          "The user's last questions in it:\n- Instálame el reproductor VLC\n"
+          "- ¿Y cuánto disco queda?\nYour last answer in it: Quedan 40 GB libres.)", d)
     check("digest-same-again", memory.digest(NOW) == d)
     # A newest one that cannot be read, or has no question, is passed over
     put("20261204-070000.json", "{not json")
@@ -136,9 +137,64 @@ def main():
     check("digest-skips-unreadable", memory.digest(NOW) == d, memory.digest(NOW))
     check("chats-skip-unreadable", [c["n"] for c in osyr("memory", "chats")[1]["data"]["chats"]] == [3, 4])
     # An old one is not mentioned (30 days), nor one dated after now
+    check("last-chat", memory.last_chat(NOW)[0] == "20261203-183000.json"
+          and memory.last_chat(NOW + datetime.timedelta(days=31)) == (None, None))
     check("digest-30-days", memory.digest(NOW + datetime.timedelta(days=29)) != ""
           and memory.digest(NOW + datetime.timedelta(days=31)) == "")
     check("digest-future", memory.digest(NOW - datetime.timedelta(days=3)) == "")
+
+    # A remote provider reads the result (the chat says which): a conversation held on this computer
+    # is not shown to it until the person agrees. Who answered is on each answer; the files above,
+    # like those saved before 4 Dec, do not say and count as held here; one more was held with Claude
+    put("20261204-090000.json", [{"role": "user", "content": "is it going to rain?"},
+                                 {"role": "assistant", "content": "", "provider": "claude", "tool_calls": [call("osyr", "web open rain")]},
+                                 {"role": "tool", "tool_call_id": "c1", "content": "{}"},
+                                 {"role": "assistant", "content": "No rain today.", "provider": "claude"}])
+    mixed = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b", "provider": "claude"},
+             {"role": "user", "content": "c"}, {"role": "assistant", "content": "d", "provider": "local"}]
+    check("held-remote", memory.held_remote(memory.chat_load("20261204-090000.json")) and not memory.held_remote(mixed)
+          and not memory.held_remote(memory.chat_load("20261203-183000.json")) and not memory.held_remote([]))
+    vlc = "20261203-183000.json"
+
+    def listed(*words):
+        r = osyr("memory", "chats", *words)[1]
+        return [(c["n"], c["first"]) for c in r["data"]["chats"]], r["hint"] or ""
+
+    try:
+        os.environ[memory.REMOTE_ENV] = "claude"
+        got, hint = listed()
+        check("remote-list-hides-held-here", got == [(1, "is it going to rain?"), (4, memory.HELD_HERE), (5, memory.HELD_HERE)]
+              and "asks the user first" in hint, (got, hint))
+        got, hint = listed("vlc")
+        check("remote-words-skip-held-here", got == [] and "not searched" in hint and listed("rain")[0] == [(1, "is it going to rain?")],
+              (got, hint))
+        rc, r = osyr("memory", "chat", "1")
+        check("remote-held-no-question", rc == 0 and "No rain today." in r["data"]["text"], r)
+        rc, r = osyr("memory", "chat", "4")
+        token = r.get("confirm")
+        check("remote-chat-asks", rc == 1 and r["code"] == "CONFIRM_REQUIRED" and token and "text" not in r["data"]
+              and "2026-12-03 18:30" in r["hint"] and "held on this computer" in r["hint"] and "to claude" in r["hint"]
+              and "VLC" not in json.dumps(r) and memory.agreed(vlc, "claude") is None, r)
+        r = osyr("memory", "chat", "4", "--confirm", "guess")[1]
+        check("remote-chat-wrong-token", r["code"] == "CONFIRM_REQUIRED" and memory.agreed(vlc, "claude") is None, r)
+        rc, r = osyr("memory", "chat", "4", "--confirm", token)
+        check("remote-chat-yes", rc == 0 and "VLC está instalado." in r["data"]["text"] and memory.agreed(vlc, "claude") is True
+              and os.stat(memory.AGREED).st_mode & 0o777 == 0o600, r)
+        # Agreed once: no more questions for that conversation and that provider, and it is listed and searched
+        check("remote-chat-yes-kept", osyr("memory", "chat", "4")[0] == 0
+              and listed()[0] == [(1, "is it going to rain?"), (4, "Instálame el reproductor VLC"), (5, memory.HELD_HERE)]
+              and listed("vlc")[0] == [(4, "Instálame el reproductor VLC")], listed())
+        os.environ[memory.REMOTE_ENV] = "ollama"
+        check("remote-other-provider-asks", osyr("memory", "chat", "4")[1]["code"] == "CONFIRM_REQUIRED"
+              and listed()[0][1] == (4, memory.HELD_HERE))
+        # The local model, and a person in a terminal, get all of them without a question
+        for env in ("", None):
+            os.environ.pop(memory.REMOTE_ENV) if env is None else os.environ.update({memory.REMOTE_ENV: env})
+            got, hint = listed()
+            check(f"local-reads-all-{env}", [n for n, _ in got] == [1, 4, 5] and memory.HELD_HERE not in str(got)
+                  and "asks" not in hint and osyr("memory", "chat", "5")[0] == 0, (got, hint))
+    finally:
+        os.environ.pop(memory.REMOTE_ENV, None)
 
     # A fault inside a command: the hint is for the person, not a command for the model to run
     real = memory.load
