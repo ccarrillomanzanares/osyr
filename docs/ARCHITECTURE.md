@@ -65,7 +65,8 @@ The base only changes as a whole, through the A/B update; whatever is not in it 
 - **Where it lives:** in the user's home folder (`~/.local/share/containers`), so it survives the A/B updates of the base. `osyr box reset` empties it, asking first.
 - **It is a convenience, not a security boundary.** The box keeps the base clean and keeps keys out of sight of ordinary programs; a program in it still runs as the user and can read and change their documents.
 - **Applications** from the base and from the box are opened and closed the same way, with `osyr app`: each opens on a free workspace from the third on, and the agent's console stays the main screen.
-- **Limits today:** programs that only speak X11 have no window (there is no Xwayland in the base); USB disks mounted after the box started are not seen in it; it needs the Internet and at least 500 MB free.
+- **X11 programs** (4 Dec 2026): the base has Xwayland, which sway starts only when the first X11 program asks (Debian's Blender has no Wayland backend). The box gets the folder of its sockets (`/tmp/.X11-unix`) mounted and `DISPLAY` passed. A mount cannot be added to a box that exists, so a box made before that has no X11: `osyr box upgrade` saves it as an image and makes it again from it, keeping its programs (and puts the old one back if it fails). Xwayland is started with no authority file, so any client of the user's session may connect: the box is the same user anyway.
+- **Limits today:** USB disks mounted after the box started are not seen in it; it needs the Internet and at least 500 MB free.
 
 **Official extensions (`osyr ext`, `systemd-sysext`) are set aside** (13 Nov 2026). The first design had a third layer of signed extensions overlaid on `/usr`; what they were for is now either in the base (voice, browser) or installed in the box (development, multimedia, office).
 
@@ -115,7 +116,7 @@ Wayland, for three reasons:
 
 - i3 is not in Buildroot and sway is; sway reads i3 configuration, so your shortcuts and your theme carry over almost unchanged.
 - `swaymsg -t get_tree` returns the windows as JSON: the agent knows what is on screen without using vision.
-- X11 is in maintenance mode.
+- X11 is in maintenance mode (programs that still need it run through Xwayland, started on demand: see the box).
 
 The cost: xdotool does not work on Wayland. Screenshots and keyboard input are done with grim and wtype, which have to be packaged (they are small).
 

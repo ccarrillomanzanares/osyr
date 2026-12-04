@@ -22,10 +22,27 @@ from .result import Result, fail
 SYSTEM_DIR = os.environ.get("OSYR_APPLICATIONS", "/usr/share/applications")
 SKIP = re.compile(r"^foot")  # the terminal: closing "foot" would close the assistant
 HOME_WORKSPACE = 1
-# What a program says when it only knows the old X11 display system, which OSYR does not have
-NEEDS_X11 = re.compile(r"open display|cannot connect to X server|no display name|DISPLAY (is not set|environment variable)"
+# What a program says when it only knows the X11 display system and cannot reach one
+NEEDS_X11 = re.compile(r"open (a )?display|cannot connect to X server|no display name|DISPLAY (is not set|environment variable)"
                        r"|could not connect to display|xcb.*could not|Gtk-WARNING.*cannot open display", re.I)
 FIRST_WORKSPACE = 3  # 2 is the browser's (see /etc/sway/config)
+
+
+def x11_hint(app):
+    """Why a program that needs X11 found no display, for the assistant to tell the user."""
+    if not os.environ.get("DISPLAY"):
+        return ("This program needs X11 and this session has no X server (this OSYR image has no Xwayland, or the "
+                "session runs without it). Tell the user so, and offer to look for another program that does "
+                "the same: osyr box search <words>")
+    try:
+        old = app["where"] == "box" and not box.has_x11()
+    except box.BoxError:
+        old = False
+    if old:
+        return ("This program needs X11. The session has it, but the box was made before OSYR had it. Ask the "
+                "user to run: osyr box upgrade (it keeps the installed programs), then open the program again")
+    return ("This program needs X11 and could not connect to the session's X server. Tell the user what the error "
+            "says; the log of the session is ~/.local/state/osyr/sway.log")
 
 
 def system_apps():
@@ -224,10 +241,7 @@ def run(args):
             if workspace:
                 sway("workspace", "number", str(HOME_WORKSPACE))
             if NEEDS_X11.search(err):
-                return fail("APP_NEEDS_X11", "This program only works with the old X11 display system, which OSYR "
-                            "does not have (OSYR uses Wayland), so its window cannot be shown here. Tell the user "
-                            "so, and offer to look for another program that does the same: osyr box search <words>",
-                            {"id": app["id"], "error": err})
+                return fail("APP_NEEDS_X11", x11_hint(app), {"id": app["id"], "error": err})
             return fail("APP_FAILED", "It closed right after starting. Tell the user what the error says.",
                         {"id": app["id"], "exit": p.returncode, "error": err})
     except subprocess.TimeoutExpired:

@@ -735,6 +735,16 @@ r=$(OSYR_APPLICATIONS=/nonexistent osyr app stop foot --json); sleep 2
 # (the system's own terminals, the same program outside the box, must still be there)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && [ -z "$(podman top osyr-box comm | grep -x foot)" ] && pgrep -x foot >/dev/null && pass app-stop || fail app-stop "$(echo "$r" | cut -c1-200) outside: $(pgrep -x foot | tr '\n' ' ')"
 swaymsg workspace number 1 >/dev/null
+# X11 (Xwayland, 4 Dec 2026): sway makes the sockets' folder at start and starts Xwayland only when a
+# program asks. This shell is not sway's child, so DISPLAY is read from a program sway started (foot)
+dsp=$(tr '\0' '\n' < /proc/$(pgrep -xo foot | head -1)/environ 2>/dev/null | sed -n 's/^DISPLAY=//p')
+[ -x /usr/bin/Xwayland ] && [ -n "$dsp" ] && [ -S "/tmp/.X11-unix/X${dsp#:}" ] && pass xwayland-session || fail xwayland-session "Xwayland: $(ls /usr/bin/Xwayland 2>&1) DISPLAY='$dsp' sockets: $(ls /tmp/.X11-unix 2>&1 | tr '\n' ' ')"
+[ "$(osyr box status --json | wj 'd["data"]["x11"]')" = True ] && pass box-x11-mounted || fail box-x11-mounted "$(osyr box status --json | cut -c1-200)"
+! pgrep -x Xwayland >/dev/null && pass xwayland-lazy || fail xwayland-lazy "already running: $(pgrep -x Xwayland | tr '\n' ' ')"
+r=$(timeout 1500 osyr box install x11-utils --json 2>>/tmp/box-install.err | wj 'd["ok"]'); [ "$r" = True ] && pass box-install-x11-utils || fail box-install-x11-utils "$r $(tail -2 /tmp/box-install.err | tr '\n' ' ')"
+# An X11 client in the box reaches Xwayland (which starts now), as the same user and with no cookie
+r=$(DISPLAY=$dsp osyr box run xdpyinfo --json); out=$(echo "$r" | wj 'd["data"]["stdout"]')
+echo "$out" | grep -q "^name of display:" && pgrep -x Xwayland >/dev/null && pass box-x11-client || fail box-x11-client "$(echo "$r" | cut -c1-250) Xwayland: $(pgrep -x Xwayland | tr '\n' ' ')"
 r=$(osyr box remove foot --json | wj 'd["ok"]'); [ "$r" = True ] && pass box-remove || fail box-remove "$r"
 r=$(osyr box reset --json); t=$(echo "$r" | wj 'd["confirm"]')
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ "$(osyr box reset --confirm "$t" --json | wj 'd["ok"]')" = True ] && ! podman container exists osyr-box \

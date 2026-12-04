@@ -20,6 +20,13 @@ input type:touchpad {
 }
 output * bg #000000 solid_color
 
+# --- X11 programs ----------------------------------------------------------------
+# Programs that only speak X11 (Blender from the box) run through Xwayland, which sway
+# starts when the first one asks (lazy, the default: nothing runs until then) and
+# exports as $DISPLAY. The rules below match Wayland windows by app_id; X11 windows have
+# class/instance instead, and none of the rules needs them.
+xwayland enable
+
 # --- Theme (window and bar colours) --------------------------------------------
 include /etc/osyr/theme/sway.conf
 
