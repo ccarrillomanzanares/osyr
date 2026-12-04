@@ -2,7 +2,8 @@
 
 Design in docs/SHELL-DESIGN.md. Used by the shell tool of osyr-chat.
 
-classify(command, cwd, home) returns a dict:
+classify(command, cwd, home, said=None) returns a dict ('said': the words the person
+typed in this conversation, as words() gives them):
   class   "pass"     only reads: run without asking
           "confirm"  changes something, or cannot be analysed: ask the user
           "block"    never run it
@@ -19,6 +20,8 @@ classify(command, cwd, home) returns a dict:
   root    True when some part of it runs with sudo
   login   files it would write that are read at every login (zones.LOGIN): the
           chat says so above its question
+  sends   names it would send to the network that the person did not type: the
+          chat shows them above its question
 
 rule(command, cwd, home) gives the permission a "yes, always" would save for a
 command, or None when it must ask every time.
@@ -32,7 +35,9 @@ user's password, and the base system is A/B. Anything it does not understand
 is "confirm", never "pass".
 """
 import glob
+import ipaddress
 import os
+import urllib.parse
 import re
 import time
 
@@ -248,15 +253,15 @@ SYSTEMCTL_READ = {"status", "show", "cat", "list-units", "list-unit-files", "lis
 SYSTEMCTL_BLOCK = {"isolate", "emergency", "rescue", "kexec", "soft-reboot", "switch-root", "default",
                    "set-default", "mask"}
 GIT_READ = {"status", "log", "diff", "show", "blame", "shortlog", "describe", "rev-parse", "ls-files",
-            "ls-tree", "ls-remote", "cat-file", "grep", "reflog", "whatchanged", "version", "help"}
+            "ls-tree", "cat-file", "grep", "reflog", "whatchanged", "version", "help"}
 CTL_READ = {"status", "show", "list", "list-sessions", "list-users", "list-seats", "session-status",
             "user-status", "seat-status", "show-session", "show-user", "list-timezones", "list-locales",
-            "list-keymaps", "timesync-status", "query", "statistics", "dns", "domain"}
+            "list-keymaps", "timesync-status"}
 
 
 def result(cls, reason="", code=None, reads=()):
     return {"class": cls, "code": code or ("BLOCKED" if cls == BLOCK else None), "reason": reason,
-            "hint": None, "reads": list(reads), "root": False, "login": []}
+            "hint": None, "reads": list(reads), "root": False, "login": [], "sends": []}
 
 
 def block(reason, code="BLOCKED", hint=None):
@@ -911,6 +916,146 @@ def git_repo_runs(cwd):
         d = os.path.dirname(d)
 
 
+# --- Names that leave the computer ----------------------------------------------------------
+# Looking a name up, or pinging it, sends the name itself to the network: to the name server
+# and, through it, to whoever runs the domain. A name the assistant made up can so carry
+# anything it has read. These commands pass only for a number address, or for a name the
+# person typed in this conversation; otherwise the person is asked and shown the name.
+
+def words(text):
+    """The words of a text that could be the name of a machine, in lower case: what the
+    chat hands to classify() as 'said', from what the person typed."""
+    return {w.strip(".-") for w in re.findall(r"[\w][\w.-]*", str(text).lower())} - {""}
+
+
+def is_address(name):
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def typed(name, said):
+    """Is this name one the person typed (or this computer itself)?"""
+    n = name.lower().rstrip(".")
+    return n in ("localhost", "127.0.0.1", "::1") or n in (said or ())
+
+
+def site_typed(url, said):
+    """Is the site of this web address one the person typed?"""
+    try:
+        host = urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    return bool(host) and typed(host, said)
+
+
+# program: (options without a value, options whose value is a number or a short word,
+# options whose value is a name or an address). Any other option asks.
+LOOKUPS = {
+    "ping": ("46qnv", "cWwistI", ""),
+    "dig": ("46", "tcp", "xqb"),
+    "host": ("46adrsTv", "tcWRNm", ""),
+    "nslookup": ("", "", ""),
+    "getent": ("", "", ""),
+}
+RECORDS = {"A", "AAAA", "MX", "NS", "TXT", "SOA", "CNAME", "PTR", "SRV", "ANY", "CAA", "DS", "DNSKEY", "IN", "CH",
+           "HTTPS", "SVCB", "NAPTR", "TLSA", "SSHFP"}
+HOST_TABLES = {"hosts", "ahosts", "ahostsv4", "ahostsv6", "networks"}
+PLAIN_VALUE = re.compile(r"[A-Za-z0-9.]{1,15}")
+
+
+def sent(names, said):
+    """The question for the names that are neither a number address nor typed by the person."""
+    new = [n for n in names if not is_address(n) and not typed(n, said)]
+    if not new:
+        return None
+    r = result(CONFIRM, f"it sends the name '{new[0]}' to the network, and you did not type that name")
+    r["sends"] = new
+    return r
+
+
+def lookup(prog, args, said):
+    """A name lookup or a ping: the question to ask, or None when every name in it is a
+    number address or one the person typed."""
+    odd = lambda a: result(CONFIRM, f"'{prog} {a}' is not known to only look a name up")  # noqa: E731
+    names = []
+    if prog == "getent":
+        if not HOST_TABLES & set(args):
+            return None  # (the tables kept in this computer's own files)
+        if any(a.startswith("-") for a in args):
+            return odd(next(a for a in args if a.startswith("-")))
+        return sent([a for a in args if a not in HOST_TABLES], said)
+    if prog == "nslookup":
+        for a in args:
+            if not a.startswith("-"):
+                names.append(a)
+            elif not re.fullmatch(r"-(type|query|querytype|q|port|timeout|retry|class)=\w{1,15}|"
+                                  r"-(no)?(debug|recurse|vc|search|fail)", a):
+                return odd(a)
+        return sent(names, said)
+    flags, plain, named = LOOKUPS[prog]
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if prog == "dig" and a.startswith("+"):
+            if "=" in a and not PLAIN_VALUE.fullmatch(a.split("=", 1)[1]):
+                return odd(a)
+        elif prog == "dig" and a.startswith("@"):
+            names.append(a[1:])
+        elif a.startswith("-") and len(a) > 1 and a != "--":
+            if a.startswith("--"):
+                return odd(a)
+            j = 1
+            while j < len(a):
+                ch = a[j]
+                if ch in flags:
+                    j += 1
+                    continue
+                if ch not in plain + named:
+                    return odd("-" + ch)
+                value = a[j + 1:]
+                if not value:
+                    i += 1
+                    value = args[i] if i < len(args) else ""
+                if ch in named:
+                    names.append(value)
+                elif not PLAIN_VALUE.fullmatch(value):
+                    return odd("-" + ch)
+                break
+        elif a != "--" and not (prog == "dig" and a.upper() in RECORDS):
+            names.append(a)
+        i += 1
+    return sent(names, said)
+
+
+def resolvectl(args, said):
+    """resolvectl: the state, the statistics, and a lookup of a typed name pass; 'dns' and
+    'domain' pass only to show what is set, never with a value after the interface."""
+    rest, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-t", "-c", "-p", "-i") and i + 1 < len(args) and PLAIN_VALUE.fullmatch(args[i + 1]):
+            i += 1
+        elif a.startswith("-") and not re.fullmatch(
+                r"-4|-6|--no-pager|--(type|class|protocol|interface|legend|cname|search)=[A-Za-z0-9.]{1,15}", a):
+            return result(CONFIRM, f"'resolvectl {a}' is not known to only look a name up")
+        elif not a.startswith("-"):
+            rest.append(a)
+        i += 1
+    verb = rest[0] if rest else "status"
+    if verb in ("status", "statistics"):
+        return result(PASS)
+    if verb == "query":
+        return sent(rest[1:], said) or result(PASS)
+    if verb in ("dns", "domain") and len(rest) <= 2:
+        return result(PASS)
+    if verb in ("dns", "domain"):
+        return result(CONFIRM, "it changes where this computer looks names up")
+    return result(CONFIRM, "it changes a setting with resolvectl")
+
+
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
     r = strip_wrappers(c)
@@ -936,7 +1081,7 @@ def classify_simple(c, cwd, home):
         if "-c" in c.words[1:] or any(o.startswith("-") and not o.startswith("--") and "c" in o for o in opts):
             idx = next(i for i, a in enumerate(c.words) if a == "-c" or (a.startswith("-") and "c" in a and i > 0))
             inner = c.words[idx + 1] if idx + 1 < len(c.words) else ""
-            r = classify(inner, cwd, home, _root=c.root)
+            r = classify(inner, cwd, home, _root=c.root, said=getattr(c, "said", None))
             if r["class"] == BLOCK:
                 return r
             c.login += r["login"]
@@ -1117,6 +1262,10 @@ def classify_simple(c, cwd, home):
             p = resolve(a, cwd, home)
             if under(p, home) and not os.path.isdir(p):
                 reads.append(p)
+    if prog in LOOKUPS:
+        r = lookup(prog, c.words[1:], getattr(c, "said", None))
+        if r:
+            return r
     if prog in READERS:
         if prog == "ping" or (prog == "sleep" and ops and not re.match(r"^\d{1,2}(\.\d+)?s?$", ops[0])):
             return result(CONFIRM, "it may not finish by itself")
@@ -1201,8 +1350,11 @@ def classify_simple(c, cwd, home):
         verb = next((o for o in ops), "")
         if prog in ("bluetoothctl", "iwctl") and not ops:
             return block(f"'{prog}' without a command needs a keyboard", "INTERACTIVE")
-        if maybe(opts, ELSEWHERE) or any(not o.startswith("--") and set(o[1:]) & set("HMDs") for o in opts):
+        if maybe(opts, ELSEWHERE) or any(not o.startswith("--") and set(o[1:]) & set(
+                "HMDs" if prog in ("pactl", "wpctl") else "HMD") for o in opts):
             return result(CONFIRM, f"it asks another machine or another copy of the system, with {prog}")
+        if prog == "resolvectl":
+            return resolvectl(c.words[1:], getattr(c, "said", None))
         if (not verb and prog not in ("busctl", "udevadm")) or verb in CTL_READ or (
                 prog == "systemd-analyze" and verb in ("blame", "time", "critical-chain", "verify", "security", "")) or (
                 prog == "udevadm" and verb == "info") or (prog in ("wpctl", "pactl") and verb in ("status", "info", "list", "inspect", "get-volume")) or (
@@ -1242,8 +1394,9 @@ def classify_simple(c, cwd, home):
     return result(CONFIRM, f"'{prog}' is not known to be read-only")
 
 
-def classify(command, cwd=None, home=None, _root=False):
-    """Class of a whole command line. See the module description."""
+def classify(command, cwd=None, home=None, _root=False, said=None):
+    """Class of a whole command line. See the module description. 'said' is the set of
+    words the person typed in this conversation (see words()): the names a lookup may send."""
     home = os.path.normpath(home or os.path.expanduser("~"))
     cwd = os.path.normpath(cwd or home)
     command = command.strip()
@@ -1277,9 +1430,10 @@ def classify(command, cwd=None, home=None, _root=False):
         r = result(CONFIRM, f"it cannot be analysed ({opaque})")
         r["root"] = bool(re.search(r"\bsudo\b", command))
         return r
-    worst, reads, root, login, lost = result(PASS), [], False, [], False
+    worst, reads, root, login, lost, sends = result(PASS), [], False, [], False, []
     for c in cmds:
         c.root = c.root or _root
+        c.said = said
         r = classify_simple(c, cwd, home)
         if r["class"] == BLOCK:
             return r
@@ -1294,6 +1448,7 @@ def classify(command, cwd=None, home=None, _root=False):
         if r["class"] == PASS and lost:
             r = result(CONFIRM, "the folder it runs in is not known, after the command before it")
         reads += r["reads"]
+        sends += [n for n in r["sends"] if n not in sends]
         login += [p for p in c.login if p not in login]
         root = root or c.root
         if ORDER[r["class"]] > ORDER[worst["class"]]:
@@ -1313,6 +1468,7 @@ def classify(command, cwd=None, home=None, _root=False):
     worst["reads"] = sorted(set(reads))
     worst["root"] = root
     worst["login"] = login
+    worst["sends"] = sends
     return worst
 
 
@@ -1350,7 +1506,8 @@ def rule(command, cwd=None, home=None):
         return None
     c, where = changing[0]
     prog = os.path.basename(c.words[0])
-    if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd":
+    if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd" or prog in LOOKUPS or prog == "resolvectl":
+        # (and a name sent to the network is asked about each time: the next one is another name)
         return None
     opts, ops = args_of(c)
     sub = ""

@@ -172,13 +172,23 @@ def web_only(url):
     return url
 
 
-def to_url(text):
+def address(text):
+    """The address this text names, or None when it is words to search for. (The chat asks
+    before opening an address the person did not type; a search it does not ask about.)"""
     t = text.strip()
     if " " not in t and re.match(r"^[\w-]+(\.[\w-]+)*(:\d+)?(/.*)?$", t) and ("." in t.split("/")[0] or ":" in t):
         return "https://" + t  # example.org, localhost:8080
     if re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I):
-        return web_only(t)
-    return SEARCH + urllib.parse.quote_plus(t)
+        return t
+    return None
+
+
+def to_url(text):
+    t = text.strip()
+    a = address(t)
+    if a is None:
+        return SEARCH + urllib.parse.quote_plus(t)
+    return a if a == "https://" + t else web_only(t)
 
 
 def page(sid, max_chars=READ_MAX):

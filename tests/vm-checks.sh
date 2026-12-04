@@ -813,6 +813,8 @@ FORMS = [
     ("sed-second-command", "sed 's/a/b/;1w " + doc + "/a.txt.new' ~/Documents/guard-vm/a.txt"),
     ("git-pager-option", "git grep --open-files-in-pager='touch " + doc + "/a.txt.new' keep"),
     ("program-by-path", "./Documents/guard-vm/ls"),
+    # a name nobody typed is not sent to the network without a question
+    ("lookup-made-up-name", "getent hosts osyr-vm-made-up.example"),
 ]
 open(doc + "/ls", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
 os.chmod(doc + "/ls", 0o755)
@@ -857,7 +859,7 @@ print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() el
       f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
 PYEOF
 python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
-[ "$(wc -l < /tmp/guard-drive.out)" -ge 33 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 34 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
 rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------

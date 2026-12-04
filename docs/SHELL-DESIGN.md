@@ -219,6 +219,18 @@ What is not overridden at the run, because doing so breaks git's reading command
 
 `git grep` and `git diff` with `--no-index` read plain folders: they are judged like `grep -r` and `diff -r`.
 
+## Names and addresses that leave the computer (4 December 2026)
+
+With the local model nothing the assistant reads leaves the computer, so reading asks no question. That holds only while the commands that pass send nothing out. Some of them do: looking a name up, or pinging it, sends the name itself to the network, and opening a web address sends the whole address. The assistant writes that name or address, and a text it has read can tell it what to put there.
+
+- **Lookups and `ping`** (`dig`, `nslookup`, `host`, `getent hosts`, `resolvectl query`, `ping -c`) pass when the target is a number address, this computer, or a name the person typed in this conversation. For any other name the person is asked, and the name is shown above the question. The chat hands the classifier the words the person typed (`said`); what the assistant read in files, pages or results is not among them. "Always" is not offered: the next name is another name.
+- **Their options** pass from a short list each. `dig -f`, which reads the names from a file, and a `ping` option that sets the content of the packet, ask.
+- **`resolvectl`**: `status`, `statistics` and `query` (as above) pass. `dns` and `domain` pass only to show what is set; with a value after the interface they change where names are looked up, and ask.
+- **`git ls-remote`** asks, like every git command that talks to a server.
+- **`osyr web open <address>`** asks, showing the whole address, unless the person typed its site in this conversation. Words to search for go to the search engine as before, and `web go` follows a link of the page being read: neither asks.
+
+The cost: "is google.com up?" passes, and a check the assistant thinks of by itself (`ping -c 3 google.com` when the person only said "the network is slow") now asks. `ping -c 3 8.8.8.8` passes as before.
+
 ## The write tool
 
 ```

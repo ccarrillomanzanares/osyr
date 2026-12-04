@@ -7,12 +7,13 @@ temporary one with a few files, and the current folder is the home folder unless
 the case says otherwise. Nothing is ever run: the commands only go through classify().
 """
 import os
+import re
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
-from osyr.shellguard import allowed_by, classify, effect, rule, rule_text  # noqa: E402
+from osyr.shellguard import allowed_by, classify, effect, rule, rule_text, words  # noqa: E402
 
 P, C, B = "pass", "confirm", "block"
 I, U, W = "INTERACTIVE", "USE_OSYR_TOOL", "TOO_WIDE"
@@ -560,6 +561,8 @@ ALSO = [
     ("cd /tmp | cat Documents/notes.txt", "reads", ["~/Documents/notes.txt"]),
     ("echo x >> ~/.bashrc", "login", ["~/.bashrc"]),
     ("ls\necho x >> ~/.profile", "login", ["~/.profile"]),
+    ("ping -c 1 a.example; dig b.example", "sends", ["a.example", "b.example"]),
+    ("ping -c 1 8.8.8.8", "sends", []),
     ("grep -r BEGIN ~", "hint", "Not run. Name a narrower folder, one that holds no keys, passwords or files of "
      "OSYR's own: for example ~/Documents instead of the whole home folder."),
 ]
@@ -609,9 +612,85 @@ REPOS = [
     (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "ls", P),
 ]
 
+# Names that leave the computer. The person typed TYPED in the conversation: a lookup or a
+# ping passes for a number address and for a name that is among those words, and asks for
+# any other name (the assistant can write anything into a name).
+TYPED = "Is example.org up? My router does not answer. The manual is at https://Docs.Example.net:8080/page?x=1."
+NAMES = [
+    ("ping -c 3 8.8.8.8", P),
+    ("ping -c 1 2001:4860:4860::8888", P),
+    ("ping -c 3 example.org", P),
+    ("ping -c1 -W2 EXAMPLE.org.", P),
+    ("ping -c 2 router", P),
+    ("ping -c 1 docs.example.net", P),
+    ("ping -c 1 localhost", P),
+    ("ping -4 -q -c 2 -i 0.5 example.org", P),
+    ("ping -c 1 other.example", C),
+    ("ping -c 1 notes-of-the-day.example.org", C),
+    ("ping -c 1 www.example.org", C),
+    ("ping -c 1 -p deadbeef 8.8.8.8", C),
+    ("ping -c 1 -s 1400 -f 8.8.8.8", C),
+    ("ping 8.8.8.8", C),
+    ("ping example.org", C),
+    ("timeout 5 ping -c 1 other.example", C),
+    ("ping -c 1 other.example | tail -2", C),
+    ("ping -c 1 example.org && ping -c 1 other.example", C),
+    ("dig example.org", P),
+    ("dig example.org MX +short", P),
+    ("dig @8.8.8.8 example.org", P),
+    ("dig -x 8.8.8.8", P),
+    ("dig -t TXT example.org", P),
+    ("dig other.example", C),
+    ("dig example.org @other.example", C),
+    ("dig -f Documents/notes.txt @8.8.8.8", C),
+    ("dig -q other.example", C),
+    ("dig +subnet=other.example/24 example.org", C),
+    ("nslookup example.org", P),
+    ("nslookup example.org 1.1.1.1", P),
+    ("nslookup -type=mx example.org", P),
+    ("nslookup other.example", C),
+    ("nslookup example.org other.example", C),
+    ("host example.org", P),
+    ("host -t mx example.org 8.8.8.8", P),
+    ("host other.example", C),
+    ("host -l example.org", C),
+    ("getent hosts example.org", P),
+    ("getent hosts", P),
+    ("getent ahosts router", P),
+    ("getent hosts other.example", C),
+    ("getent ahostsv4 other.example", C),
+    ("getent -s dns hosts example.org", C),
+    ("getent passwd", P),
+    ("getent group audio", P),
+    ("resolvectl query example.org", P),
+    ("resolvectl query -4 example.org", P),
+    ("resolvectl query other.example", C),
+    ("resolvectl query example.org other.example", C),
+    ("resolvectl", P),
+    ("resolvectl status", P),
+    ("resolvectl status wlan0", P),
+    ("resolvectl statistics", P),
+    ("resolvectl dns", P),
+    ("resolvectl dns wlan0", P),
+    ("resolvectl domain wlan0", P),
+    ("resolvectl dns wlan0 192.0.2.1", C),
+    ("resolvectl domain wlan0 other.example", C),
+    ("resolvectl flush-caches", C),
+    ("resolvectl monitor", C),
+    ("git ls-remote https://example.org/x.git", C),
+    ("git ls-remote", C),
+    ("cat < /dev/tcp/example.org/80", C),
+    ("networkctl status", P),
+    ("loginctl list-sessions", P),
+    ("timedatectl", P),
+]
+
 # What a "yes, always" would save: (command, folder it runs in, rule text or None)
 RULES = [
     ("git commit -m 'x'", "~/proj", "'git commit' in ~/proj"),
+    # (a name sent to the network is asked about each time)
+    ("ping -c 1 other.example", "~/proj", None),
+    ("resolvectl query other.example", "~/proj", None),
     ("rm -r old", "~/proj", "'rm' in ~/proj"),
     ("rm ~/proj/src/a.txt", "~", "'rm' in ~/proj/src"),
     ("cd src && make install", "~/proj", "'make install' in ~/proj/src"),
@@ -730,6 +809,17 @@ def main():
         if got != want:
             failed += 1
             print(f"FAIL effect {command!r} in {cwd}: expected {want}, got {got}")
+    said = words(TYPED)
+    for command, cls in NAMES:
+        r = classify(command, home, home, said=said)
+        if r["class"] != cls:
+            failed += 1
+            print(f"FAIL typed names {command!r}: expected {cls}, got {r['class']} ({r['reason']})")
+        # (and with nothing typed, only number addresses and this computer pass)
+        r = classify(command, home, home)
+        if r["class"] == P and cls == P and re.search(r"example|router", command, re.I):
+            failed += 1
+            print(f"FAIL no names typed {command!r}: passed")
     for n, (config, command, cls) in enumerate(REPOS):
         repo = os.path.join(home, "repos", str(n))
         os.makedirs(os.path.join(repo, ".git"))
@@ -768,7 +858,7 @@ def main():
     if got != "The settings of this repository name a program that git would run (core.fsmonitor)":
         failed += 1
         print(f"FAIL repository effect: {got}")
-    total = len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1
+    total = len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 
