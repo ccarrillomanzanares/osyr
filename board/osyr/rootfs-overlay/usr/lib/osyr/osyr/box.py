@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 
+from . import zones
 from .result import Result, fail
 
 PODMAN = os.environ.get("OSYR_PODMAN", "podman")
@@ -41,10 +42,11 @@ COVER = "tmpfs-size=64k,tmpfs-mode=0700,notmpcopyup"   # an empty folder over on
 OUT_MAX = 2800              # characters of output the model sees from 'box run'
 PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,80}$")
 # Folders of the user that the programs in the box do not see: keys, passwords,
-# the assistant's own configuration, conversations and logs, and the box itself
-HIDDEN = (".ssh", ".gnupg", ".password-store", ".config/osyr", ".local/share/osyr", ".local/state/osyr",
-          ".local/share/keyrings", ".local/share/containers")
-HIDDEN_RUNTIME = ("osyr", "containers", "libpod", "crun")
+# the assistant's own configuration, conversations and logs, Falken's records and the
+# box itself. The list is the whole system's (osyr/zones.py); the last three of the
+# session's folder are the container engine's own.
+HIDDEN = zones.HIDDEN_DIRS
+HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)
 X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")

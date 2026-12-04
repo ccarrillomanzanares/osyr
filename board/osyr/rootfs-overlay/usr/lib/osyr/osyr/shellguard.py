@@ -13,6 +13,8 @@ classify(command, cwd, home) returns a dict:
   reads   files of the user's folder whose content would reach the model (the
           chat asks before sending them to a remote provider)
   root    True when some part of it runs with sudo
+  login   files it would write that are read at every login (zones.LOGIN): the
+          chat says so above its question
 
 rule(command, cwd, home) gives the permission a "yes, always" would save for a
 command, or None when it must ask every time.
@@ -31,6 +33,8 @@ import re
 import shlex
 import time
 
+from . import zones
+
 PASS, CONFIRM, BLOCK = "pass", "confirm", "block"
 ORDER = {PASS: 0, CONFIRM: 1, BLOCK: 2}
 
@@ -40,25 +44,15 @@ ORDER = {PASS: 0, CONFIRM: 1, BLOCK: 2}
 # base: the system itself (changes are blocked)
 USER_ROOTS = ("/tmp", "/var/tmp", "/run/media", "/mnt", "/media")
 CONFIG_ROOTS = ("/etc", "/var", "/proc", "/sys", "/run", "/srv", "/home")
-# Files nobody edits by hand, whatever the zone
-PROTECTED = re.compile(
-    r"^/etc/(sudoers(\.d(/.*)?)?|shadow-?|gshadow-?|passwd-?|group-?|fstab|crypttab|machine-id"
-    r"|osyr/update-signers|osyr/update\.conf|pam\.d(/.*)?|security(/.*)?|ld\.so\.(conf|preload).*)$"
-    r"|^/(boot|efi)(/.*)?$|^/var/lib/osyr(/.*)?$")
-# Content that must not reach the conversation (checked on the raw text and on resolved paths)
-SECRET = re.compile(
-    r"/etc/g?shadow-?\b|\.ssh/(id_[A-Za-z0-9_]+|[^/\s]*_key)(?!\.pub)\b|\.ssh/identity\b"
-    r"|/var/lib/iwd\b|/etc/NetworkManager/system-connections|wpa_supplicant[^/\s]*\.conf"
-    r"|\.gnupg/(private-keys|secring|openpgp-revocs)|\.config/osyr/(ai|permissions)\.json|\.git-credentials|\.netrc\b"
-    r"|\.mozilla/[^\s]*(logins\.json|key4\.db|cookies\.sqlite)|\.password-store|\.aws/credentials"
-    r"|/etc/ssh/ssh_host_[a-z0-9_]+_key(?!\.pub)\b|\.local/share/keyrings|\.kdbx\b"
-    r"|/proc/[^/\s]+/environ\b|/proc/kcore\b|/dev/(mem|kmem|port)\b"
-    r"|\.(bash|zsh|python|mysql|psql|node_repl)_history\b|\.lesshst\b")
-# Folders whose files are secret unless they are one of the public ones
-SECRET_DIRS = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.local/share/keyrings)(/|$)|^/var/lib/iwd(/|$)"
-                         r"|/\.mozilla/firefox/[^/]+(/|$)|^/etc/ssh(/|$)")
-PUBLIC_IN_SECRET_DIRS = re.compile(r"(\.pub|/known_hosts|/config|/authorized_keys|/sshd?_config|/moduli"
-                                   r"|/profiles\.ini|/gpg\.conf|/prefs\.js)$")
+# The places that are hidden, read at login or part of the system: one list for the whole
+# of OSYR, in osyr/zones.py
+PROTECTED, SECRET = zones.SYSTEM, zones.SECRET
+READS_HIDDEN = {"keys": "it reads a file that holds passwords or keys; they must not end up in the conversation",
+                "own": "it reads what OSYR keeps for itself (its settings, conversations and records); "
+                       "use the osyr commands for those"}
+WRITES_HIDDEN = {"keys": "it touches a file that holds passwords or keys",
+                 "own": "it changes what OSYR keeps for itself (its settings, conversations and records); "
+                        "use the osyr commands for those"}
 SAFE_ENV = re.compile(r"^(LC_[A-Z]+|LANG|LANGUAGE|TZ|COLUMNS|LINES|NO_COLOR|TERM)=")
 SAFE_SED = re.compile(r"^(\d+|\$)?(,(\d+|\$))?[pdq]$|^/[^/]*/[pd]$|^s([/|#,@])[^\n]*\4[^\n]*\4[gIi0-9p]*$")
 # The agent's own guard rails and audit trail
@@ -128,7 +122,7 @@ CTL_READ = {"status", "show", "list", "list-sessions", "list-users", "list-seats
 
 def result(cls, reason="", code=None, reads=()):
     return {"class": cls, "code": code or ("BLOCKED" if cls == BLOCK else None), "reason": reason,
-            "reads": list(reads), "root": False}
+            "reads": list(reads), "root": False, "login": []}
 
 
 def block(reason, code="BLOCKED"):
@@ -168,18 +162,14 @@ def resolve(arg, cwd, home):
 
 
 def secret_path(arg, cwd, home, content=True):
-    """Does this argument name a secret? content: the command reads or copies what is inside
-    (then a whole secret folder counts too; listing its names does not)."""
+    """Does this argument name a hidden place? "keys", "own" or None. content: the command
+    reads or copies what is inside (then a whole hidden folder counts too; listing its
+    names does not)."""
+    if not content:
+        return None
     p = resolve(arg, cwd, home)
     found = [p] + ([os.path.realpath(x) for x in glob.glob(p)[:200]] if any(ch in p for ch in "*?[") else [])
-    if not content:
-        return False
-    for f in found:
-        if SECRET.search(f):
-            return True
-        if content and SECRET_DIRS.search(f) and not PUBLIC_IN_SECRET_DIRS.search(f):
-            return True
-    return False
+    return next((kind for kind in map(zones.hidden, found) if kind), None)
 
 
 def braces(word, limit=64):
@@ -195,8 +185,7 @@ def braces(word, limit=64):
     return out[:limit]
 
 
-def under(path, root):
-    return path == root or path.startswith(root.rstrip("/") + "/")
+under = zones.under
 
 
 def zone(path, home):
@@ -224,6 +213,7 @@ class Cmd:
         self.words, self.writes, self.reads_from = [], [], []
         self.root = False
         self.opaque = None  # why it cannot be analysed
+        self.login = []     # files it writes that are read at every login
 
 
 def lex(command):
@@ -337,16 +327,21 @@ def has_flag(opts, short="", longs=()):
     return False
 
 
-def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="writes to"):
-    """Block result for changing this path, or None when it only needs confirmation."""
+def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="writes to", login=None):
+    """Block result for changing this path, or None when it only needs confirmation.
+    login: a list that gets the path when it is one of the places read at login."""
     p = resolve(path_arg, cwd, home)
     base = os.path.basename(p)
     if p in HARMLESS_DEV:
         return None
-    if SECRET.search(p) or SECRET.search(path_arg):
-        return block("it touches a file that holds passwords or keys")
     if OWN.search(p):
         return block("it changes the assistant's own programs or its log")
+    kind = zones.hidden(p) or ("keys" if SECRET.search(path_arg) else None)
+    # (a new public key, or a line in known_hosts, is the person's to decide: it asks)
+    if kind:
+        return block(WRITES_HIDDEN[kind])
+    if login is not None and zones.login(p, home) and p not in login:
+        login.append(p)
     if PROTECTED.search(p):
         return block(f"{p} is not edited by hand: it can lock you out or stop the system from starting")
     z = zone(p, home)
@@ -386,7 +381,7 @@ def classify_simple(c, cwd, home):
     c.words = c.words[:1] + [x for a in c.words[1:] for x in braces(a)]
     if not c.words:  # only redirections: '> file' empties it
         for t in c.writes:
-            r = check_write(t, cwd, home, c.root)
+            r = check_write(t, cwd, home, c.root, login=c.login)
             if r:
                 return r
         if c.writes or c.root or c.opaque:
@@ -406,6 +401,7 @@ def classify_simple(c, cwd, home):
             r = classify(inner, cwd, home, _root=c.root)
             if r["class"] == BLOCK:
                 return r
+            c.login += r["login"]
             return result(CONFIRM, "it runs a command inside a shell", reads=r["reads"])
         if not ops:
             if c.root:
@@ -435,10 +431,11 @@ def classify_simple(c, cwd, home):
         if uses_keys:
             break
         if looks_like_path(a) or any(ch in a for ch in "*?[") or os.path.lexists(os.path.join(cwd, a)):
-            if secret_path(a, cwd, home, content=not lists_names):
-                return block("it reads a file that holds passwords or keys; they must not end up in the conversation")
+            kind = secret_path(a, cwd, home, content=not lists_names)
+            if kind:
+                return block(READS_HIDDEN[kind])
     if SECRET.search(raw) and not lists_names and not uses_keys:
-        return block("it reads a file that holds passwords or keys; they must not end up in the conversation")
+        return block(READS_HIDDEN["keys"])
 
     # Disks, boot, sessions
     if prog.startswith("mkfs") or prog in DISK_PROGS:
@@ -457,7 +454,7 @@ def classify_simple(c, cwd, home):
     if prog == "dd":
         for a in c.words[1:]:
             if a.startswith("of="):
-                r = check_write(a[3:], cwd, home, c.root)
+                r = check_write(a[3:], cwd, home, c.root, login=c.login)
                 if r:
                     return r
     if prog == "hdparm" and any("security" in o or o in ("--trim-sector-ranges", "--make-bad-sector") for o in opts):
@@ -489,13 +486,13 @@ def classify_simple(c, cwd, home):
     recursive = has_flag(opts, "rR", ("--recursive",))
     if prog in ("rm", "rmdir", "unlink", "shred", "truncate"):
         for a in ops:
-            r = check_write(a, cwd, home, c.root, recursive=recursive, delete=True, what="deletes")
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive, delete=True, what="deletes")
             if r:
                 return r
         return result(CONFIRM, "it deletes files")
     if prog in ("chmod", "chown", "chgrp", "chattr", "setfacl"):
         for a in ops[1:]:
-            r = check_write(a, cwd, home, c.root, recursive=recursive, what="changes the permissions of")
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive, what="changes the permissions of")
             if r:
                 return r
             if recursive and resolve(a, cwd, home) == home and prog != "chmod":
@@ -503,7 +500,7 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it changes permissions")
     if prog in ("mv",):
         for a in ops[:-1] if len(ops) > 1 else ops:  # the sources disappear from where they were
-            r = check_write(a, cwd, home, c.root, recursive=True, delete=True, what="moves away")
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=True, delete=True, what="moves away")
             if r:
                 return r
     if prog in WRITERS and prog not in ("sed", "git", "curl", "wget", "tar", "unzip"):
@@ -512,28 +509,28 @@ def classify_simple(c, cwd, home):
         for a in dests + ([t] if t else []):
             if ":" in a and prog in ("rsync", "scp") and not a.startswith("/"):
                 continue  # another machine
-            r = check_write(a, cwd, home, c.root, recursive=recursive)
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive)
             if r:
                 return r
         return result(CONFIRM, "it creates or changes files")
     for t in c.writes:
-        r = check_write(t, cwd, home, c.root)
+        r = check_write(t, cwd, home, c.root, login=c.login)
         if r:
             return r
     for o in opts:  # -o FILE / --output=FILE of curl, wget, sort, tar -C...
         if "=" in o and o.split("=", 1)[0] in ("--output", "--output-document", "--directory", "--file"):
-            r = check_write(o.split("=", 1)[1], cwd, home, c.root)
+            r = check_write(o.split("=", 1)[1], cwd, home, c.root, login=c.login)
             if r:
                 return r
     if prog in ("curl", "wget", "tar", "unzip", "git", "sed", "sort") and c.root:
         for i, a in enumerate(c.words[1:-1], 1):
             if a in ("-o", "-O", "-C", "-d", "-P", "--output", "--directory", "--directory-prefix"):
-                r = check_write(c.words[i + 1], cwd, home, c.root)
+                r = check_write(c.words[i + 1], cwd, home, c.root, login=c.login)
                 if r:
                     return r
     if prog in ("sed",) and has_flag(opts, "i", ("--in-place",)):
         for a in ops[1:] or ops:
-            r = check_write(a, cwd, home, c.root)
+            r = check_write(a, cwd, home, c.root, login=c.login)
             if r:
                 return r
     if prog in ("mount", "umount", "swapon", "swapoff", "losetup") and (ops or opts):
@@ -677,10 +674,10 @@ def classify(command, cwd=None, home=None, _root=False):
     if not opaque and any(c.words and os.path.basename(c.words[0]) in CONTROL for c in cmds):
         opaque = "loops and conditions"
     variables = "$" in command.replace("${HOME}", "").replace("$HOME", "")
-    if (opaque or variables) and (SECRET.search(command) or SECRET_DIRS.search(command.replace("~", home))):
+    if (opaque or variables) and zones.mentions_hidden(command.replace("~", home)):
         # (what a variable or a substitution ends up reading cannot be followed)
-        return block("it may read a file that holds passwords or keys; name the file directly, "
-                     "and never one with passwords or keys")
+        return block("it may read a file that holds passwords or keys, or one OSYR keeps for itself; "
+                     "name the file directly, and never one of those")
     if opaque:
         if RAW_DISK.search(command):
             return block("it formats, repartitions or overwrites a disk")
@@ -691,13 +688,14 @@ def classify(command, cwd=None, home=None, _root=False):
         r = result(CONFIRM, f"it cannot be analysed ({opaque})")
         r["root"] = bool(re.search(r"\bsudo\b", command))
         return r
-    worst, reads, root = result(PASS), [], False
+    worst, reads, root, login = result(PASS), [], False, []
     for c in cmds:
         c.root = c.root or _root
         r = classify_simple(c, cwd, home)
         if r["class"] == BLOCK:
             return r
         reads += r["reads"]
+        login += [p for p in c.login + r["login"] if p not in login]
         root = root or c.root
         if ORDER[r["class"]] > ORDER[worst["class"]]:
             worst = r
@@ -709,6 +707,7 @@ def classify(command, cwd=None, home=None, _root=False):
         worst = result(CONFIRM, "it leaves a process running in the background")
     worst["reads"] = sorted(set(reads))
     worst["root"] = root
+    worst["login"] = login
     return worst
 
 
@@ -762,7 +761,7 @@ def rule(command, cwd=None, home=None):
     folder = os.path.commonpath(folders)
     if zone(folder, home) != "user" or under(home, folder) or folder in USER_ROOTS:
         return None
-    if SECRET_DIRS.search(folder + "/") or under(folder, os.path.join(home, ".config", "osyr")):
+    if zones.mentions_hidden(folder + "/") or zones.login(folder, home):
         return None
     return {"program": prog, "sub": sub, "dir": folder}
 

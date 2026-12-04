@@ -525,6 +525,20 @@ osyr files read Documents/Bills/bill-october.txt --json | wj 'd["data"]["text"]'
 osyr files read bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 EUR" && pass files-read-by-name || fail files-read-by-name "?"
 [ "$(osyr files read .config/osyr/providers.json --json | jcode)" = FILES_PRIVATE ] && pass files-private || fail files-private "?"
 [ "$(osyr files read /etc/shadow --json | jcode)" = FILES_OUTSIDE ] && pass files-outside || fail files-outside "?"
+# One list of hidden places for the whole system (osyr/zones.py): what the shell tool may not
+# read, osyr files does not read either, and the saved conversations are the person's alone
+mkdir -p ~/.aws && echo secret > ~/.aws/credentials
+[ "$(osyr files read ~/.aws/credentials --json | jcode)" = FILES_PRIVATE ] && pass files-private-list || fail files-private-list "?"
+rm -rf ~/.aws
+if [ -d ~/.local/share/osyr/chats ]; then
+    loose=$(find ~/.local/share/osyr/chats -maxdepth 1 \( -type d ! -perm 700 -o -type f -perm /077 \) | head -3 | tr '\n' ' ')
+    [ -z "$loose" ] && pass chats-private || fail chats-private "$loose"
+fi
+# The places of the system that are hidden only by their permissions: a search through /etc
+# as the user must not be able to read them
+for f in /etc/shadow /var/lib/iwd /etc/ssh/ssh_host_ed25519_key; do
+    if [ -e "$f" ] && { cat "$f" >/dev/null 2>&1 || ls "$f"/* >/dev/null 2>&1; }; then fail system-secrets-root-only "$f"; f=; break; fi
+done; [ -n "$f" ] && pass system-secrets-root-only
 command -v pdftotext >/dev/null && pass files-pdf || fail files-pdf "no pdftotext"
 osyr doc screen lock --json | wj '[s["topic"] for s in d["data"]["sections"]]' | grep -q "locked" && pass doc-topic || fail doc-topic "?"
 [ "$(osyr doc quantum physics --json | jcode)" = DOC_NOT_FOUND ] && pass doc-not-found || fail doc-not-found "?"

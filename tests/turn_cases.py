@@ -379,6 +379,7 @@ def main():
     check("heat-in-log", chat.heat().get("throttles") == 21, str(chat.heat()))
 
     claude_cases(check, complete, request)
+    guard_cases(check)
 
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
@@ -713,6 +714,48 @@ def claude_cases(check, complete, request):
     check("openai-path-without-claude-blocks", sent and "anthropic_content" not in json.dumps(sent[0])
           and len(sent[0]["messages"]) == len(messages) and "anthropic_content" in json.dumps(messages), str(sent)[:200])
     stand.close()
+
+
+def guard_cases(check):
+    """The chat's side of the protections: what it asks, what it shows above the question, and
+    who may read what it saves. The model is scripted and the shell tool is the real one."""
+    real_ask, asked = chat.ask, []
+
+    def answering(reply):
+        def ask(question, always=None):
+            asked.append(question)
+            return reply, ""
+        return ask
+
+    def tools(messages):
+        return [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+
+    try:
+        # The saved conversations are the person's alone: the folder 0700, each file 0600, and
+        # the ones saved before that was so are put right at the first save of a run
+        chats = chat.CHATS
+        old = os.path.join(chats, "20200101-000000.json")
+        with open(old, "w") as f:
+            f.write("[]")
+        os.chmod(old, 0o644)
+        os.chmod(chats, 0o755)
+        chat.PRIVATE_DONE = False
+        chat.session_is(None)
+        run([("Hello.", [])])
+        mode = lambda path: os.stat(path).st_mode & 0o777  # noqa: E731
+        check("chats-private", mode(chats) == 0o700 and mode(old) == 0o600 and mode(chat.SESSION_FILE) == 0o600,
+              f"{mode(chats):o} {mode(old):o} {mode(chat.SESSION_FILE):o}")
+        os.unlink(old)
+
+        # A write to a file that is read at every login is never done without a question, and
+        # the question says what kind of file it is
+        chat.ask = answering("no")
+        messages, out, used = run([("", [shell("echo 'alias ll=ls' >> ~/.bashrc")]), ("Not done.", [])])
+        check("login-place-asks", len(asked) == 1 and tools(messages)[0]["code"] == "USER_DECLINED"
+              and "~/.bashrc" in out and "log in" in out and not os.path.exists(os.path.join(HOME, ".bashrc")), out)
+    finally:
+        chat.ask = real_ask
+        chat.session_is(None)
 
 
 if __name__ == "__main__":

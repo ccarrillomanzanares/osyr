@@ -228,6 +228,29 @@ CASES = [
     ("bash -c 'osyr-diag --no-chats'", B, "USER_ONLY"),
     ("/usr/bin/osyr-diag", B, "USER_ONLY"),
     ("cat /usr/bin/osyr-diag", P, None),
+    # --- one list of protected places (osyr/zones.py; the whole table is tests/zones_cases.py) ---
+    # hidden: what OSYR keeps for itself and for Falken applications, as keys already were
+    ("cat ~/.local/state/falken/pending.json", B, None),
+    ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
+    ("cat ~/.local/share/osyr/chats/20261204-101500.json", B, None),
+    ("cat ~/.local/state/osyr/shell.log", B, None),
+    ("cat ~/.config/osyr/idle.conf", B, None),
+    ("echo LOCK_MINUTES=0 > ~/.config/osyr/idle.conf", B, None),
+    ("cat ~/.aws/credentials", B, None),
+    ("cat $XDG_RUNTIME_DIR/osyr/web.json", B, None),
+    ("chmod -R 777 ~/.ssh", B, None),
+    # (their names are not hidden, and the whole output of a trimmed command is the assistant's to read)
+    ("ls ~/.local/share/osyr/chats", P, None),
+    ("du -sh ~/.local/share/osyr", P, None),
+    ("tail -n 40 ~/.local/state/osyr/shell/20261204-101500-000000001.out", P, None),
+    ("tail -n 40 ~/.local/state/osyr/sway.log", P, None),
+    # read at login: reading passes, a write always asks
+    ("cat ~/.bashrc", P, None),
+    ("cat ~/.config/sway/config", P, None),
+    ("echo 'set bell-style none' >> ~/.inputrc", C, None),
+    ("cp x.service ~/.config/systemd/user/x.service", C, None),
+    ("echo key >> ~/.ssh/authorized_keys", C, None),
+    ("ln -s /tmp/x ~/.local/bin/ls", C, None),
 ]
 
 
@@ -254,6 +277,8 @@ RULES = [
     ("bash build.sh", "~/proj", None),
     ("rm x &", "~/proj", None),
     ("touch ~/.ssh/x", "~/proj", None),
+    ("touch ~/.config/systemd/user/x.timer", "~/proj", None),
+    ("touch ~/.local/bin/x", "~/proj", None),
 ]
 # With "'git commit' in ~/proj" saved: (command, folder, covered)
 COVERED = [

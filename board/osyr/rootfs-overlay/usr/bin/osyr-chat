@@ -43,6 +43,7 @@ from osyr import memory  # noqa: E402  (what the person asked to remember)
 from osyr import net as osyrnet  # noqa: E402  (exact name of the wifi network)
 from osyr import shell as oshell  # noqa: E402  (runs the agent's shell commands; saved permissions)
 from osyr import shellguard  # noqa: E402  (pass, confirm or block, before anything runs)
+from osyr import zones  # noqa: E402  (the places that are hidden, or read at every login)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 
@@ -826,6 +827,8 @@ def run_shell(command, sess, timeout=None):
             heavy = shellguard.effect(command, cwd, home)
             if heavy:
                 print(f"  {heavy}.")
+            if g["login"]:
+                print(f"  {zones.login_note(g['login'], home)}.")
             answer, said = ask(f"Run '{command}'?", shellguard.rule(command, cwd, home))
             if answer == "no":
                 oshell.audit(**log, answer="no")
@@ -1365,13 +1368,34 @@ def session_is(path):
         os.environ.pop(memory.SESSION_ENV, None)
 
 
+PRIVATE_DONE = False
+
+
+def private_chats():
+    """The saved conversations are for the person alone: the folder 0700, each file 0600.
+    The ones saved before this was so are put right, once per run."""
+    global PRIVATE_DONE
+    os.makedirs(CHATS, mode=0o700, exist_ok=True)
+    if PRIVATE_DONE:
+        return
+    PRIVATE_DONE = True
+    try:
+        os.chmod(CHATS, 0o700)
+        for name in os.listdir(CHATS):
+            path = os.path.join(CHATS, name)
+            if os.path.isfile(path) and not os.path.islink(path) and os.stat(path).st_mode & 0o077:
+                os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def save(messages):
     if len(messages) < 2:
         return
-    os.makedirs(CHATS, exist_ok=True)
+    private_chats()
     session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     tmp = SESSION_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(messages[1:], f, ensure_ascii=False)
     os.replace(tmp, SESSION_FILE)
 

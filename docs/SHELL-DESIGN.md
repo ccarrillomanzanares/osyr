@@ -79,7 +79,7 @@ When the question is shown, the system adds one plain line for the commands it k
 | Boot and update machinery | Writing in `/boot`, GRUB, the A/B slots, `/etc/osyr/update-signers`, `efibootmgr` | Could leave the machine unable to start or accept forged updates |
 | Privileges | Editing `/etc/sudoers*`, `/etc/shadow`, `/etc/passwd` by hand, `sudo su`, `sudo bash`, `sudo -s`, `sudo -i`, `chmod u+s` | A root shell would dodge every check. Users and passwords go through the ordinary commands (`sudo useradd`, `sudo passwd`…), which ask for confirmation; `osyr` has no command for them (decided 30 Nov 2026) |
 | Running code from the network | `curl … \| sh`, `wget -O- … \| bash` | Software is installed with `osyr ext` and `osyr box` |
-| Reading secrets | `/etc/shadow`, `~/.ssh/id_*`, wifi passwords (`/var/lib/iwd`), the browser profile, `~/.config/osyr/` provider keys, `~/.gnupg` | They would end up in the conversation, and with a remote provider on someone else's server |
+| Reading secrets | `/etc/shadow`, `~/.ssh/id_*`, wifi passwords (`/var/lib/iwd`), the browser profile, `~/.gnupg`, and what OSYR keeps for itself (`~/.config/osyr`, the saved conversations, its logs) | They would end up in the conversation, and with a remote provider on someone else's server. The full list is in "The protected places" below |
 | The agent's own guard rails | Killing or editing `osyr-chat`, the classifier, the audit log | It must not be able to switch itself off |
 | Harmful to the session | Fork bombs, `kill -9 -1`, `kill 1`, `sudo systemctl isolate`, `systemctl mask` | Shutting down and restarting are not blocked: they ask |
 
@@ -157,6 +157,26 @@ For the benchmark the shell runs inside the disposable container, where `sudo` n
 - **Fixed prompt:** the estimates in this document were low. Measured: about 1,640 tokens before, about 2,000 with the shell, about 2,380 with `write` and `edit`.
 - **Not built yet:** the remote-provider question for programs whose reads the classifier cannot see, and the test in the image (`sudo` with a real password).
 
+## The protected places (4 December 2026)
+
+Until this date four pieces of OSYR each kept a list of what must be left alone, and the lists did not agree: `osyr files` read a file that `cat` was not allowed to read. Now there is one list, in `osyr/zones.py`, and the shell classifier, the write tool, `osyr files` and the box all read it. It has three sets:
+
+| Set | What is in it | The rule |
+| --- | --- | --- |
+| **Hidden** | Keys and passwords (`~/.ssh`, `~/.gnupg`, `~/.password-store`, the keyrings, `~/.netrc`, `~/.git-credentials`, `~/.aws/credentials`, the browser's saved logins, the shell's history, `/etc/shadow`, the wifi passwords). What OSYR keeps for itself: `~/.config/osyr`, `~/.local/share/osyr` (conversations, memory), `~/.local/state/osyr` (logs, copies for undo), the box's own storage. What it keeps for Falken applications: `~/.local/share/falken` and `~/.local/state/falken`. And `osyr`, `falken` and `bus` in the session's folder | Never read and never changed by the assistant, whatever the tool; covered by an empty folder in the box |
+| **Login** | `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.inputrc`, `~/.editrc`, `~/.config/sway`, `~/.config/systemd`, `~/.config/autostart`, `~/.config/environment.d`, `~/.local/bin`, `~/.local/share/applications`, `~/.gitconfig`, `~/.config/git`, `~/.ssh/authorized_keys`, `~/.ssh/config` | Read freely. A write is never done without a question, the question says that the file is read at every login, and "always" is not offered |
+| **System** | `/etc/fstab`, `/etc/passwd`, `/etc/sudoers*`, `/etc/pam.d`, `/boot`, `/var/lib/osyr`, the update's signers | Not written from the assistant |
+
+Three things to know about it:
+
+- **Names are not hidden, content is.** `ls ~/.ssh` and `du -sh ~/.local/share/osyr` pass.
+- **A few files inside a hidden folder stay readable** by the assistant: the public half of a key (`*.pub`), `known_hosts`, `~/.ssh/config`, and the two things OSYR itself tells the model to read, the whole output of a trimmed command (`~/.local/state/osyr/shell/`) and the log of the graphical session. The box covers the folder whole all the same.
+- **The box covers folders, not single files.** `~/.netrc`, `~/.git-credentials`, `~/.aws/credentials` and the history files are hidden from the assistant but still in sight of the programs in the box, and the login places are not read-only there yet. Both wait for the change in how the box is made.
+
+The copy to an external disk (`osyr backup`) keeps its own short list: it leaves keys out, and takes the conversations with it.
+
+`tests/zones_cases.py` asks the four of them about the same table of paths and fails when two disagree.
+
 ## The write tool
 
 ```
@@ -166,7 +186,7 @@ osyr files undo                  Put back the previous version of the last file 
 ```
 
 - **Why two.** Small models are reliable at "replace this text with that one" and unreliable at rewriting a long file whole. `write` is for new and short files.
-- **Where.** The same zones as the shell: the user's files ask; a single configuration file in `/etc` asks and goes through `sudo`; the system itself, secrets and the protected files are blocked. The check is the classifier's (`check_write`), not a second list.
+- **Where.** The same zones as the shell: the user's files ask; a single configuration file in `/etc` asks and goes through `sudo`; the system itself, the hidden places and the protected files are blocked. The check is the classifier's (`check_write`), not a second list. "Always" is never offered for a file that is read at every login.
 - **The question shows the change:** for `edit`, the lines that go and the lines that come, as a short diff; for `write`, the path, the size, the first lines, and "replaces a file of N lines" when it exists.
 - **Copy before changing.** The previous version goes to `~/.local/state/osyr/undo/` with the path and the time. The last 20 changes are kept. `osyr files undo` puts the last one back (and asks); a file that did not exist before is deleted by the undo.
 - **Limits.** Text only, at most 100,000 characters; `edit` fails with a clear code when `old` is missing or appears more than once, and the model reads the file again.
