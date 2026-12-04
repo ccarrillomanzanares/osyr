@@ -57,6 +57,18 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.36.0 — 2026-12-04</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>The assistant remembers earlier conversations: a new chat starts with a short note of the last one, and the assistant can look at the saved ones when you refer to them (<code>osyr memory chats</code>, <code>osyr memory chat &lt;n&gt;</code>). Before a conversation held with the local model is sent to an outside provider, it asks.</li>
+<li>Programs that only speak X11 (Blender from Debian, for one) now open: the image carries Xwayland, started only when such a program asks. A box made by an earlier version gets it with <code>osyr box upgrade</code>, which keeps the installed programs.</li>
+<li>The assistant can type into a program's window and press keys such as Ctrl+S or Enter (<code>osyr app type</code>, <code>osyr app key</code>). It asks before each action, never types into a terminal, and cannot see the window.</li>
+<li>The status bar shows the model of a remote AI next to its provider.</li></ul>
+<h3>changes</h3>
+<ul><li>When a command fails inside OSYR itself, the assistant suggests <code>/report</code> and no longer runs the diagnostic on its own.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.35.5 — 2026-12-03</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>fixes</h3>
