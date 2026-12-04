@@ -32,6 +32,7 @@ import subprocess
 import sys
 import time
 
+from . import zones
 from .result import Result, fail
 
 PODMAN = os.environ.get("OSYR_PODMAN", "podman")
@@ -43,10 +44,11 @@ COVER = "tmpfs-size=64k,tmpfs-mode=0700,notmpcopyup"   # an empty folder over on
 OUT_MAX = 2800              # characters of output the model sees from 'box run'
 PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,80}$")
 # Folders of the user that the programs in the box do not see: keys, passwords,
-# the assistant's own configuration, conversations and logs, and the box itself
-HIDDEN = (".ssh", ".gnupg", ".password-store", ".config/osyr", ".local/share/osyr", ".local/state/osyr",
-          ".local/share/keyrings", ".local/share/containers", ".local/share/falken", ".local/state/falken")
-HIDDEN_RUNTIME = ("osyr", "containers", "libpod", "crun", "falken")
+# the assistant's own configuration, conversations and logs, Falken's records and the
+# box itself. The list is the whole system's (osyr/zones.py); the last three of the
+# session's folder are the container engine's own.
+HIDDEN = zones.HIDDEN_DIRS
+HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")
 # What the box was made with: raise it whenever the way the box is made changes what it hides,
 # and 'ensure' makes an older box again (keeping its programs). A box with no label is layout 0.
 #   1  every hidden folder made before the box, and every folder above one a mount point

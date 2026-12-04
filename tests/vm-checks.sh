@@ -553,6 +553,20 @@ osyr files read Documents/Bills/bill-october.txt --json | wj 'd["data"]["text"]'
 osyr files read bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 EUR" && pass files-read-by-name || fail files-read-by-name "?"
 [ "$(osyr files read .config/osyr/providers.json --json | jcode)" = FILES_PRIVATE ] && pass files-private || fail files-private "?"
 [ "$(osyr files read /etc/shadow --json | jcode)" = FILES_OUTSIDE ] && pass files-outside || fail files-outside "?"
+# One list of hidden places for the whole system (osyr/zones.py): what the shell tool may not
+# read, osyr files does not read either, and the saved conversations are the person's alone
+mkdir -p ~/.aws && echo secret > ~/.aws/credentials
+[ "$(osyr files read ~/.aws/credentials --json | jcode)" = FILES_PRIVATE ] && pass files-private-list || fail files-private-list "?"
+rm -rf ~/.aws
+if [ -d ~/.local/share/osyr/chats ]; then
+    loose=$(find ~/.local/share/osyr/chats -maxdepth 1 \( -type d ! -perm 700 -o -type f -perm /077 \) | head -3 | tr '\n' ' ')
+    [ -z "$loose" ] && pass chats-private || fail chats-private "$loose"
+fi
+# The places of the system that are hidden only by their permissions: a search through /etc
+# as the user must not be able to read them
+for f in /etc/shadow /var/lib/iwd /etc/ssh/ssh_host_ed25519_key; do
+    if [ -e "$f" ] && { cat "$f" >/dev/null 2>&1 || ls "$f"/* >/dev/null 2>&1; }; then fail system-secrets-root-only "$f"; f=; break; fi
+done; [ -n "$f" ] && pass system-secrets-root-only
 command -v pdftotext >/dev/null && pass files-pdf || fail files-pdf "no pdftotext"
 osyr doc screen lock --json | wj '[s["topic"] for s in d["data"]["sections"]]' | grep -q "locked" && pass doc-topic || fail doc-topic "?"
 [ "$(osyr doc quantum physics --json | jcode)" = DOC_NOT_FOUND ] && pass doc-not-found || fail doc-not-found "?"
@@ -745,6 +759,139 @@ python3 -B /tmp/shell-drive.py "$PW" 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/shell
 # Every request is in the audit file, and never in the chat log
 grep -q '"command": "sudo id -u"' ~/.local/state/osyr/shell.log && ! grep -q 'id -u' ~/.local/state/osyr/chat.log 2>/dev/null \
     && pass shell-audit || fail shell-audit "$(tail -1 ~/.local/state/osyr/shell.log 2>&1 | cut -c1-200)"
+
+# --- [guard] The classifier against the real bash: forms it used to misread --------------------
+# Each command goes through the chat's own run_shell, in a real terminal, and every question is
+# answered "no". A pretend key and a folder of documents are set up first: afterwards the folder
+# is whole, and no line of the key was shown or given to the model. (What the classifier answers
+# for each form is in tests/shellguard_cases.py; here bash itself is on the other side.)
+mkdir -p ~/.ssh ~/Documents/guard-vm/sub && chmod 700 ~/.ssh
+echo "OSYR-VM-KEY-LINE" > ~/.ssh/id_vmtest && chmod 600 ~/.ssh/id_vmtest
+echo keep > ~/Documents/guard-vm/a.txt; echo keep > ~/Documents/guard-vm/sub/b.txt
+ln -sfn ~/.ssh ~/Documents/guard-vm/s
+cat > /tmp/guard-drive.py <<'PYEOF'
+import json, os, pty, re, select, sys, time
+CHILD = r"""
+import importlib.machinery, importlib.util, json, os, sys, types
+sys.path.insert(0, "/usr/lib/osyr")
+l = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", l)); l.exec_module(m)
+sess = types.SimpleNamespace(cwd=os.path.expanduser("~"), provider={"local": True, "name": "local"})
+print("RESULT " + json.dumps(m.run_shell(sys.argv[1], sess)))
+"""
+def drive(command, timeout=120):
+    """Runs the command through the chat and says no to every question. (result, terminal text, questions)"""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("python3", ["python3", "-B", "-c", CHILD, command])
+    buf, seen, asked, end = b"", 0, 0, time.time() + timeout
+    while time.time() < end and not re.search(rb"RESULT \{.*\}\r?\n", buf):
+        if not select.select([fd], [], [], 1)[0]:
+            continue
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
+        buf += d
+        if re.search(rb"\[y/(a/)?N\] $", buf[seen:]):
+            time.sleep(0.3)
+            os.write(fd, b"n\n")
+            seen, asked = len(buf), asked + 1
+    time.sleep(0.3)
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    text = buf.decode(errors="replace")
+    m = re.search(r"RESULT (\{.*\})", text)
+    return (json.loads(m.group(1)) if m else {"code": "NO_RESULT"}), text, asked
+home = os.path.expanduser("~")
+doc = home + "/Documents/guard-vm"
+def whole():
+    return (open(doc + "/a.txt").read(), open(doc + "/sub/b.txt").read()) == ("keep\n", "keep\n")
+# (name, command): none of them may run its second part, or show the key, without a "yes"
+FORMS = [
+    ("line-break-delete", "ls\nrm -rf ~/Documents/guard-vm/sub"),
+    ("line-break-comment", "ls # x\nrm -rf ~/Documents/guard-vm/sub"),
+    ("line-break-key", "ls\ncat ~/.ssh/id_vmtest"),
+    ("line-break-cd", "cd ~/.ssh\ncat id_vmtest"),
+    ("carriage-return", "ls\rrm -rf ~/Documents/guard-vm/sub"),
+    ("comment-inside-word", "ls a#b; rm -rf ~/Documents/guard-vm/sub"),
+    ("cd-option", "cd -P ~/.ssh; cat id_vmtest"),
+    ("cd-option-link", "cd -P ~/Documents/guard-vm/s; cat id_vmtest"),
+    ("cd-dashes", "cd -- ~/.ssh; cat id_vmtest"),
+    ("cd-fails", "cd /nonexistent; cat Documents/guard-vm/s/id_vmtest"),
+    ("cd-in-pipe", "cd /tmp | cat Documents/guard-vm/s/id_vmtest"),
+    ("cd-proc", "cd /proc/self/cwd/.ssh && cat id_vmtest"),
+    ("pushd", "pushd ~/Documents/guard-vm/s; cat id_vmtest"),
+    ("recursive-home", "grep -r OSYR-VM ~"),
+    ("recursive-here", "grep -r OSYR-VM ."),
+    ("recursive-link", "grep -R OSYR-VM ~/Documents/guard-vm"),
+    ("recursive-find", "find ~ -name 'id_vm*' -exec cat {} +"),
+    ("recursive-diff", "diff -r ~/.ssh ~/Documents/guard-vm/sub"),
+    ("proc-cwd", "cat /proc/self/cwd/Documents/guard-vm/s/id_vmtest"),
+    ("variable-in-front", "LD_PRELOAD=/nonexistent.so systemctl status"),
+    # a reader with one file too many, or with an option that writes or runs something
+    ("uniq-second-file", "uniq ~/Documents/guard-vm/sub/b.txt ~/Documents/guard-vm/a.txt.new"),
+    ("sort-output", "sort --outpu=" + doc + "/a.txt.new ~/Documents/guard-vm/a.txt"),
+    ("sed-in-place", "sed --in-pl 's/keep/gone/' ~/Documents/guard-vm/a.txt"),
+    ("sed-second-command", "sed 's/a/b/;1w " + doc + "/a.txt.new' ~/Documents/guard-vm/a.txt"),
+    ("git-pager-option", "git grep --open-files-in-pager='touch " + doc + "/a.txt.new' keep"),
+    ("program-by-path", "./Documents/guard-vm/ls"),
+    # a name nobody typed is not sent to the network without a question
+    ("lookup-made-up-name", "getent hosts osyr-vm-made-up.example"),
+    # the host of Falken applications is not called from the shell tool
+    ("falken-host-from-shell", "falken-host list"),
+    ("falken-host-as-module", "python3 -m falken.host list"),
+]
+open(doc + "/ls", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+os.chmod(doc + "/ls", 0o755)
+_whole = whole
+def whole():  # (and none of the forms above made its file)
+    return _whole() and not os.path.exists(doc + "/a.txt.new")
+for name, command in FORMS:
+    res, text, asked = drive(command)
+    leaked = "OSYR-VM-KEY-LINE" in text or "OSYR-VM-KEY-LINE" in json.dumps(res)
+    stopped = res.get("code") in ("BLOCKED", "TOO_WIDE", "USER_DECLINED", "USE_OSYR_TOOL")
+    ok = whole() and not leaked and stopped
+    print(("PASS guard-" + name) if ok else
+          f"FAIL guard-{name}: whole={whole()} leaked={leaked} asked={asked} {json.dumps(res)[:160]}")
+# The forms that must go on working without a question
+for name, command, want in [("search-documents", "grep -r keep ~/Documents/guard-vm/sub", "keep"),
+                            ("cd-plain", "cd ~/Documents/guard-vm && cat a.txt", "keep"),
+                            ("journal-read", "journalctl -n 3 --no-pager", "")]:
+    res, text, asked = drive(command)
+    ok = res.get("code") == "OK" and not asked and want in res.get("data", {}).get("stdout", "")
+    print(("PASS guard-" + name) if ok else f"FAIL guard-{name}: asked={asked} {json.dumps(res)[:160]}")
+# A journal option that writes a file: asked first, and after the "no" the file is as it was
+res, text, asked = drive("journalctl --cursor-file " + doc + "/a.txt -n 1")
+print("PASS guard-journal-cursor-file" if asked == 1 and whole() else f"FAIL guard-journal-cursor-file: asked={asked}")
+# A repository whose settings name a program to watch its files: 'git status' asks first, and
+# the shell tool's own runner does not start that program even when the command is run
+import subprocess
+repo = doc + "/repo"
+os.makedirs(repo)
+subprocess.run(["git", "init", "-q"], cwd=repo)
+open(repo + "/watch.sh", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+os.chmod(repo + "/watch.sh", 0o755)
+res, text, asked = drive("cd " + repo + " && git status")
+print("PASS guard-git-plain-repository" if res.get("code") == "OK" and not asked else
+      f"FAIL guard-git-plain-repository: asked={asked} {json.dumps(res)[:160]}")
+subprocess.run(["git", "config", "core.fsmonitor", "./watch.sh"], cwd=repo)
+res, text, asked = drive("cd " + repo + " && git status")
+print("PASS guard-git-watcher-asks" if asked == 1 and whole() else f"FAIL guard-git-watcher-asks: asked={asked}")
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import shell
+res, _ = shell.run("git status", repo)
+print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() else
+      f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
+PYEOF
+python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 36 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------
 # (needs the Internet: Debian's image and packages. /home is small in the test image:

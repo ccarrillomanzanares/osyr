@@ -2,8 +2,8 @@
 assistant's last change to a file (osyr/edits.py makes the changes).
 
 Works in the home folder, on mounted disks and USB sticks, and in /tmp. It
-never reads where secrets are (AI provider keys, SSH, GnuPG, wifi passwords):
-not even on request. It reads in parts so each fits in ~1,000 tokens; PDFs
+never reads the hidden places (osyr/zones.py: keys and passwords, and what
+OSYR keeps for itself), not even on request. It reads in parts so each fits in ~1,000 tokens; PDFs
 with pdftotext, if the image includes it.
 
 With a remote AI provider, osyr-chat asks before sending it the contents of
@@ -16,12 +16,11 @@ import subprocess
 import time
 import unicodedata
 
-from . import edits
+from . import edits, zones
 from .result import Result, fail
 
 HOME = os.path.expanduser("~")
 ALLOWED = [HOME, "/run/media", "/media", "/mnt", "/tmp", "/usr/share/osyr"]
-SECRETS = [".config/osyr", ".ssh", ".gnupg", ".local/share/keyrings", ".netrc", ".password-store"]
 CHUNK = 3000          # characters per read
 FIND_MAX = 20
 LIST_MAX = 60
@@ -41,9 +40,11 @@ def check(p):
     """None if it can be read; otherwise, the error."""
     if not any(p == a or p.startswith(a.rstrip("/") + "/") for a in ALLOWED):
         return fail("FILES_OUTSIDE", "Only your folder, external disks and /tmp.", {"path": p})
-    rel = os.path.relpath(p, HOME) if p.startswith(HOME + "/") else ""
-    if any(rel == s or rel.startswith(s + "/") for s in SECRETS):
-        return fail("FILES_PRIVATE", "That folder holds keys and passwords: OSYR never reads it.", {"path": p})
+    kind = zones.hidden(p)
+    if kind:
+        return fail("FILES_PRIVATE", "That place holds keys and passwords: OSYR never reads it." if kind == "keys" else
+                    "OSYR keeps that for itself and never reads it from here. Use the osyr commands "
+                    "(osyr memory chats, osyr ai status).", {"path": p})
     if not os.path.exists(p):
         return fail("FILES_NOT_FOUND", "Run: osyr files find <words>", {"path": p})
     return None

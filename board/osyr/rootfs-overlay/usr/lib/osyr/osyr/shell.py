@@ -24,7 +24,18 @@ TIMEOUT, TIMEOUT_MAX = 60, 600
 OUT_MAX, ERR_MAX = 2800, 700   # characters of stdout and stderr the model sees
 ENV = {"LC_ALL": "C", "LANG": "C", "NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "200", "LINES": "50",
        "PAGER": "cat", "GIT_PAGER": "cat", "SYSTEMD_PAGER": "", "SYSTEMD_COLORS": "0", "GIT_TERMINAL_PROMPT": "0",
-       "DEBIAN_FRONTEND": "noninteractive"}
+       "DEBIAN_FRONTEND": "noninteractive",
+       # git, whatever the repository says: no program to watch the files, no command as a way to
+       # reach a server, and no rewriting of the index by a command that only looks (which is
+       # what would start a hook). They are settings of this one run: the person's own git
+       # settings, name and hooks for commits stay as they are. (What a repository can still
+       # make git run is asked about first: shellguard.git_repo_runs.)
+       # A repository kept inside another has settings of its own, which nobody checked:
+       # 'status' and 'diff' say whether it moved to another commit, without going into it.
+       "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "3",
+       "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false",
+       "GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "never",
+       "GIT_CONFIG_KEY_2": "diff.ignoreSubmodules", "GIT_CONFIG_VALUE_2": "dirty"}
 
 
 def trim(text, limit):

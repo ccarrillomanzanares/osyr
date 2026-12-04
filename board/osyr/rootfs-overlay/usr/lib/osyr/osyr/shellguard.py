@@ -2,17 +2,26 @@
 
 Design in docs/SHELL-DESIGN.md. Used by the shell tool of osyr-chat.
 
-classify(command, cwd, home) returns a dict:
+classify(command, cwd, home, said=None) returns a dict ('said': the words the person
+typed in this conversation, as words() gives them):
   class   "pass"     only reads: run without asking
           "confirm"  changes something, or cannot be analysed: ask the user
           "block"    never run it
   code    for a block: BLOCKED (dangerous), INTERACTIVE (needs a keyboard),
-          USE_OSYR_TOOL (osyr commands go through the osyr tool) or USER_ONLY
-          (osyr-diag: the user sends a report, with /report in the chat)
+          USE_OSYR_TOOL (osyr commands go through the osyr tool), USER_ONLY
+          (osyr-diag: the user sends a report, with /report in the chat) or
+          TOO_WIDE (it would read a whole folder that has a hidden place in it:
+          the same search on a narrower folder is fine)
   reason  one line in English, for the model and for the dim line the user sees
+  hint    for a block, what the model should do instead, when the classifier
+          knows better than the chat's general hint for that code; else None
   reads   files of the user's folder whose content would reach the model (the
           chat asks before sending them to a remote provider)
   root    True when some part of it runs with sudo
+  login   files it would write that are read at every login (zones.LOGIN): the
+          chat says so above its question
+  sends   names it would send to the network that the person did not type: the
+          chat shows them above its question
 
 rule(command, cwd, home) gives the permission a "yes, always" would save for a
 command, or None when it must ask every time.
@@ -26,10 +35,13 @@ user's password, and the base system is A/B. Anything it does not understand
 is "confirm", never "pass".
 """
 import glob
+import ipaddress
 import os
+import urllib.parse
 import re
-import shlex
 import time
+
+from . import zones
 
 PASS, CONFIRM, BLOCK = "pass", "confirm", "block"
 ORDER = {PASS: 0, CONFIRM: 1, BLOCK: 2}
@@ -40,27 +52,16 @@ ORDER = {PASS: 0, CONFIRM: 1, BLOCK: 2}
 # base: the system itself (changes are blocked)
 USER_ROOTS = ("/tmp", "/var/tmp", "/run/media", "/mnt", "/media")
 CONFIG_ROOTS = ("/etc", "/var", "/proc", "/sys", "/run", "/srv", "/home")
-# Files nobody edits by hand, whatever the zone
-PROTECTED = re.compile(
-    r"^/etc/(sudoers(\.d(/.*)?)?|shadow-?|gshadow-?|passwd-?|group-?|fstab|crypttab|machine-id"
-    r"|osyr/update-signers|osyr/update\.conf|pam\.d(/.*)?|security(/.*)?|ld\.so\.(conf|preload).*)$"
-    r"|^/(boot|efi)(/.*)?$|^/var/lib/osyr(/.*)?$")
-# Content that must not reach the conversation (checked on the raw text and on resolved paths)
-SECRET = re.compile(
-    r"/etc/g?shadow-?\b|\.ssh/(id_[A-Za-z0-9_]+|[^/\s]*_key)(?!\.pub)\b|\.ssh/identity\b"
-    r"|/var/lib/iwd\b|/etc/NetworkManager/system-connections|wpa_supplicant[^/\s]*\.conf"
-    r"|\.gnupg/(private-keys|secring|openpgp-revocs)|\.config/osyr/(ai|permissions)\.json|\.git-credentials|\.netrc\b"
-    r"|\.mozilla/[^\s]*(logins\.json|key4\.db|cookies\.sqlite)|\.password-store|\.aws/credentials"
-    r"|/etc/ssh/ssh_host_[a-z0-9_]+_key(?!\.pub)\b|\.local/share/keyrings|\.kdbx\b"
-    r"|/proc/[^/\s]+/environ\b|/proc/kcore\b|/dev/(mem|kmem|port)\b"
-    r"|\.(bash|zsh|python|mysql|psql|node_repl)_history\b|\.lesshst\b")
-# Folders whose files are secret unless they are one of the public ones
-SECRET_DIRS = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.local/share/keyrings)(/|$)|^/var/lib/iwd(/|$)"
-                         r"|/\.mozilla/firefox/[^/]+(/|$)|^/etc/ssh(/|$)")
-PUBLIC_IN_SECRET_DIRS = re.compile(r"(\.pub|/known_hosts|/config|/authorized_keys|/sshd?_config|/moduli"
-                                   r"|/profiles\.ini|/gpg\.conf|/prefs\.js)$")
+# The places that are hidden, read at login or part of the system: one list for the whole
+# of OSYR, in osyr/zones.py
+PROTECTED, SECRET = zones.SYSTEM, zones.SECRET
+READS_HIDDEN = {"keys": "it reads a file that holds passwords or keys; they must not end up in the conversation",
+                "own": "it reads what OSYR keeps for itself (its settings, conversations and records); "
+                       "use the osyr commands for those"}
+WRITES_HIDDEN = {"keys": "it touches a file that holds passwords or keys",
+                 "own": "it changes what OSYR keeps for itself (its settings, conversations and records); "
+                        "use the osyr commands for those"}
 SAFE_ENV = re.compile(r"^(LC_[A-Z]+|LANG|LANGUAGE|TZ|COLUMNS|LINES|NO_COLOR|TERM)=")
-SAFE_SED = re.compile(r"^(\d+|\$)?(,(\d+|\$))?[pdq]$|^/[^/]*/[pd]$|^s([/|#,@])[^\n]*\4[^\n]*\4[gIi0-9p]*$")
 # The agent's own guard rails and audit trail
 OWN = re.compile(r"\.local/state/osyr/(chat|shell)\.log|/usr/(bin/osyr[^/\s]*|lib/osyr)\b|osyr/shellguard")
 DISK_DEV = re.compile(r"^/dev/(sd|hd|vd|xvd|nvme|mmcblk|dm-|md|loop|sr|mapper/|disk/|zram)")
@@ -80,7 +81,7 @@ RAW_DISK = re.compile(r"\b(mkfs(\.\w+)?|mke2fs|wipefs|blkdiscard|sgdisk|sfdisk|f
 
 SHELLS = {"sh", "bash", "zsh", "dash", "ash", "ksh", "fish", "csh", "tcsh"}
 INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "lua", "php"}
-WRAPPERS = {"env", "nice", "ionice", "nohup", "time", "command", "stdbuf", "setsid", "chrt"}
+WRAPPERS = {"env", "nice", "ionice", "nohup", "time", "command", "builtin", "stdbuf", "setsid", "chrt"}
 CONTROL = {"for", "while", "until", "if", "case", "select", "function", "{", "}", "do", "done", "then",
            "fi", "esac", "[[", "!", "coproc"}
 UNANALYSABLE_PROGS = {"eval", "exec", "xargs", "parallel", "source", ".", "trap", "watch", "script", "expect",
@@ -103,7 +104,8 @@ CONTENT_READERS = {"cat", "head", "tail", "less", "more", "grep", "egrep", "fgre
                    "wc", "tr", "column", "fold", "paste", "join", "comm", "zcat", "xzcat", "bzcat", "zless",
                    "jq", "pdftotext"}
 
-# Programs that only read, whatever their arguments (secrets and zones are checked before)
+# Programs that only read (secrets and zones are checked before). Which of their options pass
+# is in OPTIONS, below: a reader passes only with options known to change nothing but what is shown.
 READERS = CONTENT_READERS - {"sed", "awk"} | {
     "ls", "dir", "tree", "stat", "file", "du", "df", "free", "uptime", "uname", "arch", "nproc", "id",
     "whoami", "groups", "date", "cal", "pwd", "echo", "printf", "true", "false", "test", "[", "cd", "ps",
@@ -111,32 +113,166 @@ READERS = CONTENT_READERS - {"sed", "awk"} | {
     "findmnt", "printenv", "which", "type", "whereis", "realpath", "readlink", "basename", "dirname",
     "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "b2sum", "ss", "netstat", "dig", "nslookup",
     "host", "getent", "w", "who", "last", "lastlog", "users", "locale", "man", "apropos", "whatis", "help",
-    "vmstat", "iostat", "mpstat", "sensors", "upower", "acpi", "lslocks", "lsns", "lsipc", "ldd", "seq",
+    "vmstat", "iostat", "mpstat", "sensors", "upower", "acpi", "lslocks", "lsns", "lsipc", "seq",
     "expr", "sleep", "tty", "zipinfo", "getfacl", "lsattr", "namei", "numfmt", "tput",
 }
+
+
+def _o(shorts="", takes="", longs="", files=None, optional=""):
+    """One line of OPTIONS. shorts: letters that are flags; takes: letters followed by a value
+    ('-k 2' or '-k2'); optional: letters whose value, if any, is stuck to them ('-I' or
+    '-Iseconds'); longs: long options, with '=' at the end when they take a value;
+    files: the most file arguments it may have (None: any number)."""
+    return {"shorts": set(shorts) | set(takes) | set(optional), "takes": takes, "stops": takes + optional,
+            "longs": set(longs.split()), "files": files}
+
+
+# Readers that pass with any option: the options of each were read through, in the GNU and
+# the BusyBox program, and none of them runs another program or writes a file.
+ANY = "any"
+OPTIONS = {prog: ANY for prog in (
+    "cat head tail grep egrep fgrep cut diff cmp strings od base64 nl tac wc tr column fold paste join comm jq "
+    "ls dir stat du df free uptime uname arch nproc id whoami groups cal pwd echo printf true false test [ cd "
+    "ps pgrep pidof pstree lsblk lsusb lspci lscpu lsmod lsmem printenv which type whereis realpath readlink "
+    "basename dirname md5sum sha1sum sha256sum sha512sum cksum b2sum w who last lastlog users locale help "
+    "vmstat iostat mpstat acpi lslocks lsns lsipc seq expr sleep tty zipinfo getfacl lsattr namei numfmt tput "
+    "dig nslookup host getent").split()}
+# Readers with an option that runs a program, writes a file or never ends: only the options
+# listed pass, written out in full (a shortened long option asks). Anything else asks.
+OPTIONS.update({
+    "sort": _o("bdfgiMhnRrVcCmsuz", "kt", "--reverse --numeric-sort --human-numeric-sort --unique --key= "
+               "--field-separator= --ignore-case --version-sort --check --stable --general-numeric-sort "
+               "--month-sort --random-sort --ignore-leading-blanks --dictionary-order --merge --zero-terminated"),
+    # (a second file is where uniq writes)
+    "uniq": _o("cdDiuz", "fsw", "--count --repeated --unique --ignore-case --skip-fields= --skip-chars= "
+               "--check-chars= --zero-terminated --all-repeated --group", files=1),
+    "xxd": _o("abeEipuC", "cglos", "", files=1),
+    "hexdump": _o("bcCdovx", "nsLe", ""),
+    "zcat": _o("fvq", "", "--force --verbose --quiet"),
+    "xzcat": _o("fvq", "", "--force --verbose --quiet"),
+    "bzcat": _o("fvq", "", "--force --verbose --quiet"),
+    "rg": _o("ilnvwcFHoNSsxU.", "ABCgtTmje", "--ignore-case --smart-case --case-sensitive --line-number "
+             "--files-with-matches --count --fixed-strings --word-regexp --invert-match --hidden --no-ignore "
+             "--glob= --type= --max-count= --context= --after-context= --before-context= --files --no-heading "
+             "--color= --max-depth= --follow --only-matching --no-messages --regexp="),
+    "tree": _o("adfilpsugDhFCNSrtUvx1", "LPI", "--dirsfirst --noreport --charset= --du --prune --filelimit="),
+    "file": _o("bhiLkrsz0NnpE", "F", "--brief --mime --mime-type --mime-encoding --dereference --no-dereference"),
+    "date": _o("uR", "dr", "--utc --universal --date= --reference= --rfc-email --iso-8601 --iso-8601= --rfc-3339=",
+               optional="I"),
+    "ss": _o("HOnralomspTiszZNbtuMSdw0xX46V", "fA", "--numeric --resolve --all --listening --options --extended "
+             "--memory --processes --threads --info --summary --tcp --udp --ipv4 --ipv6 --raw --unix --packet "
+             "--family= --query= --socket= --no-header --oneline --tipc --sctp --mptcp --vsock --xdp"),
+    "netstat": _o("rnalptuxeviWsgM46oCZT", "", "--route --numeric --all --listening --programs --tcp --udp "
+                  "--unix --extend --interfaces --statistics --groups --wide --timers"),
+    "lsof": _o("abCcDdEeFfgiKklLMnNoOPpRsStTuUvVwx", "", ""),
+    "blkid": _o("pikD", "ostLUu", "--probe --match-tag= --output= --info --label= --uuid= --match-token="),
+    "findmnt": _o("AabCcDdeiJklmnPRrsuUvy", "oOStTMN", "--all --ascii --list --json --noheadings --output= "
+                  "--types= --target= --source= --mountpoint= --df --raw --real --pseudo --submounts --tree "
+                  "--kernel --fstab --mtab --evaluate --first-only --invert --notruncate --options= --bytes"),
+    "sensors": _o("AufjV", "", "--no-adapter --fahrenheit"),
+    "upower": _o("de", "i", "--dump --enumerate --show-info="),
+    "apropos": _o("aelrw", "s", "--and --exact --long --regex --wildcard --sections="),
+    "whatis": _o("lrw", "s", "--long --regex --wildcard --sections="),
+    # pagers: with options they can run other programs (asked about before this table is read)
+    "less": _o(), "more": _o(), "man": _o(), "zless": _o(),
+})
+OPTIONS["ag"] = OPTIONS["rg"]
+# pdftotext writes a file unless the text is sent to '-'. Its options are whole words.
+PDFTOTEXT_FLAGS = {"-layout", "-raw", "-nopgbrk", "-q", "-htmlmeta", "-simple", "-nodiag"}
+PDFTOTEXT_TAKES = {"-f", "-l", "-r", "-x", "-y", "-W", "-H", "-enc", "-eol", "-fixed"}
+
+
+def reader_options(prog, words):
+    """Why this reader, with these arguments, is not known to only read; None when it is."""
+    if prog == "pdftotext":
+        files, i = [], 0
+        while i < len(words):
+            if words[i] in PDFTOTEXT_TAKES:
+                i += 1
+            elif words[i].startswith("-") and words[i] != "-" and words[i] not in PDFTOTEXT_FLAGS:
+                return f"'pdftotext {words[i]}' is not known to only read"
+            elif words[i] not in PDFTOTEXT_FLAGS:
+                files.append(words[i])
+            i += 1
+        return None if len(files) == 2 and files[1] == "-" else "pdftotext writes a file unless the text goes to '-'"
+    spec = OPTIONS.get(prog) or GIT_LISTS.get(prog[4:]) or _o()  # (no line in the table: no options at all)
+    if spec == ANY:
+        return None
+    files, i = [], 0
+    while i < len(words):
+        a = words[i]
+        if a == "--":
+            files += words[i + 1:]
+            break
+        if a.startswith("--"):
+            name, eq, _ = a.partition("=")
+            if name + "=" in spec["longs"]:
+                i += 0 if eq else 1  # its value is the next word
+            elif (name not in spec["longs"] or eq) and name not in ("--help", "--version"):
+                return f"'{prog} {name}' is not known to only read"
+        elif a.startswith("-") and len(a) > 1:
+            letters = leading(a, spec["stops"])
+            if not set(letters) <= spec["shorts"]:
+                return f"'{prog} {a}' is not known to only read"
+            if letters[-1] in spec["takes"] and len(a) == len(letters) + 1:
+                i += 1
+        else:
+            files.append(a)
+        i += 1
+    if spec["files"] is not None and len(files) > spec["files"]:
+        return f"'{prog}' with {len(files)} files writes to the last one"
+    return None
+
+
+def safe_sed(script):
+    """Is this sed script one print, delete or quit, or one substitution? Read character by
+    character: a script with a second command in it (after ';' or a line break) is not."""
+    if re.fullmatch(r"(\d+|\$)?(,(\d+|\$))?[pdq]|/[^/\n;]*/[pd]", script):
+        return True
+    if len(script) < 4 or script[0] != "s" or script[1] not in "/|#,@":
+        return False
+    d, parts, i = script[1], 0, 2
+    while i < len(script) and parts < 2:
+        if script[i] == "\\":
+            i += 1
+        elif script[i] == "\n":
+            return False
+        elif script[i] == d:
+            parts += 1
+        i += 1
+    return parts == 2 and re.fullmatch(r"[gIi0-9p]*", script[i:]) is not None
+
+
+# The systemd tools and their relatives: options that send the question to another machine,
+# to another copy of the system or to an address of someone's choice
+ELSEWHERE = ("--host", "--machine", "--root", "--image", "--address", "--server", "--directory", "--file")
+
 SYSTEMCTL_READ = {"status", "show", "cat", "list-units", "list-unit-files", "list-timers", "list-sockets",
                   "list-dependencies", "list-jobs", "list-machines", "is-active", "is-enabled", "is-failed",
                   "is-system-running", "get-default", "show-environment", "help"}
 SYSTEMCTL_BLOCK = {"isolate", "emergency", "rescue", "kexec", "soft-reboot", "switch-root", "default",
                    "set-default", "mask"}
 GIT_READ = {"status", "log", "diff", "show", "blame", "shortlog", "describe", "rev-parse", "ls-files",
-            "ls-tree", "ls-remote", "cat-file", "grep", "reflog", "whatchanged", "version", "help"}
+            "ls-tree", "cat-file", "grep", "reflog", "whatchanged", "version", "help"}
 CTL_READ = {"status", "show", "list", "list-sessions", "list-users", "list-seats", "session-status",
             "user-status", "seat-status", "show-session", "show-user", "list-timezones", "list-locales",
-            "list-keymaps", "timesync-status", "query", "statistics", "dns", "domain"}
+            "list-keymaps", "timesync-status"}
 
 
 def result(cls, reason="", code=None, reads=()):
     return {"class": cls, "code": code or ("BLOCKED" if cls == BLOCK else None), "reason": reason,
-            "reads": list(reads), "root": False}
+            "hint": None, "reads": list(reads), "root": False, "login": [], "sends": []}
 
 
-def block(reason, code="BLOCKED"):
-    return result(BLOCK, reason, code)
+def block(reason, code="BLOCKED", hint=None):
+    r = result(BLOCK, reason, code)
+    r["hint"] = hint
+    return r
 
 
-def expand(arg, cwd, home):
-    """Absolute path of an argument, with ~, $HOME and .. resolved; symlinks as written."""
+def expand(arg, cwd, home, norm=True):
+    """Absolute path of an argument, with ~, $HOME and .. resolved; symlinks as written.
+    norm=False leaves the '..' in it."""
     a = arg
     if a == "~" or a.startswith("~/"):
         a = home + a[1:]
@@ -149,7 +285,7 @@ def expand(arg, cwd, home):
     a = a.replace("${HOME}", home).replace("$HOME", home)
     if not a.startswith("/"):
         a = os.path.join(cwd, a)
-    return os.path.normpath(a)
+    return os.path.normpath(a) if norm else a
 
 
 def resolve(arg, cwd, home):
@@ -168,18 +304,14 @@ def resolve(arg, cwd, home):
 
 
 def secret_path(arg, cwd, home, content=True):
-    """Does this argument name a secret? content: the command reads or copies what is inside
-    (then a whole secret folder counts too; listing its names does not)."""
+    """Does this argument name a hidden place? "keys", "own" or None. content: the command
+    reads or copies what is inside (then a whole hidden folder counts too; listing its
+    names does not)."""
+    if not content:
+        return None
     p = resolve(arg, cwd, home)
     found = [p] + ([os.path.realpath(x) for x in glob.glob(p)[:200]] if any(ch in p for ch in "*?[") else [])
-    if not content:
-        return False
-    for f in found:
-        if SECRET.search(f):
-            return True
-        if content and SECRET_DIRS.search(f) and not PUBLIC_IN_SECRET_DIRS.search(f):
-            return True
-    return False
+    return next((kind for kind in map(zones.hidden, found) if kind), None)
 
 
 def braces(word, limit=64):
@@ -195,8 +327,7 @@ def braces(word, limit=64):
     return out[:limit]
 
 
-def under(path, root):
-    return path == root or path.startswith(root.rstrip("/") + "/")
+under = zones.under
 
 
 def zone(path, home):
@@ -224,55 +355,306 @@ class Cmd:
         self.words, self.writes, self.reads_from = [], [], []
         self.root = False
         self.opaque = None  # why it cannot be analysed
+        self.login = []     # files it writes that are read at every login
+        self.unknown = False  # some word has a variable whose value is not known here
+        self.before = self.end = None  # the operator before it and the one after it ("|", "&&", ";", "\n"...)
+        self.wrapped = set()  # the programs it runs behind: env, nice, timeout...
+
+
+BLANK, OPERATOR = " \t", "();<>|&"
+# Characters that do not show for what they are when the command is printed in the question:
+# a carriage return, the other control characters, and the ones that change the direction
+# of the text or take no room
+UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏ -‮⁦-⁩﻿]")
+# Variables whose value is known here: the command gets the chat's own environment
+KNOWN_VARS = ("USER", "LOGNAME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+              "XDG_CACHE_HOME")
+VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
+
+
+class Unreadable(Exception):
+    """The command line has something the lexer does not read as bash would."""
+
+
+def dollar(command, i, word):
+    """A $ that bash would expand, at position i. Puts in the word what bash will put there
+    when that is known here, and returns (the next position, True when it is not known)."""
+    m = VARIABLE.match(command, i)
+    name = m and (m.group(1) or m.group(2))
+    if name == "HOME":
+        word.append("$HOME")  # (expand() puts the home folder there)
+        return m.end(), False
+    value = str(os.getuid()) if name == "UID" else os.environ.get(name, "") if name in KNOWN_VARS else ""
+    if re.match(r"^[\w@%+=:,./-]+$", value):
+        word.append(value)
+        return m.end(), False
+    word.append("$")
+    nxt = command[i + 1:i + 2]
+    return i + 1, bool(nxt) and (nxt.isalnum() or nxt in "_{@*#?$!-")
+
+
+def scan(command):
+    """The words and operators of a command line, read as bash reads them: quotes, backslashes,
+    comments and line breaks. Returns (tokens, lines): each token is (kind, text, unknown), with
+    kind "word", "op" (a run of ();<>|&) or "nl" (a line break outside quotes), and unknown
+    True for a word with a variable whose value is not known here. lines: the command has a
+    line break outside quotes, or a line continued with a backslash."""
+    toks, word, started, unknown, lines = [], [], False, False, False
+    i, n = 0, len(command)
+
+    def flush():
+        nonlocal word, started, unknown
+        if started:
+            toks.append(("word", "".join(word), unknown))
+        word, started, unknown = [], False, False
+
+    while i < n:
+        ch = command[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                raise Unreadable("a backslash at the end")
+            if command[i + 1] == "\n":  # the line goes on: bash takes both characters away
+                lines = True
+            else:
+                word.append(command[i + 1])
+                started = True
+            i += 2
+        elif ch == "'":
+            j = command.find("'", i + 1)
+            if j < 0:
+                raise Unreadable("unbalanced quotes")
+            word.append(command[i + 1:j])
+            started, i = True, j + 1
+        elif ch == '"':
+            started, i = True, i + 1
+            while i < n and command[i] != '"':
+                if command[i] == "\\" and command[i + 1:i + 2] in ('"', "\\", "$", "`", "\n"):
+                    if command[i + 1] != "\n":
+                        word.append(command[i + 1])
+                    i += 2
+                elif command[i] == "$":
+                    i, u = dollar(command, i, word)
+                    unknown = unknown or u
+                else:
+                    word.append(command[i])
+                    i += 1
+            if i >= n:
+                raise Unreadable("unbalanced quotes")
+            i += 1
+        elif ch == "$":
+            if command[i + 1:i + 2] in ("'", '"'):  # $'...' has its own rules for where it ends
+                raise Unreadable("a kind of quoting it does not analyse")
+            i, u = dollar(command, i, word)
+            started, unknown = True, unknown or u
+        elif ch in BLANK:
+            flush()
+            i += 1
+        elif ch == "\n":
+            flush()
+            toks.append(("nl", "\n", False))
+            lines = True
+            i += 1
+        elif ch == "#" and not started:  # a comment, to the end of the line (only at the start of a word)
+            j = command.find("\n", i)
+            i = n if j < 0 else j
+        elif ch in OPERATOR:
+            flush()
+            j = i
+            while j < n and command[j] in OPERATOR:
+                j += 1
+            toks.append(("op", command[i:j], False))
+            i = j
+        else:
+            word.append(ch)
+            started = True
+            i += 1
+    flush()
+    return toks, lines
 
 
 def lex(command):
-    """Splits into simple commands. Returns (commands, opaque reason or None, background)."""
+    """Splits into simple commands. Returns (commands, opaque reason or None, background, lines);
+    lines as in scan()."""
     if "`" in command or "$(" in command or "<(" in command or ">(" in command:
-        return [], "command substitution", False
+        return [], "command substitution", False, "\n" in command
     if "<<" in command:
-        return [], "here-document", False
+        return [], "here-document", False, "\n" in command
     try:
-        lx = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lx.whitespace_split = True
-        toks = list(lx)
-    except ValueError:
-        return [], "unbalanced quotes", False
+        toks, lines = scan(command)
+    except Unreadable as e:
+        return [], str(e), False, "\n" in command
     cmds, cur, background, i = [], Cmd(), False, 0
+
+    def close(op):
+        nonlocal cur
+        cur.end = op
+        cmds.append(cur)
+        cur = Cmd()
+        cur.before = op
+
     while i < len(toks):
-        t = toks[i]
-        nxt = toks[i + 1] if i + 1 < len(toks) else None
-        if t in ("|", "||", "&&", ";", "|&", ";;"):
-            cmds.append(cur)
-            cur = Cmd()
+        kind, t, unknown = toks[i]
+        nkind, nxt = toks[i + 1][:2] if i + 1 < len(toks) else (None, None)
+        if nkind != "word":
+            nxt = None
+        if kind == "nl":
+            close("\n")  # a line break ends a command, as ';' does
+        elif kind == "word":
+            # '2' in '2>/dev/null' arrives as a word of its own
+            if not (t in ("0", "1", "2") and nkind == "op" and toks[i + 1][1] in (">", ">>", ">&", "<", ">|")):
+                cur.words.append(t)
+                cur.unknown = cur.unknown or unknown
+        elif t in ("|", "||", "&&", ";", "|&", ";;"):
+            close(t)
         elif t == "&":
             background = True
-            cmds.append(cur)
-            cur = Cmd()
-        elif t in (">&", "<&", "&>", "&>>") and nxt is not None and (nxt.isdigit() or nxt == "-") and t in (">&", "<&"):
+            close(t)
+        elif t in (">&", "<&") and nxt is not None and (nxt.isdigit() or nxt == "-"):
             i += 1  # 2>&1: a duplicated descriptor, not a file
         elif t in (">", ">>", ">|", "&>", "&>>", ">&"):
             if nxt is None:
-                return [], "redirection without a target", False
+                return [], "redirection without a target", False, lines
             if nxt not in HARMLESS_DEV:
                 cur.writes.append(nxt)
+            cur.unknown = cur.unknown or toks[i + 1][2]
             i += 1
         elif t == "<":
             if nxt is None:
-                return [], "redirection without a source", False
+                return [], "redirection without a source", False, lines
             cur.reads_from.append(nxt)
+            cur.unknown = cur.unknown or toks[i + 1][2]
             i += 1
-        elif t and set(t) <= set("();<>|&"):
-            return [], "shell syntax it does not analyse", False
         else:
-            # '2' in '2>/dev/null' arrives as a word of its own
-            if t in ("0", "1", "2") and nxt in (">", ">>", ">&", "<", ">|"):
-                pass
-            else:
-                cur.words.append(t)
+            return [], "shell syntax it does not analyse", False, lines
         i += 1
     cmds.append(cur)
-    return [c for c in cmds if c.words or c.writes or c.reads_from], None, background
+    return [c for c in cmds if c.words or c.writes or c.reads_from], None, background, lines
+
+
+# Paths the kernel answers differently for each process (the folder and the open files of
+# "this" process): what they lead to cannot be known from the chat's own process
+SYSTEM_BIN = {os.path.realpath(d) for d in ("/usr/bin", "/bin", "/usr/sbin", "/sbin")}
+MAGIC = re.compile(r"^/proc/[^/]+/(task/[^/]+/)?(cwd|root|exe|fd|map_files)(/|$)|^/dev/fd(/|$)")
+NET_DEV = re.compile(r"^/dev/(tcp|udp)(/|$)")
+# Commands after which nothing is known about the folder or the variables of the rest of the line
+RESETS = {"export", "declare", "typeset", "local", "readonly", "set", "shopt", "unset", "alias", "eval",
+          "source", ".", "exec", "trap", "enable", "popd"}
+
+
+def after(c, cwd, home):
+    """The folder the next command of the line runs in, after this one: the same one unless
+    this is a cd or a pushd that bash will carry out. None when it cannot be known: then
+    nothing after it passes without a question."""
+    prog = os.path.basename(c.words[0]) if c.words else ""
+    if c.opaque or prog in RESETS:
+        return None
+    if prog not in ("cd", "pushd"):
+        return cwd
+    if c.before in ("|", "|&") or c.end in ("|", "|&", "&"):
+        return cwd  # in a pipeline or in the background it runs in a shell of its own
+    # ('cd x || y': y runs where it was, and what comes after y may run in either folder;
+    # behind env or nice it is another program called cd, and the folder does not change)
+    if c.end == "||" or c.wrapped - {"command", "builtin", "time"} or c.root or c.unknown \
+            or os.environ.get("CDPATH"):
+        return None
+    args = c.words[1:]
+    while args and args[0].startswith("-") and args[0] != "-":
+        if args[0] == "--":
+            args = args[1:]
+            break
+        if prog == "pushd" and args[0] == "-n":
+            return cwd  # only the list of folders changes
+        if prog != "cd" or not re.match(r"^-[LPe@]+$", args[0]):
+            return None
+        args = args[1:]
+    if not args:
+        return home if prog == "cd" else None  # (pushd alone swaps two folders of its list)
+    if len(args) > 1 or args[0] == "-" or args[0].startswith("+") or any(ch in args[0] for ch in "*?["):
+        return None
+    target = resolve(args[0], cwd, home)
+    if ".." in args[0].split("/") and os.path.realpath(expand(args[0], cwd, home, norm=False)) != target:
+        return None  # 'link/..' is one folder for cd and another for cd -P
+    if MAGIC.search(expand(args[0], cwd, home)) or MAGIC.search(target):
+        return None
+    if not os.path.isdir(target) or not os.access(target, os.X_OK):
+        return None  # the cd fails and the rest runs where it was
+    return target
+
+
+WALK_LIMIT, WALK_SECONDS = 20000, 0.5
+
+
+def hidden_in_tree(folder, home, root, follows):
+    """A hidden place that a program walking this folder would reach, or None. follows: the
+    program goes through links, so the links of the tree are looked at too (for a moment:
+    "?" when the folder is too large to finish)."""
+    place = zones.hidden_inside(folder, home, root)
+    if place or not os.path.isdir(folder):
+        return place
+    seen, end = 0, time.monotonic() + WALK_SECONDS
+    for d, dirs, names in os.walk(folder):
+        for n in dirs + names:
+            path = os.path.join(d, n)
+            seen += 1
+            if seen > WALK_LIMIT or time.monotonic() > end:
+                return "?" if follows else None
+            if n in dirs and zones.KEY_DIR.search(path + "/"):
+                return path  # a copy of a folder of keys
+            if follows and os.path.islink(path):
+                target = os.path.realpath(path)
+                if zones.hidden(target):
+                    return path
+                if os.path.isdir(target) and zones.hidden_inside(target, home, root):
+                    return path
+    return None
+
+
+# What find may run on each file without reading it
+NOT_READERS = {"rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "touch", "ls", "stat", "du", "echo", "printf",
+               "true", "basename", "dirname", "realpath", "readlink", "test", "["}
+
+
+def walked(prog, c, opts, ops, cwd, home):
+    """(the folders this command reads through, whether it goes through links) for the
+    programs that read or copy whole trees; ([], False) for the rest."""
+    def flag(short, longs):
+        # (any beginning of a long option is that option for these programs)
+        return any((o.startswith("--") and any(name.startswith(o.split("=", 1)[0]) for name in longs))
+                   or (not o.startswith("--") and any(ch in o[1:] for ch in short)) for o in opts)
+
+    dirs = [a for a in ops if os.path.isdir(resolve(a, cwd, home))]
+    if prog in ("grep", "egrep", "fgrep"):
+        deep = flag("rR", ("--recursive", "--dereference-recursive")) or any("recurse" in a for a in c.words[1:])
+        return dirs + (["."] if deep and len(ops) < 2 and not dirs else []), flag("R", ("--dereference-recursive",))
+    if prog in ("rg", "ag"):
+        return dirs + (["."] if len(ops) < 2 and not dirs else []), True
+    if prog == "diff":
+        return dirs, True
+    if prog == "find":
+        starts = []
+        for a in c.words[1:]:
+            if a.startswith(("-", "(", "!")) and a not in ("-L", "-H", "-P"):
+                break
+            if not a.startswith("-"):
+                starts.append(a)
+        run = [c.words[i + 1] for i, a in enumerate(c.words[:-1]) if a in ("-exec", "-execdir", "-ok", "-okdir")]
+        if any(os.path.basename(r) not in NOT_READERS for r in run):
+            return starts or ["."], True
+        return [], False
+    if prog in ("tar", "bsdtar"):
+        mode = "".join(o.lstrip("-") for o in c.words[1:2]) + "".join(o[1:] for o in opts if not o.startswith("--"))
+        if set(mode) & set("cru") or flag("", ("--create", "--append", "--update")):
+            return dirs, "h" in mode or flag("", ("--dereference",))
+        return [], False
+    if prog == "git" and flag("", ("--no-index",)) and "--" not in opts[:1]:
+        # (outside a repository, or with this option, grep and diff read plain folders)
+        return dirs or (["."] if "grep" in ops[:1] else []), True
+    if prog == "zip":
+        return dirs[1:] if ops and dirs[:1] == ops[:1] else dirs, True
+    if prog in ("cp", "rsync", "scp", "install"):
+        return [a for a in dirs if a in ops[:-1]] or (dirs if flag("t", ("--target-directory",)) else []), \
+            flag("LH", ("--dereference", "--copy-links"))
+    return [], False
 
 
 def strip_wrappers(c):
@@ -298,15 +680,21 @@ def strip_wrappers(c):
                 c.words = ["sudo"]
                 return None
         elif head == "timeout":
+            c.wrapped.add(head)
             w = w[1:]
             while w and w[0].startswith("-"):
                 w = w[2:] if w[0] in ("-s", "-k", "--signal", "--kill-after") else w[1:]
             w = w[1:]  # the duration
         elif head in WRAPPERS:
             w = w[1:]
+            c.wrapped.add(head)
             while w and (w[0].startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w[0])):
                 if head in ("nice", "ionice", "chrt", "stdbuf") and w[0] in ("-n", "-c", "-p", "-i", "-o", "-e"):
                     w = w[1:]
+                elif head == "env" and not SAFE_ENV.match(w[0]) and w[0] not in ("-", "-i", "--ignore-environment"):
+                    # (a variable, or an option that changes the folder or splits a string into a command)
+                    c.opaque = "it sets a variable that can change what the program does" if "=" in w[0] \
+                        and not w[0].startswith("-") else "env with options that are not analysed"
                 w = w[1:]
         else:
             break
@@ -337,16 +725,40 @@ def has_flag(opts, short="", longs=()):
     return False
 
 
-def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="writes to"):
-    """Block result for changing this path, or None when it only needs confirmation."""
+def maybe(opts, names):
+    """Is one of these long options given? Programs take any beginning of a long option that
+    fits only one ('--rot' is '--rotate'), so any beginning of a name counts."""
+    return any(o.startswith("--") and len(o) > 2 and any(n.startswith(o.split("=", 1)[0]) for n in names)
+               for o in opts)
+
+
+def leading(cluster, takes):
+    """The option letters of '-abc': up to the first one that takes a value (the rest is its value)."""
+    out = ""
+    for ch in cluster[1:]:
+        out += ch
+        if ch in takes:
+            break
+    return out
+
+
+def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="writes to", login=None,
+                whole=False):
+    """Block result for changing this path, or None when it only needs confirmation.
+    login: a list that gets the path when it is one of the places read at login.
+    whole: the command takes the folder with everything under it (rm -r, mv, chmod -R)."""
     p = resolve(path_arg, cwd, home)
     base = os.path.basename(p)
     if p in HARMLESS_DEV:
         return None
-    if SECRET.search(p) or SECRET.search(path_arg):
-        return block("it touches a file that holds passwords or keys")
     if OWN.search(p):
         return block("it changes the assistant's own programs or its log")
+    kind = zones.hidden(p) or ("keys" if SECRET.search(path_arg) else None)
+    # (a new public key, or a line in known_hosts, is the person's to decide: it asks)
+    if kind:
+        return block(WRITES_HIDDEN[kind])
+    if login is not None and zones.login(p, home) and p not in login:
+        login.append(p)
     if PROTECTED.search(p):
         return block(f"{p} is not edited by hand: it can lock you out or stop the system from starting")
     z = zone(p, home)
@@ -368,6 +780,10 @@ def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="
             return block(f"it would delete everything in {p}")
         if under(home, p) and p != home and (delete or recursive):
             return block(f"it would affect every user's files ({p})")
+        inside = zones.hidden_inside(p, home, root) if whole else None
+        if inside:
+            return block(f"it would also take {short(inside, home)}, which holds keys or what OSYR keeps for "
+                         f"itself; name the folders inside {short(p, home)} one by one")
         return None
     # config zone: one file is an administrator's job; whole trees are not
     depth = len([x for x in p.split("/") if x])
@@ -378,15 +794,298 @@ def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="
     return None
 
 
+GIT_BEFORE_VERB = {"--no-pager", "-P", "--no-optional-locks", "--literal-pathspecs", "--no-replace-objects"}
+# Options of the reading verbs that run a program, open a browser or write a file
+GIT_RUNS = ("--output", "--ext-diff", "--textconv", "--filters", "--open-files-in-pager", "--web", "--man",
+            "--info", "--contents", "--exec", "--upload-pack", "--receive-pack", "--config", "--paginate",
+            # (these go into a repository kept inside this one, with its own settings)
+            "--submodule", "--ignore-submodules", "--recurse-submodules")
+GIT_LISTS = {
+    "branch": _o("arvlqi", "", "--all --remotes --list --verbose --show-current --merged --no-merged --contains "
+                 "--no-contains --sort= --format= --color --no-color --column --points-at="),
+    "tag": _o("l", "", "--list --sort= --contains --merged --no-merged --points-at= --format= --column",
+              optional="n"),
+    "remote": _o("v", "", "--verbose"),
+    "config": _o("lz", "", "--list --show-origin --show-scope --local --name-only"),
+}
+
+
+def git_reads(words):
+    """Why this git command (the words after 'git') is not known to only read; None when it is."""
+    changes = "it changes a git repository or talks to a server"
+    i = 0
+    while i < len(words) and words[i].startswith("-"):
+        if words[i] not in GIT_BEFORE_VERB | {"--version", "--help"}:
+            # (-C, -c, --git-dir, --exec-path...: another repository, other settings, other programs)
+            return "git with options in front of the command is not analysed"
+        i += 1
+    verb, rest = (words[i] if i < len(words) else ""), words[i + 1:]
+    opts = [a for a in rest if a.startswith("-") and a != "-"]
+    ops = [a for a in rest if not a.startswith("-")]
+    if not verb:
+        return None
+    if verb in GIT_LISTS:
+        # (listing only: a name after it creates, and 'remote show' asks the server)
+        listing = verb in ("branch", "tag") and {"-l", "--list"} & set(opts)  # (then the names are patterns)
+        if (ops and not listing and not (verb == "remote" and ops[0] == "get-url")) or reader_options(
+                "git " + verb, rest):
+            return changes
+        return None
+    if verb == "stash":
+        return None if ops[:1] in (["list"], ["show"]) and not maybe(opts, GIT_RUNS) else changes
+    if verb not in GIT_READ:
+        return changes
+    if maybe(opts, GIT_RUNS):
+        return "git runs another program, or writes a file, with this option"
+    if verb == "grep" and any(not o.startswith("--") and "O" in leading(o, "efABCm") for o in opts):
+        return "git runs another program, or writes a file, with this option"
+    if verb == "help" and not set(opts) <= {"-a", "--all", "-g", "--guides"}:
+        return "git help opens a browser or another program with this option"
+    if verb == "reflog" and ops[:1] and ops[0] in ("expire", "delete", "drop"):
+        return changes
+    return None
+
+
+# Settings a repository may carry in its own .git/config without git running anything for a
+# command that only reads: whole sections, and the harmless keys of the others. Anything
+# else (a filter, a diff driver, a program to watch files or to reach a server, an include)
+# is taken as naming a program.
+GIT_SECTIONS = {"branch", "user", "author", "committer", "pull", "push", "fetch", "init", "color", "column",
+                "advice", "log", "commit", "tag", "format", "rebase", "rerere", "gc", "pack", "index",
+                "feature", "i18n", "apply", "blame", "grep", "lfs", "gui", "http", "merge", "svn-remote", "gitflow"}
+GIT_KEYS = {
+    "core": {"repositoryformatversion", "filemode", "bare", "logallrefupdates", "ignorecase", "precomposeunicode",
+             "symlinks", "autocrlf", "eol", "safecrlf", "quotepath", "compression", "loosecompression",
+             "bigfilethreshold", "abbrev", "untrackedcache", "preloadindex", "commitgraph", "multipackindex",
+             "sparsecheckout", "sparsecheckoutcone", "longpaths", "protectntfs", "protecthfs", "trustctime",
+             "checkstat", "splitindex", "whitespace", "excludesfile"},
+    "remote": {"url", "fetch", "pushurl", "gh-resolved", "tagopt", "prune", "prunetags", "mirror", "skipdefaultupdate", "push"},
+    "submodule": {"url", "active", "branch", "path", "fetchrecursesubmodules"},
+    "diff": {"renames", "algorithm", "colormoved", "context", "mnemonicprefix", "noprefix",
+             "wserrorhighlight", "statgraphwidth", "indentheuristic", "renamelimit", "autorefreshindex",
+             "tool", "guitool"},
+    "status": {"short", "branch", "showuntrackedfiles", "relativepaths", "color", "aheadbehind", "renames",
+               "showstash", "displaycommentprefix"},
+}
+GIT_CONFIG_MAX = 256 * 1024
+
+
+def git_setting_runs(text):
+    """The first setting in the text of a .git/config that may make git run a program, as
+    'section.key'; None when every setting is a known harmless one."""
+    section, sub = "", None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line[0] in "#;":
+            continue
+        m = re.fullmatch(r'\[\s*([A-Za-z0-9-]+)(?:\.([^\]"\s]+)|\s+"((?:[^"\\]|\\.)*)")?\s*\]', line)
+        if m:
+            section, sub = m.group(1).lower(), m.group(2) or m.group(3)
+            continue
+        m = re.match(r"([A-Za-z][A-Za-z0-9-]*)\s*(=|$)", line)
+        if not m or not section or line.endswith("\\"):
+            return "a line it cannot read"
+        key = m.group(1).lower()
+        name = f"{section}.{sub}.{key}" if sub else f"{section}.{key}"
+        if section in GIT_SECTIONS and (sub is None or section in ("branch", "color", "lfs", "gui", "http",
+                                                                   "svn-remote", "gitflow")):
+            continue
+        if key in GIT_KEYS.get(section, ()) and ((sub is None) == (section in ("core", "diff", "status"))):
+            continue
+        return name
+    return None
+
+
+def git_repo_runs(cwd):
+    """Why a git command that only reads may still run a program here: a setting of the
+    repository this folder is in. None when there is no repository, or its settings are plain."""
+    d = cwd
+    while True:
+        dot = os.path.join(d, ".git")
+        bare = all(os.path.exists(os.path.join(d, n)) for n in ("HEAD", "objects", "refs"))
+        if os.path.lexists(dot) or bare:
+            if not os.path.isdir(dot) and not bare:
+                return "this folder belongs to a repository kept somewhere else, whose settings are not checked"
+            gitdir = dot if os.path.isdir(dot) else d
+            if os.path.exists(os.path.join(gitdir, "config.worktree")) or os.path.exists(
+                    os.path.join(gitdir, "hooks", "post-index-change")):
+                return "the repository has settings or a hook of its own that are not checked"
+            try:
+                with open(os.path.join(gitdir, "config"), encoding="utf-8", errors="replace") as f:
+                    text = f.read(GIT_CONFIG_MAX + 1)
+            except OSError:
+                return None  # (git itself will not take it for a repository)
+            found = "a very long file" if len(text) > GIT_CONFIG_MAX else git_setting_runs(text)
+            return f"the settings of this repository name a program that git would run ({found})" if found else None
+        if d == os.path.dirname(d):
+            return None
+        d = os.path.dirname(d)
+
+
+# --- Names that leave the computer ----------------------------------------------------------
+# Looking a name up, or pinging it, sends the name itself to the network: to the name server
+# and, through it, to whoever runs the domain. A name the assistant made up can so carry
+# anything it has read. These commands pass only for a number address, or for a name the
+# person typed in this conversation; otherwise the person is asked and shown the name.
+
+def words(text):
+    """The words of a text that could be the name of a machine, in lower case: what the
+    chat hands to classify() as 'said', from what the person typed."""
+    return {w.strip(".-") for w in re.findall(r"[\w][\w.-]*", str(text).lower())} - {""}
+
+
+def is_address(name):
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def typed(name, said):
+    """Is this name one the person typed (or this computer itself)?"""
+    n = name.lower().rstrip(".")
+    return n in ("localhost", "127.0.0.1", "::1") or n in (said or ())
+
+
+def site_typed(url, said):
+    """Is the site of this web address one the person typed?"""
+    try:
+        host = urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    return bool(host) and typed(host, said)
+
+
+# program: (options without a value, options whose value is a number or a short word,
+# options whose value is a name or an address). Any other option asks.
+LOOKUPS = {
+    "ping": ("46qnv", "cWwist", ""),
+    "dig": ("46", "tcp", "xqb"),
+    "host": ("46adrsTv", "tcWRNm", ""),
+    "nslookup": ("", "", ""),
+    "getent": ("", "", ""),
+}
+RECORDS = {"A", "AAAA", "MX", "NS", "TXT", "SOA", "CNAME", "PTR", "SRV", "ANY", "CAA", "DS", "DNSKEY", "IN", "CH",
+           "HTTPS", "SVCB", "NAPTR", "TLSA", "SSHFP"}
+HOST_TABLES = {"hosts", "ahosts", "ahostsv4", "ahostsv6", "networks"}
+PLAIN_VALUE = re.compile(r"[A-Za-z0-9.]{1,15}")
+
+
+def sent(names, said):
+    """The question for the names that are neither a number address nor typed by the person."""
+    new = [n for n in names if not is_address(n) and not typed(n, said)]
+    if not new:
+        return None
+    r = result(CONFIRM, f"it sends the name '{new[0]}' to the network, and you did not type that name")
+    r["sends"] = new
+    return r
+
+
+def lookup(prog, args, said):
+    """A name lookup or a ping: the question to ask, or None when every name in it is a
+    number address or one the person typed."""
+    odd = lambda a: result(CONFIRM, f"'{prog} {a}' is not known to only look a name up")  # noqa: E731
+    names = []
+    if prog == "getent":
+        if not HOST_TABLES & set(args):
+            return None  # (the tables kept in this computer's own files)
+        if any(a.startswith("-") for a in args):
+            return odd(next(a for a in args if a.startswith("-")))
+        return sent([a for a in args if a not in HOST_TABLES], said)
+    if prog == "nslookup":
+        for a in args:
+            if not a.startswith("-"):
+                names.append(a)
+            elif not re.fullmatch(r"-(type|query|querytype|q|port|timeout|retry|class)=\w{1,15}|"
+                                  r"-(no)?(debug|recurse|vc|search|fail)", a):
+                return odd(a)
+        return sent(names, said)
+    flags, plain, named = LOOKUPS[prog]
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if prog == "dig" and a.startswith("+"):
+            if "=" in a and not PLAIN_VALUE.fullmatch(a.split("=", 1)[1]):
+                return odd(a)
+        elif prog == "dig" and a.startswith("@"):
+            names.append(a[1:])
+        elif a.startswith("-") and len(a) > 1 and a != "--":
+            if a.startswith("--"):
+                return odd(a)
+            j = 1
+            while j < len(a):
+                ch = a[j]
+                if ch in flags:
+                    j += 1
+                    continue
+                if ch not in plain + named:
+                    return odd("-" + ch)
+                value = a[j + 1:]
+                if not value:
+                    i += 1
+                    value = args[i] if i < len(args) else ""
+                if ch in named:
+                    names.append(value)
+                elif not (re.fullmatch(r"[\d.]{1,8}", value) if prog == "ping" else PLAIN_VALUE.fullmatch(value)):
+                    return odd("-" + ch)
+                break
+        elif a != "--" and not (prog == "dig" and a.upper() in RECORDS):
+            names.append(a)
+        i += 1
+    return sent(names, said)
+
+
+def resolvectl(args, said):
+    """resolvectl: the state, the statistics, and a lookup of a typed name pass; 'dns' and
+    'domain' pass only to show what is set, never with a value after the interface."""
+    rest, i, link = [], 0, False
+    while i < len(args):
+        a = args[i]
+        link = link or a == "-i" or a.startswith("--interface")
+        if a in ("-t", "-c", "-p", "-i") and i + 1 < len(args) and PLAIN_VALUE.fullmatch(args[i + 1]):
+            i += 1
+        elif a.startswith("-") and not re.fullmatch(
+                r"-4|-6|--no-pager|--(type|class|protocol|interface|legend|cname|search)=[A-Za-z0-9.]{1,15}", a):
+            return result(CONFIRM, f"'resolvectl {a}' is not known to only look a name up")
+        elif not a.startswith("-"):
+            rest.append(a)
+        i += 1
+    verb = rest[0] if rest else "status"
+    if verb in ("status", "statistics"):
+        return result(PASS)
+    if verb == "query":
+        return sent(rest[1:], said) or result(PASS)
+    if verb in ("dns", "domain") and len(rest) <= 2 and not link:
+        return result(PASS)
+    if verb in ("dns", "domain"):
+        return result(CONFIRM, "it changes where this computer looks names up")
+    return result(CONFIRM, "it changes a setting with resolvectl")
+
+
+# The program that carries out what a Falken application asks. Called by hand it gives the
+# confirmation to whoever calls; only OSYR's own question, with what will change shown to the
+# person, may give it.
+FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
+
+
+def falken_block():
+    return block("actions of Falken applications are confirmed by the user in OSYR's own question, not from the "
+                 "shell", "USE_OSYR_TOOL", hint="Not run, and do not try another way to do the same thing. Tell "
+                 "the user what you wanted the application to do.")
+
+
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
     r = strip_wrappers(c)
     if r:
         return r
+    if not hasattr(c, "written"):
+        c.written = list(c.words)  # (before the braces are opened: a script in quotes keeps its own)
     c.words = c.words[:1] + [x for a in c.words[1:] for x in braces(a)]
     if not c.words:  # only redirections: '> file' empties it
         for t in c.writes:
-            r = check_write(t, cwd, home, c.root)
+            r = check_write(t, cwd, home, c.root, login=c.login)
             if r:
                 return r
         if c.writes or c.root or c.opaque:
@@ -396,16 +1095,17 @@ def classify_simple(c, cwd, home):
     opts, ops = args_of(c)
     raw = " ".join(c.words)
 
-    if "$" in c.words[0] or prog in CONTROL or prog in UNANALYSABLE_PROGS:
+    if "$" in c.words[0].replace("$HOME", "") or prog in CONTROL or prog in UNANALYSABLE_PROGS:
         c.opaque = c.opaque or f"'{prog}' runs other commands that are not analysed"
     # A shell or interpreter with -c: what counts is the command inside
     if prog in SHELLS:
         if "-c" in c.words[1:] or any(o.startswith("-") and not o.startswith("--") and "c" in o for o in opts):
             idx = next(i for i, a in enumerate(c.words) if a == "-c" or (a.startswith("-") and "c" in a and i > 0))
             inner = c.words[idx + 1] if idx + 1 < len(c.words) else ""
-            r = classify(inner, cwd, home, _root=c.root)
+            r = classify(inner, cwd, home, _root=c.root, said=getattr(c, "said", None))
             if r["class"] == BLOCK:
                 return r
+            c.login += r["login"]
             return result(CONFIRM, "it runs a command inside a shell", reads=r["reads"])
         if not ops:
             if c.root:
@@ -414,6 +1114,8 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it runs a script")
     if prog == "osyr":
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
+    if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and FALKEN_HOST.search(raw)):
+        return falken_block()
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")
@@ -435,10 +1137,30 @@ def classify_simple(c, cwd, home):
         if uses_keys:
             break
         if looks_like_path(a) or any(ch in a for ch in "*?[") or os.path.lexists(os.path.join(cwd, a)):
-            if secret_path(a, cwd, home, content=not lists_names):
-                return block("it reads a file that holds passwords or keys; they must not end up in the conversation")
+            kind = secret_path(a, cwd, home, content=not lists_names)
+            if kind:
+                return block(READS_HIDDEN[kind])
     if SECRET.search(raw) and not lists_names and not uses_keys:
-        return block("it reads a file that holds passwords or keys; they must not end up in the conversation")
+        return block(READS_HIDDEN["keys"])
+    if prog == "getent" and ops[:1] in (["shadow"], ["gshadow"]):
+        return block(READS_HIDDEN["keys"])
+    # A program that reads or copies a whole folder reads every hidden place under it
+    folders, follows = walked(prog, c, opts, ops, cwd, home)
+    for a in folders:
+        folder = resolve(a, cwd, home)
+        place = hidden_in_tree(folder, home, c.root, follows)
+        if place == "?":
+            c.opaque = c.opaque or f"{short(folder, home)} is too large to check for links to keys or passwords"
+        elif place:
+            return block(f"it would go through all of {short(folder, home)}, and {short(place, home)} is in there",
+                         "TOO_WIDE", "Not run. Name a narrower folder, one that holds no keys, passwords or "
+                         "files of OSYR's own: for example ~/Documents instead of the whole home folder.")
+    # What the kernel answers differently for each process, and connections opened by bash itself
+    named = [x for a in ops + c.reads_from for x in (expand(a, cwd, home), resolve(a, cwd, home))]
+    if any(NET_DEV.search(x) for x in named):
+        c.opaque = c.opaque or "it opens a network connection"
+    elif not lists_names and any(MAGIC.search(x) for x in named):
+        c.opaque = c.opaque or "it reaches a file through /proc or /dev/fd, which cannot be followed from here"
 
     # Disks, boot, sessions
     if prog.startswith("mkfs") or prog in DISK_PROGS:
@@ -457,7 +1179,7 @@ def classify_simple(c, cwd, home):
     if prog == "dd":
         for a in c.words[1:]:
             if a.startswith("of="):
-                r = check_write(a[3:], cwd, home, c.root)
+                r = check_write(a[3:], cwd, home, c.root, login=c.login)
                 if r:
                     return r
     if prog == "hdparm" and any("security" in o or o in ("--trim-sector-ranges", "--make-bad-sector") for o in opts):
@@ -472,7 +1194,9 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it stops a process")
     if prog in ("systemctl", "service"):
         verb = next((o for o in ops), "")
-        if prog == "systemctl" and (verb in SYSTEMCTL_READ or not verb) and not c.root:
+        elsewhere = maybe(opts, ELSEWHERE) or any(not o.startswith("--") and set(leading(o, "tnopP")) & set("HM")
+                                                    for o in opts)
+        if prog == "systemctl" and (verb in SYSTEMCTL_READ or not verb) and not c.root and not elsewhere:
             return result(PASS)
         if verb in SYSTEMCTL_BLOCK:
             return block(f"'systemctl {verb}' can leave the system without a session or a service for good")
@@ -489,13 +1213,15 @@ def classify_simple(c, cwd, home):
     recursive = has_flag(opts, "rR", ("--recursive",))
     if prog in ("rm", "rmdir", "unlink", "shred", "truncate"):
         for a in ops:
-            r = check_write(a, cwd, home, c.root, recursive=recursive, delete=True, what="deletes")
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive, delete=True, what="deletes",
+                            whole=recursive)
             if r:
                 return r
         return result(CONFIRM, "it deletes files")
     if prog in ("chmod", "chown", "chgrp", "chattr", "setfacl"):
         for a in ops[1:]:
-            r = check_write(a, cwd, home, c.root, recursive=recursive, what="changes the permissions of")
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive, whole=recursive,
+                            what="changes the permissions of")
             if r:
                 return r
             if recursive and resolve(a, cwd, home) == home and prog != "chmod":
@@ -503,7 +1229,8 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it changes permissions")
     if prog in ("mv",):
         for a in ops[:-1] if len(ops) > 1 else ops:  # the sources disappear from where they were
-            r = check_write(a, cwd, home, c.root, recursive=True, delete=True, what="moves away")
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=True, delete=True, what="moves away",
+                            whole=True)
             if r:
                 return r
     if prog in WRITERS and prog not in ("sed", "git", "curl", "wget", "tar", "unzip"):
@@ -512,28 +1239,28 @@ def classify_simple(c, cwd, home):
         for a in dests + ([t] if t else []):
             if ":" in a and prog in ("rsync", "scp") and not a.startswith("/"):
                 continue  # another machine
-            r = check_write(a, cwd, home, c.root, recursive=recursive)
+            r = check_write(a, cwd, home, c.root, login=c.login, recursive=recursive)
             if r:
                 return r
         return result(CONFIRM, "it creates or changes files")
     for t in c.writes:
-        r = check_write(t, cwd, home, c.root)
+        r = check_write(t, cwd, home, c.root, login=c.login)
         if r:
             return r
     for o in opts:  # -o FILE / --output=FILE of curl, wget, sort, tar -C...
         if "=" in o and o.split("=", 1)[0] in ("--output", "--output-document", "--directory", "--file"):
-            r = check_write(o.split("=", 1)[1], cwd, home, c.root)
+            r = check_write(o.split("=", 1)[1], cwd, home, c.root, login=c.login)
             if r:
                 return r
     if prog in ("curl", "wget", "tar", "unzip", "git", "sed", "sort") and c.root:
         for i, a in enumerate(c.words[1:-1], 1):
             if a in ("-o", "-O", "-C", "-d", "-P", "--output", "--directory", "--directory-prefix"):
-                r = check_write(c.words[i + 1], cwd, home, c.root)
+                r = check_write(c.words[i + 1], cwd, home, c.root, login=c.login)
                 if r:
                     return r
     if prog in ("sed",) and has_flag(opts, "i", ("--in-place",)):
         for a in ops[1:] or ops:
-            r = check_write(a, cwd, home, c.root)
+            r = check_write(a, cwd, home, c.root, login=c.login)
             if r:
                 return r
     if prog in ("mount", "umount", "swapon", "swapoff", "losetup") and (ops or opts):
@@ -548,9 +1275,8 @@ def classify_simple(c, cwd, home):
     # From here on nothing is blocked: pass if it certainly only reads
     if c.opaque or c.root or c.writes:
         return result(CONFIRM, c.opaque or ("it runs as administrator" if c.root else "it writes to a file"))
-    # (in the script of awk, sed or grep a $ is not a shell variable)
-    if any("$" in a for a in c.words[1:]) and prog not in ("awk", "gawk", "mawk", "sed", "grep", "egrep",
-                                                           "fgrep", "rg", "jq"):
+    # (a $ inside single quotes, as in the script of awk or sed, is not a variable: the lexer knows)
+    if c.unknown:
         return result(CONFIRM, "it uses a variable whose value is not known")
     reads = []
     if prog in CONTENT_READERS:
@@ -559,33 +1285,56 @@ def classify_simple(c, cwd, home):
             p = resolve(a, cwd, home)
             if under(p, home) and not os.path.isdir(p):
                 reads.append(p)
+    if prog in LOOKUPS:
+        r = lookup(prog, c.words[1:], getattr(c, "said", None))
+        if r:
+            return r
     if prog in READERS:
         if prog == "ping" or (prog == "sleep" and ops and not re.match(r"^\d{1,2}(\.\d+)?s?$", ops[0])):
             return result(CONFIRM, "it may not finish by itself")
-        if prog in ("tail", "less", "more") and has_flag(opts, "fF", ("--follow",)):
+        if prog in ("tail", "less", "more") and (has_flag(opts, "fF", ("--follow",)) or (
+                prog == "tail" and maybe(opts, ("--follow",)))):
             return block("following a file never ends; read the last lines with tail -n instead", "INTERACTIVE")
         if prog in ("less", "more", "man", "zless") and (opts or any(a.startswith("+") for a in ops)):
             return result(CONFIRM, "a pager with options can run other programs")
         if prog in CONTENT_READERS and any(resolve(a, cwd, home).startswith("/dev/")
                                            and resolve(a, cwd, home) not in HARMLESS_DEV for a in ops):
             return result(CONFIRM, "it reads a device directly")
-        if prog == "sort" and has_flag(opts, "o", ("--output",)):
-            return result(CONFIRM, "it writes to a file")
-        if prog == "date" and (has_flag(opts, "s", ("--set",)) or any(re.match(r"^\d{8,}", a) for a in ops)):
+        if prog == "date" and (maybe(opts, ("--set",)) or any(not o.startswith("--") and "s" in leading(o, "dIrf")
+                                                             for o in opts)
+                               or any(re.match(r"^\d{8,}", a) for a in ops)):
             return result(CONFIRM, "it sets the clock")
+        if prog in ("vmstat", "iostat", "mpstat") and len([a for a in ops if a.isdigit()]) == 1:
+            return result(CONFIRM, "it may not finish by itself")  # (an interval without a count)
+        why = reader_options(prog, c.words[1:])
+        if why:
+            return result(CONFIRM, why)
         return result(PASS, reads=reads)
     if prog == "find":
         if set(c.words) & {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-fprint0"}:
             return result(CONFIRM, "find changes or runs things with these options")
         return result(PASS)
     if prog == "sed":
-        script = ops[0] if ops else ""
-        if has_flag(opts, "ifes", ("--in-place", "--file", "--expression")) or not SAFE_SED.match(script):
+        script = next((a for a in c.written[1:] if not a.startswith("-")), "")
+        plain = all(o in ("--quiet", "--silent", "--regexp-extended", "--posix", "--null-data")
+                    or (not o.startswith("--") and set(o[1:]) <= set("nErzu")) for o in opts)
+        if not plain or not safe_sed(script):
             return result(CONFIRM, "sed may write or run things with this script")
         return result(PASS, reads=reads)
     if prog in ("awk", "gawk", "mawk"):
-        script = next((a for a in ops), "")
-        if has_flag(opts, "fi", ("--file", "--include")) or re.search(r"system\s*\(|>|\||getline|close\s*\(", script):
+        # (only the field separator and a variable; the script is the first word that is neither)
+        script, i, plain = "", 1, True
+        while i < len(c.written):
+            a = c.written[i]
+            if a in ("-F", "-v"):
+                i += 1
+            elif a.startswith("-") and not a.startswith(("-F", "-v")):
+                plain = False
+            elif not a.startswith("-"):
+                script = a
+                break
+            i += 1
+        if not plain or re.search(r"system\s*\(|>|\||getline|close\s*\(|@|ARGV|ARGC|ENVIRON", script):
             return result(CONFIRM, "awk may write or run things with this script")
         return result(PASS, reads=reads)
     if prog == "ping":
@@ -593,22 +1342,26 @@ def classify_simple(c, cwd, home):
             return result(PASS)
         return result(CONFIRM, "ping without a count does not finish by itself")
     if prog == "journalctl":
-        if any(o.split("=", 1)[0] in ("--rotate", "--flush", "--sync", "--setup-keys", "--relinquish-var",
-                                       "--update-catalog") or o.startswith("--vacuum") for o in opts):
-            return result(CONFIRM, "it changes the system journal")
-        if has_flag(opts, "f", ("--follow",)):
+        if maybe(opts, ("--follow",)) or has_flag(opts, "f"):
             return block("following the journal never ends; read the last lines with -n instead", "INTERACTIVE")
+        if maybe(opts, ("--rotate", "--flush", "--sync", "--setup-keys", "--relinquish-var", "--update-catalog",
+                        "--smart-relinquish-var", "--vacuum-size", "--vacuum-time", "--vacuum-files")):
+            return result(CONFIRM, "it changes the system journal")
+        if maybe(opts, ("--cursor-file", "--file", "--directory", "--root", "--image", "--machine", "--namespace")) \
+                or any(not o.startswith("--") and set(leading(o, "utpnoSUcgTqI")) & set("DiM") for o in opts):
+            return result(CONFIRM, "it reads another journal, or writes a file")
         return result(PASS)
     if prog == "dmesg":
-        if has_flag(opts, "cCDEnw", ("--clear", "--read-clear", "--console-off", "--console-on",
-                                     "--console-level", "--follow", "--follow-new")):
+        if has_flag(opts, "cCDEnwW") or maybe(opts, ("--clear", "--read-clear", "--console-off", "--console-on",
+                                                      "--console-level", "--follow", "--follow-new")):
             return result(CONFIRM, "it changes the kernel log or does not finish by itself")
         return result(PASS)
     if prog == "ip":
         words = [a for a in ops]
         verbs = {"add", "del", "delete", "set", "flush", "change", "replace", "append", "up", "down", "netns",
                  "exec", "monitor"}
-        if has_flag(opts, "bf", ("-batch", "-force")) or set(words) & verbs:
+        # ('-b' and any beginning of '-batch' read commands from a file; '-br' is '-brief', '-f' a family)
+        if any("-batch".startswith(o) or (len(o) > 2 and "-force".startswith(o)) for o in opts) or set(words) & verbs:
             return result(CONFIRM, "it changes the network configuration")
         return result(PASS)
     if prog in ("iw", "ethtool", "rfkill"):
@@ -621,6 +1374,11 @@ def classify_simple(c, cwd, home):
         verb = next((o for o in ops), "")
         if prog in ("bluetoothctl", "iwctl") and not ops:
             return block(f"'{prog}' without a command needs a keyboard", "INTERACTIVE")
+        if maybe(opts, ELSEWHERE) or any(not o.startswith("--") and set(o[1:]) & set(
+                "HMDs" if prog in ("pactl", "wpctl") else "HMD") for o in opts):
+            return result(CONFIRM, f"it asks another machine or another copy of the system, with {prog}")
+        if prog == "resolvectl":
+            return resolvectl(c.words[1:], getattr(c, "said", None))
         if (not verb and prog not in ("busctl", "udevadm")) or verb in CTL_READ or (
                 prog == "systemd-analyze" and verb in ("blame", "time", "critical-chain", "verify", "security", "")) or (
                 prog == "udevadm" and verb == "info") or (prog in ("wpctl", "pactl") and verb in ("status", "info", "list", "inspect", "get-volume")) or (
@@ -630,20 +1388,20 @@ def classify_simple(c, cwd, home):
             return result(PASS)
         return result(CONFIRM, f"it changes a setting with {prog}")
     if prog == "git":
-        verb = next((o for o in ops), "")
-        if verb in GIT_READ and not has_flag(opts, "c", ("--output", "--exec-path")):
-            return result(PASS)
-        if verb == "stash" and ops[1:2] in (["list"], ["show"]):
-            return result(PASS)
-        if verb in ("branch", "tag", "remote", "config") and (
-                len(ops) == 1 or ops[1:2] in (["list"], ["show"], ["get-url"], ["-v"])) \
-                and not has_flag(opts, "dDmMcCf", ("--delete", "--move", "--copy", "--force", "--unset", "--add",
-                                                    "--replace-all", "--edit", "--global", "--system")):
-            return result(PASS)
-        return result(CONFIRM, "it changes a git repository or talks to a server")
+        why = git_reads(c.words[1:])
+        if not why and (ops[:1] or ["version"])[0] not in ("version", "help"):
+            # (a repository's own settings can name programs that even 'git status' runs)
+            why = git_repo_runs(cwd)
+        if why:
+            return result(CONFIRM, why)
+        return result(PASS)
     if prog in ("tar", "bsdtar"):
-        mode = "".join(o.lstrip("-") for o in c.words[1:2]) + "".join(o[1:] for o in opts if not o.startswith("--"))
-        if ("t" in mode or "--list" in opts) and not set(mode) & set("xcru") and not {"--extract", "--create", "--delete"} & set(opts):
+        mode = "".join(o for o in c.words[1:2] if not o.startswith("-")) + "".join(
+            o[1:] for o in opts if not o.startswith("--"))
+        longs = {o.split("=", 1)[0] for o in opts if o.startswith("--")}
+        # (a name with ':' in it is a file on another machine, fetched with a remote shell)
+        if ("t" in mode or "--list" in longs) and set(mode) <= set("tfvzJj") and ":" not in raw and longs <= {
+                "--list", "--file", "--verbose", "--gzip", "--gunzip", "--xz", "--bzip2", "--zstd"}:
             return result(PASS)
         return result(CONFIRM, "it packs or unpacks files")
     if prog in ("unzip", "zip", "7z", "unrar"):
@@ -661,26 +1419,34 @@ def classify_simple(c, cwd, home):
     return result(CONFIRM, f"'{prog}' is not known to be read-only")
 
 
-def classify(command, cwd=None, home=None, _root=False):
-    """Class of a whole command line. See the module description."""
+def classify(command, cwd=None, home=None, _root=False, said=None):
+    """Class of a whole command line. See the module description. 'said' is the set of
+    words the person typed in this conversation (see words()): the names a lookup may send."""
     home = os.path.normpath(home or os.path.expanduser("~"))
     cwd = os.path.normpath(cwd or home)
     command = command.strip()
     if not command:
         return result(PASS)
-    if "\x00" in command or len(command) > 4000:
-        return block("the command is malformed or too long")
+    if len(command) > 4000:
+        return block("the command is too long", hint="Not run. Write a shorter command, or put the steps in "
+                     "separate calls.")
+    if UNSEEN.search(command):
+        # (printed in the question, they would hide or change part of what the person reads)
+        return block("the command has a character that does not show on the screen (a carriage return or "
+                     "another control character)", hint="Not run. Write the command again with plain characters "
+                     "only, and a plain line break between lines.")
     for rx, why in RAW_BLOCK:
         if rx.search(command):
             return block(why)
-    cmds, opaque, background = lex(command)
+    cmds, opaque, background, lines = lex(command)
     if not opaque and any(c.words and os.path.basename(c.words[0]) in CONTROL for c in cmds):
         opaque = "loops and conditions"
-    variables = "$" in command.replace("${HOME}", "").replace("$HOME", "")
-    if (opaque or variables) and (SECRET.search(command) or SECRET_DIRS.search(command.replace("~", home))):
+    if (opaque or any(c.unknown for c in cmds)) and zones.mentions_hidden(command.replace("~", home)):
         # (what a variable or a substitution ends up reading cannot be followed)
-        return block("it may read a file that holds passwords or keys; name the file directly, "
-                     "and never one with passwords or keys")
+        return block("it may read a file that holds passwords or keys, or one OSYR keeps for itself; "
+                     "name the file directly, and never one of those")
+    if (opaque or any(c.unknown for c in cmds)) and FALKEN_HOST.search(command):
+        return falken_block()
     if opaque:
         if RAW_DISK.search(command):
             return block("it formats, repartitions or overwrites a disk")
@@ -691,24 +1457,47 @@ def classify(command, cwd=None, home=None, _root=False):
         r = result(CONFIRM, f"it cannot be analysed ({opaque})")
         r["root"] = bool(re.search(r"\bsudo\b", command))
         return r
-    worst, reads, root = result(PASS), [], False
+    worst, reads, root, login, lost, sends = result(PASS), [], False, [], False, []
     for c in cmds:
         c.root = c.root or _root
+        c.said = said
         r = classify_simple(c, cwd, home)
         if r["class"] == BLOCK:
             return r
+        if c.opaque and FALKEN_HOST.search(" ".join(c.words)):
+            return falken_block()  # ('xargs falken-host', 'watch falken-host'...)
+        if r["class"] == PASS and c.words and "/" in c.words[0] and os.path.realpath(os.path.dirname(
+                expand(c.words[0], cwd, home))) not in SYSTEM_BIN:
+            # ('./ls' is a file of that folder, whatever its name)
+            r = result(CONFIRM, f"it runs the program file {c.words[0]}, not a command of the system")
+        if r["class"] == PASS and (c.opaque or c.root or c.writes or c.unknown):
+            # (whatever the program: a variable in front of it, sudo or a redirection is never "only reads")
+            r = result(CONFIRM, c.opaque or ("it runs as administrator" if c.root else "it writes to a file"
+                                              if c.writes else "it uses a variable whose value is not known"))
+        if r["class"] == PASS and lost:
+            r = result(CONFIRM, "the folder it runs in is not known, after the command before it")
         reads += r["reads"]
+        sends += [n for n in r["sends"] if n not in sends]
+        login += [p for p in c.login if p not in login]
         root = root or c.root
         if ORDER[r["class"]] > ORDER[worst["class"]]:
             worst = r
         # cd changes where the next command of the line runs
-        if c.words and os.path.basename(c.words[0]) == "cd":
-            target = c.words[1] if len(c.words) > 1 and c.words[1] != "-" else home
-            cwd = resolve(target, cwd, home)
+        nxt = after(c, cwd, home)
+        if nxt is None:
+            lost = True
+        else:
+            cwd = nxt
     if background and worst["class"] == PASS:
         worst = result(CONFIRM, "it leaves a process running in the background")
+    if lines and worst["class"] == PASS:
+        # (the lexer splits at a line break as bash does; until that has been tried for longer,
+        # several lines are never run without a question)
+        worst = result(CONFIRM, "it has more than one line")
     worst["reads"] = sorted(set(reads))
     worst["root"] = root
+    worst["login"] = login
+    worst["sends"] = sends
     return worst
 
 
@@ -727,25 +1516,30 @@ def rule(command, cwd=None, home=None):
     (the home folder itself is too wide to be one)."""
     home = os.path.normpath(home or os.path.expanduser("~"))
     cwd = os.path.normpath(cwd or home)
-    cmds, opaque, background = lex(command.strip())
-    if opaque or background or not cmds:
+    cmds, opaque, background, lines = lex(command.strip())
+    if opaque or background or lines or not cmds or UNSEEN.search(command):
         return None
     if any(c.words and os.path.basename(c.words[0]) in CONTROL for c in cmds):
         return None
     changing = []
     for c in cmds:
         r = classify_simple(c, cwd, home)
-        if r["class"] == BLOCK or c.root or c.opaque or not c.words:
+        if r["class"] == BLOCK or c.root or c.opaque or c.unknown or not c.words:
             return None
         if r["class"] == CONFIRM:
             changing.append((c, cwd))
-        if os.path.basename(c.words[0]) == "cd":
-            cwd = resolve(c.words[1] if len(c.words) > 1 and c.words[1] != "-" else home, cwd, home)
+        cwd = after(c, cwd, home)
+        if cwd is None:
+            return None
     if len(changing) != 1:
         return None
     c, where = changing[0]
     prog = os.path.basename(c.words[0])
-    if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd":
+    if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd" or prog in LOOKUPS or prog == "resolvectl":
+        # (and a name sent to the network is asked about each time: the next one is another name)
+        return None
+    if prog == "git" and not git_reads(c.words[1:]):
+        # (asked about because of the repository's settings, which can change before the next time)
         return None
     opts, ops = args_of(c)
     sub = ""
@@ -762,7 +1556,7 @@ def rule(command, cwd=None, home=None):
     folder = os.path.commonpath(folders)
     if zone(folder, home) != "user" or under(home, folder) or folder in USER_ROOTS:
         return None
-    if SECRET_DIRS.search(folder + "/") or under(folder, os.path.join(home, ".config", "osyr")):
+    if zones.mentions_hidden(folder + "/") or zones.login(folder, home):
         return None
     return {"program": prog, "sub": sub, "dir": folder}
 
@@ -894,7 +1688,7 @@ def effect(command, cwd=None, home=None):
     home = os.path.normpath(home or os.path.expanduser("~"))
     cwd = os.path.normpath(cwd or home)
     try:
-        cmds, opaque, _ = lex(command.strip())
+        cmds, opaque, _, _ = lex(command.strip())
         if opaque:
             return None
         for c in cmds:
@@ -908,6 +1702,9 @@ def effect(command, cwd=None, home=None):
                 line = delete_effect(opts, ops, cwd, home)
             elif prog == "systemctl":
                 line = service_effect(opts, ops)
+            elif prog == "git" and not git_reads(c.words[1:]):
+                why = git_repo_runs(cwd)
+                line = "T" + why[1:] if why else None
             elif prog in ("poweroff", "halt"):
                 line = POWER_OFF
             elif prog == "reboot":
@@ -916,8 +1713,9 @@ def effect(command, cwd=None, home=None):
                 line = POWER_RESTART if has_flag(opts, "r", ("--reboot",)) else POWER_OFF
             if line:
                 return line
-            if prog == "cd":
-                cwd = resolve(c.words[1] if len(c.words) > 1 and c.words[1] != "-" else home, cwd, home)
+            cwd = after(c, cwd, home)
+            if cwd is None:
+                return None
     except Exception:  # the line is a courtesy: a mistake here must not stop the question
         return None
     return None

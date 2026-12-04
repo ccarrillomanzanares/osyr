@@ -16,13 +16,17 @@ import subprocess
 import sys
 import time
 
-from . import disk, files
+from . import disk
 from .result import Result, fail
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "osyr", "backup.json")
 HOME = os.path.expanduser("~")
-EXCLUDE = [".cache/", ".local/share/Trash/", ".local/state/osyr/backup.json"] + [s + "/" for s in files.SECRETS]
+# Keys and passwords do not go to a disk that leaves the house. (Its own list on purpose:
+# what a copy leaves out is not what the assistant may not read. The conversations and
+# what OSYR remembers are hidden from the assistant, and they are in the copy.)
+SECRETS = [".config/osyr", ".ssh", ".gnupg", ".local/share/keyrings", ".netrc", ".password-store"]
+EXCLUDE = [".cache/", ".local/share/Trash/", ".local/state/osyr/backup.json"] + [s + "/" for s in SECRETS]
 FAT = ("vfat", "exfat", "ntfs3", "fuseblk")
 
 

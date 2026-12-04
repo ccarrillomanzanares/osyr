@@ -48,6 +48,7 @@ from osyr import shell as oshell  # noqa: E402  (runs the agent's shell commands
 from osyr import shellguard  # noqa: E402  (pass, confirm or block, before anything runs)
 from osyr import security  # noqa: E402  (how long sudo remembers the password for the assistant)
 from osyr import factorypw  # noqa: E402  (the warning while the factory password is in force)
+from osyr import zones  # noqa: E402  (the places that are hidden, or read at every login)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 
@@ -793,13 +794,15 @@ def run_shell(command, sess, timeout=None):
     home = os.path.expanduser("~")
     cwd = getattr(sess, "cwd", None) or home
     print(f"{DIM}[shell: {command}]{RESET}")
-    g = shellguard.classify(command, cwd, home)
+    g = shellguard.classify(command, cwd, home, said=getattr(sess, "said", None))
     log = {"command": command, "cwd": cwd, "class": g["class"]}
     if g["class"] == shellguard.BLOCK:
         code = g["code"] or "BLOCKED"
         print(f"{DIM}[{'blocked' if code == 'BLOCKED' else 'not run'}: {g['reason']}]{RESET}")
         oshell.audit(**log, code=code, reason=g["reason"])
-        hint = {"BLOCKED": "Never allowed from the assistant. Tell the user they can run it themselves in a "
+        # (the classifier's own hint, when it has one: what to do instead)
+        hint = g.get("hint") or {
+                "BLOCKED": "Never allowed from the assistant. Tell the user they can run it themselves in a "
                            "terminal. Do not try another way to do the same thing.",
                 "INTERACTIVE": "It needs a keyboard, and there is none here. Use a non-interactive form "
                                "(options, a pipe), or tell the user to run it in a terminal.",
@@ -831,6 +834,11 @@ def run_shell(command, sess, timeout=None):
             heavy = shellguard.effect(command, cwd, home)
             if heavy:
                 print(f"  {heavy}.")
+            if g["login"]:
+                print(f"  {zones.login_note(g['login'], home)}.")
+            if g["sends"]:
+                # (a name the assistant wrote can carry something it has read)
+                print("  This sends a name you did not type to the network: " + ", ".join(g["sends"]))
             answer, said = ask(f"Run '{command}'?", shellguard.rule(command, cwd, home))
             if answer == "no":
                 oshell.audit(**log, answer="no")
@@ -945,6 +953,17 @@ def run_osyr(command, sess=None, text=None):
         return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": VALID_HINT}
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
+    if [a for a in args if not a.startswith("-")][:2] == ["web", "open"]:
+        # An address the assistant wrote can carry something it has read: unless the person
+        # typed that site in this conversation, they see the whole address and are asked.
+        # (Words to search for are not asked about.)
+        from osyr import web as oweb
+        url = oweb.address(" ".join(a for a in args if not a.startswith("-"))[len("web open "):])
+        if url and not shellguard.site_typed(url, getattr(sess, "said", None)):
+            print(f"  The assistant wrote this address; you did not type its site:\n  {url}")
+            answer, said = ask("Open it?")
+            if answer == "no":
+                return declined("opening this address", said)
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
     if text and [a for a in args if not a.startswith("-")][:2] == ["app", "type"]:  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
@@ -1007,7 +1026,10 @@ def run_osyr(command, sess=None, text=None):
             args = args + ["--confirm", res["confirm"]]
             continue
         return res
-    return res
+    # (asked for a confirmation again after the person gave one: what it carries is for this
+    # program, never for the model)
+    return {"ok": False, "code": "CONFIRM_FAILED", "data": {},
+            "hint": "The confirmation did not go through. Tell the user it was not done; do not try again."}
 
 
 def osyr_json(args, timeout=180, secret=None):
@@ -1264,6 +1286,8 @@ def _run_tool(call, args, sess):
 def turn(messages, sess, text, spoken_lang=None):
     """User question -> answer, with whatever tools are needed."""
     messages.append({"role": "user", "content": text})
+    # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
+    sess.said = getattr(sess, "said", set()) | shellguard.words(text)
     sess.spoken_lang = spoken_lang
     sess.refused = set()  # what the person said no to in this turn
     sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
@@ -1382,13 +1406,34 @@ def session_is(path):
         os.environ.pop(memory.SESSION_ENV, None)
 
 
+PRIVATE_DONE = False
+
+
+def private_chats():
+    """The saved conversations are for the person alone: the folder 0700, each file 0600.
+    The ones saved before this was so are put right, once per run."""
+    global PRIVATE_DONE
+    os.makedirs(CHATS, mode=0o700, exist_ok=True)
+    if PRIVATE_DONE:
+        return
+    PRIVATE_DONE = True
+    try:
+        os.chmod(CHATS, 0o700)
+        for name in os.listdir(CHATS):
+            path = os.path.join(CHATS, name)
+            if os.path.isfile(path) and not os.path.islink(path) and os.stat(path).st_mode & 0o077:
+                os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def save(messages):
     if len(messages) < 2:
         return
-    os.makedirs(CHATS, exist_ok=True)
+    private_chats()
     session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     tmp = SESSION_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(messages[1:], f, ensure_ascii=False)
     os.replace(tmp, SESSION_FILE)
 

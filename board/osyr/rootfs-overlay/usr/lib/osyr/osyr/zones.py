@@ -1,0 +1,141 @@
+"""osyr zones — the places the assistant, and the programs it starts, leave alone.
+
+One list, read by everything that has to decide about a path: the shell classifier
+(osyr/shellguard.py), the write tool (osyr/edits.py), 'osyr files' (osyr/files.py)
+and the box (osyr/box.py). Before, each kept its own and they did not agree.
+
+Three sets:
+
+  HIDDEN  never read and never changed by the assistant, and covered in the box:
+          keys and passwords, and what OSYR keeps for itself (its settings, the
+          conversations, its records) or keeps for Falken applications.
+  LOGIN   read freely, but a change there acts later and out of sight: it runs
+          at the next login, or changes what the keys type. A write to one is
+          never done without a question.
+  SYSTEM  files of the system nobody edits by hand: a mistake locks the person
+          out or stops the computer from starting.
+
+hidden(), login() and system() answer for one absolute path; hidden_inside()
+answers for a folder that a program is going to walk.
+"""
+import os
+import re
+
+# --- HIDDEN -------------------------------------------------------------------------------
+# Folders of the home that are hidden whole. The box covers each with an empty one.
+KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings")
+OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settings, conversations, logs
+            ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations
+            ".local/share/containers")                                 # the box itself
+HIDDEN_DIRS = KEY_DIRS + OWN_DIRS
+# Single files of the home with passwords in them, or with what was typed before
+HIDDEN_FILES = (".netrc", ".git-credentials", ".aws/credentials", ".lesshst", ".bash_history", ".zsh_history",
+                ".python_history", ".mysql_history", ".psql_history", ".node_repl_history")
+# Folders of the session's folder ($XDG_RUNTIME_DIR)
+HIDDEN_RUNTIME = ("osyr", "falken", "bus")
+# The ones the box covers with a folder of its own ('bus' is a socket, not a folder: the
+# box cannot cover it that way)
+BOX_RUNTIME = ("osyr", "falken")
+# Places of the system. The second group can only be read by the administrator: a program
+# that walks /etc as the user is stopped there by the system itself.
+HIDDEN_SYSTEM = ("/proc/1/environ",)
+HIDDEN_SYSTEM_ROOT = ("/etc/shadow", "/etc/gshadow", "/etc/ssh", "/var/lib/iwd",
+                      "/etc/NetworkManager/system-connections")
+
+# Inside a hidden folder, what the assistant may still read: the public half of the keys,
+# and the two things OSYR itself tells it to read (the whole output of a trimmed command
+# and the log of the graphical session). The box covers the folder whole all the same.
+OPEN = re.compile(r"(\.pub|/known_hosts|/config|/authorized_keys|/sshd?_config|/moduli"
+                  r"|/profiles\.ini|/gpg\.conf|/prefs\.js)$")
+OPEN_OWN = re.compile(r"(^|/)\.local/state/osyr/(shell/[^/]+\.(out|err)|sway\.log)$")
+
+
+def _alt(names):
+    return "|".join(re.escape(n) for n in names)
+
+
+# Content that must not reach the conversation, wherever the file is: looked for in resolved
+# paths and in the raw text of a command that cannot be analysed
+SECRET = re.compile(
+    r"/etc/g?shadow-?\b|\.ssh/(id_[A-Za-z0-9_]+|[^/\s]*_key)(?!\.pub)\b|\.ssh/identity\b"
+    r"|/var/lib/iwd\b|/etc/NetworkManager/system-connections|wpa_supplicant[^/\s]*\.conf"
+    r"|\.gnupg/(private-keys|secring|openpgp-revocs)|\.config/osyr/(ai|permissions)\.json|\.git-credentials|\.netrc\b"
+    r"|\.mozilla/[^\s]*(logins\.json|key4\.db|cookies\.sqlite)|\.password-store|\.aws/credentials"
+    r"|/etc/ssh/ssh_host_[a-z0-9_]+_key(?!\.pub)\b|\.local/share/keyrings|\.kdbx\b"
+    r"|/proc/[^/\s]+/environ\b|/proc/kcore\b|/dev/(mem|kmem|port)\b"
+    r"|\.(bash|zsh|python|mysql|psql|node_repl)_history\b|\.lesshst\b")
+# Folders whose files are secret unless they are one of the open ones
+SECRET_DIRS = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)|^/var/lib/iwd(/|$)"
+                         r"|/\.mozilla/firefox/[^/]+(/|$)|^/etc/ssh(/|$)")
+# A folder of keys by its name, wherever it is (a copy of ~/.ssh inside another folder)
+KEY_DIR = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)")
+# What OSYR keeps for itself, in the home and in the session's folder
+OWN = re.compile(r"(^|/)(" + _alt(OWN_DIRS) + r")(/|$)"
+                 r"|(^/run/user/\d+|\$\{?XDG_RUNTIME_DIR\}?)/(" + _alt(HIDDEN_RUNTIME) + r")(/|$)"
+                 r"|\$\{?XDG_(CONFIG|DATA|STATE)_HOME\}?/(osyr|falken|containers)(/|$)")
+
+# --- LOGIN --------------------------------------------------------------------------------
+# What the shell, the session and the programs of the person read when they start
+LOGIN = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", ".zshrc", ".zprofile", ".zshenv",
+         ".inputrc", ".editrc", ".pam_environment",
+         ".config/sway", ".config/systemd", ".config/autostart", ".config/environment.d",
+         ".local/bin", ".local/share/applications", ".gitconfig", ".config/git",
+         ".ssh/authorized_keys", ".ssh/config", ".ssh/rc", ".ssh/environment")
+
+# --- SYSTEM -------------------------------------------------------------------------------
+SYSTEM = re.compile(
+    r"^/etc/(sudoers(\.d(/.*)?)?|shadow-?|gshadow-?|passwd-?|group-?|fstab|crypttab|machine-id"
+    r"|osyr/update-signers|osyr/update\.conf|pam\.d(/.*)?|security(/.*)?|ld\.so\.(conf|preload).*)$"
+    r"|^/(boot|efi)(/.*)?$|^/var/lib/osyr(/.*)?$")
+
+
+def under(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def runtime_dir():
+    return os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+
+
+def hidden(path):
+    """Is this absolute path a hidden place? "keys" (passwords and keys), "own" (what
+    OSYR keeps for itself) or None."""
+    if SECRET.search(path) or (SECRET_DIRS.search(path) and not OPEN.search(path)):
+        return "keys"
+    if OWN.search(path):
+        return None if OPEN_OWN.search(path) else "own"
+    if any(under(path, os.path.join(runtime_dir(), d)) for d in HIDDEN_RUNTIME):
+        return "own"
+    return None
+
+
+def mentions_hidden(text):
+    """Does this text (a command that cannot be analysed) name a hidden place?"""
+    return bool(SECRET.search(text) or SECRET_DIRS.search(text) or OWN.search(text))
+
+
+def login(path, home):
+    """Is this absolute path one of the places read at login?"""
+    return any(under(path, os.path.join(home, d)) for d in LOGIN)
+
+
+def system(path):
+    return bool(SYSTEM.search(path))
+
+
+def hidden_inside(folder, home, root=False):
+    """The first hidden place under this folder (an absolute path), for a program that is
+    going to walk it; None when it holds none. root: the program runs as administrator."""
+    if re.match(r"^/proc/[^/]+$", folder):
+        return folder + "/environ"
+    places = [os.path.join(home, d) for d in HIDDEN_DIRS + HIDDEN_FILES + (".mozilla/firefox",)]
+    places += [os.path.join(runtime_dir(), d) for d in HIDDEN_RUNTIME]
+    places += HIDDEN_SYSTEM + (HIDDEN_SYSTEM_ROOT if root else ())
+    return next((p for p in places if under(p, folder)), None)
+
+
+def login_note(paths, home):
+    """The line the person sees above the question when a command writes to a LOGIN place.
+    (This is the one place for that warning; its wording is still to be decided.)"""
+    short = ", ".join("~" + p[len(home):] if under(p, home) else p for p in paths)
+    return f"This changes {short}, which runs or is read every time you log in"

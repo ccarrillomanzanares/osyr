@@ -162,8 +162,8 @@ def main():
                         "os.unlink(os.path.join(box.runtime_dir(), 'osyr', 'box-started'))\n"
                         "seen = []\nreal = os.rmdir\nos.rmdir = lambda p: (seen.append(p), real(p))\n"
                         "os.getuid = lambda: mine + 1\nbox.own_runtime_folders()\nos.getuid = lambda: mine\n"
-                        "box.start()\nprint(len(seen), len(box.HIDDEN_RUNTIME))"], capture_output=True, text=True, env=ENV, cwd=HOME)
-    check("foreign-folder-replaced", p.stdout.split() == ["5", "5"] and os.path.exists(os.path.join(run, "osyr", "box-started")),
+                        "box.start()\nprint(len(seen) == len(box.HIDDEN_RUNTIME))"], capture_output=True, text=True, env=ENV, cwd=HOME)
+    check("foreign-folder-replaced", p.stdout.strip() == "True" and os.path.exists(os.path.join(run, "osyr", "box-started")),
           p.stdout + p.stderr)
 
     # Applications: the system's (never the terminal) and the box's

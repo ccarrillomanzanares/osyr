@@ -45,11 +45,11 @@ What the user sees is the same as today with `osyr` commands: the command in dim
 
 ## How a command is classified
 
-1. **Split.** The command line is split into simple commands at `|`, `&&`, `||` and `;`. Each one is classified and the strictest class wins.
-2. **Cannot be analysed → confirm.** Command substitution (`$(…)`, backticks), `eval`, `bash -c`, `xargs`, `find -exec`, here-documents, variables in the program position: the classifier does not try to be clever. The command asks for confirmation, and the block patterns are still checked against the raw text.
+1. **Split.** The command line is split into simple commands at `|`, `&&`, `||`, `;` and at a line break outside quotes. Each one is classified and the strictest class wins.
+2. **Cannot be analysed → confirm.** Command substitution (`$(…)`, backticks), `eval`, `bash -c`, `xargs`, `find -exec`, here-documents, `$'…'` quoting, a variable whose value is not known, a `cd` that cannot be followed: the classifier does not try to be clever. The command asks for confirmation, and the block patterns are still checked against the raw text.
 3. **Writes → confirm at least.** A redirection to a file (`>`, `>>`, `tee`), or `sudo` in front, makes it confirm whatever the program is.
 4. **Block patterns** are checked on every simple command, with the paths resolved (so `rm -rf ~/../../etc` is seen as `/etc`).
-5. **Pass list:** a simple command passes only if its program is in the read-only list **and** none of its arguments is a writing option (`sed -i`, `find -delete`, `journalctl --vacuum…`).
+5. **Pass list:** a simple command passes only if its program is in the read-only list **and** its options are known to change nothing but what is shown (see "Which options pass").
 6. **Everything else → confirm.**
 
 ### Pass (runs without asking)
@@ -79,11 +79,11 @@ When the question is shown, the system adds one plain line for the commands it k
 | Boot and update machinery | Writing in `/boot`, GRUB, the A/B slots, `/etc/osyr/update-signers`, `efibootmgr` | Could leave the machine unable to start or accept forged updates |
 | Privileges | Editing `/etc/sudoers*`, `/etc/shadow`, `/etc/passwd` by hand, `sudo su`, `sudo bash`, `sudo -s`, `sudo -i`, `chmod u+s` | A root shell would dodge every check. Users and passwords go through the ordinary commands (`sudo useradd`, `sudo passwd`…), which ask for confirmation; `osyr` has no command for them (decided 30 Nov 2026) |
 | Running code from the network | `curl … \| sh`, `wget -O- … \| bash` | Software is installed with `osyr ext` and `osyr box` |
-| Reading secrets | `/etc/shadow`, `~/.ssh/id_*`, wifi passwords (`/var/lib/iwd`), the browser profile, `~/.config/osyr/` provider keys, `~/.gnupg` | They would end up in the conversation, and with a remote provider on someone else's server |
+| Reading secrets | `/etc/shadow`, `~/.ssh/id_*`, wifi passwords (`/var/lib/iwd`), the browser profile, `~/.gnupg`, and what OSYR keeps for itself (`~/.config/osyr`, the saved conversations, its logs) | They would end up in the conversation, and with a remote provider on someone else's server. The full list is in "The protected places" below |
 | The agent's own guard rails | Killing or editing `osyr-chat`, the classifier, the audit log | It must not be able to switch itself off |
 | Harmful to the session | Fork bombs, `kill -9 -1`, `kill 1`, `sudo systemctl isolate`, `systemctl mask` | Shutting down and restarting are not blocked: they ask |
 
-A blocked command returns `BLOCKED` to the model with the reason and, when there is one, the `osyr` command that does it properly. The user sees a dim line: `[blocked: it would format a disk]`.
+A blocked command returns `BLOCKED` to the model with the reason and, when there is one, the `osyr` command that does it properly. The user sees a dim line: `[blocked: it would format a disk]`. One kind of block has its own code, `TOO_WIDE`: a command that would read a whole folder with a hidden place somewhere under it (see "Reading the command as bash does"). It is not run either, but the hint tells the model to name a narrower folder and try again, which for `BLOCKED` it must never do.
 
 ### Examples
 
@@ -117,7 +117,7 @@ A first version exists on the local branch `shell-draft` (not on `main`, not con
 - **Listing is not reading.** `ls ~/.ssh` passes; what is blocked is anything that would show or copy the content of a secret (`cat`, `grep -r`, `cp`, `tar`, a wildcard that matches a key).
 - **Quoting, wildcards, braces, symlinks and `cd`** are resolved before deciding: `r''m -rf ~`, `cat ~/.ssh/id_rs?`, `cd ~/.ssh; cat *` and a link to a key are all seen for what they are.
 
-What it still cannot follow, and therefore only asks about: the value of a variable (`a=rm; $a -rf ~`), a script file's content (`sh y.sh`), and what a program does with a file it is given (`python3 script.py`). In those cases the user's answer is the only protection, plus the Unix permissions.
+What it still cannot follow, and therefore only asks about: the value of a variable (`a=rm; $a -rf ~`), a script file's content (`sh y.sh`), and what a program does with a file it is given (`python3 script.py`). In those cases the user's answer is the only protection, plus the Unix permissions. (The list of what it reads more carefully since 4 December 2026 is in "Reading the command as bash does".)
 
 ## What is logged
 
@@ -157,6 +157,93 @@ For the benchmark the shell runs inside the disposable container, where `sudo` n
 - **Fixed prompt:** the estimates in this document were low. Measured: about 1,640 tokens before, about 2,000 with the shell, about 2,380 with `write` and `edit`.
 - **Not built yet:** the remote-provider question for programs whose reads the classifier cannot see, and the test in the image (`sudo` with a real password).
 
+## The protected places (4 December 2026)
+
+Until this date four pieces of OSYR each kept a list of what must be left alone, and the lists did not agree: `osyr files` read a file that `cat` was not allowed to read. Now there is one list, in `osyr/zones.py`, and the shell classifier, the write tool, `osyr files` and the box all read it. It has three sets:
+
+| Set | What is in it | The rule |
+| --- | --- | --- |
+| **Hidden** | Keys and passwords (`~/.ssh`, `~/.gnupg`, `~/.password-store`, the keyrings, `~/.netrc`, `~/.git-credentials`, `~/.aws/credentials`, the browser's saved logins, the shell's history, `/etc/shadow`, the wifi passwords). What OSYR keeps for itself: `~/.config/osyr`, `~/.local/share/osyr` (conversations, memory), `~/.local/state/osyr` (logs, copies for undo), the box's own storage. What it keeps for Falken applications: `~/.local/share/falken` and `~/.local/state/falken`. And `osyr`, `falken` and `bus` in the session's folder | Never read and never changed by the assistant, whatever the tool; covered by an empty folder in the box |
+| **Login** | `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.inputrc`, `~/.editrc`, `~/.config/sway`, `~/.config/systemd`, `~/.config/autostart`, `~/.config/environment.d`, `~/.local/bin`, `~/.local/share/applications`, `~/.gitconfig`, `~/.config/git`, `~/.ssh/authorized_keys`, `~/.ssh/config` | Read freely. A write is never done without a question, the question says that the file is read at every login, and "always" is not offered |
+| **System** | `/etc/fstab`, `/etc/passwd`, `/etc/sudoers*`, `/etc/pam.d`, `/boot`, `/var/lib/osyr`, the update's signers | Not written from the assistant |
+
+Three things to know about it:
+
+- **Names are not hidden, content is.** `ls ~/.ssh` and `du -sh ~/.local/share/osyr` pass.
+- **A few files inside a hidden folder stay readable** by the assistant: the public half of a key (`*.pub`), `known_hosts`, `~/.ssh/config`, and the two things OSYR itself tells the model to read, the whole output of a trimmed command (`~/.local/state/osyr/shell/`) and the log of the graphical session. The box covers the folder whole all the same.
+- **The box covers folders, not single files.** `~/.netrc`, `~/.git-credentials`, `~/.aws/credentials` and the history files are hidden from the assistant but still in sight of the programs in the box, and the login places are not read-only there yet. Both wait for the change in how the box is made.
+
+The copy to an external disk (`osyr backup`) keeps its own short list: it leaves keys out, and takes the conversations with it.
+
+`tests/zones_cases.py` asks the four of them about the same table of paths and fails when two disagree.
+
+## Reading the command as bash does (4 December 2026)
+
+The classifier is only as good as its reading of the command line. Where its reading and bash's differ, a command is judged as one thing and run as another. These are the rules that came out of going through the differences; the cases are in `tests/shellguard_cases.py`.
+
+- **Its own lexer.** The line is no longer split with Python's `shlex`, which reads a few things differently from bash. The classifier's lexer follows bash for quotes, backslashes, comments (only at the start of a word) and line breaks, and it knows whether a `$` is inside single quotes (text) or not (a variable).
+- **A line break ends a command**, as `;` does, and each line is classified. On top of that, a command with more than one line is never "pass": it asks, even when every line only reads. This second rule stays until the lexer has been in use for a while; a model that wants no question writes one command per call, or joins them with `;` or `&&`.
+- **Characters that do not show in the question are refused**: a carriage return, the other control characters, and the marks that change the direction of the text. The person must be able to read what they say yes to.
+- **Variables.** `$HOME`, `$USER`, `$UID` and the `XDG_…` folders are replaced by their values, which are known because the command gets the chat's own environment. Any other variable makes the command ask, whatever the program. A variable set in front of a command (`NAME=value command`, or through `env`) makes it ask too, even for `systemctl status`.
+- **`cd` and `pushd` are followed** so that the next command of the line is judged in the right folder: with their options (`-L`, `-P`, `-e`, `-@`, `--`), and only when bash will really go there. A `cd` in a pipeline or in the background changes nothing; a `cd` to a folder that does not exist fails. When the classifier cannot tell where the line goes on (`cd -`, a wildcard, an unknown variable, `popd`, `export`, `set`…), nothing after that point passes without a question.
+- **Programs that read a whole folder** (`grep -r`, `rg`, `diff -r`, `find … -exec cat`, `tar -c`, `zip -r`, `cp -r`, `rsync`) are judged by everything under the folder, not by its name. If a hidden place is under it, the command is not run and the answer is `TOO_WIDE`, naming the place and asking for a narrower folder. So `grep -r word ~` is refused and `grep -r word ~/Documents` passes. For the programs that go through links, the links inside the folder are looked at too. `/etc/shadow`, the keys of the SSH server and the wifi passwords count only for a command with `sudo`: without it the system itself refuses to read them.
+- **Deleting, moving or opening up a folder** (`rm -r`, `mv`, `chmod -R`) with a hidden place under it is blocked, as doing it to the hidden place itself is.
+- **Paths that mean something different for each process** (`/proc/<n>/cwd`, `/proc/<n>/root`, `/proc/<n>/fd`, `/dev/fd`) cannot be followed from the chat: reading through one asks. `/dev/tcp` and `/dev/udp` open a connection: reading from one asks, writing to one is blocked.
+- **`journalctl`** asks with the options that read a journal of someone else's choice or write a file (`--file`, `-D`, `--root`, `--image`, `-M`, `--cursor-file`).
+- **Long options can be shortened** (`--rot` is `--rotate`), so every check on a long option accepts any beginning of its name.
+
+## Which options pass (4 December 2026)
+
+A program that only reads can stop being one with the right option: several have an option that runs another program, and several write a file when given one argument more. The first version passed a reader "whatever its arguments" and kept a short list of the options that write. That list could never be complete, so the rule was turned round.
+
+- **A table, program by program** (`OPTIONS` in `osyr/shellguard.py`). For the readers that have such an option (`sort`, `uniq`, `xxd`, `pdftotext`, `tree`, `ss`, `file`, `date`, `rg`, `blkid`, `findmnt`, `lsof` and a few more) only the options written in the table pass, spelled in full; anything else asks. The table also says how many files the program may be given: `uniq` with a second file writes to it, and `pdftotext` writes a file unless the text is sent to `-`.
+- **The rest of the readers** (`cat`, `head`, `grep`, `ls`, `ps`, `df`, `wc`…) pass with any option. Each is named in the table as such, after reading its options in the GNU and the BusyBox program. A reader that is not in the table at all passes with no options only.
+- **`tar -t`** passes with the options that name the file and its compression, and no others. **`sed`** passes with one print, delete, quit or substitution and nothing after it. **`awk`** passes with `-F` and `-v` only, and a script that neither writes, runs, reads another file nor calls a function by a name it builds.
+- **`git`**: the verbs that read pass unless an option runs a program, opens a browser or writes a file (`--output`, `--ext-diff`, `--textconv`, `--filters`, `--open-files-in-pager`, `-O` of `grep`, `--contents`, the options of `help`). Any option in front of the verb (`-C`, `-c`, `--git-dir`, `--exec-path`) asks. `branch`, `tag`, `remote` and `config` pass only to list.
+- **`systemctl`, `journalctl`, `busctl` and their relatives** ask when an option sends the question to another machine, another copy of the system or an address (`-H`, `-M`, `--root`, `--image`, `--address`).
+- **A program named by its path** (`./ls`, `/tmp/x/cat`) is a file of that folder, whatever its name: it asks, unless the path is one of the system's own folders of programs.
+- **`ldd`** asks: it can run the file it is given.
+
+The table will not be complete either. A reader that passes still runs with the person's own permissions; the day it runs in a place where it can change nothing, a gap here costs nothing.
+
+## git and the repository's own settings (4 December 2026)
+
+A repository carries settings of its own (`.git/config`), and some of them name a program: one that watches the files, one that shows differences, one that converts a file before it is compared, one that reaches the server. git runs those programs for commands that only read, `git status` and `git diff` among them. A folder that arrived from somewhere else (an unpacked archive, a copied project) can so make a reading command run what it brought.
+
+Two defences, because neither is enough alone:
+
+- **The classifier reads the settings** of the repository the command would run in (`git_repo_runs` in `osyr/shellguard.py`). A reading git command passes only when every setting there is on a list of plain ones (the remotes' addresses, the branches, the person's name, how files are compared and shown). Any other setting, an include of another file, a hook that runs when the index is rewritten, a repository kept in another place, or a settings file it cannot read, makes the command ask, and the line above the question names the setting. The person's own repositories, made with `git init` or `git clone`, have only plain settings and pass as before.
+- **The runner gives git its own settings for the run** (`ENV` in `osyr/shell.py`): no program to watch the files, no command as a way to reach a server, and no rewriting of the index by a command that only looks. They hold even when the person says yes to the question. They are settings of that one run: the person's name for commits, their hooks and their way to reach their servers are not touched, so a commit or a push the person approves works as it does in a terminal.
+
+A repository can hold another one inside, with settings of its own that the classifier does not read. The runner tells `git status` and `git diff` not to go into it: they still say that it moved to another commit, and no longer say that files inside it changed. The options and settings that send git into it anyway (`--submodule`, `--ignore-submodules`, `--recurse-submodules`, `diff.submodule`, `status.submoduleSummary`) ask.
+
+What is not overridden at the run, because doing so breaks git's reading commands or the person's own work: the program that shows differences, the converters and the filters. For those the question is the defence.
+
+`git grep` and `git diff` with `--no-index` read plain folders: they are judged like `grep -r` and `diff -r`.
+
+## Names and addresses that leave the computer (4 December 2026)
+
+With the local model nothing the assistant reads leaves the computer, so reading asks no question. That holds only while the commands that pass send nothing out. Some of them do: looking a name up, or pinging it, sends the name itself to the network, and opening a web address sends the whole address. The assistant writes that name or address, and a text it has read can tell it what to put there.
+
+- **Lookups and `ping`** (`dig`, `nslookup`, `host`, `getent hosts`, `resolvectl query`, `ping -c`) pass when the target is a number address, this computer, or a name the person typed in this conversation. For any other name the person is asked, and the name is shown above the question. The chat hands the classifier the words the person typed (`said`); what the assistant read in files, pages or results is not among them. "Always" is not offered: the next name is another name.
+- **Their options** pass from a short list each. `dig -f`, which reads the names from a file, and a `ping` option that sets the content of the packet, ask.
+- **`resolvectl`**: `status`, `statistics` and `query` (as above) pass. `dns` and `domain` pass only to show what is set; with a value after the interface they change where names are looked up, and ask.
+- **`git ls-remote`** asks, like every git command that talks to a server.
+- **`osyr web open <address>`** asks, showing the whole address, unless the person typed its site in this conversation. Words to search for go to the search engine as before, and `web go` follows a link of the page being read: neither asks.
+
+The cost: "is google.com up?" passes, and a check the assistant thinks of by itself (`ping -c 3 google.com` when the person only said "the network is slow") now asks. `ping -c 3 8.8.8.8` passes as before.
+
+## Falken applications: only OSYR asks for the "yes" (4 December 2026)
+
+What a Falken application is asked to do goes through a host program, which answers "confirm first" for anything that changes the person's things. OSYR turns that into its own question, with what will change shown, and the model never sees what the confirmation is given with. Two side doors are closed here:
+
+- **The host called by hand.** `falken-host …` and `python -m falken…` from the shell tool are blocked with `USE_OSYR_TOOL`, next to `osyr` itself, also inside a wrapper, a `bash -c`, or a line that cannot be analysed and names them. The model is told to say what it wanted the application to do.
+- **Typing the answer.** `osyr app type` and `app key` refuse any window whose identifier starts with `falken-`, and any application so named: that window is where the person reads and answers. (The pattern that refuses terminals did not cover it.)
+
+A command of `osyr` that still asks for a confirmation after the person gave one goes back to the model as `CONFIRM_FAILED`, with nothing else in it.
+
+Not closed here: a program that the person agreed to run can still type into any window, because the session offers a virtual keyboard to every program in it. That is a matter of the session's settings, not of this classifier.
+
 ## The write tool
 
 ```
@@ -166,7 +253,7 @@ osyr files undo                  Put back the previous version of the last file 
 ```
 
 - **Why two.** Small models are reliable at "replace this text with that one" and unreliable at rewriting a long file whole. `write` is for new and short files.
-- **Where.** The same zones as the shell: the user's files ask; a single configuration file in `/etc` asks and goes through `sudo`; the system itself, secrets and the protected files are blocked. The check is the classifier's (`check_write`), not a second list.
+- **Where.** The same zones as the shell: the user's files ask; a single configuration file in `/etc` asks and goes through `sudo`; the system itself, the hidden places and the protected files are blocked. The check is the classifier's (`check_write`), not a second list. "Always" is never offered for a file that is read at every login.
 - **The question shows the change:** for `edit`, the lines that go and the lines that come, as a short diff; for `write`, the path, the size, the first lines, and "replaces a file of N lines" when it exists.
 - **Copy before changing.** The previous version goes to `~/.local/state/osyr/undo/` with the path and the time. The last 20 changes are kept. `osyr files undo` puts the last one back (and asks); a file that did not exist before is deleted by the undo.
 - **Limits.** Text only, at most 100,000 characters; `edit` fails with a clear code when `old` is missing or appears more than once, and the model reads the file again.
