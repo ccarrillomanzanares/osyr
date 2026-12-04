@@ -37,7 +37,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 
 The assistant asks before changing anything. Ask it things like "connect to my wifi", "turn the volume down", "remind me at 6 to call Ana" or "how hot is the processor?".
 
-**Questions and permissions.** When the assistant wants to change something it shows the exact command and waits: `y` runs it this time, `a` runs it and does not ask again for that kind of command in that folder (for example `git commit` in one project), and anything else is a no. Instead of answering you can type what it should do instead. `/permissions` lists what you answered "always" to, and `/permissions remove <number>` takes it back. Administrator commands always ask, and ask for your password the way `sudo` does: you type it in the terminal, the assistant never sees it, and it is remembered for a few minutes.
+**Questions and permissions.** When the assistant wants to change something it shows the exact command and waits: `y` runs it this time, `a` runs it and does not ask again for that kind of command in that folder (for example `git commit` in one project), and anything else is a no. Instead of answering you can type what it should do instead. `/permissions` lists what you answered "always" to, and `/permissions remove <number>` takes it back. Administrator commands always ask, and ask for your password the way `sudo` does: you type it in the terminal, the assistant never sees it, and it is remembered for 5 minutes. If it asks again sooner or later than you expected, that is the setting `osyr sys sudo`: `always` asks every time, `task` once for each thing you ask, `minutes` (the one that comes with OSYR) remembers it for 5 minutes. Changing it always asks for your password first.
 
 **Commands.** For what its own commands do not cover, the assistant can run ordinary Linux commands: "how much disk space is left?", "which program is using the most memory?", "move these photos to a new folder", "restart bluetooth". Commands that only look run at once. Some never run from the assistant, whatever it or anyone says: erasing or formatting disks, changing the boot or the system itself, reading your keys and passwords, and turning off its own protections. If you need one of those, type it yourself in a terminal. Every command it asks for is written to `~/.local/state/osyr/shell.log`, which stays on your computer.
 
@@ -169,6 +169,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr sys selftest` | test the hardware |
 | `osyr-hwtest` | guided test of this computer (about 10 minutes: model, vision, browser, USB, battery...; asks a few questions) and send the result |
 | `osyr sys thermal`, `osyr sys power` | temperature and battery |
+| `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
 | `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |

@@ -2,7 +2,8 @@
 
 The design is in docs/SHELL-DESIGN.md. What may run is decided before, by
 shellguard and by the person's answer in osyr-chat; this module only runs it:
-as the user, with bash, without a keyboard, with a time limit, with the same
+as the user, with bash, without a keyboard (and, unless it is an administrator command,
+without a terminal), with a time limit, with the same
 English output whatever the system language, and with the output trimmed for
 the model and saved whole to a file.
 """
@@ -36,16 +37,25 @@ def trim(text, limit):
 
 
 def _child():
-    # Its own process group (to stop it whole on a timeout) inside the chat's
-    # terminal session (so sudo finds the password the user typed a moment ago).
     # A program that tries to read the keyboard gets an error instead of stopping.
-    os.setpgid(0, 0)
     signal.signal(signal.SIGTTIN, signal.SIG_IGN)
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
 
 
-def run(command, cwd, timeout=None):
-    """Runs it and returns (result for the model, new current folder)."""
+def _child_admin():
+    # An administrator command (the person said yes and typed the password for it) stays in
+    # the chat's terminal session, so that sudo finds the password just typed. Its own
+    # process group, to stop it whole on a timeout.
+    os.setpgid(0, 0)
+    _child()
+
+
+def run(command, cwd, timeout=None, admin=False):
+    """Runs it and returns (result for the model, new current folder).
+    admin: the command was approved as an administrator command. Any other command starts in
+    a new session with no controlling terminal: it cannot use the password sudo remembers for
+    the chat's window, nor open /dev/tty to write on it. Either way the command leads its own
+    process group (in the second case, the whole session), which a timeout kills."""
     try:
         limit = max(1, min(int(timeout or TIMEOUT), TIMEOUT_MAX))
     except (TypeError, ValueError):
@@ -63,7 +73,9 @@ def run(command, cwd, timeout=None):
         try:
             p = subprocess.Popen(["bash", "-c", script, "osyr-shell"], cwd=cwd,
                                  env={**os.environ, **ENV, "OSYR_CWD_FILE": cwd_path},
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err, preexec_fn=_child)
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                 **({"preexec_fn": _child_admin} if admin else
+                                    {"start_new_session": True, "preexec_fn": _child}))
         except OSError as e:
             return {"ok": False, "code": "SHELL_FAILED", "data": {"error": str(e)}}, cwd
         try:

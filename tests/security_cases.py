@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""OSYR — cases for how root is reached: lib/shell.py (a command with no terminal of its own),
+lib/security.py (osyr sys sudo), the sudoers files, the full paths in osyr-automount and
+the `-I` of every Python that can run as root.
+
+Usage: tests/security_cases.py     prints the cases that fail; exit code 1 if any. No root needed.
+What needs the real sudo is in tests/vm-checks.sh (sections [sudo-memory], [sudo-setting], [sudo-path]).
+"""
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import pty
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+LIB = os.path.join(OVERLAY, "usr", "lib", "osyr")
+TMP = tempfile.mkdtemp(prefix="osyr-security-")
+HOME = os.path.join(TMP, "home")
+os.makedirs(HOME)
+SUDO_LOG = os.path.join(TMP, "sudo.log")
+FAKE_SUDO = os.path.join(TMP, "sudo")
+CONF = os.path.join(TMP, "security.conf")
+# A pretend sudo: writes down what it was asked, and says yes (-v fails if a file says so)
+with open(FAKE_SUDO, "w") as f:
+    f.write(f"""#!/bin/sh
+echo "$*" >> {SUDO_LOG}
+[ "$1" = -v ] && [ -e {TMP}/no-password ] && exit 1
+case "$*" in *--elevated*) echo '{{"ok": true, "code": "OK", "data": {{}}, "hint": null, "confirm": null}}' ;; esac
+exit 0
+""")
+os.chmod(FAKE_SUDO, 0o755)
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_STATE_HOME=os.path.join(HOME, ".state"),
+                  XDG_CONFIG_HOME=os.path.join(HOME, ".config"),
+                  OSYR_TEST_SUDO=FAKE_SUDO, OSYR_SECURITY_CONF=CONF)
+sys.path.insert(0, LIB)
+from osyr import cli, image, security, shell  # noqa: E402
+
+FAILED, COUNT = [], [0]
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name} {detail}")
+
+
+def sudo_calls():
+    try:
+        lines = open(SUDO_LOG).read().splitlines()
+    except OSError:
+        lines = []
+    open(SUDO_LOG, "w").close()
+    return lines
+
+
+def set_conf(value):
+    if value is None:
+        if os.path.exists(CONF):
+            os.unlink(CONF)
+    else:
+        open(CONF, "w").write(f"# test\nSUDO_PASSWORD={value}\n")
+    security._state["typed"] = False
+    sudo_calls()
+
+
+def alive(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+# --- a command with no terminal of its own (lib/shell.py) -------------------------------------
+
+CHILD = r"""
+import json, sys
+sys.path.insert(0, %r)
+from osyr import shell
+out = {}
+cmd = 'cut -d" " -f6,7 /proc/$$/stat; ( : < /dev/tty ) 2>/dev/null && echo tty-open || echo tty-closed'
+for admin in (False, True):
+    res, _ = shell.run(cmd, %r, admin=admin)
+    out[str(admin)] = res["data"]["stdout"].split()
+mine = open("/proc/self/stat").read().rsplit(")", 1)[1].split()
+out["me"] = [mine[3], mine[4]]          # session, controlling terminal
+json.dump(out, open(%r, "w"))
+"""
+
+
+def under_a_terminal():
+    """Runs shell.run in a process that has a controlling terminal (a pty), as the chat has."""
+    result = os.path.join(TMP, "tty-result.json")
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-B", "-c", CHILD % (LIB, HOME, result)])
+    try:
+        while os.read(fd, 4096):
+            pass
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    try:
+        return json.load(open(result))
+    except (OSError, ValueError):
+        return None
+
+
+def shell_cases():
+    got = under_a_terminal()
+    check("shell-run-under-terminal", got is not None, "the child did not finish")
+    if got:
+        me_sid, me_tty = got["me"]
+        no_admin, admin = got["False"], got["True"]
+        check("plain-command-own-session", no_admin[:1] != [me_sid] and no_admin[0] == no_admin[0], str(got))
+        check("plain-command-no-terminal", no_admin[1] == "0" and no_admin[2] == "tty-closed", str(got))
+        check("admin-command-chat-session", admin[0] == me_sid and admin[1] == me_tty and me_tty != "0"
+              and admin[2] == "tty-open", str(got))
+    # A timeout kills the whole group, with what the command started
+    for admin in (False, True):
+        pids = os.path.join(TMP, f"pids-{admin}")
+        res, _ = shell.run(f"sleep 300 & echo $! >> {pids}; sleep 300 & echo $! >> {pids}; wait", HOME,
+                           timeout=1, admin=admin)
+        time.sleep(0.5)
+        started = [int(x) for x in open(pids).read().split()]
+        check(f"timeout-kills-group-admin-{admin}", res["code"] == "TIMEOUT" and len(started) == 2
+              and not any(alive(p) for p in started), f"{res['code']} {started}")
+    # The environment of the command is as before (nothing of the chat's terminal state leaks in)
+    res, _ = shell.run("echo $LC_ALL $TERM", HOME)
+    check("shell-env-unchanged", res["data"]["stdout"].strip() == "C dumb", str(res))
+
+
+# --- the setting (lib/security.py) --------------------------------------------------------------
+
+def setting_cases():
+    P = security.parse
+    check("parse-values", [P(f"SUDO_PASSWORD={v}\n") for v in ("always", "task", "minutes")]
+          == ["always", "task", "minutes"])
+    check("parse-default", P("") == "minutes" and P(None) == "minutes" and P("# SUDO_PASSWORD=always\n") == "minutes")
+    check("parse-quotes-comments", P('SUDO_PASSWORD="Task"  # why\n') == "task")
+    check("parse-bad-is-strictest", P("SUDO_PASSWORD=never\n") == "always" and P("SUDO_PASSWORD=\n") == "always")
+    check("parse-last-wins", P("SUDO_PASSWORD=always\nSUDO_PASSWORD=task\n") == "task")
+    set_conf(None)
+    check("setting-no-file", security.setting() == "minutes")
+    check("shipped-value", security.parse(open(os.path.join(OVERLAY, "etc", "osyr", "security.conf")).read()) == "minutes")
+    set_conf("task")
+    check("setting-from-file", security.setting() == "task")
+    path = os.path.join(TMP, "written.conf")
+    security.write("always", path)
+    check("write-roundtrip", security.parse(open(path).read()) == "always"
+          and stat.S_IMODE(os.stat(path).st_mode) == 0o644)
+
+    # What sudo is asked, for each value
+    set_conf("always")
+    ok = security.verify()
+    security.after_command()
+    check("always-forgets-each-command", ok and sudo_calls() == ["-k", "-v", "-k"])
+    set_conf("task")
+    security.verify()
+    security.after_command()
+    security.verify()
+    check("task-asks-once-per-turn", sudo_calls() == ["-k", "-v", "-v"])
+    security.turn_ended()
+    check("task-forgets-at-turn-end", sudo_calls() == ["-k"])
+    security.verify()
+    check("task-asks-again-next-turn", sudo_calls() == ["-k", "-v"])
+    security.outside_content_read()
+    check("task-forgets-on-outside-content", sudo_calls() == ["-k"])
+    set_conf("minutes")
+    security.verify()
+    security.after_command()
+    security.turn_ended()
+    security.outside_content_read()
+    check("minutes-leaves-sudo-alone", sudo_calls() == ["-v"])
+    set_conf("task")  # nothing was typed in this turn: nothing to forget
+    security.turn_ended()
+    check("nothing-typed-nothing-forgotten", sudo_calls() == [])
+    open(os.path.join(TMP, "no-password"), "w").close()
+    set_conf("minutes")
+    check("verify-fails-without-password", security.verify() is False and security._state["typed"] is False)
+
+    # osyr sys sudo
+    check("cli-knows-it", cli.validate(["sys", "sudo"]) is None and cli.validate(["sys", "sudo", "task"]) is None
+          and cli.validate(["sys", "sudo", "never"]))
+    set_conf("task")
+    args = cli.build_parser().parse_args(["sys", "sudo"])
+    res = args.func(args)
+    check("show-says-value", res.ok and res.data["sudo_password"] == "task" and "task" in res.text
+          and "osyr sys sudo always|task|minutes" in res.text, res.text)
+    # Not root: sudo -k first, then the password is asked, then root writes it, then sudo forgets again
+    set_conf("minutes")
+    os.unlink(os.path.join(TMP, "no-password"))
+    args = cli.build_parser().parse_args(["sys", "sudo", "always"])
+    res = args.func(args)
+    check("change-asks-first", res.ok and sudo_calls() == ["-k", "-v", "-n /usr/bin/osyr sys sudo always --elevated --json", "-k"],
+          f"{res.text}")
+    # Even when the setting is already always: the password is asked
+    set_conf("always")
+    args.func(args)
+    check("change-asks-whatever-the-value", sudo_calls()[:2] == ["-k", "-v"])
+    open(os.path.join(TMP, "no-password"), "w").close()
+    res = args.func(args)
+    check("change-refused-without-password", not res.ok and res.code == "SUDO_FAILED"
+          and not any("--elevated" in c for c in sudo_calls()), str(res.code))
+    os.unlink(os.path.join(TMP, "no-password"))
+    # The root half writes only when started by the other half
+    real = security.os.geteuid
+    security.os.geteuid = lambda: 0
+    try:
+        set_conf("minutes")
+        args = cli.build_parser().parse_args(["sys", "sudo", "task"])
+        res = args.func(args)
+        check("root-half-refuses-alone", not res.ok and res.code == "RUN_WITHOUT_SUDO" and security.setting() == "minutes")
+        args = cli.build_parser().parse_args(["sys", "sudo", "task", "--elevated"])
+        res = args.func(args)
+        check("root-half-writes", res.ok and security.setting() == "task", str(res.text))
+    finally:
+        security.os.geteuid = real
+    set_conf(None)
+
+
+# --- osyr-chat: what it asks, and how it runs an administrator command ---------------------------
+
+def chat_cases():
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_sec", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_sec", loader))
+    loader.exec_module(chat)
+    asked = []
+
+    def ask(question, always=None):
+        asked.append((question, always))
+        return "no", ""
+    chat.ask = ask
+    chat.oshell.add({"osyr": "sys sudo always"})  # an old "always" saved for this very command
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = chat.run_osyr("osyr sys sudo always")
+    check("setting-change-never-always", asked == [("Run 'osyr sys sudo always'?", None)] and res["code"] == "USER_DECLINED",
+          f"{asked} {res}")
+    check("setting-query-is-read-only", chat.is_read_only(["sys", "sudo"]) and not chat.is_read_only(["sys", "sudo", "task"]))
+    asked.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.run_osyr("osyr sys sudo")
+    check("setting-query-not-asked", asked == [])
+
+    # An administrator command runs as one (the chat's session); any other does not
+    seen = []
+    chat.oshell.run = lambda command, cwd, timeout=None, admin=False: (seen.append((command, admin)) or
+                                                                          {"ok": True, "code": "OK", "data": {}}, cwd)
+    chat.ask = lambda question, always=None: ("yes", "")
+    chat.sudo_ready = lambda: True
+    sess = types.SimpleNamespace(cwd=HOME, provider={"local": True, "name": "local"})
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.run_shell("sudo systemctl restart bluetooth", sess)
+        chat.run_shell("mkdir ~/x", sess)
+        chat.run_shell("ls", sess)
+    check("admin-flag-follows-classifier", seen == [("sudo systemctl restart bluetooth", True), ("mkdir ~/x", False), ("ls", False)],
+          str(seen))
+
+    # The turn's end forgets what was typed for it (with "task")
+    set_conf("task")
+    security._state["typed"] = True
+    chat.complete = lambda messages, s: ("done", [])
+    sess = types.SimpleNamespace(
+        cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
+        ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None)
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.turn([{"role": "system", "content": "test"}], sess, "question")
+    check("turn-end-forgets-password", sudo_calls() == ["-k"])
+    check("chat-uses-its-sudo-path", all("subprocess.run([\"sudo\"" not in line for line in
+                                         open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read().splitlines()))
+    set_conf(None)
+
+
+# --- sudoers (0.4, 0.15) --------------------------------------------------------------------------
+
+def sudoers_cases():
+    d = os.path.join(OVERLAY, "etc", "sudoers.d")
+    defaults = open(os.path.join(d, "00-osyr-defaults")).read()
+    lines = [x.strip() for x in defaults.splitlines() if x.strip() and not x.startswith("#")]
+    check("defaults-lines", sorted(lines) == sorted([
+        'Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"', "Defaults env_reset", "Defaults use_pty",
+        "Defaults timestamp_type=tty", "Defaults timestamp_timeout=5"]), str(lines))
+    check("defaults-first", sorted(os.listdir(d))[0] == "00-osyr-defaults")
+    rules = {}
+    for name in os.listdir(d):
+        rules[name] = [x.strip() for x in open(os.path.join(d, name)).read().splitlines()
+                       if x.strip() and not x.startswith("#") and not x.startswith("Defaults")]
+    cron = rules["zz-osyr-cron"]
+    check("cron-rule-for-osyr", cron == ["osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-crontab"], str(cron))
+    check("passwordless-rules-name-the-user", all(r.startswith("osyr ") for n in rules if n.startswith("zz-")
+                                                   for r in rules[n]), str(rules))
+    crontab = open(os.path.join(OVERLAY, "usr", "bin", "crontab")).read()
+    check("crontab-calls-sudo-by-path", "exec sudo" not in crontab and crontab.count("/usr/bin/sudo -n") == 2)
+
+
+# --- full paths in osyr-automount (0.15) --------------------------------------------------------------
+
+def automount_cases():
+    path = os.path.join(LIB, "osyr-automount")
+    loader = importlib.machinery.SourceFileLoader("osyr_automount", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_automount", loader))
+    loader.exec_module(mod)
+    planted = os.path.join(TMP, "planted")
+    os.makedirs(planted)
+    marker = os.path.join(TMP, "planted-ran")
+    for name in ("findmnt", "umount", "sync", "lsblk", "blkid", "mount", "systemctl", "python3"):
+        with open(os.path.join(planted, name), "w") as f:
+            f.write(f"#!/bin/sh\necho {name} >> {marker}\n")
+        os.chmod(os.path.join(planted, name), 0o755)
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = planted + ":" + old_path
+    os.environ.pop("OSYR_TEST_BIN", None)
+    try:
+        check("tools-are-full-paths", all(os.path.isabs(mod.tool(n)) and not mod.tool(n).startswith(planted)
+                                          for n in ("findmnt", "umount", "sync", "lsblk", "blkid", "mount", "systemctl")),
+              str([mod.tool(n) for n in ("findmnt", "umount", "sync")]))
+        mod.BASE = os.path.join(TMP, "media")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.eject("nothing-here")
+            mod.remove("sdz9")
+        check("eject-used-no-planted-program", rc == 1 and "not connected" in err.getvalue() and not os.path.exists(marker),
+              f"{rc} {err.getvalue()} {open(marker).read() if os.path.exists(marker) else ''}")
+    finally:
+        os.environ["PATH"] = old_path
+    fake = os.path.join(TMP, "fakebin")
+    os.makedirs(fake)
+    open(os.path.join(fake, "findmnt"), "w").write("#!/bin/sh\necho /dev/sdq1\n")
+    os.chmod(os.path.join(fake, "findmnt"), 0o755)
+    os.environ["OSYR_TEST_BIN"] = fake
+    try:
+        check("test-bin-override", mod.tool("findmnt") == os.path.join(fake, "findmnt")
+              and not mod.tool("umount").startswith(fake))
+    finally:
+        del os.environ["OSYR_TEST_BIN"]
+
+
+# --- Python started by root loads nothing from the folder it is in (0.3) -----------------------------
+
+EXPECT_I = "#!/usr/bin/python3 -I"
+ENTRY_POINTS = ["usr/bin/" + n for n in ("osyr", "osyr-chat", "osyr-firstboot", "osyr-gpu-probe", "osyr-help",
+                                          "osyr-hwtest", "osyr-install", "osyr-status", "osyr-voice")] \
+    + ["usr/lib/osyr/osyr-automount", "usr/lib/osyr/osyr-diskwatch"]
+# Safe to start here, and quick: (script, arguments). The others are only read (the first line).
+STARTABLE = [("usr/bin/osyr", ["--help"]), ("usr/bin/osyr-install", ["--help"]), ("usr/bin/osyr-hwtest", ["--help"]),
+             ("usr/lib/osyr/osyr-automount", []), ("usr/bin/osyr-voice", []), ("usr/bin/osyr-help", ["--plain"])]
+
+
+def python_cases():
+    for rel in ENTRY_POINTS:
+        first = open(os.path.join(OVERLAY, rel)).readline().rstrip("\n")
+        check(f"shebang-{os.path.basename(rel)}", first == EXPECT_I, first)
+    # Every other place that starts a Python in the tree has -I too
+    bad = []
+    for base in ("usr/bin", "usr/lib/osyr", "etc"):
+        for dirpath, _, files in os.walk(os.path.join(OVERLAY, base)):
+            for name in files:
+                full = os.path.join(dirpath, name)
+                if name.endswith((".md", ".pyc")) or name in ("procname.py", "shellguard.py"):
+                    continue
+                try:
+                    lines = open(full, encoding="utf-8").read().splitlines()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for n, line in enumerate(lines, 1):
+                    s = line.strip()
+                    if s.startswith("#") and not s.startswith("#!"):
+                        continue
+                    if s.startswith("#!"):
+                        continue
+                    if (re.search(r'sys\.executable,\s*"(?!-I)', line) or re.search(r'"python3?",\s*"(?!-I")', line)
+                            or re.search(r"\bpython3?\s+(?!-I\b)(-\S+|[\w./-]+\.py)", line)):
+                        bad.append(f"{os.path.relpath(full, OVERLAY)}:{n}: {s[:80]}")
+    check("every-python-start-has-I", not bad, "; ".join(bad[:6]))
+    # The one image.py starts as root, as the tests see it
+    seen = []
+    real_run = image.subprocess.run
+    image.subprocess.run = lambda argv, *a, **k: (seen.append(argv) or types.SimpleNamespace(stdout="", stderr="", returncode=1))
+    try:
+        image.sync_code(os.path.join(TMP, "dst"))
+    except image.ImageError:
+        pass
+    finally:
+        image.subprocess.run = real_run
+    check("sync-code-starts-python-isolated", seen and seen[0][1] == "-I", str(seen[:1])[:120])
+    chat_src = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
+    check("relaunch-isolated", chat_src.count('[sys.executable, "-I"') == 2)
+    # A folder holding json.py and subprocess.py: the control shows they would run without -I
+    plant = os.path.join(TMP, "plant")
+    os.makedirs(plant)
+    marker = os.path.join(TMP, "plant-ran")
+    for name in ("json", "subprocess"):
+        with open(os.path.join(plant, name + ".py"), "w") as f:
+            f.write(f"open({marker!r}, 'a').write('{name}\\n')\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env.update(OSYR_LIB=LIB, OSYR_HELP=os.path.join(OVERLAY, "usr", "share", "osyr", "help.md"), HOME=HOME)
+    subprocess.run([sys.executable, "-c", "import json"], cwd=plant, env=env, capture_output=True)
+    check("control-planted-module-runs-without-I", os.path.exists(marker))
+    os.unlink(marker)
+    subprocess.run([sys.executable, "-I", "-c", "import json, subprocess"], cwd=plant, env=env, capture_output=True)
+    check("control-I-ignores-the-folder", not os.path.exists(marker))
+    for rel, args in STARTABLE:
+        script = os.path.join(OVERLAY, rel)
+        flags = open(script).readline().split()[1:]    # what the first line asks of the interpreter
+        try:
+            subprocess.run([sys.executable, *flags, script, *args], cwd=plant, env=env, capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
+        check(f"planted-modules-not-run-{os.path.basename(rel)}", not os.path.exists(marker),
+              open(marker).read() if os.path.exists(marker) else "")
+        if os.path.exists(marker):
+            os.unlink(marker)
+
+
+def main():
+    shell_cases()
+    setting_cases()
+    chat_cases()
+    sudoers_cases()
+    automount_cases()
+    python_cases()
+    total = COUNT[0]
+    print(f"{total - len(FAILED)}/{total} cases pass")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

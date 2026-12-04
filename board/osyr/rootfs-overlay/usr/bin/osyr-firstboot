@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — first start: language, keyboard, time zone, own password, network
 and where the assistant's model should run. Started by sway before the chat as long as
 ~/.local/state/osyr/firstboot-done does not exist. Enter keeps each value as is.

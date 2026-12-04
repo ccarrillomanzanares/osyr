@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — swaybar status line: model, network, battery, temperature, free RAM and time.
 
 A single long-running process (it does not start an interpreter every 5 s). The
@@ -18,7 +18,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, net, notify, thermal, voice  # noqa: E402
+from osyr import ai as aiconf, audio, net, notify, security, thermal, voice  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
 LLAMA = "http://127.0.0.1:{}/health".format(os.environ.get("OSYR_LLAMA_PORT", "8083"))
@@ -101,7 +101,7 @@ def battery_alert(name, cap, st):
         if time.monotonic() >= SUSPEND_AT[name]:
             del SUSPEND_AT[name]
             # sudo: without polkit, logind does not let osyr suspend (sudoers.d/zz-osyr-power)
-            r = subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "suspend"], capture_output=True, text=True)
+            r = subprocess.run([security.SUDO, "-n", "/usr/bin/systemctl", "suspend"], capture_output=True, text=True)
             if r.returncode != 0:
                 notify.send("Could not suspend", "Save your work and plug in the charger: "
                             "the battery is empty.", "critical")

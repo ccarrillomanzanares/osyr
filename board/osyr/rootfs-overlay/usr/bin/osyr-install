@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — disk installer. It runs from the USB and ERASES THE WHOLE DISK.
 
 Resulting disk (MBR, like the USB: boots the same on BIOS and UEFI):

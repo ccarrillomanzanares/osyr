@@ -1,0 +1,10 @@
+# OSYR: sudo's own settings, written out here so that they do not depend on what the sudo
+# package happens to ship. The name sorts first, so that every rule after it is read with them.
+# A fixed PATH for everything sudo starts (the caller's is never used), a clean environment,
+# a terminal of its own for the command, and a password remembered for one terminal only
+# and for five minutes at most (osyr sys sudo can make the assistant ask more often).
+Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+Defaults env_reset
+Defaults use_pty
+Defaults timestamp_type=tty
+Defaults timestamp_timeout=5

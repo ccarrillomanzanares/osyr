@@ -907,6 +907,39 @@ if pid == 0:
 out, sent, end = b"", False, time.time() + 30
 while time.time() < end:
     if select.select([fd], [], [], 0.2)[0]:
+# --- [sudo-ticket] What sudo remembers and who can use it: the chat's own functions in a new terminal ------
+# (4 Dec 2026) A command that is not an administrator command has no terminal and no session in common
+# with the chat, so it cannot use the password sudo remembers; how long that password is remembered for
+# the administrator commands is /etc/osyr/security.conf (osyr sys sudo). Each case below is a fresh
+# terminal, where sudo remembers nothing; "the person" is sudo -n typed in that same terminal.
+cat > /tmp/sudo-drive.py <<'PYEOF'
+import json, os, pty, re, select, subprocess, sys, time
+CHILD = r"""
+import importlib.machinery, importlib.util, json, os, subprocess, sys, types
+sys.path.insert(0, "/usr/lib/osyr")
+l = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", l)); l.exec_module(m)
+sess = types.SimpleNamespace(cwd=os.path.expanduser("~"), provider={"local": True, "name": "local"})
+for step in json.loads(sys.argv[1]):
+    if step == "@turn-end":
+        m.security.turn_ended()
+    elif step == "@person":     # the person's own terminal, in the chat's window
+        print("PERSON %d" % subprocess.run(["/usr/bin/sudo", "-n", "true"], capture_output=True).returncode, flush=True)
+    else:
+        name, command = ("osyr", step[5:]) if step.startswith("osyr ") else ("shell", step)
+        print("RESULT " + m.run_tool({"id": "", "name": name, "arguments": json.dumps({"command": command})}, sess), flush=True)
+print("DONE", flush=True)
+"""
+def drive(steps, answers, timeout=240):
+    """steps: see CHILD; answers: what to type, in order, when a question ("ask") or the password ("pw") shows."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("python3", ["python3", "-B", "-c", CHILD, json.dumps(steps)])
+    buf, seen, answers, end = b"", 0, list(answers), time.time() + timeout
+    pats = {"ask": rb"\[y/(a/)?N\] $", "pw": rb"[Pp]assword[^\n]*: ?$"}
+    while time.time() < end and not re.search(rb"DONE\r?\n", buf):
+        if not select.select([fd], [], [], 1)[0]:
+            continue
         try:
             d = os.read(fd, 4096)
         except OSError:
@@ -960,6 +993,147 @@ ty=$(sed -n 's/.*copy \(\/tmp\/[^ ]*\.tar\.gz\) by hand.*/\1/p' /tmp/diag-report
     fail diag-yes-uploads "rc=$rc $(tail -3 /tmp/diag-report/yes.out | tr '\n' ' ')"
 rm -f "$ty" "$SL/shell.log" "$SL/vmcheck-new.log"; unset OSYR_DIAG_CONF
 rm -rf /tmp/diag-report
+        buf += d
+        if answers and re.search(pats[answers[0][0]], buf[seen:]):
+            time.sleep(0.5)
+            os.write(fd, answers.pop(0)[1].encode() + b"\n")
+            seen = len(buf)
+    time.sleep(0.5)
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    text = buf.decode(errors="replace")
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("RESULT "):
+            try:
+                out.append(json.loads(line[7:]))
+            except ValueError:
+                out.append({"code": "BAD_RESULT"})
+        elif line.startswith("PERSON "):
+            out.append(int(line[7:]))
+    return out, text, list(answers)
+def setting(value):
+    subprocess.run(["sudo", "-S", "-p", "", "sh", "-c", f"printf 'SUDO_PASSWORD={value}\\n' > /etc/osyr/security.conf"],
+                   input=pw + "\n", text=True)
+def show(name, ok, out, text):
+    print(("PASS " + name) if ok else f"FAIL {name}: {json.dumps(out)[:240]} | {' '.join(text.split())[-200:]}")
+pw = sys.argv[1]
+Y, P = ("ask", "y"), ("pw", pw)
+probe = "sh /tmp/probe-sudo.sh"
+# minutes (as shipped): remembered after the first; a plain command in the same window cannot use it
+setting("minutes")
+out, text, left = drive(["sudo true", "@person", probe, "@person", "sudo -n true"], [Y, P, Y, Y])
+show("sudo-minutes", len(out) == 5 and out[0].get("ok") and out[1] == 0 and out[3] == 0 and out[4].get("ok"), out, text)
+show("sudo-plain-command-cannot-use-it", len(out) == 5 and "SUDO-REFUSED" in out[2]["data"]["stdout"]
+     and "TTY-CLOSED" in out[2]["data"]["stdout"], out, text)
+# always: forgotten at once; the next administrator command asks again
+setting("always")
+out, text, left = drive(["sudo true", "@person", "sudo true", "@person"], [Y, P, Y, P])
+show("sudo-always", len(out) == 4 and out[0].get("ok") and out[1] != 0 and out[2].get("ok") and out[3] != 0 and not left, out, text)
+# task: once for the turn, forgotten when the turn ends
+setting("task")
+out, text, left = drive(["sudo true", "@person", "sudo true", "@turn-end", "@person", "sudo true"], [Y, P, Y, Y, P])
+show("sudo-task", len(out) == 5 and out[0].get("ok") and out[1] == 0 and out[2].get("ok") and out[3] != 0
+     and out[4].get("ok") and not left, out, text)
+# Changing the setting from the chat: a yes/no question (never "always"), then the password again, a moment after one
+setting("minutes")
+out, text, left = drive(["sudo true", "osyr sys sudo task"], [Y, P, Y, P])
+show("sudo-setting-asks-password-again", len(out) == 2 and out[1].get("ok") and not left
+     and "SUDO_PASSWORD=task" in open("/etc/osyr/security.conf").read(), out, text)
+show("sudo-setting-no-always", bool(re.search(r"Run 'osyr sys sudo task'\? \[y/N\]", text)), out, text)
+# A wrong password three times: nothing is changed
+out, text, left = drive(["osyr sys sudo always"], [Y] + [("pw", "wrong-" + pw)] * 3)
+show("sudo-setting-wrong-password", len(out) == 1 and out[0].get("code") == "SUDO_FAILED"
+     and "SUDO_PASSWORD=task" in open("/etc/osyr/security.conf").read(), out, text)
+# Answering "always" to the question is a no
+out, text, left = drive(["osyr sys sudo always"], [("ask", "a")])
+show("sudo-setting-always-is-no", len(out) == 1 and out[0].get("code") == "USER_DECLINED"
+     and "SUDO_PASSWORD=task" in open("/etc/osyr/security.conf").read(), out, text)
+# Reading it asks nothing
+out, text, left = drive(["osyr sys sudo"], [])
+show("sudo-setting-read", len(out) == 1 and out[0].get("ok") and out[0]["data"].get("sudo_password") == "task"
+     and "[y/" not in text, out, text)
+setting("minutes")
+PYEOF
+cat > /tmp/probe-sudo.sh <<'EOF'
+#!/bin/sh
+sudo -n true 2>/dev/null && echo SUDO-WORKED || echo SUDO-REFUSED
+( : < /dev/tty ) 2>/dev/null && echo TTY-OPEN || echo TTY-CLOSED
+EOF
+python3 -B /tmp/sudo-drive.py "$PW" 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/sudo-drive.out
+[ "$(wc -l < /tmp/sudo-drive.out)" = 9 ] && cat /tmp/sudo-drive.out || \
+    fail sudo-ticket-in-terminal "$(python3 -B /tmp/sudo-drive.py "$PW" 2>&1 | tail -3 | tr '\n' ' ')"
+S sh -c "printf 'SUDO_PASSWORD=minutes\n' > /etc/osyr/security.conf"
+[ "$(stat -c '%a %U:%G' /etc/osyr/security.conf)" = "644 root:root" ] && ! (echo x >> /etc/osyr/security.conf) 2>/dev/null \
+    && pass sudo-setting-file-root || fail sudo-setting-file-root "$(stat -c '%a %U:%G' /etc/osyr/security.conf)"
+# Typed by the person in their own terminal: unaffected by any of this
+sudo -k; echo "$PW" | sudo -S -p "" true 2>/dev/null && sudo -n true && pass sudo-own-terminal || fail sudo-own-terminal "sudo -n after typing the password"
+sudo -k
+
+# --- [sudo-path] sudo's own settings, and nothing planted in PATH runs as root (0.15) -------------------------
+# sudo -V lists the PATH it puts in place of the caller's: it must be there whatever the package ships
+sv=$(S sudo -V 2>&1)
+echo "$sv" | grep -q "^Value to override user's \$PATH with: /usr/sbin:/usr/bin:/sbin:/bin$" && pass sudo-secure-path || \
+    fail sudo-secure-path "$(echo "$sv" | grep -i 'path' | head -3 | tr '\n' ' ')"
+sl=$(S sudo -l 2>&1)
+miss=""; for d in env_reset use_pty timestamp_type=tty 'timestamp_timeout=5'; do echo "$sl" | grep -q "$d" || miss="$miss $d"; done
+[ -z "$miss" ] && pass sudo-defaults || fail sudo-defaults "missing:$miss"
+[ "$(stat -c '%a %U:%G' /etc/sudoers.d/00-osyr-defaults)" = "440 root:root" ] && S visudo -c >/dev/null 2>&1 && pass sudoers-valid || \
+    fail sudoers-valid "$(stat -c '%a %U:%G' /etc/sudoers.d/00-osyr-defaults) $(S visudo -c 2>&1 | tail -2 | tr '\n' ' ')"
+sp=$(echo "$PW" | PATH=/tmp/x:$PATH sudo -S -p "" sh -c 'echo $PATH')
+[ "$sp" = /usr/sbin:/usr/bin:/sbin:/bin ] && pass sudo-path-replaced || fail sudo-path-replaced "the command got PATH=$sp"
+sudo -k
+# Planted programs at the front of PATH; each of the three passwordless rules is used once
+rm -rf /tmp/plant; mkdir /tmp/plant
+for p in python3 findmnt umount sync lsblk blkid mount systemctl; do
+    printf '#!/bin/sh\necho %s >> /tmp/plant/ran\n' "$p" > /tmp/plant/$p; chmod 755 /tmp/plant/$p
+done
+PATH=/tmp/plant:$PATH sh -c 'findmnt; python3 --version' >/dev/null 2>&1
+[ -e /tmp/plant/ran ] && pass plant-control || fail plant-control "a planted program did not run even without sudo"
+rm -f /tmp/plant/ran
+PATH=/tmp/plant:$PATH crontab -l >/dev/null 2>&1
+PATH=/tmp/plant:$PATH sudo -n /usr/lib/osyr/osyr-crontab -l >/dev/null 2>&1
+PATH=/tmp/plant:$PATH sudo -n /usr/lib/osyr/osyr-automount eject nothing-here >/dev/null 2>&1; r=$?
+# (the third rule is only listed, not run: running it would suspend this machine)
+PATH=/tmp/plant:$PATH sudo -n -l /usr/bin/systemctl suspend >/dev/null 2>&1; l=$?
+[ ! -e /tmp/plant/ran ] && [ "$r" = 1 ] && [ "$l" = 0 ] && pass plant-not-run || \
+    fail plant-not-run "ran: $(cat /tmp/plant/ran 2>/dev/null | tr '\n' ' ') eject=$r suspend-rule=$l"
+rm -rf /tmp/plant
+# The crontab rule belongs to osyr alone
+sudo -n -l 2>/dev/null | grep -q 'NOPASSWD: /usr/lib/osyr/osyr-crontab' && ! grep -q '^ALL ' /etc/sudoers.d/zz-osyr-* && \
+    pass cron-rule-osyr-only || fail cron-rule-osyr-only "$(grep -h NOPASSWD /etc/sudoers.d/zz-osyr-* | tr '\n' ' ')"
+
+# --- [python-isolated] Python started by root loads nothing from the folder it is started in (0.3) ------------
+badshebang=""
+for f in /usr/bin/osyr /usr/bin/osyr-chat /usr/bin/osyr-firstboot /usr/bin/osyr-gpu-probe /usr/bin/osyr-help /usr/bin/osyr-hwtest \
+         /usr/bin/osyr-install /usr/bin/osyr-status /usr/bin/osyr-voice /usr/lib/osyr/osyr-automount /usr/lib/osyr/osyr-diskwatch; do
+    [ "$(head -1 $f)" = '#!/usr/bin/python3 -I' ] || badshebang="$badshebang $f"
+done
+[ -z "$badshebang" ] && pass python-shebangs || fail python-shebangs "not '#!/usr/bin/python3 -I':$badshebang"
+rm -rf /tmp/plant2; mkdir /tmp/plant2
+for m in json subprocess; do printf "open('/tmp/plant2/ran', 'a').write('x')\n" > /tmp/plant2/$m.py; done
+(cd /tmp/plant2 && python3 -c 'import json' >/dev/null 2>&1)
+[ -e /tmp/plant2/ran ] && pass plant2-control || fail plant2-control "the planted json.py did not run without -I"
+rm -f /tmp/plant2/ran
+cd /tmp/plant2
+S osyr sys power >/dev/null 2>&1
+S osyr ai status >/dev/null 2>&1
+S osyr update code check >/dev/null 2>&1
+S osyr update image check >/dev/null 2>&1
+S osyr-install --help >/dev/null 2>&1
+S osyr-hwtest --help >/dev/null 2>&1
+S osyr-help --plain >/dev/null 2>&1
+S /usr/lib/osyr/osyr-automount >/dev/null 2>&1
+S /usr/lib/osyr/osyr-automount eject nothing-here >/dev/null 2>&1
+S osyr-voice >/dev/null 2>&1
+cd /
+[ ! -e /tmp/plant2/ran ] && pass python-root-isolated || fail python-root-isolated "loaded from the current folder: $(cat /tmp/plant2/ran | tr '\n' ' ')"
+rm -rf /tmp/plant2
+sudo -k
 
 # --- [end] Always run
 pkill -CONT -x swayidle

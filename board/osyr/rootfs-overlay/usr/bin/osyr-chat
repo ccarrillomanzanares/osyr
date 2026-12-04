@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — agent console (milestone 0, with the v0 agent from milestone 1).
 
 Talks to the active provider (the local model or an external one) and can use
@@ -46,6 +46,7 @@ from osyr import memory  # noqa: E402  (what the person asked to remember)
 from osyr import net as osyrnet  # noqa: E402  (exact name of the wifi network)
 from osyr import shell as oshell  # noqa: E402  (runs the agent's shell commands; saved permissions)
 from osyr import shellguard  # noqa: E402  (pass, confirm or block, before anything runs)
+from osyr import security  # noqa: E402  (how long sudo remembers the password for the assistant)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 
@@ -845,7 +846,7 @@ def run_shell(command, sess, timeout=None):
     except (termios.error, OSError, ValueError):
         saved = None
     try:
-        res, sess.cwd = oshell.run(command, cwd, timeout)
+        res, sess.cwd = oshell.run(command, cwd, timeout, admin=g["root"])
     finally:
         if saved is not None:
             try:
@@ -891,11 +892,13 @@ def run_write(kind, args, sess):
 
 def sudo_ready():
     """The password is typed here, in the terminal, to sudo itself: neither the model
-    nor this program sees it. sudo remembers it for a few minutes, in this window."""
-    try:
-        return subprocess.run(["sudo", "-v"]).returncode == 0
-    except (OSError, KeyboardInterrupt):
-        return False
+    nor this program sees it. How long sudo remembers it is the person's setting
+    (osyr sys sudo): see lib/security.py."""
+    return security.verify()
+
+
+def words_of(args):
+    return [a for a in args if not a.startswith("-")]
 
 
 def is_read_only(args):
@@ -907,7 +910,7 @@ def is_read_only(args):
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
     # (by prefix, 'sys power apply' would pass without asking)
     return words in (["audio", "volume"], ["audio", "mic"], ["audio", "voice"], ["ui", "brightness"], ["ui", "lock"],
-                     ["sys", "power"])
+                     ["sys", "power"], ["sys", "sudo"])
 
 
 def voice_args(args, sess):
@@ -954,7 +957,13 @@ def run_osyr(command, sess=None, text=None):
             if undoing:
                 print(f"{DIM}  puts back {edits.short(undoing['path'])} as it was before the change "
                       f"of {undoing['time']}{RESET}")
-        if not any(r.get("osyr") == key for r in oshell.load()):
+        if words_of(args)[:2] == ["sys", "sudo"]:
+            # Changing how often the password is asked: never "always", whatever was saved; the
+            # command itself then asks for the password (sudo -k first), so it cannot be skipped
+            answer, said = ask(f"Run 'osyr {shown}'?")
+            if answer == "no":
+                return declined("this command", said)
+        elif not any(r.get("osyr") == key for r in oshell.load()):
             answer, said = ask(f"Run 'osyr {shown}'?", {"osyr": key} if key else None)
             if answer == "no":
                 return declined("this command", said)
@@ -1189,7 +1198,10 @@ def run_tool(call, sess):
                                "hint": "You already looked at the screen in this turn (the answer is "
                                        "above). Do not look again: answer the user with what you have."})
         sess.looked = True
-    out = _run_tool(call, args, sess)
+    try:
+        out = _run_tool(call, args, sess)
+    finally:
+        security.after_command()  # an administrator command is done: with "always" its password goes
     if refused is not None and '"code": "USER_DECLINED"' in out[:80]:
         refused.add(key)
     # The same call with the same result teaches nothing new: the model is going round in
@@ -1260,6 +1272,7 @@ def turn(messages, sess, text, spoken_lang=None):
     try:
         _turn(messages, sess, spoken_lang)
     finally:
+        security.turn_ended()  # the password typed for this task is forgotten (with "task" and "always")
         if sess.handover is not None:
             sess.provider, sess.ctx, sess.tools = home  # the next turn is the local model's again
             sess.handover = None
@@ -1406,7 +1419,7 @@ def install():
     print(f"{DIM}The installer asks for your password, the disk to use (it ERASES the whole disk) "
           f"and whether to encrypt your files.\nCtrl+C cancels before the copy starts.{RESET}")
     try:
-        subprocess.run(["sudo", "osyr-install"])
+        subprocess.run([security.SUDO, "osyr-install"])
     except KeyboardInterrupt:
         print("\nCancelled.")
 
@@ -1429,7 +1442,7 @@ def update(words):
             return None
     before = stamp()
     try:
-        subprocess.run(["sudo", "osyr", "update", "undo" if words else "apply"])
+        subprocess.run([security.SUDO, "osyr", "update", "undo" if words else "apply"])
     except KeyboardInterrupt:
         print("\nCancelled.")
         return False
@@ -1437,7 +1450,7 @@ def update(words):
     if stamp() != before:
         print("To finish, the computer needs to restart. Your conversations are saved.")
         if ask_yes("Restart now?"):
-            subprocess.run(["sudo", "systemctl", "reboot"])
+            subprocess.run([security.SUDO, "systemctl", "reboot"])
         else:
             print("Restart it when you are ready.")
         return False
@@ -1464,8 +1477,8 @@ def relaunch():
         # an earlier version (/update undo) that cannot continue the conversation
         print(f"{DIM}[your conversation is saved: /resume brings it back]{RESET}")
         sys.stdout.flush()
-        os.execv(sys.executable, [sys.executable, me])
-    args = [sys.executable, me, "--continue"]
+        os.execv(sys.executable, [sys.executable, "-I", me])
+    args = [sys.executable, "-I", me, "--continue"]
     if SESSION_FILE:
         args.append(os.path.basename(SESSION_FILE))
     os.execv(sys.executable, args)
@@ -1751,7 +1764,7 @@ def main():
             if words and words[0] in ("on", "off"):
                 print(f"{DIM}Switching and measuring: the model reloads, it can take a few minutes...{RESET}")
                 try:
-                    subprocess.run(["sudo", "osyr", "ai", "gpu", *words[:2]])
+                    subprocess.run([security.SUDO, "osyr", "ai", "gpu", *words[:2]])
                 except KeyboardInterrupt:
                     print("\nStopped. /gpu shows where it was left.")
             else:
@@ -1762,7 +1775,7 @@ def main():
             words = text.split()[1:]
             if len(words) == 2 and words[0] in ("get", "use", "remove"):
                 try:  # in this window: sudo asks for the password, get asks before downloading
-                    subprocess.run(["sudo", "osyr", "ai", "local", *words])
+                    subprocess.run([security.SUDO, "osyr", "ai", "local", *words])
                 except KeyboardInterrupt:
                     print("\nStopped. /model get continues where it stopped.")
             else:

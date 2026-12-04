@@ -15,7 +15,7 @@ import time
 import urllib.request
 import wave
 
-from . import audio, power, thermal, voice
+from . import audio, power, security, thermal, voice
 from .result import REPORT, Result
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -269,10 +269,11 @@ def selftest(args):
 
 
 def register(sub):
-    p = sub.add_parser("sys", help="system: hardware self-test, temperature, power profile")
+    p = sub.add_parser("sys", help="system: hardware self-test, temperature, power profile, password for administrator commands")
     s = p.add_subparsers(dest="action", required=True)
     t = s.add_parser("selftest", help="test the hardware of this computer (plays a short beep)")
     t.add_argument("--only", help="comma-separated tests: " + ",".join(n for n, _ in TESTS))
     t.set_defaults(func=selftest)
     s.add_parser("thermal", help="CPU temperature and thermal throttling").set_defaults(func=thermal.thermal)
     power.register(s)
+    security.register(s)

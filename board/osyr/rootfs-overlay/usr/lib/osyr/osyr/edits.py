@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import time
 
-from . import shellguard
+from . import security, shellguard
 
 UNDO = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr", "undo")
 KEEP = 20
@@ -166,7 +166,7 @@ def plan_edit(path, old, new, cwd=None):
 
 
 def _sudo(*args):
-    p = subprocess.run(["sudo", "-n", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    p = subprocess.run([security.SUDO, "-n", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         raise OSError(p.stderr.strip() or "sudo failed")
 
