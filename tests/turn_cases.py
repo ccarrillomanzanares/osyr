@@ -79,6 +79,46 @@ def main():
     messages, out, used = run([("", [shell("ls")]), ("", [shell("ls")]), ("It has a.txt.", [])])
     check("repeat-then-answer", used == 3 and "stopped" not in out and messages[-1]["content"] == "It has a.txt.", out)
 
+    # The problem report is the user's to send: osyr-diag from the shell tool is not run, and
+    # the result says to suggest /report (a hint that named it once made a model run it)
+    messages, out, used = run([("", [shell("osyr-diag")]), ("Type /report.", [])])
+    tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+    check("diag-not-run", used == 2 and tools[0]["code"] == "USER_ONLY" and "/report" in tools[0]["hint"]
+          and "not run" in out, f"{tools} {out}")
+    check("diag-prompt", "never run osyr-diag yourself" in chat.SYSTEM and "memory chats" in chat.SYSTEM
+          and "memory chat <n>" in chat.TOOLS[0]["function"]["description"]
+          and chat.is_read_only(["memory", "chats", "vlc"]) and chat.is_read_only(["memory", "chat", "2"])
+          and not chat.is_read_only(["memory", "forget", "1"]))
+
+    # The chat's osyr commands know which saved conversation is this one ('memory chats' leaves it out)
+    env = chat.memory.SESSION_ENV
+    check("session-in-environment", chat.SESSION_FILE and os.environ.get(env) == os.path.basename(chat.SESSION_FILE)
+          and chat.SESSION_FILE.startswith(chat.memory.CHATS), f"{chat.SESSION_FILE} {os.environ.get(env)}")
+    name = os.path.basename(chat.SESSION_FILE)
+    chat.session_is(None)  # /clear
+    check("session-cleared", chat.SESSION_FILE is None and env not in os.environ)
+    with contextlib.redirect_stdout(io.StringIO()):
+        old = chat.resume("", [{"role": "system", "content": "test"}])
+    check("session-resumed", os.environ.get(env) == name and len(old) > 1, f"{os.environ.get(env)} {name}")
+    chat.session_is(None)
+
+    # The digest of the last conversation: after SYSTEM and the notes, and only when the chat set it
+    chat.memory.save([{"text": "The user's sister is called Ana", "date": "2026-12-01"}])
+    d = chat.memory.digest()
+    check("digest-of-last-chat", "The previous conversation (" in d and "- question" in d
+          and "Your last answer: Type /report." in d, d)
+    check("digest-off-by-default", chat.DIGEST == "" and "previous conversation" not in chat.system_prompt())
+    chat.DIGEST = d
+    full = chat.system_prompt()
+    check("digest-last-in-prompt", full.startswith(chat.SYSTEM + "\nWhat the user asked you to remember")
+          and full.endswith(d) and chat.system_prompt(digest=False) + d == full
+          and chat.system_prompt(local=False) == chat.SYSTEM + d, full[-400:])
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.resume("", [{"role": "system", "content": "test"}])
+    check("digest-dropped-on-resume", chat.DIGEST == "")
+    chat.session_is(None)
+    chat.memory.save([])
+
     # The same call with a different result is not a repeat (the folder changes in between)
     def changing(n):
         open(os.path.join(HOME, f"new{n}.txt"), "w").close()
@@ -406,6 +446,70 @@ def claude_cases(check, complete, request):
           and [x["id"] for x in m[1]["content"]] == ["call_0", "call1"] and m[1]["content"][1]["input"] == {}
           and [x["tool_use_id"] for x in m[2]["content"]] == ["call_0", "call1"]
           and mixed[-1]["content"] == "Still 40%." and not stand.problems, f"{m} {stand.problems}")
+
+    # A new chat with the digest of the last conversation: it reaches Claude at the end of the system
+    # prompt, inside the cached block, and is the same in every request of the session (the cache holds)
+    chat.session_is(None)
+    chat.DIGEST = chat.memory.digest()
+    fresh = [{"role": "system", "content": chat.SYSTEM}]
+    try:
+        _, reqs, _ = play("do you remember what I asked before?",
+                          {"text": "Let me see.", "tools": [("shell", {"command": "ls"})]}, {"text": "Yes."}, msgs=fresh)
+        _, more, _ = play("and before that?", {"text": "No."}, msgs=fresh)
+    finally:
+        digest, chat.DIGEST = chat.DIGEST, ""
+    systems = [b.get("system") for b in reqs + more]
+    r4 = logged("reply")[0]
+    check("claude-digest-in-system", len(systems) == 3 and "The previous conversation (" in digest
+          and all(x == [{"type": "text", "text": chat.SYSTEM + digest, "cache_control": cache}] for x in systems)
+          and fresh[0]["content"] == chat.SYSTEM and not stand.problems, f"{str(systems)[-500:]} {stand.problems}")
+    check("claude-digest-cache-holds", r4["cache_read_input_tokens"] > 0
+          and r4["cache_creation_input_tokens"] < r4["cache_read_input_tokens"] / 4, r4)
+
+    # The whole chat program as a person opens it (main, typed lines), Claude as the provider. A new
+    # chat sends the digest of the conversation before it, /clear keeps it as it was, and it is not
+    # sent after /resume, with --continue or in the sandbox
+    chat.aiconf.save({"active": "claude", "providers": {"claude": {k: v for k, v in p.items() if k not in ("name", "local")}}})
+
+    def program(lines, *argv, sandbox=False):
+        typed = iter(lines)
+
+        def typing(prompt=""):
+            try:
+                return next(typed)
+            except StopIteration:
+                raise EOFError from None
+
+        n0, kept = len(stand.requests), (chat.os.system, sys.argv, chat.typewriter, chat.SANDBOX)
+        chat.input, chat.os.system, chat.typewriter = typing, lambda command: 0, lambda *a, **k: None
+        sys.argv, chat.SANDBOX = ["osyr-chat", *argv], sandbox
+        chat.session_is(None)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                chat.main()
+        finally:
+            del chat.input
+            chat.os.system, sys.argv, chat.typewriter, chat.SANDBOX = kept
+            chat.DIGEST = ""
+        return [r["body"]["system"][0]["text"] for r in stand.requests[n0:]], out.getvalue()
+
+    before = chat.memory.digest()
+    systems, out = program(["which day is it?", "/clear", "and the hour?"])
+    check("program-new-chat-digest", len(systems) == 2 and "and before that?" in before
+          and systems == [chat.SYSTEM + before] * 2 and not stand.problems, f"{systems} {out[-300:]} {stand.problems}")
+    last = chat.memory.chat_names()[0]
+    check("program-clear-starts-another", chat.memory.digest() != before and "and the hour?" in chat.memory.digest()
+          and len(chat.memory.chat_load(last)) == 2, chat.memory.digest())
+    systems, out = program(["/resume", "and the minute?"])
+    check("program-resume-no-digest", systems == [chat.SYSTEM] and "Resumed" in out
+          and len(chat.memory.chat_load(last)) == 4, f"{systems} {out[-300:]}")
+    systems, out = program(["and the second?"], "--continue", last)
+    check("program-continue-no-digest", systems == [chat.SYSTEM] and len(chat.memory.chat_load(last)) == 6,
+          f"{systems} {out[-300:]}")
+    systems, out = program(["hello"], sandbox=True)
+    check("program-sandbox-no-digest", systems == [chat.SYSTEM], f"{systems} {out[-300:]}")
+    chat.session_is(None)
 
     # The OpenAI path does not get Claude's kept blocks
     sent = []

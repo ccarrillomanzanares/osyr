@@ -175,6 +175,8 @@ The agent is a function-calling loop over `llama-server` (OpenAI-compatible API)
 
 **Memory:** stable notes about the user and the machine in `~/.osyr/memory.md`, served by `docs("memory")` instead of being injected into the prompt.
 
+**Memory as built (milestone 0):** three things, all files in `~/.local/share/osyr`, none made by a model. (1) The notes the user asks to keep (`memory.json`, `osyr memory list|add|forget`), added to the system prompt with the local model only. (2) A digest of the last saved conversation (`memory.digest()`: its date, the last three questions and the last answer, cut short, at most about 250 tokens), added at the very end of a new chat's system prompt and fixed for the session, so the provider's prompt cache holds; not after `/resume`, with `--continue`, in the sandbox, or when that conversation is more than 30 days old. It is the one part of the prompt that differs from chat to chat: the local model's saved prefix is the prompt without it, and each new chat processes the digest and the tools after it again. (3) The saved conversations themselves (`chats/*.json`), which the model reads on request with `osyr memory chats [words]` and `osyr memory chat <n>` (read only, the numbers of `/history`, the chat in progress left out through `OSYR_CHAT_SESSION`).
+
 **Security:** the previous agent's command classification (block / confirm / pass) moves to the OS: the CLI and the `shell` wrapper enforce it. The previous agent's test suite is kept as a contract.
 
 **Tiers:**

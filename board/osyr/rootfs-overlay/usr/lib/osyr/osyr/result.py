@@ -3,6 +3,12 @@ import json
 import sys
 
 
+# For a fault the person may want to send in. It says who does it: the chat's model reads
+# the hints too and follows them, and it must not run osyr-diag itself (it takes minutes
+# and asks questions).
+REPORT = "To report it, the user types /report in the chat, or runs osyr-diag in a terminal."
+
+
 class Result:
     def __init__(self, ok=True, code="OK", data=None, hint=None, confirm=None, text=None):
         self.ok = ok

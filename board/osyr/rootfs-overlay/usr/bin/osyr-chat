@@ -62,8 +62,7 @@ TEMPERATURE = float(os.environ["OSYR_TEMPERATURE"]) if os.environ.get("OSYR_TEMP
 SEED = int(os.environ["OSYR_SEED"]) if os.environ.get("OSYR_SEED") else None
 SANDBOX = os.environ.get("OSYR_SANDBOX") == "1"  # the web sandbox (sandbox/ in the repository): a pretend laptop
 TOOL_OUTPUT = 4000   # characters of tool output the model sees (~1,000 tokens)
-CHATS = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-                     "osyr", "chats")
+CHATS = memory.CHATS  # the saved conversations; 'osyr memory chats' reads them too
 # Technical chat log (collected by osyr-diag): provider, timings, errors with the
 # server's reason and tools used. Never the conversation text or the command
 # arguments (only their first two words: "net status").
@@ -117,12 +116,15 @@ SYSTEM = (
     "{limit} Three things only the user can do, by typing them in this chat; you cannot run them: "
     "/install puts OSYR on the computer's disk while it runs from the USB (it erases the whole disk); "
     "/update applies OSYR updates (/update undo goes back); "
-    "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve. "
+    "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve, "
+    "and never run osyr-diag yourself. "
     "For how to do something in OSYR, read the help with the osyr tool ('doc <words>') "
     "and answer from it; for the full help, tell them to press Super+F1. "
     "The osyr tool's commands are written without their program name; when you tell the user a "
     "command to type in a terminal, put osyr in front: 'osyr ai list', not 'ai list'. "
-    "When the user asks you to remember something about them, save it with the remember tool."
+    "When the user asks you to remember something about them, save it with the remember tool. "
+    "When the user refers to an earlier conversation, look with the osyr tool: 'memory chats [words]', "
+    "then 'memory chat <n>'."
 )
 
 
@@ -177,11 +179,20 @@ WRITE_TOOLS = [
 ]
 
 
-def system_prompt(local=True):
-    """SYSTEM and, with the local model, what the person asked to remember. It is
-    built on every request: what was saved applies from the next message, and it
-    is never sent to a remote provider (it is personal data)."""
-    return SYSTEM + (memory.prompt_block() if local else "")
+# A few lines about the last saved conversation (memory.digest), for a new chat to know what
+# "the program I asked you to install" is. Set once when the chat starts and not changed by
+# /clear: the provider's prompt cache and the local model's processed prompt need the system
+# prompt to stay the same for the whole session. Empty in the sandbox, and when the chat
+# continues or resumes a conversation (then the conversation itself is there).
+DIGEST = ""
+
+
+def system_prompt(local=True, digest=True):
+    """SYSTEM and, with the local model, what the person asked to remember, then DIGEST.
+    It is built on every request: a note saved applies from the next message, and the
+    notes are never sent to a remote provider (they are personal data). The digest goes
+    to any provider, and last: all that comes before it is the same in every chat."""
+    return SYSTEM + (memory.prompt_block() if local else "") + (DIGEST if digest else "")
 TOOLS = [
     {"type": "function", "function": {
         "name": "osyr",
@@ -227,7 +238,8 @@ TOOLS = [
             "- app list: applications, and which are open | app run <id> [file]: open one | app stop <id>\n"
             "- doc <english words>: the OSYR help on a subject; use it before explaining how to do "
             "something in OSYR\n"
-            "- memory list: what you remember about the user | memory forget <n|all>\n"
+            "- memory list: what you remember about the user | memory forget <n|all> | "
+            "memory chats [words]: earlier conversations, newest first | memory chat <n>: read one\n"
             "- web open <address or search words>: open it in the browser and read it | web read [--more] | "
             "web go <n>: follow link n | web click <n>: press button n | web fill <n> <text>: type into field n "
             "(never passwords or card numbers: the user types those) | web back | web status | web close"),
@@ -281,7 +293,7 @@ READ_ONLY = [("net", "status"), ("net", "wifi", "scan"), ("audio", "status"), ("
              ("ui", "display", "list"), ("ui", "screenshot"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
-             ("memory", "list"), ("memory", "add"), ("backup", "status"),
+             ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
@@ -386,26 +398,36 @@ def warm_prefix():
     allow that with the vision projector loaded (501 "not supported by
     multimodal"): that is why vision runs in another server (VISION=ondemand).
     If anything fails, no harm done: the first message processes it as usual.
+
+    What is saved is the prompt without DIGEST, the same in every chat. With a digest,
+    this session's prompt is then processed over it and not saved (it changes with every
+    conversation: one file per chat otherwise). The server only reuses the text before
+    the digest, so the tools after it are processed again in every new chat.
     """
-    try:
-        props = json.load(urllib.request.urlopen(BASE + "/props", timeout=5))
-        model = os.path.basename(props.get("model_path") or "")
+    def prefix_of(system):
         pr = local_post("/apply-template", {
-            "messages": [{"role": "system", "content": system_prompt()},
+            "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": "@@Q@@"}],
             "tools": tools_now(), "chat_template_kwargs": {"enable_thinking": False}})["prompt"]
         prefix = pr[:pr.index("@@Q@@")]
         prefix = prefix[:prefix.rindex("<|im_start|>user")] if "<|im_start|>user" in prefix else ""
-        if len(prefix) < 200:
-            return  # unknown template: do not guess where to cut
+        return prefix if len(prefix) >= 200 else ""  # unknown template: do not guess where to cut
+
+    try:
+        props = json.load(urllib.request.urlopen(BASE + "/props", timeout=5))
+        model = os.path.basename(props.get("model_path") or "")
+        prefix = prefix_of(system_prompt(digest=False))
+        if not prefix:
+            return
         name = "prefix-" + hashlib.sha256((model + "\0" + prefix).encode()).hexdigest()[:16] + ".bin"
         try:
             local_post("/slots/0?action=restore", {"filename": name}, timeout=60)
-            return
-        except urllib.error.HTTPError:
-            pass  # not saved yet (or from another version)
-        local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
-        local_post("/slots/0?action=save", {"filename": name}, timeout=60)
+        except urllib.error.HTTPError:  # not saved yet (or from another version)
+            local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
+            local_post("/slots/0?action=save", {"filename": name}, timeout=60)
+        mine = prefix_of(system_prompt()) if DIGEST else ""
+        if mine:
+            local_post("/completion", {"prompt": mine, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
     except (urllib.error.URLError, OSError, ValueError, KeyError):
         pass
 
@@ -728,7 +750,9 @@ def run_shell(command, sess, timeout=None):
                            "terminal. Do not try another way to do the same thing.",
                 "INTERACTIVE": "It needs a keyboard, and there is none here. Use a non-interactive form "
                                "(options, a pipe), or tell the user to run it in a terminal.",
-                "USE_OSYR_TOOL": "Call the osyr tool with this command instead of the shell."}.get(code)
+                "USE_OSYR_TOOL": "Call the osyr tool with this command instead of the shell.",
+                "USER_ONLY": "Do not run it and do not try another way. If the problem is worth "
+                             "reporting, tell the user to type /report in this chat."}.get(code)
         return {"ok": False, "code": code, "data": {"reason": g["reason"]}, "hint": hint}
     rules = oshell.load()
     # A file's content going to a remote provider: ask first, as with osyr files read
@@ -1276,12 +1300,22 @@ def _turn(messages, sess, spoken_lang):
 SESSION_FILE = None
 
 
-def save(messages):
+def session_is(path):
+    """This chat's file from now on (None: not saved yet). The osyr commands the chat runs
+    are told through the environment: 'memory chats' leaves the chat in progress out."""
     global SESSION_FILE
+    SESSION_FILE = path
+    if path:
+        os.environ[memory.SESSION_ENV] = os.path.basename(path)
+    else:
+        os.environ.pop(memory.SESSION_ENV, None)
+
+
+def save(messages):
     if len(messages) < 2:
         return
     os.makedirs(CHATS, exist_ok=True)
-    SESSION_FILE = SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json")
+    session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     tmp = SESSION_FILE + ".tmp"
     with open(tmp, "w") as f:
         json.dump(messages[1:], f, ensure_ascii=False)
@@ -1289,10 +1323,7 @@ def save(messages):
 
 
 def saved_chats():
-    try:
-        return sorted((f for f in os.listdir(CHATS) if f.endswith(".json")), reverse=True)
-    except OSError:
-        return []
+    return memory.chat_names()  # newest first; /history and 'memory chats' number them alike
 
 
 def first_question(name):
@@ -1410,7 +1441,6 @@ def history():
 
 def load_chat(name):
     """The saved conversation 'name' (which becomes this session's), or None."""
-    global SESSION_FILE
     name = os.path.basename(name or "")
     if name not in saved_chats():
         return None
@@ -1419,7 +1449,7 @@ def load_chat(name):
             old = json.load(f)
     except (OSError, ValueError):
         return None
-    SESSION_FILE = os.path.join(CHATS, name)
+    session_is(os.path.join(CHATS, name))
     return old
 
 
@@ -1433,6 +1463,7 @@ def resume(arg, messages):
     if old is None:
         print("No such conversation. See /history.")
         return messages
+    globals()["DIGEST"] = ""  # the conversation itself is here now
     print(f"Resumed: {first_question(name)} ({sum(1 for m in old if m['role'] == 'user')} questions)")
     return messages[:1] + old
 
@@ -1529,7 +1560,7 @@ DISCLAIMER = ("OSYR is still in development and can make mistakes (so can its AI
 
 
 def main():
-    global WAITING_INPUT, SESSION_FILE
+    global WAITING_INPUT, DIGEST
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
     rest = sys.argv[sys.argv.index("--continue") + 1:] if cont else []
@@ -1578,6 +1609,9 @@ def main():
     messages = [{"role": "system", "content": SYSTEM}]
     if cont_name:
         messages += load_chat(cont_name) or []
+    if not SESSION_FILE:
+        os.environ.pop(memory.SESSION_ENV, None)  # (a chat started from another chat's shell)
+    DIGEST = "" if SANDBOX or cont else memory.digest()
     # A code update not yet applied in this session (made from a terminal
     # before opening the chat): sway, bar... The chat is already the new one.
     sid, actions = live.pending_session()
@@ -1613,7 +1647,7 @@ def main():
             break
         if text == "/clear":
             messages = messages[:1]
-            globals()["SESSION_FILE"] = None
+            session_is(None)  # (DIGEST stays as it was when the chat started)
             print("Conversation cleared.")
             continue
         if text in ("/help", "/?"):

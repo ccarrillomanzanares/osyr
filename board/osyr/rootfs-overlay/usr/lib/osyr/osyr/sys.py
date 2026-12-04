@@ -16,7 +16,7 @@ import urllib.request
 import wave
 
 from . import audio, power, thermal, voice
-from .result import Result
+from .result import REPORT, Result
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
 TONE_HZ, RATE = 1000, 16000
@@ -264,7 +264,7 @@ def selftest(args):
             print(f'{state.upper():<4}  {name:<10} {detail}', flush=True)
     bad = [r for r in results if r["state"] == "fail"]
     return Result(not bad, "OK" if not bad else "SELFTEST_FAILED", {"results": results},
-                  "Send it for support with: osyr-diag" if bad else None,
+                  REPORT if bad else None,
                   text=f'{len(results) - len(bad)}/{len(results)} without failures.')
 
 
