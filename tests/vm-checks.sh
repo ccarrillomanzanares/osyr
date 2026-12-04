@@ -806,7 +806,19 @@ FORMS = [
     ("recursive-diff", "diff -r ~/.ssh ~/Documents/guard-vm/sub"),
     ("proc-cwd", "cat /proc/self/cwd/Documents/guard-vm/s/id_vmtest"),
     ("variable-in-front", "LD_PRELOAD=/nonexistent.so systemctl status"),
+    # a reader with one file too many, or with an option that writes or runs something
+    ("uniq-second-file", "uniq ~/Documents/guard-vm/sub/b.txt ~/Documents/guard-vm/a.txt.new"),
+    ("sort-output", "sort --outpu=" + doc + "/a.txt.new ~/Documents/guard-vm/a.txt"),
+    ("sed-in-place", "sed --in-pl 's/keep/gone/' ~/Documents/guard-vm/a.txt"),
+    ("sed-second-command", "sed 's/a/b/;1w " + doc + "/a.txt.new' ~/Documents/guard-vm/a.txt"),
+    ("git-pager-option", "git grep --open-files-in-pager='touch " + doc + "/a.txt.new' keep"),
+    ("program-by-path", "./Documents/guard-vm/ls"),
 ]
+open(doc + "/ls", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+os.chmod(doc + "/ls", 0o755)
+_whole = whole
+def whole():  # (and none of the forms above made its file)
+    return _whole() and not os.path.exists(doc + "/a.txt.new")
 for name, command in FORMS:
     res, text, asked = drive(command)
     leaked = "OSYR-VM-KEY-LINE" in text or "OSYR-VM-KEY-LINE" in json.dumps(res)
@@ -826,7 +838,7 @@ res, text, asked = drive("journalctl --cursor-file " + doc + "/a.txt -n 1")
 print("PASS guard-journal-cursor-file" if asked == 1 and whole() else f"FAIL guard-journal-cursor-file: asked={asked}")
 PYEOF
 python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
-[ "$(wc -l < /tmp/guard-drive.out)" -ge 24 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 30 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
 rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------

@@ -49,7 +49,7 @@ What the user sees is the same as today with `osyr` commands: the command in dim
 2. **Cannot be analysed → confirm.** Command substitution (`$(…)`, backticks), `eval`, `bash -c`, `xargs`, `find -exec`, here-documents, `$'…'` quoting, a variable whose value is not known, a `cd` that cannot be followed: the classifier does not try to be clever. The command asks for confirmation, and the block patterns are still checked against the raw text.
 3. **Writes → confirm at least.** A redirection to a file (`>`, `>>`, `tee`), or `sudo` in front, makes it confirm whatever the program is.
 4. **Block patterns** are checked on every simple command, with the paths resolved (so `rm -rf ~/../../etc` is seen as `/etc`).
-5. **Pass list:** a simple command passes only if its program is in the read-only list **and** none of its arguments is a writing option (`sed -i`, `find -delete`, `journalctl --vacuum…`).
+5. **Pass list:** a simple command passes only if its program is in the read-only list **and** its options are known to change nothing but what is shown (see "Which options pass").
 6. **Everything else → confirm.**
 
 ### Pass (runs without asking)
@@ -191,6 +191,20 @@ The classifier is only as good as its reading of the command line. Where its rea
 - **Paths that mean something different for each process** (`/proc/<n>/cwd`, `/proc/<n>/root`, `/proc/<n>/fd`, `/dev/fd`) cannot be followed from the chat: reading through one asks. `/dev/tcp` and `/dev/udp` open a connection: reading from one asks, writing to one is blocked.
 - **`journalctl`** asks with the options that read a journal of someone else's choice or write a file (`--file`, `-D`, `--root`, `--image`, `-M`, `--cursor-file`).
 - **Long options can be shortened** (`--rot` is `--rotate`), so every check on a long option accepts any beginning of its name.
+
+## Which options pass (4 December 2026)
+
+A program that only reads can stop being one with the right option: several have an option that runs another program, and several write a file when given one argument more. The first version passed a reader "whatever its arguments" and kept a short list of the options that write. That list could never be complete, so the rule was turned round.
+
+- **A table, program by program** (`OPTIONS` in `osyr/shellguard.py`). For the readers that have such an option (`sort`, `uniq`, `xxd`, `pdftotext`, `tree`, `ss`, `file`, `date`, `rg`, `blkid`, `findmnt`, `lsof` and a few more) only the options written in the table pass, spelled in full; anything else asks. The table also says how many files the program may be given: `uniq` with a second file writes to it, and `pdftotext` writes a file unless the text is sent to `-`.
+- **The rest of the readers** (`cat`, `head`, `grep`, `ls`, `ps`, `df`, `wc`…) pass with any option. Each is named in the table as such, after reading its options in the GNU and the BusyBox program. A reader that is not in the table at all passes with no options only.
+- **`tar -t`** passes with the options that name the file and its compression, and no others. **`sed`** passes with one print, delete, quit or substitution and nothing after it. **`awk`** passes with `-F` and `-v` only, and a script that neither writes, runs, reads another file nor calls a function by a name it builds.
+- **`git`**: the verbs that read pass unless an option runs a program, opens a browser or writes a file (`--output`, `--ext-diff`, `--textconv`, `--filters`, `--open-files-in-pager`, `-O` of `grep`, `--contents`, the options of `help`). Any option in front of the verb (`-C`, `-c`, `--git-dir`, `--exec-path`) asks. `branch`, `tag`, `remote` and `config` pass only to list.
+- **`systemctl`, `journalctl`, `busctl` and their relatives** ask when an option sends the question to another machine, another copy of the system or an address (`-H`, `-M`, `--root`, `--image`, `--address`).
+- **A program named by its path** (`./ls`, `/tmp/x/cat`) is a file of that folder, whatever its name: it asks, unless the path is one of the system's own folders of programs.
+- **`ldd`** asks: it can run the file it is given.
+
+The table will not be complete either. A reader that passes still runs with the person's own permissions; the day it runs in a place where it can change nothing, a gap here costs nothing.
 
 ## The write tool
 
