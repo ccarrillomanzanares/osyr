@@ -869,6 +869,39 @@ r=$(python3 /tmp/inputrc-test/ask.py /tmp/inputrc-test/real.py | tail -1)
 [ "$r" = n ] && pass inputrc-chat-ignores-home || fail inputrc-chat-ignores-home "the chat's lines answered '$r'"
 rm -rf /tmp/inputrc-test
 
+# --- [diag-report] The problem report: a closed list of files, shown and asked before it is sent ----------
+# The receiver is a closed local port (OSYR_DIAG_CONF), so nothing can leave the machine, even if
+# the program is wrong. shell.log (every command the assistant ran) must never be in the bundle.
+SL=$HOME/.local/state/osyr
+mkdir -p "$SL" /tmp/diag-report
+echo "vmcheck-canary-shell" > "$SL/shell.log"; echo "vmcheck-canary-other" > "$SL/vmcheck-new.log"
+echo '{"event":"vmcheck"}' > "$SL/chat.log"
+echo "0123456789abcdef0123456789abcdef" > /tmp/diag-report/token
+printf 'URL="http://127.0.0.1:9/osyr-diag/upload"\nTOKEN_FILE=/tmp/diag-report/token\n' > /tmp/diag-report/diag.conf
+export OSYR_DIAG_CONF=/tmp/diag-report/diag.conf
+osyr-diag --local --quick --no-screenshots --no-chats > /tmp/diag-report/local.out 2>&1 </dev/null
+tl=$(sed -n 's/.*saved \(\/tmp\/[^ ]*\.tar\.gz\).*/\1/p' /tmp/diag-report/local.out)
+ll=$(gzip -dc "$tl" 2>/dev/null | tar -tf -)
+echo "$ll" | grep -q '/chat\.log$' && ! echo "$ll" | grep -q 'shell\.log\|vmcheck-new' && \
+    ! gzip -dc "$tl" | tar -xOf - 2>/dev/null | grep -q 'vmcheck-canary' && pass diag-closed-list || \
+    fail diag-closed-list "$(echo "$ll" | grep 'log$' | tr '\n' ' ')"
+[ "$(stat -c %a "$tl")" = 600 ] && pass diag-bundle-private || fail diag-bundle-private "$(stat -c %a "$tl")"
+rm -f "$tl"
+# No terminal and no --yes: it shows the list and does not upload; nothing is left in /tmp
+ls /tmp/osyr-diag-*.tar.gz > /tmp/diag-report/before 2>/dev/null
+osyr-diag --quick --no-screenshots --no-chats > /tmp/diag-report/ask.out 2>&1 </dev/null; rc=$?
+ls /tmp/osyr-diag-*.tar.gz > /tmp/diag-report/after 2>/dev/null
+[ $rc -ne 0 ] && grep -q 'chat\.log' /tmp/diag-report/ask.out && grep -q -- '--yes' /tmp/diag-report/ask.out && \
+    ! grep -q 'uploading' /tmp/diag-report/ask.out && cmp -s /tmp/diag-report/before /tmp/diag-report/after && \
+    pass diag-asks-before-upload || fail diag-asks-before-upload "rc=$rc $(tail -3 /tmp/diag-report/ask.out | tr '\n' ' ')"
+# --yes goes on to the upload (it fails here: the port is closed) and keeps the bundle to copy by hand
+osyr-diag --yes --quick --no-screenshots --no-chats > /tmp/diag-report/yes.out 2>&1 </dev/null; rc=$?
+ty=$(sed -n 's/.*copy \(\/tmp\/[^ ]*\.tar\.gz\) by hand.*/\1/p' /tmp/diag-report/yes.out)
+[ $rc -ne 0 ] && grep -q 'upload failed' /tmp/diag-report/yes.out && [ -s "$ty" ] && pass diag-yes-uploads || \
+    fail diag-yes-uploads "rc=$rc $(tail -3 /tmp/diag-report/yes.out | tr '\n' ' ')"
+rm -f "$ty" "$SL/shell.log" "$SL/vmcheck-new.log"; unset OSYR_DIAG_CONF
+rm -rf /tmp/diag-report
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

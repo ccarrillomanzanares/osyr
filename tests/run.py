@@ -277,6 +277,8 @@ def native():
         report("memory-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/idle_cases.py"], capture_output=True, text=True)
         report("idle-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/diag_cases.py"], capture_output=True, text=True)
+        report("diag-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/inputrc_cases.py"], capture_output=True, text=True)
         report("inputrc-cases", p.returncode == 0, p.stdout.strip()[-300:])
         os.makedirs(f"{tmp}/work")

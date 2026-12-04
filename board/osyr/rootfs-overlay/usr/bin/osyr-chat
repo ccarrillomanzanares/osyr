@@ -1476,8 +1476,8 @@ def report(words=""):
     screenshots and the latest conversations). 'chats': the conversations without asking."""
     chats = words.strip() == "chats"
     what = ("logs, hardware data and your last conversations with me" if chats else
-            "logs and hardware data (it asks before including your conversations or screenshots)")
-    print(f"{DIM}Sends a problem report to the OSYR team: {what}. Never keys or wifi passwords.\n"
+            "logs and hardware data (you see the list of files and say yes before it is sent)")
+    print(f"{DIM}Prepares a problem report for the OSYR team: {what}. Never keys, wifi passwords or the commands I ran.\n"
           f"It takes about a minute (you will hear a short beep). Ctrl+C cancels.{RESET}")
     try:
         subprocess.run(["osyr-diag"] + (["--chats"] if chats else []))
