@@ -187,6 +187,25 @@ The agent is a function-calling loop over `llama-server` (OpenAI-compatible API)
 
 Both models share tokenizer, chat template and tool format: the user sees a single agent.
 
+## Falken applications (decided by Carlos, 4 Dec 2026)
+
+OSYR will not be 100 % Falken applications ([the profile](https://github.com/AI-CCMAI/falken)): programs such as
+Blender or LibreOffice are not going to be rewritten and live in the box. The rule is Falken first, with the box as
+the way for everything else. For every Falken application:
+
+- **An extension of the agent.** The agent deals with the application through its capabilities, as if they were its
+  own; with local models where possible, and in any case with the more capable remote ones.
+- **The agent as a secretary.** The user dictates and the agent does the work; no screen by default. A view is shown
+  when the user asks to see the work ("show me what you wrote").
+- **The user does not manipulate the work.** Changes are asked of the agent ("correct the title, bold there, delete
+  the sentence…, pages 10 to 20 in landscape, a table of contents at the start"). In a view the user can look,
+  confirm and choose among options, with the keyboard, the mouse or the voice; not edit. This is stricter than the
+  manifesto's "confirm, choose or adjust" and removes the editing layer from every application.
+- **The way out when the agent cannot do it is the box:** the data are open files, so the user opens them with an
+  ordinary program installed there (`osyr box`). A Falken application carries no manual mode.
+- Consequences accepted, not yet designed: views need visible references (paragraph, page, line) so the user can
+  point with words; everything must be undoable ("undo that"); capabilities must be fine enough for such orders.
+
 ## Voice, vision and the WarGames interface
 
 The three pieces are kept from the previous project, but local by default, with the cloud as an option.
