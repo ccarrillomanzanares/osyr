@@ -108,6 +108,7 @@ REMOVE = {"name": "remove", "inputSchema": {"type": "object", "required": ["note
     "note": {"type": "string"}, "part": {"type": "string", "title": "n", "pattern": "[0-9][0-9, -]*"}}}}
 RENAME = {"name": "rename", "inputSchema": {"type": "object", "required": ["note", "title"], "properties": {
     "note": {"type": "string"}, "title": {"type": "string", "title": "new title"}}}}
+SHOW = {"name": "show", "inputSchema": {"type": "object", "properties": {"note": {"type": "string"}}}}
 LIST = {"name": "list", "inputSchema": {"type": "object", "properties": {
     "query": {"type": "string", "title": "words"}, "offset": {"type": "integer", "title": "n"}}}}
 CREATE = {"name": "create", "inputSchema": {"type": "object", "required": ["title"], "properties": {
@@ -138,7 +139,7 @@ def main():
           falkencli.usage("notes", TOOL))
     check("usage-optional-text", falkencli.usage("notes", CREATE) == "notes create <title> [<text>]", falkencli.usage("notes", CREATE))
     check("usage-placeholder-title", falkencli.usage("notes", RENAME) == "notes rename <note> <new title>"
-          and falkencli.usage("notes", LIST) == "notes list [--query <words>] [--offset <n>]")
+          and falkencli.usage("notes", LIST) == "notes list [<words>] [--offset <n>]")
     r = parsed(TOOL, "compra", "--text=- pan\n- 'leche'", "--after", "2", "--quiet")
     check("parse-flags-and-text", r == ({"note": "compra", "text": "- pan\n- 'leche'", "after": 2, "quiet": True}, None), r)
     r = parsed(TOOL, "--text", "x", "lista", "de", "la", "compra")
@@ -180,6 +181,8 @@ def main():
     r = parsed(REMOVE, "presupuesto", "2027", "3")
     check("parse-a-name-that-ends-in-a-number", r == ({"note": "presupuesto 2027", "part": "3"}, None), r)
     check("parse-pattern-refused", "cannot be" in str(parsed(REMOVE, "compra", "last")), parsed(REMOVE, "compra", "last"))
+    r = parsed(REMOVE, "lista", "de", "la", "compra", "tres")
+    check("parse-says-which-word-is-wrong", r == "USAGE: <n> cannot be 'tres'", r)
     r = parsed(RENAME, "compra", "Lista", "del", "súper")  # which words are the note, which the new title?
     check("parse-two-names-without-quotes-refused", isinstance(r, str) and "more than one way" in r, r)
     r = parsed(RENAME, "compra", "Lista del súper")
@@ -194,13 +197,18 @@ def main():
     check("parse-not-a-number-in-its-place", str(parsed(CHANGE, "compra", "dos", "--text=z")).startswith("USAGE: <n> must be"),
           parsed(CHANGE, "compra", "dos", "--text=z"))
     check("parse-too-many-words", "too many words" in str(parsed(LIST, "--query=a", "b")), parsed(LIST, "--query=a", "b"))
+    # Nothing required: the first argument that takes words goes without its name, or is left out
+    check("usage-nothing-required", falkencli.usage("notes", SHOW) == "notes show [<note>]", falkencli.usage("notes", SHOW))
+    r = (parsed(SHOW), parsed(SHOW, "cita", "del", "dentista"), parsed(SHOW, "--note", "compra"))
+    check("parse-nothing-required", r == (({}, None), ({"note": "cita del dentista"}, None), ({"note": "compra"}, None)), r)
 
     # --- What the model is told ----------------------------------------------------------
     desc = chat.TOOLS[0]["function"]["description"]
     text_field = chat.TOOLS[0]["function"]["parameters"]["properties"]["text"]["description"]
     check("tool-has-the-notes-commands", "\n- notes: " in desc and "notes add <note> <text> [--after <n>]" in desc
-          and "notes undo:" in desc and "notes hide:" in desc and "notes show <note>" in desc, desc[-900:])
-    check("tool-leaves-the-plumbing-out", "notes revert" not in desc and "notes state" not in desc)
+          and "notes undo:" in desc and "notes hide:" in desc and "notes show [<note>]" in desc, desc[-900:])
+    check("tool-leaves-the-plumbing-out", "notes revert" not in desc and "notes state" not in desc
+          and "notes browse" not in desc)
     check("tool-text-field-says-what-it-is-for", "<text>" in text_field and "app type" in text_field, text_field)
     check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and "notes" not in chat.SYSTEM.lower().replace("note or write", ""),
           chat.SYSTEM[-700:])
@@ -266,6 +274,19 @@ def main():
     check("log-keeps-what-the-user-asked", log[-1]["request"] == "the user's own words" and log[-1].get("undoes"), log[-1])
     tools, asked, _ = turn([("", [call("notes add diario")]), ("Done.", [])])
     check("chat-wrong-command-goes-back-to-the-model", tools[0].get("code") == "USAGE" and not asked, tools)
+    # An apostrophe in a title or a text written without quotes is a letter, not a quote left open
+    tools, asked, _ = turn([("", [call("notes create Marta's codes", "the door: 4471")]), ("Done.", [])])
+    check("chat-apostrophe-in-a-word", tools[0].get("ok") and note("marta-s-codes") == "# Marta's codes\n\nthe door: 4471\n",
+          (tools, os.listdir(NOTES)))
+    check("chat-split-keeps-quotes", chat.split_command("notes add 'Lista de la compra' \"it's milk\" --after 2")
+          == ["notes", "add", "Lista de la compra", "it's milk", "--after", "2"]
+          and chat.split_command("web open what's new") == ["web", "open", "what's", "new"]
+          and chat.split_command("notes add compra 'don't forget'") == ["notes", "add", "compra", "don't forget"],
+          chat.split_command("notes add compra 'don't forget'"))
+    tools, asked, _ = turn([("", [call('notes add diario "sin cerrar')]), ("Done.", [])])
+    check("chat-open-quote-says-where-the-text-goes",
+          tools[0].get("code") == "BAD_COMMAND" and "'text' field" in tools[0].get("hint", ""), tools)
+    turn([("", [call("notes delete marta-s-codes")]), ("Done.", [])], answers=["yes"])
 
     # --- ...and deleting asks, with the application's own words ----------------------------
     tools, asked, _ = turn([("", [call("notes delete diario")]), ("Not deleted.", [])], answers=["no"])

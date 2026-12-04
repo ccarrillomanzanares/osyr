@@ -148,10 +148,11 @@ APPS_TEXT = (" The user's applications are the last entries of the osyr tool's c
              "opens them: they dictate and you do the work with the application's commands, like a secretary; "
              "never with the files commands, write, the shell or look. What they ask you to note or write "
              "down, or to put on a list, goes to the application that keeps it, in their own words; the "
-             "remember tool is only for 'remember that ...'. When they ask for something of theirs that you "
-             "do not know (a number, a date, what they wrote down), search the applications before you "
-             "answer. Answer in words; put something on the screen (the commands that say so) only when they "
-             "ask to see it, look at it or open it.")
+             "remember tool is only for 'remember that ...'. Something of theirs that you do not know or do "
+             "not find (a number, a date, an appointment, what they wrote down) may be in an application: "
+             "search there before you say you do not have it. When they ask to see something of an "
+             "application, or that you show it or open it, put it on their screen with its show command "
+             "(telling it is not showing it); when they ask what it says, tell it in words.")
 if FALKEN_LINES:
     SYSTEM += APPS_TEXT
 SHELL_TOOL = {"type": "function", "function": {
@@ -331,8 +332,11 @@ TOOLS = [
         "name": "remember",
         "description": ("Save a fact about the user that they asked you to remember (e.g. 'Recuerda que "
                         "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."
-                        + (" Not for what they ask to note or write down, nor for a list: that goes to an "
-                           "application of the osyr tool." if FALKEN_LINES else "")),
+                        if not FALKEN_LINES else
+                        "Save a fact about the user for future conversations, only when they ask you to remember "
+                        "it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys. Not when "
+                        "they ask to note, jot or write something down, and not to change a note or a list: "
+                        "those are for an application of the osyr tool."),
         "parameters": {"type": "object", "properties": {
             "text": {"type": "string", "description": "the fact, short and complete, "
                      "e.g. 'The user's sister is called Ana'"}},
@@ -340,7 +344,9 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "look",
         "description": ("Look at what is on the user's screen right now and answer a question about it. "
-                        "Not for files: read a file with the osyr tool (files read <name>)."),
+                        "Not for files: read a file with the osyr tool (files read <name>)."
+                        + (" It is you who looks: it shows the user nothing. Not to read or find what the "
+                           "user keeps in an application: use the application's commands." if FALKEN_LINES else "")),
         "parameters": {"type": "object", "properties": {
             "question": {"type": "string"}}, "required": ["question"]}}},
 ]
@@ -973,11 +979,37 @@ def application_env(sess):
     return env
 
 
+def split_command(command):
+    """The command's words, cut as a shell cuts them, except that an apostrophe between two letters
+    is a letter (Marta's, l'aigua): a model that writes a title or a text without quotes would
+    open a quote with it and never close it."""
+    out, quote, i = [], None, 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'" and i + 1 < len(command):  # the next character, as it is
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        if c == "'" and quote != '"':
+            if 0 < i < len(command) - 1 and command[i - 1].isalnum() and command[i + 1].isalnum():
+                out.append("'\\''" if quote else "\\'")
+                i += 1
+                continue
+            quote = None if quote else "'"
+        elif c == '"' and quote != "'":
+            quote = None if quote else '"'
+        out.append(c)
+        i += 1
+    return shlex.split("".join(out))
+
+
 def run_osyr(command, sess=None, text=None):
     try:
-        args = shlex.split(command)
-    except ValueError as e:
-        return {"ok": False, "code": "BAD_COMMAND", "data": {"error": str(e)}}
+        args = split_command(command)
+    except ValueError as e:  # a quote that is not closed
+        return {"ok": False, "code": "BAD_COMMAND", "data": {"error": str(e)},
+                "hint": "A quote in the command is not closed. If the command carries a text, take the text "
+                        "out of the command and put it in the 'text' field."}
     if args and args[0] == "osyr":
         args = args[1:]
     args = [a for a in args if a != "--json"]

@@ -21,6 +21,8 @@ writes the trajectories, the verdicts and the report.
     --label NAME     name of the results folder (default: the model's file name)
     --out DIR        where results folders go (default: build/bench)
     --no-shell       without the shell tool (OSYR_SHELL=0)
+    --env OSYR_X=V   one more variable for the chat inside (several allowed), to compare two ways of
+                     the same code: OSYR_FALKEN_APPS=0 runs without the Falken applications
     --write          with the write and edit tools (OSYR_WRITE=1)
     --threads N      llama-server threads with --model (default 4)
     --minutes N      time limit of one variant (default 12)
@@ -129,7 +131,7 @@ def one(variant, run, host, port, opts):
             threading.Thread(target=relay.serve_forever, args=(srv, (host, port)), daemon=True).start()
         env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", "OSYR_TEMPERATURE=0", f"OSYR_SEED={run + 1}",
                "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json",
-               f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"]
+               f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"] + list(opts.env)
         # (a home folder with room for the box: osyr box installs nothing with less than 500 MB free)
         cmd = [os.path.join(ROOT, "sandbox", "session"), "--minutes", str(opts.minutes), "--home-mb", "2048",
                "--share", share]
@@ -165,6 +167,7 @@ def main():
     ap.add_argument("--label")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
     ap.add_argument("--no-shell", action="store_true")
+    ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--minutes", type=int, default=12)

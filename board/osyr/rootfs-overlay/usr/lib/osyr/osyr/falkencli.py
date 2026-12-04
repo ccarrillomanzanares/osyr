@@ -69,15 +69,27 @@ def placeholder(name, spec):
     return f"<{spec.get('title') or name}>"
 
 
+def bare(props, required, text, given=()):
+    """The optional argument that takes the words written without a name, once the required ones
+    have theirs: the first one that takes words."""
+    return next((p for p, s in props.items() if p not in required and p not in given and p != text
+                 and s.get("type") == "string"), None)
+
+
 def usage(app, tool):
-    """'notes add <note> <text> [--after <n>]': how a capability is written as a command."""
+    """'notes add <note> <text> [--after <n>]': how a capability is written as a command. When
+    nothing is required, the first argument that takes words goes without its name: 'notes list
+    [<words>]' (with the name it is read too)."""
     props, required, text = schema(tool)
     words = [app, tool["name"]]
     words += ["<text>" if p == text else placeholder(p, props[p]) for p in required]
     if text and text not in required:
         words.append("[<text>]")
+    first = None if required or text else bare(props, required, text)
     for p, spec in props.items():
-        if p not in required and p != text:
+        if p == first:
+            words.append(f"[{placeholder(p, spec)}]")
+        elif p not in required and p != text:
             flag = "--" + p.replace("_", "-")
             words.append(f"[{flag}]" if spec.get("type") == "boolean" else f"[{flag} {placeholder(p, spec)}]")
     return " ".join(words)
@@ -142,7 +154,7 @@ def fits(spec, run):
         return False  # a phrase that came in quotes is one argument by itself
     kind = spec.get("type")
     if kind in ("integer", "number"):
-        return len(run) == 1 and re.fullmatch(r"-?\d+" if kind == "integer" else r"-?\d+([.,]\d+)?", run[0]) is not None
+        return len(run) == 1 and re.fullmatch(r"-?\d+" if kind == "integer" else r"-?\d+(\.\d+)?", run[0]) is not None
     if spec.get("pattern"):
         # "2, 4" written with a space is still one list of numbers; "2027 3" is not
         joined = all(a[-1] in ",-" or b[0] in ",-" for a, b in zip(run, run[1:]))
@@ -206,8 +218,7 @@ def parse(tool, words):
     if not todo and free and not (text and text not in args):
         # no argument is waiting for words: they are the first option that takes a text
         # ('notes list ITV coche' is 'notes list --query "ITV coche"')
-        spare = next((p for p, s in props.items() if p not in required and p not in args and p != text
-                      and s.get("type") == "string"), None)
+        spare = bare(props, required, text, args)
         if spare is None:
             raise Usage("too many words: " + " ".join(free))
         args[spare] = " ".join(free)
@@ -250,10 +261,14 @@ def parse(tool, words):
             if missing == ["<text>"]:
                 raise Usage("the text is missing: add it in quotes, or put it in the 'text' field")
             raise Usage("it needs " + " ".join(missing))
-        for p, word in zip(names, free):  # say which argument has the wrong form, when one has
-            if len(names) == len(free) or props[p].get("type") in ("integer", "number") or props[p].get("pattern"):
+        # say which argument has the wrong form, when it can be known which word was meant for it
+        if len(names) == len(free):
+            for p, word in zip(names, free):
                 convert(p, props[p], word)
-        raise Usage("too many words: " + " ".join(free))
+        elif names and (props[names[-1]].get("pattern") or props[names[-1]].get("type") in ("integer", "number")):
+            convert(names[-1], props[names[-1]], free[-1])
+        raise Usage("it cannot be read: put each argument in quotes, " +
+                    " ".join("<text>" if p == text else placeholder(p, props[p]) for p in names))
     for p, run in zip(names, found[0]):
         if p == text:
             args[p] = " ".join(run)
