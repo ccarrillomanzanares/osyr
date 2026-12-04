@@ -1022,7 +1022,8 @@ def update_image_test(tmp, disk):
     pub = open(key + ".pub").read().split()
     port = free_port()
     httplog = f"{RESULTS}/update-image-http.log"  # every request: what an update downloaded
-    http = subprocess.Popen(["python3", "-m", "http.server", str(port), "--bind", "0.0.0.0", "--directory", www],
+    # 127.0.0.1 only: the guest reaches it at 10.0.2.2, and nobody else must (it serves the whole repository)
+    http = subprocess.Popen(["python3", "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", www],
                             stdout=subprocess.DEVNULL, stderr=open(httplog, "w"))
     host = f"http://10.0.2.2:{port}"
 

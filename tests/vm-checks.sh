@@ -895,19 +895,19 @@ echo "# mine" >> ~/.bashrc
 grep -q '^# mine' ~/.bashrc && cmp -s ~/.bashrc.osyr-new /usr/share/osyr/skel/.bashrc && pass skel-changed-copy-kept || \
     fail skel-changed-copy-kept "$(ls -la ~/.bashrc* | tr '\n' ' ')"
 rm -f ~/.bashrc.osyr-new; cp /tmp/bashrc.keep ~/.bashrc
-# Root's update never touches what a planted link points to, and leaves the user's files alone.
-# The test code update is a signed-less local repository, as in tests/run.py (live-update); here only the
-# part that needs real root and a real owner: write a file through the updater's own function.
-ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
+# Root's update never writes through a link planted in the user's folder. The updater's own function
+# writes a file there, with the link waiting at the name the old updater used for its temporary file
+# (<file>.osyr-tmp): the old code followed it and overwrote its target.
+ln -sfn /etc/shadow ~/.skel-check.osyr-tmp
 before=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
 S env OSYR_UPDATE_ROOT=/ python3 -I -B -c '
 import sys; sys.path.insert(0, "/usr/lib/osyr")
 from osyr import update
-update.write_file("etc/osyr/skel-check", b"x\n", "100644")
-update.os.unlink("/etc/osyr/skel-check")'
+update.write_file("home/osyr/.skel-check", b"x\n", "100644")'
 after=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
-[ "$before" = "$after" ] && [ -L ~/.bashrc.osyr-tmp ] && pass skel-link-target-untouched || fail skel-link-target-untouched "$before / $after"
-rm -f ~/.bashrc.osyr-tmp
+[ "$before" = "$after" ] && [ -L ~/.skel-check.osyr-tmp ] && [ "$(cat ~/.skel-check 2>/dev/null)" = x ] && \
+    pass skel-link-target-untouched || fail skel-link-target-untouched "$before / $after / $(ls -la ~/.skel-check* 2>&1 | tr '\n' ' ')"
+rm -f ~/.skel-check ~/.skel-check.osyr-tmp
 # The session start clears a link left under the old temporary name, never touching its target
 ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
 /usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
