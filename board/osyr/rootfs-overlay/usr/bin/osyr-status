@@ -40,10 +40,23 @@ def remote_up(p):
     return ok
 
 
+def remote_label(p):
+    """The provider and its model, 'CLAUDE SONNET-5-5': the model without its folder
+    ('qwen/qwen3.6-35b' -> 'qwen3.6-35b') and without the provider's name repeated in front,
+    cut so the bar still fits a small screen."""
+    name = (p.get("name") or "").upper()
+    model = (p.get("model") or "").rsplit("/", 1)[-1].upper()
+    if model.startswith(name) and model[len(name):len(name) + 1] in ("-", "_", ":", " "):
+        model = model[len(name) + 1:]
+    if not model or model == name:
+        return name
+    return f"{name} {model[:24]}"
+
+
 def ai():
     p = aiconf.provider()
     if not p["local"]:  # make it visible that conversations leave the computer
-        return f'AI REMOTE {p["name"].upper()}' + ("" if remote_up(p) else " DOWN")
+        return f"AI REMOTE {remote_label(p)}" + ("" if remote_up(p) else " DOWN")
     try:
         with urllib.request.urlopen(LLAMA, timeout=1) as r:
             if r.status == 200:
