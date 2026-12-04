@@ -826,6 +826,49 @@ else
     fail model-from-home "less than 4 GB free in /home"
 fi
 
+# --- [inputrc] A ~/.inputrc cannot change what the keys type in the chat ----------------------------
+# GNU readline reads ~/.inputrc; a line that binds n to y would answer the chat's questions.
+# osyr-chat sets INPUTRC to the image's own file before importing readline. Here the first
+# lines of the installed chat (up to that import) run on a terminal in a home whose .inputrc
+# maps n to y, and an n is typed at a question: it must arrive as n. The control without
+# the INPUTRC line must give y, which also shows that this Python's readline reads the file.
+[ -f /etc/osyr/inputrc ] && pass inputrc-file || fail inputrc-file "/etc/osyr/inputrc is missing"
+mkdir -p /tmp/inputrc-test/home
+printf '"n": "y"\n' > /tmp/inputrc-test/home/.inputrc
+sed -n '1,/^import readline/p' /usr/bin/osyr-chat > /tmp/inputrc-test/real.py
+grep -v INPUTRC /tmp/inputrc-test/real.py > /tmp/inputrc-test/control.py
+for f in real control; do echo "print('GOT', repr(input('q> ')))" >> /tmp/inputrc-test/$f.py; done
+cat > /tmp/inputrc-test/ask.py <<'PYEOF'
+import os, pty, re, select, sys, time
+env = dict(os.environ, HOME="/tmp/inputrc-test/home", TERM="xterm")
+env.pop("INPUTRC", None)
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvpe("python3", ["python3", sys.argv[1]], env)
+out, sent, end = b"", False, time.time() + 30
+while time.time() < end:
+    if select.select([fd], [], [], 0.2)[0]:
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
+        out += d
+    if not sent and b"q> " in out:
+        time.sleep(0.2)
+        os.write(fd, b"n\r")
+        sent = True
+os.waitpid(pid, 0)
+m = re.search(rb"GOT '(.*?)'", out)
+print(m.group(1).decode() if m else "no answer: " + out.decode(errors="replace")[-200:])
+PYEOF
+c=$(python3 /tmp/inputrc-test/ask.py /tmp/inputrc-test/control.py | tail -1)
+r=$(python3 /tmp/inputrc-test/ask.py /tmp/inputrc-test/real.py | tail -1)
+[ "$c" = y ] && pass inputrc-readline-reads-home || fail inputrc-readline-reads-home "the control answered '$c'"
+[ "$r" = n ] && pass inputrc-chat-ignores-home || fail inputrc-chat-ignores-home "the chat's lines answered '$r'"
+rm -rf /tmp/inputrc-test
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

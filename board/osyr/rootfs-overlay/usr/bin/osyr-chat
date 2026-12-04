@@ -16,6 +16,9 @@ import json
 import os
 import random
 import re
+# readline reads ~/.inputrc, and that file can make a key type other text, a question's
+# "n" included: the image's own file is the only one read (it must come before the import)
+os.environ["INPUTRC"] = "/etc/osyr/inputrc"
 import readline  # noqa: F401  (history and line editing in input())
 import shlex
 import signal
