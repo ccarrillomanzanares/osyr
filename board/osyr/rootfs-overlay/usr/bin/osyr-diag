@@ -3,8 +3,13 @@
 # diagnostics receiver (/etc/osyr/diag.conf). Works from the tty1 shell even
 # if sway has not started.
 #   osyr-diag                   collect and upload; asks before including the
-#                               last 3 screenshots (without a terminal, leaves them out)
+#                               last 3 screenshots (without a terminal, leaves them out),
+#                               then shows the files it will send and asks before
+#                               uploading (without a terminal it does not upload)
 #   osyr-diag --local           collect only (leaves the .tar.gz in /tmp)
+#   osyr-diag --yes             upload without asking: for a program that runs it with
+#                               nobody in front of it (the person started that program
+#                               knowing it sends a report)
 #   osyr-diag --screenshots     include the screenshots without asking
 #   osyr-diag --no-screenshots  no screenshots, without asking
 #   osyr-diag --quick           no self-test or model measurement (osyr-hwtest
@@ -15,9 +20,13 @@
 #                               /etc/osyr/diag.conf or ~/.config/osyr/diag.conf (ask)
 # With a terminal (and without --quick or --message) it first asks what happened:
 # what the person writes goes into description.txt, the first thing to read.
-# It never collects AI provider keys, wifi passwords or the text of
-# reminders (only how many there are). Conversations only if the person says yes.
-CONF=/etc/osyr/diag.conf
+# It never collects AI provider keys, wifi passwords, the text of reminders (only how
+# many there are) or shell.log (every command the assistant ran). Conversations only if
+# the person says yes. The bundle is deleted after the upload, or when the person says
+# no; it stays in /tmp (private to the user) only with --local, with no upload configured,
+# or when the upload fails, because the person may then copy it by hand.
+# OSYR_DIAG_CONF names another configuration file: the tests point it at a local receiver.
+CONF=${OSYR_DIAG_CONF:-/etc/osyr/diag.conf}
 TOKEN_FILE=/etc/osyr/diag.token
 SEND_CHATS=ask
 [ -f "$CONF" ] && . "$CONF"
@@ -29,6 +38,7 @@ if [ -f "$USER_CONF" ]; then
 fi
 
 upload=yes
+yes=no
 shots=ask
 quick=no
 message=
@@ -36,6 +46,7 @@ asked=no
 while [ $# -gt 0 ]; do
     case "$1" in
         --local) upload=no ;;
+        --yes) yes=yes ;;
         --screenshots) shots=yes ;;
         --no-screenshots) shots=no ;;
         --quick) quick=yes ;;
@@ -43,17 +54,23 @@ while [ $# -gt 0 ]; do
         --no-chats) SEND_CHATS=no ;;
         --message) [ $# -ge 2 ] || { echo "osyr-diag: --message needs a text" >&2; exit 2; }
                    message=$2; asked=yes; shift ;;
-        *) echo "usage: osyr-diag [--local] [--quick] [--message TEXT] [--chats|--no-chats] [--screenshots|--no-screenshots]" >&2; exit 2 ;;
+        *) echo "usage: osyr-diag [--local] [--yes] [--quick] [--message TEXT] [--chats|--no-chats] [--screenshots|--no-screenshots]" >&2; exit 2 ;;
     esac
     shift
 done
 
 host=$(hostname 2>/dev/null || echo osyr)
 name="osyr-diag-$host-$(date +%Y%m%d-%H%M%S)"
+umask 077   # the bundle holds the person's logs: nobody else on the computer reads it
 work=$(mktemp -d) || exit 1
 dir="$work/$name"
 mkdir -p "$dir"
-trap 'rm -rf "$work"' EXIT
+tarball="${TMPDIR:-/tmp}/$name.tar.gz"
+keep=no
+# The bundle goes when the program ends, however it ends (Ctrl+C included), unless
+# $keep says the person may still need it
+trap 'rm -rf "$work" "${tarball%.gz}"; [ "$keep" = yes ] || rm -f "$tarball"' EXIT
+trap 'exit 130' INT TERM HUP
 
 # run <file> <command...>: saves output and errors; nothing can hang the
 # collection (limit RUN_TIMEOUT seconds, 20 by default)
@@ -115,8 +132,16 @@ run graphics.txt sh -c 'ls -l /dev/dri; echo;
         echo
     done; echo; env | grep -E "^(WLR_|XDG_|WAYLAND_)" | sort'
 run gpu-probe.txt sh -c 'EGL_LOG_LEVEL=debug osyr-gpu-probe'
-for f in "$HOME"/.local/state/osyr/*.log "$HOME"/.local/state/osyr/*.log.old; do
-    [ -f "$f" ] && cp "$f" "$dir/" 2>/dev/null
+# The logs of the assistant's state folder that go in the bundle, by name, never by a
+# pattern: a new log is not sent until someone decides it should be. shell.log is every
+# command the assistant ran, with whatever the commands held (the text of reminders,
+# file names), and stays on the computer. tests/diag_cases.py fails when the tree writes
+# a log that is in neither list.
+SENT_LOGS="chat.log chat.log.old gpu.log sway.log sway.log.old sway-nogpu.log sway-egl.log"
+NEVER_SENT_LOGS="shell.log shell.log.old"
+statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
+for f in $SENT_LOGS; do
+    copy "$statedir/$f" "$f"
 done
 
 # --- Hardware self-test (a beep is heard: speaker -> microphone) -------------
@@ -245,20 +270,41 @@ run network.txt sh -c 'ip addr; echo; ip route; echo; networkctl status --no-pag
     cat /etc/resolv.conf; echo; iwctl station list 2>/dev/null'
 
 # --- Pack --------------------------------------------------------------------
-tarball="/tmp/$name.tar.gz"
 # The image's tar is BusyBox's, without -z: compress separately (in two steps
 # rather than a pipe, so a tar failure does not go unnoticed)
-tar -cf "/tmp/$name.tar" -C "$work" "$name" || { echo "OSYR diag: tar failed" >&2; rm -f "/tmp/$name.tar"; exit 1; }
-gzip -f "/tmp/$name.tar" || { echo "OSYR diag: gzip failed" >&2; rm -f "/tmp/$name.tar"; exit 1; }
+tar -cf "${tarball%.gz}" -C "$work" "$name" || { echo "OSYR diag: tar failed" >&2; exit 1; }
+gzip -f "${tarball%.gz}" || { echo "OSYR diag: gzip failed" >&2; exit 1; }
 size=$(du -h "$tarball" | cut -f1)
-echo "OSYR diag: saved $tarball ($size)"
-[ "$upload" = yes ] || exit 0
+if [ "$upload" = no ]; then
+    keep=yes
+    echo "OSYR diag: saved $tarball ($size)"
+    exit 0
+fi
 
 if [ -z "$URL" ] || [ ! -s "$TOKEN_FILE" ]; then
-    echo "OSYR diag: no upload configured ($CONF, $TOKEN_FILE). Copy the file by hand." >&2
+    keep=yes
+    echo "OSYR diag: no upload configured ($CONF, $TOKEN_FILE). Copy $tarball by hand." >&2
     exit 1
 fi
-echo "OSYR diag: uploading to $URL ..."
+
+# --- What is about to leave this computer: show it and ask --------------------
+echo "OSYR diag: this is what will be sent to $URL ($size packed):"
+(cd "$dir" && find . -type f | sort | while IFS= read -r f; do
+    printf '  %6s KB  %s\n' "$(( ($(stat -c %s "$f") + 1023) / 1024 ))" "${f#./}"
+done)
+if [ "$yes" != yes ]; then
+    if [ ! -t 0 ]; then
+        echo "OSYR diag: not sent: there is no terminal to ask you (--yes sends without asking)." >&2
+        exit 1
+    fi
+    printf "Send this report? [y/N] "
+    read -r ans
+    case "$ans" in
+        y|Y|yes|s|S|si|sí) ;;
+        *) echo "OSYR diag: not sent, and nothing was kept."; exit 0 ;;
+    esac
+fi
+echo "OSYR diag: uploading ..."
 # The token goes in a header file (-H @file): in the arguments ps would show it
 
 hdr=$(mktemp) || exit 1
@@ -274,6 +320,7 @@ if [ $rc -eq 0 ]; then
     echo "OSYR diag: uploaded as $resp"
 else
     echo "OSYR diag: upload failed: $resp" >&2
-    echo "OSYR diag: check the network ('ip addr', 'iwctl') and retry, or copy $tarball by hand." >&2
+    keep=yes
+    echo "OSYR diag: check the network ('ip addr', 'iwctl') and retry, or copy $tarball by hand (delete it afterwards)." >&2
     exit 1
 fi

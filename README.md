@@ -16,7 +16,7 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 - **Desktop**: sway + foot with a WarGames look, PipeWire sound, Bluetooth, several screens, screen lock, notifications.
 - **Install to disk**: `sudo osyr-install` (erases the disk): system A and B, `/home` optionally encrypted with LUKS2. `osyr update image` puts a new signed image in the other slot, boots it on trial and goes back by itself if it does not start.
 - **Signed updates**: `osyr update code` follows signed `v*` tags (most of them apply without rebooting), checks daily, notifies once per version and never installs on its own; exact rollback.
-- **Support**: `osyr sys selftest` checks the hardware; `osyr-diag` sends logs and the self-test (your conversations only if you ask for it with `/report chats`).
+- **Support**: `osyr sys selftest` checks the hardware; `osyr-diag` shows you the logs and the self-test it would send and asks first (your conversations only if you ask for it with `/report chats`).
 
 ## Status
 
