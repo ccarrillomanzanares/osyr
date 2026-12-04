@@ -738,6 +738,34 @@ r=$(osyr box run sh -c 'id -u; cat ~/box-visible.txt; touch ~/box-made.txt' --js
 r=$(osyr box run sh -c 'cat ~/.ssh/id_test ~/.config/osyr/* ~/.local/share/osyr/*/* 2>/dev/null | wc -c; ls ~/.ssh ~/.config/osyr 2>/dev/null | grep -c .' --json | wj 'd["data"]["stdout"].split()')
 [ "$r" = "['0', '0']" ] || [ "$r" = "['0', '2']" ] && pass box-hides-secrets || fail box-hides-secrets "$r"
 # (the folders look empty from inside, or cannot be opened at all; '2' = the two titles ls prints)
+# A folder above a hidden one cannot be renamed from inside (it is a mount point), so a program cannot put
+# its own folder in the place of a hidden one: the assistant's permissions file outside stays the same
+# file, with the same content, and a program still writes in ~/.config and ~/.local/share as before
+[ "$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.layout"}}' osyr-box)" = 1 ] && pass box-layout-label || fail box-layout-label "$(podman inspect --type container --format '{{.Config.Labels}}' osyr-box)"
+mkdir -p ~/.config/osyr ~/.local/share/falken; had_perm=0; [ -f ~/.config/osyr/permissions.json ] && had_perm=1
+[ $had_perm = 1 ] || echo '{"rules": []}' > ~/.config/osyr/permissions.json
+perm_sum=$(sha256sum < ~/.config/osyr/permissions.json); perm_ino=$(stat -c %i ~/.config/osyr/permissions.json)
+r=$(osyr box run sh -c 'for d in .config .local .local/share .local/state; do mv ~/$d ~/$d.old 2>/dev/null; echo "mv $d: $?"; done;
+    mkdir -p ~/.config/osyr 2>/dev/null; echo "{\"rules\": [\"planted\"]}" > ~/.config/osyr/permissions.json 2>/dev/null; echo "wrote: $?"' --json | wj 'd["data"]["stdout"]')
+# every rename must have failed (a status other than 0); what was written inside went to the cover, not the user's file
+n=$(echo "$r" | grep -c '^mv .*: [1-9]'); z=$(echo "$r" | grep -c '^mv .*: 0')
+[ "$n" = 4 ] && [ "$z" = 0 ] && pass box-above-hidden-not-renamed || fail box-above-hidden-not-renamed "$(echo "$r" | tr '\n' ' ')"
+[ ! -e ~/.config.old ] && [ ! -e ~/.local.old ] && [ ! -e ~/.local/share.old ] && [ ! -e ~/.local/state.old ] \
+    && [ "$(sha256sum < ~/.config/osyr/permissions.json)" = "$perm_sum" ] && [ "$(stat -c %i ~/.config/osyr/permissions.json)" = "$perm_ino" ] \
+    && ! grep -q planted ~/.config/osyr/permissions.json && pass box-permissions-file-unchanged \
+    || fail box-permissions-file-unchanged "$(ls -d ~/.config.old ~/.local.old ~/.local/share.old ~/.local/state.old 2>&1 | tr '\n' ' ') $(cat ~/.config/osyr/permissions.json)"
+[ $had_perm = 1 ] || rm -f ~/.config/osyr/permissions.json
+# What a program writes under ~/.config and ~/.local/share is still the user's, outside; ~/.config's own files are seen from inside
+echo seen-inside > ~/.config/box-probe.txt
+r=$(osyr box run sh -c 'cat ~/.config/box-probe.txt; mkdir -p ~/.config/box-prog ~/.local/share/box-prog && echo c > ~/.config/box-prog/s && echo d > ~/.local/share/box-prog/s' --json | wj 'd["data"]["stdout"].strip()')
+[ "$r" = seen-inside ] && [ "$(cat ~/.config/box-prog/s ~/.local/share/box-prog/s | tr '\n' ' ')" = "c d " ] && [ "$(stat -c %U ~/.config/box-prog/s)" = osyr ] \
+    && pass box-config-still-writable || fail box-config-still-writable "$r $(cat ~/.config/box-prog/s ~/.local/share/box-prog/s 2>&1 | tr '\n' ' ')"
+rm -rf ~/.config/box-probe.txt ~/.config/box-prog ~/.local/share/box-prog
+# The assistant's log, made after the box, is not seen from inside, and writing to it from inside changes nothing outside
+echo '{"log": "real"}' > ~/.local/share/falken/audit.jsonl
+r=$(osyr box run sh -c 'cat ~/.local/share/falken/audit.jsonl 2>/dev/null | wc -c; echo forged >> ~/.local/share/falken/audit.jsonl 2>/dev/null; ls -A ~/.local/state/falken 2>/dev/null | wc -l' --json | wj 'd["data"]["stdout"].split()')
+[ "$r" = "['0', '0']" ] && [ "$(cat ~/.local/share/falken/audit.jsonl)" = '{"log": "real"}' ] && pass box-hides-falken || fail box-hides-falken "$r $(cat ~/.local/share/falken/audit.jsonl)"
+rm -f ~/.local/share/falken/audit.jsonl
 r=$(osyr box run sh -c 'ls /usr/lib/osyr 2>&1; cat /etc/os-release | grep ^ID=' --json | wj 'd["data"]["stdout"]')
 echo "$r" | grep -q 'ID=debian' && ! echo "$r" | grep -q shellguard && pass box-not-the-system || fail box-not-the-system "$r"
 r=$(osyr box run sh -c 'locale 2>&1 | grep -c "Cannot set"; echo $LANG' --json | wj 'd["data"]["stdout"].split()')

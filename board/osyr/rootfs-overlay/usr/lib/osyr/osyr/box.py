@@ -12,7 +12,9 @@ see the user's folder, the screen and the sound, like programs on any Linux.
 They do not see what holds keys and passwords (HIDDEN), nor the system itself.
 Programs that only speak X11 reach the session's Xwayland through the folder of its
 sockets (X11_DIR), mounted when the box is made: a box made before OSYR had Xwayland
-lacks it, and 'osyr box upgrade' makes it again without losing its programs.
+lacks it, and 'osyr box upgrade' makes it again without losing its programs. The same is done
+by itself, the next time the box is used, for a box made with an older LAYOUT (what it hides
+and how).
 
 Graphical programs installed here are opened with 'osyr app'; programs
 without a window, with 'osyr box run'.
@@ -43,8 +45,13 @@ PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,80}$")
 # Folders of the user that the programs in the box do not see: keys, passwords,
 # the assistant's own configuration, conversations and logs, and the box itself
 HIDDEN = (".ssh", ".gnupg", ".password-store", ".config/osyr", ".local/share/osyr", ".local/state/osyr",
-          ".local/share/keyrings", ".local/share/containers")
-HIDDEN_RUNTIME = ("osyr", "containers", "libpod", "crun")
+          ".local/share/keyrings", ".local/share/containers", ".local/share/falken", ".local/state/falken")
+HIDDEN_RUNTIME = ("osyr", "containers", "libpod", "crun", "falken")
+# What the box was made with: raise it whenever the way the box is made changes what it hides,
+# and 'ensure' makes an older box again (keeping its programs). A box with no label is layout 0.
+#   1  every hidden folder made before the box, and every folder above one a mount point
+LAYOUT = 1
+LAYOUT_LABEL = "osyr.box.layout"
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)
 X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")
@@ -151,6 +158,30 @@ def has_x11():
     return p.returncode == 0 and X11_DIR in p.stdout.split()
 
 
+def layout():
+    """The LAYOUT the box was made with (0 if it has none: made before layouts existed)."""
+    p = pm("inspect", "--type", "container", "--format", '{{index .Config.Labels "' + LAYOUT_LABEL + '"}}', NAME)
+    try:
+        return int(p.stdout.strip()) if p.returncode == 0 else 0
+    except ValueError:
+        return 0
+
+
+def folders_above_hidden():
+    """The folders between the home and a hidden one (~/.config for ~/.config/osyr), parents
+    first. A program in the box could otherwise rename one of them and make a new folder with
+    the hidden one's name, which the assistant would then read outside. The hidden folder
+    itself is a mount point and cannot be renamed; these must be too."""
+    out = []
+    for d in HIDDEN:
+        parts = d.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            above = "/".join(parts[:i])
+            if above not in out:
+                out.append(above)
+    return sorted(out, key=lambda d: d.count("/"))
+
+
 def free_mb():
     try:
         st = os.statvfs(home())
@@ -184,17 +215,30 @@ def create():
 def make_container(image):
     """The box itself, from an image, with what it sees (and does not)."""
     h, run = home(), runtime_dir()
-    # .ssh and .gnupg may not exist yet: made now, private, so that keys created later stay hidden too
-    for d in (".ssh", ".gnupg"):
-        os.makedirs(os.path.join(h, d), mode=0o700, exist_ok=True)
+    # Every hidden folder is made now, private, even if it does not exist yet: the cover goes
+    # on a folder that exists the day the box is made, so one that appears later (keys made
+    # after, the assistant's first start) would be seen. The folders above them are made too,
+    # to be mounted on themselves.
+    try:
+        for d in folders_above_hidden():
+            os.makedirs(os.path.join(h, d), exist_ok=True)
+        for d in HIDDEN:
+            os.makedirs(os.path.join(h, d), mode=0o700, exist_ok=True)
+    except OSError as e:
+        raise BoxError("BOX_FAILED", "A file is where a folder of OSYR's must go. Move it away and try again.",
+                       {"error": str(e)})
     args = ["create", "--name", NAME, "--hostname", "box", "--init", "--userns=keep-id",
-            "--security-opt", "label=disable", "--workdir", h,
+            "--security-opt", "label=disable", "--workdir", h, "--label", f"{LAYOUT_LABEL}={LAYOUT}",
             "-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
+    # The folders above a hidden one, each mounted onto itself (what is written there still lands
+    # in the user's folder): a mount point cannot be renamed. Parents before children, so that a
+    # later mount is never covered by an earlier one.
+    for d in folders_above_hidden():
+        args += ["--mount", f"type=bind,source={os.path.join(h, d)},destination={os.path.join(h, d)}"]
     # notmpcopyup: by default the engine copies into the empty folder what was under it,
     # which here is the very thing being hidden (and podman's storage does not fit)
     for d in HIDDEN:
-        if os.path.isdir(os.path.join(h, d)):
-            args += ["--mount", f"type=tmpfs,destination={os.path.join(h, d)},{COVER}"]
+        args += ["--mount", f"type=tmpfs,destination={os.path.join(h, d)},{COVER}"]
     for d in HIDDEN_RUNTIME:
         args += ["--mount", f"type=tmpfs,destination={os.path.join(run, d)},{COVER}"]
     if os.path.isdir("/dev/dri"):
@@ -243,6 +287,13 @@ def ensure(make=False):
             raise BoxError("BOX_NOT_CREATED", "There is no box yet: it is created when the first program is "
                            "installed. Run: osyr box install <program>")
         create()
+        return
+    if layout() < LAYOUT:
+        # Made with an older view of the user's folder: a mount cannot be changed in a box that
+        # exists, so it is made again from what is in it (the programs stay)
+        say("This box was made with an older version of OSYR. Making it again, with what it hides now "
+            "(your programs are kept)...")
+        remake()
         return
     if running():
         # Started in an earlier session (before logging out and in again)? Its view of
@@ -483,15 +534,12 @@ def update(args):
                   text=f"{m.group(1) if m else 0} packages updated.")
 
 
-@guarded
-def upgrade(args):
-    """Makes the box again with what it lacks today (the X11 folder), keeping its programs: the
-    old box is saved as an image, the new one is made from it, and the old one is deleted only
-    when the new one starts. If anything fails, the old box is put back."""
-    if not exists():
-        raise BoxError("BOX_NOT_CREATED", "There is no box yet: it is created when the first program is installed.")
-    if has_x11():
-        return Result(data={"upgraded": False}, text="The box is up to date.")
+def remake():
+    """Makes the box again with what it lacks today (the X11 folder, the current LAYOUT), keeping
+    its programs: the old box is saved as an image (its own files, with every package installed;
+    not the folders mounted into it, which are the user's), the new one is made from it, and the
+    old one is deleted only when the new one starts. If anything fails, the old box is put back.
+    The box is stopped meanwhile: windows of programs from it close."""
     old = f"{NAME}-old"
     if pm("container", "exists", old).returncode == 0:
         raise BoxError("BOX_UPGRADE_LEFTOVER", f"A copy of the box from an earlier try is still there ({old}). "
@@ -520,8 +568,18 @@ def upgrade(args):
                        e.data if isinstance(e, BoxError) else {"error": str(e)})
     pm("rm", "-f", "-t", "3", old, timeout=120)
     refresh_apps()
+
+
+@guarded
+def upgrade(args):
+    """'osyr box upgrade': remake() by hand (an ordinary command does it by itself for an old layout)."""
+    if not exists():
+        raise BoxError("BOX_NOT_CREATED", "There is no box yet: it is created when the first program is installed.")
+    if has_x11() and layout() >= LAYOUT:
+        return Result(data={"upgraded": False}, text="The box is up to date.")
+    remake()
     return Result(data={"upgraded": True, "programs": load("installed.json", [])},
-                  text="The box was made again with X11 support; its programs are kept.")
+                  text="The box was made again; its programs are kept.")
 
 
 @guarded
