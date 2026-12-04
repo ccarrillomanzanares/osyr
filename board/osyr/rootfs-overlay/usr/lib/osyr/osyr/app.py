@@ -155,10 +155,11 @@ def free_workspace():
     return n if sway("workspace", "number", str(n)) is not None else None
 
 
-def windows(app):
-    """Ids of the sway windows of this application: those of its processes, and those that
-    carry its name (a program started by a script has another process name) on its side
-    of the fence. The box may hold a program the system has too, like the terminal."""
+def window_nodes(app):
+    """The sway windows of this application (nodes of the tree, each with its workspace
+    number as "ws"): those of its processes, and those that carry its name (a program
+    started by a script has another process name) on its side of the fence. The box may
+    hold a program the system has too, like the terminal."""
     out = sway("-t", "get_tree")
     try:
         tree = json.loads(out or "")
@@ -167,17 +168,25 @@ def windows(app):
     in_box = box_processes()
     boxed, mine = {pid for pid, _ in in_box}, set(pids(app, in_box))
     want = {app["id"].lower(), binary(app).lower(), app["id"].lower().split(".")[-1]}
-    found, stack = [], [tree]
+    found, stack = [], [(tree, None)]
     while stack:
-        n = stack.pop()
-        stack += n.get("nodes", []) + n.get("floating_nodes", [])
+        n, ws = stack.pop()
+        if n.get("type") == "workspace":
+            ws = n.get("num")
+        stack += [(c, ws) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
         pid = n.get("pid")
         if not pid:
             continue
-        named = (n.get("app_id") or "").lower() in want and (pid in boxed) == (app["where"] == "box")
+        name = (n.get("app_id") or (n.get("window_properties") or {}).get("class") or "").lower()
+        named = name in want and (pid in boxed) == (app["where"] == "box")
         if pid in mine or named:
-            found.append(n["id"])
+            found.append(dict(n, ws=ws))
     return found
+
+
+def windows(app):
+    """Ids of the sway windows of this application."""
+    return [n["id"] for n in window_nodes(app)]
 
 
 # --- commands --------------------------------------------------------------------------
@@ -293,3 +302,5 @@ def register(sub):
     s.add_argument("app")
     s.add_argument("--force", action="store_true", help="close it even if it does not answer")
     s.set_defaults(func=stop)
+    from . import drive  # (drive uses this module: imported here to avoid a loop)
+    drive.register(a)

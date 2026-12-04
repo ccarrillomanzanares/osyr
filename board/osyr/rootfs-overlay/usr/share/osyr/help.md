@@ -119,6 +119,7 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 
 - `osyr box search <words>` looks for a program (in English: "video player"); `osyr box install <name>` installs it, with Debian's name for it (`vlc`, `gimp`, `libreoffice-writer`); `osyr box remove <name>` removes it; `osyr box list` shows what is installed and `osyr box update` brings it up to date.
 - Applications with a window are opened and closed with `osyr app run <name> [file]` and `osyr app stop <name>`; `osyr app list` shows them. Each opens on a workspace of its own: Super+3, Super+4... show them (Super+2 is the web browser), and Super+1 comes back to the assistant.
+- The assistant can use the keyboard of an open program for you ("in Mousepad write a story and save it as story.txt"): `osyr app type <name> <text>` types text (a new line presses Enter) and `osyr app key <name> ctrl+s enter tab...` presses keys. It asks you every time, showing the text and the program, then the screen goes to that program for a moment and comes back to the chat; Super+3, Super+4... show the program. The assistant cannot see the window (no mouse, no screen) so it will ask you what you see after a key that opens a dialog. It never types into terminals or into a window whose title asks for a password (a window that does not say so cannot be known: do not let it type secrets), and it never presses Super keys or Ctrl+Alt combinations. Text of up to 4,000 characters per request.
 - Programs without a window (`ffmpeg`, `git`, `python3`...) run with `osyr box run <command>`.
 - The programs in the box see your folder (Documents, Downloads...), the screen and the sound. They do not see your keys and passwords (`.ssh`, `.gnupg`), the assistant's settings and conversations, or the system itself.
 - Programs that only know the X11 display system (Blender, for one) also open: OSYR starts the X11 support when one asks. A box made with an older OSYR needs `osyr box upgrade` once (it keeps your programs).
@@ -177,6 +178,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr backup run <disk>`, `osyr backup status`, `osyr backup restore <disk>` | copy your folder to a USB or external disk, and bring it back |
 | `osyr box install <program>`, `osyr box search <words>`, `osyr box list` | install programs (see Installing programs above) |
 | `osyr app list`, `osyr app run <name>`, `osyr app stop <name>` | open and close applications |
+| `osyr app type <name> <text>`, `osyr app key <name> ctrl+s enter` | type and press keys in an open application (asks first) |
 | `osyr ai usage` | tokens the assistant used (today, 7 and 30 days, this and last month) |
 | `osyr doc <words>` | this help, by topic |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
