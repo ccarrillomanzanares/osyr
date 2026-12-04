@@ -128,12 +128,20 @@ def forget(args):
 # --- The saved conversations (read only) ---------------------------------------------------
 
 def chat_names():
-    """The saved conversations, newest first: number n of /history and of
-    'memory chats' is place n in this list."""
+    """The saved conversations, the last one talked in first: number n of /history and of
+    'memory chats' is place n in this list. By the time each was last written, not by its name
+    (the time it began): one taken up again with /resume is the last conversation, though another
+    began after it (seen on Carlos's laptop on 4 Dec: the note at the start was of the wrong one)."""
+    def last(f):
+        try:
+            return os.path.getmtime(os.path.join(CHATS, f))
+        except OSError:
+            return 0
     try:
-        return sorted((f for f in os.listdir(CHATS) if f.endswith(".json")), reverse=True)
+        names = [f for f in os.listdir(CHATS) if f.endswith(".json")]
     except OSError:
         return []
+    return sorted(names, key=lambda f: (last(f), f), reverse=True)
 
 
 def chat_load(name):

@@ -206,6 +206,18 @@ def main():
     check("internal-error-hint", rc == 1 and r["code"] == "INTERNAL_ERROR" and "/report" in r["hint"]
           and "the user" in r["hint"] and not r["hint"].startswith(("Run", "osyr-diag")), r)
 
+    # A conversation taken up again (/resume) is the last one, though another began after it
+    for f in os.listdir(memory.CHATS):
+        os.unlink(os.path.join(memory.CHATS, f))
+    put("20261204-084608.json", [{"role": "user", "content": "instala blender"},
+                                 {"role": "assistant", "content": "Hecho.", "provider": "local"}])
+    put("20261204-085044.json", [{"role": "user", "content": "hola"},
+                                 {"role": "assistant", "content": "Hola.", "provider": "local"}])
+    os.utime(os.path.join(memory.CHATS, "20261204-085044.json"), (1000, 1000))
+    os.utime(os.path.join(memory.CHATS, "20261204-084608.json"), (2000, 2000))
+    check("chats-order-by-last-written", memory.chat_names() == ["20261204-084608.json", "20261204-085044.json"],
+          memory.chat_names())
+
     print("memory cases: " + (f"{len(failed)} failed" if failed else "all passed"))
     return 1 if failed else 0
 
