@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
+In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
 ## Usage: tokens used
 

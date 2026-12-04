@@ -144,15 +144,26 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 # them; each says what it can do and falkencli turns that into lines of the osyr tool.
 # Read once, when the chat starts: the tools must be the same in every request of a chat.
 FALKEN_LINES = [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else falkencli.tool_lines()
-APPS_TEXT = (" The user's applications are the last entries of the osyr tool's commands. The user never "
-             "opens them: they dictate and you do the work with the application's commands, like a secretary; "
-             "never with the files commands, write, the shell or look. What they ask you to note or write "
-             "down, or to put on a list, goes to the application that keeps it, in their own words; the "
-             "remember tool is only for 'remember that ...'. Something of theirs that you do not know or do "
-             "not find (a number, a date, an appointment, what they wrote down) may be in an application: "
-             "search there before you say you do not have it. When they ask to see something of an "
-             "application, or that you show it or open it, put it on their screen with its show command "
-             "(telling it is not showing it); when they ask what it says, tell it in words.")
+
+
+def named(commands, otherwise):
+    """" with the osyr tool ('notes find <words>')": the commands that the installed applications
+    have for something, as they declare them; the chat itself knows no application."""
+    return " with the osyr tool (" + ", ".join(f"'{c}'" for c in commands) + ")" if commands else otherwise
+
+
+APPS_TEXT = "" if not FALKEN_LINES else (
+    " The user's applications are the last entries of the osyr tool's commands. The user never "
+    "opens them: they dictate and you do the work with the application's commands, like a secretary; "
+    "never with the files commands, write, the shell or look. For what the user asks you to note or "
+    "write down, or to put on a list, use the application that keeps it, in their own words; the "
+    "remember tool is only for 'remember that ...'. For something of the user's that you do not "
+    "know (a number, a code, a date, an appointment, anything they may have written down), search "
+    "the applications first" + named(falkencli.commands("find"), " with their commands") + ": never "
+    "the shell or look, and do not say you do not know before searching. When they ask to see "
+    "something of an application, or that you show it or open it, put it on their screen"
+    + named(falkencli.commands("show"), " with its command for that") + ": telling it is not showing "
+    "it. When they ask what it says, tell it in words.")
 if FALKEN_LINES:
     SYSTEM += APPS_TEXT
 SHELL_TOOL = {"type": "function", "function": {
@@ -345,8 +356,12 @@ TOOLS = [
         "name": "look",
         "description": ("Look at what is on the user's screen right now and answer a question about it. "
                         "Not for files: read a file with the osyr tool (files read <name>)."
-                        + (" It is you who looks: it shows the user nothing. Not to read or find what the "
-                           "user keeps in an application: use the application's commands." if FALKEN_LINES else "")),
+                        if not FALKEN_LINES else
+                        "Only when the user asks about what is on their screen right now: it takes a picture "
+                        "of the screen and answers a question about it. Not for files: read a file with the "
+                        "osyr tool (files read <name>). Not to find a fact the user asks for or wrote down (a "
+                        "number, a code, a date): that is not on the screen; search their applications with "
+                        "the osyr tool."),
         "parameters": {"type": "object", "properties": {
             "question": {"type": "string"}}, "required": ["question"]}}},
 ]

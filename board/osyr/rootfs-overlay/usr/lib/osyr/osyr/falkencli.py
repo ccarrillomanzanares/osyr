@@ -115,17 +115,44 @@ def command_lines(info):
     return entries, " ".join(notes)
 
 
-def tool_lines():
-    """The lines the chat adds to its osyr tool, for every installed application. An
-    application that does not start is left out: the chat works without it."""
+_DESCRIBED = None
+
+
+def described():
+    """What every installed application says of itself, asked once in a process. An application
+    that does not start is left out: the chat works without it."""
+    global _DESCRIBED
+    if _DESCRIBED is None:
+        _DESCRIBED = []
+        for app in sorted(names()):
+            try:
+                info = host().describe_app(app)
+            except Exception:
+                continue
+            if info:
+                _DESCRIBED.append(info)
+    return _DESCRIBED
+
+
+def commands(name):
+    """['notes find <words>']: how the capability of that name is written, in every application
+    that has one. With it the chat can name the commands that search and that show, whatever is
+    installed, without knowing any application."""
     out = []
-    for app in sorted(names()):
-        try:
-            info = host().describe_app(app)
-        except Exception:
-            continue
-        if not info:
-            continue
+    for info in described():
+        for t in listed(info["tools"]):
+            if t["name"] == name:
+                props, required, text = schema(t)
+                first = required[0] if required else bare(props, required, text)
+                out.append(" ".join([info["name"], name] + ([placeholder(first, props[first])] if first else [])))
+    return out
+
+
+def tool_lines():
+    """The lines the chat adds to its osyr tool, for every installed application."""
+    out = []
+    for info in described():
+        app = info["name"]
         entries, notes = command_lines(info)
         what = " ".join((info.get("description") or info.get("title") or app).split())
         out.append(f"- {app}: {what}. " + " | ".join(entries) + (f"\n  {notes}" if notes else ""))
@@ -257,10 +284,12 @@ def parse(tool, words):
     if not found:
         names = plans[0]
         if len(free) < len(names):
-            missing = ["<text>" if p == text else placeholder(p, props[p]) for p in names[len(free):]]
-            if missing == ["<text>"]:
+            need = ["<text>" if p == text else placeholder(p, props[p]) for p in names]
+            if need == ["<text>"]:
                 raise Usage("the text is missing: add it in quotes, or put it in the 'text' field")
-            raise Usage("it needs " + " ".join(missing))
+            # (with one word for two arguments, a model must be told that both are needed: it repeats the word)
+            raise Usage("it needs " + " and ".join(need) + (f": only '{' '.join(free)}' was given" if free else "")
+                        + ("; the text goes in quotes, or in the 'text' field" if "<text>" in need else ""))
         # say which argument has the wrong form, when it can be known which word was meant for it
         if len(names) == len(free):
             for p, word in zip(names, free):

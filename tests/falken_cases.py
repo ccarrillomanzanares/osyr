@@ -160,7 +160,11 @@ def main():
     r = parsed(TOOL, "Lista de la compra", "huevos", "--text=- huevos\n- leche")
     check("parse-text-twice-and-different", r == ({"note": "Lista de la compra", "text": "- huevos\n- leche"}, None), r)
     r = parsed(TOOL, "compra")
-    check("parse-text-missing", isinstance(r, str) and "text is missing" in r and "'text' field" in r, r)
+    check("parse-text-missing", r == "USAGE: it needs <note> and <text>: only 'compra' was given; the text goes "
+          "in quotes, or in the 'text' field", r)
+    r = (parsed(TOOL, "--note", "compra"), parsed(REMOVE), parsed(REMOVE, "compra"))
+    check("parse-says-all-that-is-needed", r == ("USAGE: the text is missing: add it in quotes, or put it in the 'text' field",
+                                                 "USAGE: it needs <note> and <n>", "USAGE: it needs <note> and <n>: only 'compra' was given"), r)
     r = parsed(CREATE, "Regalos", "de", "Navidad")
     check("parse-optional-text-loose-title", r == ({"title": "Regalos de Navidad"}, None), r)
     r = parsed(CREATE, "Regalos de Navidad", "bufanda", "para", "Ana")
@@ -210,8 +214,15 @@ def main():
     check("tool-leaves-the-plumbing-out", "notes revert" not in desc and "notes state" not in desc
           and "notes browse" not in desc)
     check("tool-text-field-says-what-it-is-for", "<text>" in text_field and "app type" in text_field, text_field)
-    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and "notes" not in chat.SYSTEM.lower().replace("note or write", ""),
-          chat.SYSTEM[-700:])
+    # The chat knows no application: the two commands it names come from what the applications declare
+    named = ("'notes find <words>'", "'notes show <note>'")
+    rest = chat.SYSTEM.lower().replace("note or write", "")
+    for c in named:
+        rest = rest.replace(c, "")
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and all(c in chat.SYSTEM for c in named)
+          and "notes" not in rest, chat.SYSTEM[-900:])
+    check("commands-by-name", falkencli.commands("find") == ["notes find <words>"] and falkencli.commands("show") == ["notes show <note>"]
+          and falkencli.commands("fly") == [], (falkencli.commands("find"), falkencli.commands("show")))
     p = subprocess.run([sys.executable, "-B", "-c",
                         "import importlib.machinery as m, importlib.util as u, sys\n"
                         f"sys.path.insert(0, {LIB!r})\n"
