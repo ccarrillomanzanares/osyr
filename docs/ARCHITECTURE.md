@@ -203,6 +203,12 @@ the way for everything else. For every Falken application:
   manifesto's "confirm, choose or adjust" and removes the editing layer from every application.
 - **The way out when the agent cannot do it is the box:** the data are open files, so the user opens them with an
   ordinary program installed there (`osyr box`). A Falken application carries no manual mode.
+- **Standard formats, so that way out exists:** each application keeps its work in a standard format that ordinary
+  programs already open (text or Markdown for notes, OpenDocument for documents and spreadsheets, PNG/JPEG, iCalendar,
+  vCard), not one of our own. When an application is designed, the first question is which format the box can open;
+  where there is no common one, it is decided case by case.
+- The Falken repository is kept up to date with these decisions as they are made (`~/falken` on the VPS, deploy key
+  `github-falken`).
 - Consequences accepted, not yet designed: views need visible references (paragraph, page, line) so the user can
   point with words; everything must be undoable ("undo that"); capabilities must be fine enough for such orders.
 
