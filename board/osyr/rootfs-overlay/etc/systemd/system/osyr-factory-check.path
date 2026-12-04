@@ -1,0 +1,10 @@
+[Unit]
+Description=OSYR: check the factory password again when passwords change
+Documentation=file:/usr/lib/osyr/osyr/factorypw.py
+
+[Path]
+# passwd and chpasswd replace /etc/shadow with a new file
+PathChanged=/etc/shadow
+
+[Install]
+WantedBy=multi-user.target

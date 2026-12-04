@@ -117,7 +117,7 @@ exec sleep 3 && osyr remind restore
 
 # --- Start-up: the agent console on workspace 1 --------------------------------
 # On leaving the chat, a shell stays in the same window.
-exec $term --title "OSYR" sh -c 'osyr-firstboot; osyr-chat; exec bash'
+exec $term --title "OSYR" sh -c 'osyr-firstboot && osyr-chat; exec bash'
 
 include /etc/sway/config.d/*
 include ~/.config/sway/config.d/*

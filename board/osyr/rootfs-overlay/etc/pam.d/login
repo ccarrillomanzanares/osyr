@@ -2,9 +2,9 @@
 # Same as Buildroot's login.pam plus pam_systemd: registers the session with
 # logind, which creates XDG_RUNTIME_DIR, gives the seat to sway (libseat) and
 # starts systemd --user.
-auth		required	pam_unix.so nullok
+auth		required	pam_unix.so
 account		required	pam_unix.so
-password	required	pam_unix.so nullok
+password	required	pam_unix.so
 session		required	pam_limits.so
 session		required	pam_env.so
 # LANG from /etc/locale.conf for the session (systemd only applies it to services)
