@@ -114,6 +114,7 @@ SYSTEM = (
     "Use the look tool only when the user asks about what is on the screen, and the clipboard "
     "tool when they mention what they copied or want something copied. For the user's files "
     "(find one, read one) use the osyr tool's files commands, never look. "
+    "You cannot see a program's window: after app type or app key, say what you did and ask the user what they see. "
     "{limit} Three things only the user can do, by typing them in this chat; you cannot run them: "
     "/install puts OSYR on the computer's disk while it runs from the USB (it erases the whole disk); "
     "/update applies OSYR updates (/update undo goes back); "
@@ -225,6 +226,8 @@ TOOLS = [
             "box remove <program> | box list | box run <command>: run an installed program that has no window | "
             "box update: update them | box reset: delete the box and all its programs\n"
             "- app list: applications, and which are open | app run <id> [file]: open one | app stop <id>\n"
+            "- app type <id>: type the 'text' field into that open program | app key <id> <keys...>: press "
+            "keys, e.g. ctrl+s enter tab (the user is asked each time; you cannot see the window)\n"
             "- doc <english words>: the OSYR help on a subject; use it before explaining how to do "
             "something in OSYR\n"
             "- memory list: what you remember about the user | memory forget <n|all>\n"
@@ -232,7 +235,8 @@ TOOLS = [
             "web go <n>: follow link n | web click <n>: press button n | web fill <n> <text>: type into field n "
             "(never passwords or card numbers: the user types those) | web back | web status | web close"),
         "parameters": {"type": "object", "properties": {
-            "command": {"type": "string", "description": "e.g. 'net wifi scan'"}},
+            "command": {"type": "string", "description": "e.g. 'net wifi scan'"},
+            "text": {"type": "string", "description": "only for 'app type': the text to type"}},
             "required": ["command"]}}},
     {"type": "function", "function": {
         "name": "clipboard",
@@ -849,7 +853,7 @@ def voice_args(args, sess):
     return args
 
 
-def run_osyr(command, sess=None):
+def run_osyr(command, sess=None, text=None):
     try:
         args = shlex.split(command)
     except ValueError as e:
@@ -866,7 +870,11 @@ def run_osyr(command, sess=None):
         return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": VALID_HINT}
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
-    if not is_read_only(args):
+    typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
+    if text and [a for a in args if not a.startswith("-")][:2] == ["app", "type"]:  # the text travels apart from the command: quotes and newlines stay as they are
+        args = args + ["--text=" + str(text)]
+    # Typing into a program asks its own question (what, where), never "always", and only once
+    if not typing and not is_read_only(args):
         # "Always" covers the command without its values ('ui brightness'), never its options
         key = " ".join(w for w in args if not w.startswith("-") and re.match(r"^[a-z]+$", w))
         undoing = edits.last() if key == "files undo" else None
@@ -1131,7 +1139,7 @@ def run_tool(call, sess):
 
 def _run_tool(call, args, sess):
     if call["name"] == "osyr":
-        res = run_osyr(str(args.get("command", "")), sess)
+        res = run_osyr(str(args.get("command", "")), sess, args.get("text"))
     elif call["name"] == "shell" and SHELL:
         res = run_shell(str(args.get("command", "")), sess, args.get("timeout"))
         dbg("tool", tool="shell", ok=res.get("ok"), code=res.get("code"),

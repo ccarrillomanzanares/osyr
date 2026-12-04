@@ -377,6 +377,35 @@ printf 'copied text ñ' | wl-copy && [ "$(wl-paste --no-newline)" = "copied text
 # Only presses and releases Shift: types nothing into the chat window
 wtype -M shift -m shift && pass dictate-wtype || fail dictate-wtype "virtual keyboard refused"
 
+# --- [drive] osyr app type / app key: the keyboard of a real window (4 Dec) -----------------------
+# No program of the image takes typed text outside a terminal, and osyr app type refuses terminals on
+# purpose, so the real window is a foot that saves what it receives with cat. What this proves: the window
+# is focused and checked, wtype's unicode arrives right (accents, ñ, ¿, quotes, a newline), Ctrl+D (a key
+# combination of drive.py) reaches the window. The 10 ms between characters is unmeasured: if characters
+# are lost here, raise drive.DELAY_MS.
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1)
+rm -f /tmp/drive-typed.txt
+foot --app-id osyr-drive-test sh -c 'cat > /tmp/drive-typed.txt' >/dev/null 2>&1 &
+sleep 4
+con=$(swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "osyr-drive-test": print(n["id"])
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
+walk(json.load(sys.stdin))' | head -1)
+printf 'Había una vez, en España, un niño: "¿Dónde está la niña?" Ñandú\n' > /tmp/drive-expected.txt
+r=$(PYTHONPATH=/usr/lib/osyr python3 -c '
+import sys
+from osyr import drive
+con = int(sys.argv[1])
+print(drive.focus(con) and drive.focused_id() == con, end=" ")
+print(drive.wtype(["-d", str(drive.DELAY_MS), "--", open("/tmp/drive-expected.txt").read()]), end=" ")
+print(drive.wtype(drive.keys_args(["ctrl+d"])))' "${con:-0}" 2>&1)
+sleep 2
+[ "$r" = "True None None" ] && cmp -s /tmp/drive-typed.txt /tmp/drive-expected.txt && pass drive-type-real-window \
+    || fail drive-type-real-window "$r | typed: $(cat /tmp/drive-typed.txt 2>&1 | head -c 200)"
+pkill -f osyr-drive-test; swaymsg workspace number 1 >/dev/null
+r=$(osyr app type foot hello --json | jcode); [ "$r" = APP_NOT_FOUND ] && pass drive-never-the-terminal || fail drive-never-the-terminal "$r"
+
 # --- [pair] Pairing a provider (osyr ai pair) end to end -------------------------------------------
 # The "browser" encrypts the key with openssl, like WebCrypto (RSA-OAEP SHA-256)
 [ -n "$PAIRPORT" ] && [ -n "$MOCKPORT" ] && {

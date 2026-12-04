@@ -142,7 +142,7 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 | --- | --- | --- |
 | `osyr sys` | `status`, `health`, `logs --unit X` | CPU, RAM, disk, temperature status, recent errors |
 | `osyr net` | `status`, `wifi scan`, `wifi connect` | Wired network and wifi |
-| `osyr app` | `list`, `run <name> [file]`, `stop` | Open and close applications, the base's and the box's |
+| `osyr app` | `list`, `run <name> [file]`, `stop`, `type <name> <text>`, `key <name> <combos>` | Open and close applications, the base's and the box's; type and press keys in an open one (always asks first: see MILESTONE-0, 4 Dec) |
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
 | `osyr box` | `install`, `remove`, `search`, `list`, `run`, `update`, `reset`, `status` | Programs in the user's Debian container (the "package manager") |
 | `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; new system in the other A/B slot (GRUB), file by file or the whole image |
