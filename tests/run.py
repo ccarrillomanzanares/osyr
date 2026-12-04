@@ -1039,7 +1039,9 @@ def update_image_test(tmp, disk):
                          f"'import json,sys; print(json.loads(sys.stdin.read().strip().splitlines()[-1]).get(\"confirm\"))'); "
                          f"{sudo} osyr update image rollback --confirm $tok; echo RC=$?", 600)
         ok = "RC=0" in out and reboot()
-        out = serial_run(s, f"findmnt -no SOURCE /; {sudo} cat /var/lib/iwd/test.psk", 60) if ok else s.text()
+        # 180 s: right after the boot the first command can wait on a busy machine (the night of
+        # 4 Dec nothing came back in 60 s on the instance, and the later checks showed slot A running)
+        out = serial_run(s, f"findmnt -no SOURCE /; {sudo} cat /var/lib/iwd/test.psk", 180) if ok else s.text()
         report("update-image-rollback", ok and re.search(r"^/dev/vda2$", out, re.M) is not None
                and "test-psk" in out, out[-300:])
         if not ok:
