@@ -15,7 +15,7 @@ import tempfile
 
 from . import voice as vc
 from .image import USER_AGENT, file_sha256
-from .result import Result, fail
+from .result import REPORT, Result, fail
 
 SINK, SOURCE = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
 STEP = 5
@@ -80,7 +80,7 @@ def no_audio():
     if rc != 0:
         return fail("AUDIO_NO_SERVICE", "Run: systemctl --user status pipewire wireplumber",
                     {"error": err.strip()}, text="The sound service (PipeWire) is not running.")
-    return fail("AUDIO_NO_DEVICE", "Check the sound card with: osyr-diag",
+    return fail("AUDIO_NO_DEVICE", "The sound card may not be supported. " + REPORT,
                 text="No sound device found.")
 
 
@@ -270,7 +270,7 @@ def _download_fast():
                             "-A", USER_AGENT, "-o", part, m["url"]] + (["-#"] if tty else ["-sS"]),
                            stdin=subprocess.DEVNULL, timeout=3600)
     except OSError as e:
-        return str(e), "Run: osyr-diag"
+        return str(e), REPORT
     except subprocess.TimeoutExpired:
         return "the download took too long; run it again to resume it", NET_HINT
     if p.returncode != 0:
@@ -284,7 +284,7 @@ def _download_fast():
             return "the download is corrupt (checksum mismatch); try again", NET_HINT
         os.replace(part, dst)
     except OSError as e:
-        return str(e), "Run: osyr-diag"
+        return str(e), REPORT
     return None
 
 

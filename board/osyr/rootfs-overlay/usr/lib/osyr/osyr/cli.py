@@ -3,7 +3,7 @@ import argparse
 import sys
 
 from . import ai, app, audio, backup, box, bt, disk, doc, files, memory, net, remind, sys as osyr_sys, ui, update, web
-from .result import fail
+from .result import REPORT, fail
 
 
 class UsageError(Exception):
@@ -52,7 +52,8 @@ def main(argv=None):
         print()
         return 130
     except Exception as e:  # the JSON contract holds even if something fails
-        result = fail("INTERNAL_ERROR", "Run: osyr-diag", {"error": f"{type(e).__name__}: {e}"})
+        result = fail("INTERNAL_ERROR", "A fault in OSYR itself, not something to try again. " + REPORT,
+                      {"error": f"{type(e).__name__}: {e}"})
     return result.emit(args.json)
 
 

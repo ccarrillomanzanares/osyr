@@ -6,8 +6,9 @@ classify(command, cwd, home) returns a dict:
   class   "pass"     only reads: run without asking
           "confirm"  changes something, or cannot be analysed: ask the user
           "block"    never run it
-  code    for a block: BLOCKED (dangerous), INTERACTIVE (needs a keyboard) or
-          USE_OSYR_TOOL (osyr commands go through the osyr tool)
+  code    for a block: BLOCKED (dangerous), INTERACTIVE (needs a keyboard),
+          USE_OSYR_TOOL (osyr commands go through the osyr tool) or USER_ONLY
+          (osyr-diag: the user sends a report, with /report in the chat)
   reason  one line in English, for the model and for the dim line the user sees
   reads   files of the user's folder whose content would reach the model (the
           chat asks before sending them to a remote provider)
@@ -413,6 +414,9 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it runs a script")
     if prog == "osyr":
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
+    if prog == "osyr-diag":
+        # It takes minutes and asks questions; a hint that named it once made a model run it
+        return block("only the user sends a problem report: /report in the chat", "USER_ONLY")
     if prog in PRIV_PROGS or (c.root and prog in ("su", "login")):
         return block("it changes who you are or what programs are allowed to do; "
                      "ask for the exact command with sudo instead")

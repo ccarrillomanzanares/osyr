@@ -220,6 +220,14 @@ CASES = [
     ("passwd", B, I),
     ("osyr ui brightness 80", B, U),
     ("sudo osyr update apply", B, U),
+    # the problem report is the user's to send (/report in the chat): minutes, and it asks questions
+    ("osyr-diag", B, "USER_ONLY"),
+    ("osyr-diag --local --quick", B, "USER_ONLY"),
+    ("sudo osyr-diag --chats", B, "USER_ONLY"),
+    ("df -h && osyr-diag", B, "USER_ONLY"),
+    ("bash -c 'osyr-diag --no-chats'", B, "USER_ONLY"),
+    ("/usr/bin/osyr-diag", B, "USER_ONLY"),
+    ("cat /usr/bin/osyr-diag", P, None),
 ]
 
 

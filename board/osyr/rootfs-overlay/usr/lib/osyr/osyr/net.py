@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from .result import Result, fail
+from .result import REPORT, Result, fail
 
 IWD = "net.connman.iwd"
 
@@ -114,7 +114,7 @@ def no_wifi():
     if iwd_objects() is None:
         return fail("WIFI_NO_SERVICE", "Run: systemctl status iwd",
                     text="Wifi service (iwd) is not responding.")
-    return fail("WIFI_NO_DEVICE", "Check the wifi card with: osyr-diag",
+    return fail("WIFI_NO_DEVICE", "The wifi card may not be supported. " + REPORT,
                 text="No wifi device found.")
 
 
@@ -176,7 +176,7 @@ def status(check_internet=True):
         data["dns"], data["internet"] = internet_check() if default else (False, False)
 
     if not ifaces:
-        return fail("NET_NO_DEVICE", "Check the network hardware with: osyr-diag", data,
+        return fail("NET_NO_DEVICE", "The network hardware may not be supported. " + REPORT, data,
                     text="No network devices found.")
     lines = []
     for i in ifaces:
@@ -457,13 +457,13 @@ def wifi_connect(args):
             if target["known"] and not needs:
                 hint = f"Run in a terminal: osyr net wifi connect '{args.ssid}' --ask (it asks for the new password)"
         else:
-            code, hint = "WIFI_CONNECT_FAILED", "Run: osyr-diag"
+            code, hint = "WIFI_CONNECT_FAILED", "It may be a fault in OSYR. " + REPORT
         return fail(code, hint, {"ssid": args.ssid, "reason": reason},
                     text=f'Could not connect to "{args.ssid}": {reason}')
     ip = wait_ipv4(dev["name"], 15)
     data = {"ssid": args.ssid, "device": dev["name"], "ipv4": ip}
     if not ip:
-        return Result(False, "NET_NO_IP", data, "Run: osyr-diag",
+        return Result(False, "NET_NO_IP", data, "It may be a fault in OSYR. " + REPORT,
                       text=f'Connected to "{args.ssid}" but got no IP address.')
     return Result(True, "OK", data, text=f'Connected to "{args.ssid}" ({ip}).')
 
