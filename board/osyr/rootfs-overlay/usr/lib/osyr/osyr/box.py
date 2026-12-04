@@ -10,6 +10,9 @@ survives system updates.
 The box is there to keep the system clean, not to distrust the programs: they
 see the user's folder, the screen and the sound, like programs on any Linux.
 They do not see what holds keys and passwords (HIDDEN), nor the system itself.
+Programs that only speak X11 reach the session's Xwayland through the folder of its
+sockets (X11_DIR), mounted when the box is made: a box made before OSYR had Xwayland
+lacks it, and 'osyr box upgrade' makes it again without losing its programs.
 
 Graphical programs installed here are opened with 'osyr app'; programs
 without a window, with 'osyr box run'.
@@ -42,6 +45,10 @@ PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,80}$")
 HIDDEN = (".ssh", ".gnupg", ".password-store", ".config/osyr", ".local/share/osyr", ".local/state/osyr",
           ".local/share/keyrings", ".local/share/containers")
 HIDDEN_RUNTIME = ("osyr", "containers", "libpod", "crun")
+# Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
+# itself is started only when the first X11 program asks)
+X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")
+KEEP_IMAGE = "osyr-box-base"   # what 'box upgrade' keeps of the old box: the new one is made from it
 
 
 class BoxError(Exception):
@@ -117,10 +124,31 @@ def env_args():
            "QT_QPA_PLATFORM": "wayland;xcb", "GDK_BACKEND": "wayland,x11", "MOZ_ENABLE_WAYLAND": "1",
            "SDL_VIDEODRIVER": "wayland,x11", "PULSE_SERVER": f"unix:{run}/pulse/native",
            "DBUS_SESSION_BUS_ADDRESS": f"unix:path={run}/bus", "NO_AT_BRIDGE": "1"}
-    for k in ("WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "TERM", "LC_ALL"):
+    for k in ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "TERM", "LC_ALL"):
         if os.environ.get(k):
             env[k] = os.environ[k]
     return [x for k, v in env.items() for x in ("-e", f"{k}={v}")]
+
+
+def x11_folder():
+    """The folder of the X11 sockets, made if it is missing (a bind mount of a missing folder
+    fails, and the box may be made from a session without sway, or after /tmp was emptied).
+    Made as wlroots makes it (sticky, for everybody), so that sway accepts it later.
+    None if it cannot be made: the box is then made without X11 and works as before."""
+    if not os.path.isdir(X11_DIR):
+        try:
+            os.mkdir(X11_DIR, 0o1777)
+            os.chmod(X11_DIR, 0o1777)
+        except OSError:
+            return None
+    return X11_DIR
+
+
+def has_x11():
+    """Whether the box was made with the X11 folder. A mount cannot be added to a box that
+    exists, so one made before Xwayland came to OSYR does not have it."""
+    p = pm("inspect", "--type", "container", "--format", "{{range .Mounts}}{{.Destination}}\n{{end}}", NAME)
+    return p.returncode == 0 and X11_DIR in p.stdout.split()
 
 
 def free_mb():
@@ -133,7 +161,6 @@ def free_mb():
 
 def create():
     """Downloads Debian and makes the box. The folders in HIDDEN are covered by empty ones."""
-    h, run = home(), runtime_dir()
     if (free_mb() or MIN_FREE_MB) < MIN_FREE_MB:
         raise BoxError("BOX_DISK_FULL", "There is not enough free space for programs. If OSYR runs from the USB "
                        "stick, install it on the disk first (/install).", {"free_mb": free_mb()})
@@ -143,6 +170,20 @@ def create():
         raise BoxError("BOX_DOWNLOAD_FAILED", "Check the Internet connection and try again.",
                        {"error": p.stderr.strip()[-300:]})
     say("Preparing the box...")
+    make_container(IMAGE)
+    start()
+    refresh_lists(force=True)
+    # The user's language, so that programs speak it (Debian generates only what is asked for)
+    lang = os.environ.get("LANG", "")
+    if re.match(r"^[a-z]{2,3}_[A-Z]{2}\.UTF-8$", lang):
+        say("Setting up the language...")
+        root(f"apt-get install -y -q locales && sed -i 's/^# *{lang} /{lang} /' /etc/locale.gen && locale-gen",
+             timeout=900)
+
+
+def make_container(image):
+    """The box itself, from an image, with what it sees (and does not)."""
+    h, run = home(), runtime_dir()
     # .ssh and .gnupg may not exist yet: made now, private, so that keys created later stay hidden too
     for d in (".ssh", ".gnupg"):
         os.makedirs(os.path.join(h, d), mode=0o700, exist_ok=True)
@@ -158,15 +199,10 @@ def create():
         args += ["--mount", f"type=tmpfs,destination={os.path.join(run, d)},{COVER}"]
     if os.path.isdir("/dev/dri"):
         args += ["-v", "/dev/dri:/dev/dri"]
-    pm(*args, IMAGE, "sleep", "infinity", timeout=600, check=True)
-    start()
-    refresh_lists(force=True)
-    # The user's language, so that programs speak it (Debian generates only what is asked for)
-    lang = os.environ.get("LANG", "")
-    if re.match(r"^[a-z]{2,3}_[A-Z]{2}\.UTF-8$", lang):
-        say("Setting up the language...")
-        root(f"apt-get install -y -q locales && sed -i 's/^# *{lang} /{lang} /' /etc/locale.gen && locale-gen",
-             timeout=900)
+    x11 = x11_folder()
+    if x11:
+        args += ["-v", f"{x11}:{x11}"]
+    pm(*args, image, "sleep", "infinity", timeout=600, check=True)
 
 
 def own_runtime_folders():
@@ -195,6 +231,7 @@ def own_runtime_folders():
 
 def start():
     own_runtime_folders()
+    x11_folder()   # the engine does not start a box whose mount's source is missing (/tmp emptied by a reboot)
     pm("start", NAME, timeout=120, check=True)
     open(os.path.join(runtime_dir(), "osyr", "box-started"), "w").close()
 
@@ -311,10 +348,13 @@ def status(args):
     made = exists()
     data = {"created": made, "running": made and running(), "system": "Debian stable",
             "programs": load("installed.json", []), "applications": [a["id"] for a in apps()], "free_mb": free_mb()}
+    if made:
+        data["x11"] = has_x11()
     text = ("The box has not been created yet: it is created when the first program is installed."
             if not made else
             f"Box with Debian stable, {'running' if data['running'] else 'stopped'}.\n"
-            f"Programs installed: {', '.join(data['programs']) or 'none'}")
+            f"Programs installed: {', '.join(data['programs']) or 'none'}"
+            + ("" if data["x11"] else "\nThis box was made before OSYR had X11 support: osyr box upgrade"))
     return Result(data=data, text=text, hint=None if made else "To install a program: osyr box install <program>")
 
 
@@ -444,6 +484,47 @@ def update(args):
 
 
 @guarded
+def upgrade(args):
+    """Makes the box again with what it lacks today (the X11 folder), keeping its programs: the
+    old box is saved as an image, the new one is made from it, and the old one is deleted only
+    when the new one starts. If anything fails, the old box is put back."""
+    if not exists():
+        raise BoxError("BOX_NOT_CREATED", "There is no box yet: it is created when the first program is installed.")
+    if has_x11():
+        return Result(data={"upgraded": False}, text="The box is up to date.")
+    old = f"{NAME}-old"
+    if pm("container", "exists", old).returncode == 0:
+        raise BoxError("BOX_UPGRADE_LEFTOVER", f"A copy of the box from an earlier try is still there ({old}). "
+                       "Look at it with podman, or delete it with: podman rm -f " + old)
+    used = pm("inspect", "--type", "container", "--size", "--format", "{{.SizeRw}}", NAME)
+    try:
+        need = int(used.stdout.strip()) // (1024 * 1024) + MIN_FREE_MB
+    except ValueError:
+        need = 4 * MIN_FREE_MB
+    if (free_mb() or need) < need:
+        raise BoxError("BOX_DISK_FULL", f"The upgrade keeps a copy of the box while it works and needs about {need} MB "
+                       "free.", {"free_mb": free_mb(), "needed_mb": need})
+    say("Saving the box's programs (it can take a few minutes)...")
+    pm("stop", "-t", "3", NAME, timeout=60)
+    pm("commit", "-q", NAME, KEEP_IMAGE, timeout=1800, check=True)
+    pm("rename", NAME, old, check=True)
+    try:
+        say("Making the box again...")
+        make_container(KEEP_IMAGE)
+        start()
+    except (BoxError, OSError) as e:
+        pm("rm", "-f", "-t", "3", NAME, timeout=120)
+        pm("rename", old, NAME)
+        pm("rmi", KEEP_IMAGE)
+        raise BoxError("BOX_UPGRADE_FAILED", "The box was left as it was.",
+                       e.data if isinstance(e, BoxError) else {"error": str(e)})
+    pm("rm", "-f", "-t", "3", old, timeout=120)
+    refresh_apps()
+    return Result(data={"upgraded": True, "programs": load("installed.json", [])},
+                  text="The box was made again with X11 support; its programs are kept.")
+
+
+@guarded
 def reset(args):
     if not exists():
         return Result(data={"removed": False}, text="There is no box.")
@@ -459,6 +540,7 @@ def reset(args):
         else:
             return Result(False, "CONFIRM_REQUIRED", {"programs": done}, question, confirm=token, text=question)
     pm("rm", "-f", "-t", "3", NAME, timeout=120, check=True)
+    pm("rmi", KEEP_IMAGE)   # what 'box upgrade' left, if it was run
     for f in ("installed.json", "apps.json", "lists"):
         try:
             os.unlink(os.path.join(state_dir(), f))
@@ -488,6 +570,7 @@ def register(sub):
     x.add_argument("command", nargs="...")
     x.set_defaults(func=run)
     b.add_parser("update", help="update the programs in the box").set_defaults(func=update)
+    b.add_parser("upgrade", help="make a box from an older OSYR again, keeping its programs").set_defaults(func=upgrade)
     z = b.add_parser("reset", help="delete the box and its programs (not your files)")
     z.add_argument("--confirm", metavar="TOKEN")
     z.set_defaults(func=reset)

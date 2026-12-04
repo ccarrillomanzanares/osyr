@@ -191,6 +191,18 @@ BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7921_BT=y
 BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_9377_BT=y
 BR2_PACKAGE_SWAY=y
 BR2_PACKAGE_SWAY_SWAYBAR=y
+# --- X11 programs: Xwayland (4 Dec 2026) ------------------------------------
+# Programs of the box that only speak X11 (Blender from Debian has no Wayland
+# backend) need an X server. sway starts Xwayland only when one asks, so it costs
+# nothing while idle. XORG7 is only the switch for the X11 libraries: no Xorg server.
+# GLX is for the OpenGL programs in the box (Blender): Xwayland offers it only with a
+# libGL in the image (mesa, with the X11 libraries it needs).
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_WLROOTS_XWAYLAND=y
+# xkbcomp is run by Xwayland at start to build its keyboard map (Buildroot does not
+# select it for xwayland: without it Xwayland dies at its first client)
+BR2_PACKAGE_XAPP_XKBCOMP=y
+BR2_PACKAGE_MESA3D_OPENGL_GLX=y
 BR2_PACKAGE_FOOT=y
 BR2_PACKAGE_DEJAVU=y
 # Emoji: without it the model's emoji show as boxes (fontconfig fallback)

@@ -26,14 +26,15 @@ open(os.path.join(HOME, "apps", "viewer.desktop"), "w").write("[Desktop Entry]\n
 open(os.path.join(HOME, "photo.png"), "w").close()
 ENV = {**os.environ, "HOME": HOME, "XDG_RUNTIME_DIR": os.path.join(HOME, "run"), "LANG": "es_ES.UTF-8",
        "PYTHONPATH": LIB, "OSYR_PODMAN": os.path.join(ROOT, "tests", "fake_podman.py"),
-       "FAKE_PODMAN_STATE": STATE, "OSYR_APPLICATIONS": os.path.join(HOME, "apps"), "WAYLAND_DISPLAY": "wayland-test"}
-for k in ("XDG_DATA_HOME", "SWAYSOCK"):
+       "FAKE_PODMAN_STATE": STATE, "OSYR_APPLICATIONS": os.path.join(HOME, "apps"), "WAYLAND_DISPLAY": "wayland-test",
+       "OSYR_X11_DIR": os.path.join(HOME, "x11")}
+for k in ("XDG_DATA_HOME", "SWAYSOCK", "DISPLAY"):
     ENV.pop(k, None)
 
 
-def osyr(*args):
+def osyr(*args, env=None):
     p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
-                       env=ENV, cwd=HOME, stdin=subprocess.DEVNULL, timeout=120)
+                       env={**ENV, **(env or {})}, cwd=HOME, stdin=subprocess.DEVNULL, timeout=120)
     try:
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -84,6 +85,15 @@ def main():
           and f"destination={HOME}/run/osyr," in text, text)
     covers = [c for c in made if c.startswith("type=tmpfs,")]
     check("box-hidden-not-copied", covers and all(c.endswith(",notmpcopyup") for c in covers), text)
+    # X11: the folder of Xwayland's sockets is made if sway has not (the engine cannot mount a missing
+    # one), mounted as it is, and DISPLAY is passed only when the session has one
+    x11 = os.path.join(HOME, "x11")
+    check("box-sees-x11-sockets", f"{x11}:{x11}" in made and os.path.isdir(x11)
+          and oct(os.stat(x11).st_mode & 0o7777) == "0o1777", text)
+    check("box-status-x11", osyr("box", "status")["data"].get("x11") is True)
+    env_calls = [c for c in calls() if c[0] == "exec" and "-e" in c and "DISPLAY=:0" in c]
+    check("no-display-when-none", not env_calls and not any(c[0] == "exec" and "DISPLAY=" in " ".join(c)
+                                                            for c in calls()), calls()[-3:])
     check("ssh-folder-private", oct(os.stat(os.path.join(HOME, ".ssh")).st_mode & 0o777) == "0o700")
     # The folders covered in the session's folder exist, the user's, before the engine starts the
     # box: the engine would make a missing one as a uid of the box, and OSYR could not write there
@@ -157,10 +167,46 @@ def main():
     r = osyr("app", "run", "foot")
     check("terminal-not-an-app", r.get("code") == "APP_NOT_FOUND", r)
 
-    # A program that only knows X11 cannot show its window: the result says so, for the assistant to tell
+    # A program that only knows X11 and finds no X server (the session has none): the result says
+    # so plainly, for the assistant to tell
     osyr("box", "install", "xeyes")
     r = osyr("app", "run", "xeyes", "--wait", "2")
-    check("app-needs-x11", r.get("code") == "APP_NEEDS_X11" and "X11" in r.get("hint", "") and "box search" in r["hint"], r)
+    check("app-needs-x11", r.get("code") == "APP_NEEDS_X11" and "no X server" in r.get("hint", "")
+          and "box search" in r["hint"], r)
+    check("blender-message-is-x11", subprocess.run([sys.executable, "-B", "-c", "from osyr import app\nimport sys\n"
+          "sys.exit(0 if app.NEEDS_X11.search(\"GHOST: failed to initialize display for back-end(s): ['X11']\\n"
+          "  'X11': unable to open a display!\") else 1)"], env=ENV, cwd=HOME).returncode == 0)
+    # With a session that has X11 the program gets DISPLAY, and the engine is told the session's own
+    r = osyr("app", "run", "xeyes", "--wait", "2", env={"DISPLAY": ":0"})
+    last = next((c for c in reversed(calls()) if c[0] == "exec" and "/usr/bin/xeyes" in c), [])
+    check("display-passed", "DISPLAY=:0" in last and "no X server" not in r.get("hint", ""), (r, last))
+    # A box made before Xwayland (no X11 mount, which cannot be added to a box that exists): the
+    # error says to upgrade it, and nothing is deleted
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    box["x11"] = False
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    r = osyr("app", "run", "xeyes", "--wait", "2", env={"DISPLAY": ":0"})
+    check("old-box-says-upgrade", r.get("code") == "APP_NEEDS_X11" and "osyr box upgrade" in r.get("hint", ""), r)
+    r = osyr("box", "status")
+    check("old-box-status", r["data"]["x11"] is False and r["data"]["created"], r)
+    # The upgrade that fails leaves the old box where it was, with its programs
+    open(os.path.join(STATE, "fail-create-from-saved"), "w").close()
+    r = osyr("box", "upgrade")
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("upgrade-failure-restores", r.get("code") == "BOX_UPGRADE_FAILED" and box["x11"] is False
+          and "xeyes" in box["packages"] and not os.path.exists(os.path.join(STATE, "box-old.json")), (r, box))
+    os.unlink(os.path.join(STATE, "fail-create-from-saved"))
+    # The upgrade: saved as an image, made again with the mount, programs kept, the old one deleted last
+    n = len(calls())
+    r = osyr("box", "upgrade")
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    names = [c[0] for c in calls()[n:]]
+    check("upgrade", r.get("ok") and r["data"]["upgraded"] is True and box["x11"] is True and "xeyes" in box["packages"]
+          and not os.path.exists(os.path.join(STATE, "box-old.json")), (r, box))
+    check("upgrade-order", names.index("commit") < names.index("rename") < names.index("create") < names.index("start")
+          < len(names) - 1 - names[::-1].index("rm"), names)
+    r = osyr("box", "upgrade")
+    check("upgrade-up-to-date", r.get("ok") and r["data"]["upgraded"] is False, r)
     osyr("box", "remove", "xeyes")
 
     # Removing, and deleting the box (asks first)

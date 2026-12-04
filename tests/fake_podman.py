@@ -25,16 +25,42 @@ def put(name, value):
 with open(os.path.join(STATE, "calls.log"), "a") as f:
     f.write(json.dumps(ARGS) + "\n")
 box = get("box.json")
+X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")
+NAME = os.environ.get("OSYR_BOX_NAME", "osyr-box")
 if ARGS[:2] == ["container", "exists"]:
-    sys.exit(0 if box else 1)
+    other = os.path.exists(os.path.join(STATE, "box-old.json")) if ARGS[2] == NAME + "-old" else bool(box)
+    sys.exit(0 if other else 1)
 if ARGS[0] == "inspect":
-    print("true" if box and box["running"] else "false")
+    fmt = ARGS[ARGS.index("--format") + 1] if "--format" in ARGS else ""
+    if ".Mounts" in fmt:
+        print(X11_DIR if box and box.get("x11") else "/home")
+    elif ".SizeRw" in fmt:
+        print("1048576")
+    else:
+        print("true" if box and box["running"] else "false")
     sys.exit(0 if box else 125)
+if ARGS[0] == "commit":
+    put("image.json", {"packages": box["packages"]})
+    sys.exit(0)
+if ARGS[0] == "rename":
+    if ARGS[1] == NAME:
+        os.rename(os.path.join(STATE, "box.json"), os.path.join(STATE, "box-old.json"))
+    else:
+        os.rename(os.path.join(STATE, "box-old.json"), os.path.join(STATE, "box.json"))
+    sys.exit(0)
+if ARGS[0] == "rmi":
+    sys.exit(0)
 if ARGS[0] == "pull":
     sys.exit(1 if os.path.exists(os.path.join(STATE, "offline")) else 0)
 if ARGS[0] == "create":
     covered = [a.split("destination=")[1].split(",")[0] for a in ARGS if a.startswith("type=tmpfs,destination=")]
-    put("box.json", {"running": False, "packages": [], "covered": covered, "made_by_engine": []})
+    image = ARGS[ARGS.index("sleep") - 1]
+    if image == "osyr-box-base" and os.path.exists(os.path.join(STATE, "fail-create-from-saved")):
+        print("Error: cannot create", file=sys.stderr)
+        sys.exit(125)
+    packages = get("image.json", {})["packages"] if image == "osyr-box-base" else []
+    put("box.json", {"running": False, "packages": packages, "covered": covered, "made_by_engine": [],
+                     "x11": f"{X11_DIR}:{X11_DIR}" in ARGS})
     sys.exit(0)
 if ARGS[0] in ("start", "stop"):
     if ARGS[0] == "start":
@@ -48,7 +74,9 @@ if ARGS[0] in ("start", "stop"):
     put("box.json", box)
     sys.exit(0)
 if ARGS[0] == "rm":
-    os.unlink(os.path.join(STATE, "box.json"))
+    name = "box-old.json" if ARGS[-1] == NAME + "-old" else "box.json"
+    if os.path.exists(os.path.join(STATE, name)):
+        os.unlink(os.path.join(STATE, name))
     sys.exit(0)
 if ARGS[0] == "top":
     print("HPID COMMAND")
