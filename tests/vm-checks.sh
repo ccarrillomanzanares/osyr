@@ -770,7 +770,7 @@ dsp=$(tr '\0' '\n' < /proc/$(pgrep -xo foot | head -1)/environ 2>/dev/null | sed
 [ -x /usr/bin/Xwayland ] && [ -n "$dsp" ] && [ -S "/tmp/.X11-unix/X${dsp#:}" ] && pass xwayland-session || fail xwayland-session "Xwayland: $(ls /usr/bin/Xwayland 2>&1) DISPLAY='$dsp' sockets: $(ls /tmp/.X11-unix 2>&1 | tr '\n' ' ')"
 [ "$(osyr box status --json | wj 'd["data"]["x11"]')" = True ] && pass box-x11-mounted || fail box-x11-mounted "$(osyr box status --json | cut -c1-200)"
 ! pgrep -x Xwayland >/dev/null && pass xwayland-lazy || fail xwayland-lazy "already running: $(pgrep -x Xwayland | tr '\n' ' ')"
-r=$(timeout 1500 osyr box install x11-utils --json 2>>/tmp/box-install.err | wj 'd["ok"]'); [ "$r" = True ] && pass box-install-x11-utils || fail box-install-x11-utils "$r $(tail -2 /tmp/box-install.err | tr '\n' ' ')"
+r=$(timeout 1500 osyr box install x11-utils --json 2>>/tmp/box-install.err); [ "$(echo "$r" | wj 'd["ok"]')" = True ] && pass box-install-x11-utils || fail box-install-x11-utils "$(echo "$r" | cut -c1-500)"
 # An X11 client in the box reaches Xwayland (which starts now), as the same user and with no cookie
 r=$(DISPLAY=$dsp osyr box run xdpyinfo --json); out=$(echo "$r" | wj 'd["data"]["stdout"]')
 echo "$out" | grep -q "^name of display:" && pgrep -x Xwayland >/dev/null && pass box-x11-client || fail box-x11-client "$(echo "$r" | cut -c1-250) Xwayland: $(pgrep -x Xwayland | tr '\n' ' ')"

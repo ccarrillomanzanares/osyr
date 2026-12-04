@@ -147,7 +147,13 @@ def confirmed(args, token, question):
 
 def wtype(wargs):
     """None if it worked, else what went wrong."""
-    env = {**os.environ, "LC_ALL": os.environ.get("LC_ALL") or "C.UTF-8"}  # wtype reads accents as UTF-8 only
+    # wtype decodes its arguments with the locale and fails on an accent outside UTF-8. A session
+    # without a UTF-8 locale (a serial console, ssh) gets one the image has (C.UTF-8 was not enough
+    # in the VM on 4 Dec: "Failed to deencode input argv").
+    env = dict(os.environ)
+    cur = env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or ""
+    if "utf" not in cur.lower() or cur.upper().startswith("C."):
+        env["LC_ALL"] = "en_US.UTF-8"
     try:
         p = subprocess.run(["wtype", *wargs], capture_output=True, text=True, timeout=120, env=env,
                            stdin=subprocess.DEVNULL)
