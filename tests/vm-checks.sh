@@ -913,6 +913,7 @@ ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
 /usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
 [ ! -e ~/.bashrc.osyr-tmp ] && [ ! -L ~/.bashrc.osyr-tmp ] && [ "$(S stat -c %U /etc/shadow)" = root ] && \
     pass skel-old-link-cleared || fail skel-old-link-cleared "$(ls -la ~/.bashrc.osyr-tmp 2>&1) $(S stat -c %U /etc/shadow)"
+
 # --- [inputrc] A ~/.inputrc cannot change what the keys type in the chat ----------------------------
 # GNU readline reads ~/.inputrc; a line that binds n to y would answer the chat's questions.
 # osyr-chat sets INPUTRC to the image's own file before importing readline. Here the first
@@ -935,39 +936,6 @@ if pid == 0:
 out, sent, end = b"", False, time.time() + 30
 while time.time() < end:
     if select.select([fd], [], [], 0.2)[0]:
-# --- [sudo-ticket] What sudo remembers and who can use it: the chat's own functions in a new terminal ------
-# (4 Dec 2026) A command that is not an administrator command has no terminal and no session in common
-# with the chat, so it cannot use the password sudo remembers; how long that password is remembered for
-# the administrator commands is /etc/osyr/security.conf (osyr sys sudo). Each case below is a fresh
-# terminal, where sudo remembers nothing; "the person" is sudo -n typed in that same terminal.
-cat > /tmp/sudo-drive.py <<'PYEOF'
-import json, os, pty, re, select, subprocess, sys, time
-CHILD = r"""
-import importlib.machinery, importlib.util, json, os, subprocess, sys, types
-sys.path.insert(0, "/usr/lib/osyr")
-l = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
-m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", l)); l.exec_module(m)
-sess = types.SimpleNamespace(cwd=os.path.expanduser("~"), provider={"local": True, "name": "local"})
-for step in json.loads(sys.argv[1]):
-    if step == "@turn-end":
-        m.security.turn_ended()
-    elif step == "@person":     # the person's own terminal, in the chat's window
-        print("PERSON %d" % subprocess.run(["/usr/bin/sudo", "-n", "true"], capture_output=True).returncode, flush=True)
-    else:
-        name, command = ("osyr", step[5:]) if step.startswith("osyr ") else ("shell", step)
-        print("RESULT " + m.run_tool({"id": "", "name": name, "arguments": json.dumps({"command": command})}, sess), flush=True)
-print("DONE", flush=True)
-"""
-def drive(steps, answers, timeout=240):
-    """steps: see CHILD; answers: what to type, in order, when a question ("ask") or the password ("pw") shows."""
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.execvp("python3", ["python3", "-B", "-c", CHILD, json.dumps(steps)])
-    buf, seen, answers, end = b"", 0, list(answers), time.time() + timeout
-    pats = {"ask": rb"\[y/(a/)?N\] $", "pw": rb"[Pp]assword[^\n]*: ?$"}
-    while time.time() < end and not re.search(rb"DONE\r?\n", buf):
-        if not select.select([fd], [], [], 1)[0]:
-            continue
         try:
             d = os.read(fd, 4096)
         except OSError:
@@ -1021,6 +989,46 @@ ty=$(sed -n 's/.*copy \(\/tmp\/[^ ]*\.tar\.gz\) by hand.*/\1/p' /tmp/diag-report
     fail diag-yes-uploads "rc=$rc $(tail -3 /tmp/diag-report/yes.out | tr '\n' ' ')"
 rm -f "$ty" "$SL/shell.log" "$SL/vmcheck-new.log"; unset OSYR_DIAG_CONF
 rm -rf /tmp/diag-report
+
+# --- [sudo-ticket] What sudo remembers and who can use it: the chat's own functions in a new terminal ------
+# (4 Dec 2026) A command that is not an administrator command has no terminal and no session in common
+# with the chat, so it cannot use the password sudo remembers; how long that password is remembered for
+# the administrator commands is /etc/osyr/security.conf (osyr sys sudo). Each case below is a fresh
+# terminal, where sudo remembers nothing; "the person" is sudo -n typed in that same terminal.
+cat > /tmp/sudo-drive.py <<'PYEOF'
+import json, os, pty, re, select, subprocess, sys, time
+CHILD = r"""
+import importlib.machinery, importlib.util, json, os, subprocess, sys, types
+sys.path.insert(0, "/usr/lib/osyr")
+l = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", l)); l.exec_module(m)
+sess = types.SimpleNamespace(cwd=os.path.expanduser("~"), provider={"local": True, "name": "local"})
+for step in json.loads(sys.argv[1]):
+    if step == "@turn-end":
+        m.security.turn_ended()
+    elif step == "@person":     # the person's own terminal, in the chat's window
+        print("PERSON %d" % subprocess.run(["/usr/bin/sudo", "-n", "true"], capture_output=True).returncode, flush=True)
+    else:
+        name, command = ("osyr", step[5:]) if step.startswith("osyr ") else ("shell", step)
+        print("RESULT " + m.run_tool({"id": "", "name": name, "arguments": json.dumps({"command": command})}, sess), flush=True)
+print("DONE", flush=True)
+"""
+def drive(steps, answers, timeout=240):
+    """steps: see CHILD; answers: what to type, in order, when a question ("ask") or the password ("pw") shows."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("python3", ["python3", "-B", "-c", CHILD, json.dumps(steps)])
+    buf, seen, answers, end = b"", 0, list(answers), time.time() + timeout
+    pats = {"ask": rb"\[y/(a/)?N\] $", "pw": rb"[Pp]assword[^\n]*: ?$"}
+    while time.time() < end and not re.search(rb"DONE\r?\n", buf):
+        if not select.select([fd], [], [], 1)[0]:
+            continue
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
         buf += d
         if answers and re.search(pats[answers[0][0]], buf[seen:]):
             time.sleep(0.5)
