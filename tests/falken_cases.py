@@ -207,30 +207,83 @@ def main():
     check("parse-nothing-required", r == (({}, None), ({"note": "cita del dentista"}, None), ({"note": "compra"}, None)), r)
 
     # --- What the model is told ----------------------------------------------------------
+    # Each capability is a tool of its own, named after its application; the osyr tool says nothing of them
     desc = chat.TOOLS[0]["function"]["description"]
     text_field = chat.TOOLS[0]["function"]["parameters"]["properties"]["text"]["description"]
-    check("tool-has-the-notes-commands", "\n- notes: " in desc and "notes add <note> <text> [--after <n>]" in desc
-          and "notes undo:" in desc and "notes hide:" in desc and "notes show [<note>]" in desc, desc[-900:])
-    check("tool-leaves-the-plumbing-out", "notes revert" not in desc and "notes state" not in desc
-          and "notes browse" not in desc)
-    check("tool-text-field-says-what-it-is-for", "<text>" in text_field and "app type" in text_field, text_field)
-    # The chat knows no application: the two commands it names come from what the applications declare
-    named = ("'notes find <words>'", "'notes show <note>'")
-    rest = chat.SYSTEM.lower().replace("note or write", "")
-    for c in named:
+    tools = {t["function"]["name"]: t["function"] for t in chat.TOOLS}
+    add = tools.get("notes_add", {})
+    check("tool-per-capability", {"notes_find", "notes_list", "notes_get", "notes_show", "notes_create", "notes_add",
+                                  "notes_change", "notes_remove", "notes_rewrite", "notes_rename", "notes_delete",
+                                  "notes_restore", "notes_undo", "notes_hide"} <= set(tools)
+          and add.get("parameters", {}).get("required") == ["note", "text"]
+          and set(add["parameters"]["properties"]) == {"note", "text", "after"}
+          and all(set(v) <= {"type", "description", "enum"} for v in add["parameters"]["properties"].values())
+          and tools["notes_show"]["parameters"]["required"] == [] and tools["notes_undo"]["parameters"]["properties"] == {},
+          add)
+    check("tool-order", [t["function"]["name"] for t in chat.TOOLS][:2] == ["osyr", "notes_find"],
+          [t["function"]["name"] for t in chat.TOOLS])
+    check("tool-leaves-the-plumbing-out", not {"notes_revert", "notes_state", "notes_browse"} & set(tools))
+    check("osyr-tool-says-nothing-of-the-applications", "notes" not in desc and "<text>" not in text_field, desc[-300:])
+    # The chat knows no application: the tools it names come from what the applications declare
+    rest = chat.SYSTEM
+    for c in ("(notes_...)", "(notes_find)", "(notes_show)", chat.APP_NOTES[0] if chat.APP_NOTES else "-"):
+        check("system-prompt-names-" + c.split(":")[0][:22].strip("()"), c in rest, chat.SYSTEM[-900:])
         rest = rest.replace(c, "")
-    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and all(c in chat.SYSTEM for c in named)
-          and "notes" not in rest, chat.SYSTEM[-900:])
-    check("commands-by-name", falkencli.commands("find") == ["notes find <words>"] and falkencli.commands("show") == ["notes show <note>"]
-          and falkencli.commands("fly") == [], (falkencli.commands("find"), falkencli.commands("show")))
-    p = subprocess.run([sys.executable, "-B", "-c",
-                        "import importlib.machinery as m, importlib.util as u, sys\n"
-                        f"sys.path.insert(0, {LIB!r})\n"
-                        f"l = m.SourceFileLoader('c', {os.path.join(OVERLAY, 'bin', 'osyr-chat')!r})\n"
-                        "c = u.module_from_spec(u.spec_from_loader('c', l)); l.exec_module(c)\n"
-                        "print(len(c.FALKEN_LINES), 'notes' in c.TOOLS[0]['function']['description'])"],
-                       capture_output=True, text=True, env={**os.environ, "OSYR_SANDBOX": "1"})
-    check("sandbox-is-not-offered-the-applications", p.stdout.split() == ["0", "False"], p.stdout + p.stderr[-300:])
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM
+          and "notes" not in rest.lower().replace("note or write", ""), rest[-900:])
+    # What an application says of a capability ('notes.get') reaches the model as the name of its tool
+    check("system-prompt-spells-the-tools", "notes_get" in chat.SYSTEM and "notes.get" not in chat.SYSTEM, chat.SYSTEM[-500:])
+    check("tool-names-only-of-known-capabilities", chat.tool_names("Use notes.show, not notes.md nor other.show nor xnotes.show; notes.get.")
+          == "Use notes_show, not notes.md nor other.show nor xnotes.show; notes_get.", chat.tool_names("notes.show notes.md"))
+    check("look-says-where-written-things-are", "notes_find" in chat.LOOK_HINT, chat.LOOK_HINT)
+    for var in ("OSYR_SANDBOX", "OSYR_FALKEN_APPS"):   # where the applications are not offered, nothing speaks of them
+        p = subprocess.run([sys.executable, "-B", "-c",
+                            "import importlib.machinery as m, importlib.util as u, sys\n"
+                            f"sys.path.insert(0, {LIB!r})\n"
+                            f"l = m.SourceFileLoader('c', {os.path.join(OVERLAY, 'bin', 'osyr-chat')!r})\n"
+                            "c = u.module_from_spec(u.spec_from_loader('c', l)); l.exec_module(c)\n"
+                            "import json; print(len(c.APP_TOOLS), 'notes' in json.dumps(c.TOOLS) + c.SYSTEM, 'applications' in c.SYSTEM)"],
+                           capture_output=True, text=True, env={**os.environ, var: "1" if var == "OSYR_SANDBOX" else "0"})
+        check("not-offered-with-" + var, p.stdout.split() == ["0", "False", "False"], p.stdout + p.stderr[-300:])
+
+    # --- The applications' own tools ----------------------------------------------------
+    def tool(name, **values):
+        return {"id": "", "name": name, "arguments": json.dumps(values)}
+
+    tools_, asked, _ = turn([("", [tool("notes_create", title="Ana's doors", text="the door: 4471")]), ("Done.", [])])
+    check("tool-create", tools_[0].get("ok") and note("ana-s-doors") == "# Ana's doors\n\nthe door: 4471\n" and not asked,
+          (tools_, asked))
+    tools_, asked, _ = turn([("", [tool("notes_add", note="ana doors", text="- the garage: 9302", after=None)]), ("Done.", [])])
+    check("tool-add", tools_[0].get("ok") and "- the garage: 9302" in (note("ana-s-doors") or ""), tools_)
+    tools_, asked, _ = turn([("", [tool("notes_find", words="garage")]), ("Done.", [])])
+    check("tool-find", tools_[0].get("ok") and [n["id"] for n in tools_[0]["data"]["notes"]] == ["ana-s-doors"], tools_)
+    tools_, asked, _ = turn([("", [tool("notes_add", note="ana doors")]), ("Done.", [])])
+    check("tool-missing-text-goes-back-to-the-model", tools_[0].get("code") == "USAGE" and not asked
+          and tools_[0]["data"]["error"] == "notes_add: it needs text"
+          and tools_[0]["hint"] == "notes_add takes note, text, after (optional).", tools_)
+    tools_, asked, _ = turn([("", [tool("notes_show", id="ana-s-doors", confirm="x")]), ("Done.", [])])
+    check("tool-unknown-argument", tools_[0].get("code") == "USAGE" and "it has no id, confirm" in tools_[0]["data"]["error"]
+          and tools_[0]["hint"] == "notes_show takes note (optional).", tools_)
+    # An empty text is the application's to answer: it says what to do in its place
+    tools_, asked, _ = turn([("", [tool("notes_rewrite", note="ana doors", text="")]), ("Done.", [])])
+    check("tool-empty-text-is-the-application's", tools_[0].get("code") == "BAD_ARGS" and "notes_delete" in (tools_[0].get("hint") or "")
+          and "the door: 4471" in (note("ana-s-doors") or ""), tools_)
+    tools_, asked, _ = turn([("", [tool("notes_find", words="zzz qqq")]), ("Done.", [])])
+    check("tool-find-nothing-says-so", tools_[0].get("ok") and "fewer of the same words" in (tools_[0].get("hint") or ""), tools_)
+    tools_, asked, _ = turn([("", [tool("notes_undo", note="x")]), ("Done.", [])])
+    check("tool-that-takes-nothing", tools_[0].get("code") == "USAGE" and tools_[0]["hint"] == "notes_undo takes nothing.", tools_)
+    tools_, asked, _ = turn([("", [tool("notes_list")]), ("Done.", [])])
+    check("tool-hint-names-the-tools", tools_[0].get("ok") and "notes_show" in tools_[0]["hint"] and "notes_get" in tools_[0]["hint"]
+          and "notes." not in tools_[0]["hint"], tools_)
+    tools_, asked, _ = turn([("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "notes list"})}]), ("Done.", [])])
+    check("command-hint-names-the-tools-too", tools_[0].get("ok") and "notes_show" in tools_[0]["hint"], tools_)
+    tools_, asked, _ = turn([("", [tool("notes_remove", note="ana doors", part="1-9")]), ("Done.", [])])
+    check("tool-range-argument", tools_[0].get("ok") or tools_[0].get("code") == "NO_SUCH_PART", tools_)
+    tools_, asked, _ = turn([("", [tool("notes_undo")]), ("Done.", [])])
+    check("tool-undo", tools_[0].get("ok") and "garage" not in (note("ana-s-doors") or ""), tools_)
+    tools_, asked, _ = turn([("", [tool("notes_delete", note="ana-s-doors")]), ("Done.", [])], answers=["yes"])
+    check("tool-delete-asks", tools_[0].get("ok") and note("ana-s-doors") is None and len(asked) == 1
+          and "trash" in asked[0][0], (tools_, asked))
 
     # --- The osyr command ---------------------------------------------------------------
     check("cli-knows-the-application", cli.application(["notes", "list"]) == "notes" and cli.application(["net", "status"]) is None

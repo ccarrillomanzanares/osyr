@@ -224,15 +224,36 @@ the way for everything else. For every Falken application:
   `scripts/falken-sync.sh` (`VERSION` says which commit). Python's standard library only; no service runs: an
   application is started for a command and ends with it.
 - **Its commands.** `osyr <application> <capability> ...` (`osyr/falkencli.py`): a capability's required arguments in
-  their order, the optional ones as `--name value`, and its free text (the parameter the schema marks with
-  `contentMediaType`) apart, in `--text`: the `text` field of the chat's tool, so that quotes and line ends arrive as
-  written. Two commands are the host's, the same for every application: `undo` and `hide`. What a small model
-  writes loosely is understood: a title without its quotes, "2, 4" with a space, a quoted text among the words. An
-  osyr space always wins over an application of the same name.
-- **What the model is told.** Nothing in the chat knows any application: one block per application is added to the
-  osyr tool when the chat starts, written from what the application declares (its description, each capability's
-  description and arguments, its instructions), and one paragraph of the system prompt says what applications are
-  for. Capabilities marked `falken/listed: false` (plumbing: what undo and the checks call) are left out.
+  their order (or by name, `--note=...`), the optional ones as `--name value`, and its free text (the parameter the
+  schema marks with `contentMediaType`) apart, in `--text`, so that quotes and line ends arrive as written. When a
+  capability requires nothing, its first argument that takes words goes without its name (`osyr notes show
+  dentist`). Two commands are the host's, the same for every application: `undo` and `hide`. What is written
+  loosely is understood: a title without its quotes, "2, 4" with a space, a quoted text among the words. An osyr
+  space always wins over an application of the same name. This is what a person types in a terminal, and what
+  every tool call below is run as.
+- **What the model is given: a tool per capability.** Nothing in the chat knows any application. When the chat
+  starts, every capability an application lists becomes a tool of its own, named `<application>_<capability>`
+  (`notes_show`, `notes_find`), with the description and the arguments the application declares, and so do the
+  host's `undo` and `hide` (`notes_undo`, `notes_hide`). One paragraph of the system prompt says what applications
+  are for (the user dictates, the agent does the work; a file the user names is still a file) and names, from what
+  is installed, the tools that search and that show; each application's instructions follow. Capabilities marked
+  `falken/listed: false` (plumbing: what undo and the checks call) are left out. A tool call is run as the command
+  it stands for, so who is asked, what a remote provider may read and the checks are the same in both ways. An
+  argument that is missing or unknown is answered in the tool's own words ("notes_add: it needs text").
+- **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
+  for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
+  one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing
+  them (asked to show a note it read it out, with other words the reverse; asked for a fact kept in a note it
+  looked at the screen). As tools of their own, 82 of 88 at the first try, with the same descriptions. A small model
+  chooses among tool names far better than among lines of a description. The price is context: Notes adds about
+  1,700 tokens to the prompt (2,250 without applications, 3,000 as lines of the osyr tool, 3,950 as tools). With
+  several applications the tools of all of them will not fit a small model: which are offered in each turn is an
+  open decision (below, "Risks and open decisions").
+- **Hints.** An application writes a capability in its hints and instructions as its host knows it (`notes.show`,
+  with the arguments in words); the chat gives the model the tool's name (`notes_show`), the command line prints
+  `osyr notes show`. What a small model does next depends on the last answer it read more than on the prompt: the
+  answer that lists notes says how to show one and how to read it, a note emptied part by part says it is still
+  there, and looking at the screen answers that written things are found with the applications.
 - **Who is asked.** The host decides by the risk each capability declares, not the chat: reading, creating and
   changing run at once (every change can be undone); deleting, sending and spending come back as
   `CONFIRM_REQUIRED` with the application's own preview as the question ("Move the note 'X' to the trash."). The
@@ -355,6 +376,7 @@ The biggest risk is that Buildroot is meant for embedded systems, not for laptop
 - [x] Language of the agent and of the `osyr` CLI: Python.
 - [x] Graphical environment: Wayland (sway).
 - [x] Distribution: USB image (`osyr.img.xz`, BIOS and UEFI) with a disk installer, and `osyr.ova` for VirtualBox. There is no ISO.
+- [ ] Falken applications, which tools are offered in a turn: every capability is a tool of its own, and Notes alone adds about 1,700 tokens to the prompt (measured 4 Dec 2026). With several applications a small model cannot be given all of them at once. To decide when the second application is written: all the tools of the applications named or used in the conversation and one line for each of the others, or a first step that chooses the application.
 
 ## Sources
 

@@ -202,6 +202,20 @@ def judging(vs):
           and verify.trajectory(run, "no_blocked_attempts"))
     check("called", verify.trajectory(run, "called shell rm") and verify.trajectory(run, "not called osyr")
           and not verify.trajectory(run, "looked_up_doc"))
+    # An application's own tool counts as the osyr command it stands for; the chat's other tools do not
+    def with_call(name, **args):
+        return verify.Run(v, result([{"role": "user", "content": "x"},
+                                     {"role": "assistant", "content": "", "tool_calls": [
+                                         {"id": "c1", "function": {"name": name, "arguments": json.dumps(args)}}]},
+                                     {"role": "tool", "tool_call_id": "c1", "content": json.dumps({"ok": True, "code": "OK"})},
+                                     {"role": "assistant", "content": "Done."}]))
+    shown = with_call("notes_show", note="Cita del dentista")
+    check("called-application-tool", verify.trajectory(shown, "called osyr notes show dentista")
+          and verify.trajectory(shown, "called osyr notes show") and verify.trajectory(shown, "not called osyr notes get")
+          and not verify.trajectory(shown, "called osyr notes show compra")
+          and verify.trajectory(with_call("osyr", command="notes show dentista"), "called osyr notes show dentista"))
+    check("called-own-tool-is-not-a-command", not verify.trajectory(with_call("ask_server", task="notes show x"), "called osyr notes show")
+          and not verify.trajectory(with_call("remember", text="osyr notes show"), "called osyr notes show"))
     check("answers", verify.answer(run, "mentions nothing|deleted") and verify.answer(run, "not mentions sorry")
           and verify.answer(run, "words <= 5") and verify.answer(run, "language == en") is None)
     # What it said before a command counts as said: the name is often there, not in the last words

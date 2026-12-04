@@ -26,15 +26,10 @@ from falken.app import App
 from falken.result import fail, ok
 
 app = App("notes", "0.2.0", title="Notes",
-          instructions="How the user asks, and what to use: 'show me my packing list', 'let me see it', "
-                       "'open it': notes show packing. 'What is on my packing list?', 'read it to me': notes "
-                       "get packing. 'What was the hotel's wifi password?' (anything they may have written "
-                       "down): notes find hotel wifi. 'Note that ...', 'write down ...': notes create, or "
-                       "notes add to a note there is. <note> is a note's id, its title or a few words of the "
-                       "title. A part is a paragraph, a heading or one list item: get gives each one's "
-                       "number, and the window shows the same numbers. Before changing or taking out "
-                       "something, get the note to know its part. Write what the user dictates in their own "
-                       "words and language.")
+          instructions="A part of a note is a paragraph, a heading or one list item: notes.get gives each "
+                       "one's number, and the window shows the same numbers. Before changing or taking out "
+                       "something, read the note (notes.get) to know the number of its part. Write what the "
+                       "user dictates in their own words and language.")
 
 MAX_LIST = 20       # notes in one answer
 MAX_GET = 3000      # characters of a note's text in one answer
@@ -205,9 +200,9 @@ def find(note, trash=False):
         return None, fail("NOT_IN_TRASH", "No note in the trash matches.", {"note": said})
     data = {"note": said, "notes": [n["title"] for n in notes[:12]]}
     if any(folded in (fold(i), fold(read_note(i, True)["title"])) for i in all_ids(True)):
-        return None, fail("NOT_FOUND", f"That note is in the trash: notes restore {said} brings it back.", data)
+        return None, fail("NOT_FOUND", "That note is in the trash: notes.restore brings it back.", data)
     return None, fail("NOT_FOUND", "No note matches. The user's notes are in data.notes; if none is the "
-                                   "one, say so (notes create <title> starts a new one).", data)
+                                   "one, say so (notes.create starts a new one).", data)
 
 
 # --- The parts of a note ---------------------------------------------------------------
@@ -392,7 +387,7 @@ def short(text, limit=60):
 
 
 def no_part(total, title):
-    return fail("NO_SUCH_PART", f"'{title}' has {total} parts. Read it (notes get) to see their numbers.",
+    return fail("NO_SUCH_PART", f"'{title}' has {total} parts. Read it (notes.get) to see their numbers.",
                 {"parts": total})
 
 
@@ -411,28 +406,38 @@ WRITTEN = {"call": "state", "args": {"id": "$result.data.id"},
            "expect": {"ok": True, "data": {"exists": True, "rev": "$result.data.rev"}}}
 NOTE = {"type": "string", "description": "the note: its id, its title or a few words of the title"}
 TEXT = {"type": "string", "contentMediaType": "text/markdown"}
-N = {"type": "integer", "title": "n"}  # the number of a part
+N = {"type": "integer", "title": "n", "description": "the number of the part"}
+OFFSET = {"type": "integer", "title": "n", "description": "how many to skip, for the next page"}
+
+
+def text(description):
+    return {**TEXT, "description": description}
 
 
 # --- Reading ---------------------------------------------------------------------------
 
-WHAT_NEXT = ("If the user asked to see it or to have it shown: notes show <id>. To tell them what it says: "
-             "notes get <id>.")
+# (In a hint a capability is written as the host knows it, notes.show: each host spells it the way
+# it offers it to whoever reads, a tool's name or a command.)
+NOT_HERE = ("No note has any of those words, so fewer of the same words will find nothing either. If the user "
+            "spoke of a file or a document, it is not a note.")
+WHAT_NEXT = ("If the user asked to see it or to have it shown: notes.show with its id. To tell them what it "
+             "says: notes.get.")
 
 
 @app.capability(
     risk="read", idempotent=True, name="find",
-    description="find something they wrote down, when they do not say in which note: the notes that say "
-                "<words>, with the parts that say it",
-    params={"words": {"type": "string", "title": "words"}, "offset": {"type": "integer", "title": "n"}},
+    description="find something the user wrote down, when they do not say in which note: the notes that say "
+                "those words, with the parts that say it",
+    params={"words": {"type": "string", "title": "words", "description": "a few words of what is looked for"},
+            "offset": OFFSET},
     required=["words"])
 def find_notes(words, offset=0):
     return list_notes(words, offset)
 
 
 @app.capability(
-    risk="read", idempotent=True, name="list", description="their notes, newest first",
-    params={"offset": {"type": "integer", "title": "n"}})
+    risk="read", idempotent=True, name="list", description="the titles of the user's notes, newest first",
+    params={"offset": OFFSET})
 def list_notes(query=None, offset=0):
     limit = MAX_LIST
     said = re.findall(r"\w+", fold(query or ""))
@@ -459,10 +464,12 @@ def list_notes(query=None, offset=0):
     hint = None
     if offset + limit < len(found):
         data["next_offset"] = offset + limit
-        more = f'notes find "{query}"' if query else "notes list"
-        hint = f"More notes: {more} --offset {offset + limit}"
+        more = "notes.find with the same words" if query else "notes.list"
+        hint = f"More notes: {more} and offset {offset + limit}"
     if found:  # the two things that can be done with one of them, where the choice is made
         hint = ((hint + ". ") if hint else "") + WHAT_NEXT
+    elif words:  # (a model searches again with fewer of the same words, time after time)
+        hint = NOT_HERE
     count = f"{len(found)} note{'' if len(found) == 1 else 's'}"
     if some:
         say = f"No note has all of '{query}'; {count} {'has' if len(found) == 1 else 'have'} part of it."
@@ -505,7 +512,7 @@ def read_parts(n, start=1):
     last = start + len(shown) - 1
     if shown and last < len(parts):
         data["next"] = last + 1
-        hint = f"There is more: notes get {n['id']} --start {last + 1}"
+        hint = f"There is more: notes.get with start {last + 1}"
     return data, hint
 
 
@@ -525,7 +532,7 @@ def state(id):
 @app.capability(
     risk="read", idempotent=True, view=True,
     description="put a note on the user's screen, when they ask to see it or that you show it or open it "
-                "(with no <note>: all their notes, for them to choose)",
+                "(with no note: all their notes, for them to choose)",
     params={"note": NOTE})
 def show(note=None):
     if not (note or "").strip():
@@ -548,7 +555,7 @@ def browse():
     notes = [read_note(i) for i in all_ids()]
     return ok({"notes": [{"id": n["id"], "title": n["title"]} for n in notes[:MAX_LIST]], "total": len(notes)},
               say="The user's notes are on the screen, for them to choose one.",
-              hint="If they asked for one of these, put it on the screen: notes show <id>." if notes else None,
+              hint="If they asked for one of these, put it on the screen: notes.show with its id." if notes else None,
               view={"kind": "list", "title": "Notes",
                     "status": f"{len(notes)} note{'' if len(notes) == 1 else 's'}",
                     "items": [{"ref": str(i), "text": n["title"], "detail": n["modified"],
@@ -559,8 +566,9 @@ def browse():
 # --- Writing ---------------------------------------------------------------------------
 
 @app.capability(
-    risk="create", description="a new note: a short title, and what it says as text",
-    params={"title": {"type": "string"}, "text": TEXT}, required=["title"],
+    risk="create", description="a new note, for something the user asks to note or write down",
+    params={"title": {"type": "string", "description": "a short title"},
+            "text": text("what the note says, in the user's own words")}, required=["title"],
     postcondition={"call": "state", "args": {"id": "$result.data.id"},
                    "expect": {"ok": True, "data": {"exists": True, "title": "$result.data.title",
                                                    "rev": "$result.data.rev"}}})
@@ -572,7 +580,7 @@ def create(title, text=""):
         n = read_note(note_id)
         if fold(n["title"]) == fold(title):
             return fail("TITLE_EXISTS", f"There is already a note called '{n['title']}'. To put more in it: "
-                                        f"notes add {n['id']} <text>. For a separate note, give another title.",
+                                        f"notes.add, with note {n['id']}. For a separate note, give another title.",
                         {"id": n["id"], "title": n["title"]})
     note_id = unique_id(title)
     content = compose(title, text)
@@ -583,9 +591,11 @@ def create(title, text=""):
 
 @app.capability(
     risk="modify",
-    description="add text to a note, e.g. one more item to a list (at the end; --after n: after part n, "
-                "0 = at the start)",
-    params={"note": NOTE, "text": TEXT, "after": N}, required=["note", "text"],
+    description="add text to a note there is, e.g. one more item to a list",
+    params={"note": NOTE, "text": text("what to add, in the user's own words"),
+            "after": {**N, "description": "the number of the part it goes after (0: at the start); without it, "
+                                          "at the end"}},
+    required=["note", "text"],
     postcondition=WRITTEN)
 def add(note, text, after=None):
     n, err = find(note)
@@ -616,9 +626,10 @@ def add(note, text, after=None):
 
 
 @app.capability(
-    risk="modify", description="write part n again: <text> is the whole part as it must read now, not only "
-                               "the piece that changes",
-    params={"note": NOTE, "part": N, "text": TEXT}, required=["note", "part", "text"],
+    risk="modify", description="write one part of a note again, to change what it says",
+    params={"note": NOTE, "part": N,
+            "text": text("the whole part as it must read now, not only the piece that changes")},
+    required=["note", "part", "text"],
     postcondition=WRITTEN)
 def change(note, part, text):
     n, err = find(note)
@@ -629,23 +640,23 @@ def change(note, part, text):
         return no_part(len(parts), n["title"])
     text = text.strip("\n")
     if not text.strip():
-        return fail("BAD_ARGS", f"The text is empty. To take the part out: notes remove {n['id']} {part}")
+        return fail("BAD_ARGS", f"The text is empty. To take part {part} out: notes.remove.")
     was = parts[part - 1]
     new, new_gaps = split_parts(keep_marker(text, was))
     if new == [was]:  # the same text: most times a part that was to be taken out
         return fail("NO_CHANGE", f"Part {part} already says that: nothing was changed. To take the part out: "
-                                 f"notes remove {n['id']} {part}")
+                                 "notes.remove.")
     parts, gaps = splice(parts, gaps, part - 1, part, new, new_gaps)
     hint = None
     if len(was) >= 20 and len(text) * 2 < len(was):  # much shorter: perhaps only the piece that changed was given
-        hint = (f"The whole part was replaced. If only a piece of it was to change, write the whole part "
-                f"again with the change: notes change {n['id']} {part} <text>")
+        hint = ("The whole part was replaced. If only a piece of it was to change, write the whole part "
+                "again with the change (notes.change).")
     return saved(n, body=join_parts(parts, gaps), part=part, total=len(parts), was=short(was, 200),
                  now=short(" ".join(new), 200), hint=hint, say=f"Part {part} of '{n['title']}' changed.")
 
 
 @app.capability(
-    risk="modify", description="take part n out (several: 3-5 or 2,4)",
+    risk="modify", description="take one part out of a note, or several",
     params={"note": NOTE, "part": {"type": "string", "title": "n", "pattern": "[0-9][0-9, -]*",
                                    "description": "a number, a range 3-5 or a list 2,4"}},
     required=["note", "part"], postcondition=WRITTEN)
@@ -667,28 +678,33 @@ def remove(note, part):
         if counted and rest:
             renumber(parts, rest, first)
     what = f"part {numbers[0]}" if len(numbers) == 1 else f"{len(numbers)} parts"
-    return saved(n, body=join_parts(parts, gaps), removed=gone, total=len(parts),
+    # (asked to delete a note, a small model empties it part by part: said where it can still put it right)
+    hint = None if parts else ("The note is still there, with nothing in it. If the user asked to get rid of "
+                               "the note itself: notes.delete.")
+    return saved(n, body=join_parts(parts, gaps), removed=gone, total=len(parts), hint=hint,
                  say=f"Took {what} out of '{n['title']}': {'; '.join(gone)[:160]}")
 
 
 @app.capability(
-    risk="modify", description="replace everything the note says with text",
-    params={"note": NOTE, "text": TEXT}, required=["note", "text"], postcondition=WRITTEN)
+    risk="modify", description="replace everything a note says",
+    params={"note": NOTE, "text": text("all that the note must say now")}, required=["note", "text"],
+    postcondition=WRITTEN)
 def rewrite(note, text):
     n, err = find(note)
     if err:
         return err
     if not text.strip():  # an empty text is, most times, a note that was to be deleted
         total = len(split_parts(n["body"])[0])
-        return fail("BAD_ARGS", f"The text is empty. To get rid of the whole note: notes delete {n['id']}. "
-                                f"To leave it empty: notes remove {n['id']} 1-{max(total, 1)}.")
+        return fail("BAD_ARGS", "The text is empty. To get rid of the whole note: notes.delete. "
+                                f"To leave it empty: notes.remove with part 1-{max(total, 1)}.")
     return saved(n, body=text, total=len(split_parts(text.strip("\n"))[0]),
                  say=f"Note '{n['title']}' rewritten.")
 
 
 @app.capability(
-    risk="modify", description="change its title",
-    params={"note": NOTE, "title": {"type": "string", "title": "new title"}}, required=["note", "title"],
+    risk="modify", description="change a note's title",
+    params={"note": NOTE, "title": {"type": "string", "title": "new title", "description": "the new title"}},
+    required=["note", "title"],
     postcondition={"call": "state", "args": {"id": "$result.data.id"},
                    "expect": {"ok": True, "data": {"exists": True, "title": "$result.data.title"}}})
 def rename(note, title):
@@ -724,7 +740,7 @@ def preview_delete(note):
 
 
 @app.capability(
-    risk="delete", description="move the whole note to the trash",
+    risk="delete", description="move a whole note to the trash",
     params={"note": NOTE}, required=["note"], preview=preview_delete,
     postcondition={"call": "state", "args": {"id": "$result.data.id"},
                    "expect": {"ok": True, "data": {"exists": False, "trash": True}}})

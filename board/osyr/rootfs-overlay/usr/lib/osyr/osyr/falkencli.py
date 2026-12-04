@@ -31,7 +31,7 @@ from .result import Result, fail
 LIB = os.environ.get("OSYR_FALKEN") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "falken")
 HOST_COMMANDS = {"undo": "take back the last change made in {app} (again: the one before)",
-                 "hide": "close its window"}
+                 "hide": "take what {app} shows off the user's screen (close its window)"}
 TEXT_NOTE = ("<text> goes in quotes; when it is long or has quotes or several lines, leave it out of the "
              "command and put it in the 'text' field.")
 
@@ -106,7 +106,7 @@ def command_lines(info):
     entries = [f"{usage(app, t)}: {t.get('description', '')}".rstrip(": ") for t in tools]
     entries.append(f"{app} undo: {HOST_COMMANDS['undo'].format(app=app)}")
     if any((t.get("_meta") or {}).get("falken/view") for t in tools):
-        entries.append(f"{app} hide: {HOST_COMMANDS['hide']}")
+        entries.append(f"{app} hide: {HOST_COMMANDS['hide'].format(app=app)}")
     notes = []
     if any(schema(t)[2] for t in tools):
         notes.append(TEXT_NOTE)
@@ -132,31 +132,6 @@ def described():
             if info:
                 _DESCRIBED.append(info)
     return _DESCRIBED
-
-
-def commands(name):
-    """['notes find <words>']: how the capability of that name is written, in every application
-    that has one. With it the chat can name the commands that search and that show, whatever is
-    installed, without knowing any application."""
-    out = []
-    for info in described():
-        for t in listed(info["tools"]):
-            if t["name"] == name:
-                props, required, text = schema(t)
-                first = required[0] if required else bare(props, required, text)
-                out.append(" ".join([info["name"], name] + ([placeholder(first, props[first])] if first else [])))
-    return out
-
-
-def tool_lines():
-    """The lines the chat adds to its osyr tool, for every installed application."""
-    out = []
-    for info in described():
-        app = info["name"]
-        entries, notes = command_lines(info)
-        what = " ".join((info.get("description") or info.get("title") or app).split())
-        out.append(f"- {app}: {what}. " + " | ".join(entries) + (f"\n  {notes}" if notes else ""))
-    return out
 
 
 def convert(name, spec, value):
@@ -315,6 +290,8 @@ def to_result(r, app, cap, as_json):
     if r.code == "CONFIRM_REQUIRED":
         # In osyr the hint of a confirmation is the question the user is asked
         hint = text = str(data.get("will") or f"Run {app} {cap}").rstrip(".") + "."
+    if hint and not as_json:  # (an application writes 'notes.show'; a person at the terminal types this)
+        hint = re.sub(r"(?<![\w.])" + re.escape(app) + r"\.([a-z][a-z0-9_]*)\b", "osyr " + app + r" \1", hint)
     out = Result(r.ok, r.code, data, hint, r.confirm, text)
     if r.say:
         out.say = r.say

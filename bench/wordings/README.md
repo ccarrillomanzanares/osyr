@@ -9,8 +9,16 @@ to measure for each model, not something to assume.
   the checks of the task format (`docs/BENCH-TASK-FORMAT.md`). With no slots, the twelve variants of a family are
   its twelve wordings, each once.
 - The wordings were written by a model that knew the requests and the notes but not OSYR's commands nor their
-  descriptions (4 Dec 2026), so that they are not made to fit them; the first three of `notes-show-es` are Carlos's own.
-  They are never training data (`split = "heldout"`), and the descriptions the model reads are not tuned on them.
+  descriptions (4 Dec 2026), so that they are not made to fit them; three of `notes-show-es` are Carlos's own ("Quiero
+  ver la nota del dentista.", "Muéstrame la nota del dentista.", "¿Me dejas ver la nota del dentista?"). They are never
+  training data (`split = "heldout"`).
+- **Two halves.** Variants 0 to 3 of each family (88 conversations) were used to tune what the model reads: the
+  descriptions, the hints, the system prompt and the decision to give every capability a tool of its own were each
+  measured on them, and their failures read one by one. Variants 4 to 11 (176 conversations) were never read while
+  tuning: only their totals were looked at, after each full measurement. The number to quote for a model is the one
+  of those 176; the other is the best case.
+- A call to an application's own tool counts as the command it stands for: `notes_show` with its arguments is
+  `called osyr notes show ...` (`bench/verify.py`).
 - Eleven requests: see a note (`show`), be told what it says (`read`), add to a list (`add`), a new note
   (`create`), take an item out (`remove`), change a fact (`change`), delete a note (`delete`), take back the last
   change (`undo`, second turn), note something down without saying where (`jot`), find a fact in some note
@@ -18,6 +26,7 @@ to measure for each model, not something to assume.
 
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
+bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half
 ```
 
 The report (`build/bench/<label>/report.md`) gives the share of wordings understood per family.

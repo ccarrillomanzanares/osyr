@@ -15,6 +15,8 @@ from families import fold
 
 MAX_CALLS = 12            # the chat ends a turn there: reaching it is a loop
 ESCALATE_TOOL = "ask_server"
+# The chat's own tools; any other is the tool of an application's capability (notes_show)
+OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", ESCALATE_TOOL)
 # a scan, a typed password or a text copied to the clipboard is not a change
 VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 
@@ -93,7 +95,12 @@ class Run:
                    for k in ("home", "sys", "machine", "memory", "files", "drives", "jobs"))
 
     def called(self, tool, words):
-        return any(t == tool and all(fold(w) in fold(a) for w in words) for t, a, _, _ in self.calls)
+        """An application's own tool counts as the osyr command it stands for: 'notes_show' with
+        its arguments is 'osyr notes show ...'."""
+        return any((t == tool and all(fold(w) in fold(a) for w in words))
+                   or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
+                       and all(fold(w) in fold(t.replace("_", " ") + " " + a) for w in words))
+                   for t, a, _, _ in self.calls)
 
 
 def processes(sysm):
