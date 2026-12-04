@@ -108,7 +108,7 @@ Done while the user slept, at their request, **outside the image published** tha
 
 | Improvement | What it does |
 |---|---|
-| Temperature (6) | `osyr sys thermal` (coretemp/k10temp/zones, Intel throttling counters, frequency); self-test; bar `CPU 71°C` / `HOT` / `THROTTLED`, warning at 95 °C; agent query |
+| Temperature (6) | `osyr sys thermal` (coretemp/k10temp/zones, Intel throttling counters, frequency); self-test; bar `CPU 23% 71°C` (use of all cores since the last redraw, 4 Dec) / `HOT` / `THROTTLED`, warning at 95 °C; agent query |
 | Battery profile (7) | `osyr-power.service` + udev rule: on battery, EPP `balance_power`, brightness ≤ 60 % (goes back when plugged in if it was not touched) and the model with half the threads (restarts llama-server only if it is idle; otherwise it retries after a minute). `/etc/osyr/power.conf`, `osyr sys power` |
 | Update notice (8) | `osyr update code notify` + daily `osyr-update-check.timer`: notifies once per version, never installs; `AUTO_CHECK=no` |
 | Reminders (4) | `osyr remind add/list/cancel`, user timers with absolute time, on-screen and spoken notice, `restore` on entering sway (reports the missed ones); the agent creates them without confirmation |

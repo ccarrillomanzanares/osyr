@@ -191,11 +191,32 @@ def on_refresh(signum, frame):
 HEAT = {"throttles": None, "alerted": False}
 
 
+USE = {"busy": None, "total": None, "percent": None}
+
+
+def cpu_use(path="/proc/stat"):
+    """How busy all the cores were since the last redraw, '23%' ('' until there are two readings).
+    A redraw asked for right after another (SIGUSR1) keeps the last figure: too short to measure."""
+    try:
+        with open(path) as f:
+            v = [int(x) for x in f.readline().split()[1:]]
+    except (OSError, ValueError):
+        return ""
+    total, busy = sum(v[:8]), sum(v[:8]) - v[3] - v[4]  # idle and iowait are not work
+    if USE["total"] is None:
+        USE["busy"], USE["total"] = busy, total
+    elif total - USE["total"] >= 50:  # half a second of one core's ticks
+        USE["percent"] = round(100 * (busy - USE["busy"]) / (total - USE["total"]))
+        USE["busy"], USE["total"] = busy, total
+    return "" if USE["percent"] is None else f"{USE['percent']}%"
+
+
 def cpu_heat():
-    """CPU 71°C; HOT from 90; THROTTLED if it was throttled in the last 5 s."""
+    """CPU 23% 71°C; HOT from 90; THROTTLED if it was throttled in the last 5 s."""
+    use = cpu_use()
     t, _, _ = thermal.cpu_temp()
     if t is None:
-        return ""
+        return f"CPU {use}" if use else ""
     n = thermal.throttle_count()
     throttled = n is not None and HEAT["throttles"] is not None and n > HEAT["throttles"]
     HEAT["throttles"] = n
@@ -205,7 +226,7 @@ def cpu_heat():
     elif t < thermal.HOT - 5:
         HEAT["alerted"] = False
     mark = " THROTTLED" if throttled else (" HOT" if t >= thermal.HOT else "")
-    return f"CPU {round(t)}°C{mark}"
+    return f"CPU {use + ' ' if use else ''}{round(t)}°C{mark}"
 
 
 def mem_free():
