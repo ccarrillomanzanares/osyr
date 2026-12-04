@@ -826,6 +826,38 @@ else
     fail model-from-home "less than 4 GB free in /home"
 fi
 
+# --- [skel] The shell files: shipped in /usr/share/osyr/skel, copied into the home as the user ---
+# The image starts with them in place, owned by osyr, and the update step has recorded them
+for f in .bashrc .bash_profile; do
+    check "skel-$f-in-home" sh -c "cmp -s /usr/share/osyr/skel/$f ~/$f && [ \"\$(stat -c %U ~/$f)\" = osyr ]"
+done
+check "skel-none-in-overlay-home" sh -c '! ls /home/osyr/.bashrc.osyr-tmp /home/osyr/.bash_profile.osyr-tmp 2>/dev/null'
+# A changed copy is kept and the shipped one is left beside it; an unchanged one follows the shipped one
+cp ~/.bashrc /tmp/bashrc.keep
+echo "# mine" >> ~/.bashrc
+/usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
+grep -q '^# mine' ~/.bashrc && cmp -s ~/.bashrc.osyr-new /usr/share/osyr/skel/.bashrc && pass skel-changed-copy-kept || \
+    fail skel-changed-copy-kept "$(ls -la ~/.bashrc* | tr '\n' ' ')"
+rm -f ~/.bashrc.osyr-new; cp /tmp/bashrc.keep ~/.bashrc
+# Root's update never touches what a planted link points to, and leaves the user's files alone.
+# The test code update is a signed-less local repository, as in tests/run.py (live-update); here only the
+# part that needs real root and a real owner: write a file through the updater's own function.
+ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
+before=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
+S env OSYR_UPDATE_ROOT=/ python3 -B -c '
+import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import update
+update.write_file("etc/osyr/skel-check", b"x\n", "100644")
+update.os.unlink("/etc/osyr/skel-check")'
+after=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
+[ "$before" = "$after" ] && [ -L ~/.bashrc.osyr-tmp ] && pass skel-link-target-untouched || fail skel-link-target-untouched "$before / $after"
+rm -f ~/.bashrc.osyr-tmp
+# The session start clears a link left under the old temporary name, never touching its target
+ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
+/usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
+[ ! -e ~/.bashrc.osyr-tmp ] && [ ! -L ~/.bashrc.osyr-tmp ] && [ "$(S stat -c %U /etc/shadow)" = root ] && \
+    pass skel-old-link-cleared || fail skel-old-link-cleared "$(ls -la ~/.bashrc.osyr-tmp 2>&1) $(S stat -c %U /etc/shadow)"
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

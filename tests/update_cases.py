@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""OSYR — 'osyr update code' and the copy of the shipped shell files, with links in the way.
+
+Usage: tests/update_cases.py     prints the cases that fail; exit code 1 if any. No root.
+A temporary repository stands in for the OSYR clone and a temporary folder for the
+system root. Where a case plants a link, the file it points to stands in for something
+root must never touch (its content and mode are checked afterwards; the owner can only
+be checked as root, so that is left to tests/vm-checks.sh).
+"""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix="osyr-update-")
+SYS = os.path.join(TMP, "root")
+os.environ.update(OSYR_UPDATE_ROOT=SYS, OSYR_UPDATE_STATE=os.path.join(TMP, "state"),
+                  OSYR_UPDATE_SRC=os.path.join(TMP, "src"))
+sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+from osyr import skel, update  # noqa: E402
+
+SRC = os.environ["OSYR_UPDATE_SRC"]
+OV = "board/osyr/rootfs-overlay/"
+BASHRC_V1, BASHRC_V2, BASHRC_V3 = b"# shipped bashrc 1\n", b"# shipped bashrc 2\n", b"# shipped bashrc 3\n"
+PROFILE = b"# shipped profile\n"
+SECRET = b"root-only secret\n"
+
+
+def git(*args):
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t")
+    return subprocess.run(["git", "-C", SRC, *args], check=True, capture_output=True, env=env,
+                          text=True).stdout.strip()
+
+
+def commit(message, files, remove=()):
+    for path, data in files.items():
+        p = os.path.join(SRC, OV, path)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    for path in remove:
+        os.unlink(os.path.join(SRC, OV, path))
+    git("add", "-A")
+    git("commit", "-q", "-m", message)
+    return git("rev-parse", "HEAD")
+
+
+def put(path, data, mode=0o644):
+    p = os.path.join(SYS, path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    if os.path.lexists(p):
+        os.unlink(p)
+    with open(p, "wb") as f:
+        f.write(data)
+    os.chmod(p, mode)
+    return p
+
+
+def victim(name="victim", data=SECRET):
+    """Something root must not touch, outside the system root."""
+    p = os.path.join(TMP, name)
+    with open(p, "wb") as f:
+        f.write(data)
+    os.chmod(p, 0o600)
+    return p
+
+
+def untouched(p, data=SECRET):
+    st = os.stat(p)
+    return open(p, "rb").read() == data and stat.S_IMODE(st.st_mode) == 0o600 and st.st_uid == os.getuid()
+
+
+def link(target, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.lexists(path):
+        os.unlink(path)
+    os.symlink(target, path)
+
+
+def read(path):
+    with open(os.path.join(SYS, path), "rb") as f:
+        return f.read()
+
+
+def apply(base, new):
+    """Runs 'update code apply' for new, with base as the installed commit."""
+    os.makedirs(update.STATE, exist_ok=True)
+    with open(update.CURRENT, "w") as f:
+        f.write(base + "\n")
+    update.fetch = lambda: (new, "test", "test")
+    steps = update.plan(base, new)[0]
+    return update.code_apply(types.SimpleNamespace(confirm=update.token_for(new, steps), json=True))
+
+
+def rollback():
+    return update.code_rollback(types.SimpleNamespace(json=True))
+
+
+def reset():
+    shutil.rmtree(SYS, ignore_errors=True)
+    shutil.rmtree(update.STATE, ignore_errors=True)
+    os.makedirs(SYS)
+
+
+def main():
+    failed, names = [], []
+
+    def check(name, ok, detail=""):
+        names.append(name)
+        if not ok:
+            failed.append(name)
+            print(f"FAIL {name} {detail}")
+
+    os.makedirs(SRC)
+    git("init", "-q", "-b", "main")
+    # v1: the old layout, the shell files in the overlay's home folder
+    v1 = commit("v1", {"etc/osyr/a.conf": b"a1\n", "home/osyr/.bashrc": BASHRC_V1,
+                       "home/osyr/.bash_profile": PROFILE})
+    # v2: the new layout, and a.conf changed
+    v2 = commit("v2", {"etc/osyr/a.conf": b"a2\n", "usr/share/osyr/skel/.bashrc": BASHRC_V1,
+                       "usr/share/osyr/skel/.bash_profile": PROFILE},
+                remove=("home/osyr/.bashrc", "home/osyr/.bash_profile"))
+    # v3: a version in the old layout that still changes a file under home/ (a branch from v1)
+    git("checkout", "-q", "-b", "old-layout", v1)
+    v3 = commit("v3", {"home/osyr/.bashrc": BASHRC_V2, "etc/osyr/a.conf": b"a3\n"})
+    git("checkout", "-q", "main")
+    # v4: a new shipped .bashrc
+    v4 = commit("v4", {"usr/share/osyr/skel/.bashrc": BASHRC_V2})
+
+    # --- the tree itself: no file of the user's folder in the overlay -------------------
+    shipped = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+    check("overlay-has-no-home-files", not any(files for _, _, files in os.walk(os.path.join(shipped, "home"))))
+    check("skel-has-both-files", all(os.path.isfile(os.path.join(shipped, "usr/share/osyr/skel", n))
+                                     for n in (".bashrc", ".bash_profile")))
+    check("plan-ignores-home", "home/osyr/.bashrc" not in update.overlay_files(v1)
+          and "etc/osyr/a.conf" in update.overlay_files(v1))
+
+    # --- apply: the old temporary names planted as links ----------------------------------
+    reset()
+    put("etc/osyr/a.conf", b"a1\n")
+    put("home/osyr/.bashrc", BASHRC_V1)
+    put("home/osyr/.bash_profile", PROFILE)
+    v = victim()
+    tmps = ("home/osyr/.bashrc.osyr-tmp", "home/osyr/.bash_profile.osyr-tmp", "etc/osyr/a.conf.osyr-tmp")
+    for t in tmps:
+        link(v, os.path.join(SYS, t))
+    r = apply(v1, v3)  # in the old layout this changed ~/.bashrc and a.conf
+    check("apply-old-tmp-link-ok", r.ok, r.text)
+    check("apply-old-tmp-link-target-untouched", untouched(v))
+    check("apply-updates-system-file", read("etc/osyr/a.conf") == b"a3\n")
+    check("apply-leaves-home-alone", read("home/osyr/.bashrc") == BASHRC_V1
+          and not os.path.lexists(os.path.join(SYS, "home/osyr/.bashrc.osyr-new")))
+    check("apply-leaves-planted-links", all(os.path.islink(os.path.join(SYS, t)) for t in tmps))
+    check("apply-leaves-no-temp-files",
+          not [n for n in os.listdir(os.path.join(SYS, "etc/osyr")) if n.startswith(".osyr-tmp")])
+
+    # --- apply, backup and undo with a link where the file is -----------------------------
+    reset()
+    v = victim("victim", b"a1\n")  # holds what v1 shipped, so the updater sees an unchanged file
+    link(v, os.path.join(SYS, "etc/osyr/a.conf"))
+    r = apply(v1, v2)
+    check("apply-through-link-ok", r.ok, r.text)
+    saved = os.path.join(r.data["backup"], "files/etc/osyr/a.conf")
+    check("backup-saves-the-link-not-the-target", os.path.islink(saved) and os.readlink(saved) == v)
+    check("apply-replaces-the-link", not os.path.islink(os.path.join(SYS, "etc/osyr/a.conf"))
+          and read("etc/osyr/a.conf") == b"a2\n")
+    check("apply-through-link-target-untouched", untouched(v, b"a1\n"))
+    v_b = victim("victim-b")  # a new link planted where the file is, before the undo
+    link(v_b, os.path.join(SYS, "etc/osyr/a.conf"))
+    r = rollback()
+    check("undo-ok", r.ok, r.text)
+    check("undo-target-untouched", untouched(v_b))
+    check("undo-restores-the-link", os.path.islink(os.path.join(SYS, "etc/osyr/a.conf"))
+          and os.readlink(os.path.join(SYS, "etc/osyr/a.conf")) == v)
+
+    # --- undo of a regular file, with a link planted where it goes back -------------------
+    reset()
+    put("etc/osyr/a.conf", b"a1\n", 0o640)
+    r = apply(v1, v2)
+    v_c = victim("victim-c")
+    link(v_c, os.path.join(SYS, "etc/osyr/a.conf"))
+    r = rollback()
+    p = os.path.join(SYS, "etc/osyr/a.conf")
+    check("undo-regular-over-link", r.ok and not os.path.islink(p) and read("etc/osyr/a.conf") == b"a1\n"
+          and stat.S_IMODE(os.stat(p).st_mode) == 0o640, r.text)
+    check("undo-regular-over-link-target-untouched", untouched(v_c))
+
+    # --- undo of a backup made by an older version, which listed files in home/ ----------
+    reset()
+    put("etc/osyr/a.conf", b"a1\n")
+    r = apply(v1, v2)
+    bdir = r.data["backup"]
+    os.makedirs(os.path.join(bdir, "files/home/osyr"))
+    with open(os.path.join(bdir, "files/home/osyr/.bashrc"), "wb") as f:
+        f.write(b"old copy\n")
+    mf = os.path.join(bdir, "manifest.json")
+    m = json.load(open(mf))
+    m["saved"].append({"path": "home/osyr/.bashrc", "mode": 0o644, "uid": 1000, "gid": 1000})
+    m["added"].append("home/osyr/.bashrc.osyr-new")
+    json.dump(m, open(mf, "w"))
+    v_d = victim("victim-d")
+    link(v_d, os.path.join(SYS, "home/osyr/.bashrc"))
+    link(v_d, os.path.join(SYS, "home/osyr/.bashrc.osyr-new"))
+    r = rollback()
+    check("undo-old-backup-leaves-home-alone", r.ok and untouched(v_d)
+          and os.path.islink(os.path.join(SYS, "home/osyr/.bashrc"))
+          and os.path.islink(os.path.join(SYS, "home/osyr/.bashrc.osyr-new")), r.text)
+
+    # --- a normal update and its undo: content, mode ----------------------------------------
+    reset()
+    put("etc/osyr/a.conf", b"a1\n", 0o600)
+    r = apply(v1, v2)
+    p = os.path.join(SYS, "etc/osyr/a.conf")
+    check("apply-plain", r.ok and read("etc/osyr/a.conf") == b"a2\n" and stat.S_IMODE(os.stat(p).st_mode) == 0o644
+          and read("usr/share/osyr/skel/.bashrc") == BASHRC_V1, r.text)
+    r = rollback()
+    check("undo-plain", r.ok and read("etc/osyr/a.conf") == b"a1\n" and stat.S_IMODE(os.stat(p).st_mode) == 0o600
+          and not os.path.exists(os.path.join(SYS, "usr/share/osyr/skel/.bashrc")), r.text)
+
+    # --- the shipped shell files: copied into the home, as the user -------------------------
+    home, base = os.path.join(TMP, "home"), os.path.join(TMP, "skel-base")
+    sk = os.path.join(TMP, "skel")
+
+    def ship(bashrc, profile=PROFILE):
+        shutil.rmtree(sk, ignore_errors=True)
+        os.makedirs(sk)
+        open(os.path.join(sk, ".bashrc"), "wb").write(bashrc)
+        open(os.path.join(sk, ".bash_profile"), "wb").write(profile)
+
+    def hfile(name, data=None):
+        p = os.path.join(home, name)
+        if data is not None:
+            open(p, "wb").write(data)
+        return open(p, "rb").read() if os.path.isfile(p) and not os.path.islink(p) else None
+
+    def sync():
+        return skel.sync(sk, home, base)
+
+    def fresh_home():
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(base, ignore_errors=True)
+        os.makedirs(home)
+
+    fresh_home()
+    ship(BASHRC_V1)
+    res = sync()
+    check("skel-first-copy", hfile(".bashrc") == BASHRC_V1 and res[".bashrc"] == "installed"
+          and stat.S_IMODE(os.stat(os.path.join(home, ".bashrc")).st_mode) == 0o644)
+    check("skel-second-run-nothing", set(sync().values()) == {"current"})
+    ship(BASHRC_V2)
+    res = sync()
+    check("skel-unchanged-local-is-updated", hfile(".bashrc") == BASHRC_V2 and res[".bashrc"] == "installed")
+    hfile(".bashrc", b"# mine\n")
+    ship(BASHRC_V2)
+    check("skel-only-user-changed-kept", sync()[".bashrc"] == "kept" and hfile(".bashrc") == b"# mine\n"
+          and hfile(".bashrc.osyr-new") is None)
+    ship(BASHRC_V3)
+    res = sync()
+    check("skel-both-changed-conflict", res[".bashrc"] == "conflict" and hfile(".bashrc") == b"# mine\n"
+          and hfile(".bashrc.osyr-new") == BASHRC_V3)
+    os.unlink(os.path.join(home, ".bashrc"))
+    sync()
+    check("skel-deleted-and-changed-comes-back", hfile(".bashrc") == BASHRC_V3)
+    os.unlink(os.path.join(home, ".bashrc"))
+    sync()
+    check("skel-deleted-by-user-stays-deleted", hfile(".bashrc") is None)
+
+    # An old install: files as the old updater left them, nothing recorded yet
+    fresh_home()
+    ship(BASHRC_V1)
+    hfile(".bashrc", BASHRC_V1)
+    hfile(".bash_profile", PROFILE)
+    res = sync()
+    check("skel-old-install-same-file-recorded", set(res.values()) == {"current"}
+          and open(os.path.join(base, ".bashrc"), "rb").read() == BASHRC_V1)
+    ship(BASHRC_V2)
+    check("skel-old-install-then-updated", sync()[".bashrc"] == "installed" and hfile(".bashrc") == BASHRC_V2)
+    fresh_home()
+    ship(BASHRC_V2)
+    hfile(".bashrc", b"# mine, from the old install\n")
+    res = sync()
+    check("skel-old-install-changed-file-kept", res[".bashrc"] == "conflict"
+          and hfile(".bashrc") == b"# mine, from the old install\n" and hfile(".bashrc.osyr-new") == BASHRC_V2)
+
+    # Links planted in the user's folder
+    fresh_home()
+    ship(BASHRC_V1)
+    v = victim("victim-e")
+    link(v, os.path.join(home, ".bashrc.osyr-tmp"))
+    link(v, os.path.join(home, ".bash_profile.osyr-tmp"))
+    link(v, os.path.join(home, ".bashrc.osyr-new"))
+    hfile(".bashrc", b"# mine\n")
+    sync()
+    check("skel-old-tmp-names-removed", not os.path.lexists(os.path.join(home, ".bashrc.osyr-tmp"))
+          and not os.path.lexists(os.path.join(home, ".bash_profile.osyr-tmp")))
+    check("skel-conflict-over-planted-link", not os.path.islink(os.path.join(home, ".bashrc.osyr-new"))
+          and hfile(".bashrc.osyr-new") == BASHRC_V1 and untouched(v))
+    link(v, os.path.join(home, ".bashrc"))
+    ship(BASHRC_V2)
+    res = sync()
+    check("skel-link-is-left-alone", res[".bashrc"] == "skipped" and os.readlink(os.path.join(home, ".bashrc")) == v
+          and untouched(v))
+
+    # --- the whole move of an existing install: the update, then the first session ----------
+    for local in (None, b"# mine\n"):
+        tag = "unchanged" if local is None else "changed"
+        reset()
+        put("etc/osyr/a.conf", b"a1\n")
+        hdir = os.path.join(SYS, "home/osyr")
+        put("home/osyr/.bashrc", local or BASHRC_V1)
+        put("home/osyr/.bash_profile", PROFILE)
+        r = apply(v1, v2)
+        check(f"move-{tag}-apply-ok", r.ok, r.text)
+        check(f"move-{tag}-apply-left-home", read("home/osyr/.bashrc") == (local or BASHRC_V1)
+              and sorted(os.listdir(hdir)) == [".bash_profile", ".bashrc"])
+        shipped_here = os.path.join(SYS, "usr/share/osyr/skel")
+        check(f"move-{tag}-skel-installed", os.path.isfile(os.path.join(shipped_here, ".bashrc")))
+        b = os.path.join(TMP, "state-" + tag)
+        shutil.rmtree(b, ignore_errors=True)
+        res = skel.sync(shipped_here, hdir, b)
+        if local is None:
+            check("move-unchanged-first-session", set(res.values()) == {"current"})
+            r = apply(v2, v4)  # the next shipped version arrives by itself
+            res = skel.sync(shipped_here, hdir, b)
+            check("move-unchanged-next-version-arrives", r.ok and read("home/osyr/.bashrc") == BASHRC_V2
+                  and res[".bashrc"] == "installed")
+        else:
+            check("move-changed-first-session", read("home/osyr/.bashrc") == local
+                  and res[".bashrc"] == "conflict" and read("home/osyr/.bashrc.osyr-new") == BASHRC_V1
+                  and res[".bash_profile"] == "current")
+
+    # --- the image build and the session call --------------------------------------------------
+    pb = open(os.path.join(ROOT, "board/osyr/post-build.sh")).read()
+    check("post-build-installs-skel-into-home", "usr/share/osyr/skel" in pb and "/home/osyr/" in pb)
+    sess = open(os.path.join(shipped, "usr/bin/osyr-session")).read()
+    check("session-runs-sync", "osyr-skel-sync" in sess)
+    check("sync-script-is-executable", os.access(os.path.join(shipped, "usr/lib/osyr/osyr-skel-sync"), os.X_OK))
+
+    shutil.rmtree(TMP, ignore_errors=True)
+    print(f"{len(names) - len(failed)}/{len(names)} cases pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

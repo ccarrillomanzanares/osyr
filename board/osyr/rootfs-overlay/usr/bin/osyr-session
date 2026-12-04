@@ -4,6 +4,10 @@
 LOG_DIR="$HOME/.local/state/osyr"
 mkdir -p "$LOG_DIR"
 
+# ~/.bashrc and ~/.bash_profile: the shipped ones are copied here, as the user, when they
+# change (root does not write in /home). Takes effect at the next login. Never blocks the session.
+/usr/lib/osyr/osyr-skel-sync || true
+
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway
 [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"

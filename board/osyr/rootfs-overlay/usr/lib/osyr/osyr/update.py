@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from .result import Result, fail
@@ -34,6 +35,7 @@ SRC = os.environ.get("OSYR_UPDATE_SRC") or os.path.join(STATE, "src")  # shared 
 CURRENT = os.path.join(STATE, "code-commit")
 UPDATES = os.path.join(STATE, "updates")
 OVERLAY = "board/osyr/rootfs-overlay"
+USER_AREA = "home/"  # the user can plant links there: the updater never reads, writes or removes in it
 # Changes outside the overlay that only arrive with a new image
 IMAGE_PATHS = ("configs/", "board/osyr/kernel/", "board/osyr/post-build.sh",
                "board/osyr/post-image.sh", "board/osyr/users.txt", "board/osyr/genimage.cfg",
@@ -83,8 +85,11 @@ def overlay_files(commit):
     for line in out.splitlines():
         meta, path = line.split("\t", 1)
         mode = meta.split()[0]
+        rel = path[len(OVERLAY) + 1:]
+        if rel.startswith(USER_AREA):
+            continue  # root never works inside the user's folder (osyr-skel-sync copies skel/ there)
         if mode in ("100644", "100755"):
-            files[path[len(OVERLAY) + 1:]] = mode
+            files[rel] = mode
     return files
 
 
@@ -223,20 +228,25 @@ def mode_for(path, git_mode):
     return 0o755 if git_mode == "100755" else 0o644
 
 
-def owner_for(path):
-    return (1000, 1000) if path.startswith("home/osyr/") else (0, 0)
-
-
 def write_file(path, data, git_mode):
     dest = os.path.join(ROOT, path)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    tmp = dest + ".osyr-tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.chmod(tmp, mode_for(path, git_mode))
-    if os.geteuid() == 0:
-        os.chown(tmp, *owner_for(path))
-    os.replace(tmp, dest)  # atomic: a script is never left half-written
+    # A new file (O_EXCL, so no name can have been prepared) changed through its
+    # descriptor: no link is followed. Then moved over the destination.
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest), prefix=".osyr-tmp-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            os.fchmod(f.fileno(), mode_for(path, git_mode))
+            if os.geteuid() == 0:
+                os.fchown(f.fileno(), 0, 0)
+        os.replace(tmp, dest)  # atomic: a script is never left half-written
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def code_check(args):
@@ -380,8 +390,8 @@ def code_apply(args):
             src = os.path.join(ROOT, s["path"])
             dst = os.path.join(bdir, "files", s["path"])
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(src, dst)
-            st = os.stat(src)
+            shutil.copy2(src, dst, follow_symlinks=False)  # a link is saved as a link, not as its target
+            st = os.lstat(src)
             manifest["saved"].append({"path": s["path"], "mode": st.st_mode & 0o7777,
                                       "uid": st.st_uid, "gid": st.st_gid})
     manifest["added"] = [s["path"] for s in steps["add"]] + \
@@ -409,6 +419,32 @@ def code_apply(args):
     return Result(True, "OK", data, hint, text="\n".join(lines))
 
 
+def restore_file(saved, dest, s):
+    """Puts a saved file back as a new file moved over dest: a link at dest is replaced,
+    never written through, and owner and mode are set on the new file, not on a target."""
+    if os.path.islink(saved):
+        if os.path.lexists(dest):
+            os.unlink(dest)
+        os.symlink(os.readlink(saved), dest)
+        return
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest), prefix=".osyr-tmp-")
+    try:
+        with os.fdopen(fd, "wb") as f, open(saved, "rb") as src:
+            shutil.copyfileobj(src, f)
+            os.fchmod(f.fileno(), s["mode"])
+            if os.geteuid() == 0:
+                os.fchown(f.fileno(), s["uid"], s["gid"])
+        st = os.stat(saved)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(tmp, dest)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def code_rollback(args):
     r = need_root("rollback")
     if r:
@@ -420,18 +456,20 @@ def code_rollback(args):
     bdir = os.path.join(UPDATES, last)
     with open(os.path.join(bdir, "manifest.json")) as f:
         m = json.load(f)
+    # Backups made by older versions may list files in the user's folder: root leaves them alone
     for path in m["added"]:
+        if path.startswith(USER_AREA):
+            continue
         try:
             os.unlink(os.path.join(ROOT, path))
         except FileNotFoundError:
             pass
     for s in m["saved"]:
+        if s["path"].startswith(USER_AREA):
+            continue
         dest = os.path.join(ROOT, s["path"])
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        shutil.copy2(os.path.join(bdir, "files", s["path"]), dest)
-        os.chmod(dest, s["mode"])
-        if os.geteuid() == 0:
-            os.chown(dest, s["uid"], s["gid"])
+        restore_file(os.path.join(bdir, "files", s["path"]), dest, s)
     if m.get("from"):
         with open(CURRENT, "w") as f:
             f.write(m["from"] + "\n")
