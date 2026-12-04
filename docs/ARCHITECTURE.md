@@ -244,7 +244,8 @@ the way for everything else. For every Falken application:
   for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
   one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing
   them (asked to show a note it read it out, with other words the reverse; asked for a fact kept in a note it
-  looked at the screen). As tools of their own, 82 of 88 at the first try, with the same descriptions. A small model
+  looked at the screen). As tools of their own, 82 of 88 at the first try, with the same descriptions; on the 176 wordings never read
+  for tuning, 114 (65 %) as lines and 164 (93 %) as tools. A small model
   chooses among tool names far better than among lines of a description. The price is context: Notes adds about
   1,700 tokens to the prompt (2,250 without applications, 3,000 as lines of the osyr tool, 3,950 as tools). With
   several applications the tools of all of them will not fit a small model: which are offered in each turn is an
@@ -366,7 +367,7 @@ The biggest risk is that Buildroot is meant for embedded systems, not for laptop
 | --- | --- |
 | PC hardware support (wifi, GPU, audio, suspend) | Start from a distro's kernel config, as you did with kernel #7; full `linux-firmware`; test early on both laptops |
 | Browser: Firefox and Chromium are not in official Buildroot | Done another way: WPE WebKit + cog in the base; another browser can be installed in the box |
-| A/B on PCs with BIOS and UEFI | Done without RAUC: GRUB + `grubenv`, trial boot and rollback; tested in QEMU (BIOS and UEFI) and on the HP 15-ba (BIOS) |
+| A/B on PCs with BIOS and UEFI | Done without RAUC: GRUB + `grubenv`, trial boot and rollback; tested in QEMU (BIOS and UEFI) and on the HP 15-ba (UEFI; first taken for BIOS, corrected on 4 Dec in MILESTONE-0, "Old laptop") |
 | The 4B does not reach the expected level | The benchmark will tell early; plan B: recommended 16 GB profile with a larger model |
 | Lambda credits with an expiry date | ~12 months left: milestones 0–2 in the first 4–5 months and training from then on |
 
@@ -377,6 +378,7 @@ The biggest risk is that Buildroot is meant for embedded systems, not for laptop
 - [x] Graphical environment: Wayland (sway).
 - [x] Distribution: USB image (`osyr.img.xz`, BIOS and UEFI) with a disk installer, and `osyr.ova` for VirtualBox. There is no ISO.
 - [ ] Falken applications, which tools are offered in a turn: every capability is a tool of its own, and Notes alone adds about 1,700 tokens to the prompt (measured 4 Dec 2026). With several applications a small model cannot be given all of them at once. To decide when the second application is written: all the tools of the applications named or used in the conversation and one line for each of the others, or a first step that chooses the application.
+- [ ] The user's files next to the applications' tools: with Notes on offer the 4B reads a named file with the shell and the Qwen3.6 35B looks for it in the notes first (4 Dec 2026, seven older families of 10: 44 of 70 with Notes against 56 without for the 4B, 54 against 64 for the 35B; the Qwen4-35B does not lose, 65 against 64). Rewording the system prompt did not mend it. To try next: the files commands as tools of their own (`files_find`, `files_read`, `files_list`) when applications are offered, and a hint when `files find` finds nothing. Numbers in [TRAINING-LOG.md](TRAINING-LOG.md), 4 Dec.
 
 ## Sources
 
