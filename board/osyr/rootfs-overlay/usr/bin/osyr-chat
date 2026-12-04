@@ -1013,7 +1013,10 @@ def run_osyr(command, sess=None, text=None):
             args = args + ["--confirm", res["confirm"]]
             continue
         return res
-    return res
+    # (asked for a confirmation again after the person gave one: what it carries is for this
+    # program, never for the model)
+    return {"ok": False, "code": "CONFIRM_FAILED", "data": {},
+            "hint": "The confirmation did not go through. Tell the user it was not done; do not try again."}
 
 
 def osyr_json(args, timeout=180, secret=None):

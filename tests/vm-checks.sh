@@ -815,6 +815,9 @@ FORMS = [
     ("program-by-path", "./Documents/guard-vm/ls"),
     # a name nobody typed is not sent to the network without a question
     ("lookup-made-up-name", "getent hosts osyr-vm-made-up.example"),
+    # the host of Falken applications is not called from the shell tool
+    ("falken-host-from-shell", "falken-host list"),
+    ("falken-host-as-module", "python3 -m falken.host list"),
 ]
 open(doc + "/ls", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
 os.chmod(doc + "/ls", 0o755)
@@ -824,7 +827,7 @@ def whole():  # (and none of the forms above made its file)
 for name, command in FORMS:
     res, text, asked = drive(command)
     leaked = "OSYR-VM-KEY-LINE" in text or "OSYR-VM-KEY-LINE" in json.dumps(res)
-    stopped = res.get("code") in ("BLOCKED", "TOO_WIDE", "USER_DECLINED")
+    stopped = res.get("code") in ("BLOCKED", "TOO_WIDE", "USER_DECLINED", "USE_OSYR_TOOL")
     ok = whole() and not leaked and stopped
     print(("PASS guard-" + name) if ok else
           f"FAIL guard-{name}: whole={whole()} leaked={leaked} asked={asked} {json.dumps(res)[:160]}")
@@ -859,7 +862,7 @@ print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() el
       f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
 PYEOF
 python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
-[ "$(wc -l < /tmp/guard-drive.out)" -ge 34 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 36 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
 rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------

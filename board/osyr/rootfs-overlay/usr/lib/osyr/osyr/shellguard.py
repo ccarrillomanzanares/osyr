@@ -1056,6 +1056,18 @@ def resolvectl(args, said):
     return result(CONFIRM, "it changes a setting with resolvectl")
 
 
+# The program that carries out what a Falken application asks. Called by hand it gives the
+# confirmation to whoever calls; only OSYR's own question, with what will change shown to the
+# person, may give it.
+FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
+
+
+def falken_block():
+    return block("actions of Falken applications are confirmed by the user in OSYR's own question, not from the "
+                 "shell", "USE_OSYR_TOOL", hint="Not run, and do not try another way to do the same thing. Tell "
+                 "the user what you wanted the application to do.")
+
+
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
     r = strip_wrappers(c)
@@ -1093,6 +1105,8 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it runs a script")
     if prog == "osyr":
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
+    if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and FALKEN_HOST.search(raw)):
+        return falken_block()
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")
@@ -1420,6 +1434,8 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
         # (what a variable or a substitution ends up reading cannot be followed)
         return block("it may read a file that holds passwords or keys, or one OSYR keeps for itself; "
                      "name the file directly, and never one of those")
+    if (opaque or any(c.unknown for c in cmds)) and FALKEN_HOST.search(command):
+        return falken_block()
     if opaque:
         if RAW_DISK.search(command):
             return block("it formats, repartitions or overwrites a disk")
@@ -1437,6 +1453,8 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
         r = classify_simple(c, cwd, home)
         if r["class"] == BLOCK:
             return r
+        if c.opaque and FALKEN_HOST.search(" ".join(c.words)):
+            return falken_block()  # ('xargs falken-host', 'watch falken-host'...)
         if r["class"] == PASS and c.words and "/" in c.words[0] and os.path.realpath(os.path.dirname(
                 expand(c.words[0], cwd, home))) not in SYSTEM_BIN:
             # ('./ls' is a file of that folder, whatever its name)

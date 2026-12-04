@@ -231,6 +231,17 @@ With the local model nothing the assistant reads leaves the computer, so reading
 
 The cost: "is google.com up?" passes, and a check the assistant thinks of by itself (`ping -c 3 google.com` when the person only said "the network is slow") now asks. `ping -c 3 8.8.8.8` passes as before.
 
+## Falken applications: only OSYR asks for the "yes" (4 December 2026)
+
+What a Falken application is asked to do goes through a host program, which answers "confirm first" for anything that changes the person's things. OSYR turns that into its own question, with what will change shown, and the model never sees what the confirmation is given with. Two side doors are closed here:
+
+- **The host called by hand.** `falken-host …` and `python -m falken…` from the shell tool are blocked with `USE_OSYR_TOOL`, next to `osyr` itself, also inside a wrapper, a `bash -c`, or a line that cannot be analysed and names them. The model is told to say what it wanted the application to do.
+- **Typing the answer.** `osyr app type` and `app key` refuse any window whose identifier starts with `falken-`, and any application so named: that window is where the person reads and answers. (The pattern that refuses terminals did not cover it.)
+
+A command of `osyr` that still asks for a confirmation after the person gave one goes back to the model as `CONFIRM_FAILED`, with nothing else in it.
+
+Not closed here: a program that the person agreed to run can still type into any window, because the session offers a virtual keyboard to every program in it. That is a matter of the session's settings, not of this classifier.
+
 ## The write tool
 
 ```

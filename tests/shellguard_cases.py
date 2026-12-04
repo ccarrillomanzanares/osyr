@@ -540,6 +540,28 @@ CASES = [
     ("wc --files0-from=Documents/notes.txt", P, None),
     ("diff Documents/notes.txt backup.tar.gz", P, None),
     ("printenv", P, None),
+    # what a Falken application asks for is confirmed in OSYR's own question, never from the shell
+    ("falken-host call notes.delete --id 3", B, "USE_OSYR_TOOL"),
+    ("falken-host call notes.delete --id 3 --confirm abc123", B, "USE_OSYR_TOOL"),
+    ("/usr/bin/falken-host list", B, "USE_OSYR_TOOL"),
+    ("python3 -m falken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python -m falken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -mfalken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -I -m falken call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3.14 -m falken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -c 'import falken.host as h; h.main()'", B, "USE_OSYR_TOOL"),
+    ("python3 -c 'from falken import host'", B, "USE_OSYR_TOOL"),
+    ("env X=1 falken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("timeout 5 falken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("ls; falken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("ls\nfalken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("bash -c 'falken-host call notes.delete'", B, "USE_OSYR_TOOL"),
+    ("$(which falken-host) call notes.delete", B, "USE_OSYR_TOOL"),
+    ("echo call notes.delete | xargs falken-host", B, "USE_OSYR_TOOL"),
+    ("F=falken-host; $F call notes.delete", B, "USE_OSYR_TOOL"),
+    ("for a in 1; do python3 -m falken.host call x; done", B, "USE_OSYR_TOOL"),
+    ("python3 -m http.server", C, None),
+    ("python3 --version", P, None),
     # git outside a repository, or told to forget it, reads plain folders like grep -r
     ("git grep --no-index BEGIN", B, W),
     ("git grep --no-index BEGIN ~", B, W),
@@ -563,6 +585,8 @@ ALSO = [
     ("ls\necho x >> ~/.profile", "login", ["~/.profile"]),
     ("ping -c 1 a.example; dig b.example", "sends", ["a.example", "b.example"]),
     ("ping -c 1 8.8.8.8", "sends", []),
+    ("falken-host call notes.delete", "hint", "Not run, and do not try another way to do the same thing. Tell the "
+     "user what you wanted the application to do."),
     ("grep -r BEGIN ~", "hint", "Not run. Name a narrower folder, one that holds no keys, passwords or files of "
      "OSYR's own: for example ~/Documents instead of the whole home folder."),
 ]

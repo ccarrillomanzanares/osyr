@@ -126,6 +126,11 @@ def target(args):
     if app.get("terminal") or TERMINAL.search(app["id"]) or TERMINAL.search(win.get("app_id") or ""):
         return None, None, fail("TYPE_REFUSED", "Terminals are not driven by keyboard: they would run commands "
                                 "without the shell's checks. Use the shell tool.", {"id": app["id"]})
+    if app["id"].lower().startswith("falken-") or any((w.get("app_id") or "").lower().startswith("falken-")
+                                                      for w in wins):
+        # (that window is where the person reads what an application will change and says yes)
+        return None, None, fail("TYPE_REFUSED", "Windows of Falken applications are not driven by keyboard: the "
+                                "user answers there. Tell the user to do it in that window.", {"id": app["id"]})
     if SECRET.search(title):
         return None, None, fail("TYPE_REFUSED", "The window looks like it asks for a password or a login "
                                 "(by its title). Tell the user to type it themselves.",

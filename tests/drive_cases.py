@@ -215,6 +215,17 @@ def main():
     screen([CHAT, {"id": 30, "pid": 300, "app_id": "htop", "name": "Htop", "ws": 4}])
     r = osyr("app", "type", "htop", "q")
     check("terminal-program-refused", r.get("code") == "TYPE_REFUSED", r)
+    # The window where the person reads what a Falken application will change, and answers:
+    # by the window's identifier, and by the application's
+    open(os.path.join(HOME, "apps", "notes.desktop"), "w").write("[Desktop Entry]\nName=Notes\nExec=falken-view notes\n")
+    open(os.path.join(HOME, "apps", "falken-notes.desktop"), "w").write(
+        "[Desktop Entry]\nName=Falken Notes\nExec=falken-notes\n")
+    for ident, app in (("falken-view", "notes"), ("Falken-View", "notes"), ("falken-notes", "falken-notes")):
+        screen([CHAT, {"id": 40, "pid": 400, "app_id": ident, "name": app, "ws": 5}])
+        for verb, what in (("type", "y"), ("key", "enter")):
+            r = osyr("app", verb, app, what)
+            check(f"falken-window-{ident}-{verb}", r.get("code") == "TYPE_REFUSED" and "Falken" in r.get("hint", "")
+                  and not wtype_calls(), r)
     for title in ("Authentication required", "Enter your password", "Contraseña", "Sign in - Browser"):
         screen([CHAT, dict(PAD, name=title)])
         r = osyr("app", "type", "mousepad", "secret")

@@ -835,6 +835,29 @@ def guard_cases(check):
                 text="open example.org and find the docs")
             run([("", [osyr("web open weather in Madrid tomorrow")]), ("Here it is.", [])])
             check("typed-site-and-search-open", not asked and len([a for a in started if "web" in a]) == 2, f"{asked} {started}")
+            # A command that keeps asking for a confirmation after the person gave one: what it
+            # hands over to be confirmed with stays in the chat, and never reaches the model
+            def insists(argv, **kw):
+                started.append(list(argv))
+                return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+                    {"ok": False, "code": "CONFIRM_REQUIRED", "confirm": "TOKEN-4f9a", "hint": "This deletes it."}))
+            real_yes, chat.ask_yes = chat.ask_yes, lambda question: True
+            chat.subprocess.run = insists
+            chat.ask = answering("yes")
+            started.clear()
+            messages, out, used = run([("", [osyr("disk eject sdb")]), ("Not done.", [])])
+            check("confirmation-never-reaches-model", len(started) == 2 and "--confirm" in started[1]
+                  and "TOKEN-4f9a" not in json.dumps(messages) and tools(messages)[0]["code"] == "CONFIRM_FAILED",
+                  f"{started} {tools(messages)}")
+            chat.ask_yes, chat.subprocess.run = real_yes, recorder
+            chat.ask = answering("no")
+            asked.clear()
+            # Falken applications: their actions are not started from the shell tool
+            started.clear()
+            messages, out, used = run([("", [shell("falken-host call notes.delete --id 3")]), ("Not done.", [])])
+            t = tools(messages)[0]
+            check("falken-host-not-from-shell", t["code"] == "USE_OSYR_TOOL" and "Tell the user" in t["hint"]
+                  and not asked and not started, f"{t} {asked} {started}")
             # The same for a name: looked up without a question when the person typed it, and
             # asked about, with the name shown, when the assistant made it up
             started.clear()
