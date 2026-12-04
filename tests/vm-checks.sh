@@ -383,7 +383,7 @@ wtype -M shift -m shift && pass dictate-wtype || fail dictate-wtype "virtual key
 # is focused and checked, wtype's unicode arrives right (accents, ñ, ¿, quotes, a newline), Ctrl+D (a key
 # combination of drive.py) reaches the window. The 10 ms between characters is unmeasured: if characters
 # are lost here, raise drive.DELAY_MS.
-export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1)
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 rm -f /tmp/drive-typed.txt
 foot --app-id osyr-drive-test sh -c 'cat > /tmp/drive-typed.txt' >/dev/null 2>&1 &
 sleep 4
@@ -770,10 +770,17 @@ dsp=$(tr '\0' '\n' < /proc/$(pgrep -xo foot | head -1)/environ 2>/dev/null | sed
 [ -x /usr/bin/Xwayland ] && [ -n "$dsp" ] && [ -S "/tmp/.X11-unix/X${dsp#:}" ] && pass xwayland-session || fail xwayland-session "Xwayland: $(ls /usr/bin/Xwayland 2>&1) DISPLAY='$dsp' sockets: $(ls /tmp/.X11-unix 2>&1 | tr '\n' ' ')"
 [ "$(osyr box status --json | wj 'd["data"]["x11"]')" = True ] && pass box-x11-mounted || fail box-x11-mounted "$(osyr box status --json | cut -c1-200)"
 ! pgrep -x Xwayland >/dev/null && pass xwayland-lazy || fail xwayland-lazy "already running: $(pgrep -x Xwayland | tr '\n' ' ')"
-r=$(timeout 1500 osyr box install x11-utils --json 2>>/tmp/box-install.err); [ "$(echo "$r" | wj 'd["ok"]')" = True ] && pass box-install-x11-utils || fail box-install-x11-utils "$(echo "$r" | cut -c1-500)"
-# An X11 client in the box reaches Xwayland (which starts now), as the same user and with no cookie
-r=$(DISPLAY=$dsp osyr box run xdpyinfo --json); out=$(echo "$r" | wj 'd["data"]["stdout"]')
-echo "$out" | grep -q "^name of display:" && pgrep -x Xwayland >/dev/null && pass box-x11-client || fail box-x11-client "$(echo "$r" | cut -c1-250) Xwayland: $(pgrep -x Xwayland | tr '\n' ' ')"
+# An X11 client on the image starts Xwayland on demand: xkbcomp (in the image for Xwayland) reads the
+# display's keyboard map. No package is installed for this: the VM's disk has no room for another.
+DISPLAY=$dsp timeout 60 xkbcomp "$dsp" /tmp/x11-keymap.xkb >/tmp/x11-client.err 2>&1; sleep 1
+[ -s /tmp/x11-keymap.xkb ] && pgrep -x Xwayland >/dev/null && pass xwayland-starts-on-demand \
+    || fail xwayland-starts-on-demand "$(head -c 300 /tmp/x11-client.err) Xwayland: $(pgrep -x Xwayland | tr '\n' ' ')"
+# From the box, as the same user and with no cookie: the X11 opening exchange by hand (perl is in
+# Debian's base), answered with "accepted" (first byte 1)
+r=$(podman exec -e X="/tmp/.X11-unix/X${dsp#:}" osyr-box perl -MIO::Socket::UNIX -e '
+my $s = IO::Socket::UNIX->new(Peer => $ENV{X}) or die "connect: $!\n";
+print $s pack("a x v v v v x2", "l", 11, 0, 0, 0); $s->flush; read($s, my $b, 1); print ord($b);' 2>&1)
+[ "$r" = 1 ] && pass box-x11-client || fail box-x11-client "$(echo "$r" | head -c 300) dsp=$dsp"
 r=$(osyr box remove foot --json | wj 'd["ok"]'); [ "$r" = True ] && pass box-remove || fail box-remove "$r"
 r=$(osyr box reset --json); t=$(echo "$r" | wj 'd["confirm"]')
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ "$(osyr box reset --confirm "$t" --json | wj 'd["ok"]')" = True ] && ! podman container exists osyr-box \
