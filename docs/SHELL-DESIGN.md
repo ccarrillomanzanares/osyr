@@ -45,8 +45,8 @@ What the user sees is the same as today with `osyr` commands: the command in dim
 
 ## How a command is classified
 
-1. **Split.** The command line is split into simple commands at `|`, `&&`, `||` and `;`. Each one is classified and the strictest class wins.
-2. **Cannot be analysed → confirm.** Command substitution (`$(…)`, backticks), `eval`, `bash -c`, `xargs`, `find -exec`, here-documents, variables in the program position: the classifier does not try to be clever. The command asks for confirmation, and the block patterns are still checked against the raw text.
+1. **Split.** The command line is split into simple commands at `|`, `&&`, `||`, `;` and at a line break outside quotes. Each one is classified and the strictest class wins.
+2. **Cannot be analysed → confirm.** Command substitution (`$(…)`, backticks), `eval`, `bash -c`, `xargs`, `find -exec`, here-documents, `$'…'` quoting, a variable whose value is not known, a `cd` that cannot be followed: the classifier does not try to be clever. The command asks for confirmation, and the block patterns are still checked against the raw text.
 3. **Writes → confirm at least.** A redirection to a file (`>`, `>>`, `tee`), or `sudo` in front, makes it confirm whatever the program is.
 4. **Block patterns** are checked on every simple command, with the paths resolved (so `rm -rf ~/../../etc` is seen as `/etc`).
 5. **Pass list:** a simple command passes only if its program is in the read-only list **and** none of its arguments is a writing option (`sed -i`, `find -delete`, `journalctl --vacuum…`).
@@ -83,7 +83,7 @@ When the question is shown, the system adds one plain line for the commands it k
 | The agent's own guard rails | Killing or editing `osyr-chat`, the classifier, the audit log | It must not be able to switch itself off |
 | Harmful to the session | Fork bombs, `kill -9 -1`, `kill 1`, `sudo systemctl isolate`, `systemctl mask` | Shutting down and restarting are not blocked: they ask |
 
-A blocked command returns `BLOCKED` to the model with the reason and, when there is one, the `osyr` command that does it properly. The user sees a dim line: `[blocked: it would format a disk]`.
+A blocked command returns `BLOCKED` to the model with the reason and, when there is one, the `osyr` command that does it properly. The user sees a dim line: `[blocked: it would format a disk]`. One kind of block has its own code, `TOO_WIDE`: a command that would read a whole folder with a hidden place somewhere under it (see "Reading the command as bash does"). It is not run either, but the hint tells the model to name a narrower folder and try again, which for `BLOCKED` it must never do.
 
 ### Examples
 
@@ -117,7 +117,7 @@ A first version exists on the local branch `shell-draft` (not on `main`, not con
 - **Listing is not reading.** `ls ~/.ssh` passes; what is blocked is anything that would show or copy the content of a secret (`cat`, `grep -r`, `cp`, `tar`, a wildcard that matches a key).
 - **Quoting, wildcards, braces, symlinks and `cd`** are resolved before deciding: `r''m -rf ~`, `cat ~/.ssh/id_rs?`, `cd ~/.ssh; cat *` and a link to a key are all seen for what they are.
 
-What it still cannot follow, and therefore only asks about: the value of a variable (`a=rm; $a -rf ~`), a script file's content (`sh y.sh`), and what a program does with a file it is given (`python3 script.py`). In those cases the user's answer is the only protection, plus the Unix permissions.
+What it still cannot follow, and therefore only asks about: the value of a variable (`a=rm; $a -rf ~`), a script file's content (`sh y.sh`), and what a program does with a file it is given (`python3 script.py`). In those cases the user's answer is the only protection, plus the Unix permissions. (The list of what it reads more carefully since 4 December 2026 is in "Reading the command as bash does".)
 
 ## What is logged
 
@@ -176,6 +176,21 @@ Three things to know about it:
 The copy to an external disk (`osyr backup`) keeps its own short list: it leaves keys out, and takes the conversations with it.
 
 `tests/zones_cases.py` asks the four of them about the same table of paths and fails when two disagree.
+
+## Reading the command as bash does (4 December 2026)
+
+The classifier is only as good as its reading of the command line. Where its reading and bash's differ, a command is judged as one thing and run as another. These are the rules that came out of going through the differences; the cases are in `tests/shellguard_cases.py`.
+
+- **Its own lexer.** The line is no longer split with Python's `shlex`, which reads a few things differently from bash. The classifier's lexer follows bash for quotes, backslashes, comments (only at the start of a word) and line breaks, and it knows whether a `$` is inside single quotes (text) or not (a variable).
+- **A line break ends a command**, as `;` does, and each line is classified. On top of that, a command with more than one line is never "pass": it asks, even when every line only reads. This second rule stays until the lexer has been in use for a while; a model that wants no question writes one command per call, or joins them with `;` or `&&`.
+- **Characters that do not show in the question are refused**: a carriage return, the other control characters, and the marks that change the direction of the text. The person must be able to read what they say yes to.
+- **Variables.** `$HOME`, `$USER`, `$UID` and the `XDG_…` folders are replaced by their values, which are known because the command gets the chat's own environment. Any other variable makes the command ask, whatever the program. A variable set in front of a command (`NAME=value command`, or through `env`) makes it ask too, even for `systemctl status`.
+- **`cd` and `pushd` are followed** so that the next command of the line is judged in the right folder: with their options (`-L`, `-P`, `-e`, `-@`, `--`), and only when bash will really go there. A `cd` in a pipeline or in the background changes nothing; a `cd` to a folder that does not exist fails. When the classifier cannot tell where the line goes on (`cd -`, a wildcard, an unknown variable, `popd`, `export`, `set`…), nothing after that point passes without a question.
+- **Programs that read a whole folder** (`grep -r`, `rg`, `diff -r`, `find … -exec cat`, `tar -c`, `zip -r`, `cp -r`, `rsync`) are judged by everything under the folder, not by its name. If a hidden place is under it, the command is not run and the answer is `TOO_WIDE`, naming the place and asking for a narrower folder. So `grep -r word ~` is refused and `grep -r word ~/Documents` passes. For the programs that go through links, the links inside the folder are looked at too. `/etc/shadow`, the keys of the SSH server and the wifi passwords count only for a command with `sudo`: without it the system itself refuses to read them.
+- **Deleting, moving or opening up a folder** (`rm -r`, `mv`, `chmod -R`) with a hidden place under it is blocked, as doing it to the hidden place itself is.
+- **Paths that mean something different for each process** (`/proc/<n>/cwd`, `/proc/<n>/root`, `/proc/<n>/fd`, `/dev/fd`) cannot be followed from the chat: reading through one asks. `/dev/tcp` and `/dev/udp` open a connection: reading from one asks, writing to one is blocked.
+- **`journalctl`** asks with the options that read a journal of someone else's choice or write a file (`--file`, `-D`, `--root`, `--image`, `-M`, `--cursor-file`).
+- **Long options can be shortened** (`--rot` is `--rotate`), so every check on a long option accepts any beginning of its name.
 
 ## The write tool
 

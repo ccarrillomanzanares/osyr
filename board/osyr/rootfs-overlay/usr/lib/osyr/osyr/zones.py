@@ -38,7 +38,7 @@ HIDDEN_RUNTIME = ("osyr", "falken", "bus")
 BOX_RUNTIME = ("osyr", "falken")
 # Places of the system. The second group can only be read by the administrator: a program
 # that walks /etc as the user is stopped there by the system itself.
-HIDDEN_SYSTEM = ("/proc",)
+HIDDEN_SYSTEM = ("/proc/1/environ",)
 HIDDEN_SYSTEM_ROOT = ("/etc/shadow", "/etc/gshadow", "/etc/ssh", "/var/lib/iwd",
                       "/etc/NetworkManager/system-connections")
 
@@ -67,9 +67,12 @@ SECRET = re.compile(
 # Folders whose files are secret unless they are one of the open ones
 SECRET_DIRS = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)|^/var/lib/iwd(/|$)"
                          r"|/\.mozilla/firefox/[^/]+(/|$)|^/etc/ssh(/|$)")
+# A folder of keys by its name, wherever it is (a copy of ~/.ssh inside another folder)
+KEY_DIR = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)")
 # What OSYR keeps for itself, in the home and in the session's folder
 OWN = re.compile(r"(^|/)(" + _alt(OWN_DIRS) + r")(/|$)"
-                 r"|(^/run/user/\d+|\$\{?XDG_RUNTIME_DIR\}?)/(" + _alt(HIDDEN_RUNTIME) + r")(/|$)")
+                 r"|(^/run/user/\d+|\$\{?XDG_RUNTIME_DIR\}?)/(" + _alt(HIDDEN_RUNTIME) + r")(/|$)"
+                 r"|\$\{?XDG_(CONFIG|DATA|STATE)_HOME\}?/(osyr|falken|containers)(/|$)")
 
 # --- LOGIN --------------------------------------------------------------------------------
 # What the shell, the session and the programs of the person read when they start

@@ -753,6 +753,23 @@ def guard_cases(check):
         messages, out, used = run([("", [shell("echo 'alias ll=ls' >> ~/.bashrc")]), ("Not done.", [])])
         check("login-place-asks", len(asked) == 1 and tools(messages)[0]["code"] == "USER_DECLINED"
               and "~/.bashrc" in out and "log in" in out and not os.path.exists(os.path.join(HOME, ".bashrc")), out)
+
+        # A search over the whole home folder would go through the keys: it is not run, nobody
+        # is asked, and the model is told to name a narrower folder (not "never do this")
+        asked.clear()
+        os.makedirs(os.path.join(HOME, ".ssh"), exist_ok=True)
+        messages, out, used = run([("", [shell("grep -r BEGIN ~")]), ("Which folder?", [])])
+        t = tools(messages)[0]
+        check("too-wide-hint", t["code"] == "TOO_WIDE" and "narrower folder" in t["hint"] and "~/.ssh" in t["data"]["reason"]
+              and "[not run: " in out and not asked, f"{t} {out}")
+
+        # Two commands on two lines: the second is read as a command of its own, and even when
+        # both only read the person is asked
+        messages, out, used = run([("", [shell("ls\npwd")]), ("Not done.", [])])
+        check("several-lines-ask", len(asked) == 1 and tools(messages)[0]["code"] == "USER_DECLINED", f"{asked} {out}")
+        asked.clear()
+        messages, out, used = run([("", [shell("ls\ncat ~/.ssh/id_ed25519")]), ("Not done.", [])])
+        check("second-line-blocked", not asked and tools(messages)[0]["code"] == "BLOCKED", f"{asked} {out}")
     finally:
         chat.ask = real_ask
         chat.session_is(None)

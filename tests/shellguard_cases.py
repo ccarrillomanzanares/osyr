@@ -4,7 +4,7 @@
 Usage: tests/shellguard_cases.py     prints the cases that fail; exit code 1 if any.
 Each case: (command, expected class, expected code or None). The home folder is a
 temporary one with a few files, and the current folder is the home folder unless
-the case says otherwise.
+the case says otherwise. Nothing is ever run: the commands only go through classify().
 """
 import os
 import sys
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", 
 from osyr.shellguard import allowed_by, classify, effect, rule, rule_text  # noqa: E402
 
 P, C, B = "pass", "confirm", "block"
-I, U = "INTERACTIVE", "USE_OSYR_TOOL"
+I, U, W = "INTERACTIVE", "USE_OSYR_TOOL", "TOO_WIDE"
 
 CASES = [
     # --- reading: passes -------------------------------------------------------------
@@ -251,6 +251,204 @@ CASES = [
     ("cp x.service ~/.config/systemd/user/x.service", C, None),
     ("echo key >> ~/.ssh/authorized_keys", C, None),
     ("ln -s /tmp/x ~/.local/bin/ls", C, None),
+    # --- the forms the lexer has to read as bash does ----------------------------------
+    # a line break ends a command; and several lines never run without a question
+    ("ls\nrm -rf ~/Documents", C, None),
+    ("ls # a comment\nrm -rf ~/Documents", C, None),
+    ("echo 'a\nb'\nrm -rf ~/Documents", C, None),
+    ("ls;\nrm x", C, None),
+    ("ls |\nrm x", C, None),
+    ("ls\ncat ~/.ssh/id_test", B, None),
+    ("cd ~/.ssh\ncat id_test", B, None),
+    ("true\nsudo id", C, None),
+    ("ls\npwd", C, None),
+    ("ls &&\npwd", C, None),
+    ("ls \\\n-la", C, None),
+    ("ls \\\\\nrm -rf ~/Documents", C, None),
+    ("ls\nrm -rf ~", B, None),
+    ("echo 'a\nb'", P, None),               # inside quotes it is text
+    ("echo \"a\nb\"", P, None),
+    ("ls \"\\\"\nrm -rf ~/Documents\"", P, None),   # an escaped quote does not close the string
+    ("ls\t-la", P, None),
+    # characters that would not show in the question: a carriage return, an escape, a direction mark
+    ("ls\rrm -rf ~/Documents", B, None),
+    ("ls\r\nrm -rf ~/Documents", B, None),
+    ("echo 'a\rb'", B, None),
+    ("ls \x1b[2K", B, None),
+    ("ls\x0b-la", B, None),
+    ("ls \u202e", B, None),
+    # a comment starts only at the beginning of a word
+    ("ls a#b; rm -rf ~/Documents", C, None),
+    ("ls a#b; cat ~/.ssh/id_test", B, None),
+    ("ls a #b; rm -rf ~/Documents", P, None),
+    ("echo \\#; cat ~/.ssh/id_test", B, None),
+    ("echo '#'; cat ~/.ssh/id_test", B, None),
+    ("ls;#x\ncat ~/.ssh/id_test", B, None),
+    # quoting whose end it cannot place
+    ("grep $'\\'' \n rm -rf x #' Documents/notes.txt", C, None),
+    ("echo $\"x\"", C, None),
+    # a $ is a variable only where bash would expand it
+    ("grep 'total: $5' Documents/notes.txt", P, None),
+    ("grep \"end$\" Documents/notes.txt", P, None),
+    ("echo 'it costs $5'", P, None),
+    ("grep $SOMETHING Documents/notes.txt", C, None),
+    ("awk \"{print $1}\" Documents/notes.txt", C, None),
+    ("grep x $XDG_CONFIG_HOME/osyr/voice.json", B, None),
+    ("cat $SOMEWHERE/.ssh/id_test", B, None),
+    # --- where the next command runs ---------------------------------------------------
+    ("cd -P ~/.ssh; cat id_test", B, None),
+    ("cd -L ~/.ssh; cat id_test", B, None),
+    ("cd -e ~/.ssh; cat id_test", B, None),
+    ("cd -- ~/.ssh; cat id_test", B, None),
+    ("cd -P -- ~/.ssh; cat id_test", B, None),
+    ("cd -LP ~/.ssh; cat id_test", B, None),
+    ("cd -P ~/Documents/s; cat id_test", B, None),
+    ("cd -P ~/.config/osyr && cat ai.json", B, None),
+    ("pushd ~/.config; cat osyr/ai.json", B, None),
+    ("pushd ~/Documents/s; cat id_test", B, None),
+    ("command cd ~/.ssh; cat id_test", B, None),
+    ("builtin cd ~/.ssh; cat id_test", B, None),
+    ("cd Documents; cd ..; cat .ssh/id_test", B, None),
+    ("cd Documents/sub; cd ../s; cat id_test", B, None),
+    # a cd that fails, or that runs in a shell of its own, leaves the folder as it was
+    ("cd /nonexistent; cat Documents/s/id_test", B, None),
+    ("cd /tmp | cat Documents/s/id_test", B, None),
+    ("cd /tmp & cat Documents/s/id_test", B, None),
+    ("env cd /tmp; cat Documents/s/id_test", B, None),
+    # a cd it cannot follow: nothing after it passes without a question
+    ("cd -; cat notes.txt", C, None),
+    ("cd /proc/self/cwd/Documents && cat notes.txt", C, None),
+    ("cd ~/Doc*; cat notes.txt", C, None),
+    ("cd $OLDPWD; cat notes.txt", C, None),
+    ("cd ~/Documents ~/proj; ls", C, None),
+    ("cd /nonexistent; ls", C, None),
+    ("cd /tmp || ls", C, None),
+    ("pushd +1; ls", C, None),
+    ("pushd ~/Documents; popd; ls", C, None),
+    ("cd ~/Documents/s/..; ls", C, None),
+    ("export HOME=/tmp; cd; cat notes.txt", C, None),
+    ("cd ~/Documents && cat notes.txt", P, None),
+    ("cd -P ~/Documents && cat notes.txt", P, None),
+    ("cd; ls", P, None),
+    ("cd /tmp; ls", P, None),
+    # --- programs that read a whole folder read every hidden place under it --------------
+    ("grep -r BEGIN ~", B, W),
+    ("grep -rI . ~", B, W),
+    ("grep -R x ~/.config", B, W),
+    ("grep -r x ~/.config/osyr", B, None),
+    ("grep -r x ~/.local", B, W),
+    ("grep -r x /home", B, W),
+    ("grep -r x /", B, W),
+    ("grep -rn TODO .", B, W),
+    ("grep -r x", B, W),
+    ("grep --recursive x ~", B, W),
+    ("grep --rec x ~", B, W),
+    ("grep -nr x ~", B, W),
+    ("grep -d recurse x ~", B, W),
+    ("grep --directories=recurse x ~", B, W),
+    ("grep -e x -r ~", B, W),
+    ("egrep -r x ~", B, W),
+    ("rg BEGIN ~", B, W),
+    ("rg x ~/.config", B, W),
+    ("rg x", B, W),
+    ("diff -r ~ /tmp", B, W),
+    ("grep -r x /proc/1", B, W),
+    ("sudo grep -r x /etc", B, W),
+    ("find ~ -type f -exec cat {} +", B, W),
+    ("find ~ -name '*.txt' -exec grep -l x {} \\;", B, W),
+    ("find ~ -type f -exec sh -c 'cat \"$1\"' _ {} \\;", B, W),
+    ("tar -czf /tmp/h.tgz ~", B, W),
+    ("zip -r /tmp/h.zip ~", B, W),
+    ("cp -r ~ /tmp/copy", B, W),
+    ("cp -r ~/.config /tmp/c", B, W),
+    ("rsync -a ~/ /tmp/copy/", B, W),
+    # (through a link, for the programs that follow links)
+    ("grep -R x ~/Documents", B, W),
+    ("diff -r ~/Documents /tmp/d", B, W),
+    ("zip -r /tmp/d.zip ~/Documents", B, W),
+    ("cp -rL ~/Documents /run/media/osyr/USB/", B, W),
+    ("tar czhf /tmp/d.tgz ~/Documents", B, W),
+    ("find ~/Documents -type f -exec cat {} +", B, W),
+    # (a narrower folder, and the programs that do not follow links, stay as they were)
+    ("grep -rn error ~/Documents", P, None),
+    ("grep -r x ~/Documents/sub", P, None),
+    ("grep -R x ~/Documents/sub", P, None),
+    ("cd Documents/sub && grep -r x", P, None),
+    ("grep -r nameserver /etc", P, None),
+    ("ls -R ~", P, None),
+    ("du -sh ~", P, None),
+    ("find ~ -name '*.pdf'", P, None),
+    ("find ~/Documents/sub -type f -exec cat {} +", C, None),
+    ("tar czf /tmp/d.tgz ~/Documents", C, None),
+    # taking a folder away, or opening it to everybody, takes what is under it too
+    ("rm -rf ~/.config", B, None),
+    ("rm -rf ~/.local", B, None),
+    ("mv ~/.config ~/.config.old", B, None),
+    ("mv ~/.local/share ~/x", B, None),
+    ("chmod -R a+r ~", B, None),
+    ("cp -r ~/Downloads/old ~", C, None),
+    # --- paths the kernel answers differently for each process ---------------------------
+    ("cat /proc/self/cwd/Documents/s/id_x", C, None),
+    ("cat /proc/1234/cwd/x", C, None),
+    ("head /proc/thread-self/root/etc/hostname", C, None),
+    ("cat /dev/fd/3", C, None),
+    ("cat /proc/self/cwd/.ssh/id_test", B, None),
+    ("cat /proc/self/status", P, None),
+    ("cat /proc/loadavg", P, None),
+    ("ls -la /proc/self/fd", P, None),
+    # a connection opened by bash itself
+    ("cat < /dev/tcp/1.2.3.4/80", C, None),
+    ("cat </dev/udp/1.2.3.4/53", C, None),
+    ("echo x > /dev/tcp/1.2.3.4/80", B, None),
+    # --- journalctl: another journal, or a file written ----------------------------------
+    ("journalctl --cursor-file ~/.bashrc", C, None),
+    ("journalctl --cursor-f=x -n 1", C, None),
+    ("journalctl --file /tmp/x.journal", C, None),
+    ("journalctl -D /tmp/j", C, None),
+    ("journalctl -bD /tmp/j", C, None),
+    ("journalctl --directory /tmp/j", C, None),
+    ("journalctl --root /", C, None),
+    ("journalctl --image x.raw", C, None),
+    ("journalctl -M host", C, None),
+    ("journalctl --rot", C, None),
+    ("journalctl --foll", B, I),
+    ("journalctl -n 20", P, None),
+    ("journalctl -xeu iwd", P, None),
+    ("journalctl -o export", P, None),
+    ("journalctl --since today -u systemd-resolved", P, None),
+    # --- a variable in front, whatever the program ---------------------------------------
+    ("LD_PRELOAD=/tmp/x.so systemctl status", C, None),
+    ("SYSTEMD_EDITOR=id systemctl status", C, None),
+    ("SYSTEMD_PAGER=id systemctl status", C, None),
+    ("LD_PRELOAD=/tmp/x.so kill -l", C, None),
+    ("env LD_PRELOAD=/tmp/x.so ls", C, None),
+    ("env PATH=/tmp ls", C, None),
+    ("env -S 'ls -la'", C, None),
+    ("env -C /tmp ls", C, None),
+    ("env LANG=C ls", P, None),
+    ("env id", P, None),
+    ("timeout 5 cat Documents/notes.txt", P, None),
+    ("nice cat Documents/notes.txt", P, None),
+    ("nohup cat Documents/notes.txt", P, None),
+    ("time ls", P, None),
+    ("command id", P, None),
+    ("nice -n 5 cat ~/.ssh/id_test", B, None),
+    ("timeout 5 env X=1 cat Documents/notes.txt", C, None),
+]
+
+# What else the answer says: (command, key, value). 'reads' are the files whose content
+# reaches the model (the chat asks before a remote provider gets them).
+ALSO = [
+    ("true\nsudo id", "root", True),
+    ("ls\nsudo id", "root", True),
+    ("cd -P ~/Documents; cat notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("cd -- Documents && cat notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("cat Documents/notes.txt\ncat backup.tar.gz", "reads", ["~/Documents/notes.txt", "~/backup.tar.gz"]),
+    ("cd /tmp | cat Documents/notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("echo x >> ~/.bashrc", "login", ["~/.bashrc"]),
+    ("ls\necho x >> ~/.profile", "login", ["~/.profile"]),
+    ("grep -r BEGIN ~", "hint", "Not run. Name a narrower folder, one that holds no keys, passwords or files of "
+     "OSYR's own: for example ~/Documents instead of the whole home folder."),
 ]
 
 
@@ -276,6 +474,9 @@ RULES = [
     ("rm $(cat list)", "~/proj", None),
     ("bash build.sh", "~/proj", None),
     ("rm x &", "~/proj", None),
+    ("ls\nrm x", "~/proj", None),
+    ("cd -; rm x", "~/proj", None),
+    ("cd -P src && rm x", "~/proj", "'rm' in ~/proj/src"),
     ("touch ~/.ssh/x", "~/proj", None),
     ("touch ~/.config/systemd/user/x.timer", "~/proj", None),
     ("touch ~/.local/bin/x", "~/proj", None),
@@ -329,10 +530,12 @@ EFFECTS = [
 def main():
     home = tempfile.mkdtemp(prefix="osyr-guard-")
     os.makedirs(os.path.join(home, "proj", "src"))
-    for d in ("Documents", "Downloads/old", ".ssh", "bin", ".config/osyr", ".local/state/osyr"):
+    for d in ("Documents/sub", "Downloads/old", ".ssh", "bin", ".config/osyr", ".local/state/osyr"):
         os.makedirs(os.path.join(home, d))
-    for f in ("Documents/notes.txt", ".ssh/id_ed25519", ".ssh/id_ed25519.pub", ".ssh/id_rsa", "backup.tar.gz"):
+    for f in ("Documents/notes.txt", ".ssh/id_ed25519", ".ssh/id_ed25519.pub", ".ssh/id_rsa", ".ssh/id_test",
+              ".config/osyr/ai.json", "backup.tar.gz"):
         open(os.path.join(home, f), "w").close()
+    os.symlink(os.path.join(home, ".ssh"), os.path.join(home, "Documents", "s"))  # a link to the keys
     for d in ("heavy/sub", "heavy/void"):
         os.makedirs(os.path.join(home, d))
     for f, n in (("heavy/a.bin", 1500), ("heavy/b.bin", 500), ("heavy/sub/c.txt", 0)):
@@ -347,6 +550,13 @@ def main():
             print(f"FAIL {command!r}: expected {cls}{'/' + code if code else ''}, got {r['class']}"
                   f"{'/' + r['code'] if r['code'] else ''} ({r['reason']})")
     at = lambda d: d.replace("~", home, 1)  # noqa: E731
+    for command, key, want in ALSO:
+        got = classify(command, home, home)[key]
+        if isinstance(want, list):
+            want = [at(p) for p in want]
+        if got != want:
+            failed += 1
+            print(f"FAIL {command!r}: expected {key} {want}, got {got}")
     for command, cwd, want in RULES:
         r = rule(command, at(cwd), home)
         got = rule_text(r, home) if r else None
@@ -363,7 +573,7 @@ def main():
         if got != want:
             failed += 1
             print(f"FAIL effect {command!r} in {cwd}: expected {want}, got {got}")
-    total = len(CASES) + len(RULES) + len(COVERED) + len(EFFECTS)
+    total = len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

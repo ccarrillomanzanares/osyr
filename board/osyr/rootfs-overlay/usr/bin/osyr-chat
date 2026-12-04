@@ -795,7 +795,9 @@ def run_shell(command, sess, timeout=None):
         code = g["code"] or "BLOCKED"
         print(f"{DIM}[{'blocked' if code == 'BLOCKED' else 'not run'}: {g['reason']}]{RESET}")
         oshell.audit(**log, code=code, reason=g["reason"])
-        hint = {"BLOCKED": "Never allowed from the assistant. Tell the user they can run it themselves in a "
+        # (the classifier's own hint, when it has one: what to do instead)
+        hint = g.get("hint") or {
+                "BLOCKED": "Never allowed from the assistant. Tell the user they can run it themselves in a "
                            "terminal. Do not try another way to do the same thing.",
                 "INTERACTIVE": "It needs a keyboard, and there is none here. Use a non-interactive form "
                                "(options, a pipe), or tell the user to run it in a terminal.",
