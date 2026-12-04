@@ -17,11 +17,19 @@ usr/share/osyr/skel/ are the ones to edit from now on. The new updater ignores h
 
 A file that is a link is the user's own arrangement (dotfiles managers): not touched.
 """
+import hashlib
 import os
 import stat
 import tempfile
 
 SKEL = "/usr/share/osyr/skel"
+# sha256 of the last versions root ever wrote into the home: the two frozen files under
+# rootfs-overlay/home/osyr/ (see above). A system from before skel/ has no recorded base; a file
+# with one of these hashes is untouched, so it is its own base and follows the shipped one.
+FROZEN = {
+    ".bashrc": "a90a49c081d7b9e53333cfd1bedc399fe6c1ab37665cf0b134872675ab54d06c",
+    ".bash_profile": "27b3d9617723df53efffeb22224e6a0b08ee56d4ab48b9f5cdc4e71be356cea9",
+}
 
 
 def state_dir():
@@ -67,6 +75,8 @@ def sync(skel=SKEL, home=None, base_dir=None):
     except OSError:
         return done
     for name in names:
+        if name.startswith(".osyr-tmp-"):
+            continue  # what a power cut in the middle of an update can leave in the folder
         new = read(os.path.join(skel, name))
         if new is None:
             continue
@@ -80,6 +90,8 @@ def sync(skel=SKEL, home=None, base_dir=None):
                 done[name] = "skipped"
                 continue
             cur, base = read(dest), read(base_path)
+            if base is None and cur is not None and hashlib.sha256(cur).hexdigest() == FROZEN.get(name):
+                base = cur  # from before skel/: untouched, so it is its own base
             if os.path.lexists(dest) and cur is None:
                 done[name] = "skipped"  # a folder or something else with that name
             elif cur == new:

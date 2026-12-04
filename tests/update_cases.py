@@ -174,8 +174,22 @@ def old_updater_case(check):
             if os.path.isfile(os.path.join(SYS, sub, n)) and (n == "osyr" or n.startswith("osyr-"))
             and not os.access(os.path.join(SYS, sub, n), os.X_OK)]
     check("old-updater-keeps-scripts-executable", not notx, str(notx))
-    res = skel.sync(os.path.join(SYS, "usr/share/osyr/skel"), home, os.path.join(work, "base"))
+    sudoers = os.path.join(SYS, "etc/sudoers.d")
+    # (only the files this update wrote: the pretend system's own were unpacked from the tag at 0644)
+    old_ov = os.path.join(tree, ov, "etc/sudoers.d")
+    bad = [n for n in (os.listdir(sudoers) if os.path.isdir(sudoers) else [])
+           if (not os.path.exists(os.path.join(old_ov, n))
+               or open(os.path.join(old_ov, n), "rb").read() != open(os.path.join(sudoers, n), "rb").read())
+           and stat.S_IMODE(os.stat(os.path.join(sudoers, n)).st_mode) != 0o440]
+    check("old-updater-sudoers-0440", not bad, str(bad))
+    skel_dir = os.path.join(SYS, "usr/share/osyr/skel")
+    res = skel.sync(skel_dir, home, os.path.join(work, "base"))
     check("old-updater-then-sync-current", res == {".bash_profile": "current", ".bashrc": "current"}, str(res))
+    # a later version of the shipped file lands before the first login: it must still be followed
+    open(os.path.join(skel_dir, ".bashrc"), "wb").write(BASHRC_V2)
+    res = skel.sync(skel_dir, home, os.path.join(work, "base-first"))
+    check("old-updater-then-moved-on-sync-installed", res.get(".bashrc") == "installed"
+          and open(os.path.join(home, ".bashrc"), "rb").read() == BASHRC_V2, str(res))
 
 
 def main():
@@ -378,6 +392,32 @@ def main():
     res = sync()
     check("skel-old-install-changed-file-kept", res[".bashrc"] == "conflict"
           and hfile(".bashrc") == b"# mine, from the old install\n" and hfile(".bashrc.osyr-new") == BASHRC_V2)
+
+    # A system from before skel/ (nothing recorded) whose shipped file has already moved on
+    import hashlib
+    check("skel-frozen-hashes-match-overlay", all(
+        hashlib.sha256(open(os.path.join(shipped, "home/osyr", n), "rb").read()).hexdigest() == h
+        for n, h in skel.FROZEN.items()) and len(skel.FROZEN) == 2)
+    frozen_rc = open(os.path.join(shipped, "home/osyr/.bashrc"), "rb").read()
+    frozen_bp = open(os.path.join(shipped, "home/osyr/.bash_profile"), "rb").read()
+    fresh_home()
+    ship(BASHRC_V2, frozen_bp)
+    hfile(".bashrc", frozen_rc)
+    hfile(".bash_profile", frozen_bp)
+    res = sync()
+    check("skel-first-base-untouched-follows", res[".bashrc"] == "installed" and hfile(".bashrc") == BASHRC_V2
+          and open(os.path.join(base, ".bashrc"), "rb").read() == BASHRC_V2 and res[".bash_profile"] == "current")
+    fresh_home()
+    ship(BASHRC_V2, frozen_bp)
+    hfile(".bashrc", frozen_rc + b"# mine\n")
+    res = sync()
+    check("skel-first-base-changed-conflict", res[".bashrc"] == "conflict"
+          and hfile(".bashrc") == frozen_rc + b"# mine\n" and hfile(".bashrc.osyr-new") == BASHRC_V2)
+    fresh_home()
+    ship(BASHRC_V1)
+    open(os.path.join(sk, ".osyr-tmp-abc123"), "wb").write(b"half")
+    res = sync()
+    check("skel-ignores-power-cut-leftover", ".osyr-tmp-abc123" not in res and hfile(".osyr-tmp-abc123") is None)
 
     # Links planted in the user's folder
     fresh_home()
