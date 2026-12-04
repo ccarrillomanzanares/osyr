@@ -32,7 +32,9 @@ if ARGS[:2] == ["container", "exists"]:
     sys.exit(0 if other else 1)
 if ARGS[0] == "inspect":
     fmt = ARGS[ARGS.index("--format") + 1] if "--format" in ARGS else ""
-    if ".Mounts" in fmt:
+    if "Labels" in fmt:
+        print((box or {}).get("layout", ""))
+    elif ".Mounts" in fmt:
         print(X11_DIR if box and box.get("x11") else "/home")
     elif ".SizeRw" in fmt:
         print("1048576")
@@ -59,8 +61,15 @@ if ARGS[0] == "create":
         print("Error: cannot create", file=sys.stderr)
         sys.exit(125)
     packages = get("image.json", {})["packages"] if image == "osyr-box-base" else []
+    mounts = [a.split(",") for i, a in enumerate(ARGS) if i and ARGS[i - 1] == "--mount"]   # in the order asked
+    label = next((a.split("=", 1)[1] for i, a in enumerate(ARGS) if i and ARGS[i - 1] == "--label"), "")
+    # Whether each destination was a folder when the box was made: the real engine mounts on what is there
+    existed = {}
+    for m in mounts:
+        dest = next(x.split("=", 1)[1] for x in m if x.startswith("destination="))
+        existed[dest] = os.path.isdir(dest)
     put("box.json", {"running": False, "packages": packages, "covered": covered, "made_by_engine": [],
-                     "x11": f"{X11_DIR}:{X11_DIR}" in ARGS})
+                     "x11": f"{X11_DIR}:{X11_DIR}" in ARGS, "mounts": mounts, "existed": existed, "layout": label})
     sys.exit(0)
 if ARGS[0] in ("start", "stop"):
     if ARGS[0] == "start":

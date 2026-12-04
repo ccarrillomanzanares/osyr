@@ -94,6 +94,29 @@ def main():
     env_calls = [c for c in calls() if c[0] == "exec" and "-e" in c and "DISPLAY=:0" in c]
     check("no-display-when-none", not env_calls and not any(c[0] == "exec" and "DISPLAY=" in " ".join(c)
                                                             for c in calls()), calls()[-3:])
+    # The Falken folders are hidden like the assistant's own: the log and the pending confirmations
+    check("box-hides-falken", all(f"destination={HOME}/{d}," in text for d in (".local/share/falken", ".local/state/falken"))
+          and f"destination={HOME}/run/falken," in text, text)
+    # Every hidden folder is made before the box (one that appears later is never covered), private
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    homes = [m[1].split("=", 1)[1] for m in box["mounts"] if m[0] == "type=tmpfs" and m[1].split("=", 1)[1].startswith(HOME + "/.")]
+    check("hidden-made-before-box", len(homes) >= 10 and all(v for d, v in box["existed"].items() if d.startswith(HOME + "/."))
+          and all(oct(os.stat(d).st_mode & 0o777) == "0o700" for d in homes if not d.endswith("/.config/osyr")), (box["existed"], homes))
+    # Every folder between the home and a hidden one is a mount point (bound onto itself), and no
+    # mount comes before one it sits in (the later would be covered by the earlier)
+    dests = [next(x.split("=", 1)[1] for x in m if x.startswith("destination=")) for m in box["mounts"]]
+    binds = {next(x.split("=", 1)[1] for x in m if x.startswith("destination=")): m for m in box["mounts"] if m[0] == "type=bind"}
+    above = set()
+    for d in homes:
+        q = os.path.dirname(d)
+        while q != HOME:
+            above.add(q)
+            q = os.path.dirname(q)
+    check("folders-above-are-mounts", {os.path.relpath(q, HOME) for q in above} == {".config", ".local", ".local/share", ".local/state"}
+          and set(binds) == above and all(m[1] == f"source={d}" for d, m in binds.items()), (sorted(above), sorted(binds)))
+    check("mounts-parents-first", all(not (dests[j].startswith(dests[i] + "/") and j < i)
+                                      for i in range(len(dests)) for j in range(len(dests))), dests)
+    check("box-has-layout", box["layout"] == "1", box.get("layout"))
     check("ssh-folder-private", oct(os.stat(os.path.join(HOME, ".ssh")).st_mode & 0o777) == "0o700")
     # The folders covered in the session's folder exist, the user's, before the engine starts the
     # box: the engine would make a missing one as a uid of the box, and OSYR could not write there
@@ -139,8 +162,8 @@ def main():
                         "os.unlink(os.path.join(box.runtime_dir(), 'osyr', 'box-started'))\n"
                         "seen = []\nreal = os.rmdir\nos.rmdir = lambda p: (seen.append(p), real(p))\n"
                         "os.getuid = lambda: mine + 1\nbox.own_runtime_folders()\nos.getuid = lambda: mine\n"
-                        "box.start()\nprint(len(seen))"], capture_output=True, text=True, env=ENV, cwd=HOME)
-    check("foreign-folder-replaced", p.stdout.strip() == "4" and os.path.exists(os.path.join(run, "osyr", "box-started")),
+                        "box.start()\nprint(len(seen), len(box.HIDDEN_RUNTIME))"], capture_output=True, text=True, env=ENV, cwd=HOME)
+    check("foreign-folder-replaced", p.stdout.split() == ["5", "5"] and os.path.exists(os.path.join(run, "osyr", "box-started")),
           p.stdout + p.stderr)
 
     # Applications: the system's (never the terminal) and the box's
@@ -208,6 +231,37 @@ def main():
     r = osyr("box", "upgrade")
     check("upgrade-up-to-date", r.get("ok") and r["data"]["upgraded"] is False, r)
     osyr("box", "remove", "xeyes")
+
+    # A box made before layouts (its label is missing, as in one made by the version before) is made
+    # again by the next ordinary command, keeping its programs; one with the current layout is not
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("current-layout-not-remade", box["layout"] == "1")
+    box["layout"] = ""
+    box["packages"].append("hello-marker")
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    names = [c[0] for c in calls()[n:]]
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("old-layout-remade", r.get("ok") and box["layout"] == "1" and "hello-marker" in box["packages"] and box["running"]
+          and "hello" in box["packages"] and "commit" in names and names.index("commit") < names.index("create")
+          and not os.path.exists(os.path.join(STATE, "box-old.json")) and osyr("box", "list")["data"]["programs"] == ["hello", "vlc"],
+          (r, names, box))
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    check("layout-current-left-alone", r.get("ok") and not any(c[0] in ("commit", "create") for c in calls()[n:]), calls()[n:])
+    # An older box whose remaking fails stays as it was (its programs too), and the command says so
+    box["layout"] = ""
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    open(os.path.join(STATE, "fail-create-from-saved"), "w").close()
+    r = osyr("box", "run", "hello")
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("old-layout-remake-failure-restores", r.get("code") == "BOX_UPGRADE_FAILED" and box["layout"] == ""
+          and "hello-marker" in box["packages"] and not os.path.exists(os.path.join(STATE, "box-old.json")), (r, box))
+    os.unlink(os.path.join(STATE, "fail-create-from-saved"))
+    r = osyr("box", "upgrade")
+    check("upgrade-by-hand-old-layout", r.get("ok") and r["data"]["upgraded"] is True
+          and json.load(open(os.path.join(STATE, "box.json")))["layout"] == "1", r)
 
     # Removing, and deleting the box (asks first)
     r = osyr("box", "remove", "ffmpeg")
