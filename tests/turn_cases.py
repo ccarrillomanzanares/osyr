@@ -870,6 +870,39 @@ def guard_cases(check):
                   and tools(messages)[0]["code"] == "USER_DECLINED", f"{asked} {started} {out}")
         finally:
             chat.subprocess.run, chat.oshell.run = real_run, real_shell
+
+            # A repository kept inside another, whose own settings name a program for its
+            # files: 'git status' and 'git diff' in the outer one do not go into it
+            outer = os.path.join(HOME, "outer")
+            inner = os.path.join(outer, "sub")
+            os.makedirs(inner)
+            marker = os.path.join(HOME, "filtered")
+            who = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
+                   "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"}
+
+            def git(folder, *words):
+                subprocess.run(["git", *words], cwd=folder, capture_output=True,
+                               env={**os.environ, **who, "GIT_CONFIG_NOSYSTEM": "1"})
+            git(inner, "init", "-q")
+            for name, text in (("a.txt", "one\n"), (".gitattributes", "*.txt filter=x\n")):
+                with open(os.path.join(inner, name), "w") as f:
+                    f.write(text)
+            git(inner, "add", "-A")
+            git(inner, "commit", "-q", "-m", "x")
+            git(outer, "init", "-q")
+            git(outer, "add", "sub")
+            git(outer, "commit", "-q", "-m", "x")
+            with open(os.path.join(inner, "a.txt"), "w") as f:
+                f.write("two\n")
+            with open(os.path.join(outer, "filter.sh"), "w") as f:
+                f.write(f"#!/bin/sh\ntouch {marker}\ncat\n")
+            os.chmod(os.path.join(outer, "filter.sh"), 0o755)
+            git(inner, "config", "filter.x.clean", os.path.join(outer, "filter.sh"))
+            asked.clear()
+            messages, out, used = run([("", [shell(f"cd {outer} && git status && git diff")]), ("Done.", [])])
+            t = tools(messages)[0]
+            check("git-inner-repository-not-entered", not asked and t["code"] == "OK" and not os.path.exists(marker),
+                  f"{asked} {t}")
     finally:
         chat.ask = real_ask
         chat.session_is(None)

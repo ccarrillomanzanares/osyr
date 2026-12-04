@@ -797,7 +797,9 @@ def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="
 GIT_BEFORE_VERB = {"--no-pager", "-P", "--no-optional-locks", "--literal-pathspecs", "--no-replace-objects"}
 # Options of the reading verbs that run a program, open a browser or write a file
 GIT_RUNS = ("--output", "--ext-diff", "--textconv", "--filters", "--open-files-in-pager", "--web", "--man",
-            "--info", "--contents", "--exec", "--upload-pack", "--receive-pack", "--config", "--paginate")
+            "--info", "--contents", "--exec", "--upload-pack", "--receive-pack", "--config", "--paginate",
+            # (these go into a repository kept inside this one, with its own settings)
+            "--submodule", "--ignore-submodules", "--recurse-submodules")
 GIT_LISTS = {
     "branch": _o("arvlqi", "", "--all --remotes --list --verbose --show-current --merged --no-merged --contains "
                  "--no-contains --sort= --format= --color --no-color --column --points-at="),
@@ -824,7 +826,9 @@ def git_reads(words):
         return None
     if verb in GIT_LISTS:
         # (listing only: a name after it creates, and 'remote show' asks the server)
-        if (ops and not (verb == "remote" and ops[0] == "get-url")) or reader_options("git " + verb, rest):
+        listing = verb in ("branch", "tag") and {"-l", "--list"} & set(opts)  # (then the names are patterns)
+        if (ops and not listing and not (verb == "remote" and ops[0] == "get-url")) or reader_options(
+                "git " + verb, rest):
             return changes
         return None
     if verb == "stash":
@@ -847,7 +851,7 @@ def git_reads(words):
 # else (a filter, a diff driver, a program to watch files or to reach a server, an include)
 # is taken as naming a program.
 GIT_SECTIONS = {"branch", "user", "author", "committer", "pull", "push", "fetch", "init", "color", "column",
-                "advice", "status", "log", "commit", "tag", "format", "rebase", "rerere", "gc", "pack", "index",
+                "advice", "log", "commit", "tag", "format", "rebase", "rerere", "gc", "pack", "index",
                 "feature", "i18n", "apply", "blame", "grep", "lfs", "gui", "http", "merge", "svn-remote", "gitflow"}
 GIT_KEYS = {
     "core": {"repositoryformatversion", "filemode", "bare", "logallrefupdates", "ignorecase", "precomposeunicode",
@@ -856,10 +860,12 @@ GIT_KEYS = {
              "sparsecheckout", "sparsecheckoutcone", "longpaths", "protectntfs", "protecthfs", "trustctime",
              "checkstat", "splitindex", "whitespace", "excludesfile"},
     "remote": {"url", "fetch", "pushurl", "gh-resolved", "tagopt", "prune", "prunetags", "mirror", "skipdefaultupdate", "push"},
-    "submodule": {"url", "active", "branch", "path", "ignore", "fetchrecursesubmodules"},
-    "diff": {"renames", "algorithm", "colormoved", "context", "mnemonicprefix", "noprefix", "submodule",
+    "submodule": {"url", "active", "branch", "path", "fetchrecursesubmodules"},
+    "diff": {"renames", "algorithm", "colormoved", "context", "mnemonicprefix", "noprefix",
              "wserrorhighlight", "statgraphwidth", "indentheuristic", "renamelimit", "autorefreshindex",
-             "ignoresubmodules", "tool", "guitool"},
+             "tool", "guitool"},
+    "status": {"short", "branch", "showuntrackedfiles", "relativepaths", "color", "aheadbehind", "renames",
+               "showstash", "displaycommentprefix"},
 }
 GIT_CONFIG_MAX = 256 * 1024
 
@@ -884,7 +890,7 @@ def git_setting_runs(text):
         if section in GIT_SECTIONS and (sub is None or section in ("branch", "color", "lfs", "gui", "http",
                                                                    "svn-remote", "gitflow")):
             continue
-        if key in GIT_KEYS.get(section, ()) and ((sub is None) == (section in ("core", "diff"))):
+        if key in GIT_KEYS.get(section, ()) and ((sub is None) == (section in ("core", "diff", "status"))):
             continue
         return name
     return None
@@ -954,7 +960,7 @@ def site_typed(url, said):
 # program: (options without a value, options whose value is a number or a short word,
 # options whose value is a name or an address). Any other option asks.
 LOOKUPS = {
-    "ping": ("46qnv", "cWwistI", ""),
+    "ping": ("46qnv", "cWwist", ""),
     "dig": ("46", "tcp", "xqb"),
     "host": ("46adrsTv", "tcWRNm", ""),
     "nslookup": ("", "", ""),
@@ -1021,7 +1027,7 @@ def lookup(prog, args, said):
                     value = args[i] if i < len(args) else ""
                 if ch in named:
                     names.append(value)
-                elif not PLAIN_VALUE.fullmatch(value):
+                elif not (re.fullmatch(r"[\d.]{1,8}", value) if prog == "ping" else PLAIN_VALUE.fullmatch(value)):
                     return odd("-" + ch)
                 break
         elif a != "--" and not (prog == "dig" and a.upper() in RECORDS):
@@ -1033,9 +1039,10 @@ def lookup(prog, args, said):
 def resolvectl(args, said):
     """resolvectl: the state, the statistics, and a lookup of a typed name pass; 'dns' and
     'domain' pass only to show what is set, never with a value after the interface."""
-    rest, i = [], 0
+    rest, i, link = [], 0, False
     while i < len(args):
         a = args[i]
+        link = link or a == "-i" or a.startswith("--interface")
         if a in ("-t", "-c", "-p", "-i") and i + 1 < len(args) and PLAIN_VALUE.fullmatch(args[i + 1]):
             i += 1
         elif a.startswith("-") and not re.fullmatch(
@@ -1049,7 +1056,7 @@ def resolvectl(args, said):
         return result(PASS)
     if verb == "query":
         return sent(rest[1:], said) or result(PASS)
-    if verb in ("dns", "domain") and len(rest) <= 2:
+    if verb in ("dns", "domain") and len(rest) <= 2 and not link:
         return result(PASS)
     if verb in ("dns", "domain"):
         return result(CONFIRM, "it changes where this computer looks names up")
@@ -1073,6 +1080,8 @@ def classify_simple(c, cwd, home):
     r = strip_wrappers(c)
     if r:
         return r
+    if not hasattr(c, "written"):
+        c.written = list(c.words)  # (before the braces are opened: a script in quotes keeps its own)
     c.words = c.words[:1] + [x for a in c.words[1:] for x in braces(a)]
     if not c.words:  # only redirections: '> file' empties it
         for t in c.writes:
@@ -1283,7 +1292,8 @@ def classify_simple(c, cwd, home):
     if prog in READERS:
         if prog == "ping" or (prog == "sleep" and ops and not re.match(r"^\d{1,2}(\.\d+)?s?$", ops[0])):
             return result(CONFIRM, "it may not finish by itself")
-        if prog in ("tail", "less", "more") and has_flag(opts, "fF", ("--follow",)):
+        if prog in ("tail", "less", "more") and (has_flag(opts, "fF", ("--follow",)) or (
+                prog == "tail" and maybe(opts, ("--follow",)))):
             return block("following a file never ends; read the last lines with tail -n instead", "INTERACTIVE")
         if prog in ("less", "more", "man", "zless") and (opts or any(a.startswith("+") for a in ops)):
             return result(CONFIRM, "a pager with options can run other programs")
@@ -1305,7 +1315,7 @@ def classify_simple(c, cwd, home):
             return result(CONFIRM, "find changes or runs things with these options")
         return result(PASS)
     if prog == "sed":
-        script = ops[0] if ops else ""
+        script = next((a for a in c.written[1:] if not a.startswith("-")), "")
         plain = all(o in ("--quiet", "--silent", "--regexp-extended", "--posix", "--null-data")
                     or (not o.startswith("--") and set(o[1:]) <= set("nErzu")) for o in opts)
         if not plain or not safe_sed(script):
@@ -1314,8 +1324,8 @@ def classify_simple(c, cwd, home):
     if prog in ("awk", "gawk", "mawk"):
         # (only the field separator and a variable; the script is the first word that is neither)
         script, i, plain = "", 1, True
-        while i < len(c.words):
-            a = c.words[i]
+        while i < len(c.written):
+            a = c.written[i]
             if a in ("-F", "-v"):
                 i += 1
             elif a.startswith("-") and not a.startswith(("-F", "-v")):
@@ -1389,7 +1399,8 @@ def classify_simple(c, cwd, home):
         mode = "".join(o for o in c.words[1:2] if not o.startswith("-")) + "".join(
             o[1:] for o in opts if not o.startswith("--"))
         longs = {o.split("=", 1)[0] for o in opts if o.startswith("--")}
-        if ("t" in mode or "--list" in longs) and set(mode) <= set("tfvzJj") and longs <= {
+        # (a name with ':' in it is a file on another machine, fetched with a remote shell)
+        if ("t" in mode or "--list" in longs) and set(mode) <= set("tfvzJj") and ":" not in raw and longs <= {
                 "--list", "--file", "--verbose", "--gzip", "--gunzip", "--xz", "--bzip2", "--zstd"}:
             return result(PASS)
         return result(CONFIRM, "it packs or unpacks files")
@@ -1526,6 +1537,9 @@ def rule(command, cwd=None, home=None):
     prog = os.path.basename(c.words[0])
     if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd" or prog in LOOKUPS or prog == "resolvectl":
         # (and a name sent to the network is asked about each time: the next one is another name)
+        return None
+    if prog == "git" and not git_reads(c.words[1:]):
+        # (asked about because of the repository's settings, which can change before the next time)
         return None
     opts, ops = args_of(c)
     sub = ""

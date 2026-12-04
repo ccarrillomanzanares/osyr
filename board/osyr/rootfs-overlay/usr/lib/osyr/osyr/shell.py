@@ -29,9 +29,12 @@ ENV = {"LC_ALL": "C", "LANG": "C", "NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "
        # what would start a hook). They are settings of this one run: the person's own git
        # settings, name and hooks for commits stay as they are. (What a repository can still
        # make git run is asked about first: shellguard.git_repo_runs.)
-       "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "2",
+       # A repository kept inside another has settings of its own, which nobody checked:
+       # 'status' and 'diff' say whether it moved to another commit, without going into it.
+       "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "3",
        "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false",
-       "GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "never"}
+       "GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "never",
+       "GIT_CONFIG_KEY_2": "diff.ignoreSubmodules", "GIT_CONFIG_VALUE_2": "dirty"}
 
 
 def trim(text, limit):
