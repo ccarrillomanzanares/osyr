@@ -9,6 +9,12 @@ cannot make root change anything else. Same three-way rule as 'osyr update code'
   - only the user changed it                -> it is kept
   - both changed, or the base is unknown    -> the user's is kept; the new one is
                                                left alongside as <file>.osyr-new
+IMPORTANT: the two files under board/osyr/rootfs-overlay/home/osyr/ (.bashrc, .bash_profile) are
+FROZEN, byte for byte, and must not be edited or removed. They stay only for systems that still
+run an updater from before this change: that updater would see them gone from the new tree and
+delete them from the user's home (.bash_profile starts the session). The copies in
+usr/share/osyr/skel/ are the ones to edit from now on. The new updater ignores home/.
+
 A file that is a link is the user's own arrangement (dotfiles managers): not touched.
 """
 import os

@@ -844,7 +844,7 @@ rm -f ~/.bashrc.osyr-new; cp /tmp/bashrc.keep ~/.bashrc
 # part that needs real root and a real owner: write a file through the updater's own function.
 ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
 before=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
-S env OSYR_UPDATE_ROOT=/ python3 -B -c '
+S env OSYR_UPDATE_ROOT=/ python3 -I -B -c '
 import sys; sys.path.insert(0, "/usr/lib/osyr")
 from osyr import update
 update.write_file("etc/osyr/skel-check", b"x\n", "100644")

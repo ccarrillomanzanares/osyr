@@ -15,6 +15,8 @@ done
 chmod 0755 "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* "$TARGET_DIR"/usr/lib/osyr/osyr-*
 # The user's shell files are shipped in skel/ (the code updater never writes in /home);
 # the image starts with them in place and osyr-skel-sync keeps them up to date.
+# (The two files under rootfs-overlay/home/osyr/ are frozen and must not be edited or removed:
+#  systems with an updater from before skel/ would delete them from the home. Edit skel/ only.)
 mkdir -p "$TARGET_DIR/home/osyr"
 for f in "$TARGET_DIR"/usr/share/osyr/skel/.[!.]*; do
     [ -f "$f" ] && install -m 0644 "$f" "$TARGET_DIR/home/osyr/$(basename "$f")"

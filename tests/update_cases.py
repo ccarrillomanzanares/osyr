@@ -108,6 +108,76 @@ def reset():
     os.makedirs(SYS)
 
 
+OLD_TAG = "v0.36.0"  # the last release: the updater installed systems run when they take this change
+OLD_RUN = """
+import os, sys, types
+sys.path.insert(0, sys.argv[1])
+from osyr import update
+base, new = sys.argv[2], sys.argv[3]
+update.fetch = lambda: (new, "test", "test")
+os.makedirs(update.STATE, exist_ok=True)
+open(update.CURRENT, "w").write(base + "\\n")
+steps = update.plan(base, new)[0]
+r = update.code_apply(types.SimpleNamespace(confirm=update.token_for(new, steps), json=True))
+print(r.ok, r.code)
+"""
+
+
+def old_updater_case(check):
+    """A system from the last release, updated by the last release's own code to this tree."""
+    tag = subprocess.run(["git", "-C", ROOT, "rev-parse", "--verify", "-q", OLD_TAG + "^{commit}"],
+                         capture_output=True, text=True).stdout.strip()
+    if not tag:
+        check("old-updater-tag-reachable", False, f"{OLD_TAG} is not in this repository: the case cannot run")
+        return
+    work = os.path.join(TMP, "old")
+    lib, tree = os.path.join(work, "lib"), os.path.join(work, "tree")
+    for d in (lib, tree):
+        os.makedirs(d)
+    ov = "board/osyr/rootfs-overlay"
+    for sub, dest in ((ov + "/usr/lib/osyr/osyr", lib), (ov, tree)):
+        a = subprocess.Popen(["git", "-C", ROOT, "archive", tag, sub], stdout=subprocess.PIPE)
+        subprocess.run(["tar", "-x", "-C", dest], stdin=a.stdout, check=True)
+        a.wait()
+    lib = os.path.join(lib, ov, "usr/lib/osyr")
+    # the repository: the release's overlay, then this tree's overlay
+    shutil.rmtree(SRC)
+    os.makedirs(SRC)
+    git("init", "-q", "-b", "main")
+    shutil.copytree(os.path.join(tree, ov), os.path.join(SRC, ov))
+    old = commit("last release", {})
+    files = subprocess.run(["git", "-C", ROOT, "ls-files", ov], capture_output=True, text=True).stdout.split("\n")
+    shutil.rmtree(os.path.join(SRC, ov))
+    for f in filter(None, files):
+        os.makedirs(os.path.dirname(os.path.join(SRC, f)), exist_ok=True)
+        shutil.copy2(os.path.join(ROOT, f), os.path.join(SRC, f))
+    new = commit("this tree", {})
+    # the installed system: the release's overlay, scripts executable as post-build.sh leaves them
+    reset()
+    shutil.copytree(os.path.join(tree, ov), SYS, dirs_exist_ok=True)
+    for sub in ("usr/bin", "usr/lib/osyr"):
+        for n in os.listdir(os.path.join(SYS, sub)):
+            p = os.path.join(SYS, sub, n)
+            if os.path.isfile(p) and (n == "osyr" or n.startswith("osyr-")):
+                os.chmod(p, 0o755)
+    home = os.path.join(SYS, "home/osyr")
+    before = {n: open(os.path.join(home, n), "rb").read() for n in os.listdir(home)}
+    p = subprocess.run(["python3", "-I", "-c", OLD_RUN, lib, old, new], capture_output=True, text=True,
+                       env=dict(os.environ))
+    check("old-updater-apply-ok", p.stdout.strip() == "True OK", p.stdout[-300:] + p.stderr[-300:])
+    check("old-updater-leaves-home", {n: open(os.path.join(home, n), "rb").read()
+                                      for n in os.listdir(home)} == before
+          and sorted(before) == [".bash_profile", ".bashrc"])
+    check("old-updater-brings-skel-and-sync", all(os.path.isfile(os.path.join(SYS, f)) for f in (
+        "usr/share/osyr/skel/.bashrc", "usr/share/osyr/skel/.bash_profile", "usr/lib/osyr/osyr-skel-sync")))
+    notx = [os.path.join(sub, n) for sub in ("usr/bin", "usr/lib/osyr") for n in os.listdir(os.path.join(SYS, sub))
+            if os.path.isfile(os.path.join(SYS, sub, n)) and (n == "osyr" or n.startswith("osyr-"))
+            and not os.access(os.path.join(SYS, sub, n), os.X_OK)]
+    check("old-updater-keeps-scripts-executable", not notx, str(notx))
+    res = skel.sync(os.path.join(SYS, "usr/share/osyr/skel"), home, os.path.join(work, "base"))
+    check("old-updater-then-sync-current", res == {".bash_profile": "current", ".bashrc": "current"}, str(res))
+
+
 def main():
     failed, names = [], []
 
@@ -135,7 +205,28 @@ def main():
 
     # --- the tree itself: no file of the user's folder in the overlay -------------------
     shipped = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
-    check("overlay-has-no-home-files", not any(files for _, _, files in os.walk(os.path.join(shipped, "home"))))
+    # The two files under home/osyr/ are frozen: an updater from before this change would remove
+    # them from the user's home if they left the overlay (see skel.py)
+    frozen = {}
+    for dirpath, _, files in os.walk(os.path.join(shipped, "home")):
+        for n in files:
+            frozen[os.path.relpath(os.path.join(dirpath, n), shipped)] = subprocess.run(
+                ["git", "hash-object", os.path.join(dirpath, n)], capture_output=True, text=True).stdout.strip()
+    check("overlay-home-is-the-two-frozen-files", frozen == {
+        "home/osyr/.bashrc": "fe170393e86cc92372842e1b24dc6d35dfbcc3fe",
+        "home/osyr/.bash_profile": "2881e9039b4b70342187a5383121077e5dce6de7"}, str(frozen))
+    # Whatever post-build.sh makes executable must be 100755 in git: the updater gives 0755
+    # only to those, and would turn a script into 0644 the day it rewrites it
+    listed = subprocess.run(["git", "-C", ROOT, "ls-files", "-s", "board/osyr/rootfs-overlay/usr/bin",
+                             "board/osyr/rootfs-overlay/usr/lib/osyr"], capture_output=True, text=True).stdout
+    wrong = []
+    for line in listed.splitlines():
+        meta, path = line.split("\t", 1)
+        rel = path[len(OV):]
+        if (rel == "usr/bin/osyr" or rel.startswith("usr/bin/osyr-") or rel.startswith("usr/lib/osyr/osyr-")) \
+                and meta.split()[0] != "100755":
+            wrong.append(rel)
+    check("executables-are-100755-in-git", not wrong and "usr/bin/osyr" in listed, str(wrong))
     check("skel-has-both-files", all(os.path.isfile(os.path.join(shipped, "usr/share/osyr/skel", n))
                                      for n in (".bashrc", ".bash_profile")))
     check("plan-ignores-home", "home/osyr/.bashrc" not in update.overlay_files(v1)
@@ -334,6 +425,8 @@ def main():
             check("move-changed-first-session", read("home/osyr/.bashrc") == local
                   and res[".bashrc"] == "conflict" and read("home/osyr/.bashrc.osyr-new") == BASHRC_V1
                   and res[".bash_profile"] == "current")
+
+    old_updater_case(check)
 
     # --- the image build and the session call --------------------------------------------------
     pb = open(os.path.join(ROOT, "board/osyr/post-build.sh")).read()
