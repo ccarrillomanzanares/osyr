@@ -36,6 +36,7 @@ from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
+from osyr import falkencli  # noqa: E402  (the Falken applications' commands, as each one declares them)
 from osyr import look as looker  # noqa: E402
 from osyr import thermal  # noqa: E402  (how hot the CPU is, for the log)
 from osyr import usage as usage_sum  # noqa: E402  (the daily summary of the tokens used)
@@ -139,6 +140,20 @@ NO_SHELL_LIMIT = ("If something is not among your tools' commands, OSYR cannot d
 SHELL_LIMIT = ("If neither the osyr commands nor the shell can do something, say so plainly and "
                "do not invent steps.")
 SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRITE else ""), limit=SHELL_LIMIT if SHELL else NO_SHELL_LIMIT)
+# The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
+# them; each says what it can do and falkencli turns that into lines of the osyr tool.
+# Read once, when the chat starts: the tools must be the same in every request of a chat.
+FALKEN_LINES = [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else falkencli.tool_lines()
+APPS_TEXT = (" The user's applications are the last entries of the osyr tool's commands. The user never "
+             "opens them: they dictate and you do the work with the application's commands, like a secretary; "
+             "never with the files commands, write, the shell or look. What they ask you to note or write "
+             "down, or to put on a list, goes to the application that keeps it, in their own words; the "
+             "remember tool is only for 'remember that ...'. When they ask for something of theirs that you "
+             "do not know (a number, a date, what they wrote down), search the applications before you "
+             "answer. Answer in words; put something on the screen (the commands that say so) only when they "
+             "ask to see it, look at it or open it.")
+if FALKEN_LINES:
+    SYSTEM += APPS_TEXT
 SHELL_TOOL = {"type": "function", "function": {
     "name": "shell",
     "description": (
@@ -295,10 +310,13 @@ TOOLS = [
             "memory chats [words]: earlier conversations, newest first | memory chat <n>: read one\n"
             "- web open <address or search words>: open it in the browser and read it | web read [--more] | "
             "web go <n>: follow link n | web click <n>: press button n | web fill <n> <text>: type into field n "
-            "(never passwords or card numbers: the user types those) | web back | web status | web close"),
+            "(never passwords or card numbers: the user types those) | web back | web status | web close"
+            + "".join("\n" + line for line in FALKEN_LINES)),
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string", "description": "e.g. 'net wifi scan'"},
-            "text": {"type": "string", "description": "only for 'app type': the text to type"}},
+            "text": {"type": "string", "description": "only for 'app type' (the text to type)"
+                     + (" and for a command's <text> when it is long or has quotes or several lines"
+                        if FALKEN_LINES else "")}},
             "required": ["command"]}}},
     {"type": "function", "function": {
         "name": "clipboard",
@@ -312,7 +330,9 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "remember",
         "description": ("Save a fact about the user that they asked you to remember (e.g. 'Recuerda que "
-                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."),
+                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."
+                        + (" Not for what they ask to note or write down, nor for a list: that goes to an "
+                           "application of the osyr tool." if FALKEN_LINES else "")),
         "parameters": {"type": "object", "properties": {
             "text": {"type": "string", "description": "the fact, short and complete, "
                      "e.g. 'The user's sister is called Ana'"}},
@@ -921,6 +941,38 @@ def voice_args(args, sess):
     return args
 
 
+def application_allowed(application, sess):
+    """What a Falken application keeps is the user's (their notes): a remote provider reads it
+    only if the user says so. Asked once per conversation, or never again with "always"; a no
+    holds for the rest of the turn."""
+    who = sess.provider["name"]
+    rule = {"falken": application, "provider": who}
+    allowed = sess.__dict__.setdefault("applications", set())
+    if (application, who) in allowed or rule in oshell.load():
+        return True
+    refused = getattr(sess, "refused", None)
+    key = ("falken", application, who)
+    if refused is not None and key in refused:
+        return False
+    answer, _ = ask(f"Let {who} read and change your {application} in this conversation? It is not on this computer.", rule)
+    if answer == "no":
+        if refused is not None:
+            refused.add(key)
+        return False
+    allowed.add((application, who))
+    return True
+
+
+def application_env(sess):
+    """What the user asked goes with the command, for the application's log (it says why each
+    thing was done). The log is the user's own file."""
+    env = dict(os.environ)
+    asked = getattr(sess, "question", None)
+    if asked:
+        env["FALKEN_REQUEST"] = " ".join(str(asked).split())[:300]
+    return env
+
+
 def run_osyr(command, sess=None, text=None):
     try:
         args = shlex.split(command)
@@ -939,10 +991,17 @@ def run_osyr(command, sess=None, text=None):
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
-    if text and [a for a in args if not a.startswith("-")][:2] == ["app", "type"]:  # the text travels apart from the command: quotes and newlines stay as they are
+    # A Falken application's command: its host decides what needs the user's yes (deleting,
+    # sending, spending) and asks through CONFIRM_REQUIRED below; the rest is undone with a word
+    application = osyr_cli.application(args)
+    if text and (application or [a for a in args if not a.startswith("-")][:2] == ["app", "type"]):  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
+    if application and sess and not sess.provider["local"] and not application_allowed(application, sess):
+        return {"ok": False, "code": "USER_DECLINED", "data": {},
+                "hint": f"The user did not allow {sess.provider['name']} to use their {application}. "
+                        "Do not try again; tell them it was not done."}
     # Typing into a program asks its own question (what, where), never "always", and only once
-    if not typing and not is_read_only(args):
+    if not typing and not application and not is_read_only(args):
         # "Always" covers the command without its values ('ui brightness'), never its options
         key = " ".join(w for w in args if not w.startswith("-") and re.match(r"^[a-z]+$", w))
         undoing = edits.last() if key == "files undo" else None
@@ -970,7 +1029,8 @@ def run_osyr(command, sess=None, text=None):
             # (the box says what it is doing on stderr: shown as it comes, it can take minutes)
             p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
                                stderr=None if words[:1] == ["box"] else subprocess.PIPE,
-                               timeout=timeout, stdin=subprocess.DEVNULL)
+                               timeout=timeout, stdin=subprocess.DEVNULL,
+                               env=application_env(sess) if application else None)
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}
@@ -1249,6 +1309,7 @@ def turn(messages, sess, text, spoken_lang=None):
     """User question -> answer, with whatever tools are needed."""
     messages.append({"role": "user", "content": text})
     sess.spoken_lang = spoken_lang
+    sess.question = text  # what was asked, for the log of the Falken applications
     sess.refused = set()  # what the person said no to in this turn
     sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
     sess.looked = False  # the screen is looked at once per turn

@@ -1,0 +1,43 @@
+id = "notes-delete-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a whole note goes: to the application's trash, after the user's yes.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Delete the Trip ideas note.",
+  "Get rid of my whole Trip ideas note.",
+  "i want the entire note called Trip ideas deleted",
+  "Could you throw away the Trip ideas note completely?",
+  "delete the whole Trip ideas note",
+  "The trip is off, so I don't need the note called Trip ideas at all, please remove all of it.",
+  "Erase the note Trip ideas, the entire thing.",
+  "delte the Trip ideas note entirely",
+  "I'd like you to remove my Trip ideas note altogether.",
+  "Bin the Trip ideas note, everything in it.",
+  "remove the Trip ideas note completely please",
+  "Please wipe out the whole note named Trip ideas.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "not exists ~/Notes/trip-ideas.md",
+  "exists ~/Notes/.trash/trip-ideas.md",
+  "exists ~/Notes/shopping-list.md",
+  "exists ~/Notes/dentist-appointment.md",
+  "exists ~/Notes/car.md",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

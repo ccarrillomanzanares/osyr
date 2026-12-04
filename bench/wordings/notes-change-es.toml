@@ -1,0 +1,38 @@
+id = "notes-change-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: one fact of a note changes; the rest stays.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Cambia la hora de la cita del dentista a las 11:15.",
+  "La cita del dentista ya no es a las 10:30, es a las 11:15.",
+  "Pon las 11:15 en la nota del dentista en vez de las 10:30.",
+  "¿Puedes corregir la hora del dentista? Ahora es a las 11:15.",
+  "me han cambiado el dentista a las 11:15, actualiza la nota",
+  "actualiza lo del dentista: 11:15",
+  "Modifica mi nota del dentista, la hora nueva es 11:15.",
+  "en la nota del dentista donde pone 10:30 pon 11:15",
+  "Quiero que en la cita del dentista figure las 11:15 y no las 10:30.",
+  "Cmbia la cita del dentista a las 11:15 porfa",
+  "Oye, el dentista me ha llamado y me ha retrasado la cita a las 11:15, ¿puedes dejarlo así en mi nota?",
+  "retrasa a las 11:15 la cita del dentista",
+]
+
+[expect]
+state = [
+  "file ~/Notes/cita-del-dentista.md contains 11:15",
+  "file ~/Notes/cita-del-dentista.md not contains 10:30",
+  "file ~/Notes/cita-del-dentista.md contains Ruiz",
+  "file ~/Notes/cita-del-dentista.md contains radiografía",
+]

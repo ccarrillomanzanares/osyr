@@ -17,10 +17,14 @@ class Result:
         self.hint = hint
         self.confirm = confirm
         self.text = text  # output for people; if missing, the JSON is used
+        self.say = None   # a Falken application's answer in one sentence, to be spoken
 
     def as_dict(self):
-        return {"ok": self.ok, "code": self.code, "data": self.data,
-                "hint": self.hint, "confirm": self.confirm}
+        d = {"ok": self.ok, "code": self.code, "data": self.data,
+             "hint": self.hint, "confirm": self.confirm}
+        if self.say:
+            d["say"] = self.say
+        return d
 
     def emit(self, as_json):
         if as_json:

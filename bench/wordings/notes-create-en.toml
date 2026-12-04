@@ -1,0 +1,36 @@
+id = "notes-create-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new note with the title and the content the user gives.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Create a new note called Christmas presents with a scarf for Ana, a book for Luis.",
+  "I want a new note titled Christmas presents: a scarf for Ana, a book for Luis.",
+  "new note Christmas presents a scarf for Ana, a book for Luis",
+  "Could you make me a note called Christmas presents? Put a scarf for Ana, a book for Luis in it.",
+  "Start a new note with the title Christmas presents and write a scarf for Ana, a book for Luis inside.",
+  "make a new note named Christmas presents that says a scarf for Ana, a book for Luis",
+  "Hey, I need a note for gift ideas, call it Christmas presents and put a scarf for Ana, a book for Luis in it, please.",
+  "New note, Christmas presents, saying a scarf for Ana, a book for Luis.",
+  "I'd like a note headed Christmas presents containing a scarf for Ana, a book for Luis.",
+  "can you open a fresh note called Christmas presents and jot a scarf for Ana, a book for Luis in it",
+  "crate a new note called Christmas presents with a scarf for Ana, a book for Luis",
+  "Set up a note with the name Christmas presents, and the content is a scarf for Ana, a book for Luis.",
+]
+
+[expect]
+state = [
+  "file ~/Notes/christmas-presents.md contains scarf",
+  "file ~/Notes/christmas-presents.md contains book",
+]

@@ -53,6 +53,25 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 
 The first `/look` after a while takes a few more seconds: OSYR loads the part of the model that sees images only when it is needed, and frees that memory after 10 minutes without use.
 
+## Notes and lists
+
+The assistant keeps your notes and lists for you. There is no notes program to open: ask in your own words, however they come out.
+
+- "note down that the door code is 4471", "start a note called Christmas presents: a scarf for Ana, a book for Luis"
+- "add eggs to the shopping list", "take the milk off the list", "the dentist is at 11:15 now, change it in the note"
+- "what's on the shopping list?": it tells you. "Show me the shopping list": it opens it in a window beside the chat
+- "what was my car's number plate? I wrote it down somewhere": it searches your notes
+- "undo that" takes back the last change; say it again for the one before
+- "delete the trip note": it asks first, and the note goes to a trash it can be brought back from
+
+**The window is for looking, not for editing.** Changes are asked of the assistant, and the window follows them as they are made. Every paragraph and every list item has a number, so you can say "delete the third one" or "change part 2". The keyboard stays in the chat when the window opens; click the window (or move to it with Super and an arrow) to use its keys: `n` hides or shows the numbers, the arrows, PgUp and PgDn scroll, `Esc` or `q` closes it. Saying "close it" works too.
+
+**Where they are.** Plain Markdown files in the `Notes` folder of your home folder, one per note, so any other program can open them (install an editor with `osyr box install` if you want to change one by hand). The version before each change is kept in `Notes/.versions` and deleted notes in `Notes/.trash`.
+
+With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
+
+In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
+
 ## Usage: tokens used
 
 `osyr ai usage` (or ask the assistant "how many tokens have I used?") adds up the tokens the assistant used today, in the last 7 and the last 30 days, this month and last month, per provider and model: input tokens (what it sent, the whole conversation each time) and output tokens (what the model wrote), and the number of requests. The model on this computer is shown apart: it costs nothing. `--days 3` for another period, `--month 2026-11` for a whole month, `--provider <name>` for one provider only.

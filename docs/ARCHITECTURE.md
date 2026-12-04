@@ -209,8 +209,53 @@ the way for everything else. For every Falken application:
   where there is no common one, it is decided case by case.
 - The Falken repository is kept up to date with these decisions as they are made (`~/falken` on the VPS, deploy key
   `github-falken`).
-- Consequences accepted, not yet designed: views need visible references (paragraph, page, line) so the user can
-  point with words; everything must be undoable ("undo that"); capabilities must be fine enough for such orders.
+- Consequences accepted: views need visible references (paragraph, page, line) so the user can point with words;
+  everything must be undoable ("undo that"); capabilities must be fine enough for such orders. Notes is the first
+  application built to them (below).
+- **No fixed phrases** (Carlos, 4 Dec: "the problem is fixed rules"). The user may ask in any way ("show me the
+  note", "I want to see the note", "can I see it?"): nothing in OSYR matches words. The model reads what each
+  application can do and chooses the command; how often it gets it right is measured, not assumed
+  (`bench/wordings`, numbers in [MILESTONE-0.md](MILESTONE-0.md)).
+
+### How an application is wired into OSYR (Notes, 4 Dec 2026)
+
+- **Where it lives.** `/usr/lib/falken`: the reference host of the Falken repository (`falken/`: MCP client, host,
+  view) and the applications (`apps/<name>.json` and their code), copied from a clean checkout by
+  `scripts/falken-sync.sh` (`VERSION` says which commit). Python's standard library only; no service runs: an
+  application is started for a command and ends with it.
+- **Its commands.** `osyr <application> <capability> ...` (`osyr/falkencli.py`): a capability's required arguments in
+  their order, the optional ones as `--name value`, and its free text (the parameter the schema marks with
+  `contentMediaType`) apart, in `--text`: the `text` field of the chat's tool, so that quotes and line ends arrive as
+  written. Two commands are the host's, the same for every application: `undo` and `hide`. What a small model
+  writes loosely is understood: a title without its quotes, "2, 4" with a space, a quoted text among the words. An
+  osyr space always wins over an application of the same name.
+- **What the model is told.** Nothing in the chat knows any application: one block per application is added to the
+  osyr tool when the chat starts, written from what the application declares (its description, each capability's
+  description and arguments, its instructions), and one paragraph of the system prompt says what applications are
+  for. Capabilities marked `falken/listed: false` (plumbing: what undo and the checks call) are left out.
+- **Who is asked.** The host decides by the risk each capability declares, not the chat: reading, creating and
+  changing run at once (every change can be undone); deleting, sending and spending come back as
+  `CONFIRM_REQUIRED` with the application's own preview as the question ("Move the note 'X' to the trash."). The
+  generic "Run 'osyr ...'?" question is not asked for an application's commands.
+- **A remote provider** reads or changes what an application keeps only after the user's yes: asked once per
+  conversation and per application, or never again with "always" (a saved permission, listed by `/permissions`).
+- **Views.** A capability marked `falken/view` answers with what to show; the host opens one window per application
+  (`foot --app-id=falken-view` running `falken.view`), which asks the capability again several times a second, so
+  what the agent changes appears as it is done. The window opens beside what is there and does not take the
+  keyboard (`no_focus` in sway). In it the user looks and chooses (the arrows, Enter on a list, `n` for the numbers,
+  Esc); `osyr <application> hide` closes it. Without a screen the answer is `NO_VIEW` and the agent says it in words.
+- **Undo.** Every change answers with how to take it back; the host keeps that in its log
+  (`~/.local/share/falken/audit.jsonl`, with what the user asked) and `osyr <application> undo` runs the last one
+  not yet undone.
+- **Notes.** One Markdown file per note in `~/Notes`. A note is named by its id, its title or a few words of it
+  (capitals and accents do not count); its text is in numbered parts (a paragraph, a heading, each list item), the
+  numbers the window shows, so "delete the third one" is `notes remove <note> 3`. The version before every change
+  goes to `~/Notes/.versions` and a deleted note to `~/Notes/.trash`.
+- **Proposed, not yet confirmed by Carlos:** the part numbers are shown by default in a window (`n` hides them);
+  the question before a remote provider reads an application's data.
+- **Tests.** `tests/falken_cases.py` (the command line, what the model is told, who is asked, the window with no
+  screen), the `[falken]` section of `tests/vm-checks.sh` (a real window in sway) and, in the Falken repository, the
+  host, the view and Notes themselves.
 
 ## Voice, vision and the WarGames interface
 

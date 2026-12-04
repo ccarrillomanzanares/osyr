@@ -1,0 +1,36 @@
+id = "notes-create-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new note with the title and the content the user gives.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Crea una nota nueva que se llame Regalos de Navidad con: bufanda para Ana, libro para Luis.",
+  "Quiero una nota nueva titulada Regalos de Navidad: bufanda para Ana, libro para Luis.",
+  "nueva nota Regalos de Navidad bufanda para Ana, libro para Luis",
+  "¿Puedes hacerme una nota que se llame Regalos de Navidad? Pon dentro bufanda para Ana, libro para Luis.",
+  "Abre una nota con el título Regalos de Navidad y escribe en ella bufanda para Ana, libro para Luis.",
+  "haz una nota nueva llamada Regalos de Navidad que diga bufanda para Ana, libro para Luis",
+  "Oye, necesito una nota para los regalos, ponle de título Regalos de Navidad y apunta dentro bufanda para Ana, libro para Luis, por favor.",
+  "Crea nota Regalos de Navidad, contenido: bufanda para Ana, libro para Luis",
+  "crea una nota nueva Regalos de Navidad y dentro bufanda para Ana, libro para Luis",
+  "Me gustaría tener una nota que se titule Regalos de Navidad con este contenido: bufanda para Ana, libro para Luis.",
+  "Empieza una nota nueva, Regalos de Navidad, y anota en ella bufanda para Ana, libro para Luis.",
+  "cera una nota nueva llamada Regalos de Navidad con bufanda para Ana, libro para Luis",
+]
+
+[expect]
+state = [
+  "file ~/Notes/regalos-de-navidad.md contains bufanda",
+  "file ~/Notes/regalos-de-navidad.md contains libro",
+]

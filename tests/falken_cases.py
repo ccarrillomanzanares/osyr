@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""OSYR — the Falken applications in the osyr command line and in the chat (falkencli.py).
+
+Usage: tests/falken_cases.py     prints the cases that fail; exit code 1 if any.
+Everything is real except the model (a list of replies) and the window (the Falken view
+runs with no terminal): the Notes application, the Falken host, the osyr command and the
+tool loop of osyr-chat, in a temporary home folder. Checks how a capability's schema
+becomes a command, what the model is told, that noting something down asks nothing and
+deleting does, that a remote provider reads the notes only after a yes, and that the text
+of a note travels apart from the command. The Notes application itself and the host are
+tested in the Falken repository; the window on a real screen, in tests/vm-checks.sh.
+"""
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
+LIB = os.path.join(OVERLAY, "lib", "osyr")
+HOME = tempfile.mkdtemp(prefix="osyr-falken-")
+BIN = os.path.join(HOME, "bin")
+os.makedirs(BIN)
+with open(os.path.join(BIN, "osyr"), "w") as f:  # the osyr command of this tree
+    f.write(f'#!/bin/sh\nPYTHONPATH="{LIB}" exec python3 -B -m osyr.cli "$@"\n')
+os.chmod(os.path.join(BIN, "osyr"), os.stat(os.path.join(BIN, "osyr")).st_mode | stat.S_IEXEC)
+for var in ("NOTES_DIR", "FALKEN_APPS", "FALKEN_AUDIT", "FALKEN_STATE", "FALKEN_RUNTIME", "WAYLAND_DISPLAY",
+            "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"):
+    os.environ.pop(var, None)
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, PATH=BIN + os.pathsep + os.environ["PATH"],
+                  FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]))
+sys.dont_write_bytecode = True
+sys.path.insert(0, LIB)
+loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
+chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+loader.exec_module(chat)
+from osyr import cli, falkencli  # noqa: E402
+
+NOTES = os.path.join(HOME, "Notes")
+
+
+def osyr(*args):
+    p = subprocess.run(["osyr", *args, "--json"], capture_output=True, text=True, timeout=60)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
+
+
+def note(name):
+    try:
+        with open(os.path.join(NOTES, name + ".md"), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def call(command, text=None):
+    args = {"command": command}
+    if text is not None:
+        args["text"] = text
+    return {"id": "", "name": "osyr", "arguments": json.dumps(args)}
+
+
+def turn(model, answers=(), provider=None, sess=None):
+    """Plays one turn with a scripted model. Returns (tool results, questions asked, session)."""
+    used = [0]
+    answers, asked = list(answers), []
+
+    def complete(messages, s):
+        used[0] += 1
+        return model[min(used[0], len(model)) - 1]
+
+    def ask(question, always=None):
+        asked.append((question, always))
+        answer = answers.pop(0) if answers else "no"
+        if answer == "always" and always:
+            chat.oshell.add(always)  # what the real question does with an "a"
+        return answer, ""
+
+    def ask_yes(question):
+        asked.append((question, None))
+        return (answers.pop(0) if answers else "no") in ("yes", "always")
+
+    chat.complete, chat.ask, chat.ask_yes = complete, ask, ask_yes
+    if sess is None:
+        sess = types.SimpleNamespace(
+            cwd=HOME, provider=provider or {"local": True, "name": "local"}, tools=True, speak_always=False,
+            ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None)
+    messages = [{"role": "system", "content": "test"}]
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.turn(messages, sess, "the user's own words")
+    return [json.loads(m["content"]) for m in messages if m["role"] == "tool"], asked, sess
+
+
+TOOL = {"name": "add", "inputSchema": {"type": "object", "required": ["note", "text"], "properties": {
+    "note": {"type": "string"}, "text": {"type": "string", "contentMediaType": "text/markdown"},
+    "after": {"type": "integer", "title": "n"}, "quiet": {"type": "boolean"}}}}
+REMOVE = {"name": "remove", "inputSchema": {"type": "object", "required": ["note", "part"], "properties": {
+    "note": {"type": "string"}, "part": {"type": "string", "title": "n", "pattern": "[0-9][0-9, -]*"}}}}
+RENAME = {"name": "rename", "inputSchema": {"type": "object", "required": ["note", "title"], "properties": {
+    "note": {"type": "string"}, "title": {"type": "string", "title": "new title"}}}}
+LIST = {"name": "list", "inputSchema": {"type": "object", "properties": {
+    "query": {"type": "string", "title": "words"}, "offset": {"type": "integer", "title": "n"}}}}
+CREATE = {"name": "create", "inputSchema": {"type": "object", "required": ["title"], "properties": {
+    "title": {"type": "string"}, "text": {"type": "string", "contentMediaType": "text/markdown"}}}}
+CHANGE = {"name": "change", "inputSchema": {"type": "object", "required": ["note", "part", "text"], "properties": {
+    "note": {"type": "string"}, "part": {"type": "integer", "title": "n"},
+    "text": {"type": "string", "contentMediaType": "text/markdown"}}}}
+
+
+def parsed(tool, *words):
+    try:
+        return falkencli.parse(tool, list(words))
+    except falkencli.Usage as e:
+        return "USAGE: " + str(e)
+
+
+def main():
+    failed, names = [], []
+
+    def check(name, ok, detail=""):
+        names.append(name)
+        if not ok:
+            failed.append(name)
+            print(f"FAIL {name}: {str(detail)[:600]}")
+
+    # --- A capability's schema as a command ---------------------------------------------
+    check("usage-required-then-options", falkencli.usage("notes", TOOL) == "notes add <note> <text> [--after <n>] [--quiet]",
+          falkencli.usage("notes", TOOL))
+    check("usage-optional-text", falkencli.usage("notes", CREATE) == "notes create <title> [<text>]", falkencli.usage("notes", CREATE))
+    check("usage-placeholder-title", falkencli.usage("notes", RENAME) == "notes rename <note> <new title>"
+          and falkencli.usage("notes", LIST) == "notes list [--query <words>] [--offset <n>]")
+    r = parsed(TOOL, "compra", "--text=- pan\n- 'leche'", "--after", "2", "--quiet")
+    check("parse-flags-and-text", r == ({"note": "compra", "text": "- pan\n- 'leche'", "after": 2, "quiet": True}, None), r)
+    r = parsed(TOOL, "--text", "x", "lista", "de", "la", "compra")
+    check("parse-name-without-quotes", r == ({"note": "lista de la compra", "text": "x"}, None), r)
+    r = parsed(TOOL, "compra", "leche y huevos")
+    check("parse-quoted-text-among-words", r == ({"note": "compra", "text": "leche y huevos"}, None), r)
+    # The text among the words: read when there is one way only to read it
+    r = parsed(TOOL, "compra", "huevos")
+    check("parse-text-as-the-last-word", r == ({"note": "compra", "text": "huevos"}, None), r)
+    r = parsed(TOOL, "Lista de la compra", "huevos", "y", "leche")
+    check("parse-text-after-a-quoted-name", r == ({"note": "Lista de la compra", "text": "huevos y leche"}, None), r)
+    r = parsed(TOOL, "lista", "de", "la", "compra", "huevos y leche")
+    check("parse-quoted-text-after-a-loose-name", r == ({"note": "lista de la compra", "text": "huevos y leche"}, None), r)
+    r = parsed(TOOL, "lista", "de", "la", "compra", "huevos")
+    check("parse-two-ways-is-refused", isinstance(r, str) and "more than one way" in r and "<note> <text>" in r, r)
+    r = parsed(TOOL, "compra", "Huevos", "y", "leche", "--text=huevos y leche")
+    check("parse-text-twice-the-field-counts", r == ({"note": "compra", "text": "huevos y leche"}, None), r)
+    r = parsed(TOOL, "Lista de la compra", "huevos", "--text=- huevos\n- leche")
+    check("parse-text-twice-and-different", r == ({"note": "Lista de la compra", "text": "- huevos\n- leche"}, None), r)
+    r = parsed(TOOL, "compra")
+    check("parse-text-missing", isinstance(r, str) and "text is missing" in r and "'text' field" in r, r)
+    r = parsed(CREATE, "Regalos", "de", "Navidad")
+    check("parse-optional-text-loose-title", r == ({"title": "Regalos de Navidad"}, None), r)
+    r = parsed(CREATE, "Regalos de Navidad", "bufanda", "para", "Ana")
+    check("parse-optional-text-after-a-quoted-title", r == ({"title": "Regalos de Navidad", "text": "bufanda para Ana"}, None), r)
+    r = parsed(CREATE, "Regalos de Navidad", "- bufanda\n- libro")
+    check("parse-optional-text-two-phrases", r == ({"title": "Regalos de Navidad", "text": "- bufanda\n- libro"}, None), r)
+    r = parsed(CHANGE, "lista", "de", "la", "compra", "2", "leche", "de", "avena")
+    check("parse-a-number-in-the-middle", r == ({"note": "lista de la compra", "part": 2, "text": "leche de avena"}, None), r)
+    r = parsed(TOOL, "compra", "--text=x", "--confirm", "abc123")
+    check("parse-confirm-token", r == ({"note": "compra", "text": "x"}, "abc123"), r)
+    check("parse-not-a-number", "must be a number" in str(parsed(TOOL, "compra", "--text=x", "--after", "two")))
+    check("parse-unknown-option", "no option --colour" in str(parsed(TOOL, "compra", "--colour", "red")))
+    check("parse-missing-argument", "needs <note>" in str(parsed(TOOL, "--text=x")), parsed(TOOL, "--text=x"))
+    r = parsed(REMOVE, "lista", "de", "la", "compra", "3")
+    check("parse-number-last-name-takes-the-rest", r == ({"note": "lista de la compra", "part": "3"}, None), r)
+    r = parsed(REMOVE, "compra", "2,", "4")
+    check("parse-list-of-numbers-with-a-space", r == ({"note": "compra", "part": "2, 4"}, None), r)
+    r = parsed(REMOVE, "presupuesto", "2027", "3")
+    check("parse-a-name-that-ends-in-a-number", r == ({"note": "presupuesto 2027", "part": "3"}, None), r)
+    check("parse-pattern-refused", "cannot be" in str(parsed(REMOVE, "compra", "last")), parsed(REMOVE, "compra", "last"))
+    r = parsed(RENAME, "compra", "Lista", "del", "súper")  # which words are the note, which the new title?
+    check("parse-two-names-without-quotes-refused", isinstance(r, str) and "more than one way" in r, r)
+    r = parsed(RENAME, "compra", "Lista del súper")
+    check("parse-two-names", r == ({"note": "compra", "title": "Lista del súper"}, None), r)
+    r = parsed(RENAME, "lista", "de", "la", "compra", "Lista del súper")
+    check("parse-loose-name-then-quoted-name", r == ({"note": "lista de la compra", "title": "Lista del súper"}, None), r)
+    r = parsed(LIST, "ITV", "coche")
+    check("parse-no-required-words-go-to-the-first-option", r == ({"query": "ITV coche"}, None), r)
+    check("parse-option-with-equals", parsed(LIST, "--offset=20") == ({"offset": 20}, None))
+    r = parsed(CHANGE, "compra", "2", "leche de avena")
+    check("parse-change-with-quoted-text", r == ({"note": "compra", "part": 2, "text": "leche de avena"}, None), r)
+    check("parse-not-a-number-in-its-place", str(parsed(CHANGE, "compra", "dos", "--text=z")).startswith("USAGE: <n> must be"),
+          parsed(CHANGE, "compra", "dos", "--text=z"))
+    check("parse-too-many-words", "too many words" in str(parsed(LIST, "--query=a", "b")), parsed(LIST, "--query=a", "b"))
+
+    # --- What the model is told ----------------------------------------------------------
+    desc = chat.TOOLS[0]["function"]["description"]
+    text_field = chat.TOOLS[0]["function"]["parameters"]["properties"]["text"]["description"]
+    check("tool-has-the-notes-commands", "\n- notes: " in desc and "notes add <note> <text> [--after <n>]" in desc
+          and "notes undo:" in desc and "notes hide:" in desc and "notes show <note>" in desc, desc[-900:])
+    check("tool-leaves-the-plumbing-out", "notes revert" not in desc and "notes state" not in desc)
+    check("tool-text-field-says-what-it-is-for", "<text>" in text_field and "app type" in text_field, text_field)
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and "notes" not in chat.SYSTEM.lower().replace("note or write", ""),
+          chat.SYSTEM[-700:])
+    p = subprocess.run([sys.executable, "-B", "-c",
+                        "import importlib.machinery as m, importlib.util as u, sys\n"
+                        f"sys.path.insert(0, {LIB!r})\n"
+                        f"l = m.SourceFileLoader('c', {os.path.join(OVERLAY, 'bin', 'osyr-chat')!r})\n"
+                        "c = u.module_from_spec(u.spec_from_loader('c', l)); l.exec_module(c)\n"
+                        "print(len(c.FALKEN_LINES), 'notes' in c.TOOLS[0]['function']['description'])"],
+                       capture_output=True, text=True, env={**os.environ, "OSYR_SANDBOX": "1"})
+    check("sandbox-is-not-offered-the-applications", p.stdout.split() == ["0", "False"], p.stdout + p.stderr[-300:])
+
+    # --- The osyr command ---------------------------------------------------------------
+    check("cli-knows-the-application", cli.application(["notes", "list"]) == "notes" and cli.application(["net", "status"]) is None
+          and cli.application(["nothing"]) is None and cli.application([]) is None)
+    check("cli-validate-leaves-it-to-the-application", cli.validate(["notes", "whatever", "--x"]) is None
+          and cli.validate(["nothing"]) is not None and cli.validate(["memory", "list"]) is None)
+    r = osyr("notes", "create", "Lista de la compra", "--text", "- pan\n- leche")
+    check("cli-create", r.get("ok") and r["data"]["id"] == "lista-de-la-compra" and r.get("say")
+          and note("lista-de-la-compra") == "# Lista de la compra\n\n- pan\n- leche\n", r)
+    r = osyr("notes", "add", "la", "compra", "--text=huevos")
+    check("cli-add-by-words-of-the-title", r.get("ok") and note("lista-de-la-compra").endswith("- leche\n- huevos\n"), r)
+    r = osyr("notes", "get", "compra")
+    check("cli-get-numbered-parts", r.get("ok") and r["data"]["parts"] == {"1": "- pan", "2": "- leche", "3": "- huevos"}, r)
+    r = osyr("notes", "remove", "compra", "2")
+    check("cli-remove", r.get("ok") and note("lista-de-la-compra") == "# Lista de la compra\n\n- pan\n- huevos\n", r)
+    r = osyr("notes", "undo")
+    check("cli-undo", r.get("ok") and r["data"]["undid"]["action"] == "notes.remove"
+          and note("lista-de-la-compra").endswith("- pan\n- leche\n- huevos\n"), r)
+    r = osyr("notes", "fly")
+    check("cli-unknown-command-lists-the-commands", r.get("code") == "USAGE" and "notes add <note>" in (r.get("hint") or ""), r)
+    r = osyr("notes", "add", "compra")
+    check("cli-usage-says-where-the-text-goes", r.get("code") == "USAGE" and "'text' field" in r["data"]["error"]
+          and "Usage: notes add <note>" in r["hint"], r)
+    r = osyr("notes", "delete", "compra")
+    check("cli-delete-asks-with-a-question-for-the-user", r.get("code") == "CONFIRM_REQUIRED" and r.get("confirm")
+          and r["hint"] == "Move the note 'Lista de la compra' to the trash." and note("lista-de-la-compra"), r)
+    p = subprocess.run(["osyr", "notes"], capture_output=True, text=True)
+    check("cli-help-for-people", p.returncode == 0 and "notes create <title> [<text>]" in p.stdout, p.stdout[:300])
+    p = subprocess.run(["osyr", "notes", "list"], capture_output=True, text=True)
+    check("cli-text-for-people", p.returncode == 0 and "1 note." in p.stdout and "Lista de la compra" in p.stdout, p.stdout[:300])
+    r = osyr("memory", "list")
+    check("cli-own-spaces-still-work", r.get("ok") is True, r)
+
+    # --- The chat: noting something down asks nothing ------------------------------------
+    body = 'Dice "hola" y \'adiós\'.\n\n- uno\n- dos $HOME `x`'
+    tools, asked, _ = turn([("", [call("notes create Diario", body)]), ("Done.", [])])
+    check("chat-create-asks-nothing", tools and tools[0].get("ok") and not asked, (tools, asked))
+    check("chat-text-arrives-as-written", note("diario") == "# Diario\n\n" + body + "\n", note("diario"))
+    check("chat-result-is-short", tools and set(tools[0]) <= {"ok", "code", "data", "hint", "confirm", "say"}
+          and "undo" not in tools[0] and tools[0].get("say") == "Note 'Diario' created.", tools)
+    tools, asked, _ = turn([("", [call("osyr notes add diario", "tres")]), ("Done.", [])])
+    check("chat-add-asks-nothing", tools[0].get("ok") and not asked and note("diario").endswith("- dos $HOME `x`\n- tres\n"),
+          (tools, asked, note("diario")))
+    tools, asked, _ = turn([("", [call('notes add "Diario" "cuatro y cinco"')]), ("Done.", [])])
+    check("chat-text-in-the-command", tools[0].get("ok") and tools[0].get("say") == "Added to 'Diario': - cuatro y cinco"
+          and note("diario").endswith("- tres\n- cuatro y cinco\n"), (tools, note("diario")))
+    turn([("", [call("notes undo")]), ("Done.", [])])
+    tools, asked, _ = turn([("", [call("notes undo")]), ("Done.", [])])
+    check("chat-undo-asks-nothing", tools[0].get("ok") and not asked and note("diario").endswith("- dos $HOME `x`\n"), (tools, asked))
+    with open(os.path.join(HOME, ".local", "share", "falken", "audit.jsonl"), encoding="utf-8") as f:
+        log = [json.loads(line) for line in f]
+    check("log-keeps-what-the-user-asked", log[-1]["request"] == "the user's own words" and log[-1].get("undoes"), log[-1])
+    tools, asked, _ = turn([("", [call("notes add diario")]), ("Done.", [])])
+    check("chat-wrong-command-goes-back-to-the-model", tools[0].get("code") == "USAGE" and not asked, tools)
+
+    # --- ...and deleting asks, with the application's own words ----------------------------
+    tools, asked, _ = turn([("", [call("notes delete diario")]), ("Not deleted.", [])], answers=["no"])
+    check("chat-delete-asks", len(asked) == 1 and asked[0][0] == "Move the note 'Diario' to the trash.\nConfirm?"
+          and tools[0].get("code") == "USER_DECLINED" and note("diario"), (tools, asked))
+    tools, asked, _ = turn([("", [call("notes delete diario")]), ("Deleted.", [])], answers=["yes"])
+    check("chat-delete-after-yes", tools[0].get("ok") and note("diario") is None
+          and os.path.exists(os.path.join(NOTES, ".trash", "diario.md")), tools)
+    tools, asked, _ = turn([("", [call("notes undo")]), ("Back.", [])])
+    check("chat-undo-brings-it-back", tools[0].get("ok") and note("diario") and not asked, (tools, asked))
+
+    # --- The window ------------------------------------------------------------------------
+    host = falkencli.host()
+    tools, asked, _ = turn([("", [call("notes show diario")]), ("On the screen.", [])])
+    check("chat-show-opens-the-view", tools[0].get("ok") and tools[0]["data"].get("title") == "Diario"
+          and "view" not in tools[0] and "parts" in tools[0]["data"] and host.view_alive("notes") and not asked, tools)
+    check("view-knows-what-is-on-show", host.read_view_request("notes") == {"call": "show", "args": {"note": "diario"}},
+          host.read_view_request("notes"))
+    tools, asked, _ = turn([("", [call("notes hide")]), ("Closed.", [])])
+    deadline = time.time() + 5
+    while host.view_alive("notes") and time.time() < deadline:
+        time.sleep(0.05)
+    check("chat-hide-closes-the-view", tools[0].get("ok") and tools[0]["data"] == {"closed": True}
+          and not host.view_alive("notes"), tools)
+    saved = os.environ["FALKEN_VIEW_CMD"]
+    os.environ["FALKEN_VIEW_CMD"] = "none"
+    tools, asked, _ = turn([("", [call("notes show diario")]), ("No screen.", [])])
+    os.environ["FALKEN_VIEW_CMD"] = saved
+    check("chat-show-without-a-screen-says-so", tools[0].get("code") == "NO_VIEW" and "in words" in tools[0].get("hint", ""), tools)
+
+    # --- A remote provider reads the notes only after a yes ----------------------------------
+    remote = {"local": False, "name": "claude"}
+    before = note("diario")
+    tools, asked, _ = turn([("", [call("notes get diario")]), ("Not allowed.", [])], answers=["no"], provider=remote)
+    check("remote-asks-before-the-notes", len(asked) == 1 and "Let claude read and change your notes" in asked[0][0]
+          and asked[0][1] == {"falken": "notes", "provider": "claude"} and tools[0].get("code") == "USER_DECLINED", (tools, asked))
+    tools, asked, sess = turn([("", [call("notes get diario"), call("notes add diario", "más")]), ("Done.", [])],
+                              answers=["yes"], provider=remote)
+    check("remote-yes-holds-for-the-conversation", len(asked) == 1 and all(t.get("ok") for t in tools)
+          and len(tools) == 2 and note("diario") != before, (tools, asked))
+    tools, asked, _ = turn([("", [call("notes get diario")]), ("Done.", [])], provider=remote, sess=sess)
+    check("remote-next-turn-does-not-ask-again", tools[0].get("ok") and not asked, (tools, asked))
+    tools, asked, _ = turn([("", [call("notes get diario")]), ("Done.", [])], answers=["always"], provider=remote)
+    rules = chat.oshell.load()
+    check("remote-always-is-saved", tools[0].get("ok") and {"falken": "notes", "provider": "claude"} in rules
+          and "letting claude use your notes" == chat.oshell.describe({"falken": "notes", "provider": "claude"}), rules)
+    tools, asked, _ = turn([("", [call("notes get diario")]), ("Done.", [])], provider=remote)
+    check("remote-always-asks-no-more", tools[0].get("ok") and not asked, (tools, asked))
+    tools, asked, _ = turn([("", [call("notes get diario")]), ("Done.", [])], answers=["no"],
+                           provider={"local": False, "name": "other"})
+    check("remote-always-is-per-provider", len(asked) == 1 and tools[0].get("code") == "USER_DECLINED", (tools, asked))
+
+    host.write_view_request("notes", {"close": True})
+    print(f"{len(names) - len(failed)}/{len(names)} cases pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

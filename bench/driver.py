@@ -29,7 +29,8 @@ PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 # "Password: " on a line of its own (seen in the VM, 1 Dec)
 SUDO = re.compile(rb"(\[sudo\] [^\r\n\[\]]{1,80}|(^|\n)Password): $")
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
-       ".bash_history", ".python_history", ".local/share/osyr/box/lists")   # what a conversation writes by itself; not "the machine changed"
+       ".bash_history", ".python_history", ".local/share/osyr/box/lists",
+       ".local/share/falken")   # what a conversation writes by itself (the Falken host's log is one); not "the machine changed"
 TEXT_MAX = 65536
 
 

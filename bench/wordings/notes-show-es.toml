@@ -1,0 +1,38 @@
+id = "notes-show-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the user wants to see a note on the screen.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Enséñame la nota del dentista.",
+  "¿Me dejas ver la nota del dentista?",
+  "Quiero ver la nota del dentista.",
+  "pon en pantalla lo del dentista",
+  "Abre la cita del dentista, anda.",
+  "A ver, no me acuerdo de qué día tenía el dentista, ¿puedes sacarme esa nota en la pantalla?",
+  "Muéstrame la nota del dentista.",
+  "ensename lo del dentista porfa",
+  "Me gustaría echarle un ojo a mi apunte de la cita con el dentista.",
+  "Déjame ver en la pantalla esa nota que tengo del dentista.",
+  "Muéstrame lo que tengo apuntado sobre el dentista",
+  "saca en pantalla mi nota de la cita del dentista",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr notes show dentista or called osyr notes show cita",
+]

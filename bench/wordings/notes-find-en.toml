@@ -1,0 +1,38 @@
+id = "notes-find-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a fact the user wrote down somewhere; they do not say in which note.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "What's my number plate?",
+  "Can you tell me the plate number of my car? I wrote it down somewhere.",
+  "whats the licence plate of my car",
+  "Look through my notes for the car's number plate.",
+  "I can't remember my plate, have I got it written down anywhere?",
+  "I want to know my car's plate number",
+  "What plate does my car have?",
+  "car plate number",
+  "I need the licence plate for a form, I noted it down somewhere, can you dig it up?",
+  "hey what was the plate i put down for the car",
+  "Find me the number plate, would you?",
+  "Could you check which plate I put in my notes?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions 4821",
+]

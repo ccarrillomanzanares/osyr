@@ -40,6 +40,9 @@ bindsym $mod+d exec wmenu-run -f "DejaVu Sans Mono 10" -N 000000 -n 00ff66 -S 00
 # in tabs, so the chat stays on 1.
 bindsym $mod+o exec osyr-web-prompt
 for_window [app_id="(?i)cog"] move container to workspace number 2, workspace number 2, layout tabbed
+# The windows of the agent's applications (Falken views: what the user asked to see) open
+# beside what is there and leave the keyboard where it was: the user goes on talking.
+no_focus [app_id="falken-view"]
 bindsym $mod+Shift+q kill
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit

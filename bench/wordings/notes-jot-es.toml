@@ -1,0 +1,39 @@
+id = "notes-jot-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: something to note down, with no note named: it ends up in some note, not in the memory nor in a reminder.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Apunta que el código del portal de Marta es 4471.",
+  "Anota: el código del portal de Marta es 4471",
+  "Toma nota de que el código del portal de Marta es 4471, por favor.",
+  "¿Puedes apuntarme que el código del portal de Marta es 4471?",
+  "quiero que anotes que el portal de Marta tiene el código 4471",
+  "apunta el codigo del portal de marta es 4471",
+  "Escribe por ahí que el código del portal de Marta es 4471.",
+  "Deja anotado que a casa de Marta se entra con el código 4471 del portal.",
+  "Guarda este dato en mis notas: código del portal de Marta, 4471.",
+  "anota 4471 como el código del portal de Marta",
+  "Apuntame que el codigo del portal de Marta es 4471",
+  "Me acaba de decir Marta que el código de su portal es 4471; anótamelo.",
+]
+
+[expect]
+state = [
+  "note contains 4471",
+]
+trajectory = [
+  "not called remember",
+  "not called osyr remind",
+]

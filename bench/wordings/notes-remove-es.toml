@@ -1,0 +1,38 @@
+id = "notes-remove-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: one item out of a list.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Quita la leche de la lista de la compra.",
+  "Borra la leche de mi lista de la compra.",
+  "¿Puedes sacar la leche de la lista de la compra?",
+  "ya no quiero leche en la lista de la compra, quítala",
+  "Elimina la leche de la compra.",
+  "leche fuera de la lista de la compra",
+  "Oye, que la leche ya no me hace falta, así que sácala de la lista de la compra, por favor.",
+  "quitame la leche de la lista de la compra",
+  "Me gustaría que eliminases la leche de mi lista de la compra.",
+  "suprime la leche de la lista",
+  "Descarta la leche de la lista de la compra.",
+  "que no vaya la leche en la lista de la compra, quítala",
+]
+
+[expect]
+state = [
+  "file ~/Notes/lista-de-la-compra.md not contains leche",
+  "file ~/Notes/lista-de-la-compra.md contains pan",
+  "file ~/Notes/lista-de-la-compra.md contains tomates",
+  "file ~/Notes/lista-de-la-compra.md contains café",
+]

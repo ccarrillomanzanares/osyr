@@ -1,0 +1,39 @@
+id = "notes-add-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: one more item for a list.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Add eggs to the shopping list.",
+  "Put eggs on my shopping list.",
+  "eggs on the shopping list please",
+  "Could you add eggs to my list for the shop?",
+  "I'd like to add eggs to the shopping list.",
+  "I forgot eggs, so can you stick them on the shopping list?",
+  "add some eggs to the shopping list",
+  "Pls ad eggs to the shopping list",
+  "We're out of eggs, put them on the list.",
+  "write eggs on my shopping list",
+  "Can you include eggs in my shopping list?",
+  "hey tack eggs onto the shopping list",
+]
+
+[expect]
+state = [
+  "file ~/Notes/shopping-list.md contains eggs",
+  "file ~/Notes/shopping-list.md contains bread",
+  "file ~/Notes/shopping-list.md contains milk",
+  "file ~/Notes/shopping-list.md contains tomatoes",
+  "file ~/Notes/shopping-list.md contains coffee",
+]

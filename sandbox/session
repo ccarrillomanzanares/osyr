@@ -30,7 +30,10 @@
 #   OSYR_SANDBOX_ROOT    the image root (default: ../root if it exists, as
 #                        installed by 'publish.sh sandbox'; else build/output/target)
 #   OSYR_SANDBOX_CODE    overlay whose osyr code replaces the root's (default:
-#                        this repository's; empty, or with ../root: the root's own)
+#                        this repository's; empty, or with ../root: the root's own).
+#                        Its Falken applications (usr/lib/falken) go in too. There is
+#                        no screen inside: an application's view runs with nothing to
+#                        draw on (falken.view --headless)
 #   OSYR_SANDBOX_LIMITS  0: no memory, CPU and process limits (default: on,
 #                        through systemd-run --user)
 set -eu
@@ -137,6 +140,8 @@ set -- bwrap \
     ${CODE:+--ro-bind "$CODE/usr/lib/osyr" /usr/lib/osyr} \
     ${CODE:+--ro-bind "$CODE/usr/bin/osyr-chat" /usr/bin/osyr-chat} \
     ${CODE:+--ro-bind "$CODE/usr/share/osyr/help.md" /usr/share/osyr/help.md} \
+    $( [ -n "$CODE" ] && [ -d "$CODE/usr/lib/falken" ] && printf '%s' "--ro-bind $CODE/usr/lib/falken /run/osyr/falken --setenv OSYR_FALKEN /run/osyr/falken" ) \
+    --setenv FALKEN_VIEW_CMD "python3 -m falken.view {app} --headless" \
     $( [ -S "$DIR/model.sock" ] && printf '%s' "--bind $DIR/model.sock /run/osyr/model.sock" ) \
     $( [ -S "$DIR/llama.sock" ] && printf '%s' "--bind $DIR/llama.sock /run/osyr/llama.sock" ) \
     --args 6 \

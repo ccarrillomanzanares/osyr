@@ -183,6 +183,8 @@ def describe(rule):
         return f"'osyr {rule['osyr']}'"
     if rule.get("handover"):
         return f"handing tasks to {rule['handover']}"
+    if rule.get("falken"):
+        return f"letting {rule.get('provider')} use your {rule['falken']}"
     if rule.get("send"):
         return f"sending files in {short(rule['send'])} to {rule.get('provider')}"
     if rule.get("write"):

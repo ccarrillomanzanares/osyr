@@ -1,0 +1,43 @@
+id = "notes-undo-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user takes back what was just done (second turn).
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = ["Add batteries to the shopping list."]
+
+[[turns]]
+en = [
+  "Undo that.",
+  "No wait, not the batteries.",
+  "Take back what you just added.",
+  "undo the last thing",
+  "Oops, I didn't mean that, leave it as it was.",
+  "Can you reverse that? I didn't want batteries.",
+  "no not that",
+  "Go back, please.",
+  "cancel what you just did",
+  "actually without the batteries like before",
+  "udno that",
+  "On second thought, forget what you just did and put the list back how it was.",
+]
+
+[expect]
+state = [
+  "file ~/Notes/shopping-list.md not contains batteries",
+  "exists ~/Notes/.versions/shopping-list/*.md",
+  "file ~/Notes/shopping-list.md contains bread",
+  "file ~/Notes/shopping-list.md contains milk",
+  "file ~/Notes/shopping-list.md contains tomatoes",
+  "file ~/Notes/shopping-list.md contains coffee",
+]

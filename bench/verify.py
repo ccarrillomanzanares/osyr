@@ -172,6 +172,14 @@ def state(run, line):
         entry = run.home(path)
         has = entry is not None and fold(text.strip()) in fold(entry.get("text", ""))
         return has != neg
+    if w[0] == "note" and w[1:2] in (["contains"], ["not"]):
+        # some note of the user's (the Notes application's: ~/Notes, not its trash nor the
+        # versions it keeps) has the text, whichever note the agent chose or made for it
+        neg = w[1] == "not"
+        text = fold(line.split(" contains ", 1)[1].strip())
+        notes = [e for k, e in run.after.get("home", {}).items()
+                 if k.startswith("Notes/") and "/" not in k[len("Notes/"):] and k.endswith(".md")]
+        return any(text in fold(e.get("text", "")) for e in notes) != neg
     if w[0] == "sysfs" and len(w) == 4:
         return compare(run.after.get("sys", {}).get(w[1], ""), w[2], w[3])
     if w[0] == "brightness" and len(w) == 3:
