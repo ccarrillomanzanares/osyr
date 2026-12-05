@@ -296,7 +296,7 @@ TOOLS = [
             "- app type <id>: type the 'text' field into that open program | app key <id> <keys...>: press "
             "keys, e.g. ctrl+s enter tab (the user is asked each time; you cannot see the window)\n"
             "- doc <english words>: the OSYR help on a subject; use it before explaining how to do "
-            "something in OSYR\n"
+            "something in OSYR | doc changes [vX.Y.Z]: which OSYR version this is and what it brought\n"
             "- memory list: what you remember about the user | memory forget <n|all> | "
             "memory chats [words]: earlier conversations, newest first | memory chat <n>: read one\n"
             "- web open <address or search words>: open it in the browser and read it | web read [--more] | "

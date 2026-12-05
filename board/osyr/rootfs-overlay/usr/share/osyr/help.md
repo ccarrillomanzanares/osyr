@@ -103,6 +103,7 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells you
 - Something went wrong? `/update undo` goes back to what you had before the last update.
 - In a terminal: `sudo osyr update apply` and `undo`; `sudo osyr update image check|apply|rollback` (whole versions) and `sudo osyr update code check|apply|rollback` (code only). Turn the daily check off: `AUTO_CHECK=no` in `/etc/osyr/update.conf`.
 - Running from the USB, new versions are not installed: download the new image from ccmai.org/osyr.
+- Which version is this, and what did it bring? Ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.36.0`).
 
 ## The web browser
 
