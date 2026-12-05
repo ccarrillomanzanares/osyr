@@ -157,7 +157,7 @@ def free_workspace():
 
 def window_nodes(app):
     """The sway windows of this application (nodes of the tree, each with its workspace
-    number as "ws"): those of its processes, and those that carry its name (a program
+    number as "ws", and "floating" for a dialog): those of its processes, and those that carry its name (a program
     started by a script has another process name) on its side of the fence. The box may
     hold a program the system has too, like the terminal."""
     out = sway("-t", "get_tree")
@@ -168,19 +168,20 @@ def window_nodes(app):
     in_box = box_processes()
     boxed, mine = {pid for pid, _ in in_box}, set(pids(app, in_box))
     want = {app["id"].lower(), binary(app).lower(), app["id"].lower().split(".")[-1]}
-    found, stack = [], [(tree, None)]
+    found, stack = [], [(tree, None, False)]
     while stack:
-        n, ws = stack.pop()
+        n, ws, floating = stack.pop()
         if n.get("type") == "workspace":
             ws = n.get("num")
-        stack += [(c, ws) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
+        stack += [(c, ws, floating) for c in n.get("nodes", [])]
+        stack += [(c, ws, True) for c in n.get("floating_nodes", [])]
         pid = n.get("pid")
         if not pid:
             continue
         name = (n.get("app_id") or (n.get("window_properties") or {}).get("class") or "").lower()
         named = name in want and (pid in boxed) == (app["where"] == "box")
         if pid in mine or named:
-            found.append(dict(n, ws=ws))
+            found.append(dict(n, ws=ws, floating=floating))
     return found
 
 

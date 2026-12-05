@@ -110,6 +110,22 @@ def focus(con):
     return False
 
 
+def pick(wins):
+    """The window of the application that takes the keys: the one with the focus; else its newest
+    dialog (a "Save as" box sits over the main window, which takes no keys meanwhile); else the first."""
+    dialogs = sorted((w for w in wins if w.get("floating")), key=lambda w: w.get("id") or 0)
+    return next((w for w in wins if w.get("focused")), dialogs[-1] if dialogs else wins[0])
+
+
+def after(app, win, before_ids):
+    """What the keys left behind, read after them: the window's title now, and the title of a
+    window of the application that was not there before (a dialog the keys opened), or None."""
+    wins = apps.window_nodes(app)
+    now = next((w.get("name") or "" for w in wins if w.get("id") == win["id"]), None)
+    new = [w for w in wins if w.get("id") not in before_ids]
+    return now, ((pick(new).get("name") or "a window with no title") if new else None)
+
+
 def target(args):
     """(application, window, None) or (None, None, the failure)."""
     app, several = apps.find(args.app)
@@ -121,7 +137,7 @@ def target(args):
     if not wins:
         return None, None, fail("APP_NOT_RUNNING", f"It has no window. Open it first: osyr app run {app['id']}",
                                 {"id": app["id"]}, text=f"{app['name']} is not open.")
-    win = next((w for w in wins if w.get("focused")), wins[0])
+    win = pick(wins)
     title = win.get("name") or ""
     if app.get("terminal") or TERMINAL.search(app["id"]) or TERMINAL.search(win.get("app_id") or ""):
         return None, None, fail("TYPE_REFUSED", "Terminals are not driven by keyboard: they would run commands "
@@ -187,16 +203,26 @@ def act(args, what, wargs, secret, done, hint_of):
             apps.sway(f"[con_id={before}]", "focus")
         return fail("APP_NOT_FOCUSED", f"The window did not take the focus, so nothing was typed. Try once more; "
                     f"if it fails again, tell the user to click on {app['name']}.", {"id": app["id"]})
+    seen = {w.get("id") for w in apps.window_nodes(app)}
     err = wtype(wargs)
     time.sleep(LOOK_SECONDS)
     if before and before != win["id"]:
         apps.sway(f"[con_id={before}]", "focus")
     if err:
         return fail("TYPE_FAILED", "Typing failed; tell the user.", {"id": app["id"], "error": err[:200]})
-    data = {"id": app["id"], "title": title, **done[1]}
+    # The title is read again: the one from before the keys says nothing about what they did
+    now, opened = after(app, win, seen)
+    data = {"id": app["id"], "title": now if now is not None else "", **done[1]}
+    if now is None:
+        data["closed"] = True     # the window the keys went to is gone (a dialog that was accepted)
+    if opened:
+        data["opened"] = opened
     if ws:
         data["workspace"] = ws
-    return Result(data=data, text=done[0].format(name=app["name"]), hint=hint_of(ws))
+    hint = hint_of(ws)
+    if opened:
+        hint = f"A window of {app['name']} opened: «{opened}». The next keys go to it. " + (hint or "")
+    return Result(data=data, text=done[0].format(name=app["name"]), hint=hint.strip() or None)
 
 
 def type_text(args):
