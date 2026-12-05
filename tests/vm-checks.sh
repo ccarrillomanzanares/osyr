@@ -135,8 +135,10 @@ fi
 # cases (unencrypted: password at start; encrypted: automatic once) are checked by tests/run.py on the disk
 [ -x /usr/lib/osyr/osyr-getty ] && [ "$(/usr/lib/osyr/osyr-getty --decide)" = "autologin osyr" ] && [ ! -e /etc/osyr/install.conf ] \
     && pass login-stick-decision || fail login-stick-decision "$(/usr/lib/osyr/osyr-getty --decide 2>&1)"
-ps -eo args | grep -q '[a]getty.*--autologin osyr.*tty1' && [ ! -e /run/osyr/autologin-done ] \
-    && pass login-stick-automatic || fail login-stick-automatic "$(ps -eo args | grep '[a]getty' | tr '\n' ' ')"
+# (once the login is done there is no agetty left on tty1: what shows it is the session it opened)
+[ "$(ps -o user= -t tty1 | sort -u | tr -d ' \n')" = osyr ] && ! ps -eo args | grep -q '[a]getty.*tty1' \
+    && [ ! -e /run/osyr/autologin-done ] \
+    && pass login-stick-automatic || fail login-stick-automatic "$(ps -o user=,args= -t tty1 | tr '\n' ' ')"
 [ "$(systemctl show getty@tty1 -p ExecStart --value | grep -c 'osyr-getty')" -ge 1 ] && pass login-getty-wrapper || \
     fail login-getty-wrapper "$(systemctl show getty@tty1 -p ExecStart --value | cut -c1-200)"
 
