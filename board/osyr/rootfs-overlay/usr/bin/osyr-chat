@@ -227,7 +227,7 @@ APPS_TEXT = "" if not APPS else (
     "show it or open it, put it on their screen" + tools_for("show") + ": telling it is not showing it. "
     "When they ask what it says, tell it in words. When they ask about the applications themselves "
     "(what they are, what Falken is, what you can do with them), that is OSYR's help, not something of "
-    "theirs to search for: osyr doc notes." + "".join(" " + n for n in APP_NOTES))
+    "theirs to search for: osyr doc falken." + "".join(" " + n for n in APP_NOTES))
 if APPS:
     SYSTEM += APPS_TEXT
 # A small model asked for a fact of the user's looks at the screen (minutes, on a laptop's CPU):
