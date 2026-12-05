@@ -47,7 +47,7 @@ def backlight():
 
 def set_value(dev, value):
     rc = subprocess.run(
-        ["busctl", "--system", "call", "org.freedesktop.login1",
+        ["busctl", "--system", "--", "call", "org.freedesktop.login1",
          "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session",
          "SetBrightness", "ssu", "backlight", dev["device"], str(value)],
         capture_output=True).returncode

@@ -52,7 +52,8 @@ def unwrap(v):
 
 
 def busctl(*args, timeout=15):
-    rc, out, err = run(["busctl", "--system", "--json=short", *args], timeout=timeout)
+    # ("--": a name or a path that begins with a dash is not read as an option of busctl)
+    rc, out, err = run(["busctl", "--system", "--json=short", "--", *args], timeout=timeout)
     if rc != 0:
         return None
     try:
