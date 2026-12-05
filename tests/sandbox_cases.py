@@ -178,9 +178,42 @@ P""")
                        "python3 -c 'import os; print(os.cpu_count())'")
     check("pretend-computer", out.split()[0] == "4" and " 16" in out.splitlines()[1][:20] + " 16"
           and 15000000 < int(out.split()[2]) < 17000000 and out.split()[-1] == "4", out)
+    out = session(tmp, "cat /proc/version /proc/cmdline /proc/diskstats | wc -c; cat /proc/loadavg; uptime")
+    check("proc-of-the-server-covered", out.split("\n")[0] == "0" and out.split("\n")[1].startswith("0.10 0.10 0.10 "), out)
+    check("uptime-still-runs", "load average: 0.10, 0.10, 0.10" in out, out)
     # Each session starts from scratch
     again = session(tmp, "ls $HOME/big 2>&1; osyr --json ui brightness")
     check("starts-clean", "No such file" in again and '"percent": 50' in again, again)
+
+
+def crash_handler(tmp):
+    """No crash handler outside the wall: the core limit is 1 byte, and the launcher and the installer
+    refuse to go on while the kernel's core pattern is a pipe."""
+    out = session(tmp, "grep 'Max core file size' /proc/self/limits")
+    check("core-limit-one-byte", out.split()[-3:] == ["1", "1", "bytes"], out)
+    pipe = os.path.join(tmp, "core_pattern")
+    with open(pipe, "w") as f:
+        f.write("|/usr/share/apport/apport %p\n")
+    bin_dir = os.path.join(tmp, "fakebin")
+    os.makedirs(bin_dir)
+    with open(os.path.join(bin_dir, "sudo"), "w") as f:     # a stray run of the installer would stop here
+        f.write("#!/bin/sh\nexit 99\n")
+    os.chmod(os.path.join(bin_dir, "sudo"), 0o755)
+    env = dict(os.environ, PATH=bin_dir + ":" + os.environ["PATH"])
+    for name, script, args, code in (("session", "session", [tmp], 2), ("install", "install.sh", [], 1)):
+        src = open(f"{ROOT}/sandbox/{script}").read()
+        copy = src.replace("/proc/sys/kernel/core_pattern", pipe)
+        check(f"{name}-refuses-piped-core-pattern-setup", copy != src, "pattern path not found")
+        if copy == src:
+            continue
+        path = os.path.join(tmp, f"piped-{name}")      # it stops before it reads anything beside itself
+        with open(path, "w") as f:
+            f.write(copy)
+        os.chmod(path, 0o755)
+        p = subprocess.run([path] + args, capture_output=True, text=True, timeout=60, env=env,
+                           stdin=subprocess.DEVNULL)
+        check(f"{name}-refuses-piped-core-pattern", p.returncode == code and "core_pattern" in p.stderr,
+              (p.returncode, p.stderr))
 
 
 def admin(tmp):
@@ -1090,6 +1123,7 @@ def main():
             drives(tmp)
             box(tmp)
             isolation(tmp)
+            crash_handler(tmp)
             service(tmp)
         else:
             print("sandbox cases: no built image root, session cases skipped")

@@ -24,6 +24,10 @@ WEB=${OSYR_WEB:-/var/www/ccmai.org/osyr}
 SRC_ROOT=$REPO/build/output/target
 OVERLAY=$REPO/board/osyr/rootfs-overlay
 
+case "$(cat /proc/sys/kernel/core_pattern 2>/dev/null)" in
+    '|'*) echo "install: kernel.core_pattern starts with '|': a crash inside a session would start the crash handler outside the wall." >&2
+          echo "install: set a plain pattern first (for example 'kernel.core_pattern=core' in /etc/sysctl.d/) and run again." >&2; exit 1 ;;
+esac
 [ -x "$SRC_ROOT/usr/bin/python3" ] || { echo "install: no image root in $SRC_ROOT (run 'make')" >&2; exit 1; }
 command -v bwrap >/dev/null || { echo "install: bwrap is not installed" >&2; exit 1; }
 
@@ -34,6 +38,19 @@ done
 # The sessions' limits are scopes of their user's own systemd
 sudo loginctl enable-linger osyr-sandbox
 
+# Rare network protocols and terminal line disciplines that nothing here uses: the kernel does not
+# load their modules on a program's request (an 'install' line also stops an explicit modprobe)
+sudo tee /etc/modprobe.d/osyr-sandbox.conf >/dev/null <<EOF
+# Written by sandbox/install.sh
+install tipc /bin/false
+install sctp /bin/false
+install l2tp_ip /bin/false
+install l2tp_ip6 /bin/false
+install kcm /bin/false
+install af_alg /bin/false
+install n_hdlc /bin/false
+EOF
+
 sudo install -d -m 0755 "$DEST" "$DEST/tests" "$ETC"
 sudo rsync -a --delete --chown=root:root --exclude '/usr/share/osyr/models/*' "$SRC_ROOT/" "$DEST/root/"
 sudo rsync -a --delete --chown=root:root "$OVERLAY/usr/lib/osyr/" "$DEST/root/usr/lib/osyr/"
@@ -43,6 +60,14 @@ sudo find "$DEST/root" -name __pycache__ -prune -exec rm -rf {} +
 # Nothing of the build machine goes in: the upload token is this machine's
 sudo rm -f "$DEST/root/etc/osyr/diag.token"
 sudo touch "$DEST/root/etc/osyr/diag.token"
+# The build folder's set-uid programs are not kept as root's (a session cannot use them anyway),
+# and nobody but root can write in the copy (the sticky folders, /tmp and the like, stay as they are)
+sudo find "$DEST/root" ! -type l ! -perm -1000 -exec chmod u-s,g-s,go-w {} +
+if [ -n "$(sudo find "$DEST/root" -perm /6000 -print -quit)" ]; then
+    echo "install: set-uid or set-gid files are left in $DEST/root:" >&2
+    sudo find "$DEST/root" -perm /6000 >&2
+    exit 1
+fi
 sudo rsync -a --delete --chown=root:root --exclude __pycache__ --exclude install.sh "$HERE/" "$DEST/sandbox/"
 sudo rsync -a --delete --chown=root:root --exclude __pycache__ "$REPO/tests/doubles/" "$DEST/tests/doubles/"
 sudo chmod -R a+rX,go-w "$DEST/sandbox" "$DEST/tests"
@@ -106,6 +131,15 @@ RuntimeDirectoryMode=0750
 LogsDirectory=osyr-sandbox
 LogsDirectoryMode=0750
 # The sessions start through sudo, so no NoNewPrivileges here; the rest is closed
+# (the sessions themselves are scopes of their user's manager, so the limits below are the service's own)
+MemoryMax=1G
+TasksMax=512
+# (the model server is reached on this machine's loopback; nothing else is needed)
+IPAddressDeny=any
+IPAddressAllow=localhost
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
 ProtectSystem=strict
 # (not ProtectHome: it hides /run/user, where the sessions reach their systemd)
 InaccessiblePaths=/home /root
@@ -121,6 +155,18 @@ LimitNOFILE=4096
 [Install]
 WantedBy=multi-user.target
 EOF
+# The sessions as a whole: all of them run under one account, whose slice has no limit of its own.
+# Each session may use 1 GiB and 256 tasks (sandbox/session); the slice gets room for every place and a little more
+places=$(sudo python3 -c "import json; print(int(json.load(open('$ETC/config.json')).get('sessions', 3)))")
+uid=$(id -u osyr-sandbox)
+sudo install -d -m 0755 "/etc/systemd/system/user-$uid.slice.d"
+sudo tee "/etc/systemd/system/user-$uid.slice.d/50-osyr-sandbox.conf" >/dev/null <<EOF
+# Written by sandbox/install.sh: the sessions' account as a whole
+[Slice]
+MemoryMax=$((places + 1))G
+MemorySwapMax=0
+TasksMax=$((places * 256 + 256))
+EOF
 sudo systemctl daemon-reload
 sudo systemctl enable osyr-sandbox.service >/dev/null 2>&1
 sudo systemctl restart osyr-sandbox.service
@@ -132,6 +178,8 @@ sudo install -m 0644 "$REPO"/web/try/vendor/* "$WEB/try/vendor/"
 sleep 1
 systemctl is-active --quiet osyr-sandbox.service || { echo "install: the service did not start:" >&2
     sudo journalctl -u osyr-sandbox.service -n 20 --no-pager >&2; exit 1; }
+# How closed the unit is (an overview, not a gate)
+systemd-analyze security osyr-sandbox.service --no-pager 2>/dev/null | tail -n 1 || true
 curl -fsS "http://127.0.0.1:$(sudo python3 -c "import json; print(json.load(open('$ETC/config.json')).get('port', 8095))")/status"
 echo
 echo "SANDBOX INSTALLED in $DEST ($(cat "$DEST/commit")). The web server needs, once, in the site's settings:"

@@ -37,6 +37,10 @@ set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$HERE")
+# A crash handler given as a pipe is started by the kernel, outside the wall: not with one
+case "$(cat /proc/sys/kernel/core_pattern 2>/dev/null)" in
+    '|'*) echo "session: kernel.core_pattern starts with '|' (a crash handler); set it to a plain name" >&2; exit 2 ;;
+esac
 if [ -d "$REPO/root" ]; then
     ROOT=${OSYR_SANDBOX_ROOT:-$REPO/root}
     CODE=${OSYR_SANDBOX_CODE-}
@@ -100,6 +104,11 @@ exec 8<<EOF
 $(python3 "$REPO/tests/doubles/hw.py" --proc meminfo)
 EOF
 
+# The server's own load, over the host's in /proc
+exec 9<<EOF
+0.10 0.10 0.10 1/60 100
+EOF
+
 # The system-call filter, as a descriptor too
 filter=$(mktemp)
 python3 "$HERE/seccomp.py" > "$filter"
@@ -112,6 +121,8 @@ set -- bwrap \
     $( [ "$SYSTEM" = 1 ] && printf '%s' "--overlay-src $ROOT --tmp-overlay /" || printf '%s' "--ro-bind $ROOT /" ) \
     --proc /proc --dev /dev \
     --ro-bind-data 7 /proc/cpuinfo --ro-bind-data 8 /proc/meminfo \
+    --ro-bind-data 9 /proc/loadavg --ro-bind /dev/null /proc/version --ro-bind /dev/null /proc/cmdline \
+    --ro-bind /dev/null /proc/diskstats \
     --size 134217728 --tmpfs /tmp --size 33554432 --tmpfs /run --size 67108864 --tmpfs /dev/shm \
     --dir /run/user/1000 --dir /run/osyr/hw \
     --size "$((HOME_MB * 1048576))" --tmpfs /home/osyr \
@@ -153,6 +164,8 @@ more=$(mktemp)
 exec 6<"$more"
 rm -f "$more"
 
+# The core limit is fixed at 1 byte, soft and hard: the kernel's own sign for "start no crash handler"
+set -- prlimit --core=1:1 -- "$@"
 set -- timeout --foreground --kill-after=10 "$((MINUTES * 60))" "$@"
 if [ "${OSYR_SANDBOX_LIMITS:-1}" != 0 ]; then
     # Started by a service through sudo there is no session: the user's own manager is asked
