@@ -446,6 +446,30 @@ def main():
     built("2026-11-13T17:31:53Z")
     check("old-history-not-back", not image.is_newer(old2, new2))
     check("unknown-base-not-back", not image.is_newer(new1, missing))
+
+    # apply installs the manifest that was checked: a server that answers differently the second
+    # time is not asked a second time
+    import types
+    served = []
+    def one_more():
+        served.append({"VERSION": f"v{len(served) + 1}", "COMMIT": f"{len(served) + 1:040d}", "IMAGE_SIZE": "1"})
+        return served[-1]
+    keep = {n: getattr(image, n) for n in ("need_root", "state", "latest", "installed_image", "is_newer",
+                                           "plan", "files_estimate")}
+    image.need_root = lambda action: None
+    image.state = lambda: ("sig", "a", "b")
+    image.latest = one_more
+    image.installed_image = lambda: None
+    image.is_newer = lambda new, base: True
+    image.plan = lambda m, check_hash=True: m
+    image.files_estimate = lambda m: None
+    try:
+        r = image.image_apply(types.SimpleNamespace(confirm=None, json=True))
+    finally:
+        for n, f in keep.items():
+            setattr(image, n, f)
+    check("apply-one-manifest", len(served) == 1 and r.code == "CONFIRM_REQUIRED"
+          and r.confirm == image.token_for(served[0], "b"), (len(served), r.code))
     built(None)
     try:
         image.is_newer(new2, missing)

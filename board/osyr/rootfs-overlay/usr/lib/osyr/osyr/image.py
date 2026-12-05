@@ -655,6 +655,9 @@ def state():
     return sig, cur, slots.other(cur)
 
 
+checked = {}   # the manifest the last image_check() verified and compared
+
+
 def image_check(args):
     r = need_root("check")
     if r:
@@ -671,6 +674,7 @@ def image_check(args):
     except (ImageError, code.NoRelease, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         return fail("UPDATE_IMAGE_CHECK_FAILED", "Check the network with: osyr net status",
                     {"error": str(e)}, text=f"Could not check for a new OSYR version: {e}")
+    checked["manifest"] = m   # what apply installs is this one, the one that was just judged
     data = {"version": m["VERSION"], "commit": m["COMMIT"], "installed": base, "slot": cur,
             "target": target, "download": int(plan(m, check_hash=False)["IMAGE_SIZE"])}
     if not newer:
@@ -1001,8 +1005,8 @@ def image_apply(args):
         return res
     try:
         sig, cur, target = state()
-        m = latest()  # (another download: the wifi may fail right now)
-    except (slots.SlotError, ImageError, OSError) as e:
+        m = checked.pop("manifest")  # the manifest image_check() judged, not a second download
+    except (slots.SlotError, ImageError, OSError, KeyError) as e:
         return fail("UPDATE_IMAGE_CHECK_FAILED", text=f"Could not check the new version: {e}")
     token = token_for(m, target)
     msg = [res.text,
