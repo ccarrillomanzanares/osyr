@@ -1,12 +1,17 @@
 """osyr bt — Bluetooth: headphones, speakers, keyboards and mice.
 
 BlueZ over D-Bus with busctl (JSON), like wifi with iwd. Connecting pairs the
-device, marks it as trusted (it reconnects by itself) and connects it.
+device, marks it as trusted (it reconnects by itself) and connects it. A device is
+found by its address or its name; if more than one fits, nothing is picked (anyone in
+radio reach can give their device the same name). A device never paired before is only
+paired after a yes to a question that shows its name, address and kind. A device that
+also says it is a keyboard is not trusted and only its sound is connected.
 PipeWire picks up headphone sound with nothing else to do. Pairing without an
 agent uses BlueZ's "Just Works" mode, the one almost all headphones and
 speakers use; keyboards that ask for a PIN are not covered yet.
 """
 import argparse
+import hashlib
 import os
 import time
 
@@ -39,7 +44,8 @@ def devices(objs):
             continue
         out.append({"path": path, "address": d.get("Address"),
                     "name": d.get("Alias") or d.get("Name") or d.get("Address"),
-                    "type": d.get("Icon") or "", "paired": bool(d.get("Paired")),
+                    "type": d.get("Icon") or "", "uuids": [str(u).lower() for u in d.get("UUIDs") or []],
+                    "paired": bool(d.get("Paired")),
                     "connected": bool(d.get("Connected")), "trusted": bool(d.get("Trusted")),
                     "rssi": d.get("RSSI")})
     return out
@@ -68,13 +74,69 @@ def power(path, on):
     busctl("set-property", BLUEZ, path, BLUEZ + ".Adapter1", "Powered", "b", "true" if on else "false")
 
 
-def find(objs, what):
-    w = (what or "").lower()
-    for d in devices(objs):
-        if w in ((d["address"] or "").lower(), (d["name"] or "").lower()) or \
-                (len(w) > 2 and w in (d["name"] or "").lower()):
-            return d
-    return None
+# Services a device says it offers (BlueZ UUIDs): sound, and keyboards/mice/pads
+AUDIO_UUIDS = ("0000110b", "0000110a", "00001108", "0000111e", "0000110d")
+HID_UUIDS = ("00001124", "00001812")
+
+
+def has_uuid(d, prefixes):
+    return [u for u in d.get("uuids") or [] if u[:8] in prefixes]
+
+
+def offers_audio(d):
+    return bool(has_uuid(d, AUDIO_UUIDS)) or (d.get("type") or "").startswith("audio-")
+
+
+def offers_input(d):
+    return bool(has_uuid(d, HID_UUIDS)) or (d.get("type") or "").startswith("input-")
+
+
+def kind(d):
+    """What the device says it is, in plain words. The device says it itself: a hint for the
+    person, not a proof."""
+    icon = d.get("type") or ""
+    word = {"input-keyboard": "keyboard", "input-mouse": "mouse", "input-tablet": "tablet",
+            "input-gaming": "game controller"}.get(icon, "keyboard or mouse")
+    if offers_audio(d) and offers_input(d):
+        return "audio and " + word
+    if offers_audio(d):
+        return "audio"
+    return word if offers_input(d) else (icon or "unknown kind")
+
+
+def mixed(d):
+    return offers_audio(d) and offers_input(d)
+
+
+def candidates(objs, what):
+    """The devices that fit what the person said: an address, else an exact name, else a part
+    of a name (3 letters at least). An exact name counts alone only if no other device has it."""
+    w = (what or "").strip().lower()
+    devs = devices(objs)
+    for fits in (lambda d: (d["address"] or "").lower() == w,
+                 lambda d: (d["name"] or "").lower() == w,
+                 lambda d: len(w) > 2 and w in (d["name"] or "").lower()):
+        found = [d for d in devs if fits(d)]
+        if found:
+            return found
+    return []
+
+
+def pick(objs, what):
+    """(device or None, None), or (None, a failure) when more than one device fits."""
+    found = candidates(objs, what)
+    if len(found) > 1:
+        lines = "\n".join(f'  {d["name"]}  {d["address"]}  {kind(d)}' for d in found)
+        return None, fail("BT_AMBIGUOUS", "Say which one, by its address: osyr bt connect AA:BB:CC:DD:EE:FF",
+                          {"device": what, "candidates": [{"name": d["name"], "address": d["address"],
+                                                          "kind": kind(d)} for d in found]},
+                          text=f'More than one device fits "{what}". Say which, by its address:\n{lines}')
+    return (found[0] if found else None), None
+
+
+def confirm_token(d):
+    # bound to the address: a yes given for one device does not pair another
+    return hashlib.sha256(f'bt-pair\0{(d["address"] or "").lower()}'.encode()).hexdigest()[:12]
 
 
 def status(args):
@@ -123,27 +185,52 @@ def connect(args):
     if not a.get("Powered"):
         power(path, True)
         time.sleep(1)
-    d = find(objs, args.device)
+    d, err = pick(objs, args.device)
+    if err:
+        return err
     if d is None:
         return fail("BT_NOT_FOUND", "Run: osyr bt scan", {"device": args.device},
                     text=f'"{args.device}" not found. Put it in pairing mode and run: osyr bt scan')
+    mix = mixed(d)
     if not d["paired"]:
+        # Never paired: the person decides, seeing which device this really is
+        token = confirm_token(d)
+        if getattr(args, "confirm", None) != token:
+            question = f'Pair with "{d["name"]}" ({d["address"]}, {kind(d)}) for the first time?'
+            if mix:
+                question += (" It also says it is a keyboard or mouse: it would be used for sound "
+                             "only and not trusted.")
+            return Result(False, "CONFIRM_REQUIRED", {"device": d["name"], "address": d["address"],
+                                                      "kind": kind(d)}, question, confirm=token, text=question)
         if busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Pair", timeout=60) is None:
             return fail("BT_PAIR_FAILED", "Put the device in pairing mode and try again.",
                         {"device": d["name"]}, text=f'Could not pair with {d["name"]}.')
-    busctl("set-property", BLUEZ, d["path"], BLUEZ + ".Device1", "Trusted", "b", "true")
-    if busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Connect", timeout=60) is None:
+    hint = None
+    if mix:
+        # Trusted would let it reconnect by itself whenever it is near, keyboard included:
+        # only the sound service is connected and the device is left untrusted
+        audio = has_uuid(d, AUDIO_UUIDS)
+        ok = bool(audio) and busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "ConnectProfile",
+                                    "s", audio[0], timeout=60) is not None
+        hint = ("This device also says it is a keyboard or mouse: it was not marked as trusted "
+                "and only its sound service was connected.")
+    else:
+        busctl("set-property", BLUEZ, d["path"], BLUEZ + ".Device1", "Trusted", "b", "true")
+        ok = busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Connect", timeout=60) is not None
+    if not ok:
         return fail("BT_CONNECT_FAILED", "Turn the device off and on, then try again.",
                     {"device": d["name"]}, text=f'Paired, but could not connect to {d["name"]}.')
-    return Result(True, "OK", public(dict(d, paired=True, connected=True, trusted=True)),
-                  text=f'Connected to {d["name"]}.')
+    return Result(True, "OK", public(dict(d, paired=True, connected=True, trusted=not mix)),
+                  hint, text=f'Connected to {d["name"]}.' + (f" {hint}" if hint else ""))
 
 
 def disconnect(args):
     objs, path, a = get_adapter()
     if not path:
         return no_bt(objs)
-    d = find(objs, args.device)
+    d, err = pick(objs, args.device)
+    if err:
+        return err
     if d is None:
         return fail("BT_NOT_FOUND", "Run: osyr bt status", {"device": args.device})
     busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Disconnect")
@@ -154,7 +241,9 @@ def remove(args):
     objs, path, a = get_adapter()
     if not path:
         return no_bt(objs)
-    d = find(objs, args.device)
+    d, err = pick(objs, args.device)
+    if err:
+        return err
     if d is None:
         return fail("BT_NOT_FOUND", "Run: osyr bt status", {"device": args.device})
     busctl("call", BLUEZ, path, BLUEZ + ".Adapter1", "RemoveDevice", "o", d["path"])
@@ -181,5 +270,7 @@ def register(sub):
                         ("disconnect", disconnect, "disconnect a device"),
                         ("remove", remove, "forget a paired device")):
         c = s.add_parser(name, help=h)
-        c.add_argument("device", nargs="+", action=Words, help="name or address")
+        c.add_argument("device", nargs="+", action=Words, help="address (AA:BB:CC:DD:EE:FF) or name")
+        if name == "connect":
+            c.add_argument("--confirm", metavar="TOKEN")  # the chat's yes to a first pairing
         c.set_defaults(func=fn)
