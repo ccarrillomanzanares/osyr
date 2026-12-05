@@ -17,6 +17,7 @@ with sudo: osyr-chat asks for the password in the terminal first.
 import difflib
 import json
 import os
+import secrets
 import subprocess
 import tempfile
 import time
@@ -175,20 +176,32 @@ def _put(p, text, root):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".osyr-edit", delete=False) as f:
             f.write(text)
         try:
-            _sudo("cp", "--", f.name, p)  # onto an existing file: its owner and mode stay
+            # Onto an existing file: its owner and mode stay. Never through a link put at the
+            # file's name after the person read the question (cp would follow it, as root)
+            _sudo("dd", f"if={f.name}", f"of={p}", "oflag=nofollow", "status=none")
         finally:
             os.unlink(f.name)
         return
-    tmp = f"{p}.osyr-tmp-{os.getpid()}"
+    # Through a new file nothing could have planted: a name nobody can guess, made only if it is
+    # not there and never through a link (the old name ended in the chat's process number)
+    tmp = f"{p}.osyr-tmp-{secrets.token_hex(8)}"
     try:
         mode = os.stat(p).st_mode & 0o7777
     except OSError:
         mode = None
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    if mode is not None:
-        os.chmod(tmp, mode)
-    os.replace(tmp, p)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            if mode is not None:
+                os.fchmod(f.fileno(), mode)
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _entries():
