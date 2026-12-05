@@ -1,0 +1,73 @@
+# OSYR: what each version brought
+
+
+## v0.38.0 — 2026-12-05
+### security
+- OSYR installed on a disk without encryption asks for your password when the computer starts. With an encrypted disk the session still opens by itself, once per start: after you log out, the password is asked. Running from the USB stick is unchanged.
+- An address given as a number (in `ping`, `dig`, `host`, `nslookup` and the like) passes without a question only when it is this computer, an address of a home network, one you typed, or one of the two well-known name servers (8.8.8.8 and 1.1.1.1). Any other asks, and the question shows the address in its plain form. `ping` asks before sending many packets, large ones, or fast.
+- Updates: a signed version carries its own name inside the signature, and a version signed before the one you have is not offered again. A system update installs the very description it checked. The question before a code update says where the code comes from, and says so when the source is not signed.
+### new
+- OSYR knows which version it is and what each one brought: ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.37.0`).
+### fixes
+- When the assistant presses keys in a program and a dialog is open (a "Save as" box), the keys go to the dialog; before, they went to the main window and nothing was saved. The assistant is also told the window's title as it is after the keys, and whether a window opened or closed.
+### updating from v0.37.0
+- If your disk is not encrypted, the computer asks for your password at the next start: it is the one you chose at the first start.
+
+## v0.37.0 — 2026-12-05
+### security
+- This version is the first part of a security review of the whole of OSYR. Most of it is the assistant asking in more places, and OSYR trusting less of what it reads. What protects what, and the limits it has today, is in docs/SECURITY.md.
+- The first start cannot be finished with the password the image ships with, which is public. You choose one of your own (at least 8 characters; not `osyr`, not your user name, not a row of keys), and root's account is locked in the same step. The installer to disk refuses to go on while a factory password is still in force. A system set up before this version shows a warning in `osyr sys status` and at the start of the chat until the password is changed.
+- An empty password is accepted nowhere: not at login, not at the lock screen, not by `sudo`.
+- The assistant asks before more commands: one of more than one line, one it cannot read the way the shell will, one with a hidden control character, a program started by its path from outside the system's folders, a reading command with an option it does not know to be harmless, a line that only sets a variable, a word that the shell would work out a second time (as `test -v` and `printf -v` do), and a program started behind `nice`, `env`, `timeout` or `time` with an option it does not know, or behind one of those written as a path (`./nice`). Plain reading commands still run without a question.
+- Where a command has a pattern (`*`, `?`, `[a-z]`), the shell writes the names of files in its place, and the assistant now judges the command with that in mind. Every file a pattern stands for is checked, however many there are. The command asks when one of those names could reach the program as an option (a file whose name begins with `-`), and when the pattern is among the words of a program that does not take a plain list of files (`test`, `printf`, `uniq`, `systemctl`…), where a name could become a script, a command word or the file that is written. It also asks for a word the shell opens in a way OSYR does not follow exactly: a range in braces (`{1..5}`), a set such as `[^a]`, and the shell's short names for a folder (`~-`, `~name`). `cat *.txt`, `ls *`, `grep word *` and the like run as before, and so does a pattern inside quotes.
+- The tools that both show and change the state of the system (`systemctl`, `loginctl`, `busctl`, `pactl`, `bluetoothctl`, `iwctl`) pass only when it is certain which word is the command: every option has to be a known one, with a value or without, since the word after an option can be its value. An option that only lists (`kill -l`, `unzip -l`, `fdisk -l`, `mount -l`) counts only when written as such, not as a letter inside another option. `env -i` asks: it would take away the settings every command of the assistant runs with.
+- A name or an address on the network that you did not type is not looked up, pinged or opened without a question, and the question shows all of it. For a web address the question is about the very address that will be opened, and the site counts as typed by you only when the address is written plainly and the site is a full name (with a dot), a number address or this computer: a single word such as `router` is asked about, and an address with a backslash, a space or a `-` in front of the name is refused. What you type yourself in a terminal, and searches, work as before.
+- `git` commands that only read ask first when the repository's own settings would make git start a program, when the repository is kept somewhere else, and (for `git status` and `git diff`) when it has other repositories inside it. The question says why. `git log` and the like do not ask about the last.
+- A confirmation is yours to give: the assistant cannot write the answer to one into its own command. Typing into a program, changing where conversations are sent, handing a saved conversation to an outside provider and deleting the box wait for your yes, every time.
+- The places the assistant leaves alone are one list for every part of OSYR: keys and passwords, OSYR's own settings, saved conversations and its logs. The files that run at every login can be read, but a change to one always asks, says what kind of file it is, and never offers "always". A search or a copy over a whole folder with such a place inside asks for a narrower folder, also when the folder is named with a pattern (`~/.conf*`) or when two folders are compared with `git diff`; `grep -r word ~/Documents` works as before. A search through a folder also counts the files that the links inside it lead to, and a search that names no folder counts the one it runs in. A program that only shows names (`du`, `file`, `tree`, `find`) counts as one that reads when an option makes it take its list from a file.
+- The copy to an external disk (`osyr backup`) leaves out the single files that hold passwords (`~/.netrc`, `~/.git-credentials`, `~/.aws/credentials`), as it already left out the folders of keys. If a copy made with an earlier version holds them, the next `osyr backup run` removes them from the disk.
+- The assistant's ordinary commands no longer share the chat's terminal, so they cannot use the password that `sudo` remembers. Administrator commands you approve work as before.
+- The updater no longer writes in your home folder as administrator and never follows a link when it writes, saves or undoes a file. Your shell files are brought up to date at the start of each session, as you, from a copy kept in the system.
+- The box of installed programs: a program's name and a search word are handed to it as plain words; it is neither made nor started while a link stands where one of the folders it hides should be (the message names the folder); and it hides more of OSYR's own folders from the programs inside.
+- The problem report (`/report`) sends a fixed list of logs, shows the files with their sizes, asks before uploading and deletes its bundle afterwards. Run with nobody at the terminal, it needs `--yes`. On our side, the service that receives the reports runs under an account of its own, with no access to home folders and no network beyond its machine.
+- Read more strictly, so that only what is expected is taken: the lock time, the chat's keys, the resolution given to `osyr ui display mode` and the text of notifications. One folder of the system that every program could write in is closed.
+### new
+- How long `sudo` remembers your password for the assistant's administrator commands is a setting: `osyr sys sudo always|task|minutes` (five minutes, as before, unless you change it). Changing it asks for your password and never offers "always".
+- The status bar shows how busy the processor is, next to its temperature.
+### changes
+- The price of the above: the assistant stops to ask where it used to go on. Say yes once to a command you trust; "always" is not offered for the most sensitive ones.
+- A box made by an earlier version is made again once, by the first command that uses it, and keeps its programs. It takes a few minutes and closes the box's windows; the chat shows the progress, and it can be interrupted without losing anything. If the disk is too full for it, the message says how much room is needed, and `osyr box remove` still works to free it.
+- Known limit: in some programs of the box, "move to the trash" now answers that it cannot, because the folders the box hides stand between your files and the trash. Deleting works. Outside the box nothing changes.
+- `osyr web open` no longer opens an address written with a space or a backslash in it: it says so (a space in an address is written `%20`). Several words are still a search.
+- After the update a restart is asked for: the check of the factory passwords starts with the system.
+### fixes
+- The note of the last conversation that a new chat starts with is taken from the one written last, not the one begun last.
+- `osyr ui display mode` with something that is not a resolution says so and lists the display's modes.
+### updating from v0.36.0
+- This update is installed by the updater of the version you already have, so the updater's own fixes count from the next update on. Before you update, see that `~/.bashrc` and `~/.bash_profile` are ordinary files and that no file ending in `.osyr-tmp` sits next to them. If a program you do not trust may have run in your account, start from a new image instead of updating.
+
+## v0.36.0 — 2026-12-04
+### new
+- The assistant remembers earlier conversations: a new chat starts with a short note of the last one, and the assistant can look at the saved ones when you refer to them (`osyr memory chats`, `osyr memory chat <n>`). Before a conversation held with the local model is sent to an outside provider, it asks.
+- Programs that only speak X11 (Blender from Debian, for one) now open: the image carries Xwayland, started only when such a program asks. A box made by an earlier version gets it with `osyr box upgrade`, which keeps the installed programs.
+- The assistant can type into a program's window and press keys such as Ctrl+S or Enter (`osyr app type`, `osyr app key`). It asks before each action, never types into a terminal, and cannot see the window.
+- The status bar shows the model of a remote AI next to its provider.
+### changes
+- When a command fails inside OSYR itself, the assistant suggests `/report` and no longer runs the diagnostic on its own.
+
+## v0.35.5 — 2026-12-03
+### fixes
+- The first `osyr box install` after a boot no longer ends in an internal error (the box was made, but OSYR could not note that it had started).
+
+## v0.35.4 — 2026-12-02
+### new
+- Claude is reached through Anthropic's own API, with prompt caching: what repeats from one question to the next (the instructions and the conversation so far) is kept by Anthropic for an hour and costs a fraction of the normal price.
+- `osyr ai usage` keeps a daily summary for 3 years and also shows this month and last month, with the cached tokens apart.
+### changes
+- Claude thinks little before simple answers (effort "low"); it can be changed with `effort` in the provider's settings. When Claude declines a request, OSYR says so and does not try another model.
+
+## v0.35.3 — 2026-12-01
+### new
+- `osyr ai usage` shows the tokens the assistant has used with each provider and model (today, the last 7 and 30 days), with the local model apart. It counts what this computer sent through OSYR, not other uses of the same API key. The assistant uses it when asked how much has been spent.
+### fixes
+- The output tokens of an external provider were counted too low, and as 0 when the answer only called a tool: they are now taken from what the provider reports.

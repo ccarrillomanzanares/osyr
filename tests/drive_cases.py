@@ -33,8 +33,8 @@ def win(w):
 if a[:2] == ["-t", "get_tree"]:
     wss = {}
     for w in s["windows"]:
-        wss.setdefault(w["ws"], []).append(win(w))
-    ws = [{"type": "workspace", "num": n, "nodes": v, "floating_nodes": []} for n, v in wss.items()]
+        wss.setdefault(w["ws"], ([], []))[1 if w.get("floating") else 0].append(win(w))
+    ws = [{"type": "workspace", "num": n, "nodes": v[0], "floating_nodes": v[1]} for n, v in wss.items()]
     print(json.dumps({"type": "root", "id": 1, "nodes": [{"type": "output", "id": 2, "nodes": ws, "floating_nodes": []}],
                       "floating_nodes": []}))
 elif a[:2] == ["-t", "get_workspaces"]:
@@ -53,6 +53,14 @@ if os.environ.get("FAKE_WTYPE_FAILS"):
 sway = json.load(open(os.environ["FAKE_SWAY"]))
 with open(os.environ["FAKE_WTYPE_LOG"], "a") as f:
     f.write(json.dumps({"args": sys.argv[1:], "focused": sway["focused"], "lc_all": os.environ.get("LC_ALL")}) + "\\n")
+effect = json.loads(os.environ.get("FAKE_WTYPE_EFFECT") or "{}")   # what the keys do to the pretend screen
+if effect:
+    for w in sway["windows"]:
+        if w["id"] == sway["focused"] and "title" in effect:
+            w["name"] = effect["title"]
+    sway["windows"] += effect.get("opens", [])
+    sway["windows"] = [w for w in sway["windows"] if w["id"] not in effect.get("closes", [])]
+    json.dump(sway, open(os.environ["FAKE_SWAY"], "w"))
 '''
 for name, body in (("swaymsg", FAKE_SWAYMSG), ("wtype", FAKE_WTYPE)):
     path = os.path.join(BIN, name)
@@ -249,6 +257,23 @@ def main():
     # Nothing else of 'app' changed
     r = osyr("app", "list")
     check("app-list-still-works", r.get("ok") and any(a["id"] == "org.xfce.mousepad" for a in r["data"]["applications"]), r)
+
+    # --- what the keys did is read after them; a dialog takes the next keys --------------------
+    DIALOG = {"id": 30, "pid": 200, "app_id": "org.xfce.mousepad", "name": "Save As", "ws": 3, "floating": True}
+    screen([CHAT, PAD])
+    r = sure("app", "type", "mousepad", "--text=hello", FAKE_WTYPE_EFFECT=json.dumps({"title": "*Untitled 1 - Mousepad"}))
+    check("title-read-after-the-keys", r.get("code") == "OK" and r["data"].get("title") == "*Untitled 1 - Mousepad", r)
+    screen([CHAT, PAD])
+    r = sure("app", "key", "mousepad", "ctrl+s", FAKE_WTYPE_EFFECT=json.dumps({"opens": [DIALOG]}))
+    check("opened-dialog-reported", r.get("code") == "OK" and r["data"].get("opened") == "Save As"
+          and "Save As" in (r.get("hint") or ""), r)
+    screen([CHAT, PAD, DIALOG])
+    r = sure("app", "type", "mousepad", "--text=cuento.txt")
+    calls = wtype_calls()
+    check("keys-go-to-the-dialog", r.get("code") == "OK" and calls and calls[-1]["focused"] == 30, (r, calls))
+    screen([CHAT, PAD, DIALOG])
+    r = sure("app", "key", "mousepad", "enter", FAKE_WTYPE_EFFECT=json.dumps({"closes": [30]}))
+    check("accepted-dialog-reported-closed", r.get("code") == "OK" and r["data"].get("closed") is True, r)
 
     chat_cases(check)
     print(f"{count[0] - len(failed)} of {count[0]} passed" if failed else f"all {count[0]} passed")

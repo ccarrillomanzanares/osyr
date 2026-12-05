@@ -77,7 +77,10 @@ From v0.37.0:
   makes it take its list from a file. A search through a folder counts the files that the links inside it lead
   to, and a search that names no folder counts the one it runs in.
 - A name or an address on the network that the person did not type in the conversation is not looked up, pinged or
-  opened without a question that shows all of it. For a web address the question is about the address the command
+  opened without a question that shows all of it. A number address passes without one only when it is this computer,
+  a private or link-local address, or one of the two known name servers (8.8.8.8, 1.1.1.1 and their IPv6 forms), in its
+  plain spelling; a name server given by number is judged the same way, an odd spelling of a number always asks, and
+  `ping` has ceilings on its count, packet size and speed. For a web address the question is about the address the command
   itself will open; the site counts as typed only in the one plain form that this code and a browser read alike,
   and a single typed word is not a site. An address that could be read as another site than the one it shows is
   refused, and never searched for instead.
@@ -188,6 +191,18 @@ on the build server; moving it off that server is in "What comes next".
 The installer offers to encrypt the person's files (`/home`, LUKS2) and recommends it; the passphrase, eight
 characters or more, is asked at every start. The system partition is not encrypted, and nothing verifies the
 system when it starts.
+
+Who is logged in at the console (from v0.38.0). On the USB stick the user is logged in by itself at every start,
+as before. On a disk installed without encryption nobody is: the person types their password at every start, and
+the installer says so before it begins. On an encrypted disk the first login after the disk passphrase is
+automatic, and only that one: the flag `/run/osyr/autologin-done` is made then and goes away at the next start,
+so after a logout, or a session that ended, the console asks for the password. The choice is `ENCRYPTED=` in
+`/etc/osyr/install.conf`, which `osyr update image` carries to the new system and `osyr update code` never
+touches; `/usr/lib/osyr/osyr-getty` reads it. Anything unclear (a lost record, a flag that cannot be written)
+ends in the password prompt. The installer refuses the factory password, so the password asked is the one the
+person chose at the first start. Forgotten, it is not recoverable from the console; the person starts the USB
+stick and takes the files from the disk (unencrypted) or reinstalls. The lock screen and `sudo` are unchanged.
+Later, several users: the login user is one variable in that script, `LOGIN_USER=` in the record can override it.
 
 ### 8. The screen lock
 

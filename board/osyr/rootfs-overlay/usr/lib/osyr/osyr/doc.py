@@ -5,6 +5,9 @@ each "## ..." section is a topic. Given words, it returns the closest sections
 (words in common, the title counts three times), trimmed to fit in ~1,000
 tokens. Without words, the list of topics.
 
+"osyr doc changes [vX.Y.Z]" (or "version") is apart: the installed version and what it brought,
+from /usr/share/osyr/changes.md (scripts/changes-md.py writes it from the site's changelog).
+
 A section may end with a hidden line "<!-- search: words -->": more words that
 find it (other ways to say it, and in Spanish), counted like the body's and
 never shown (osyr-help and help.html skip it too).
@@ -45,7 +48,47 @@ def score(query, title, body, extra=""):
     return 3 * len(q & words(title)) + len(q & (words(body) | words(extra)))
 
 
+CHANGES = os.environ.get("OSYR_CHANGES", "/usr/share/osyr/changes.md")
+CHANGES_WORDS = ("changes", "changelog", "version")
+
+
+def versions():
+    """[(name, date, text)] from the list of changes the system carries, newest first: the first
+    one is the version of the OSYR code installed (the file comes with it)."""
+    try:
+        text = open(CHANGES, encoding="utf-8").read()
+    except OSError:
+        return []
+    out = []
+    for block in re.split(r"(?m)^## ", text)[1:]:
+        title, _, body = block.partition("\n")
+        name, _, date = title.partition(" — ")
+        out.append((name.strip(), date.strip(), body.strip()))
+    return out
+
+
+def changes(args):
+    """osyr doc changes [vX.Y.Z]: which version this is, and what it (or the one named) brought."""
+    all_ = versions()
+    if not all_:
+        return fail("DOC_MISSING", "This system does not carry its list of changes; it is at ccmai.org/osyr.",
+                    {"file": CHANGES})
+    want = next((w.lower().lstrip("v") for w in args.words[1:] if re.fullmatch(r"v?\d+\.\d+(\.\d+)?", w.lower())), None)
+    found = next((v for v in all_ if want and v[0].lstrip("v") == want), None)
+    if want and not found:
+        return Result(True, "DOC_NOT_FOUND", {"installed": all_[0][0], "known": [v[0] for v in all_]},
+                      "Say which versions are known; do not invent changes.",
+                      text=f"No notes for version {want} here. Known: " + ", ".join(v[0] for v in all_))
+    name, date, body = found or all_[0]
+    cut = body if len(body) <= MAX_CHARS else body[:MAX_CHARS].rsplit("\n", 1)[0] + "\n(more at ccmai.org/osyr)"
+    return Result(True, "OK", {"installed": all_[0][0], "version": name, "date": date, "text": cut,
+                               "known": [v[0] for v in all_]},
+                  text=f"This is OSYR {all_[0][0]}.\n\n## {name} — {date}\n{cut}")
+
+
 def doc(args):
+    if args.words and args.words[0].lower() in CHANGES_WORDS:
+        return changes(args)
     secs = sections()
     if not secs:
         return fail("DOC_MISSING", None, {"file": HELP})

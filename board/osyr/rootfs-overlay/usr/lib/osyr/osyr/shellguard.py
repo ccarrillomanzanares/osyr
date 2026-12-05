@@ -1372,18 +1372,81 @@ def git_repo_runs(cwd, verb=""):
 # anything it has read. These commands pass only for a number address, or for a name the
 # person typed in this conversation; otherwise the person is asked and shown the name.
 
+V6_WORD = re.compile(r"(?<![\w:.])[0-9a-f:.]*:[0-9a-f:.]*(?![\w:])")
+
+
 def words(text):
     """The words of a text that could be the name of a machine, in lower case: what the
-    chat hands to classify() as 'said', from what the person typed."""
-    return {w.strip(".-") for w in re.findall(r"[\w][\w.-]*", str(text).lower())} - {""}
+    chat hands to classify() as 'said', from what the person typed. An IPv6 address, which
+    has colons, is kept whole beside its words."""
+    text = str(text).lower()
+    found = {w.strip(".-") for w in re.findall(r"[\w][\w.-]*", text)}
+    for m in V6_WORD.finditer(text):
+        for cand in {m.group(0), m.group(0).rstrip("."), m.group(0).rstrip(".:")}:
+            if cand.count(":") >= 2 and strict_address(cand) is not None:
+                found.add(cand)
+    return found - {""}
+
+
+def strict_address(name):
+    """The address a name is when it is written the one plain way (four decimal parts, or
+    IPv6, with brackets and a zone allowed); None otherwise. An IPv4-mapped one is the
+    IPv4 address inside it."""
+    try:
+        ip = ipaddress.ip_address(name.strip("[]"))
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address):
+        ip = ipaddress.IPv6Address(int(ip))  # (the zone is not part of which address it is)
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+    return ip
+
+
+# The other spellings a C library reads as an IPv4 address: one to four parts, each decimal,
+# hex or octal, the last one filling the rest. Tools differ in how they read them (010.1.1.1
+# is 8.1.1.1 for one and 10.1.1.1 for another), so such a spelling is never taken to be what
+# one reader makes of it: it asks, unless the person typed it just so.
+LOOSE_V4 = re.compile(r"(?:0[xX][0-9a-fA-F]+|\d+)(?:\.(?:0[xX][0-9a-fA-F]+|\d+)){0,3}")
+
+
+def loose_address(name):
+    """What a C library makes of an odd spelling of an IPv4 address; None if it is no address."""
+    if not LOOSE_V4.fullmatch(name):
+        return None
+    try:
+        parts = [int(p, 16) if p[:2] in ("0x", "0X") else int(p, 8) if len(p) > 1 and p[0] == "0" else int(p)
+                 for p in name.split(".")]
+    except ValueError:
+        return None
+    last = parts.pop()
+    if any(p > 255 for p in parts) or last >= 256 ** (4 - len(parts)):
+        return None
+    n = last
+    for i, p in enumerate(parts):
+        n += p << (8 * (3 - i))
+    return ipaddress.IPv4Address(n)
 
 
 def is_address(name):
-    try:
-        ipaddress.ip_address(name.strip("[]"))
-        return True
-    except ValueError:
-        return False
+    return strict_address(name) is not None
+
+
+# Number addresses that pass with no question: this computer and the home network (private
+# and link-local ones), and the two public name servers everyone knows.
+HOME_NETS = [ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "::1/128", "fc00::/7", "fe80::/10")]
+KNOWN_ADDRESSES = {ipaddress.ip_address(a) for a in (
+    "8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "2606:4700:4700::1111")}
+
+
+def at_home(ip):
+    return any(ip in net for net in HOME_NETS if net.version == ip.version) or ip in KNOWN_ADDRESSES
+
+
+def said_addresses(said):
+    return {ip for ip in map(strict_address, said or ()) if ip is not None}
 
 
 def typed(name, said):
@@ -1439,13 +1502,50 @@ PLAIN_VALUE = re.compile(r"[A-Za-z0-9.]{1,15}")
 
 
 def sent(names, said):
-    """The question for the names that are neither a number address nor typed by the person."""
-    new = [n for n in names if not is_address(n) and not typed(n, said)]
+    """The question for the names that are not typed by the person and, when they are a
+    number address, are not this computer, a home address or one of the two known name
+    servers. The question shows a number address in its plain form."""
+    typed_ips = None
+    new = []
+    for n in names:
+        if typed(n, said):
+            continue
+        ip = strict_address(n)
+        if ip is not None:
+            if typed_ips is None:
+                typed_ips = said_addresses(said)
+            if not (at_home(ip) or ip in typed_ips):
+                new.append(str(ip))
+            continue
+        loose = loose_address(n.strip("[]"))
+        new.append(str(loose) if loose is not None else n)
     if not new:
         return None
-    r = result(CONFIRM, f"it sends the name '{new[0]}' to the network, and you did not type that name")
+    if is_address(new[0]) or loose_address(new[0]):
+        why = f"it sends the address '{new[0]}' to the network, and it is not this computer, a home address or one you typed"
+    else:
+        why = f"it sends the name '{new[0]}' to the network, and you did not type that name"
+    r = result(CONFIRM, why)
     r["sends"] = new
     return r
+
+
+# What ping may be asked for with no question: a few packets, small, not too fast.
+PING_LIMITS = {"c": (1, 20), "s": (0, 1472), "i": (0.2, 5), "w": (1, 60), "W": (0, 30), "t": (1, 255)}
+
+
+def ping_ceiling(ch, value):
+    """The reason a number given to a ping option is too much, or None."""
+    if ch not in PING_LIMITS:
+        return None
+    try:
+        v = float(value)
+    except ValueError:
+        return f"'-{ch} {value}' is not a number ping can use"
+    low, high = PING_LIMITS[ch]
+    if not low <= v <= high:
+        return f"ping with '-{ch} {value}' sends more, or faster, than a check needs (allowed: {low:g} to {high:g})"
+    return None
 
 
 def lookup(prog, args, said):
@@ -1495,6 +1595,8 @@ def lookup(prog, args, said):
                     names.append(value)
                 elif not (re.fullmatch(r"[\d.]{1,8}", value) if prog == "ping" else PLAIN_VALUE.fullmatch(value)):
                     return odd("-" + ch)
+                elif prog == "ping" and ping_ceiling(ch, value):
+                    return result(CONFIRM, ping_ceiling(ch, value))
                 break
         elif a != "--" and not (prog == "dig" and a.upper() in RECORDS):
             names.append(a)
