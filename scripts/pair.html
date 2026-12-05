@@ -20,6 +20,7 @@
   .row { display: flex; gap: .5rem; } .row input { flex: 1; } .row button { width: auto; }
   button.primary { background: var(--accent); color: #fff; border: 0; margin-top: 1.4rem; font-weight: 600; }
   button:disabled { opacity: .5; }
+  .opt { font-weight: 400; opacity: .7; }
   .hint { font-size: .85rem; opacity: .75; margin-top: .3rem; }
   .msg { margin-top: 1rem; padding: .8rem; border-radius: .5rem; display: none; }
   .ok { background: #2e7d3226; display: block; } .err { background: #c6282826; display: block; }
@@ -32,7 +33,7 @@
 encrypted on this device and only your OSYR computer can read it.</p>
 
 <label for="code">Code shown on OSYR</label>
-<input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABC-123" maxlength="8">
+<input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABCD-2345" maxlength="9">
 
 <label for="preset">Provider</label>
 <select id="preset"></select>
@@ -47,7 +48,7 @@ encrypted on this device and only your OSYR computer can read it.</p>
     <option value="X-API-Key">X-API-Key: &lt;key&gt;</option>
     <option value="api-key">api-key: &lt;key&gt;</option>
   </select>
-  <label for="ctx">Context size in tokens <span style="font-weight:400;opacity:.7">(optional: llama-server's -c; OSYR asks if the server does not say)</span></label>
+  <label for="ctx">Context size in tokens <span class="opt">(optional: llama-server's -c; OSYR asks if the server does not say)</span></label>
   <input id="ctx" inputmode="numeric" placeholder="32768" autocomplete="off">
 </div>
 
@@ -57,7 +58,7 @@ encrypted on this device and only your OSYR computer can read it.</p>
   <button type="button" id="show">Show</button>
 </div>
 
-<label for="model">Model <span style="font-weight:400;opacity:.7">(optional: OSYR lists them)</span></label>
+<label for="model">Model <span class="opt">(optional: OSYR lists them)</span></label>
 <input id="model" autocomplete="off" spellcheck="false">
 
 <button class="primary" id="send">Send to my OSYR computer</button>
@@ -100,7 +101,7 @@ $("preset").onchange = presetChanged;
 presetChanged();
 
 const c = new URLSearchParams(location.search).get("c");
-if (c) $("code").value = c.slice(0, 3) + "-" + c.slice(3, 6);
+if (c) $("code").value = c.slice(0, 4) + "-" + c.slice(4, 8);
 
 $("show").onclick = () => {
   const k = $("key");
@@ -131,7 +132,7 @@ $("send").onclick = async () => {
   // The server's -c: behind a proxy that only exposes /v1, OSYR cannot see it
   const ctx = parseInt($("ctx").value, 10);
   if (p.name === "custom" && ctx >= 1024) provider.context = ctx;
-  if (code.length !== 6) return say("Type the 6-character code shown on your OSYR computer.");
+  if (code.length !== 8) return say("Type the 8-character code shown on your OSYR computer.");
   if (!/^https?:\/\//.test(provider.url)) return say("Type the API URL.");
   if (!key && p.name !== "custom") return say("Paste the API key.");
   if (!window.crypto || !crypto.subtle) return say("This browser cannot encrypt. Try another one.");

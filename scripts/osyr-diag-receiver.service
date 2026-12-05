@@ -12,6 +12,10 @@
 # A new scripts/diag-server.py or pair.html reaches the service only when it is installed again (the same
 # install line, then systemctl restart osyr-diag-receiver): a `git pull` does not
 # change what a public service runs.
+# Reports are deleted after 30 days (--keep-days on the ExecStart line changes it; 0 keeps them). The receiver
+# writes no sender address to the journal; the journal itself has no end date unless the machine sets one:
+#   install -d /etc/systemd/journald.conf.d && printf '[Journal]\nMaxRetentionSec=1month\n' > /etc/systemd/journald.conf.d/retention.conf
+#   systemctl restart systemd-journald
 # Apache (ccmai.org vhost on 443), with 'a2enmod proxy proxy_http':
 #   ProxyPass        /osyr-diag/ http://127.0.0.1:8091/osyr-diag/
 #   ProxyPassReverse /osyr-diag/ http://127.0.0.1:8091/osyr-diag/

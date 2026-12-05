@@ -12,6 +12,13 @@ Two parts:
     reach the bundle or the receiver; with no terminal and no --yes nothing is uploaded; with a terminal,
     n uploads nothing and y uploads; the bundle is gone afterwards, and kept only where it is on purpose.
 """
+import base64
+import hashlib
+import http.client
+import importlib.util
+import io
+import threading
+from http.server import ThreadingHTTPServer
 import os
 import pty
 import re
@@ -43,7 +50,7 @@ bad = []
 def check(name, ok, detail=""):
     if not ok:
         bad.append(name)
-        print(f"FAIL {name}: {detail}")
+        print(f"FAIL {name}: {detail}", file=sys.__stdout__)
 
 
 # --- the lists in the code --------------------------------------------------------------------
@@ -304,8 +311,142 @@ def run_cases():
     check("nothing-left-at-the-end", leftovers() == [], leftovers())
 
 
+# --- the receiver's own functions (scripts/diag-server.py loaded as a module, nothing listening) ----------
+
+def load_receiver():
+    spec = importlib.util.spec_from_file_location("diag_server_under_test", SERVER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def receiver_cases():
+    r = load_receiver()
+
+    # pairing: the limit counts a visitor, not a text
+    r.hits.clear()
+    refused = [r.limited(f"2001:db8:1:2:{i:x}::1", "guess") for i in range(100)]
+    check("limit-ipv6-64-is-one", refused.count(False) == r.LIMITS["guess"][0] and refused[-1],
+          f"{refused.count(False)} allowed")
+    check("limit-other-64-is-another", not r.limited("2001:db8:1:3::1", "guess"))
+    check("limit-v4-mapped-is-v4", r.bucket("::ffff:192.0.2.7") == "192.0.2.7" == r.bucket("192.0.2.7"))
+    r.hits.clear()
+    for _ in range(500):
+        r.limited("192.0.2.9", "guess")
+    check("limit-refused-not-stored", len(r.hits[("192.0.2.9", "guess")]) == r.LIMITS["guess"][0],
+          len(r.hits[("192.0.2.9", "guess")]))
+
+    # pairing: wrong codes from everybody together have a ceiling
+    r.wrong_times.clear()
+    check("wrong-codes-open", not r.wrong_codes_blocked())
+    for _ in range(r.WRONG_MAX * 2):
+        r.note_wrong_code()
+    check("wrong-codes-ceiling", r.wrong_codes_blocked() and len(r.wrong_times) == r.WRONG_MAX, len(r.wrong_times))
+    r.wrong_times[:] = [-1000.0] * r.WRONG_MAX
+    check("wrong-codes-reopen", not r.wrong_codes_blocked())
+
+    # pairing: the code is 8 characters, shown 4-4
+    check("code-length", r.CODE_LEN == 8 and r.show_code("ABCDEFGH") == "ABCD-EFGH" and r.clean_code("abcd-efgh") == "ABCDEFGH")
+
+
+def upload(port, body=b"x" * 100, forwarded=None, token=TOKEN):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    h = {"Authorization": "Bearer " + token, "X-OSYR-Host": "cases"}
+    if forwarded:
+        h["X-Forwarded-For"] = forwarded
+    c.request("POST", "/osyr-diag/upload", body=body, headers=h)
+    resp = c.getresponse()
+    out = resp.status, resp.read().decode().strip()
+    c.close()
+    return out
+
+
+def store_cases():
+    """The store: one real address per upload, a ceiling that counts uploads in flight, old reports expire."""
+    r = load_receiver()
+    d = os.path.join(TMP, "store")
+    os.makedirs(d)
+    r.args = type("A", (), {"dir": d})()
+    r.token = TOKEN.encode()
+    r.MIN_INTERVAL = 0
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), r.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    log = io.StringIO()
+    keep, sys.stdout = sys.stdout, log   # what the receiver prints is its journal
+    try:
+        st, name = upload(port, forwarded="203.0.113.50, 198.51.100.7")
+        check("upload-saved", st == 200 and os.path.isfile(os.path.join(d, name)), (st, name))
+        check("client-address-is-the-last-one", ("198.51.100.7", "upload") in r.hits and ("203.0.113.50", "upload") not in r.hits,
+              list(r.hits))
+        check("journal-has-no-address", "received" in log.getvalue() and "198.51.100" not in log.getvalue()
+              and "203.0.113" not in log.getvalue() and "127.0.0.1" not in log.getvalue(), log.getvalue())
+
+        # the pairing page: a policy of its own, by hash, with nothing inline allowed through
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("GET", "/osyr-diag/pair")
+        resp = c.getresponse()
+        page = resp.read().decode()
+        csp = resp.getheader("Content-Security-Policy") or ""
+        c.close()
+        hashes = re.findall(r"'sha256-([^']+)'", csp)
+        want = [base64.b64encode(hashlib.sha256(m.encode()).digest()).decode()
+                for m in re.findall(r"<(?:script|style)>(.*?)</(?:script|style)>", page, re.S)]
+        check("pair-policy-by-hash", "unsafe-inline" not in csp and sorted(hashes) == sorted(want) and len(want) == 2, csp)
+        check("pair-policy-closed", "default-src 'none'" in csp and "connect-src 'self'" in csp
+              and "base-uri 'none'" in csp and "frame-ancestors 'none'" in csp, csp)
+        check("pair-page-nothing-inline", not re.search(r"\sstyle=|\son[a-z]+=", page), "style attribute or event handler")
+        check("pair-headers", resp.getheader("X-Content-Type-Options") == "nosniff"
+              and resp.getheader("Referrer-Policy") == "no-referrer", dict(resp.getheaders()))
+
+        # a forwarded value that is not an address is not used
+        r.hits.clear()
+        upload(port, forwarded="not-an-address")
+        check("forwarded-not-an-address", list(r.hits) == [("127.0.0.1", "upload")], list(r.hits))
+
+        # a limit per real address, and an IPv6 /64 is one address
+        r.hits.clear()
+        r.LIMITS["upload"] = (3, 86400)
+        codes = [upload(port, forwarded=f"2001:db8:5:5:{i}::1")[0] for i in range(5)]
+        check("upload-limit-per-address", codes == [200, 200, 200, 429, 429], codes)
+        check("upload-limit-other-address", upload(port, forwarded="198.51.100.9")[0] == 200)
+        r.LIMITS["upload"] = (10_000, 86400)
+
+        # the ceiling counts what is being read now, not only what is on disk
+        r.MAX_TOTAL = 1000
+        r.inflight = 950
+        check("ceiling-counts-in-flight", upload(port, body=b"x" * 100, forwarded="192.0.2.1")[0] == 507)
+        r.inflight = 0
+        check("ceiling-lets-room-through", upload(port, body=b"x" * 10, forwarded="192.0.2.2")[0] == 200)
+        check("in-flight-released", r.inflight == 0, r.inflight)
+        r.MAX_TOTAL = 2 * 1024 ** 3
+    finally:
+        sys.stdout = keep
+        srv.shutdown()
+
+    # old reports expire; a fresh one and files that are not reports stay
+    d2 = os.path.join(TMP, "expire")
+    os.makedirs(d2)
+    now = time.time()
+    names = {"20260101-000000-old-abcdef.tar.gz": 40, "20261205-000000-new-abcdef.tar.gz": 1,
+             "20261120-000000-edge-abcdef.tar.gz": 29, "notes.tar.gz": 400, ".20260101-000000-x-abcdef.tar.gz.part": 400}
+    for n, age in names.items():
+        f = os.path.join(d2, n)
+        open(f, "w").close()
+        os.utime(f, (now - age * 86400, now - age * 86400))
+    os.symlink("/nonexistent", os.path.join(d2, "20260101-000000-link-abcdef.tar.gz"))
+    check("expire-count", r.expire_reports(d2, 30, now) == 1)
+    left = set(os.listdir(d2))
+    check("expire-removes-old", "20260101-000000-old-abcdef.tar.gz" not in left, left)
+    check("expire-keeps-fresh", {"20261205-000000-new-abcdef.tar.gz", "20261120-000000-edge-abcdef.tar.gz"} <= left, left)
+    check("expire-keeps-others", {"notes.tar.gz", ".20260101-000000-x-abcdef.tar.gz.part"} <= left, left)
+    check("expire-zero-keeps-all", r.expire_reports(d2, 0, now + 10**9) == 0)
+
+
 def main():
     logs_cases()
+    receiver_cases()
+    store_cases()
     try:
         run_cases()
     finally:

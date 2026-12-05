@@ -495,7 +495,7 @@ def wait(pat, t=120):
         if m:
             return m
     print("TIMEOUT", pat, out.decode(errors="replace")[-300:]); sys.exit(1)
-code = wait(rb"code\s+([A-Z0-9]{3}-[A-Z0-9]{3})").group(1).decode().replace("-", "")
+code = wait(rb"code\s+([A-Z0-9]{4}-[A-Z0-9]{4})").group(1).decode().replace("-", "")
 pub = json.load(urllib.request.urlopen(f"{srv}/key?c={code}"))["pubkey"]
 open("/tmp/pub.pem", "w").write(pub)
 enc = subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin", "-inkey", "/tmp/pub.pem",
