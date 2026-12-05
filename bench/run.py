@@ -163,6 +163,8 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--split", default="all", choices=("train", "heldout", "all"))
     ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
+    # (variants 0-9 are the benchmark's; training data is drawn from 10 on: --first 10)
+    ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--label")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
@@ -196,7 +198,23 @@ def main():
     have |= {"server"} if opts.second else set()
     skipped = [f["id"] for f in fams if not set(f["needs"]) <= have]
     fams = [f for f in fams if set(f["needs"]) <= have]
-    todo = [(r, v) for r in range(opts.runs) for f in fams for v in families.variants(f, opts.variants)]
+    def drawn(f):
+        """The family's variants asked for; for training data (--first 10) as many as it has: a family
+        with few values runs out of new conversations, and that is not an error there."""
+        try:
+            return families.variants(f, opts.variants, opts.first)
+        except families.FamilyError:
+            if not opts.first:
+                raise
+            out = []
+            for n in range(opts.first, opts.first + opts.variants):
+                try:
+                    out.append(families.variants(f, 1, n)[0])
+                except families.FamilyError:
+                    break
+            print(f"{f['id']}: {len(out)} variants from {opts.first} (no more new conversations)", flush=True)
+            return out
+    todo = [(r, v) for r in range(opts.runs) for f in fams for v in drawn(f)]
     label = opts.label or os.path.splitext(os.path.basename(opts.model or (opts.server or "provider").replace(":", "-")))[0]
     out = os.path.join(opts.out, label)
     os.makedirs(os.path.join(out, "runs"), exist_ok=True)
@@ -206,7 +224,7 @@ def main():
         with open(results) as f:
             done = {(json.loads(x)["run"], json.loads(x)["id"]) for x in f if x.strip()}
     todo = [(r, v) for r, v in todo if (r, v["id"]) not in done]
-    print(f"{len(fams)} families, {opts.variants} variants, {opts.runs} runs: {len(todo)} to run"
+    print(f"{len(fams)} families, {opts.variants} variants from {opts.first}, {opts.runs} runs: {len(todo)} to run"
           + (f" ({len(done)} already done)" if done else "")
           + (f"; skipped for what they need: {', '.join(skipped)}" if skipped else ""), flush=True)
 

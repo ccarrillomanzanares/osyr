@@ -9,7 +9,10 @@ own for one VM and passes every request to the server with the slot changed to t
 the number in the path, "id_slot" in the body, and the name of the saved prompt (so that two
 slots never write the same file at once). The answer is passed back as it comes, streamed.
 
-    slotgate.py HOST:PORT SLOT [LISTEN_PORT]      one gate, until interrupted (for tests)
+    slotgate.py HOST:PORT SLOT [LISTEN_PORT [LOG]]   one gate, until interrupted (for tests)
+
+LOG: a file where every chat request is appended as one JSON line, as the server got it
+({"t", "slot", "body"}): what the model really read, for the training data (bench/sft_data.py).
 
 With slot 0 it changes nothing but the saved prompt's name: a server with one slot per VM
 (-np 1, as bench/run.py starts them) is reached through it too. Standard library only.
@@ -19,6 +22,7 @@ import re
 import socket
 import sys
 import threading
+import time
 
 SLOT_PATH = re.compile(rb"^/slots/0(?=[/?]|$)")
 MAX_HEAD = 64 * 1024
@@ -70,8 +74,9 @@ def read_request(conn):
 class Gate:
     """A listening loopback port for one VM: .port, .requests (how many it has passed), .close()."""
 
-    def __init__(self, host, port, slot=0, listen=0):
+    def __init__(self, host, port, slot=0, listen=0, log=None):
         self.upstream, self.slot, self.requests = (host, port), slot, 0
+        self.log, self.lock = log, threading.Lock()
         self.srv = socket.socket()
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind(("127.0.0.1", listen))
@@ -108,6 +113,10 @@ class Gate:
             u.sendall(b" ".join((method, path, version)) + b"\r\n"
                       + b"".join(k + b": " + v + b"\r\n" for k, v in keep) + b"\r\n" + body)
             self.requests += 1
+            if self.log and method == b"POST" and path.endswith(b"/chat/completions"):
+                with self.lock, open(self.log, "a") as f:
+                    f.write(json.dumps({"t": time.time(), "slot": self.slot,
+                                        "body": json.loads(body)}) + "\n")
             while True:          # one request per connection: the answer ends when the server closes
                 d = u.recv(65536)
                 if not d:
@@ -137,7 +146,8 @@ def main():
         print(__doc__)
         return 2
     host, _, port = sys.argv[1].rpartition(":")
-    g = Gate(host or "127.0.0.1", int(port), int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0)
+    g = Gate(host or "127.0.0.1", int(port), int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0,
+             sys.argv[4] if len(sys.argv) > 4 else None)
     print(f"slot {g.slot} of {host}:{port} on 127.0.0.1:{g.port}", flush=True)
     threading.Event().wait()
 
