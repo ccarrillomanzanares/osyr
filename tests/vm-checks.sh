@@ -433,6 +433,12 @@ grep -q '^REJECTED.*not signed by an OSYR release key' /tmp/badsig.out && pass i
 [ -n "$GITPORT" ] && {
     printf "REPO=http://$HOST:$GITPORT/osyr.git\nBRANCH=main\nCHANNEL=release\n" > /tmp/u.conf
     S cp /tmp/u.conf /etc/osyr/update.conf
+    # Outside a test system the address is https and nothing else
+    if [ ! -e /etc/osyr/testing ]; then
+        [ "$(S osyr update code check --json | jcode)" = UPDATE_FETCH_FAILED ] && pass update-address-https-only || \
+            fail update-address-https-only "an http address was taken"
+        S touch /etc/osyr/testing
+    fi
     code=$(S osyr update code check --json | jcode)
     { [ "$code" = UPDATE_NO_RELEASE ] || [ "$code" = UPDATE_AVAILABLE ] || [ "$code" = UPDATE_NONE ]; } && pass update-release-channel || fail update-release-channel "$code"
     sed -i 's/CHANNEL=release/CHANNEL=main/' /tmp/u.conf; S cp /tmp/u.conf /etc/osyr/update.conf

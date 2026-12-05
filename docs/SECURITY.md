@@ -174,6 +174,19 @@ SSH is off by default; when turned on it takes keys only, and never root.
 - The system has two copies (A/B). A new one is started once; if it does not start well, the next start goes back
   to the previous one.
 - The daily check only tells the person; it never installs.
+- The signed manifest of an image carries the date it is good until (90 days from publishing): after it the
+  laptop refuses it and says the server is out of date, so an old signed version cannot be shown for ever. The
+  date is judged against a time never earlier than the installed image's own build. With no new version in 90
+  days the publisher renews it (`scripts/renew-manifest.sh`).
+- `/etc/osyr/update-revoked` lists keys that no longer sign: both updaters refuse what such a key signed, even if
+  `update-signers` still names it.
+- The addresses versions come from (`REPO`, `IMAGE_URL`) are https and nothing else.
+- Across an image update, `update-signers`, `update-revoked` and `update.conf` are the new version's, never a
+  changed local copy (the person's own `AUTO_CHECK` and `FILE_UPDATE` stay, and the update says what it replaced).
+  The release applied last stays the floor in the new system, and the code the new system is brought up to is
+  always a signed release.
+- A test system (the file `/etc/osyr/testing`, which no published image has) is the only place where another kind
+  of address is taken and those three files are carried over.
 - From v0.37.0 the code updater, which runs as administrator, no longer writes inside the home folder and never
   follows a link when it writes, backs up or undoes. The person's shell files are brought up to date at the start
   of each session, as the person, from a copy kept in the system.
@@ -267,7 +280,7 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 
 - **Confining the assistant.** Every command of the assistant runs in a box of its own, so that a mistake of the
   classifier costs nothing; what is read is data.
-- **Signing.** Keys kept offline, manifests that expire, and a way to withdraw a key.
+- **Signing.** The release key kept offline and a second key; the page on what to do if a key is stolen.
 - **A stolen laptop and verified boot.** Everything personal on the encrypted part; a system that is checked when
   it starts.
 - **The rest, before 1.0.** The program box, the locked screen, backups, the running system.

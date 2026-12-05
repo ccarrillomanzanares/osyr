@@ -24,6 +24,8 @@ os.environ.update(OSYR_UPDATE_ROOT=SYS, OSYR_UPDATE_STATE=os.path.join(TMP, "sta
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr import skel, update  # noqa: E402
 
+REAL_FETCH = update.fetch  # (the cases below put their own in its place)
+
 SRC = os.environ["OSYR_UPDATE_SRC"]
 OV = "board/osyr/rootfs-overlay/"
 BASHRC_V1, BASHRC_V2, BASHRC_V3 = b"# shipped bashrc 1\n", b"# shipped bashrc 2\n", b"# shipped bashrc 3\n"
@@ -148,6 +150,35 @@ def release_cases(check):
     check("release-never-back", offered().startswith("refused:") and "v1.0.0" in offered(), offered())
     tag("v1.3.0", second, 1700004000)
     check("release-newer-still-taken", offered() == "v1.3.0", offered())
+    # a withdrawn key signs nothing any more, though update-signers still names it
+    with open(update.REVOKED, "w") as f:
+        f.write(f"# withdrawn\n{pub[0]} {pub[1]}\n")
+    check("release-withdrawn-key", offered().startswith("refused: none of"), offered())
+    with open(update.REVOKED, "w") as f:
+        f.write("# none\n")
+    check("release-empty-withdrawn-list", offered() == "v1.3.0", offered())
+    os.unlink(update.REVOKED)
+    # the address is https and nothing else outside a test system; and the code a new image is
+    # brought up to is a signed release whatever the channel says
+    with open(update.CONF, "w") as f:
+        f.write(f"REPO={SRC}\nCHANNEL=main\nBRANCH={git('rev-parse', '--abbrev-ref', 'HEAD').strip()}\n")
+    try:
+        REAL_FETCH()
+        check("repo-https-only", False, "no error")
+    except RuntimeError as e:
+        check("repo-https-only", "https://" in str(e), e)
+    open(update.TESTING, "w").close()
+    subprocess.run(["git", "-C", SRC, "remote", "add", "origin", SRC], capture_output=True)
+    os.environ["OSYR_UPDATE_RELEASE_ONLY"] = "1"
+    try:
+        got = REAL_FETCH()
+        check("new-image-takes-signed-code-only", got[2] == "v1.3.0 (signed)", got)
+    except (RuntimeError, update.NoRelease) as e:
+        check("new-image-takes-signed-code-only", False, e)
+    del os.environ["OSYR_UPDATE_RELEASE_ONLY"]
+    subprocess.run(["git", "-C", SRC, "remote", "remove", "origin"], capture_output=True)
+    os.unlink(update.TESTING)
+    os.unlink(update.CONF)
     for t in git("tag", "-l", "v*").split():
         git("tag", "-d", t)
     shutil.rmtree(update.STATE, ignore_errors=True)

@@ -29,6 +29,8 @@ from .result import Result, fail
 ROOT = os.environ.get("OSYR_UPDATE_ROOT", "/")  # system root (tests)
 CONF = os.path.join(ROOT, "etc/osyr/update.conf")
 SIGNERS = os.path.join(ROOT, "etc/osyr/update-signers")
+REVOKED = os.path.join(ROOT, "etc/osyr/update-revoked")   # keys withdrawn: nothing they signed is taken
+TESTING = os.path.join(ROOT, "etc/osyr/testing")          # made by the tests' own set-up; no release ships it
 BUILD_INFO = os.path.join(ROOT, "etc/osyr/build-info")
 STATE = os.environ.get("OSYR_UPDATE_STATE", "/var/lib/osyr")
 SRC = os.environ.get("OSYR_UPDATE_SRC") or os.path.join(STATE, "src")  # shared with image.py
@@ -111,6 +113,20 @@ def need_root(action):
     return None
 
 
+def testing():
+    """True only on a test system: the marker file is in no published image. With it an address
+    need not be https and the update settings stay across an image update, as the tests need."""
+    return os.path.exists(TESTING)
+
+
+def https_only(name, url):
+    """An address of update.conf: nothing but https outside a test system (the signature says who
+    made a version; https keeps others from choosing which signed version a laptop is shown)."""
+    if not url.startswith("https://") and not testing():
+        raise RuntimeError(f"{name} in /etc/osyr/update.conf must be an https:// address")
+    return url
+
+
 class NoRelease(Exception):
     """There is no version signed by a key in update-signers."""
 
@@ -152,7 +168,9 @@ def verified_tag():
     have, floor = applied_release()
     for tag in tags:
         p = subprocess.run(["git", "-C", SRC, "-c", "gpg.format=ssh",
-                            "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", "verify-tag", tag],
+                            "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}",
+                            *(["-c", f"gpg.ssh.revocationFile={REVOKED}"] if os.path.exists(REVOKED) else []),
+                            "verify-tag", tag],
                            capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
         if p.returncode != 0:
             continue
@@ -181,9 +199,11 @@ def fetch():
     """Downloads and returns (commit, repo, source). Channel 'release' (default):
     the latest signed version; 'main': the tip of the branch, unsigned."""
     conf = read_kv(CONF)
-    repo = conf.get("REPO", "https://github.com/ccarrillomanzanares/osyr")
+    repo = https_only("REPO", conf.get("REPO", "https://github.com/ccarrillomanzanares/osyr"))
     branch = conf.get("BRANCH", "main")
     channel = conf.get("CHANNEL", "release")
+    if os.environ.get("OSYR_UPDATE_RELEASE_ONLY"):
+        channel = "release"  # (the code a new image is brought up to is always a signed release)
     if not os.path.isdir(os.path.join(SRC, ".git")):
         os.makedirs(STATE, exist_ok=True)
         p = subprocess.run(["git", "clone", "--quiet", "--branch", branch, repo, SRC],

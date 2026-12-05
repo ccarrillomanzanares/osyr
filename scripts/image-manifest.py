@@ -2,6 +2,7 @@
 """OSYR — signed manifest of an image, for 'osyr update image'.
 
 Usage: scripts/image-manifest.py IMG XZ VERSION COMMIT OUTPUT [--key KEY] [--update UPD]
+       scripts/image-manifest.py --renew MANIFEST [KEY [DAYS]]   the same manifest, a later EXPIRES
   IMG     uncompressed osyr.img (the root's position and sha256 come from it)
   XZ      osyr.img.xz as published (its sha256 and size)
   --keep P       (with --update) files under P go whole into UPD
@@ -24,6 +25,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 
 BLOCK = 4 * 1024 * 1024
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -180,7 +182,24 @@ def files_fields(path):
             f"FILES_SIZE={os.path.getsize(path)}\nOBJECTS=objects\n")
 
 
+def renew(manifest, key=None, days="90"):
+    """--renew MANIFEST [KEY [DAYS]]: the same manifest, good for DAYS more from today, signed again.
+    For when no new version is published before the date runs out (scripts/renew-manifest.sh)."""
+    key = key or os.environ.get("OSYR_RELEASE_KEY", os.path.expanduser("~/.ssh/osyr-release"))
+    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + int(days) * 86400))
+    lines = [x for x in open(manifest).read().splitlines() if not x.startswith("EXPIRES=")]
+    open(manifest, "w").write("\n".join(lines + [f"EXPIRES={until}"]) + "\n")
+    if os.path.exists(manifest + ".sig"):
+        os.unlink(manifest + ".sig")
+    r = subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "osyr-image", manifest])
+    if r.returncode != 0 or not os.path.exists(manifest + ".sig"):
+        raise SystemExit("could not sign the manifest")
+    print(f"EXPIRES={until}")
+
+
 def main():
+    if sys.argv[1:2] == ["--renew"]:
+        return renew(*sys.argv[2:])
     p = argparse.ArgumentParser()
     p.add_argument("img")
     p.add_argument("xz")
@@ -194,13 +213,17 @@ def main():
     # do not have them yet and their updater is all-or-nothing
     p.add_argument("--keep", action="append", default=[], metavar="PREFIX")
     p.add_argument("--files", metavar="LIST")
+    p.add_argument("--days", type=int, default=90, help="the manifest is good for this long (EXPIRES)")
     a = p.parse_args()
     KEEP.extend(a.keep)
     off, size = root_partition(a.img)
     text = (f"# OSYR — image manifest (verified by 'osyr update image')\n"
             f"VERSION={a.version}\nCOMMIT={a.commit}\nIMAGE=osyr.img.xz\n"
             f"IMAGE_SHA256={sha256(a.xz)}\nIMAGE_SIZE={os.path.getsize(a.xz)}\n"
-            f"ROOT_OFFSET={off}\nROOT_SIZE={size}\nROOT_SHA256={sha256(a.img, off, size)}\n")
+            f"ROOT_OFFSET={off}\nROOT_SIZE={size}\nROOT_SHA256={sha256(a.img, off, size)}\n"
+            # A laptop refuses the manifest after this date: an old one cannot be shown for ever.
+            # With no new version in that time: scripts/publish.sh renew
+            f"EXPIRES={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + a.days * 86400))}\n")
     if a.update:
         text += update_image(a.img, off, size, a.update)
     if a.files:

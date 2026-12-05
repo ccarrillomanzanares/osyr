@@ -1078,6 +1078,9 @@ def update_image_test(tmp, disk):
         setup = (f"echo {INSTALL_PW} | sudo -S -p '' sh -c 'echo osyr:osyr2 | chpasswd'; sudo -k; "
                  # sh -c and not "... | sudo tee": with "echo osyr2 | sudo" in front, tee would read the password
                  f"{sudo} sh -c 'echo test@osyr namespaces=\\\"osyr-image\\\" {pub[0]} {pub[1]} >> /etc/osyr/update-signers; "
+                 # (a test system: its addresses need not be https, and its signers and update.conf
+                 # stay across the image updates below; no published image has this file)
+                 f"touch /etc/osyr/testing; "
                  f"printf \"REPO={host}/osyr.git\\nIMAGE_URL={host}/osyr.img.xz\\n\" >> /etc/osyr/update.conf; "
                  f"mkdir -p /var/lib/iwd; echo test-psk > /var/lib/iwd/test.psk'; "
                  f"{sudo} sed -i 's/^CTX=auto/CTX=8192/' /etc/osyr/llama.conf")

@@ -1,0 +1,3 @@
+# OSYR — keys that no longer sign versions: one public key per line ("ssh-ed25519 AAAA...").
+# Nothing signed by a key listed here is taken, by "osyr update code" or "osyr update image",
+# even if update-signers still names it. Empty while no key has been withdrawn.

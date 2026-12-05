@@ -23,6 +23,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -148,7 +149,7 @@ def file_cases(check):
     old_format = (f"VERSION=v9.9.9\nCOMMIT={commit}\nIMAGE=osyr.img.xz\nIMAGE_SHA256={'0' * 64}\n"
                   f"IMAGE_SIZE=4000000000\nROOT_OFFSET=1048576\nROOT_SIZE=7516192768\nROOT_SHA256={'0' * 64}\n"
                   f"UPDATE_IMAGE=osyr-update.img.xz\nUPDATE_SHA256={'0' * 64}\nUPDATE_SIZE=400000000\n"
-                  f"UPDATE_ROOT_SHA256={'0' * 64}\nMODELS=\n")
+                  f"UPDATE_ROOT_SHA256={'0' * 64}\nMODELS=\nEXPIRES=2099-01-01T00:00:00Z\n")
 
     def sign(text):
         m = f"{www}/osyr.img.xz.manifest"
@@ -169,6 +170,80 @@ def file_cases(check):
     def fill(*args):
         with contextlib.redirect_stdout(io.StringIO()):  # (its progress lines)
             return image.fill_tree(*args)
+
+    # --- Where versions come from, how long a signed list is good, a withdrawn key ---------------
+    sign(old_format)
+    # Outside a test system the address is https and nothing else, and no file is read as one
+    check("address-must-be-https", refused(image.latest, word="https://"))
+    try:
+        image.code.https_only("REPO", "http://example.org/osyr.git")
+        check("repo-must-be-https", False, "no error")
+    except RuntimeError as e:
+        check("repo-must-be-https", "https://" in str(e), e)
+    check("no-file-address-outside-tests", refused(image.get, f"file://{www}/osyr.img.xz.manifest", word="not an https"))
+    with open(image.code.CONF, "w") as f:
+        f.write(f"IMAGE_URL=file://{www}/osyr.img.xz\n")
+    open(image.code.TESTING, "w").close()  # (from here on this is a test system, as in the VM)
+    check("signed-list-accepted", image.latest()["VERSION"] == "v9.9.9")
+    # A list past its signed date, or with none, is refused; a clock set back does not help
+    sign(old_format.replace("EXPIRES=2099-01-01", "EXPIRES=2020-01-01"))
+    check("expired-list-refused", refused(image.latest, word="ran out on 2020-01-01"))
+    sign(old_format.replace("EXPIRES=2099-01-01T00:00:00Z\n", ""))
+    check("list-with-no-date-refused", refused(image.latest, word="no date"))
+    soon = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 86400))
+    sign(old_format.replace("EXPIRES=2099-01-01T00:00:00Z", f"EXPIRES={soon}"))
+    info = open(image.code.BUILD_INFO).read() if os.path.exists(image.code.BUILD_INFO) else None
+    with open(image.code.BUILD_INFO, "w") as f:
+        f.write("COMMIT=x\nDATE=" + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3 * 86400)) + "\n")
+    check("clock-behind-the-installed-build", refused(image.latest, word="ran out"))
+    if info is None:
+        os.unlink(image.code.BUILD_INFO)
+    else:
+        open(image.code.BUILD_INFO, "w").write(info)
+    check("list-good-until-tomorrow", image.latest()["VERSION"] == "v9.9.9")
+    # A key in the list of withdrawn ones signs nothing any more
+    sign(old_format)
+    with open(image.code.REVOKED, "w") as f:
+        f.write(f"# withdrawn\n{pub[0]} {pub[1]}\n")
+    check("withdrawn-key-refused", refused(image.latest, word="not signed"))
+    with open(image.code.REVOKED, "w") as f:
+        f.write("# none\n")
+    check("empty-withdrawn-list", image.latest()["VERSION"] == "v9.9.9")
+    # The manifest the publisher writes carries the date
+    check("publisher-writes-expires", "EXPIRES={time.strftime(" in open(manifest_py.__file__).read())
+
+    # --- An image update: who signs and where versions come from are the new version's ------------
+    a_root, b_root = f"{TMP}/slot-a", f"{TMP}/slot-b"
+    shipped = {"update-signers": b"good-key\n", "update-revoked": b"# none\n",
+               "update.conf": b"REPO=https://good\nCHANNEL=release\nAUTO_CHECK=yes\n", "llama.conf": b"CTX=auto\n"}
+    for name_, data in shipped.items():
+        write(a_root, f"etc/osyr/{name_}", data)
+        write(b_root, f"etc/osyr/{name_}", data)
+    write(a_root, "etc/osyr/update-signers", b"good-key\nplanted-key\n")
+    write(a_root, "etc/osyr/update.conf", b"REPO=https://elsewhere\nCHANNEL=main\nAUTO_CHECK=no\n")
+    write(a_root, "etc/osyr/llama.conf", b"CTX=8192\n")
+    keep = {n: getattr(image.code, n) for n in ("overlay_files", "blob")}
+    image.code.overlay_files = lambda base: {f"etc/osyr/{n}": None for n in shipped}
+    image.code.blob = lambda base, path: shipped[os.path.basename(path)]
+    try:
+        os.unlink(image.code.TESTING)
+        kept = image.merge_osyr_conf(a_root, b_root, "base")
+        conf = open(f"{b_root}/etc/osyr/update.conf").read()
+        check("signers-not-carried-over", open(f"{b_root}/etc/osyr/update-signers", "rb").read() == b"good-key\n"
+              and "/etc/osyr/update-signers" in image.replaced and "/etc/osyr/update-signers" not in kept, kept)
+        check("channel-and-address-not-carried-over", "REPO=https://good" in conf and "CHANNEL=release" in conf
+              and "elsewhere" not in conf and "/etc/osyr/update.conf" in image.replaced, conf)
+        check("own-choice-in-update-conf-stays", "AUTO_CHECK=no" in conf and "AUTO_CHECK=yes" not in conf, conf)
+        check("other-settings-kept", open(f"{b_root}/etc/osyr/llama.conf", "rb").read() == b"CTX=8192\n"
+              and kept == ["/etc/osyr/llama.conf"], kept)
+        open(image.code.TESTING, "w").close()
+        write(b_root, "etc/osyr/update-signers", b"good-key\n")
+        kept = image.merge_osyr_conf(a_root, b_root, "base")
+        check("test-system-keeps-its-signers", b"planted-key" in open(f"{b_root}/etc/osyr/update-signers", "rb").read())
+    finally:
+        for n, f in keep.items():
+            setattr(image.code, n, f)
+        open(image.code.TESTING, "w").close()
 
     sign(old_format)
     m = image.latest()

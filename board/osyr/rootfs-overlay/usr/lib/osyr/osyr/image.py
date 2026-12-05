@@ -76,11 +76,17 @@ def mark_reboot():
 # --- signed manifest -------------------------------------------------------------------
 
 def image_url():
-    return code.read_kv(code.CONF).get("IMAGE_URL", DEFAULT_URL)
+    try:
+        return code.https_only("IMAGE_URL", code.read_kv(code.CONF).get("IMAGE_URL", DEFAULT_URL))
+    except RuntimeError as e:
+        raise ImageError(str(e))
 
 
 def get(url, timeout=30, limit=None):
     """limit: read at most that many bytes (a list whose signed size is known)."""
+    if not url.startswith("https://") and not code.testing():
+        # (every address, also one built from a name in the manifest; urllib would open file: too)
+        raise ImageError(f"not an https:// address: {url[:80]}")
     if url.startswith("file://"):
         with open(url[7:], "rb") as f:
             return f.read(limit)
@@ -116,7 +122,9 @@ def verify(manifest, sig):
     open(sigfile, "wb").write(sig)
     for name in names:
         p = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", code.SIGNERS, "-I", name,
-                            "-n", NAMESPACE, "-s", sigfile], input=manifest, capture_output=True)
+                            "-n", NAMESPACE, "-s", sigfile,
+                            *(["-r", code.REVOKED] if os.path.exists(code.REVOKED) else [])],
+                           input=manifest, capture_output=True)
         if p.returncode == 0:
             m = {}
             for line in manifest.decode().splitlines():
@@ -127,8 +135,28 @@ def verify(manifest, sig):
                       "ROOT_SHA256"):
                 if not m.get(k):
                     raise ImageError(f"the signed manifest has no {k}")
+            expired(m)
             return m
     raise ImageError("the image manifest is not signed by an OSYR release key")
+
+
+def today():
+    """The time, never earlier than what this system has seen signed: its own image's build and
+    the release applied last. The clock can be set back from the network; these cannot."""
+    return max(time.time(), installed_date() or 0, code.applied_release()[1])
+
+
+def expired(m):
+    """Refuses a manifest past its signed date. Without one a server could go on showing the
+    same old signed version for ever, and the laptop would never learn there is a newer one."""
+    try:
+        until = calendar.timegm(time.strptime(m.get("EXPIRES", ""), "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        raise ImageError("the signed list of the published version has no date it is good until")
+    if today() > until:
+        raise ImageError(f"the signed list of the published version ran out on {m['EXPIRES'][:10]}: "
+                         "what the server shows is out of date, and newer versions may be held back. "
+                         "Try again in a few days; if it goes on, look at the project's page")
 
 
 def latest():
@@ -837,10 +865,34 @@ def copy_path(src, dst):
         shutil.copy2(src, dst)
 
 
+# Who may sign and where versions come from are the new version's own, never carried over: a
+# changed copy would outlive every update (a withdrawn key, an unsigned channel, another server)
+NOT_KEPT = ("etc/osyr/update-signers", "etc/osyr/update-revoked", "etc/osyr/update.conf")
+CONF_KEPT = ("AUTO_CHECK", "FILE_UPDATE")   # the person's own choices in update.conf: these stay
+replaced = []                               # what merge_osyr_conf() did not keep, for the last message
+
+
+def update_conf(src, dst):
+    """The new version's update.conf, with the person's own yes/no choices put into it."""
+    old, path = code.read_kv(f"{src}/etc/osyr/update.conf"), f"{dst}/etc/osyr/update.conf"
+    try:
+        lines = open(path).read().splitlines()
+    except OSError:
+        return
+    new = code.read_kv(path)
+    for k in CONF_KEPT:
+        v = old.get(k)
+        if v in ("yes", "no") and v != new.get(k):
+            lines = [x for x in lines if not x.startswith(k + "=")] + [f"{k}={v}"]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def merge_osyr_conf(src, dst, base):
     """/etc/osyr/*: what the person changed from their OSYR version is kept
     (if the new version changed it too, the new one is left alongside as .osyr-new)."""
     kept = []
+    del replaced[:]
     try:
         files = code.overlay_files(base) if base else {}
     except RuntimeError:
@@ -861,6 +913,11 @@ def merge_osyr_conf(src, dst, base):
         b = code.blob(base, f"{code.OVERLAY}/{path}")
         if cur == b:
             continue  # untouched: the new version's one applies
+        if path in NOT_KEPT and not code.testing():
+            replaced.append("/" + path)
+            if path.endswith("update.conf"):
+                update_conf(src, dst)
+            continue
         new_path = f"{dst}/{path}"
         if os.path.exists(new_path) and open(new_path, "rb").read() not in (b, cur):
             shutil.copy2(new_path, new_path + ".osyr-new")
@@ -893,6 +950,13 @@ def migrate(src, dst, target_slot, base, fresh=True):
             os.makedirs(os.path.dirname(f"{dst}/{rel}"), exist_ok=True)
             copy_path(f"{src}/{rel}", f"{dst}/{rel}")
     kept = merge_osyr_conf(src, dst, base)
+    # The release applied last stays the floor in the new system: an older signed one is not
+    # offered again there. And a test system stays a test system
+    carry = ["var/lib/osyr/release"] + (["etc/osyr/testing"] if code.testing() else [])
+    for rel in carry:
+        if os.path.isfile(f"{src}/{rel}") and not os.path.islink(f"{src}/{rel}"):
+            os.makedirs(os.path.dirname(f"{dst}/{rel}"), exist_ok=True)
+            shutil.copy2(f"{src}/{rel}", f"{dst}/{rel}")
     for rel in ONLY_IF_MISSING_DIRS:
         if os.path.isdir(f"{src}/{rel}"):
             for f in os.listdir(f"{src}/{rel}"):
@@ -928,7 +992,7 @@ def sync_code(dst):
     """Brings the new root up to the latest signed code (if newer than its image):
     done by 'update code apply' with the root and the state pointing to dst."""
     env = dict(os.environ, OSYR_UPDATE_ROOT=dst, OSYR_UPDATE_STATE=f"{dst}/var/lib/osyr",
-               OSYR_UPDATE_SRC=code.SRC)
+               OSYR_UPDATE_SRC=code.SRC, OSYR_UPDATE_RELEASE_ONLY="1")
     osyr = [sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, '/usr/lib/osyr'); "
             "from osyr import procname; procname.own('osyr'); from osyr.cli import main; sys.exit(main())"]
     p = subprocess.run(osyr + ["update", "code", "apply", "--json"], env=env, capture_output=True,
@@ -1089,6 +1153,9 @@ def image_apply(args):
              "Restart the computer to start it. The current version stays as the previous one."]
     if kept:
         lines.append("Your changed settings were kept: " + ", ".join(kept))
+    if replaced:
+        lines.append("These are the new version's, not your changed copy (who signs the versions and where "
+                     "they come from are never carried over): " + ", ".join(replaced))
     return Result(True, "OK", {"version": m["VERSION"], "slot": target, "previous": cur, "kept": kept},
                   "Restart the computer to finish.", text="\n".join(lines))
 
