@@ -28,6 +28,7 @@ import sys
 
 from .result import Result, fail
 
+FOOT_INI = "/etc/xdg/foot/foot.ini"
 LIB = os.environ.get("OSYR_FALKEN") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "falken")
 HOST_COMMANDS = {"undo": "take back the last change made in {app} (again: the one before)",
@@ -44,6 +45,11 @@ def host():
     """The Falken host, loaded only when a Falken command is run."""
     if LIB not in sys.path:
         sys.path.insert(0, LIB)
+    # The window of a view is OSYR's terminal with the system's own settings (never a foot.ini
+    # left in the home folder); a FALKEN_VIEW_CMD already set (the tests, 'none') stays
+    if os.path.exists(FOOT_INI) and "FALKEN_VIEW_CMD" not in os.environ and os.environ.get("WAYLAND_DISPLAY"):
+        os.environ["FALKEN_VIEW_CMD"] = json.dumps(
+            ["foot", "-c", FOOT_INI, "--app-id=falken-view", "--title", "{title}", sys.executable, "-m", "falken.view", "{app}"])
     from falken import host as falken_host
     return falken_host
 

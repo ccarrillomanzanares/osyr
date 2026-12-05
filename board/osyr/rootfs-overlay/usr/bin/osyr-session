@@ -38,7 +38,7 @@ echo "osyr-session: gpu probe: ${gpu:-none}, renderer: ${WLR_RENDERER:-auto}" > 
 export WLR_NO_HARDWARE_CURSORS=1
 
 [ -f "$LOG_DIR/sway.log" ] && mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway.log.old"
-sway > "$LOG_DIR/sway.log" 2>&1
+sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
 rc=$?
 
 # If the card was still missing (udev stuck on another module), wait again
@@ -57,7 +57,7 @@ if [ $rc -ne 0 ] && [ -z "$WLR_RENDERER" ] &&
    grep -q "Failed to create renderer" "$LOG_DIR/sway.log"; then
     mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway-egl.log"
     export WLR_RENDERER=pixman
-    sway > "$LOG_DIR/sway.log" 2>&1
+    sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
     rc=$?
 fi
 

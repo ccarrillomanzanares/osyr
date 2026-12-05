@@ -309,7 +309,7 @@ def t_lock():
     t0 = time.time()
     # No timeout: killing swaylock would unlock the screen without the password.
     try:
-        rc = subprocess.run(["swaylock"]).returncode
+        rc = subprocess.run(["swaylock", "-C", "/etc/swaylock/config"]).returncode
     except OSError as e:
         record("screen-lock", "fail", str(e))
         return

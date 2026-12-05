@@ -84,7 +84,8 @@ APP_AREA = re.compile(r"(^|/)Notes/\.(trash|versions)(/|$)")
 # What the shell, the session and the programs of the person read when they start
 LOGIN = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", ".zshrc", ".zprofile", ".zshenv",
          ".inputrc", ".editrc", ".pam_environment",
-         ".config/sway", ".config/systemd", ".config/autostart", ".config/environment.d",
+         ".config/sway", ".sway", ".config/i3", ".i3", ".config/swaylock", ".swaylock",
+         ".config/mako", ".config/swayidle", ".swayidle", ".config/systemd", ".config/autostart", ".config/environment.d",
          ".local/bin", ".local/share/applications", ".gitconfig", ".config/git",
          ".ssh/authorized_keys", ".ssh/config", ".ssh/rc", ".ssh/environment")
 

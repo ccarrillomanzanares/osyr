@@ -236,7 +236,7 @@ def run(args):
     else:
         cmd = [*words, *files]
     if app["terminal"]:
-        cmd = ["foot", "--title", app["name"], "-e", *cmd]
+        cmd = ["foot", "-c", "/etc/xdg/foot/foot.ini", "--title", app["name"], "-e", *cmd]
     workspace = free_workspace()
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
