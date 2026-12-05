@@ -254,10 +254,14 @@ esac
     v.WHISPER, v.model, v.PREFS = fake, (lambda: fake), os.path.join(HOME, "voice-prefs.json")
     calls = os.path.join(HOME, "whisper-calls")
 
-    def heard(lang, p):
+    long_wav, short_wav = os.path.join(HOME, "long.wav"), os.path.join(HOME, "short.wav")
+    open(long_wav, "wb").write(b"\0" * (44 + 32000 * 8))
+    open(short_wav, "wb").write(b"\0" * (44 + 32000 * 2))
+
+    def heard(lang, p, wav=None):
         open(calls, "w").close()
         os.environ.update(FAKE_LANG=lang, FAKE_P=p, HOME=HOME)
-        return v.transcribe("x.wav"), open(calls).read().split()
+        return v.transcribe(wav or long_wav), open(calls).read().split()
 
     try:
         json.dump({"heard": "es"}, open(v.PREFS, "w"))
@@ -270,6 +274,9 @@ esac
         check("voice-the-language-set-comes-first", heard("en", "0.3")[0] == ("Hola, hola.", "es"))
         check("voice-in-between-keeps-the-guess", heard("en", "0.6") == (("Hello, hello.", "en"), ["auto"])
               and v.prefs().get("heard") == "en")
+        check("voice-short-is-read-once-in-the-usual-language", heard("en", "0.9", short_wav) == (("Hola, hola.", "es"), ["es"]))
+        os.remove(v.PREFS)
+        check("voice-short-with-no-usual-language-detects", heard("en", "0.9", short_wav) == (("Hello, hello.", "en"), ["auto"]))
     finally:
         v.WHISPER, v.model, v.PREFS = real
 

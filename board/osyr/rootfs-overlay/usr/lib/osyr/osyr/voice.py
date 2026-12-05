@@ -153,6 +153,17 @@ SURE = 0.8     # from here up, whisper's guess of the language is taken as the p
 UNSURE = 0.5   # below this, its guess is not trusted
 
 
+SHORT = 5      # seconds: a recording shorter than this is read at once in the usual language
+
+
+def seconds(wav):
+    """Length of a recording as osyr-voice makes them (16 kHz, 16 bits, one channel)."""
+    try:
+        return max(0, os.path.getsize(wav) - 44) / 32000
+    except OSError:
+        return 0
+
+
 def usual_language():
     """The language the person usually speaks: the one they set, else the last one whisper
     was sure of, else the system's."""
@@ -186,6 +197,11 @@ def transcribe(wav, language="auto"):
     """(text, language) with whisper.cpp. It detects the language itself; when it is not sure
     (a few short words: 'hola, hola' came out as 'Hello, hello', written in English), the
     recording is read again in the language the person usually speaks."""
+    known = usual_language() if language == "auto" and (prefs().get("language") or prefs().get("heard")) else None
+    if known and seconds(wav) < SHORT:
+        # A few words are where the guess fails, and a second reading costs as much as the first
+        # (half a minute on a slow laptop): read once, in the language the person speaks
+        return whisper(wav, known)[0], known
     text, lang, sure = whisper(wav, language)
     if language != "auto" or sure is None:
         return text, lang
