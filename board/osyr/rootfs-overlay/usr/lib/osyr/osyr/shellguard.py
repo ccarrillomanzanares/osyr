@@ -2186,6 +2186,12 @@ SUBCOMMANDS = {"git", "npm", "pnpm", "yarn", "pip", "pip3", "cargo", "go", "make
                "flatpak", "systemctl", "tar", "zip", "unzip"}
 
 
+# Programs that never get a rule: they run, write or send through their own arguments
+NO_RULE = {"sed", "awk", "gawk", "mawk", "find", "xargs", "curl", "wget", "ssh", "scp", "sftp", "rsync", "nc",
+           "ncat", "socat", "ftp", "tftp", "env", "nice", "nohup", "timeout", "watch", "busybox", "perl", "ruby",
+           "node", "php", "dd"}
+
+
 def rule(command, cwd=None, home=None):
     """The permission a "yes, always" would save for this command: program, its
     subcommand and the folder it works in. None when it must ask every time:
@@ -2212,17 +2218,33 @@ def rule(command, cwd=None, home=None):
     if len(changing) != 1:
         return None
     c, where = changing[0]
+    if "/" in c.words[0]:
+        # ('./rm' or '/any/where/rm' is a file of that name, not the command the person said always to)
+        return None
     prog = os.path.basename(c.words[0])
     if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd" or prog in LOOKUPS or prog == "resolvectl":
         # (and a name sent to the network is asked about each time: the next one is another name)
+        return None
+    if prog in NO_RULE:
+        # (what these do is in their arguments: a script that writes elsewhere, a program to run, a
+        # file to send. The next command of the same name is another thing to have said yes to)
         return None
     if prog == "git" and not git_reads(c.words[1:]):
         # (asked about because of the repository's settings, which can change before the next time)
         return None
     opts, ops = args_of(c)
+    if prog in INTERPRETERS and opts:
+        return None  # ('python3 -c ...', 'lua -e ...': any code; only 'python3 file' has a rule)
+    if prog == "tar" and any(o.startswith(("--to-command", "--checkpoint-action", "--use-compress-program", "-I"))
+                             for o in opts):
+        return None  # (options that start a program)
     sub = ""
     if prog in SUBCOMMANDS:
         if not ops or not re.match(r"^[a-z][a-z0-9-]*$", ops[0]):
+            return None
+        if len(c.words) < 2 or c.words[1] != ops[0]:
+            # (the subcommand is the word right after the name: in 'git -C repo commit' the first
+            # plain word is an option's value, and a rule for it would cover every git command)
             return None
         sub, ops = ops[0], ops[1:]
     # The folder of the rule holds every file the command names; programs that
@@ -2231,6 +2253,10 @@ def rule(command, cwd=None, home=None):
     folders = [os.path.dirname(q) or "/" for q in paths]
     if not folders or prog in SUBCOMMANDS or prog in INTERPRETERS:
         folders.append(where)
+    if any(zones.login(q, home) or "/.git/" in q + "/" for q in paths):
+        # (each place written to is looked at, not only the folder they share: a copy into
+        # ~/.config/autostart or a repository's hooks is asked every time)
+        return None
     folder = os.path.commonpath(folders)
     if zone(folder, home) != "user" or under(home, folder) or folder in USER_ROOTS:
         return None

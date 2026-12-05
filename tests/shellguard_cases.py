@@ -1466,6 +1466,24 @@ RULES = [
     ("python3 run.py", "~/proj", "'python3' in ~/proj"),
     ("cat a | tee b", "~/proj", "'tee' in ~/proj"),
     ("touch /tmp/a/x", "~", "'touch' in /tmp/a"),
+    # (R2-9) an "always" is for the command the person read, so there is no rule for: a program file
+    # of that name, a subcommand that is an option's value, programs that run, write or send through
+    # their arguments, and a write into a login place or a repository's own files
+    ("./rm -r old", "~/proj", None),
+    ("/tmp/a/rm x", "~/proj", None),
+    ("git -C myrepo commit -m x", "~/proj", None),
+    ("make -C sub install", "~/proj", None),
+    ("sed -i s/a/b/ notes.txt", "~/proj", None),
+    ("awk -i inplace 1 notes.txt", "~/proj", None),
+    ("find . -name x -delete", "~/proj", None),
+    ("curl -o page.html https://example.org", "~/proj", None),
+    ("wget https://example.org/a.txt", "~/proj", None),
+    ("python3 -c 'open(\"x\",\"w\")'", "~/proj", None),
+    ("tar xf a.tar --to-command=sh", "~/proj", None),
+    ("cp a .git/hooks/pre-commit", "~/proj", None),
+    ("tee .git/config", "~/proj", None),
+    ("cp .config/foo/x.desktop .config/autostart/x.desktop", "~", None),
+    ("mv tool .local/bin/tool", "~/.local", None),
     # too wide, administrator, more than one change, or not analysable: asks every time
     ("rm -r old", "~", None),
     ("rm -r ~/proj", "~", None),
