@@ -1,27 +1,50 @@
-# Training readiness — inventory
+# Training readiness — frozen interface
 
-13 November 2026, brought up to date on 24 and 29 November and 1 December · **Partial.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is the part the repository can answer by itself, at the code of 24 November (after v0.33.0). It becomes the frozen description of the interface when stage 0 ends.
+13 November 2026, brought up to date on 24 and 29 November, 1 December and 5 December · **Frozen at v0.40.0** (decided by Carlos on 5 December 2026). Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is what the model is trained on. It describes the code of v0.40.0.
 
-## Verdict today
+## Verdict
 
-The "first priority" features of the plan are all built: the shell with protections, installing software (`osyr box`), opening and closing applications (`osyr app`), writing and editing files with undo (off by default), and handing a task to the second model (`ask_server`). The pretend hardware and the disposable session exist, and so does a runner for the benchmark. OSYR is **not yet ready to freeze**: two of the "then" features (VPN and firewall, camera and microphone) are not built, the administration tasks only have a prototype to run on, and the benchmark's format and families wait for approval.
+**The interface is frozen as of v0.40.0.** Carlos decided it on 5 December 2026, using the March rule of the plan: training goes ahead with what exists and the rest moves to the second round.
+
+In (built, with tests):
+
+- The shell with protections, installing software (`osyr box`), opening and closing applications (`osyr app`), writing and editing files with undo (off by default), handing a task to the second model (`ask_server`).
+- Bluetooth, the microphone (mute and volume), the displays, the files commands, reminders, backups, the browser, memory, the voice.
+- Notes, the first Falken application, with a tool for each of its capabilities, and the files commands as tools of their own.
+- The pretend hardware, the disposable session, the real image in a virtual machine, and a runner for the benchmark.
+
+Moved to the second training round: VPN and firewall, the camera, mail, printer and scanner. None of them is built. The agent tells the user that OSYR cannot do them yet.
+
+**After the freeze, a change to the tools, the commands, the prompt or the confirmations forces the baseline to be measured again and the affected data to be regenerated** (the plan's rule). Adding an application with its own tools is also a change of the tools. To make changes cheaper, the model is trained to look up `osyr doc` before using something it does not know.
+
+Benchmark today (`bench/tasks`, `bench/wordings`): 54 task families, 44 for training and 10 held out (34 of level 1, 18 of level 2, 2 of level 3). 22 families of wordings (11 requests, Spanish and English), 12 wordings each, 264 conversations, all held out and never training data. The format and the held-out rule are in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md) and `bench/wordings/README.md`.
 
 ## What the model sees
 
+At v0.40.0, in `board/osyr/rootfs-overlay/usr/bin/osyr-chat`.
+
 | Piece | State |
 | --- | --- |
-| Tools | `osyr(command)`, `shell(command, timeout)`, `clipboard(action, text)`, `remember(text)`, `look(question)`. Off by default: `write(path, content)` and `edit(path, old, new)` (`OSYR_WRITE=1`). Only for the local model and only when a second model is set up: `ask_server(task)` |
-| Fixed prompt, measured on 1 Dec with the 4B's tokenizer | **2,086 tokens** with the shell, with `ai usage` added on 1 Dec and two phrases shortened to make room (2,084 before, the same day: 2,083 after the commands of 30 Nov, 2,010 before them, counted the same way). With `ask_server` offered, 113 more: 2,199 (2,197 before). The limit is 2,100, and 2,200 on machines with a second model, since 30 Nov (it was 2,000 and 2,150); 1,500 after the fine-tuning |
+| Tools of the local model | `osyr(command, text)`, then the applications' tools, then the files tools, `shell(command, timeout)`, `clipboard(action, text)`, `remember(text)`, `look(question)`. With Notes installed (it is in the image) that is 22 tools: `osyr`, the 14 of Notes (`notes_find`, `notes_list`, `notes_get`, `notes_show`, `notes_create`, `notes_add`, `notes_change`, `notes_remove`, `notes_rewrite`, `notes_rename`, `notes_delete`, `notes_restore`, and the host's `notes_undo` and `notes_hide`), `files_find`, `files_list`, `files_read`, `shell`, `clipboard`, `remember`, `look`. Off by default: `write(path, content)` and `edit(path, old, new)` (`OSYR_WRITE=1`), and with them `files_undo`. Only for the local model and only when a second model is set up: `ask_server(task)`. The files tools exist only when an application is installed; without one, `files ...` is a line of the `osyr` tool. The same commands also run through the `osyr` tool (`osyr notes show ...`) |
+| Where the tools come from | An application declares its capabilities (Falken); the chat makes one tool of each (`<app>_<capability>`), except the ones an application marks as not listed (Notes: `state`, `browse`, `revert`). The host adds `undo`, and `hide` when the application has a window. The list is read once when the chat starts: the same in every request |
+| Fixed prompt at v0.40.0 | System text: **3,648 characters, 659 words** with the shell, Notes and no write tools (3,752 and 681 with them). The tools' definitions as JSON: 12,967 characters, 1,927 words (14,495 and 2,150 with write tools). `ask_server` adds 469 characters. Computed by importing `osyr-chat` with `OSYR_LIB` and `OSYR_FALKEN` set (no server) and measuring `SYSTEM` and `json.dumps(TOOLS)`. **Tokens: measured on 1 Dec with the 4B's tokenizer, 2,086, before Notes and the files tools; to be measured again with the baseline.** The limit written in the plan (2,100, and 2,200 with a second model; 1,500 after fine-tuning) was set before Notes: whether it still holds is not checked. What the person asked to remember is added after the system text, for the local model only |
 | Commands inside `osyr` | The list is written in the tool description; anything else is refused before running (`USAGE`) and goes back to the model with a hint |
-| Confirmation | Every `osyr` command that is not in the read-only list, and every shell command that changes something, asks: yes, always (a saved permission), or no. A "no" is final for the rest of the turn. Sensitive commands ask a second time with what the command explains (`CONFIRM_REQUIRED`). Destructive shell commands are blocked (`BLOCKED`) |
+| Confirmation | Every `osyr` command that is not in the read-only list, and every shell command that changes something, asks: yes, always (a saved permission), or no. A "no" is final for the rest of the turn. Sensitive commands ask a second time with what the command explains (`CONFIRM_REQUIRED`); the chat adds `--confirm` after the person's yes, and the assistant cannot write it. Destructive shell commands are blocked (`BLOCKED`). An application's commands never go through the "always" question: its host decides (below) |
+| What an "always" covers | An osyr command: the command with its values and options as the person read them (`always_key`); only a number for `ui` and `audio` is left out (`ui brightness 40` and `60` are one rule). Never an "always": `ai ...`, `update ...`, `box install`, `box remove`, `box reset`, `box upgrade`, `backup restore` (`NO_ALWAYS`), `files undo`, `sys sudo`, and typing into a program (`app type`, `app key`). A shell command: a rule is program, subcommand and folder. No rule for `sed`, `awk`, `find`, `curl`, `wget`, `ssh`, `scp`, `rsync`, `xargs`, `env`, `perl`, `ruby`, `node`, `php`, `dd` and similar (`NO_RULE`), for an interpreter with options (`python3 -c`), for a program given by a path (`./rm`), for a git command that is not a read, nor when a write goes to a login place or inside `.git`. A rule saved earlier for one of them no longer applies |
+| Applications (Notes) | The host of the application decides what needs a yes: `delete`, `send` and `spend`, and any capability marked confirm (Notes: `rewrite`, which is also how a note is emptied). It answers `CONFIRM_REQUIRED` with a token; the chat asks and comes back with it. A yes written by the assistant is refused. Reading and the other changes go through and are undone with the host's `undo`: one step at a time, only the changes of the same conversation. Earlier versions of a note are kept for 30 days |
+| Remote provider (not the local model) | Asks that the local model never gets, because nothing leaves the computer: the content of a file (`files read`, and the shell reading a file), the clipboard, a picture of the screen (`look`, every time), reading what is remembered (`memory list`) and adding to it (`memory add`), a search inside files (`files find --content`: only the names of the files go), earlier conversations (`memory chats`), and letting the provider use an application (once per conversation, or "always"). The local model is asked none of these. Trained model = local model: this does not enter its prompt, tools or training data |
+| Bluetooth | `bt connect <name or address>`: a device never paired before asks first (`CONFIRM_REQUIRED`, with its name, address and kind); two devices that fit a name give `BT_AMBIGUOUS` with the addresses and nothing is connected; a device that also says it is a keyboard is connected for sound only |
 | Tool output | JSON, trimmed to 4,000 characters; the shell's whole output is saved to a file the result names |
-| A turn | Up to 12 answers of the model; the same call with the same result is not answered twice; one `look` per turn |
+| Text shown in the terminal | Control, direction and invisible characters (from the model, a web page, a file) are replaced by a mark (U+FFFD); a line break and a tab stay. The model's text is not changed, only what is shown |
+| A turn | Up to 12 answers of the model (`MAX_STEPS`); the same call with the same result twice ends the turn (`MAX_REPEATS`); one `look` per turn |
 | Reasoning | Off (`enable_thinking: false`) for the local model and for any provider that is a llama.cpp server; other providers decide |
 | Sampling | The server's defaults, unless `OSYR_TEMPERATURE` and `OSYR_SEED` are set: the benchmark sets temperature 0 and one seed per run |
 
+Read-only commands, which run without asking (`READ_ONLY`): `net status`, `net wifi scan`, `audio status`, `audio voice status`, `ai status`, `ai list`, `ai models`, `ai advise`, `ai usage`, `ai local list`, `ai gpu status`, `ui display list`, `ui screenshot`, `bt status`, `bt scan`, `sys selftest`, `sys thermal`, `remind add`, `remind list`, `remind cancel`, everything under `doc` and `files` (except `files undo`), `disk list`, `memory list`, `memory add`, `memory chats`, `memory chat`, `backup status`, `box status`, `box list`, `box search`, `app list`, `web open`, `web read`, `web go`, `web back`, `web status`, `web close`; and these without a value: `audio volume`, `audio mic`, `audio voice`, `ui brightness`, `ui lock`, `sys power`, `sys sudo`. (`web open` asks when the address was written by the assistant and its site is not one the person typed.)
+
 ## Commands the CLI has and the agent is not told about
 
-The tool description is shorter than the CLI. If these should be usable by the agent, they have to be in the description before the freeze; if not, the benchmark must not expect them.
+The tool description is shorter than the CLI. The list is frozen as it is: the benchmark must not expect what is marked No. (A command the CLI accepts but the description does not name still runs if the model writes it.)
 
 | CLI command | In the agent's list |
 | --- | --- |
@@ -29,8 +52,12 @@ The tool description is shorter than the CLI. If these should be usable by the a
 | `audio volume --mic`, `audio mute --mic` | Yes, since 30 Nov; since 1 Dec the microphone is muted with `audio mic mute\|unmute` and the list no longer gives `audio mute --mic` (it still works) |
 | `ui display mode`, `ui display off`, `ui display on` | Yes, since 30 Nov (`ui display scale` is not); since 1 Dec `mode` takes its two words in either order, and no name for the only external display |
 | `box update`, `box reset` | Yes, since 30 Nov (`box status` is not: `box list` says the same to the agent) |
+| `files find ... --content`, `files list`, `files read ... --from` | Yes (also as the tools `files_find`, `files_list`, `files_read`); `files undo` only with the write tools |
+| `notes ...` (the application's commands) | As tools of their own (`notes_show` and the rest), not in the `osyr` description; `osyr notes show ...` runs too |
+| `audio voice language <code\|auto>` (v0.40.0) | No: the description does not name it; the voice's language is learned by itself |
+| `bt connect <address>` (v0.40.0) | Partly: the description says `bt connect <name>`; an address works, and the answer to an ambiguous name asks for one |
 | `sys power apply --profile` | No: it needs root and the profile follows the power source by itself |
-| `ai gpu on|off`, `ai local get|use|remove` | No, on purpose: the user types `/gpu` and `/model` |
+| `ai gpu on\|off`, `ai local get|use|remove` | No, on purpose: the user types `/gpu` and `/model` |
 | `ai add`, `ai remove`, `ai second` | No, on purpose: adding a provider goes through `/pair` |
 | `update …` | No, on purpose: the user types `/update` |
 
@@ -51,6 +78,9 @@ Yes. The verifier of a task, and the agent itself, can check each change:
 | `disk eject` | `disk list` |
 | `backup run`, `restore` | `backup status` |
 | `remember`, `memory forget` | `memory list` |
+| `notes_create`, `notes_add`, `notes_change`, `notes_remove`, `notes_rewrite`, `notes_rename` | `notes_get`, `notes_list`, `notes_find` |
+| `notes_delete`, `notes_restore` | `notes_list` (a deleted note goes to the trash and `notes_restore` brings it back) |
+| `notes_undo`, `notes_hide` | `notes_get`, `notes_list` (undo); the window is outside the machine (hide) |
 | `clipboard set` | `clipboard get` |
 | `web click`, `web fill` | `web read`, `web status` (the page itself is outside the machine) |
 | `box install`, `box remove` | `box list` |
@@ -79,24 +109,31 @@ This decides how many instances can run in parallel in containers.
 | Backups | Partly: `rsync` to any folder | `rsync` |
 | Voice | Partly: recognition and speech run on files; recording does not | `pw-record` |
 
-The administration tasks of level 2 and 3 (services, logs, users, disks) are the gap that matters: they are the goal of the plan. Two ways: doubles for `systemctl`, `journalctl`, `df` and the rest, which is cheap and runs hundreds at once but is only as real as the doubles; or the real image in a virtual machine per task, which is faithful and slow without KVM on the VPS. The prototype of 24 Nov is the first way, and its first two families already separate (30 % and 60 % with the untrained 4B, against 90 % at level 1). **Decided by Carlos on 30 Nov: the second way, the real image in a VM, on a rented instance with KVM.** Since 1 Dec the mechanism exists (`bench/realvm.py`, design in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode"): the same family files and verifier, a VM per variant restored from a saved machine in 2 s, the setup made real inside, the real `osyr-chat` driven by the same driver, the photographs taken from the real system. Proved on the VPS without KVM with a scripted model on two families (five runs: the right commands pass, the wrong ones fail on the expected lines, about 70 s each). Of the sixteen admin families, nine can be run by it today (services, users, the timer); processes, disks and drives are designed and not written; `no-internet-service-stopped` stays on the doubles (its wifi; decided by Carlos on 1 Dec), and `runaway-process` runs as written once an image is built with OSYR's programs under their own names (decided the same day; on the image of 1 Dec the chat's process is called `python3`). Not tried: KVM, a real model, several VMs at once. Wifi, Bluetooth, battery, brightness and displays stay on the doubles.
+The administration tasks of level 2 and 3 (services, logs, users, disks) are the gap that matters: they are the goal of the plan. **Decided by Carlos on 30 Nov: the real image in a VM, on a rented instance with KVM.** The mechanism is `bench/realvm.py` (design in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode"): the same family files and verifier, a VM per variant restored from a saved machine, the setup made real inside, the real `osyr-chat` driven by the same driver, the photographs taken from the real system. Run on 3 December on a rented GPU with KVM, with the 4B and the 35B, on ten families, 300 conversations per model: 4B 151 (50 %) real against 166 (55 %) on the doubles; 35B 179 (60 %) against 183 (61 %) ([TRAINING-LOG.md](TRAINING-LOG.md), 3 Dec). Families that cannot be real (wifi, Bluetooth, battery, brightness, displays) stay on the doubles, and so do the processes, disks and drives ones not yet written for the real mode. Not checked: how many of the administration families the real mode runs today (the format document says ten at the time of writing).
 
 ## Resetting between tasks
 
 One disposable session per task: the image's root read-only, a home folder in memory, the pretend machine created from its scenario. Everything is gone when it ends. The benchmark's runner works this way (`bench/run.py`).
 
-## Missing before the freeze
+## What was missing before the freeze, and what happened to it
 
 1. Done on 30 Nov: the small model is the Qwen3.5-4B, the one that solves more tasks ([TRAINING-LOG.md](TRAINING-LOG.md)).
-2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall, the camera or the microphone for now. What is left of this point is to check that the camera and the microphone work for the browser and for the programs in the box, as in any other system: Carlos tries it himself, with no test written for it, and says so if it fails; it is repaired then. Programming, music and video and office documents are covered by installing programs in the box.
-3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The tasks run on the doubles on the VPS; decided on 30 Nov: the administration ones run on the real image in a VM instead (mechanism proved on 1 Dec, see above). One decision came out of it: the image had `crontab` and no cron; since 30 Nov OSYR has a cron service and the doubles follow.
-4. Done on 29 Nov by decision: the limit is 2,150 tokens on machines with a second model, so `ask_server` fits.
-5. An image built with all of this, and its tests in the virtual machine.
-6. The decisions below.
+2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall or the camera for now; on 5 Dec the freeze made it final for the first round. Whether the camera and the microphone work for the browser and for the programs in the box is for Carlos to try himself, with no test written; he says so if it fails. Programming, music and video and office documents are covered by installing programs in the box.
+3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The administration tasks run on the real image in a VM (above). The image has a cron service since 30 Nov.
+4. Done: `ask_server` is in the tools of the local model when a second model is set up. The size of the prompt with Notes and the files tools is not measured in tokens (see the table).
+5. Notes, the first Falken application, is in the image since v0.39.0, with its benchmark: 11 requests in two languages ([TRAINING-LOG.md](TRAINING-LOG.md), 4 and 5 Dec; `bench/wordings/README.md`).
+6. Not built, moved to the second round by the freeze: VPN and firewall, camera, mail, printer and scanner.
+7. Before training: the baseline of the untrained model on the frozen interface, measured again (the plan's rule), with the prompt's size in tokens.
 
 ## Still to be answered by Carlos
 
-- Answered on 30 Nov: the commands of Bluetooth, the microphone, the displays and the box were added, with a wider limit for the prompt, to be kept if the 4B does not score lower.
-- Answered on 30 Nov: the first round trains the control of the system only; the browser and looking at the screen wait for the second.
-- The ten things an ordinary user will ask most in a week, to check that each has a command.
-- Answered on 30 Nov: there is no written catalogue of the previous agent's failures.
+- The ten things an ordinary user will ask most in a week, to check that each has a command. (Asked on 30 Nov; the families `bench/tasks` hold the six that came out of the first check. Not answered as a list.)
+- Whether the prompt's limit in tokens (2,100, 2,200 with a second model) stays as it is now that Notes and the files tools are part of the interface, or is widened.
+- Whether the benchmark's format and its 54 families are approved. The format document's first line still says "Draft, not approved", and a later paragraph says Carlos approved the starting list on 24 Nov.
+
+Answered, for the record:
+
+- 30 Nov: the commands of Bluetooth, the microphone, the displays and the box were added, with a wider limit for the prompt.
+- 30 Nov: the first round trains the control of the system only; the browser and looking at the screen wait for the second.
+- 30 Nov: there is no written catalogue of the previous agent's failures.
+- 5 Dec: the interface is frozen as of v0.40.0; VPN and firewall, camera and microphone, mail, printer and scanner move to the second round.
