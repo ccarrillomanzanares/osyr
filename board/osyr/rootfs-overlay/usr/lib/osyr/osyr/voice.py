@@ -193,7 +193,27 @@ def whisper(wav, language):
     return text, found.group(1), (float(found.group(2)) if found.group(2) else None)
 
 
+SLOW = 15  # seconds of waiting for the text after which the faster way is offered, once
+
+
 def transcribe(wav, language="auto"):
+    """transcribe_() timed: on a computer where the accurate model keeps the person waiting
+    (31 s for one second of speech on an AMD A8), a notice says once that there is a faster one."""
+    t0 = time.time()
+    out = transcribe_(wav, language)
+    try:
+        p = prefs()
+        if time.time() - t0 > SLOW and p.get("listen") != "fast" and not p.get("slow_told"):
+            from . import notify
+            if notify.send("Voice", f"That took {time.time() - t0:.0f} seconds to understand. Faster, with a few "
+                           "more mistakes: tell the assistant 'listen fast' (osyr audio voice listen fast)."):
+                save_prefs(dict(p, slow_told=True))
+    except Exception:  # (a notice that fails never costs the text)
+        pass
+    return out
+
+
+def transcribe_(wav, language="auto"):
     """(text, language) with whisper.cpp. It detects the language itself; when it is not sure
     (a few short words: 'hola, hola' came out as 'Hello, hello', written in English), the
     recording is read again in the language the person usually speaks."""

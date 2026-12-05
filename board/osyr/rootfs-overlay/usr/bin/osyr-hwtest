@@ -613,7 +613,7 @@ def t_vision():
         t0 = time.time()
         r = osyr_json("ai", "look", q, timeout=300)
         if not r.get("ok"):
-            record("vision", "warn", f'the remote model did not look: {r.get("code")} {str(r.get("data"))[:200]}')
+            record("vision", "warn", f'the remote model ({ai.provider().get("name")}) did not look: {r.get("code")} {str(r.get("data"))[:200]}')
             return
         answer = r["data"]["answer"]
         record("vision", "ok", f"remote model: one look in {time.time() - t0:.0f} s")

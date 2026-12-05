@@ -120,9 +120,15 @@ def look(args):
         answer = describe(question, png)
     except urllib.error.HTTPError as e:
         body = e.read().decode(errors="replace")[:300]
-        hint = "The model in use may not support images." if e.code in (400, 500) else "Run: osyr ai status"
-        return fail("LOOK_MODEL_FAILED", hint, {"error": f"HTTP {e.code}: {body}"},
-                    text=f"The model could not look at the screen: HTTP {e.code}")
+        name = aiconf.provider().get("name") or "the provider"
+        if e.code in (401, 403):
+            # (the provider's own no: its key is wrong, has run out, or does not cover images)
+            hint = f"'{name}' did not accept the key for this. Tell the user; another provider: osyr ai use"
+            text = f"The model could not look at the screen: '{name}' refused the key (HTTP {e.code})"
+        else:
+            hint = "The model in use may not support images." if e.code in (400, 500) else "Run: osyr ai status"
+            text = f"The model could not look at the screen: HTTP {e.code}"
+        return fail("LOOK_MODEL_FAILED", hint, {"error": f"HTTP {e.code}: {body}", "provider": name}, text=text)
     except (EmptyAnswer, claude.ClaudeError) as e:
         return fail("LOOK_MODEL_FAILED", "Try /look again, or another model with: osyr ai use",
                     {"error": str(e)}, text=f"The model could not look at the screen: {e}")
