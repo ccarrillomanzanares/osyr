@@ -964,14 +964,26 @@ def run_osyr(command, sess=None, text=None):
         return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": VALID_HINT}
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
-    if [a for a in args if not a.startswith("-")][:2] == ["web", "open"]:
+    parsed = osyr_cli.build_parser().parse_args(args)  # (valid: checked just above)
+    if (parsed.space, getattr(parsed, "action", None)) == ("web", "open"):
         # An address the assistant wrote can carry something it has read: unless the person
         # typed that site in this conversation, they see the whole address and are asked.
-        # (Words to search for are not asked about.)
+        # (Words to search for are not asked about.) The address is the one the command will
+        # open: the line is read by the command's own parser and turned into an address by
+        # the command's own function, so the question and the command cannot differ.
         from osyr import web as oweb
-        url = oweb.address(" ".join(a for a in args if not a.startswith("-"))[len("web open "):])
-        if url and not shellguard.site_typed(url, getattr(sess, "said", None)):
-            print(f"  The assistant wrote this address; you did not type its site:\n  {url}")
+        try:
+            url, search = oweb.aim(" ".join(parsed.target))
+        except oweb.WebError as e:  # (the command would refuse it too: it is not started)
+            print(f"{DIM}[not opened: that is not a plain web address]{RESET}")
+            return {"ok": False, "code": e.code, "data": e.data, "hint": e.hint}
+        why = None if search else shellguard.site_doubt(url, getattr(sess, "said", None))
+        if why:
+            print("  The assistant wrote this address; " + {
+                "other": "you did not type its site:",
+                "single": "its site is a word you typed, not the full name of a site:",
+                "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
+                + f"\n  {url}")
             answer, said = ask("Open it?")
             if answer == "no":
                 return declined("opening this address", said)

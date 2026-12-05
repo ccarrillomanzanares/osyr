@@ -37,7 +37,6 @@ is "confirm", never "pass".
 import glob
 import ipaddress
 import os
-import urllib.parse
 import re
 import stat
 import time
@@ -286,6 +285,57 @@ GIT_READ = {"status", "log", "diff", "show", "blame", "shortlog", "describe", "r
 CTL_READ = {"status", "show", "list", "list-sessions", "list-users", "list-seats", "session-status",
             "user-status", "seat-status", "show-session", "show-user", "list-timezones", "list-locales",
             "list-keymaps", "timesync-status"}
+
+
+# For these tools the verb is the first word that is not an option nor the value of one, so
+# every option has to be known: the ones that stand alone, and the ones that take the next
+# word. '--name=value' carries its own value. With any other option the word after it may
+# be a value or the verb, and the command asks.
+_SYSTEMD = "--no-pager --no-legend --help --version"
+CTL_PLAIN = _o("h", "", "--help --version")
+CTL_OPTIONS = {
+    "systemctl": _o("alqrh", "nptoP", _SYSTEMD + " --user --system --all --full --quiet --plain --failed --value "
+                    "--recursive --reverse --after --before --with-dependencies --show-types --no-ask-password "
+                    "--type= --state= --property= --lines= --output="),
+    "loginctl": _o("aljh", "pno", _SYSTEMD + " --all --full --value --no-ask-password --property= --lines= "
+                   "--output="),
+    "busctl": _o("lqjh", "", _SYSTEMD + " --user --system --full --quiet --verbose"),
+    "timedatectl": _o("ah", "p", _SYSTEMD + " --all --value --property="),
+    "networkctl": _o("aslh", "n", _SYSTEMD + " --all --stats --full --lines="),
+    "hostnamectl": _o("jh", "", _SYSTEMD),
+    "localectl": _o("lh", "", _SYSTEMD + " --full"),
+    "coredumpctl": _o("h", "", _SYSTEMD),
+    "systemd-analyze": _o("h", "", _SYSTEMD + " --user --system"),
+    "pactl": _o("h", "nf", "--help --version"),
+}
+
+
+def ctl_words(prog, words):
+    """The words of one of these tools that are neither options nor their values, the verb
+    first. None when an option is not a known one: then the verb cannot be told from a value."""
+    spec = CTL_OPTIONS.get(prog, CTL_PLAIN)
+    out, i = [], 0
+    while i < len(words):
+        a = words[i]
+        if a == "--":
+            out += words[i + 1:]
+            break
+        if a.startswith("--"):
+            name, eq, _ = a.partition("=")
+            if not eq and name + "=" in spec["longs"]:
+                i += 1  # its value is the next word
+            elif not eq and name not in spec["longs"]:
+                return None
+        elif a.startswith("-") and len(a) > 1:
+            letters = leading(a, spec["stops"])
+            if not set(letters) <= spec["shorts"]:
+                return None
+            if letters[-1] in spec["takes"] and len(a) == len(letters) + 1:
+                i += 1
+        else:
+            out.append(a)
+        i += 1
+    return out
 
 
 def result(cls, reason="", code=None, reads=()):
@@ -658,6 +708,71 @@ NOT_READERS = {"rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "touch", "ls"
                "true", "basename", "dirname", "realpath", "readlink", "test", "["}
 
 
+# Options of grep and rg whose value is the next word, or the rest of their own word
+SEARCH_VALUES = {"grep": "efmABC", "egrep": "efmABC", "fgrep": "efmABC", "rg": "efgmABCtTjME"}
+# With these options a program that otherwise only shows names reads a file: (letters, long names)
+NAME_FILES = {"du": ("X", ("--files0-from", "--exclude-from")), "file": ("fm", ("--files-from", "--magic-file")),
+              "tree": ("", ("--fromfile", "--fromtabfile", "--gitfile", "--infofile"))}
+OPEN_LIMIT = 32
+
+
+def searched(prog, words):
+    """(the files and folders a grep or rg is given, the files it takes its patterns from).
+    The value of an option is not a file to search, and the first plain word is the pattern
+    unless an option gave one. A value this does not know to be one is kept as a file."""
+    takes = SEARCH_VALUES.get(prog, "")
+    files, lists, given, i = [], [], False, 0
+    while i < len(words):
+        a = words[i]
+        if a == "--":
+            files += words[i + 1:]
+            break
+        if a.startswith("--"):
+            name, eq, value = a.partition("=")
+            if len(name) > 2 and any(n.startswith(name) for n in ("--regexp", "--file", "--files")):
+                given = True
+                if eq and "--file".startswith(name):
+                    lists.append(value)
+        elif a.startswith("-") and len(a) > 1:
+            letters = leading(a, takes)
+            if letters[-1] in takes:
+                value = a[len(letters) + 1:]
+                if not value:
+                    i += 1
+                    value = words[i] if i < len(words) else ""
+                given = given or letters[-1] in "ef"
+                if letters[-1] == "f":
+                    lists.append(value)
+        else:
+            files.append(a)
+        i += 1
+    return (files if given else files[1:]), lists
+
+
+def opened(arg, cwd, home):
+    """The folders an operand stands for: itself when it is one, and for a pattern the folders
+    bash will put in its place. A pattern that cannot be opened here exactly as bash will
+    (a set of characters, a range in braces, too many matches) stands for the nearest folder
+    above it: the program may be given anything in there."""
+    out = [arg] if os.path.isdir(resolve(arg, cwd, home)) else []
+    p = expand(arg, cwd, home)
+    parts = p.split("/")
+    marked = [i for i, part in enumerate(parts) if any(ch in part for ch in "*?[")
+              or re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", part)]
+    if not marked:
+        return out
+    if len(marked) <= 2 and not any(ch in p for ch in "[{"):
+        # (exactly only when every match was looked at: none is left out of a long list)
+        matches = glob.glob(p)
+        found = [m for m in matches if os.path.isdir(m)] if len(matches) <= OPEN_LIMIT * 8 else None
+        if found is not None and len(found) <= OPEN_LIMIT:
+            return out + found
+    base = "/".join(parts[:marked[0]]) or "/"
+    while not os.path.isdir(base):
+        base = os.path.dirname(base)
+    return out + [base]
+
+
 def walked(prog, c, opts, ops, cwd, home):
     """(the folders this command reads through, whether it goes through links) for the
     programs that read or copy whole trees; ([], False) for the rest."""
@@ -666,12 +781,25 @@ def walked(prog, c, opts, ops, cwd, home):
         return any((o.startswith("--") and any(name.startswith(o.split("=", 1)[0]) for name in longs))
                    or (not o.startswith("--") and any(ch in o[1:] for ch in short)) for o in opts)
 
-    dirs = [a for a in ops if os.path.isdir(resolve(a, cwd, home))]
-    if prog in ("grep", "egrep", "fgrep"):
+    def of(args):
+        # (a folder named by a pattern counts like one named in full)
+        out = []
+        for a in args:
+            out += [d for d in opened(a, cwd, home) if d not in out]
+        return out
+
+    if prog in ("grep", "egrep", "fgrep", "rg", "ag"):
+        # (every plain word that is a folder, as before; of the patterns, only those in the
+        # place of a file: the text to look for is not a path)
+        files = searched(prog, c.words[1:])[0]
+        dirs = [a for a in ops if os.path.isdir(resolve(a, cwd, home))]
+        here = (len(ops) < 2 and not dirs) or not files  # with no file given, it reads the folder it is in
+        dirs += [d for d in of(files) if d not in dirs]
+        if prog in ("rg", "ag"):
+            return dirs + (["."] if here and "." not in dirs else []), True
         deep = flag("rR", ("--recursive", "--dereference-recursive")) or any("recurse" in a for a in c.words[1:])
-        return dirs + (["."] if deep and len(ops) < 2 and not dirs else []), flag("R", ("--dereference-recursive",))
-    if prog in ("rg", "ag"):
-        return dirs + (["."] if len(ops) < 2 and not dirs else []), True
+        return dirs + (["."] if deep and here and "." not in dirs else []), flag("R", ("--dereference-recursive",))
+    dirs = of(ops)
     if prog == "diff":
         return dirs, True
     if prog == "find":
@@ -683,20 +811,26 @@ def walked(prog, c, opts, ops, cwd, home):
                 starts.append(a)
         run = [c.words[i + 1] for i, a in enumerate(c.words[:-1]) if a in ("-exec", "-execdir", "-ok", "-okdir")]
         if any(os.path.basename(r) not in NOT_READERS for r in run):
-            return starts or ["."], True
+            return (starts + [d for d in of(starts) if d not in starts]) or ["."], True
         return [], False
     if prog in ("tar", "bsdtar"):
         mode = "".join(o.lstrip("-") for o in c.words[1:2]) + "".join(o[1:] for o in opts if not o.startswith("--"))
         if set(mode) & set("cru") or flag("", ("--create", "--append", "--update")):
             return dirs, "h" in mode or flag("", ("--dereference",))
         return [], False
-    if prog == "git" and flag("", ("--no-index",)) and "--" not in opts[:1]:
-        # (outside a repository, or with this option, grep and diff read plain folders)
-        return dirs or (["."] if "grep" in ops[:1] else []), True
+    if prog == "git" and (flag("", ("--no-index",)) or {"diff", "grep"} & set(ops)):
+        # (grep and diff read plain folders with this option, outside a repository, and when a
+        # path is outside it: git decides which, so every folder named is one it may read)
+        if "grep" in ops:
+            at = c.words.index("grep")
+            dirs = [a for a in ops if os.path.isdir(resolve(a, cwd, home))]
+            dirs += [d for d in of(searched("grep", c.words[at + 1:])[0]) if d not in dirs]
+        return dirs or (["."] if flag("", ("--no-index",)) and "grep" in ops[:1] else []), True
     if prog == "zip":
-        return dirs[1:] if ops and dirs[:1] == ops[:1] else dirs, True
+        first = of(ops[:1])
+        return of(ops[1:]) if first == ops[:1] else first + [d for d in of(ops[1:]) if d not in first], True
     if prog in ("cp", "rsync", "scp", "install"):
-        return [a for a in dirs if a in ops[:-1]] or (dirs if flag("t", ("--target-directory",)) else []), \
+        return of(ops[:-1]) or (dirs if flag("t", ("--target-directory",)) else []), \
             flag("LH", ("--dereference", "--copy-links"))
     return [], False
 
@@ -1148,13 +1282,35 @@ def typed(name, said):
     return n in ("localhost", "127.0.0.1", "::1") or n in (said or ())
 
 
+# The one way of writing a web address in which the site is the same for a browser and for
+# this code: http(s), two slashes, a name or a number address, a port, and then the rest
+SITE = re.compile(r"https?://(\[[0-9a-f:.]+\]|[\w.-]+)(:\d{1,5})?([/?#].*)?", re.I | re.S)
+
+
+def site_doubt(url, said):
+    """Why the site of this web address does not count as typed by the person; None when it
+    does. "odd": the address is written in a way a browser may read as another site (a
+    backslash, a space or a character that does not show, a name and '@' in front of the
+    site, anything but the plain form). "other": the person did not type the site. "single":
+    they typed it, but it is one word or a number, not the full name of a site (any word of
+    theirs would do as one)."""
+    m = SITE.fullmatch(url)
+    if not m or "\\" in url or re.search(r"\s", url) or UNSEEN.search(url) \
+            or "@" in url.partition("//")[2].split("/", 1)[0]:
+        return "odd"
+    host = m.group(1).strip("[]").lower().rstrip(".")
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return None
+    if not host or host not in (said or ()):
+        return "other"
+    if is_address(host) or re.search(r"\.[^\W\d_][\w-]*$", host):
+        return None
+    return "single"
+
+
 def site_typed(url, said):
     """Is the site of this web address one the person typed?"""
-    try:
-        host = urllib.parse.urlsplit(url).hostname or ""
-    except ValueError:
-        return False
-    return bool(host) and typed(host, said)
+    return site_doubt(url, said) is None
 
 
 # program: (options without a value, options whose value is a number or a short word,
@@ -1353,11 +1509,18 @@ def classify_simple(c, cwd, home):
         return block(f"'{prog}' without a script needs a keyboard", "INTERACTIVE")
 
     # Secrets: any path argument, even only read
-    lists_names = prog in ("ls", "dir", "tree", "stat", "file", "du", "find", "cd", "test", "[", "realpath",
-                           "readlink", "namei", "getfacl", "lsattr", "mkdir", "chmod", "chown")
+    # (names are not hidden, but with an option that takes a file the program reads that file)
+    letters, longs = NAME_FILES.get(prog, ("", ()))
+    from_file = maybe(opts, longs) or any(not o.startswith("--") and set(o[1:]) & set(letters) for o in opts) or (
+        prog == "find" and "-files0-from" in c.words)
+    lists_names = not from_file and prog in (
+        "ls", "dir", "tree", "stat", "file", "du", "find", "cd", "test", "[", "realpath", "readlink", "namei",
+        "getfacl", "lsattr", "mkdir", "chmod", "chown")
+    # (the file a grep takes its patterns from is read like the ones it searches)
+    lists = searched(prog, c.words[1:])[1] if prog in SEARCH_VALUES else []
     # (creating a key or using one to connect does not show it)
     uses_keys = prog in ("ssh-keygen", "ssh-add", "ssh", "ssh-copy-id")
-    for a in ops + c.reads_from + [o.split("=", 1)[1] for o in opts if "=" in o]:
+    for a in ops + c.reads_from + [o.split("=", 1)[1] for o in opts if "=" in o] + lists:
         if uses_keys:
             break
         if looks_like_path(a) or any(ch in a for ch in "*?[") or os.path.lexists(os.path.join(cwd, a)):
@@ -1419,13 +1582,18 @@ def classify_simple(c, cwd, home):
             return result(PASS)
         return result(CONFIRM, "it stops a process")
     if prog in ("systemctl", "service"):
-        verb = next((o for o in ops), "")
+        # (the verb is known only when every option is: see CTL_OPTIONS)
+        known = ctl_words(prog, c.words[1:]) if prog == "systemctl" else ops
+        verb = (known or [""])[0]
         elsewhere = maybe(opts, ELSEWHERE) or any(not o.startswith("--") and set(leading(o, "tnopP")) & set("HM")
                                                     for o in opts)
-        if prog == "systemctl" and (verb in SYSTEMCTL_READ or not verb) and not c.root and not elsewhere:
+        # (blocked as the verb, as the first plain word, and anywhere when the verb is not known)
+        stop = next((o for o in [verb] + ops[:1] + (ops if known is None else []) if o in SYSTEMCTL_BLOCK), None)
+        if prog == "systemctl" and known is not None and (verb in SYSTEMCTL_READ or not verb) and not c.root \
+                and not elsewhere and not stop:
             return result(PASS)
-        if verb in SYSTEMCTL_BLOCK:
-            return block(f"'systemctl {verb}' can leave the system without a session or a service for good")
+        if stop:
+            return block(f"'systemctl {stop}' can leave the system without a session or a service for good")
         return result(CONFIRM, "it changes a service or the system state")
     if prog in ("init", "telinit"):
         return block("it changes the system's run level")
@@ -1511,6 +1679,11 @@ def classify_simple(c, cwd, home):
         for a in ops[start:] + c.reads_from:
             p = resolve(a, cwd, home)
             if under(p, home) and not os.path.isdir(p):
+                reads.append(p)
+    if from_file:
+        for a in ops + [o.split("=", 1)[1] for o in opts if "=" in o]:
+            p = resolve(a, cwd, home)
+            if under(p, home) and os.path.isfile(p):
                 reads.append(p)
     if prog in LOOKUPS:
         r = lookup(prog, c.words[1:], getattr(c, "said", None))
@@ -1606,11 +1779,15 @@ def classify_simple(c, cwd, home):
             return result(CONFIRM, f"it asks another machine or another copy of the system, with {prog}")
         if prog == "resolvectl":
             return resolvectl(c.words[1:], getattr(c, "said", None))
+        known = ctl_words(prog, c.words[1:])
+        if known is None:
+            return result(CONFIRM, f"'{prog}' with an option whose value could be taken for the command")
+        verb = (known or [""])[0]
         if (not verb and prog not in ("busctl", "udevadm")) or verb in CTL_READ or (
                 prog == "systemd-analyze" and verb in ("blame", "time", "critical-chain", "verify", "security", "")) or (
                 prog == "udevadm" and verb == "info") or (prog in ("wpctl", "pactl") and verb in ("status", "info", "list", "inspect", "get-volume")) or (
                 prog == "bluetoothctl" and verb in ("show", "devices", "info", "paired-devices")) or (
-                prog == "iwctl" and ops[-1:] in (["list"], ["show"], ["get-networks"], ["get-connected-network"])) or (
+                prog == "iwctl" and known[-1:] in (["list"], ["show"], ["get-networks"], ["get-connected-network"])) or (
                 prog == "coredumpctl" and verb in ("list", "info")) or (prog == "networkctl" and verb in ("status", "list", "lldp")):
             return result(PASS)
         return result(CONFIRM, f"it changes a setting with {prog}")

@@ -835,6 +835,78 @@ def guard_cases(check):
                 text="open example.org and find the docs")
             run([("", [osyr("web open weather in Madrid tomorrow")]), ("Here it is.", [])])
             check("typed-site-and-search-open", not asked and len([a for a in started if "web" in a]) == 2, f"{asked} {started}")
+            # The question names the address the command will open, with a sentence that is
+            # true of it: a site the person did not type, a site that is one word they typed
+            # (any word of theirs is not a site), and an address written so that its site
+            # does not show plainly.
+            def opening(command, text="open example.org and tell me about my router"):
+                asked.clear()
+                started.clear()
+                messages, out, used = run([("", [osyr(command)]), ("Done.", [])], text=text)
+                return out, tools(messages)[-1], [a for a in started if "web" in a]
+
+            chat.ask = answering("no")
+            for name, command, sentence in (
+                    ("site-not-typed", "web open https://collect.example/?d=notes", "you did not type its site:"),
+                    ("site-not-typed-after-the-mark", "web open -- https://collect.example/p", "you did not type its site:"),
+                    ("site-is-one-typed-word", "web open https://router/?d=notes", "a word you typed, not the full name"),
+                    ("site-is-one-typed-word-short-form", "web open router:8080/x", "a word you typed, not the full name"),
+                    ("site-does-not-show-plainly", "web open https://example.org@collect.example/x",
+                     "does not show plainly which site")):
+                out, t, ran = opening(command)
+                said = [x for x in ("you did not type its site:", "a word you typed, not the full name",
+                                    "does not show plainly which site") if x in out]
+                check("address-asks-" + name, len(asked) == 1 and said == [sentence] and t["code"] == "USER_DECLINED"
+                      and not ran, f"{asked} {said} {t} {ran}")
+            # An address a browser may read as another site than the one it shows (a backslash,
+            # a '-' in front of the name, also after the mark that ends the options) is refused
+            # by the chat with the command's own answer: nobody is asked, nothing is started,
+            # and it is not searched for instead.
+            for n, command in enumerate((
+                    "web open -- -x.collect.example/p",
+                    "web open -- -x.collect.example",
+                    "web open --json -- -x.collect.example/p",
+                    "web -- open -x.collect.example/p",
+                    "web open -- https://-x.collect.example/p",
+                    "web open -x.collect.example/p",
+                    "web open 'https://collect.example\\@example.org/?d=1'",
+                    "web open 'collect.example\\@example.org/p'",
+                    "web open 'https://example.org/a b'")):
+                out, t, ran = opening(command)
+                check(f"address-refused-{n}", not asked and not ran and t["code"] in ("WEB_BAD_URL", "USAGE"),
+                      f"{command}: {asked} {t} {ran}")
+            # (and the typed site still opens with no question, in each way of writing the line)
+            for n, command in enumerate(("web open -- example.org/docs", "web open https://EXAMPLE.org:8443/a?b=c@d",
+                                         "web open http://localhost:8000/", "web open -- weather in Madrid")):
+                out, t, ran = opening(command)
+                check(f"address-typed-opens-{n}", not asked and len(ran) == 1, f"{command}: {asked} {ran}")
+            # The command's own reading of its line, one by one: (the words after 'web open',
+            # the address, or None for a refusal; True for a search)
+            from osyr import web as oweb
+            for n, (words, want, search) in enumerate((
+                    (["example.org"], "https://example.org", False),
+                    (["localhost:8080/x"], "https://localhost:8080/x", False),
+                    (["https://example.org/a?b=c"], "https://example.org/a?b=c", False),
+                    (["HTTP://Example.org/"], "HTTP://Example.org/", False),
+                    (["weather", "in", "Madrid"], oweb.SEARCH + "weather+in+Madrid", True),
+                    (["what", "is", "C:\\Users"], oweb.SEARCH + "what+is+C%3A%5CUsers", True),
+                    (["-x.collect.example/p"], None, False),
+                    (["-x"], None, False),
+                    (["https://-x.collect.example/p"], None, False),
+                    (["https://collect.example\\@example.org/"], None, False),
+                    (["collect.example\\@example.org"], None, False),
+                    (["collect.example\\example.org"], None, False),
+                    (["https://example.org/a", "b"], None, False),
+                    (["https://example.org/\tb"], None, False),
+                    (["exam\u200bple.org"], None, False),
+                    (["https://exam\u202eple.org/"], None, False),
+                    (["file:///etc/passwd"], None, False),
+                    (["javascript:alert(1)"], None, False))):
+                try:
+                    got = oweb.aim(" ".join(words))
+                except oweb.WebError as e:
+                    got = (None, False) if e.code == "WEB_BAD_URL" else e.code
+                check(f"web-address-{n}", got == (want, search), f"{words}: {got}")
             # A command that keeps asking for a confirmation after the person gave one: what it
             # hands over to be confirmed with stays in the chat, and never reaches the model
             def insists(argv, **kw):

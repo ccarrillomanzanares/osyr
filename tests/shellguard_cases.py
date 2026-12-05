@@ -791,6 +791,121 @@ CASES = [
     ("git diff --no-index Documents/sub Downloads", P, None),
     ("git grep --no-index x Documents/sub", P, None),
     ("git log -- Documents", P, None),
+    # --- readers of whole folders, the session's tools, and files of names (review R2-3, R2-4) ---
+    # a folder named by a pattern is walked like one named in full
+    ("grep -r x ~/.conf*", B, W),
+    ("grep -r x ~/.loca*", B, W),
+    ("grep -r x ~/.conf?g", B, W),
+    ("grep -r x ~/.conf[i]g", B, W),
+    ("grep -r x ~/.confi{g..g}", B, W),
+    ("grep -r x .conf*", B, W),
+    ("rg x ~/.conf*", B, W),
+    ("diff -r ~/.conf* /mnt", B, W),
+    ("git diff --no-index ~/.conf* /mnt", B, W),
+    ("cp -r ~/.conf* /tmp/c", B, W),
+    ("tar czf /tmp/c.tgz ~/.conf*", B, W),
+    ("zip -r /tmp/c.zip ~/.conf*", B, W),
+    ("find ~/.conf* -type f -exec cat {} +", B, W),
+    # (a pattern with more matches than are opened one by one: the folder above it is judged)
+    ("grep -R x crowd/*", B, W),
+    ("grep -R x crowd/f00*", P, None),
+    # grep: the value of an option is not a file to search, and with no file it reads the folder
+    ("grep -r -e a -e b", B, W),
+    ("grep -re a -e b", B, W),
+    ("grep -r -m 1 x", B, W),
+    ("grep -r -f ~/.ssh/id_test x Documents/sub", B, None),
+    ("grep -rf$HOME/.local/state/osyr/x.txt x Documents/sub", B, None),
+    # git compares and searches plain folders without being told to
+    ("git diff ~ /mnt", B, W),
+    ("git diff . /mnt", B, W),
+    ("git diff --stat ~/.conf* /mnt", B, W),
+    ("git grep x ~", B, W),
+    ("git grep -n x ~/.config", B, W),
+    # a program that only shows names reads the file an option names
+    ("du --files0-from ~/.ssh/id_ed25519", B, None),
+    ("du --files0-from=$HOME/.ssh/id_ed25519", B, None),
+    ("du --files0=$HOME/.config/osyr/ai.json", B, None),
+    ("du -sh --files0-from ~/.ssh/id_test", B, None),
+    ("du -X ~/.ssh/id_test Documents", B, None),
+    ("file -f ~/.ssh/id_ed25519", B, None),
+    ("file --files-from ~/.ssh/id_test", B, None),
+    ("tree --fromfile ~/.ssh/id_test", B, None),
+    ("find -files0-from ~/.ssh/id_test", B, None),
+    # the verb of these tools is the first word that is not the value of an option
+    ("busctl --user --match status call a b c d", C, None),
+    ("busctl --user --destination status call a b c d", C, None),
+    ("busctl -N status call a b c d", C, None),
+    ("systemctl --user -p status stop foo", C, None),
+    ("systemctl --user --property status stop foo", C, None),
+    ("systemctl --user -ap status stop foo", C, None),
+    ("systemctl --user --frob status stop foo", C, None),
+    ("systemctl --user -x status stop foo", C, None),
+    ("systemctl -t status isolate rescue", B, None),
+    ("systemctl --type status isolate rescue", B, None),
+    ("systemctl --frob status isolate rescue", B, None),
+    ("systemctl -x status mask foo", B, None),
+    ("systemctl --user -p status mask foo", B, None),
+    ("sudo systemctl -t status isolate rescue", B, None),
+    ("sudo systemctl --frob status isolate rescue", B, None),
+    ("sudo systemctl -x status set-default rescue", B, None),
+    ("sudo systemctl -p status restart foo", C, None),
+    ("loginctl -p status terminate-user osyr", C, None),
+    ("loginctl --frob status terminate-user osyr", C, None),
+    ("pactl -n list load-module x", C, None),
+    ("pactl -s list load-module x", C, None),
+    ("bluetoothctl -a show power off", C, None),
+    ("bluetoothctl -t show power off", C, None),
+    ("nmcli -f status connection delete x", C, None),
+    ("iwctl --passphrase x station wlan0 connect show", C, None),
+    ("timedatectl -p status set-time 2020-01-01", C, None),
+    ("hostnamectl --json status set-hostname x", C, None),
+    # the ordinary forms keep passing
+    ("grep -r word Documents", P, None),
+    ("grep -r -e word Documents", P, None),
+    ("grep -r -e '[Ww]ord' Documents", P, None),
+    ("grep -r '[Ww]ord' Documents", P, None),
+    ("grep -rn 'a{2,3}' Documents", P, None),
+    ("grep -rn 'wor.*d' Documents", P, None),
+    ("grep -r -A 2 -m 5 word Documents", P, None),
+    ("grep -r word Doc*", P, None),
+    ("grep -c word Documents/*.txt", P, None),
+    ("grep -rf Documents/notes.txt Documents/sub", P, None),
+    ("cd Documents/sub && grep -rn word .", P, None),
+    ("cd Documents/sub && grep -r -e a -e b", P, None),
+    ("rg -e '[Ww]ord' Documents/sub", P, None),
+    ("rg -g '*.txt' word Documents/sub", P, None),
+    ("diff -r Documents/sub Down*", P, None),
+    ("git diff", P, None),
+    ("git diff HEAD~1", P, None),
+    ("git diff Documents/notes.txt", P, None),
+    ("git diff Documents/sub Downloads", P, None),
+    ("git grep -n word Documents/sub", P, None),
+    ("du -sh Documents", P, None),
+    ("du -sh *", P, None),
+    ("du -sh ~/.ssh", P, None),
+    ("du -sh ~/.conf*", P, None),
+    ("du --files0-from=Documents/notes.txt", P, None),
+    ("ls -la ~/.conf*", P, None),
+    ("systemctl --user status foo", P, None),
+    ("systemctl status foo", P, None),
+    ("systemctl status default", P, None),
+    ("systemctl status -n 50 -l --no-pager iwd", P, None),
+    ("systemctl list-units --type=service --state=running", P, None),
+    ("systemctl list-units --type service -a", P, None),
+    ("systemctl show -p ActiveState foo", P, None),
+    ("systemctl --user --property=ActiveState show foo", P, None),
+    ("systemctl -t service list-units", P, None),
+    ("loginctl list-sessions", P, None),
+    ("loginctl show-session -p Type 2", P, None),
+    ("loginctl --no-legend list-users", P, None),
+    ("busctl --user list", P, None),
+    ("busctl --user --no-pager status", P, None),
+    ("pactl list short sinks", P, None),
+    ("pactl --format=json list sinks", P, None),
+    ("bluetoothctl show", P, None),
+    ("bluetoothctl devices", P, None),
+    ("networkctl --no-pager status", P, None),
+    ("timedatectl status", P, None),
 ]
 
 # What else the answer says: (command, key, value). 'reads' are the files whose content
@@ -807,6 +922,7 @@ ALSO = [
     ("ls\necho x >> ~/.profile", "login", ["~/.profile"]),
     ("ping -c 1 a.example; dig b.example", "sends", ["a.example", "b.example"]),
     ("ping -c 1 8.8.8.8", "sends", []),
+    ("du --files0-from=Documents/notes.txt", "reads", ["~/Documents/notes.txt"]),
     ("falken-host call notes.delete", "hint", "Not run, and do not try another way to do the same thing. Tell the "
      "user what you wanted the application to do."),
     ("grep -r BEGIN ~", "hint", "Not run. Name a narrower folder, one that holds no keys, passwords or files of "
@@ -899,6 +1015,13 @@ REPOS = [
     (PLAIN, "git help -a", P),
     (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git --version", P),
     (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git version", P),
+    # a folder of the repository named to diff or grep passes; a plain folder with a hidden place does not
+    (PLAIN, "git diff HEAD~1", P),
+    (PLAIN, "git diff file.txt", P),
+    (PLAIN, "git diff src", P),
+    (PLAIN, "git diff HEAD~1 -- src", P),
+    (PLAIN, "git grep -n word src", P),
+    (PLAIN, "git diff src ~/.config", B),
 ]
 
 
@@ -959,6 +1082,9 @@ NAMES = [
     ("ping -c 3 example.org", P),
     ("ping -c1 -W2 EXAMPLE.org.", P),
     ("ping -c 2 router", P),
+    ("ping -c 3 router", P),
+    ("nslookup router", P),
+    ("host router", P),
     ("ping -c 1 docs.example.net", P),
     ("ping -c 1 localhost", P),
     ("ping -4 -q -c 2 -i 0.5 example.org", P),
@@ -1035,6 +1161,54 @@ NAMES = [
     ("networkctl status", P),
     ("loginctl list-sessions", P),
     ("timedatectl", P),
+]
+
+# The site of a web address ('osyr web open'): (address, None when the person typed its site,
+# "other" when they did not, "single" when they typed it but it is one word or a number and
+# not the full name of a site, "odd" when the address is not in the one form that is read
+# the same way here and by a browser).
+TYPED_SITES = TYPED + " I use version 1.5 and the box at 192.168.1.1, also called nas."
+SITES = [
+    ("https://example.org/", None),
+    ("https://example.org", None),
+    ("http://EXAMPLE.org/Page", None),
+    ("HTTPS://Example.Org./", None),
+    ("https://docs.example.net:8080/page?x=1", None),
+    ("https://example.org/a@b?c=d@e#f", None),
+    ("https://localhost:8080/", None),
+    ("http://127.0.0.1:8000/x", None),
+    ("http://[::1]:8000/", None),
+    ("https://192.168.1.1/admin", None),
+    ("https://other.example/", "other"),
+    ("https://www.example.org/", "other"),
+    ("https://192.168.1.2/", "other"),
+    ("https://192.168.1.1.other.example/", "other"),
+    ("https://other.example\\@example.org/", "odd"),
+    ("https://other.example\\@the/?d=1", "odd"),
+    ("https://example.org\\.other.example/", "odd"),
+    ("https://example.org/a\\b", "odd"),
+    ("https://other.example@example.org/", "odd"),
+    ("https://example.org@other.example/", "odd"),
+    ("https://example.org:pw@other.example/", "odd"),
+    ("https://other.example?@example.org/", "odd"),
+    ("https://example.org?x=a@b", "odd"),
+    ("https://example.org /x", "odd"),
+    ("https://example.org/\tx", "odd"),
+    ("https://example.org/\x00", "odd"),
+    ("https://exam​ple.org/", "odd"),
+    ("https://example.org%2f.other.example/", "odd"),
+    ("https:example.org", "odd"),
+    ("https:///example.org/", "odd"),
+    ("https://", "odd"),
+    ("ftp://example.org/", "odd"),
+    ("https://[::1/", "odd"),
+    ("https://example.org:x/", "odd"),
+    ("https://1.5/", "single"),
+    ("https://the/", "single"),
+    ("https://router/", "single"),
+    ("https://NAS:8080/x?d=1", "single"),
+    ("https://nas./", "single"),
+    ("https://other/", "other"),
 ]
 
 # What a "yes, always" would save: (command, folder it runs in, rule text or None)
@@ -1124,6 +1298,11 @@ def main():
               ".config/osyr/ai.json", "backup.tar.gz"):
         open(os.path.join(home, f), "w").close()
     os.symlink(os.path.join(home, ".ssh"), os.path.join(home, "Documents", "s"))  # a link to the keys
+    # many files and, after them, one folder with a link to the keys
+    os.makedirs(os.path.join(home, "crowd", "zz"))
+    for n in range(300):
+        open(os.path.join(home, "crowd", f"f{n:03}"), "w").close()
+    os.symlink(os.path.join(home, ".ssh"), os.path.join(home, "crowd", "zz", "k"))
     for d in ("heavy/sub", "heavy/void"):
         os.makedirs(os.path.join(home, d))
     for f, n in (("heavy/a.bin", 1500), ("heavy/b.bin", 500), ("heavy/sub/c.txt", 0)):
@@ -1172,6 +1351,15 @@ def main():
         if r["class"] == P and cls == P and re.search(r"example|router", command, re.I):
             failed += 1
             print(f"FAIL no names typed {command!r}: passed")
+    said = words(TYPED_SITES)
+    for url, want in SITES:
+        got = shellguard.site_doubt(url, said)
+        if got != want or shellguard.site_typed(url, said) != (want is None):
+            failed += 1
+            print(f"FAIL site {url!r}: expected {want}, got {got}")
+        if want is None and not re.search(r"localhost|127\.0\.0\.1|::1", url) and shellguard.site_typed(url, set()):
+            failed += 1
+            print(f"FAIL site, nothing typed {url!r}: counted as typed")
     for n, (config, command, cls) in enumerate(REPOS):
         repo = os.path.join(home, "repos", str(n))
         os.makedirs(os.path.join(repo, ".git"))
@@ -1258,7 +1446,7 @@ def main():
     if got["class"] != C:
         failed += 1
         print(f"FAIL repository with a list too long to look at: expected confirm, got {got['class']}")
-    total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES)
+    total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0

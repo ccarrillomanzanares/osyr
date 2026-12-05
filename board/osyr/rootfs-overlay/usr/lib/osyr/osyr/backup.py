@@ -7,7 +7,7 @@
 The copy runs in the background and shows a notice when it finishes: the agent
 and the terminal do not wait. The second time it only copies what changed. The
 disk holds ordinary files that can be opened from any computer; that is why
-folders with keys (the same ones osyr files does not read) are never copied,
+folders and files with keys or passwords are never copied,
 and there is a warning if the home folder is encrypted and the copy will not be.
 """
 import json
@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from . import disk
+from . import disk, zones
 from .result import Result, fail
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
@@ -25,8 +25,13 @@ HOME = os.path.expanduser("~")
 # Keys and passwords do not go to a disk that leaves the house. (Its own list on purpose:
 # what a copy leaves out is not what the assistant may not read. The conversations and
 # what OSYR remembers are hidden from the assistant, and they are in the copy.)
-SECRETS = [".config/osyr", ".ssh", ".gnupg", ".local/share/keyrings", ".netrc", ".password-store"]
-EXCLUDE = [".cache/", ".local/share/Trash/", ".local/state/osyr/backup.json"] + [s + "/" for s in SECRETS]
+SECRETS = [".config/osyr", ".ssh", ".gnupg", ".local/share/keyrings", ".password-store"]
+# The single files with passwords in them: the ones osyr/zones.py hides, without the records
+# of what was typed (those stay in the copy).
+SECRET_FILES = [f for f in zones.HIDDEN_FILES if not f.endswith(("_history", ".lesshst"))]
+# (for rsync a pattern that ends in '/' is a folder only: a single file is named without it)
+EXCLUDE = [".cache/", ".local/share/Trash/", ".local/state/osyr/backup.json"] + [s + "/" for s in SECRETS] \
+    + SECRET_FILES
 FAT = ("vfat", "exfat", "ntfs3", "fuseblk")
 
 

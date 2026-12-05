@@ -172,23 +172,43 @@ def web_only(url):
     return url
 
 
+# Not part of an address: spaces, control characters and the ones that take no room or
+# change the direction of the text
+NOT_IN_ADDRESS = re.compile("[\\s\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
+
+
 def address(text):
     """The address this text names, or None when it is words to search for. (The chat asks
-    before opening an address the person did not type; a search it does not ask about.)"""
+    before opening an address the person did not type; a search it does not ask about.)
+    A text that is one word or begins like an address, and that a browser could read as
+    another site than the one it shows, is refused: a backslash (a browser takes it for a
+    slash), a space or a character that does not show, a '-' in front of the name. It is
+    never searched for instead: that would send it out all the same."""
     t = text.strip()
-    if " " not in t and re.match(r"^[\w-]+(\.[\w-]+)*(:\d+)?(/.*)?$", t) and ("." in t.split("/")[0] or ":" in t):
+    scheme = re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I)
+    if (scheme or not re.search(r"\s", t)) and (
+            "\\" in t or NOT_IN_ADDRESS.search(t) or t.startswith("-") or re.match(r"^[a-z][a-z0-9+.-]*:/*-", t, re.I)):
+        raise WebError("WEB_BAD_URL", "Write the address plainly: http:// or https://, then the name of the site, "
+                       "with no backslash, no space and no '-' in front of the name.", {"url": t[:200]})
+    if re.match(r"^[\w-]+(\.[\w-]+)*(:\d+)?(/.*)?$", t) and ("." in t.split("/")[0] or ":" in t):
         return "https://" + t  # example.org, localhost:8080
-    if re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I):
+    if scheme:
         return t
     return None
 
 
-def to_url(text):
+def aim(text):
+    """(the address 'web open' goes to for this text, whether it is a search). The one place
+    that decides it: the chat asks about this same address before the command opens it."""
     t = text.strip()
     a = address(t)
     if a is None:
-        return SEARCH + urllib.parse.quote_plus(t)
-    return a if a == "https://" + t else web_only(t)
+        return SEARCH + urllib.parse.quote_plus(t), True
+    return (a if a == "https://" + t else web_only(t)), False
+
+
+def to_url(text):
+    return aim(text)[0]
 
 
 def page(sid, max_chars=READ_MAX):
