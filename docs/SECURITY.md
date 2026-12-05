@@ -4,7 +4,9 @@ OSYR is a system for ordinary laptops with a local AI assistant that runs comman
 what protects what, layer by layer, as of v0.37.0 (5 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
-fixed release by release, and a finding is made public when its fix is released.
+fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
+follows is public whole since 5 Dec 2026, the weaknesses it names that are not fixed yet included:
+[`SECURITY-PLAN.md`](SECURITY-PLAN.md).
 
 ## The idea in one paragraph
 
