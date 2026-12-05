@@ -106,6 +106,19 @@ def main():
         old = chat.resume("", [{"role": "system", "content": "test"}])
     check("session-resumed", os.environ.get(env) == name and len(old) > 1, f"{os.environ.get(env)} {name}")
     chat.session_is(None)
+    # The name is given at the first question, before any tool of that turn runs: a change made then
+    # belongs to the conversation, and "undo that" in the next turn finds it (5 Dec: NOTHING_TO_UNDO)
+    seen_env = []
+    keep_turn = chat._turn
+    chat._turn = lambda messages, sess, lang: seen_env.append(os.environ.get(env))
+    try:
+        chat.turn([{"role": "system", "content": "test"}], types.SimpleNamespace(provider=None, ctx=None, tools=None,
+                                                                                    handover=None), "q")
+    finally:
+        chat._turn = keep_turn
+    check("session-named-before-first-tools", seen_env and seen_env[0] and chat.SESSION_FILE
+          and seen_env[0] == os.path.basename(chat.SESSION_FILE), f"{seen_env} {chat.SESSION_FILE}")
+    chat.session_is(None)
 
     # The note about the last conversation: not in the system prompt (the fixed prefix is the same
     # in every chat), in front of the first question of what is sent, and only when the chat read it

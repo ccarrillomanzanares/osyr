@@ -1694,6 +1694,10 @@ def _run_tool(call, args, sess):
 def turn(messages, sess, text, spoken_lang=None):
     """User question -> answer, with whatever tools are needed."""
     messages.append({"role": "user", "content": text})
+    # The conversation's name from its first question, before any tool runs: a change made in the
+    # first turn has to belong to it, or "undo that" in the next one finds nothing (the file itself
+    # is written after the answer, as before)
+    session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
     sess.said = getattr(sess, "said", set()) | shellguard.words(text)
     sess.spoken_lang = spoken_lang
