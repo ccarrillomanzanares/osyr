@@ -156,7 +156,8 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 APP_TOOLS = {}          # tool name -> (application, capability or host command, its text parameter, required, all)
 APPLICATION_TOOLS = []  # their definitions, as the model gets them
 APP_NOTES = []          # what each application says about itself as a whole
-OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server")
+OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
+             "files_find", "files_list", "files_read", "files_undo")
 
 
 def application_tools():
@@ -216,7 +217,7 @@ APPS_TEXT = "" if not APPS else (
     "application: they dictate and you do the work with its tools, like a secretary. What an application "
     "keeps is never read or changed with the files commands, write, the shell or look. But a file or a "
     "folder the user names (Documents/list.txt, 'the file ...', 'a document', 'somewhere in my files') is "
-    "not an application's: work on it with the files commands, write, edit and the shell, as always, and "
+    "not an application's: work on it with the files tools (files_find, files_list, files_read), write, edit and the shell, as always, and "
     "do not look for it in the applications. For what the user asks you to note or write down, or to put "
     "on a list, when they name no file, use the application that keeps it, in their own words; the "
     "remember tool is only for 'remember that ...'. For something of the user's that you do not know (a "
@@ -427,7 +428,83 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "question": {"type": "string"}}, "required": ["question"]}}},
 ]
-TOOLS[1:1] = APPLICATION_TOOLS + ([SHELL_TOOL] if SHELL else []) + (WRITE_TOOLS if WRITE else [])
+# With applications installed, the files commands are tools of their own too, for the same reason
+# ('notes_find' is a tool and 'files find' a line of the osyr tool: with Notes on offer, the 4B read a
+# named file with the shell and the 35B looked in the notes first). Each is the osyr command it
+# stands for, run by run_files: the same permissions, questions and checks. Not offered without
+# applications: there the osyr tool's lines have been enough.
+FILES_TOOLS = {  # name -> (command words, required, its parameters)
+    "files_find": (["files", "find"], ["words"], ["words", "in", "content"]),
+    "files_list": (["files", "list"], [], ["path"]),
+    "files_read": (["files", "read"], ["path"], ["path", "from"]),
+}
+if WRITE:
+    FILES_TOOLS["files_undo"] = (["files", "undo"], [], [])
+FILE_TOOL_DEFS = [] if not APPS else [
+    {"type": "function", "function": {
+        "name": "files_find", "description": (
+            "Find the user's files (documents, PDFs, pictures, anything stored as a file) by the words in "
+            "their name, or inside text files with content. For a file the user names or describes "
+            "('the file ...', 'my document ...', 'the PDF of ...'), a file is not a note: use this, not the "
+            "applications' tools."),
+        "parameters": {"type": "object", "required": ["words"], "properties": {
+            "words": {"type": "string", "description": "words of the file's name, e.g. 'tax 2025'"},
+            "in": {"type": "string", "description": "folder to search, e.g. '~/Documents' (default: the user's folder)"},
+            "content": {"type": "boolean", "description": "also look inside text files"}}}}},
+    {"type": "function", "function": {
+        "name": "files_list", "description": (
+            "List what is in a folder of the user's files (or on a USB stick). For 'what is in my "
+            "Documents folder', not for what an application keeps."),
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "the folder, e.g. '~/Documents' (default: the user's folder)"}}}}},
+    {"type": "function", "function": {
+        "name": "files_read", "description": (
+            "Read a text or PDF file the user names, given its path or its name, in parts (the answer says "
+            "how to read the next part). This is how to read a file: not the shell, not look, and not an "
+            "application's tool, which are for what the application keeps."),
+        "parameters": {"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string", "description": "the file's path or name, e.g. '~/Documents/list.txt'"},
+            "from": {"type": "integer", "description": "where to continue reading, when a part was cut"}}}}},
+] + ([{"type": "function", "function": {
+        "name": "files_undo", "description": (
+            "Put back the previous version of the last file you changed with write or edit. The user is "
+            "asked first."),
+        "parameters": {"type": "object", "properties": {}}}}] if WRITE and APPS else [])
+
+
+def run_files(name, values, sess):
+    """A call to one of the files tools, run as the osyr command it stands for."""
+    words, required, known = FILES_TOOLS[name]
+    values = values if isinstance(values, dict) else {}
+    given = {k: v for k, v in values.items() if v is not None and v is not False and v != ""}
+    missing = [p for p in required if p not in given]
+    wrong = [k for k in given if k not in known]
+    if missing or wrong:
+        error = " and ".join(filter(None, ["it needs " + ", ".join(missing) if missing else "",
+                                           "it has no " + ", ".join(wrong) if wrong else ""]))
+        return {"ok": False, "code": "USAGE", "data": {"error": f"{name}: {error}"},
+                "hint": f"{name} takes " + (", ".join(p + ("" if p in required else " (optional)") for p in known)
+                                           if known else "nothing") + "."}
+    args = list(words)
+    if "in" in given:
+        args.append("--in=" + str(given["in"]))
+    if given.get("content") is True:
+        args.append("--content")
+    if "from" in given:
+        try:
+            args.append("--from=" + str(int(given["from"])))
+        except (TypeError, ValueError):
+            return {"ok": False, "code": "USAGE", "data": {"error": "files_read: from is a number"},
+                    "hint": "files_read takes path, from (optional, a number)."}
+    # After "--" what follows is never an option, whatever it starts with
+    if "words" in given:
+        args += ["--", *str(given["words"]).split()]
+    elif "path" in given:
+        args += ["--", str(given["path"])]
+    return run_osyr_args(args, sess)
+
+
+TOOLS[1:1] = APPLICATION_TOOLS + FILE_TOOL_DEFS + ([SHELL_TOOL] if SHELL else []) + (WRITE_TOOLS if WRITE else [])
 # Only offered to the local model, and only when there is a second model to hand the task to
 ASK_SERVER_TOOL = {"type": "function", "function": {
     "name": "ask_server",
@@ -1524,6 +1601,8 @@ def _run_tool(call, args, sess):
         res = run_ask_server(str(args.get("task") or ""), sess)
     elif call["name"] in APP_TOOLS:
         res = run_application(call["name"], args, sess)
+    elif call["name"] in FILES_TOOLS and APPS:
+        res = run_files(call["name"], args, sess)
     else:
         res = {"ok": False, "code": "UNKNOWN_TOOL", "data": {"name": call["name"]}}
     words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]

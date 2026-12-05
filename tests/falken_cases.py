@@ -403,6 +403,42 @@ def main():
                            provider={"local": False, "name": "other"})
     check("remote-always-is-per-provider", len(asked) == 1 and tools[0].get("code") == "USER_DECLINED", (tools, asked))
 
+    # --- The files commands are tools of their own when applications are installed ---------------
+    ftools = {t["function"]["name"]: t["function"] for t in chat.TOOLS}
+    check("files-tools-offered", {"files_find", "files_list", "files_read"} <= set(ftools)
+          and ftools["files_read"]["parameters"]["required"] == ["path"]
+          and ftools["files_find"]["parameters"]["required"] == ["words"]
+          and "not a note" in ftools["files_find"]["description"], sorted(ftools))
+    docs_dir = os.path.join(HOME, "Documents")
+    os.makedirs(docs_dir, exist_ok=True)
+    with open(os.path.join(docs_dir, "list.txt"), "w") as fh:
+        fh.write("garage code 5521\n")
+    with open(os.path.join(docs_dir, "-odd.txt"), "w") as fh:
+        fh.write("dash file\n")
+    tools_, asked, _ = turn([("", [tool("files_read", path="~/Documents/list.txt")]), ("Done.", [])])
+    check("files-read-tool-reads-without-asking", tools_[0].get("ok") and "5521" in json.dumps(tools_[0]) and not asked, (tools_, asked))
+    tools_, asked, _ = turn([("", [tool("files_find", words="list", **{"in": "~/Documents"})]), ("Done.", [])])
+    check("files-find-tool", tools_[0].get("ok") and "list.txt" in json.dumps(tools_[0]) and not asked, (tools_, asked))
+    tools_, asked, _ = turn([("", [tool("files_list", path="~/Documents")]), ("Done.", [])])
+    check("files-list-tool", tools_[0].get("ok") and "list.txt" in json.dumps(tools_[0]) and not asked, (tools_, asked))
+    tools_, asked, _ = turn([("", [tool("files_read", path="-odd.txt")]), ("Done.", [])])
+    check("files-read-a-name-is-never-an-option", tools_[0].get("ok") and "dash file" in json.dumps(tools_[0])
+          and "unrecognized" not in json.dumps(tools_[0]), tools_)
+    tools_, asked, _ = turn([("", [tool("files_read")]), ("Done.", [])])
+    check("files-tool-needs-its-path", tools_[0].get("code") == "USAGE" and "needs path" in json.dumps(tools_[0]), tools_)
+    tools_, asked, _ = turn([("", [tool("files_read", path="~/Documents/list.txt", confirm="x")]), ("Done.", [])])
+    check("files-tool-has-no-confirm", tools_[0].get("code") == "USAGE" and "no confirm" in json.dumps(tools_[0]), tools_)
+    tools_, asked, _ = turn([("", [tool("files_read", path="~/Documents/list.txt", **{"from": "--confirm"})]), ("Done.", [])])
+    check("files-tool-from-is-a-number", tools_[0].get("code") == "USAGE", tools_)
+    tools_, asked, _ = turn([("", [tool("files_find", words="x --confirm abc")]), ("Done.", [])])
+    check("files-tool-refuses-confirm-in-words", tools_[0].get("code") == "USAGE" and "confirm" in json.dumps(tools_[0]), tools_)
+    tools_, asked, _ = turn([("", [tool("files_read", path="~/Documents/list.txt")]), ("No.", [])], answers=["no"],
+                            provider={"local": False, "name": "claude"})
+    check("files-tool-remote-asks-before-sending", tools_[0].get("code") == "USER_DECLINED"
+          and any("Send the content of" in q for q, _ in asked), (tools_, asked))
+    check("files-tool-dispatch-is-only-for-these", chat.FILES_TOOLS.keys() >= {"files_find", "files_list", "files_read"}
+          and not (set(chat.FILES_TOOLS) & set(chat.APP_TOOLS)))
+
     host.write_view_request("notes", {"close": True})
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
