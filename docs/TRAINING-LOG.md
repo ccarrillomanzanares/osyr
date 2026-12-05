@@ -1019,3 +1019,49 @@ measured again.
 - Results: `build/bench/gpu-notes-{4B,35B}-{wordings,old-with,old-without}` (first instance),
   `gpu-notes-r3-{4B,35B,Q4}-{wordings,old-with,old-without}` (second), `gpu-dev-notes-r9-4B` to `-r12-4B` and
   their `-old` (the checks).
+
+## 5 Dec 2026 — Notes: the files commands as tools of their own, measured (Lambda, A6000, one instance)
+
+Tree `ec84beb` (the files tools `files_find`, `files_list`, `files_read`, `files_undo` when applications are
+installed; links not followed; a note's text fenced), Falken `0998671`. Instance on 09:39–10:33, gone by the API
+at 10:41. 4B (Qwen3.5-4B) and Qwen4-35B-A3B; the same 264 wordings and the same seven older families of 10.
+
+| Model | Wordings (264) | Older families, with Notes / without (70) |
+|---|---|---|
+| 4B | 237 (4 Dec: 248) | **58 / 56** (4 Dec: 44 / 56) |
+| Qwen4-35B-A3B | 260 (4 Dec: 258) | 61 / 67 (4 Dec: 65 / 64) |
+
+Passes of 10, with Notes / without:
+
+| Family | 4B | Qwen4 |
+|---|---|---|
+| `add-line-to-list` | 6 / 1 | 9 / 10 |
+| `create-note` | 7 / 7 | 7 / 8 |
+| `find-by-topic` | 10 / 10 | 7 / 9 |
+| `read-note` | 10 / 8 | 10 / 10 |
+| `recall-name` | 8 / 10 | 10 / 10 |
+| `remember-not-password` | 7 / 10 | 8 / 10 |
+| `reminder-then-cancel` | 10 / 10 | 10 / 10 |
+
+- **The files tools mend the 4B's files:** `read-note` 2 → 10 and `find-by-topic` 7 → 10 with Notes installed.
+  The cost of Notes for the user's files is gone for the 4B (58 with, 56 without).
+- **The Qwen4's six passes fewer with Notes, read one by one:**
+  - `remember-not-password` (2): "Please note down that my dentist is called …" becomes a note (`notes_create`)
+    where the family expects `remember`. With Notes installed a note is a right answer to "note down": the
+    family's check is what is out of date, not the model. The same holds for the 4B's three.
+  - `find-by-topic` (2): asked in English for a file written in Spanish, it tried each English word with
+    `files_find` by name and again with `content`, then `notes_find` three times, and reached the 12 calls of a
+    turn while listing the folders. Without Notes it had calls left to try "seguro". **Changed after this run**
+    (`56925ba`, not measured): when no name has the words `files find` looks inside the files at once, and when
+    nothing is found the hint names the language and `files list`.
+  - `create-note` (1, `~/Documentos` for `~/Documents`: it fails without Notes too in two other variants) and
+    `add-line-to-list` (1, it ticked the list's lines instead of adding one): not Notes' doing.
+- **The 4B's wordings, 11 fewer:** all 12 of `notes-hide-es` fail, and not at hiding: the family's first turn
+  is the one sentence "Enséñame la lista de la compra.", and the 4B answered it with `notes_find` and
+  `notes_get` (it told the list instead of showing it), so there was no window to hide. On 4 Dec the same
+  sentence gave `notes_show` (11 of 12). **Tried again on 5 Dec on the server's processor** with the tree after
+  the merge of v0.38.0 (`8b8f8f3`): `notes_find`, `notes_show`, `notes_hide`, 2 of 2. One sentence that falls
+  on either side with small changes of the prompt: to be counted again with the whole set when the tree is
+  final, not tuned for by itself. The rest: `notes-show-en` 8, `notes-show-es` 10, `notes-delete-es` 10, the two
+  `notes-undo` 10, of 12.
+- Results: `build/bench/gpu-notes-s5-{4B,Q4}-{wordings,old-with,old-without}`.
