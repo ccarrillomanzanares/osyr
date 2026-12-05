@@ -990,6 +990,24 @@ rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------
 # (needs the Internet: Debian's image and packages. /home is small in the test image:
 # one tiny program, 'hello', and one with a window, 'xterm' is not Wayland: 'foot')
+# Room. This system runs from the image itself, whose file system is as large as its files: about 820 MB
+# are left to the person. Debian and one small program take 300 of them, which leaves the 500 MB below
+# which nothing is installed by a hair, and no room at all for making the box again (that asks for the
+# box's own size on top of those 500 MB): seen on 5 Dec, with the first image tested here that had its
+# voices in it. So while this section runs the file system lends the person most of what it keeps back
+# for root (5% of it, 358 MB; 1% is left), and takes it back at the end. On a USB stick the answer is the
+# box's own message: install OSYR on the disk first.
+free() { python3 -c 'import os; s = os.statvfs(os.path.expanduser("~")); print(s.f_bavail * s.f_frsize // 1048576)'; }
+room() { python3 -c '
+import os, subprocess
+s = os.statvfs(os.path.expanduser("~"))
+used = subprocess.run(["podman", "inspect", "--type", "container", "--size", "--format", "{{.SizeRw}}", "osyr-box"],
+                      capture_output=True, text=True).stdout.strip()
+print(f"{s.f_bavail * s.f_frsize // 1048576} MB free" + (f", the box itself {int(used) // 1048576} MB" if used.isdigit() else ""))' 2>&1 | tail -1; }
+rootdev=$(findmnt -no SOURCE /)
+echo "INFO box-room as the image leaves it: $(free) MB free"
+S tune2fs -m 1 "$rootdev" >/dev/null 2>&1
+echo "INFO box-room with most of what is kept for root lent: $(free) MB free"
 [ "$(stat -c '%a %U' /usr/bin/newuidmap)" = "4755 root" ] && grep -q '^osyr:' /etc/subuid && pass box-ids || fail box-ids "$(stat -c '%a %U' /usr/bin/newuidmap) $(cat /etc/subuid)"
 r=$(osyr box status --json); [ "$(echo "$r" | wj 'd["data"]["created"]')" = False ] && pass box-status-empty || fail box-status-empty "$r"
 r=$(osyr box search video --json | jcode); [ "$r" = BOX_NOT_CREATED ] && pass box-search-does-not-create || fail box-search-does-not-create "$r"
@@ -1052,11 +1070,26 @@ r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-starts-after-l
 # A box that was not made from another carries no mark of it: the answer is empty, not a placeholder
 r=$(podman inspect --type container --format '[{{index .Config.Labels "osyr.box.remade"}}]' osyr-box 2>&1)
 [ "$r" = "[]" ] && pass box-no-remade-label || fail box-no-remade-label "$r"
+# Making the box again keeps a copy of it meanwhile, so it looks first whether there is room for one, and
+# refuses before it stops or saves anything. Tried with a margin that cannot be met: the box stays as it was
+echo "INFO box-room before the box is made again: $(room)"
+b=$(podman ps -a --format '{{.Names}} {{.State}}' | grep '^osyr-box' | tr '\n' ' ')
+r=$(PYTHONPATH=/usr/lib/osyr python3 -c '
+from osyr import box
+box.MIN_FREE_MB = (box.free_mb() or 0) + 1000
+try:
+    box.remake()
+    print("remade")
+except box.BoxError as e:
+    print(e.code, e.data.get("needed_mb", 0) > e.data.get("free_mb", 0) > 0)' 2>&1 | tail -1)
+n=$(podman ps -a --format '{{.Names}} {{.State}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$r" = "BOX_DISK_FULL True" ] && [ -n "$b" ] && [ "$n" = "$b" ] && [ "$(osyr box run hello --json | jcode)" = OK ] \
+    && pass box-remake-refused-without-room || fail box-remake-refused-without-room "$r / before: $b / after: $n"
 # Making the box again: the new one is made beside the old one, the names change while it runs, nothing is left over
 r=$(PYTHONPATH=/usr/lib/osyr timeout 1500 python3 -c 'from osyr import box; box.remake(); print("remade")' 2>/tmp/box-remake.err)
 n=$(podman ps -a --format '{{.Names}}' | grep -c '^osyr-box')
 l=$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.remade"}} {{index .Config.Labels "osyr.box.layout"}} {{.State.Running}}' osyr-box)
-[ "$r" = remade ] && [ "$n" = 1 ] && [ "$l" = "1 1 true" ] && pass box-remake || fail box-remake "$r / $n boxes / $l / $(tail -2 /tmp/box-remake.err | tr '\n' ' ')"
+[ "$r" = remade ] && [ "$n" = 1 ] && [ "$l" = "1 1 true" ] && pass box-remake || fail box-remake "$r / $n boxes / $l / $(room) / $(tail -2 /tmp/box-remake.err | tr '\n' ' ')"
 r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-remake-keeps-programs || fail box-remake-keeps-programs "$r"
 # A remake that is asked to stop (what the chat does at its time limit) leaves the old box under its name
 PYTHONPATH=/usr/lib/osyr timeout -s TERM 3 python3 -c 'from osyr import box; box.remake()' 2>/dev/null
@@ -1119,6 +1152,8 @@ r=$(osyr box reset --json); t=$(echo "$r" | wj 'd["confirm"]')
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ "$(osyr box reset --confirm "$t" --json | wj 'd["ok"]')" = True ] && ! podman container exists osyr-box \
     && [ -f ~/box-visible.txt ] && pass box-reset || fail box-reset "$(echo "$r" | cut -c1-200)"
 rm -f ~/.ssh/id_test ~/box-visible.txt ~/box-made.txt; podman rmi -a -f >/dev/null 2>&1
+S tune2fs -m 5 "$rootdev" >/dev/null 2>&1
+echo "INFO box-room at the end, with what was lent taken back: $(free) MB free"
 
 # --- [piper] Neural voice (Piper): synthesizes a real sentence with each language's voice --------
 for l in es en; do
@@ -1417,8 +1452,9 @@ PATH=/tmp/plant:$PATH sudo -n -l /usr/bin/systemctl suspend >/dev/null 2>&1; l=$
     fail plant-not-run "ran: $(cat /tmp/plant/ran 2>/dev/null | tr '\n' ' ') eject=$r suspend-rule=$l"
 rm -rf /tmp/plant
 # The crontab rule belongs to osyr alone
-sudo -n -l 2>/dev/null | grep -q 'NOPASSWD: /usr/lib/osyr/osyr-crontab' && ! grep -q '^ALL ' /etc/sudoers.d/zz-osyr-* && \
-    pass cron-rule-osyr-only || fail cron-rule-osyr-only "$(grep -h NOPASSWD /etc/sudoers.d/zz-osyr-* | tr '\n' ' ')"
+rules=$(S cat /etc/sudoers.d/zz-osyr-* 2>/dev/null)   # (only root reads them)
+sudo -n -l 2>/dev/null | grep -q 'NOPASSWD: /usr/lib/osyr/osyr-crontab' && echo "$rules" | grep -q NOPASSWD && ! echo "$rules" | grep -q '^ALL ' && \
+    pass cron-rule-osyr-only || fail cron-rule-osyr-only "$(echo "$rules" | grep NOPASSWD | tr '\n' ' ')"
 
 # --- [python-isolated] Python started by root loads nothing from the folder it is started in (0.3) ------------
 badshebang=""
