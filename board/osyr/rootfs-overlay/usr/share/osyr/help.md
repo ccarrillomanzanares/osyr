@@ -70,6 +70,8 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes is the first such application; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
 ## Usage: tokens used

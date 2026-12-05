@@ -225,7 +225,9 @@ APPS_TEXT = "" if not APPS else (
     "file, search the applications first" + tools_for("find") + ": never the shell or look, and do not "
     "say you do not know before searching. When they ask to see something of an application, or that you "
     "show it or open it, put it on their screen" + tools_for("show") + ": telling it is not showing it. "
-    "When they ask what it says, tell it in words." + "".join(" " + n for n in APP_NOTES))
+    "When they ask what it says, tell it in words. When they ask about the applications themselves "
+    "(what they are, what Falken is, what you can do with them), that is OSYR's help, not something of "
+    "theirs to search for: osyr doc notes." + "".join(" " + n for n in APP_NOTES))
 if APPS:
     SYSTEM += APPS_TEXT
 # A small model asked for a fact of the user's looks at the screen (minutes, on a laptop's CPU):
