@@ -39,6 +39,7 @@ import ipaddress
 import os
 import urllib.parse
 import re
+import stat
 import time
 
 from . import zones
@@ -852,13 +853,13 @@ def git_reads(words):
 # is taken as naming a program.
 GIT_SECTIONS = {"branch", "user", "author", "committer", "pull", "push", "fetch", "init", "color", "column",
                 "advice", "log", "commit", "tag", "format", "rebase", "rerere", "gc", "pack", "index",
-                "feature", "i18n", "apply", "blame", "grep", "lfs", "gui", "http", "merge", "svn-remote", "gitflow"}
+                "feature", "i18n", "apply", "grep", "lfs", "gui", "http", "merge", "svn-remote", "gitflow"}
 GIT_KEYS = {
     "core": {"repositoryformatversion", "filemode", "bare", "logallrefupdates", "ignorecase", "precomposeunicode",
              "symlinks", "autocrlf", "eol", "safecrlf", "quotepath", "compression", "loosecompression",
              "bigfilethreshold", "abbrev", "untrackedcache", "preloadindex", "commitgraph", "multipackindex",
              "sparsecheckout", "sparsecheckoutcone", "longpaths", "protectntfs", "protecthfs", "trustctime",
-             "checkstat", "splitindex", "whitespace", "excludesfile"},
+             "checkstat", "splitindex", "whitespace"},
     "remote": {"url", "fetch", "pushurl", "gh-resolved", "tagopt", "prune", "prunetags", "mirror", "skipdefaultupdate", "push"},
     "submodule": {"url", "active", "branch", "path", "fetchrecursesubmodules"},
     "diff": {"renames", "algorithm", "colormoved", "context", "mnemonicprefix", "noprefix",
@@ -866,57 +867,163 @@ GIT_KEYS = {
              "tool", "guitool"},
     "status": {"short", "branch", "showuntrackedfiles", "relativepaths", "color", "aheadbehind", "renames",
                "showstash", "displaycommentprefix"},
+    # (not the whole section: one of its settings names a file whose first line git prints)
+    "blame": {"blankboundary", "coloring", "date", "showemail", "showroot", "markunblamablelines",
+              "markignoredlines"},
 }
+GIT_PLAIN = ("core", "diff", "status", "blame")  # (sections of GIT_KEYS whose keys have no name in between)
 GIT_CONFIG_MAX = 256 * 1024
+GIT_INDEX_MAX = 64 * 1024 * 1024
+# git reads its settings byte by byte: a line ends at a line feed and nowhere else, and white
+# space is the space, the tab and the carriage return. These say the same, so that this never
+# sees a line, a section or a name where git sees another.
+GIT_ODD = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+GIT_HEADER = re.compile(r'\[([A-Za-z0-9-]+)(?:\.([A-Za-z0-9.-]+)|[ \t]+"((?:[^"\\]|\\.)*)")?\]')
+GIT_NAME = re.compile(r"([A-Za-z][A-Za-z0-9-]*)[ \t]*(?:=|$)")
+# How git writes, in its list of files, a repository kept inside this one (mode 160000)
+GIT_INSIDE = b"\x00\x00\xe0\x00"
+# The verbs that read only what the repository has recorded: they never look at the working
+# folder, so they never go into a repository kept inside this one
+GIT_HISTORY = {"log", "shortlog", "whatchanged", "reflog", "show", "rev-parse", "ls-tree", "cat-file",
+               "branch", "tag", "remote", "config", "stash", "version", "help"}
+GIT_ELSEWHERE = "this folder belongs to a repository kept somewhere else, whose settings are not checked"
 
 
 def git_setting_runs(text):
     """The first setting in the text of a .git/config that may make git run a program, as
-    'section.key'; None when every setting is a known harmless one."""
+    'section.key'; None when every setting is a known harmless one. The text is taken apart
+    the way git does it (see GIT_ODD); what git itself would refuse counts as not readable."""
     section, sub = "", None
-    for line in text.splitlines():
-        line = line.strip()
+    for line in text.removeprefix("﻿").split("\n"):
+        line = line.strip(" \t\r")
         if not line or line[0] in "#;":
             continue
-        m = re.fullmatch(r'\[\s*([A-Za-z0-9-]+)(?:\.([^\]"\s]+)|\s+"((?:[^"\\]|\\.)*)")?\s*\]', line)
+        if GIT_ODD.search(line):
+            return "a line it cannot read"
+        m = GIT_HEADER.fullmatch(line)
         if m:
-            section, sub = m.group(1).lower(), m.group(2) or m.group(3)
+            section, sub = m.group(1).lower(), m.group(3) if m.group(2) is None else m.group(2)
             continue
-        m = re.match(r"([A-Za-z][A-Za-z0-9-]*)\s*(=|$)", line)
+        m = GIT_NAME.match(line)
         if not m or not section or line.endswith("\\"):
             return "a line it cannot read"
         key = m.group(1).lower()
-        name = f"{section}.{sub}.{key}" if sub else f"{section}.{key}"
+        name = f"{section}.{sub}.{key}" if sub is not None else f"{section}.{key}"
         if section in GIT_SECTIONS and (sub is None or section in ("branch", "color", "lfs", "gui", "http",
                                                                    "svn-remote", "gitflow")):
             continue
-        if key in GIT_KEYS.get(section, ()) and ((sub is None) == (section in ("core", "diff", "status"))):
+        if key in GIT_KEYS.get(section, ()) and ((sub is None) == (section in GIT_PLAIN)):
             continue
         return name
     return None
 
 
-def git_repo_runs(cwd):
-    """Why a git command that only reads may still run a program here: a setting of the
-    repository this folder is in. None when there is no repository, or its settings are plain."""
-    d = cwd
+def git_bytes(path, limit):
+    """What an ordinary file of a repository holds, at most limit + 1 bytes. None when there is
+    no such file; False when something else has that name (a folder, a pipe: never waited for)
+    or it cannot be read."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        data = b""
+        while len(data) <= limit:
+            chunk = os.read(fd, min(1 << 20, limit + 1 - len(data)))
+            if not chunk:
+                break
+            data += chunk
+        return data
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def git_lists_repos(gitdir):
+    """Does the list of files of this repository name a repository kept inside it? True also
+    when the list cannot be looked at. The four bytes are looked for wherever they fall, so a
+    chance match costs a question and a real entry is never missed."""
+    try:
+        names = [n for n in os.listdir(gitdir) if n == "index" or n.startswith("sharedindex.")]
+    except OSError:
+        return True
+    for name in names:
+        try:
+            fd = os.open(os.path.join(gitdir, name), os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return True
+            seen, tail = 0, b""
+            while True:
+                chunk = os.read(fd, 1 << 20)
+                if not chunk:
+                    break
+                seen += len(chunk)
+                if seen > GIT_INDEX_MAX or GIT_INSIDE in tail + chunk:
+                    return True
+                tail = chunk[-3:]
+        except OSError:
+            return True
+        finally:
+            os.close(fd)
+    return False
+
+
+def git_dir_runs(gitdir, verb, where):
+    """Why a reading git command may run a program because of this one folder that holds a
+    repository (a .git folder, or a repository with no working folder); None when nothing does."""
+    if os.path.lexists(os.path.join(gitdir, "commondir")):
+        # (its settings, hooks and history are then in the folder that file names)
+        return GIT_ELSEWHERE
+    if os.path.lexists(os.path.join(gitdir, "config.worktree")) or os.path.lexists(
+            os.path.join(gitdir, "hooks", "post-index-change")):
+        return f"{where} has settings or a hook of its own that are not checked"
+    data = git_bytes(os.path.join(gitdir, "config"), GIT_CONFIG_MAX)
+    if data is False:
+        return f"the settings of {where} cannot be read"
+    if data is not None:
+        found = "a very long file" if len(data) > GIT_CONFIG_MAX else git_setting_runs(data.decode("utf-8", "replace"))
+        if found:
+            return f"the settings of {where} name a program that git would run ({found})"
+    if verb not in GIT_HISTORY and git_lists_repos(gitdir):
+        # (git goes into each of them with that repository's own settings: 'describe --dirty'
+        #  always, 'status' and 'diff' whenever a file of the repository says so)
+        return f"{where} has other repositories inside it, whose settings are not checked"
+    return None
+
+
+def git_repo_runs(cwd, verb=""):
+    """Why a git command that only reads may still run a program here: a setting of a repository
+    this folder is in. None when there is no repository, or its settings are plain.
+
+    Git takes the first folder, going up, that it accepts as a repository, and passes over a
+    .git folder that is not one. This does not guess which one git will accept: it looks at
+    every candidate up to the top and answers for all of them."""
+    d, nearest = os.path.abspath(cwd), True
     while True:
+        found = []
         dot = os.path.join(d, ".git")
-        bare = all(os.path.exists(os.path.join(d, n)) for n in ("HEAD", "objects", "refs"))
-        if os.path.lexists(dot) or bare:
-            if not os.path.isdir(dot) and not bare:
-                return "this folder belongs to a repository kept somewhere else, whose settings are not checked"
-            gitdir = dot if os.path.isdir(dot) else d
-            if os.path.exists(os.path.join(gitdir, "config.worktree")) or os.path.exists(
-                    os.path.join(gitdir, "hooks", "post-index-change")):
-                return "the repository has settings or a hook of its own that are not checked"
-            try:
-                with open(os.path.join(gitdir, "config"), encoding="utf-8", errors="replace") as f:
-                    text = f.read(GIT_CONFIG_MAX + 1)
-            except OSError:
-                return None  # (git itself will not take it for a repository)
-            found = "a very long file" if len(text) > GIT_CONFIG_MAX else git_setting_runs(text)
-            return f"the settings of this repository name a program that git would run ({found})" if found else None
+        if os.path.lexists(dot):
+            if not os.path.isdir(dot):
+                return GIT_ELSEWHERE
+            found.append(dot)
+        if os.path.lexists(os.path.join(d, "HEAD")) and any(
+                os.path.lexists(os.path.join(d, n)) for n in ("commondir", "refs", "objects")):
+            found.append(d)  # (the folder itself, as a repository with no working folder)
+        for gitdir in found:
+            why = git_dir_runs(gitdir, verb, "this repository" if nearest else f"the repository in {d}")
+            if why:
+                return why
+        nearest = nearest and not found
         if d == os.path.dirname(d):
             return None
         d = os.path.dirname(d)
@@ -1389,9 +1496,11 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, f"it changes a setting with {prog}")
     if prog == "git":
         why = git_reads(c.words[1:])
-        if not why and (ops[:1] or ["version"])[0] not in ("version", "help"):
-            # (a repository's own settings can name programs that even 'git status' runs)
-            why = git_repo_runs(cwd)
+        verb = (ops[:1] or ["version"])[0]
+        if not why and verb != "version":
+            # (a repository's own settings can name programs that even 'git status' runs, and
+            #  'git help' takes from them the program that shows a manual page)
+            why = git_repo_runs(cwd, verb)
         if why:
             return result(CONFIRM, why)
         return result(PASS)
@@ -1703,7 +1812,7 @@ def effect(command, cwd=None, home=None):
             elif prog == "systemctl":
                 line = service_effect(opts, ops)
             elif prog == "git" and not git_reads(c.words[1:]):
-                why = git_repo_runs(cwd)
+                why = git_repo_runs(cwd, (ops[:1] or ["version"])[0])
                 line = "T" + why[1:] if why else None
             elif prog in ("poweroff", "halt"):
                 line = POWER_OFF

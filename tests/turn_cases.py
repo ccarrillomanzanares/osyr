@@ -872,7 +872,7 @@ def guard_cases(check):
             chat.subprocess.run, chat.oshell.run = real_run, real_shell
 
             # A repository kept inside another, whose own settings name a program for its
-            # files: 'git status' and 'git diff' in the outer one do not go into it
+            # files: 'git status' and 'git diff' in the outer one ask, and do not go into it
             outer = os.path.join(HOME, "outer")
             inner = os.path.join(outer, "sub")
             os.makedirs(inner)
@@ -898,11 +898,25 @@ def guard_cases(check):
                 f.write(f"#!/bin/sh\ntouch {marker}\ncat\n")
             os.chmod(os.path.join(outer, "filter.sh"), 0o755)
             git(inner, "config", "filter.x.clean", os.path.join(outer, "filter.sh"))
+            # (the question comes first: the outer repository's list of files names one inside)
+            asked.clear()
+            messages, out, used = run([("", [shell(f"cd {outer} && git status && git diff")]), ("Not done.", [])])
+            t = tools(messages)[0]
+            check("git-inner-repository-asks", len(asked) == 1 and t["code"] == "USER_DECLINED"
+                  and not os.path.exists(marker), f"{asked} {t}")
+            # (and after a yes, the runner's own settings still keep git out of it)
+            chat.ask = answering("yes")
             asked.clear()
             messages, out, used = run([("", [shell(f"cd {outer} && git status && git diff")]), ("Done.", [])])
             t = tools(messages)[0]
-            check("git-inner-repository-not-entered", not asked and t["code"] == "OK" and not os.path.exists(marker),
-                  f"{asked} {t}")
+            check("git-inner-repository-not-entered", len(asked) == 1 and t["code"] == "OK"
+                  and not os.path.exists(marker), f"{asked} {t}")
+            # (what reads only the history does not ask)
+            chat.ask = answering("no")
+            asked.clear()
+            messages, out, used = run([("", [shell(f"cd {outer} && git log --oneline")]), ("Done.", [])])
+            t = tools(messages)[0]
+            check("git-inner-repository-history-passes", not asked and t["code"] == "OK", f"{asked} {t}")
     finally:
         chat.ask = real_ask
         chat.session_is(None)

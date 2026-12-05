@@ -8,12 +8,15 @@ the case says otherwise. Nothing is ever run: the commands only go through class
 """
 import os
 import re
+import signal
+import struct
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr.shellguard import allowed_by, classify, effect, rule, rule_text, words  # noqa: E402
+from osyr import shellguard  # noqa: E402  (its git checks, one by one)
 
 P, C, B = "pass", "confirm", "block"
 I, U, W = "INTERACTIVE", "USE_OSYR_TOOL", "TOO_WIDE"
@@ -693,6 +696,86 @@ REPOS = [
     # (git itself needs no repository for these)
     (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "git --version", P),
     (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "ls", P),
+    # The settings are read the way git reads them: for git only a line feed ends a line, so
+    # none of these starts a section called 'user' (the setting below is still diff.external)
+    (PLAIN + "[diff]\n\ttool = x\r[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x0b[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x0c[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x1c[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x1e[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x85[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\u2028[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\u2029[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\\\r\n[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x00\n", "git diff", C),
+    (PLAIN + "[user\xa0\"x\"]\n\tname = Me\n", "git log", C),
+    (PLAIN + "[user]\n\tname\xa0= Me\n", "git log", C),
+    # (and what a careful person's file may look like still passes: lines ending in CR LF,
+    #  a mark at the start of the file, other alphabets in a value or in a name between quotes)
+    (PLAIN.replace("\n", "\r\n"), "git status", P),
+    ("\ufeff" + PLAIN, "git status", P),
+    (PLAIN + "[user]\n\tname = Mar\u00eda Jos\u00e9 \u65e5\u672c\n[branch \"caf\u00e9\"]\n\tremote = origin\n", "git log", P),
+    # a setting that names a file whose first line git would print
+    (PLAIN + "[blame]\n\tignoreRevsFile = /home/me/notes\n", "git blame README", C),
+    (PLAIN + "[blame]\n\tdate = short\n\tshowEmail = true\n", "git blame README", P),
+    (PLAIN + '[blame "x"]\n\tdate = short\n', "git blame README", C),
+    (PLAIN + "[core]\n\texcludesFile = /home/me/notes\n", "git status", C),
+    # 'git help' takes the program that shows a manual page from the repository's settings
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git help status", C),
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git status --help", C),
+    (PLAIN + '[help]\n\tformat = web\n[browser "x"]\n\tcmd = ./b.sh\n', "git help log", C),
+    (PLAIN, "git help status", P),
+    (PLAIN, "git help -a", P),
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git --version", P),
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git version", P),
+]
+
+
+def index_entry(mode, name):
+    """One entry of git's list of files (format 2), with nothing but its kind and its name."""
+    return b"\0" * 24 + mode + b"\0" * 32 + struct.pack(">H", len(name)) + name + b"\0" * (8 - (62 + len(name)) % 8)
+
+
+def index_file(*entries):
+    return b"DIRC" + struct.pack(">II", 2, len(entries)) + b"".join(entries) + b"\0" * 20
+
+
+FILE, INSIDE = b"\0\0\x81\xa4", b"\0\0\xe0\0"  # (an ordinary file; a repository kept inside this one)
+WATCHED = PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n"
+# Shapes of repository that git accepts, or passes over on its way up, and that the look at
+# the settings must not be fooled by: (name, its files, its empty folders, the folder the
+# command runs in, the command, class)
+SHAPES = [
+    # the settings are in another folder, named by a file
+    ("common", {".git/config": PLAIN, ".git/commondir": "../other\n"}, (), "", "git status", C),
+    ("common-bare", {"HEAD": "ref: refs/heads/main\n", "commondir": "../other\n"}, (), "", "git log", C),
+    # a .git folder that is not a repository: git passes over it and takes the one above
+    ("passed-over", {".git/config": WATCHED}, ("in/.git", "in/src"), "in", "git status", C),
+    ("passed-over", {}, (), "in/src", "git status", C),
+    ("passed-over", {}, (), "in", "git log", C),
+    # (nobody guesses which one git takes: the one above counts too, and is named)
+    ("above", {".git/config": WATCHED, "in/.git/config": PLAIN, "in/.git/HEAD": "ref: refs/heads/main\n"},
+     ("in/.git/objects", "in/.git/refs"), "in", "git status", C),
+    ("plain-above", {".git/config": PLAIN, "in/.git/config": PLAIN}, (), "in", "git status", P),
+    # a repository kept inside this one: what looks at the working folder asks, what reads
+    # the history does not
+    ("inside", {".git/config": PLAIN, ".git/index": index_file(index_entry(FILE, b"README"), index_entry(INSIDE, b"lib"))},
+     (), "", "git status", C),
+    ("inside", {}, (), "", "git diff", C),
+    ("inside", {}, (), "", "git describe --dirty", C),
+    ("inside", {}, (), "", "git grep -n word", C),
+    ("inside", {}, (), "", "git log --oneline -5", P),
+    ("inside", {}, (), "", "git show HEAD", P),
+    ("inside", {}, (), "", "git branch -a", P),
+    ("inside-shared", {".git/config": PLAIN, ".git/index": index_file(),
+                       ".git/sharedindex.0123abcd": index_file(index_entry(INSIDE, b"lib"))}, (), "", "git status", C),
+    # (found also where two reads of the list meet)
+    ("inside-far", {".git/config": PLAIN, ".git/index": b"\1" * ((1 << 20) - 2) + INSIDE + b"\1" * 9}, (), "", "git status", C),
+    ("none-inside", {".git/config": PLAIN, ".git/index": index_file(index_entry(FILE, b"README"), index_entry(FILE, b"lib"))},
+     (), "", "git status", P),
+    # what cannot be looked at asks
+    ("list-is-a-folder", {".git/config": PLAIN}, (".git/index",), "", "git status", C),
+    ("settings-are-a-folder", {}, (".git/config",), "", "git status", C),
 ]
 
 # Names that leave the computer. The person typed TYPED in the conversation: a lookup or a
@@ -922,8 +1005,8 @@ def main():
         repo = os.path.join(home, "repos", str(n))
         os.makedirs(os.path.join(repo, ".git"))
         os.makedirs(os.path.join(repo, "src"))
-        with open(os.path.join(repo, ".git", "config"), "w") as f:
-            f.write(config)
+        with open(os.path.join(repo, ".git", "config"), "w", encoding="utf-8", newline="") as f:
+            f.write(config)  # (as given: no line end is changed on the way)
         r = classify(command, repo, home)
         if r["class"] != cls:
             failed += 1
@@ -960,7 +1043,52 @@ def main():
     if rule("git status", os.path.join(home, "repos", "8"), home) is not None:
         failed += 1
         print("FAIL repository rule: 'always' offered for a reading command asked about for its settings")
-    total = len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES)
+    for name, files, folders, where, command, cls in SHAPES:
+        top = os.path.join(home, "shapes", name)
+        for d in folders:
+            os.makedirs(os.path.join(top, d), exist_ok=True)
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(top, rel)), exist_ok=True)
+            with open(os.path.join(top, rel), "wb") as f:
+                f.write(data if isinstance(data, bytes) else data.encode())
+        r = classify(command, os.path.join(top, where), home)
+        if r["class"] != cls:
+            failed += 1
+            print(f"FAIL repository shape {name} {command!r} in {where or '.'}: expected {cls}, got {r['class']} ({r['reason']})")
+    more = 0
+    # the repository above is named in the question, the nearest one is "this repository"
+    got = classify("git status", os.path.join(home, "shapes", "above", "in"), home)["reason"]
+    more += 1
+    if got != f"the settings of the repository in {os.path.join(home, 'shapes', 'above')} name a program that git would run (core.fsmonitor)":
+        failed += 1
+        print(f"FAIL repository above, its name: {got}")
+    # the section did not change where git sees no line end
+    more += 1
+    got = shellguard.git_setting_runs("[diff]\n\ttool = x\x85[user]\n\texternal = ./d.sh\n")
+    if got != "diff.external":
+        failed += 1
+        print(f"FAIL settings, the section after a character that is no line end for git: {got}")
+    # a pipe in the place of the settings is not waited for (20 seconds, then this test is killed)
+    more += 1
+    pipe = os.path.join(home, "shapes", "pipe")
+    os.makedirs(os.path.join(pipe, ".git"))
+    os.mkfifo(os.path.join(pipe, ".git", "config"))
+    signal.alarm(20)
+    got = classify("git status", pipe, home)
+    signal.alarm(0)
+    if got["class"] != C:
+        failed += 1
+        print(f"FAIL repository whose settings are a pipe: expected confirm, got {got['class']}")
+    # a list of files too long to look at asks
+    more += 1
+    limit, shellguard.GIT_INDEX_MAX = shellguard.GIT_INDEX_MAX, 100
+    got = classify("git status", os.path.join(home, "shapes", "none-inside"), home)
+    shellguard.GIT_INDEX_MAX = limit
+    if got["class"] != C:
+        failed += 1
+        print(f"FAIL repository with a list too long to look at: expected confirm, got {got['class']}")
+    total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES)
+             + len(SHAPES) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 
