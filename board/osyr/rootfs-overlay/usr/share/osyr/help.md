@@ -184,7 +184,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr net wifi scan`, `osyr net wifi connect <name>` | wifi networks |
 | `osyr audio status`, `osyr audio test` | sound |
 | `osyr audio mic mute`, `osyr audio mic unmute` | the microphone off (it hears nothing) or on again |
-| `osyr audio voice` | the assistant's voice: `speaker <n>`, `listen fast` or `listen accurate` |
+| `osyr audio voice` | the assistant's voice: `speaker <n>`, `listen fast` or `listen accurate`, `language es` (the language you speak, used when a few short words leave the recognition in doubt; `auto` by default) |
 | `osyr bt status`, `osyr bt scan`, `osyr bt connect <device>` | Bluetooth |
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |

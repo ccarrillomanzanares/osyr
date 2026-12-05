@@ -236,6 +236,43 @@ def main():
     messages, out, used = run([("", [look]), ("A terminal.", [])])  # a new turn looks again
     check("look-next-turn", looks[0] == 2, f"{looks[0]} looks")
 
+    # Voice: when whisper is not sure of the language, the recording is read again in the usual one
+    v = chat.voice
+    fake = os.path.join(HOME, "fake-whisper")
+    with open(fake, "w") as fh:
+        fh.write("""#!/bin/sh
+lang=auto; while [ $# -gt 0 ]; do [ "$1" = -l ] && lang=$2; shift; done
+echo "$lang" >> "$HOME/whisper-calls"
+case "$lang" in
+  auto) echo "whisper_full_with_state: auto-detected language: $FAKE_LANG (p = $FAKE_P)" >&2; echo " Hello, hello." ;;
+  es) echo " Hola, hola." ;;
+  *) echo " other" ;;
+esac
+""")
+    os.chmod(fake, 0o755)
+    real = (v.WHISPER, v.model, v.PREFS)
+    v.WHISPER, v.model, v.PREFS = fake, (lambda: fake), os.path.join(HOME, "voice-prefs.json")
+    calls = os.path.join(HOME, "whisper-calls")
+
+    def heard(lang, p):
+        open(calls, "w").close()
+        os.environ.update(FAKE_LANG=lang, FAKE_P=p, HOME=HOME)
+        return v.transcribe("x.wav"), open(calls).read().split()
+
+    try:
+        json.dump({"heard": "es"}, open(v.PREFS, "w"))
+        check("voice-unsure-reads-again-in-the-usual-language", heard("en", "0.158845") == (("Hola, hola.", "es"), ["auto", "es"]),
+              heard("en", "0.158845"))
+        check("voice-sure-is-kept-and-learned", heard("en", "0.97") == (("Hello, hello.", "en"), ["auto"])
+              and v.prefs().get("heard") == "en", v.prefs())
+        check("voice-unsure-of-the-usual-one-is-kept", heard("en", "0.3") == (("Hello, hello.", "en"), ["auto"]))
+        json.dump({"heard": "en", "language": "es"}, open(v.PREFS, "w"))
+        check("voice-the-language-set-comes-first", heard("en", "0.3")[0] == ("Hola, hola.", "es"))
+        check("voice-in-between-keeps-the-guess", heard("en", "0.6") == (("Hello, hello.", "en"), ["auto"])
+              and v.prefs().get("heard") == "en")
+    finally:
+        v.WHISPER, v.model, v.PREFS = real
+
     # With a remote provider the picture of the screen is asked for every time; a no sends nothing
     remote = {"local": False, "name": "far-away", "model": "x", "url": "https://far.example"}
     real_yes, asked = chat.ask_yes, []

@@ -149,20 +149,58 @@ def model():
     return os.path.join(MODEL_DIR, files[0]) if files else None
 
 
-def transcribe(wav, language="auto"):
-    """(text, language) with whisper.cpp; it detects the language itself."""
+SURE = 0.8     # from here up, whisper's guess of the language is taken as the person's usual one
+UNSURE = 0.5   # below this, its guess is not trusted
+
+
+def usual_language():
+    """The language the person usually speaks: the one they set, else the last one whisper
+    was sure of, else the system's."""
+    p = prefs()
+    for code in (p.get("language"), p.get("heard")):
+        if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code):
+            return code
+    return lang_code()[:2]
+
+
+def whisper(wav, language):
+    """One run of whisper.cpp: (text, language it worked in, how sure it was of it or None)."""
     m = model()
     if not m or not os.path.exists(WHISPER):
         raise RuntimeError("speech recognition is not installed")
     threads = str(max(1, min(4, os.cpu_count() or 1)))
-    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", threads,
-                        "-nt", "-np"], capture_output=True, text=True, timeout=300)
+    # (without -np: the line that says which language it detected is among what -np hides)
+    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", threads, "-nt"],
+                       capture_output=True, text=True, timeout=300)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.strip()[-300:] or "whisper failed")
     text = " ".join(line.strip() for line in p.stdout.splitlines() if line.strip())
     text = re.sub(r"\[[A-Z_ ]+\]|\((?:[^)]*music|[^)]*silence)[^)]*\)", "", text, flags=re.I).strip()
-    lang = re.search(r"auto-detected language:\s*(\w+)", p.stderr)
-    return text, (lang.group(1) if lang else (None if language == "auto" else language))
+    found = re.search(r"auto-detected language:\s*(\w+)(?:\s*\(p\s*=\s*([0-9.]+)\))?", p.stderr)
+    if not found:
+        return text, (None if language == "auto" else language), None
+    return text, found.group(1), (float(found.group(2)) if found.group(2) else None)
+
+
+def transcribe(wav, language="auto"):
+    """(text, language) with whisper.cpp. It detects the language itself; when it is not sure
+    (a few short words: 'hola, hola' came out as 'Hello, hello', written in English), the
+    recording is read again in the language the person usually speaks."""
+    text, lang, sure = whisper(wav, language)
+    if language != "auto" or sure is None:
+        return text, lang
+    usual = usual_language()
+    if sure < UNSURE and lang != usual:
+        try:
+            return whisper(wav, usual)[0], usual
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            return text, lang
+    if sure >= SURE and lang and prefs().get("heard") != lang:
+        try:
+            save_prefs(dict(prefs(), heard=lang))
+        except OSError:
+            pass
+    return text, lang
 
 
 def deliver(text, lang):

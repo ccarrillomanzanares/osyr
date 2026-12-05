@@ -211,7 +211,7 @@ def voice_status(args):
         pass
     listen = "fast" if vc.prefs().get("listen") == "fast" else "accurate"
     fast_file = os.path.join(vc.USER_MODELS, vc.FAST_MODEL["file"])
-    data = {"language": lang, "voice": name or ("espeak" if not n else ""), "speakers": n,
+    data = {"language": lang, "heard_as": vc.usual_language(), "voice": name or ("espeak" if not n else ""), "speakers": n,
             "speaker": vc.speaker(lang) + 1 if n else None, "listen": listen,
             "fast_downloaded": os.path.exists(fast_file), "listen_model": os.path.basename(vc.model() or "")}
     if n > 1:
@@ -288,6 +288,23 @@ def _download_fast():
     return None
 
 
+def voice_language(args):
+    """The language spoken to the microphone: a code, or 'auto' (whisper's own guess, helped by
+    the last language it was sure of)."""
+    code = args.code.lower()
+    if code != "auto" and not re.fullmatch(r"[a-z]{2,3}", code):
+        return fail("VOICE_BAD_LANGUAGE", "A language code such as es, en, fr, de, it, pt, ca; or auto.",
+                    {"language": args.code})
+    p = vc.prefs()
+    p.pop("language", None)
+    if code != "auto":
+        p["language"] = code
+    vc.save_prefs(p)
+    return Result(True, "OK", {"language": code}, text=(
+        "The language of what you say is detected by itself again." if code == "auto" else
+        f"What you say is taken as {code} whenever the recognition is not sure of the language."))
+
+
 def voice_listen(args):
     if args.mode == "fast" and not os.path.exists(os.path.join(vc.USER_MODELS, vc.FAST_MODEL["file"])):
         err = _download_fast()
@@ -335,6 +352,9 @@ def register(sub):
     sp.add_argument("--lang", help="language (default: the system's)")
     sp.add_argument("--quiet", action="store_true", help="without the spoken sample")
     sp.set_defaults(func=voice_speaker)
+    lg = vs.add_parser("language", help="the language you speak, for when the recognition doubts: es, en... or auto")
+    lg.add_argument("code")
+    lg.set_defaults(func=voice_language)
     ls = vs.add_parser("listen", help="fast (whisper base, downloads 60 MB) or accurate (small)")
     ls.add_argument("mode", choices=["fast", "accurate"])
     ls.set_defaults(func=voice_listen)
