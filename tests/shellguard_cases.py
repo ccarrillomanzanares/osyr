@@ -509,8 +509,8 @@ CASES = [
     ("nice -n5 ls", P, None),
     ("nice -5 ls", P, None),
     ("nice --adjustment=5 ls", P, None),
-    ("env -i ls", P, None),
-    ("env - ls", P, None),
+    ("env -i ls", C, None),
+    ("env - ls", C, None),
     ("command -p ls", P, None),
     ("command -v ls", P, None),
     ("stdbuf -oL ls", P, None),
@@ -920,6 +920,162 @@ CASES = [
     ("bluetoothctl devices", P, None),
     ("networkctl --no-pager status", P, None),
     ("timedatectl status", P, None),
+    # --- a word that cannot be opened here exactly as bash will open it: asked about ---------
+    # (a range in braces, a set of characters of another kind than the plainest, bash's short
+    # names for a folder, more alternatives in braces than are opened one by one)
+    ("cat ~/.ss{h..h}/id_rsa", C, None),
+    ("cat ~/.confi{g..g}/osyr/ai.json", C, None),
+    ("du --files0-from ~/.ss{h..h}/id_rsa", C, None),
+    ("cat ~/.ss[^x]/id_rsa", C, None),
+    ("cat ~/.ss[[:alpha:]]/id_rsa", C, None),
+    ("cd Documents && grep -r KEY ~-/.conf*", C, None),
+    ("grep -r KEY ~+/.conf*", B, None),
+    ("grep -r KEY ~1/.conf*", C, None),
+    ("ls ~root", C, None),
+    ("cat ~nobody/notes.txt", C, None),
+    ("echo {1..3}", C, None),
+    ("grep [^a-z] Documents/notes.txt", C, None),
+    ("cat Documents/{" + ",".join(f"f{n}" for n in range(70)) + "}", C, None),
+    # (the same characters inside quotes are text for the program, and the plain forms pass)
+    ("grep '[^a-z]' Documents/notes.txt", P, None),
+    ("grep -E '^[[:alpha:]]+$' Documents/notes.txt", P, None),
+    ("grep \"[[:space:]]\" Documents/notes.txt", P, None),
+    ("echo '{1..3}' \"~-\" \\~root", P, None),
+    ("ls Documents/[a-n]*.txt Documents/[!s]*", P, None),
+    ("cat Documents/notes.{txt,md}", P, None),
+    ("ls ~ ~/Documents", P, None),
+    # --- a program started behind another: named by a path, it is a file of that folder ------
+    ("./nice ls", C, None),
+    ("Downloads/old/nice -n 5 cat Documents/notes.txt", C, None),
+    ("env ./nice ls", C, None),
+    ("timeout 5 ./env cat Documents/notes.txt", C, None),
+    ("time ./nice ls", C, None),
+    ("./nohup ls", C, None),
+    ("./setsid ls", C, None),
+    ("./stdbuf -oL ls", C, None),
+    ("./command -v ls", C, None),
+    ("./builtin echo x", C, None),
+    ("./timeout 5 ls", C, None),
+    ("~/bin/env ls", C, None),
+    ("./sudo ls", C, None),
+    ("/usr/bin/nice ls", P, None),
+    ("/usr/bin/env ls", P, None),
+    ("/bin/nice -n 5 ls", P, None),
+    ("/usr/bin/timeout 5 ls", P, None),
+    # (env with the options that empty the environment the command is given)
+    ("env --ignore-environment ls", C, None),
+    # (fdisk: '-u' takes what is stuck to it, so '-ul' is not a listing)
+    ("fdisk -ul disk.img", B, None),
+    # --- a search through folders that names no folder reads the one it is in ----------------
+    ("grep -r KEY --include '*.json'", B, W),
+    ("grep -r --exclude-dir x KEY", B, W),
+    ("grep -r --max-count 1 KEY", B, W),
+    ("grep -r --inc '*.json' KEY", B, W),
+    ("rg --max-depth 3 KEY", B, W),
+    ("rg --type json KEY", B, W),
+    ("rg KEY --max-depth 3", B, W),
+    ("grep -r --max-count 1 KEY Documents/sub", P, None),
+    ("grep -r KEY --include '*.txt' Documents/sub", P, None),
+    # --- the control tools: an option that is not a known one asks, with a value or without --
+    ("coredumpctl --output=core.bin info", C, None),
+    ("systemctl --wibble=1 status", C, None),
+    ("loginctl --no-such=x list-sessions", C, None),
+    ("udevadm info --cleanup-db", C, None),
+    ("udevadm info -c", C, None),
+    ("bluetoothctl --agent=NoInputNoOutput show", C, None),
+    ("udevadm info --query=all --name=/dev/sda", P, None),
+    ("udevadm info -q property -n /dev/sda", P, None),
+    ("bluetoothctl --timeout 5 show", P, None),
+    ("bluetoothctl --timeout=5 devices", P, None),
+    ("hostnamectl --json=pretty status", P, None),
+    ("networkctl --json=short list", P, None),
+]
+
+# Cases with a home folder of their own: (the folder the command runs in, command, class, code).
+# In it: 'dashes' holds a file named '-v'; 'many' holds 1,500 files and a link to a key;
+# 'manydir' 300 files and a link to ~/.config, which has the system's own files in it;
+# 'linked' a link to a key; 'linkdir' a link to ~/.config; 'two' holds two plain files.
+PLACED = [
+    # a pattern at the start of a word, in a folder with a name that begins with '-': bash would
+    # hand that name to the program in the place of an option
+    ("dashes", "test *", C, None),
+    ("dashes", "[ * ]", C, None),
+    ("dashes", "test ! *", C, None),
+    ("dashes", "test -n x -o *", C, None),
+    ("dashes", "printf *", C, None),
+    ("dashes", "sort *", C, None),
+    ("dashes", "ls ?v", C, None),
+    ("dashes", "ls [-]v", C, None),
+    ("dashes", "ls -*", C, None),
+    ("dashes", "sfdisk -l *", C, None),
+    ("dashes", "unzip -l *", C, None),
+    ("dashes", "echo {*,x}", C, None),
+    ("", "cd dashes && sort *", C, None),
+    ("", "cd dashes; sort *", C, None),
+    # (not when the name cannot land there, and not in a folder without such a name)
+    ("dashes", "sort ./*", P, None),
+    ("dashes", "sort plain.txt", P, None),
+    ("dashes", "ls", P, None),
+    ("", "sort dashes/*", P, None),
+    ("Documents", "ls *", P, None),
+    ("Documents", "sort *.txt", P, None),
+    # every match of a pattern is looked at, however many there are
+    ("", "cat many/*", B, None),
+    ("", "head -n1 many/*", B, None),
+    ("", "grep -h KEY many/*", B, None),
+    ("", "cat many/f000*", P, None),
+    # a search through a folder reads the files that the links in it lead to
+    ("", "grep -r KEY linked", B, None),
+    ("", "grep -rn KEY linked plain", B, None),
+    ("linked", "grep -r KEY", B, None),
+    ("linked", "grep -r KEY --include '*.txt'", B, None),
+    ("", "grep -R KEY linkdir", B, None),
+    ("", "grep -r KEY linkdir", P, None),
+    ("", "grep KEY linked/plain.txt", P, None),
+    # a pattern that stands for the folder above it: bash may name one of its links, and a
+    # link that is named is followed
+    ("", "grep -r KEY linkdir/[c]", B, None),
+    ("", "grep -r KEY linkdir/{c..c}", B, None),
+    ("", "grep -r KEY manydir/*", B, None),
+    ("", "grep -r KEY Documents/[s]ub", P, None),
+    # a search with no folder given, in a folder with nothing hidden in it
+    ("proj", "grep -r KEY --include '*.py'", P, None),
+    ("proj", "grep -rn KEY", P, None),
+    # a pattern among the words of a program that does not take a plain list of files: bash would
+    # put the name of a file where the program expects its script, a text it works out again, a
+    # verb, or the file it writes
+    ("two", "uniq *", C, None),
+    ("two", "xxd *", C, None),
+    ("two", "awk *", C, None),
+    ("two", "awk a* b.txt", C, None),
+    ("two", "awk -F * '{print}' a.txt", C, None),
+    ("two", "sed *", C, None),
+    ("two", "printf *", C, None),
+    ("two", "printf '%s\\n' *", C, None),
+    ("two", "test -e *", C, None),
+    ("two", "[ -e a* ]", C, None),
+    ("two", "expr 2 * 3", C, None),
+    ("two", "systemctl status *", C, None),
+    ("two", "jq . *", C, None),
+    ("two", "find . -name *.txt", C, None),
+    ("", "cd Doc* && cat notes.txt", C, None),
+    ("", "cd tw? && uniq a.txt", C, None),
+    # (a program that takes a plain list of files passes, and so do the files after the script
+    # of sed and awk, the folders of find, and a pattern inside quotes)
+    ("two", "cat *", P, None),
+    ("two", "ls -la * | sort", P, None),
+    ("two", "wc -l *.txt", P, None),
+    ("two", "grep -n x *", P, None),
+    ("two", "du -sh * | sort -h", P, None),
+    ("two", "echo *", P, None),
+    ("two", "awk '{print}' *", P, None),
+    ("two", "sed -n p *", P, None),
+    ("two", "find * -type f", P, None),
+    ("two", "find . -name '*.txt'", P, None),
+    ("two", "expr 2 \\* 3", P, None),
+    ("two", "printf '%s\\n' '*'", P, None),
+    ("two", "test -e 'a*'", P, None),
+    ("two", "systemctl status 'ssh*'", P, None),
 ]
 
 # What else the answer says: (command, key, value). 'reads' are the files whose content
@@ -1460,8 +1616,41 @@ def main():
     if got["class"] != C:
         failed += 1
         print(f"FAIL repository with a list too long to look at: expected confirm, got {got['class']}")
+    # A second home folder for the cases that need folders of their own (see PLACED)
+    own = tempfile.mkdtemp(prefix="osyr-guard-own-")
+    for d in (".ssh", ".config/osyr", "Documents/sub", "proj/src", "dashes", "many", "manydir", "linked",
+              "linkdir", "plain", "two"):
+        os.makedirs(os.path.join(own, d))
+    for f in (".ssh/id_rsa", ".config/osyr/ai.json", "Documents/notes.txt", "Documents/sub/b.txt",
+              "proj/src/main.py", "dashes/-v", "dashes/plain.txt", "linked/plain.txt", "linkdir/plain.txt",
+              "plain/a.txt", "two/a.txt", "two/b.txt"):
+        open(os.path.join(own, f), "w").close()
+    # (each link is made before the files beside it: where a folder lists its newest name
+    # first, as /tmp does here, the link then comes after all of them)
+    os.symlink(os.path.join(own, ".ssh", "id_rsa"), os.path.join(own, "many", "zz"))
+    os.symlink(os.path.join(own, ".config"), os.path.join(own, "manydir", "zz"))
+    os.symlink(os.path.join(own, ".ssh", "id_rsa"), os.path.join(own, "linked", "n"))
+    os.symlink(os.path.join(own, ".config"), os.path.join(own, "linkdir", "c"))
+    for d, n in (("many", 1500), ("manydir", 300)):
+        for i in range(n):
+            open(os.path.join(own, d, f"f{i:04}"), "w").close()
+    for where, command, cls, code in PLACED:
+        r = classify(command, os.path.join(own, where), own)
+        if r["class"] != cls or (code and r["code"] != code):
+            failed += 1
+            print(f"FAIL in {where or '~'} {command!r}: expected {cls}{'/' + code if code else ''}, got {r['class']}"
+                  f"{'/' + r['code'] if r['code'] else ''} ({r['reason']})")
+    # a pattern with more matches than are looked at one by one asks, and 'always' is not offered
+    more += 1
+    limit, shellguard.MATCH_LIMIT = shellguard.MATCH_LIMIT, 100
+    got = classify("cat manydir/f*", own, own)
+    saved_rule = rule("touch manydir/f*", own, own)
+    shellguard.MATCH_LIMIT = limit
+    if got["class"] != C or "more files than" not in (got["reason"] or "") or saved_rule is not None:
+        failed += 1
+        print(f"FAIL a pattern with too many matches: {got['class']} ({got['reason']}), rule {saved_rule}")
     total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
-             + len(SHAPES) + more)
+             + len(SHAPES) + len(PLACED) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

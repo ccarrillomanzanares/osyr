@@ -36,6 +36,7 @@ is "confirm", never "pass".
 """
 import glob
 import ipaddress
+import itertools
 import os
 import re
 import stat
@@ -291,25 +292,29 @@ IWCTL_SHOW = ("show", "get-networks", "get-connected-network")
 
 
 # For these tools the verb is the first word that is not an option nor the value of one, so
-# every option has to be known: the ones that stand alone, and the ones that take the next
-# word. '--name=value' carries its own value. With any other option the word after it may
-# be a value or the verb, and the command asks.
-_SYSTEMD = "--no-pager --no-legend --help --version"
+# every option has to be known: the ones that stand alone, and the ones that take a value
+# (in the next word, or after '='). With any other option the word after it may be a value
+# or the verb, and what the option itself does is not known: the command asks.
+_SYSTEMD = "--no-pager --no-legend --help --version --legend="
 CTL_PLAIN = _o("h", "", "--help --version")
 CTL_OPTIONS = {
     "systemctl": _o("alqrh", "nptoP", _SYSTEMD + " --user --system --all --full --quiet --plain --failed --value "
                     "--recursive --reverse --after --before --with-dependencies --show-types --no-ask-password "
                     "--type= --state= --property= --lines= --output="),
     "loginctl": _o("aljh", "pno", _SYSTEMD + " --all --full --value --no-ask-password --property= --lines= "
-                   "--output="),
-    "busctl": _o("lqjh", "", _SYSTEMD + " --user --system --full --quiet --verbose"),
+                   "--output= --json="),
+    "busctl": _o("lqjh", "", _SYSTEMD + " --user --system --full --quiet --verbose --json="),
     "timedatectl": _o("ah", "p", _SYSTEMD + " --all --value --property="),
-    "networkctl": _o("aslh", "n", _SYSTEMD + " --all --stats --full --lines="),
-    "hostnamectl": _o("jh", "", _SYSTEMD),
+    "networkctl": _o("aslh", "n", _SYSTEMD + " --all --stats --full --lines= --json="),
+    "hostnamectl": _o("jh", "", _SYSTEMD + " --json="),
     "localectl": _o("lh", "", _SYSTEMD + " --full"),
     "coredumpctl": _o("h", "", _SYSTEMD),
+    # (udevadm: the options of 'info' that only choose what is shown)
+    "udevadm": _o("hVaetx", "qpn", "--help --version --no-pager --attribute-walk --export --export-db --tree "
+                  "--value --query= --path= --name= --property= --json="),
+    "bluetoothctl": _o("hv", "t", "--help --version --timeout="),
     "systemd-analyze": _o("h", "", _SYSTEMD + " --user --system"),
-    "pactl": _o("h", "nf", "--help --version"),
+    "pactl": _o("h", "nf", "--help --version --format= --client-name="),
 }
 
 
@@ -325,10 +330,10 @@ def ctl_words(prog, words):
             break
         if a.startswith("--"):
             name, eq, _ = a.partition("=")
-            if not eq and name + "=" in spec["longs"]:
-                i += 1  # its value is the next word
-            elif not eq and name not in spec["longs"]:
-                return None
+            if name + "=" in spec["longs"]:
+                i += 0 if eq else 1  # (its value: in the same word, or the next one)
+            elif eq or name not in spec["longs"]:
+                return None  # (not one of the known options, with a value or without)
         elif a.startswith("-") and len(a) > 1:
             letters = leading(a, spec["stops"])
             if not set(letters) <= spec["shorts"]:
@@ -385,19 +390,32 @@ def resolve(arg, cwd, home):
     return os.path.normpath(os.path.join(head, *tail))
 
 
+MATCH_LIMIT = 5000  # the most matches of one pattern that are looked at one by one
+
+
 def secret_path(arg, cwd, home, content=True):
-    """Does this argument name a hidden place? "keys", "own" or None. content: the command
-    reads or copies what is inside (then a whole hidden folder counts too; listing its
-    names does not)."""
+    """Does this argument name a hidden place? "keys", "own" or None; "?" when it is a pattern
+    with more matches than are looked at. content: the command reads or copies what is inside
+    (then a whole hidden folder counts too; listing its names does not)."""
     if not content:
         return None
     p = resolve(arg, cwd, home)
-    found = [p] + ([os.path.realpath(x) for x in glob.glob(p)[:200]] if any(ch in p for ch in "*?[") else [])
-    return next((kind for kind in map(zones.hidden, found) if kind), None)
+    kind = zones.hidden(p)
+    if kind or not any(ch in p for ch in "*?["):
+        return kind
+    # (every match is looked at, links followed; with more of them than that, it is not known)
+    matches = list(itertools.islice(glob.iglob(p), MATCH_LIMIT + 1))
+    if len(matches) > MATCH_LIMIT:
+        return "?"
+    return next((k for k in (zones.hidden(os.path.realpath(x)) for x in matches) if k), None)
 
 
-def braces(word, limit=64):
-    """bash brace expansion of the comma form: a{b,c}d -> abd, acd (bounded)."""
+BRACE_LIMIT = 64
+
+
+def braces(word, limit=BRACE_LIMIT):
+    """bash brace expansion of the comma form: a{b,c}d -> abd, acd (bounded: a word that gives
+    as many as the limit may have more, and the command asks)."""
     m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
     if not m:
         return [word]
@@ -442,6 +460,7 @@ class Cmd:
         self.before = self.end = None  # the operator before it and the one after it ("|", "&&", ";", "\n"...)
         self.wrapped = set()  # the programs it runs behind: env, nice, timeout...
         self.timed = False  # its first word is bash's own 'time', not the program of that name
+        self.globbed = set()  # its words with a pattern outside quotes: bash puts file names there
 
 
 BLANK, OPERATOR = " \t", "();<>|&"
@@ -477,26 +496,57 @@ def dollar(command, i, word):
     return i + 1, bool(nxt) and (nxt.isalnum() or nxt in "_{@*#?$!-[")
 
 
+# What bash opens in the unquoted part of a word and this code cannot open exactly as bash
+# will: a range in braces ({a..e}), a set of characters that is not of the plainest kind
+# ([^x], [[:alpha:]], one with a quoted character in it), and bash's short names for a folder
+# other than '~' and '~/...' (~-, ~+, ~2, ~name). Such a word is never judged on a guess: the
+# command asks.
+ODD_BRACES = re.compile(r"\{[^{}\x00]*\.\.[^{}\x00]*\}")
+ODD_TILDE = re.compile(r"~[^/\x00]")
+PLAIN_SET = re.compile(r"\[!?[A-Za-z0-9_.-]+\]")
+PATTERN = re.compile(r"[*?]|\[.*\]", re.S)  # (in the part of a word that is outside quotes)
+
+
+def odd_pattern(plain):
+    """Why a word cannot be opened here exactly as bash will open it, or None. plain: the
+    word as written outside quotes, with one \\0 for each piece that is quoted, comes after
+    a backslash or comes from a '$'."""
+    if ODD_BRACES.search(plain):
+        return "it has a range in braces, which is not opened here as bash will open it"
+    if ODD_TILDE.match(plain):
+        return "it names a folder by one of bash's short forms (~-, ~+, ~name...), which is not opened here"
+    i = plain.find("[")
+    while i >= 0:
+        m = PLAIN_SET.match(plain, i)
+        if not m and "]" in plain[i + 1:]:
+            return "it has a set of characters in a pattern that is not opened here as bash will open it"
+        i = plain.find("[", m.end() if m else i + 1)
+    return None
+
+
 def scan(command):
     """The words and operators of a command line, read as bash reads them: quotes, backslashes,
-    comments and line breaks. Returns (tokens, lines): each token is (kind, text, unknown, bare),
-    with kind "word", "op" (a run of ();<>|&) or "nl" (a line break outside quotes), unknown
-    True for a word with a variable whose value is not known here, and bare True for a word
-    written with no quote, backslash or $. lines: the command has a line break outside quotes,
-    or a line continued with a backslash."""
-    toks, word, started, unknown, bare, lines = [], [], False, False, True, False
+    comments and line breaks. Returns (tokens, lines): each token is (kind, text, unknown, bare,
+    odd), with kind "word", "op" (a run of ();<>|&) or "nl" (a line break outside quotes),
+    unknown True for a word with a variable whose value is not known here, bare True for a word
+    written with no quote, backslash or $, and odd the reason why the word cannot be opened here
+    exactly as bash will (odd_pattern()), or None; a sixth value, True for a word with a
+    pattern outside quotes ('*', '?', '[...]'), in whose place bash puts the names of files.
+    lines: the command has a line break outside quotes, or a line continued with a backslash."""
+    toks, word, plain, started, unknown, bare, lines = [], [], [], False, False, True, False
     i, n = 0, len(command)
 
     def flush():
-        nonlocal word, started, unknown, bare
+        nonlocal word, plain, started, unknown, bare
         if started:
             text = "".join(word)
             # A word that holds the start of a substitution or of a calculation once its quotes
             # are gone (pieces written side by side): a program that evaluates its argument
             # again would run it. Not known here, whatever the program.
             unknown = unknown or "$(" in text or "`" in text or "$[" in text
-            toks.append(("word", text, unknown, bare))
-        word, started, unknown, bare = [], False, False, True
+            outside = "".join(plain)
+            toks.append(("word", text, unknown, bare, odd_pattern(outside), bool(PATTERN.search(outside))))
+        word, plain, started, unknown, bare = [], [], False, False, True
 
     while i < n:
         ch = command[i]
@@ -507,6 +557,7 @@ def scan(command):
                 lines = True
             else:
                 word.append(command[i + 1])
+                plain.append("\0")
                 started, bare = True, False
             i += 2
         elif ch == "'":
@@ -514,8 +565,10 @@ def scan(command):
             if j < 0:
                 raise Unreadable("unbalanced quotes")
             word.append(command[i + 1:j])
+            plain.append("\0")
             started, bare, i = True, False, j + 1
         elif ch == '"':
+            plain.append("\0")
             started, bare, i = True, False, i + 1
             while i < n and command[i] != '"':
                 if command[i] == "\\" and command[i + 1:i + 2] in ('"', "\\", "$", "`", "\n"):
@@ -535,13 +588,14 @@ def scan(command):
             if command[i + 1:i + 2] in ("'", '"'):  # $'...' has its own rules for where it ends
                 raise Unreadable("a kind of quoting it does not analyse")
             i, u = dollar(command, i, word)
+            plain.append("\0")
             started, bare, unknown = True, False, unknown or u
         elif ch in BLANK:
             flush()
             i += 1
         elif ch == "\n":
             flush()
-            toks.append(("nl", "\n", False, False))
+            toks.append(("nl", "\n", False, False, None, False))
             lines = True
             i += 1
         elif ch == "#" and not started:  # a comment, to the end of the line (only at the start of a word)
@@ -552,10 +606,11 @@ def scan(command):
             j = i
             while j < n and command[j] in OPERATOR:
                 j += 1
-            toks.append(("op", command[i:j], False, False))
+            toks.append(("op", command[i:j], False, False, None, False))
             i = j
         else:
             word.append(ch)
+            plain.append(ch)
             started = True
             i += 1
     flush()
@@ -585,7 +640,7 @@ def lex(command):
         fresh = True
 
     while i < len(toks):
-        kind, t, unknown, bare = toks[i]
+        kind, t, unknown, bare, odd, globbed = toks[i]
         first, fresh = fresh, False
         nkind, nxt = toks[i + 1][:2] if i + 1 < len(toks) else (None, None)
         if nkind != "word":
@@ -601,6 +656,9 @@ def lex(command):
                     cur.timed = True
                 cur.words.append(t)
                 cur.unknown = cur.unknown or unknown
+                cur.opaque = cur.opaque or odd
+                if globbed:
+                    cur.globbed.add(t)
         elif t in ("|", "||", "&&", ";", "|&", ";;"):
             close(t)
         elif t == "&":
@@ -614,12 +672,14 @@ def lex(command):
             if nxt not in HARMLESS_DEV:
                 cur.writes.append(nxt)
             cur.unknown = cur.unknown or toks[i + 1][2]
+            cur.opaque = cur.opaque or toks[i + 1][4]
             i += 1
         elif t == "<":
             if nxt is None:
                 return [], "redirection without a source", False, lines
             cur.reads_from.append(nxt)
             cur.unknown = cur.unknown or toks[i + 1][2]
+            cur.opaque = cur.opaque or toks[i + 1][4]
             i += 1
         else:
             return [], "shell syntax it does not analyse", False, lines
@@ -684,7 +744,8 @@ WALK_LIMIT, WALK_SECONDS = 20000, 0.5
 def hidden_in_tree(folder, home, root, follows):
     """A hidden place that a program walking this folder would reach, or None. follows: the
     program goes through links, so the links of the tree are looked at too (for a moment:
-    "?" when the folder is too large to finish)."""
+    "?" when the folder is too large to finish); "files" when it reads the files that links
+    lead to and leaves the folders, as the grep of the image does with -r."""
     place = zones.hidden_inside(folder, home, root)
     if place or not os.path.isdir(folder):
         return place
@@ -699,6 +760,8 @@ def hidden_in_tree(folder, home, root, follows):
                 return path  # a copy of a folder of keys
             if follows and os.path.islink(path):
                 target = os.path.realpath(path)
+                if follows == "files" and os.path.isdir(target):
+                    continue  # (this program reads the files that links lead to, not the folders)
                 if zones.hidden(target):
                     return path
                 if os.path.isdir(target) and zones.hidden_inside(target, home, root):
@@ -712,7 +775,12 @@ NOT_READERS = {"rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "touch", "ls"
 
 
 # Options of grep and rg whose value is the next word, or the rest of their own word
-SEARCH_VALUES = {"grep": "efmABC", "egrep": "efmABC", "fgrep": "efmABC", "rg": "efgmABCtTjME"}
+SEARCH_VALUES = {"grep": "efmABCdD", "egrep": "efmABCdD", "fgrep": "efmABCdD", "rg": "efgmABCtTjMEdr"}
+# The long options of grep that take a value ('--name=value' or '--name value'; any beginning
+# of the name is the name)
+SEARCH_LONGS = ("--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context",
+                "--binary-files", "--devices", "--directories", "--exclude", "--exclude-from", "--exclude-dir",
+                "--include", "--label", "--group-separator")
 # With these options a program that otherwise only shows names reads a file: (letters, long names)
 NAME_FILES = {"du": ("X", ("--files0-from", "--exclude-from")), "file": ("fm", ("--files-from", "--magic-file")),
               "tree": ("", ("--fromfile", "--fromtabfile", "--gitfile", "--infofile"))}
@@ -720,11 +788,14 @@ OPEN_LIMIT = 32
 
 
 def searched(prog, words):
-    """(the files and folders a grep or rg is given, the files it takes its patterns from).
-    The value of an option is not a file to search, and the first plain word is the pattern
-    unless an option gave one. A value this does not know to be one is kept as a file."""
+    """(the files and folders a grep or rg is given, the files it takes its patterns from,
+    whether it may be given no file at all). The value of an option is not a file to search,
+    and the first plain word is the pattern unless an option gave one. For grep the options
+    that take a value are known. For rg they are not all known: the word after a long option
+    written without '=' is kept as a file, and the last answer is True when no file is left
+    once such words are taken for values."""
     takes = SEARCH_VALUES.get(prog, "")
-    files, lists, given, i = [], [], False, 0
+    files, lists, loose, given, i = [], [], [], False, 0
     while i < len(words):
         a = words[i]
         if a == "--":
@@ -732,6 +803,13 @@ def searched(prog, words):
             break
         if a.startswith("--"):
             name, eq, value = a.partition("=")
+            if not eq and i + 1 < len(words):
+                if prog in SEARCH_VALUES and prog != "rg" and len(name) > 2 and any(
+                        n.startswith(name) for n in SEARCH_LONGS):
+                    i, eq = i + 1, "="
+                    value = words[i]  # (its value is the next word)
+                elif not words[i + 1].startswith("-"):
+                    loose.append(words[i + 1])
             if len(name) > 2 and any(n.startswith(name) for n in ("--regexp", "--file", "--files")):
                 given = True
                 if eq and "--file".startswith(name):
@@ -749,36 +827,47 @@ def searched(prog, words):
         else:
             files.append(a)
         i += 1
-    return (files if given else files[1:]), lists
+    sure = [f for f in files if f not in loose]
+    return (files if given else files[1:]), lists, bool(loose) and not (sure if given else sure[1:])
 
 
 def opened(arg, cwd, home):
-    """The folders an operand stands for: itself when it is one, and for a pattern the folders
-    bash will put in its place. A pattern that cannot be opened here exactly as bash will
-    (a set of characters, a range in braces, too many matches) stands for the nearest folder
-    above it: the program may be given anything in there."""
+    """(the folders an operand stands for, whether that is exact): itself when it is one, and
+    for a pattern the folders bash will put in its place. A pattern that cannot be opened here
+    exactly as bash will (a set of characters, a range in braces, too many matches) stands
+    for the nearest folder above it: the program may be given anything in there, a link too."""
     out = [arg] if os.path.isdir(resolve(arg, cwd, home)) else []
     p = expand(arg, cwd, home)
     parts = p.split("/")
     marked = [i for i, part in enumerate(parts) if any(ch in part for ch in "*?[")
               or re.search(r"\{[^{}]*(,|\.\.)[^{}]*\}", part)]
     if not marked:
-        return out
+        return out, True
     if len(marked) <= 2 and not any(ch in p for ch in "[{"):
         # (exactly only when every match was looked at: none is left out of a long list)
         matches = glob.glob(p)
         found = [m for m in matches if os.path.isdir(m)] if len(matches) <= OPEN_LIMIT * 8 else None
         if found is not None and len(found) <= OPEN_LIMIT:
-            return out + found
+            return out + found, True
     base = "/".join(parts[:marked[0]]) or "/"
     while not os.path.isdir(base):
         base = os.path.dirname(base)
-    return out + [base]
+    return out + [base], False
 
 
 def walked(prog, c, opts, ops, cwd, home):
     """(the folders this command reads through, whether it goes through links) for the
-    programs that read or copy whole trees; ([], False) for the rest."""
+    programs that read or copy whole trees; ([], False) for the rest. When a pattern stood for
+    the folder above it, the links of that folder count: the pattern may give the program one
+    of them by name, and a link named on the command line is followed."""
+    guessed = []
+    folders, follows = walked_exactly(prog, c, opts, ops, cwd, home, guessed)
+    return folders, True if guessed and folders else follows
+
+
+def walked_exactly(prog, c, opts, ops, cwd, home, guessed):
+    """walked(), before the patterns that could not be opened exactly are counted (their
+    words are added to 'guessed')."""
     def flag(short, longs):
         # (any beginning of a long option is that option for these programs)
         return any((o.startswith("--") and any(name.startswith(o.split("=", 1)[0]) for name in longs))
@@ -788,20 +877,27 @@ def walked(prog, c, opts, ops, cwd, home):
         # (a folder named by a pattern counts like one named in full)
         out = []
         for a in args:
-            out += [d for d in opened(a, cwd, home) if d not in out]
+            found, exact = opened(a, cwd, home)
+            if not exact:
+                guessed.append(a)
+            out += [d for d in found if d not in out]
         return out
 
     if prog in ("grep", "egrep", "fgrep", "rg", "ag"):
         # (every plain word that is a folder, as before; of the patterns, only those in the
         # place of a file: the text to look for is not a path)
-        files = searched(prog, c.words[1:])[0]
+        files, _, maybe_none = searched(prog, c.words[1:])
         dirs = [a for a in ops if os.path.isdir(resolve(a, cwd, home))]
-        here = (len(ops) < 2 and not dirs) or not files  # with no file given, it reads the folder it is in
+        # (with no file given, or perhaps none, it reads the folder it is in)
+        here = (len(ops) < 2 and not dirs) or not files or maybe_none
         dirs += [d for d in of(files) if d not in dirs]
         if prog in ("rg", "ag"):
             return dirs + (["."] if here and "." not in dirs else []), True
         deep = flag("rR", ("--recursive", "--dereference-recursive")) or any("recurse" in a for a in c.words[1:])
-        return dirs + (["."] if deep and here and "." not in dirs else []), flag("R", ("--dereference-recursive",))
+        # (-R goes through every link. -r in BusyBox, the grep of the image, reads the files
+        # that links lead to and leaves only the folders)
+        return dirs + (["."] if deep and here and "." not in dirs else []), \
+            True if flag("R", ("--dereference-recursive",)) else "files" if deep else False
     dirs = of(ops)
     if prog == "diff":
         return dirs, True
@@ -842,7 +938,9 @@ def walked(prog, c, opts, ops, cwd, home):
 # take a value). With any other option the command asks: the wrapper may then do more than
 # start the program (/usr/bin/time writes its report to a file, env changes folder...).
 WRAPPER_OPTIONS = {
-    "env": ({"-", "-i", "--ignore-environment"}, set()),
+    # (env: none. '-i' and '-' would empty the environment every command is given, and with it
+    # the settings that keep git's own helpers off for a command that only reads)
+    "env": (set(), set()),
     "nice": (set(), {"-n", "--adjustment"}),
     "ionice": ({"-t", "--ignore"}, {"-c", "-n", "--class", "--classdata"}),
     "stdbuf": (set(), {"-i", "-o", "-e", "--input", "--output", "--error"}),
@@ -873,8 +971,10 @@ def wrapper_option(head, w):
     return 2 if head in ("nice", "ionice", "chrt", "stdbuf") and f in ("-n", "-c", "-p", "-i", "-o", "-e") else 1, False
 
 
-def strip_wrappers(c):
-    """Drops VAR=value, sudo and harmless wrappers from the front. Returns a block result or None."""
+def strip_wrappers(c, cwd=None, home=None):
+    """Drops VAR=value, sudo and harmless wrappers from the front. Returns a block result or None.
+    A wrapper named by a path outside the system's folders of programs ('./nice') is a file
+    of that folder, whatever its name: it stays as the program, and the command asks."""
     w = c.words
     if w and all(ASSIGNMENT.match(a) for a in w):
         # (nothing but assignments: bash keeps the value for the rest of the line, and for its
@@ -887,6 +987,9 @@ def strip_wrappers(c):
             if not SAFE_ENV.match(w[0]):
                 c.opaque = "it sets a variable that can change what the program does"
             w = w[1:]
+        elif "/" in w[0] and (head in ("sudo", "timeout") or head in WRAPPERS) and os.path.realpath(
+                os.path.dirname(expand(w[0], cwd or "/", home or "/"))) not in SYSTEM_BIN:
+            break
         elif head == "sudo":
             c.root = True
             w = w[1:]
@@ -1436,7 +1539,7 @@ def falken_block():
 
 # The options with which a disk tool only shows the partitions. Read whole: a letter of
 # one of them inside another option is not that option.
-DISK_LISTS = {"fdisk": {"-l", "--list", "-lu", "-ul"}, "sfdisk": {"-l", "--list", "-J", "--json", "--dump"},
+DISK_LISTS = {"fdisk": {"-l", "--list", "-lu"}, "sfdisk": {"-l", "--list", "-J", "--json", "--dump"},
               "gdisk": {"-l"}, "sgdisk": {"-p", "--print"}, "parted": {"-l", "--list"}}
 PARTED_PLAIN = {"-s", "--script", "-m", "--machine"}
 
@@ -1458,14 +1561,65 @@ def disk_lists(prog, words, opts, ops):
     return rest in (["print"], ["print", "free"], ["print", "all"], ["print", "devices"])
 
 
+# Programs for which every word that is not an option names a file or folder to read or to
+# list (or is a text that changes nothing: what grep looks for, what echo prints). A pattern
+# among their words only chooses which files. For any other program, a pattern could put the
+# name of a file where a script, a variable, a verb or the file to write is expected, and that
+# name is not known here: the command asks.
+FILE_LISTS = set(
+    "cat head tail ls dir wc stat file du df md5sum sha1sum sha256sum sha512sum cksum b2sum strings od hexdump "
+    "nl tac zcat xzcat bzcat sort paste column fold tree realpath readlink basename dirname cmp diff comm join "
+    "cut grep egrep fgrep rg echo less more zipinfo lsattr getfacl namei lsblk blkid which whereis type".split())
+
+
+def lists_files(c):
+    """Do the patterns among the words of this command only choose the files it reads or lists?
+    (For sed and awk, the ones after the script; for find, the folders before its first test.)"""
+    prog = os.path.basename(c.words[0])
+    if prog in FILE_LISTS:
+        return True
+    w = getattr(c, "written", c.words)
+    if prog in ("sed", "awk", "gawk", "mawk"):
+        i = 1
+        while i < len(w) and w[i].startswith("-"):
+            i += 2 if w[i] in ("-F", "-v") else 1
+        return i < len(w) and not any(a in c.globbed for a in w[1:i + 1])
+    if prog == "find":
+        i = next((i for i, a in enumerate(w) if i and (a.startswith("-") or a in ("(", "!", ","))), len(w))
+        return not any(a in c.globbed for a in w[i:])
+    return False
+
+
+def dash_name(folder):
+    """Does this folder hold a name that begins with '-'? (A pattern would hand it to the
+    program in the place of an option.)"""
+    try:
+        with os.scandir(folder) as names:
+            return any(e.name.startswith("-") and len(e.name) > 1 for e in names)
+    except OSError:
+        return False
+
+
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
-    r = strip_wrappers(c)
+    r = strip_wrappers(c, cwd, home)
     if r:
         return r
     if not hasattr(c, "written"):
         c.written = list(c.words)  # (before the braces are opened: a script in quotes keeps its own)
-    c.words = c.words[:1] + [x for a in c.words[1:] for x in braces(a)]
+    alternatives = [braces(a) for a in c.words[1:]]
+    if any(len(alts) >= BRACE_LIMIT for alts in alternatives):
+        c.opaque = c.opaque or "it has more alternatives in braces than are checked one by one"
+    for a, alts in zip(c.words[1:], alternatives):
+        if a in c.globbed:
+            c.globbed.update(alts)
+    c.words = c.words[:1] + [x for alts in alternatives for x in alts]
+    # A pattern at the start of a word can put a file's name where an option goes: with a name
+    # in this folder that begins with '-', the program is given an option that nobody wrote.
+    # (And a word that begins with '-' and has a pattern can only become such a name.)
+    if any(a[:1] in ("*", "?", "[", "-") and a in c.globbed for a in c.words[1:]) and dash_name(cwd):
+        c.opaque = c.opaque or "a pattern in it could hand the program a file of this folder whose name " \
+                               "begins with '-', as if it were an option"
     if not c.words:  # only redirections: '> file' empties it
         for t in c.writes:
             r = check_write(t, cwd, home, c.root, login=c.login)
@@ -1528,7 +1682,9 @@ def classify_simple(c, cwd, home):
             break
         if looks_like_path(a) or any(ch in a for ch in "*?[") or os.path.lexists(os.path.join(cwd, a)):
             kind = secret_path(a, cwd, home, content=not lists_names)
-            if kind:
+            if kind == "?":
+                c.opaque = c.opaque or "a pattern in it matches more files than are checked one by one"
+            elif kind:
                 return block(READS_HIDDEN[kind])
     if SECRET.search(raw) and not lists_names and not uses_keys:
         return block(READS_HIDDEN["keys"])
@@ -1879,6 +2035,9 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
             return r
         if c.opaque and FALKEN_HOST.search(" ".join(c.words)):
             return falken_block()  # ('xargs falken-host', 'watch falken-host'...)
+        if r["class"] == PASS and c.words and any(a in c.globbed for a in c.words[1:]) and not lists_files(c):
+            r = result(CONFIRM, f"a pattern in it puts the names of files among the words of "
+                                f"'{os.path.basename(c.words[0])}', which does not take a plain list of files")
         if r["class"] == PASS and c.words and "/" in c.words[0] and os.path.realpath(os.path.dirname(
                 expand(c.words[0], cwd, home))) not in SYSTEM_BIN:
             # ('./ls' is a file of that folder, whatever its name)
@@ -2105,7 +2264,7 @@ def effect(command, cwd=None, home=None):
         if opaque:
             return None
         for c in cmds:
-            if strip_wrappers(c) or not c.words:
+            if strip_wrappers(c, cwd, home) or not c.words:
                 continue
             c.words = c.words[:1] + [x for a in c.words[1:] for x in braces(a)]
             prog = os.path.basename(c.words[0])

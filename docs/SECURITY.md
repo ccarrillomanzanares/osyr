@@ -50,21 +50,30 @@ From v0.37.0:
 
 - A command the classifier cannot read the way the shell will is not passed: one written on several lines asks,
   one with a hidden control character or a quoting form it does not follow asks or is refused, and after a change
-  of folder it cannot follow, the rest of the line asks.
+  of folder it cannot follow, the rest of the line asks. The same holds for a single word: one that the shell opens
+  in a way the classifier does not follow exactly (a range in braces, a set of characters such as `[^x]`, a short
+  name of a folder such as `~-` or `~name`) asks.
+- Where a word has a pattern (`*`, `?`, `[a-z]`), the shell writes the names of files in its place. Every file a
+  pattern stands for is checked against the protected places (layer 2), however many there are. The command asks
+  when one of those names could reach the program as an option (a name that begins with `-`), and when the pattern
+  is among the words of a program that does not take a plain list of files, where a name could become a script, a
+  command word or the file that is written. `cat *.txt`, `ls *` and `grep word *` pass.
 - A program that only reads passes only with options known to change nothing but what is shown. A program started
   by its path from outside the system's folders asks.
 - The shell's own commands are judged like any program: `test`, `[` and `printf` pass in their plain forms and ask
   with the options that make the shell work a word out a second time. A line that only sets a variable asks.
 - A program started behind another (`nice`, `env`, `timeout`, `time`…) passes only when the options of the one in
-  front are known ones. An option that only lists (`kill -l`, `unzip -l`, `fdisk -l`) counts only when written as
+  front are known ones, and the one in front is the system's own: written as a path to some other folder, it is
+  itself the program, and asks. An option that only lists (`kill -l`, `unzip -l`, `fdisk -l`) counts only when written as
   such, never as a letter inside another option.
 - The tools that both show and change the system's state (`systemctl`, `loginctl`, `busctl`, `pactl`,
-  `bluetoothctl`, `iwctl`) pass only when every option is a known one, so that the word taken for the command is
-  the command and not the value of an option.
+  `bluetoothctl`, `iwctl`) pass only when every option is a known one, with a value or without, so that the word
+  taken for the command is the command and not the value of an option.
 - A search or a copy over a whole folder counts the protected places under it (layer 2), not only the folder's
   own name. A folder named with a pattern counts like one named in full; `git diff` and `git grep` are judged by
   every folder named to them; and a program that only shows names is judged as one that reads when an option
-  makes it take its list from a file.
+  makes it take its list from a file. A search through a folder counts the files that the links inside it lead
+  to, and a search that names no folder counts the one it runs in.
 - A name or an address on the network that the person did not type in the conversation is not looked up, pinged or
   opened without a question that shows all of it. For a web address the question is about the address the command
   itself will open; the site counts as typed only in the one plain form that this code and a browser read alike,
@@ -217,7 +226,7 @@ memory, tasks and processor time.
 ## How it is tested
 
 Every fix comes with a test. The tests that need no system run on the build machine (`tests/*_cases.py`: the
-classifier alone has more than 1,100 cases) and were seen to fail on the code as it was; what needs the real
+classifier alone has more than 1,200 cases) and were seen to fail on the code as it was; what needs the real
 `sudo`, the real container engine or a real start is checked inside a booted image (`tests/vm-checks.sh`).
 `make test` runs both.
 
