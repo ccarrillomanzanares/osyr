@@ -315,6 +315,16 @@ pgrep -x osyr-chat | grep -qx "$c" && pass name-chat || fail name-chat "comm=$(c
 for i in 1 2 3 4 5 6 7 8 9 10; do tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && break; sleep 1; done
 tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && pass name-chat-cmdline || \
     fail name-chat-cmdline "$(tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null)"
+# The bar's program outlives a burst of redraw requests (a volume key held down, a dictation): it used
+# to end with the second one that came while the first was answered, and the bar showed an error
+sp=$(pgrep -x osyr-status | head -1)
+if [ -n "$sp" ]; then
+    i=0; while [ $i -lt 150 ]; do kill -USR1 "$sp" 2>/dev/null; i=$((i+1)); done
+    sleep 2
+    kill -0 "$sp" 2>/dev/null && pass bar-survives-redraws || fail bar-survives-redraws "osyr-status ended"
+else
+    fail bar-survives-redraws "no osyr-status running"
+fi
 for p in osyr-status osyr-diskwatch; do
     pgrep -x $p >/dev/null && pass "name-$p" || fail "name-$p" "$(pgrep -af $p | head -2 | tr '\n' ' ')"
 done

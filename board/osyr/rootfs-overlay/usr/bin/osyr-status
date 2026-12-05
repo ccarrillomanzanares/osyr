@@ -180,14 +180,6 @@ def mic():
     return "● REC" if voice.recording() else ""
 
 
-class Refresh(Exception):
-    """osyr-voice and the keys ask for an immediate redraw (SIGUSR1), without waiting 5 s."""
-
-
-def on_refresh(signum, frame):
-    raise Refresh
-
-
 HEAT = {"throttles": None, "alerted": False}
 
 
@@ -246,7 +238,11 @@ def main():
         locale.setlocale(locale.LC_TIME, "")
     except locale.Error:
         pass
-    signal.signal(signal.SIGUSR1, on_refresh)
+    # osyr-voice and the keys ask for an immediate redraw with SIGUSR1, without waiting 5 s. The
+    # signal is held and waited for below; it is never an exception: a handler that raised one
+    # ended the bar when a second signal came while the first was being answered (a key held
+    # down, the two ends of a dictation), and sway then showed "error reading from status command"
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
     pidfile = voice.paths()["status"]  # osyr-voice and the keys ask for a redraw with SIGUSR1
     try:
         with open(pidfile, "w") as f:
@@ -254,11 +250,8 @@ def main():
     except OSError:
         pass
     while True:
-        try:
-            print(line(), flush=True)
-            time.sleep(5)
-        except Refresh:
-            continue
+        print(line(), flush=True)
+        signal.sigtimedwait({signal.SIGUSR1}, 5)  # five seconds, or at once when a redraw is asked
 
 
 if __name__ == "__main__":
