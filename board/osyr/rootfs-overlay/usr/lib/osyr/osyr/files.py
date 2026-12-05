@@ -99,30 +99,48 @@ def terms_of(words):
     return [t for t in terms if len(t) > 2] or terms
 
 
+# (Asked in English for a file written in Spanish, a model tried each English word by name and by
+# content, then the notes, and ran out of calls before it listed the folder.)
+NONE_HINT = ("No file has these words, in its name or inside. The files may be written in another "
+             "language than the question: try the word in the user's language, or see what there is with "
+             "osyr files list <folder>.")
+
+
 def find(args):
     root = resolve(args.inside)
     err = check(root)
     if err:
         return err
     terms = terms_of(args.words)
-    hits, partial = [], []
-    for p in walk(root):
-        name = fold(os.path.basename(p))
-        matched = sum(t in name for t in terms)
-        ok = matched == len(terms)
-        if not ok and args.content and os.path.splitext(name)[1] in TEXT_EXT:
-            try:
-                if os.path.getsize(p) <= CONTENT_MAX_BYTES:
-                    body = fold(open(p, encoding="utf-8", errors="ignore").read())
-                    ok = all(t in body or t in name for t in terms)
-            except OSError:
-                pass
-        if ok:
-            hits.append(p)
-            if len(hits) >= FIND_MAX:
-                break
-        elif matched:
-            partial.append((matched, p))
+
+    def search(content):
+        hits, partial = [], []
+        for p in walk(root):
+            name = fold(os.path.basename(p))
+            matched = sum(t in name for t in terms)
+            ok = matched == len(terms)
+            if not ok and content and os.path.splitext(name)[1] in TEXT_EXT:
+                try:
+                    if os.path.getsize(p) <= CONTENT_MAX_BYTES:
+                        body = fold(open(p, encoding="utf-8", errors="ignore").read())
+                        ok = all(t in body or t in name for t in terms)
+                except OSError:
+                    pass
+            if ok:
+                hits.append(p)
+                if len(hits) >= FIND_MAX:
+                    break
+            elif matched:
+                partial.append((matched, p))
+        return hits, partial
+
+    hits, partial = search(args.content)
+    dirs = folders(root, terms) if terms else []
+    # No name has any of the words: look inside the files at once (a model asked for the same
+    # words again with --content, one more call for every word it tried)
+    inside = not args.content and not hits and not partial and not dirs and bool(terms)
+    if inside:
+        hits, partial = search(True)
     # Nothing has every word: offer the names that have most of them
     loose = not hits and bool(partial)
     if loose:
@@ -134,17 +152,17 @@ def find(args):
         found.append({"path": short(p), "size": human(st.st_size),
                       "modified": time.strftime("%Y-%m-%d", time.localtime(st.st_mtime))})
     found.sort(key=lambda h: h["modified"], reverse=True)
-    dirs = folders(root, terms) if terms else []
     if dirs and loose:      # a folder has every word: the files with only some of them are noise
         found, loose = [], False
     if not found and not dirs:
-        return Result(True, "FILES_NONE", {"files": []},
-                      None if args.content else "Try: osyr files find <words> --content", text="Nothing found.")
+        return Result(True, "FILES_NONE", {"files": []}, NONE_HINT,
+                      text="Nothing found, in the names or inside the files.")
     data = {"files": found, "partial": True} if loose else {"files": found}
     if dirs:
         data["folders"] = dirs
     return Result(True, "OK", data,
-                  "No name has all the words: these have some of them." if loose else None,
+                  "No name has all the words: these have some of them." if loose
+                  else "No name has these words: they are inside these files." if inside else None,
                   text="\n".join([f'{h["modified"]}  {h["size"]:>7}  {h["path"]}' for h in found] + dirs))
 
 
