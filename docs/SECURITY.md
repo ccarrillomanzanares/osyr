@@ -254,6 +254,16 @@ view of `/home` and no network beyond its own machine (`scripts/osyr-diag-receiv
 runs as another account; each visitor's session is isolated with bubblewrap, a read-only system and limits on
 memory, tasks and processor time.
 
+From the review of 5 Dec 2026, on the project's server:
+
+- Problem reports are deleted 30 days after they arrive, and the server's own logs are kept for a month.
+- The codes that pair a phone with a laptop have 8 letters.
+- The try-it page takes the visitor's address from the web server in front, which is the only one that knows it; a
+  visitor cannot write their own.
+- A program that crashes, also inside a visitor's session, no longer starts the system's crash reporter as
+  administrator: it is turned off.
+- The web server's own status page is turned off, and the site is reached only through the CDN in front.
+
 ## How it is tested
 
 Every fix comes with a test. The tests that need no system run on the build machine (`tests/*_cases.py`: the
