@@ -236,6 +236,20 @@ def main():
     messages, out, used = run([("", [look]), ("A terminal.", [])])  # a new turn looks again
     check("look-next-turn", looks[0] == 2, f"{looks[0]} looks")
 
+    # An "always" for an osyr command covers that command with its values, not its whole family
+    keys = {c: chat.always_key(c.split()) for c in (
+        "box run python3 a.py", "box run gimp", "web click 3", "bt connect JBL Flip 5", "memory forget 3",
+        "ui brightness 40", "ui brightness 60", "audio volume +5%", "disk eject SANDISK --force",
+        "ai use claude", "box install gimp-data", "update image", "backup restore SANDISK")}
+    check("always-key-keeps-the-values", keys["box run python3 a.py"] == "box run python3 a.py"
+          and keys["box run gimp"] != keys["box run python3 a.py"] and keys["web click 3"] == "web click 3"
+          and keys["bt connect JBL Flip 5"] == "bt connect JBL Flip 5" and keys["memory forget 3"] == "memory forget 3"
+          and keys["disk eject SANDISK --force"] == "disk eject SANDISK --force", keys)
+    check("always-key-levels-are-one", keys["ui brightness 40"] == keys["ui brightness 60"] == "ui brightness"
+          and keys["audio volume +5%"] == "audio volume", keys)
+    check("always-key-none-for-the-ones-asked-every-time", [keys[c] for c in (
+        "ai use claude", "box install gimp-data", "update image", "backup restore SANDISK")] == [""] * 4, keys)
+
     # Voice: when whisper is not sure of the language, the recording is read again in the usual one
     v = chat.voice
     fake = os.path.join(HOME, "fake-whisper")

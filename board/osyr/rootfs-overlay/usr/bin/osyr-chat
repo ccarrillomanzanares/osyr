@@ -1089,6 +1089,35 @@ def words_of(args):
     return [a for a in args if not a.startswith("-")]
 
 
+# Commands that are asked every time: what each one does is too different from the last for one
+# "always" to cover (another provider, another program installed, another version, another disk)
+NO_ALWAYS = (("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
+             ("backup", "restore"))
+
+
+def always_key(args):
+    """What an "always" for an osyr command covers: the command as the person read it, with its
+    values and its options ('box run gimp' is not 'box run' of anything, 'web click 3' not every
+    button). Only a level of the screen or the sound is left out: 'ui brightness 40' and 'ui
+    brightness 60' are one thing to have said yes to. '' when the command is asked every time."""
+    words = words_of(args)
+    if any(tuple(words[:len(p)]) == p for p in NO_ALWAYS):
+        return ""
+    out, skip = [], False
+    for w in args:
+        if skip or w.startswith("--text="):
+            skip = False
+        elif w in (CONFIRM_OPTION, ELEVATED_OPTION):
+            skip = w == CONFIRM_OPTION
+        elif w.startswith("-") and not re.fullmatch(r"[+-]\d+%?", w):
+            out.append(w.split("=", 1)[0] if w.startswith("--") else w)
+        elif words[:1] in (["ui"], ["audio"]) and re.fullmatch(r"[+-]?\d+%?", w):
+            pass
+        else:
+            out.append(w)
+    return " ".join(out)
+
+
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["files", "undo"]:
@@ -1272,8 +1301,7 @@ def _run_osyr_args(args, sess=None, text=None):
                         "Do not try again; tell them it was not done."}
     # Typing into a program asks its own question (what, where), never "always", and only once
     if not typing and not application and not is_read_only(args):
-        # "Always" covers the command without its values ('ui brightness'), never its options
-        key = " ".join(w for w in args if not w.startswith("-") and re.match(r"^[a-z]+$", w))
+        key = always_key(args)
         undoing = edits.last() if key == "files undo" else None
         if key == "files undo":
             key = ""  # each undo is asked: what it takes back is different every time
