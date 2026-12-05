@@ -139,7 +139,7 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 - `ok` and `code`: result and stable error code, documented and in English.
 - `data`: only what is needed, compact; long lists paginated.
 - `hint`: the suggested next step, in one line.
-- `confirm`: if the action is destructive, the command does not run it and returns a token; it is repeated with `--confirm <token>` after the user's yes.
+- `confirm`: if the action is destructive, the command does not run it and returns a token; it is repeated with `--confirm <token>` after the user's yes. In the chat, only the chat adds that option, after the person's yes: a command written by the model that carries `--confirm` or `--elevated` itself (whole, shortened or as `--name=value`) is refused with `USAGE` and nothing is run (5 Dec 2026), so the token never has to be kept from the model to be safe.
 
 | Namespace | Examples | Purpose |
 | --- | --- | --- |

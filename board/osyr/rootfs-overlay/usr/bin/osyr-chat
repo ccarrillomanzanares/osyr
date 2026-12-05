@@ -357,6 +357,7 @@ READ_ONLY = [("net", "status"), ("net", "wifi", "scan"), ("audio", "status"), ("
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
+CONFIRM_OPTION, ELEVATED_OPTION = "--confirm", "--elevated"   # see run_osyr: never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
               "sys selftest, ai status")
@@ -947,6 +948,16 @@ def run_osyr(command, sess=None, text=None):
     shown = " ".join(shlex.quote(a) if not prev_is_password(args, i) else "******"
                      for i, a in enumerate(args))
     print(f"{DIM}[osyr {shown}]{RESET}")
+    # The options that say "the person agreed" are never the assistant's to write: this program
+    # adds --confirm after the person's yes, with what the command handed over, and --elevated
+    # is a command's own when it calls itself as administrator. Written in the assistant's
+    # command they are refused, in every spelling the command line would take (a shortened
+    # name, --name=value), and nothing is run.
+    if any(len(n) > 2 and (CONFIRM_OPTION.startswith(n) or ELEVATED_OPTION.startswith(n))
+           for n in (a.split("=", 1)[0] for a in args)):
+        print(f"{DIM}[not run: a confirmation is the person's to give]{RESET}")
+        return {"ok": False, "code": "USAGE", "data": {"error": "--confirm and --elevated are not options for the assistant"},
+                "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
     err = osyr_cli.validate(args)
     if err:  # unknown or mistyped command: back to the model, without bothering the user
         print(f"{DIM}[not a valid command]{RESET}")
@@ -1050,7 +1061,7 @@ def run_osyr(command, sess=None, text=None):
             text = res.get("hint") or ""
             if not ask_yes(f"{text}\nConfirm?"):
                 return {"ok": False, "code": "USER_DECLINED", "data": {}}
-            args = args + ["--confirm", res["confirm"]]
+            args = args + [CONFIRM_OPTION, res["confirm"]]
             continue
         return res
     # (asked for a confirmation again after the person gave one: what it carries is for this

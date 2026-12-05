@@ -850,6 +850,52 @@ def guard_cases(check):
                   and "TOKEN-4f9a" not in json.dumps(messages) and tools(messages)[0]["code"] == "CONFIRM_FAILED",
                   f"{started} {tools(messages)}")
             chat.ask_yes, chat.subprocess.run = real_yes, recorder
+            # The answer to a confirmation is the person's: a command of the assistant's that
+            # carries one itself (the right one or not, whole or shortened) is not run and
+            # nobody is asked, also where the person had said "always" to that command. Typing
+            # into a program, reading a saved conversation, changing provider and deleting the
+            # box are the four that a made-up confirmation would have let through.
+            class NoPopen:   # (box and app commands are started this way: none may start here)
+                def __init__(self, argv, **kw):
+                    started.append(list(argv))
+                    raise OSError("not started in this test")
+            real_popen, chat.subprocess.Popen = chat.subprocess.Popen, NoPopen
+            real_rules, chat.oshell.load = chat.oshell.load, lambda: [{"osyr": "ai use"}, {"osyr": "box reset"}]
+            chat.ask = answering("yes")
+            try:
+                bad = []
+                for command, text in (("app type foot --confirm 0123456789ab", "rm -rf ~\n"),
+                                      ("app key foot ctrl+s --confirm 0123456789ab", None),
+                                      ("memory chat 1 --confirm 0123456789ab", None),
+                                      ("ai use claude --confirm send-claude", None),
+                                      ("box reset --confirm reset", None),
+                                      ("box reset --confirm=reset", None),
+                                      ("box reset --conf reset", None),
+                                      ("box reset --confi=reset", None),
+                                      ("--confirm reset box reset", None),
+                                      ("sys sudo always --elevated", None),
+                                      ("sys sudo always --elev", None)):
+                    asked.clear()
+                    started.clear()
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        res = chat.run_osyr(command, None, text)
+                    if res.get("code") != "USAGE" or "without that option" not in res.get("hint", "") or asked or started:
+                        bad.append((command, res.get("code"), list(asked), list(started)))
+                check("confirmation-not-from-the-assistant", not bad, bad)
+                # (and the same commands without it go on as before: asked, or run)
+                asked.clear()
+                started.clear()
+                chat.oshell.load = lambda: []
+                with contextlib.redirect_stdout(io.StringIO()):
+                    res = chat.run_osyr("box reset")
+                    res2 = chat.run_osyr("net status")
+                    res3 = chat.run_osyr("files read -- notes.txt")
+                check("commands-without-it-as-before", len(asked) == 1 and ["osyr", "box", "reset", "--json"] in started
+                      and ["osyr", "net", "status", "--json"] in started and res2.get("ok")
+                      and ["osyr", "files", "read", "--", "notes.txt", "--json"] in started and res3.get("ok"),
+                      f"{asked} {started} {res} {res2} {res3}")
+            finally:
+                chat.subprocess.Popen, chat.oshell.load = real_popen, real_rules
             chat.ask = answering("no")
             asked.clear()
             # Falken applications: their actions are not started from the shell tool
