@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import time
@@ -70,15 +71,64 @@ def driver_up():
         return False
 
 
+def our_driver():
+    """The process number of the driver this user started, if it is still that program; else None.
+    The driver has no key: whoever listens on its port would be taken for it, and while it runs
+    with no browser open it starts a program for anyone who asks. So OSYR talks only to the one
+    it started, and stops it whenever the browser is closed."""
+    pid = load_state().get("driver")
+    try:
+        words = open(f"/proc/{int(pid)}/cmdline", "rb").read().split(b"\0")
+        mine = os.stat(f"/proc/{int(pid)}").st_uid == os.getuid()
+    except (OSError, TypeError, ValueError):
+        return None
+    name = os.path.basename(DRIVER).encode()
+    return int(pid) if mine and any(os.path.basename(w) == name for w in words[:2]) else None
+
+
+def running(pid):
+    """Is the process there and not just waiting to be collected?"""
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+def stop_driver():
+    """Ends the driver and, with it, the browser it started (they share a process group)."""
+    pid = our_driver()
+    if pid:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(pid, sig)
+            except OSError:
+                break
+            for _ in range(20):
+                if not running(pid):
+                    break
+                time.sleep(0.1)
+            if not running(pid):
+                break
+    st = load_state()
+    if "driver" in st:
+        st.pop("driver")
+        save_state(st)
+
+
 def start_driver():
     if driver_up():
-        return
+        if our_driver():
+            return
+        raise WebError("WEB_PORT_TAKEN", "Another program is listening where the browser's driver should: "
+                       "OSYR does not talk to it. Tell the user; logging out and in again clears it.",
+                       {"port": PORT})
     if not shutil.which(DRIVER):
         raise WebError("WEB_NOT_INSTALLED", "This OSYR image has no browser.")
     if not os.environ.get("WAYLAND_DISPLAY"):
         raise WebError("WEB_NO_SESSION", "Run it from the graphical session.")
-    subprocess.Popen([DRIVER, f"--port={PORT}", "--host=127.0.0.1"], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    proc = subprocess.Popen([DRIVER, f"--port={PORT}", "--host=127.0.0.1"], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+    save_state(dict(load_state(), driver=proc.pid))
     for _ in range(50):
         if driver_up():
             return
@@ -102,20 +152,21 @@ def save_state(st):
 def session(create=True):
     """Id of the live session; if the window was closed, opens another (if create)."""
     sid = load_state().get("session")
-    if sid and driver_up():
+    if sid and driver_up() and our_driver():
         try:
             wd("GET", f"/session/{sid}/url", timeout=10)
             return sid
         except WebError:
             pass
     if not create:
+        stop_driver()  # (the window was closed by hand: no driver is left waiting with no browser)
         raise WebError("WEB_NOT_OPEN", "Run: osyr web open <address or search>")
     start_driver()
     caps = {"capabilities": {"alwaysMatch": {
         "wpe:browserOptions": {"binary": BROWSER, "args": ["--automation"]}}}}
     v = wd("POST", "/session", caps, timeout=60)
     sid = v["sessionId"]
-    save_state({"session": sid, "items": []})
+    save_state(dict(load_state(), session=sid, items=[]))
     return sid
 
 
@@ -327,12 +378,9 @@ def status(args):
 
 @guarded
 def close(args):
-    st = load_state()
-    if st.get("session") and driver_up():
-        try:
-            wd("DELETE", f"/session/{st['session']}", timeout=15)
-        except WebError:
-            pass
+    # The driver goes first, and the browser with it: asked to close its session, the driver
+    # forgets it before the browser is gone, and in between it would start a program for a page
+    stop_driver()
     save_state({})
     return Result(True, "OK", {"open": False}, text="Browser closed.")
 
