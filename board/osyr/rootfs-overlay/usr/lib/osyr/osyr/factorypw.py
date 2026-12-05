@@ -14,6 +14,7 @@ MIN_LEN = 8
 SHADOW = os.environ.get("OSYR_SHADOW", "/etc/shadow")
 ACCOUNTS = ("osyr", "root")  # the ones the image ships with the factory password
 FLAG = "/run/osyr/factory-password"  # written at boot by osyr-factory-check: account names, never a secret
+CHECKED = "/run/osyr/factory-checked"  # empty, left beside the flag when the check could be made
 
 # What people type when told to "make it hard": the rows of the keyboard (also backwards
 # and in the French and German layouts) and the three words everyone tries first.
@@ -95,20 +96,63 @@ def still_factory(path=None):
     return [u for u, v in seen.items() if v]
 
 
-def update_flag(flag=None, path=None):
+def _marker(flag, checked):
+    """Where the "checked" marker is: beside the flag, unless told otherwise."""
+    if checked:
+        return checked
+    return os.path.join(os.path.dirname(flag), os.path.basename(CHECKED)) if flag else CHECKED
+
+
+def _write(path, text):
+    """Writes `path` (mode 0644) without following a link planted at that name: a new file beside
+    it, which a link cannot stand in for, takes its place."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    _remove(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(fd, 0o644)
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def _remove(path):
+    try:
+        os.remove(path)  # a link itself, never what it points to
+    except FileNotFoundError:
+        pass
+
+
+def update_flag(flag=None, path=None, checked=None):
     """Root, at boot and whenever shadow changes: leaves the flag if an account still has the factory
-    password (the account names, nothing else) and takes it away if not. If it cannot be checked,
-    the flag stays as it was."""
+    password (the account names, nothing else) and takes it away if not; either way it leaves the
+    marker that says the check was made. If it cannot be checked, both stay as they were."""
+    checked = _marker(flag, checked)
     flag = flag or FLAG
     left = still_factory(path)
+    if left is None:
+        return None
+    os.makedirs(os.path.dirname(flag), exist_ok=True)
+    os.makedirs(os.path.dirname(checked), exist_ok=True)
     if left:
-        os.makedirs(os.path.dirname(flag), exist_ok=True)
-        with open(flag, "w") as f:
-            f.write("\n".join(left) + "\n")
-        os.chmod(flag, 0o644)
-    elif left is not None and os.path.exists(flag):
-        os.remove(flag)
+        _write(flag, "\n".join(left) + "\n")
+    else:
+        _remove(flag)
+    _write(checked, "")
     return left
+
+
+def root_safe(flag=None, checked=None):
+    """Is root known to be off the factory password? True: the check ran and did not list root.
+    False: the flag lists root. None: no check has run, so it cannot be known. It reads only the
+    flag and the marker: an ordinary user cannot read shadow."""
+    checked = _marker(flag, checked)
+    try:
+        with open(flag or FLAG) as f:
+            if "root" in f.read().split():
+                return False
+    except OSError:
+        pass
+    return True if os.path.exists(checked) else None
 
 
 def warning(flag=None):

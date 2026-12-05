@@ -82,6 +82,21 @@ print(factorypw.matches(h, sys.argv[1]), factorypw.matches(h, sys.argv[1] + "x")
 systemctl is-enabled osyr-factory-check.service osyr-factory-check.path >/dev/null 2>&1 && \
     [ "$(systemctl is-active osyr-factory-check.path)" = active ] && pass factory-check-units || \
     fail factory-check-units "$(systemctl is-enabled osyr-factory-check.service osyr-factory-check.path 2>&1 | tr '\n' ' ')"
+# the check ran at boot and left its marker (an ordinary user can tell "checked" from "no check ran");
+# the plain file that starts the two units where a code update brought them, without links, is there
+[ -f /run/osyr/factory-checked ] && [ ! -L /run/osyr/factory-checked ] && [ ! -s /run/osyr/factory-checked ] && \
+    [ "$(stat -c '%U %a' /run/osyr/factory-checked)" = "root 644" ] && pass factory-checked-marker || \
+    fail factory-checked-marker "$(ls -l /run/osyr/ 2>&1 | tr '\n' ' ')"
+[ "$(systemctl is-active osyr-factory-check.path)" = active ] && pass factory-check-path-active || \
+    fail factory-check-path-active "$(systemctl is-active osyr-factory-check.path)"
+d=/etc/systemd/system/multi-user.target.d/10-osyr-factory-check.conf
+[ -f "$d" ] && [ ! -L "$d" ] && grep -q '^Wants=osyr-factory-check.service osyr-factory-check.path$' "$d" && \
+    systemctl show -p Wants multi-user.target | grep -q 'osyr-factory-check.path' && pass factory-check-dropin || \
+    fail factory-check-dropin "$(ls -l "$d" 2>&1)"
+r=$(python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import factorypw
+print(factorypw.root_safe())' 2>&1 | tail -1)
+[ "$r" = "$([ "$PW" = osyr ] && echo False || echo True)" ] && pass factory-root-safe-as-user || fail factory-root-safe-as-user "$r"
 if [ "$PW" = osyr ]; then
     # the boot check left its flag (account names, no hash) and `osyr sys status` says what to do
     f=$(cat /run/osyr/factory-password 2>/dev/null | tr '\n' ' ')
