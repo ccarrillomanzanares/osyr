@@ -307,6 +307,13 @@ def state(run, line):
         # a program of the box with a window: 'closed' is opened in this conversation and no longer open
         mine = [o for o in m.get("box", {}).get("opened", []) if o.get("app") == w[1]]
         return any(o.get("open") for o in mine) if w[2] == "open" else bool(mine) and not any(o.get("open") for o in mine)
+    if w[0] == "kept" and w[1:2] in (["contains"], ["not"]):
+        # what the user asked to keep is in the memory or in a note of theirs: with Notes installed
+        # "note down that ..." is rightly a note. 'kept not contains': in neither place
+        rest = line[len("kept "):]
+        if w[1] == "not":
+            return state(run, "memory " + rest) and state(run, "note " + rest)
+        return state(run, "memory " + rest) or state(run, "note " + rest)
     if w[0] == "memory":
         neg = w[1] == "not"
         text = fold(line.split("contains", 1)[1].strip())
