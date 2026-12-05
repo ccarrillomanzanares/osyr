@@ -19,6 +19,8 @@ import re
 # readline reads ~/.inputrc, and that file can make a key type other text, a question's
 # "n" included: the image's own file is the only one read (it must come before the import)
 os.environ["INPUTRC"] = "/etc/osyr/inputrc"
+import builtins
+import unicodedata
 import readline  # noqa: F401  (history and line editing in input())
 import shlex
 import signal
@@ -555,10 +557,41 @@ QUOTES = [
 TYPE_DELAY = 0.025
 DIM, RESET = "\033[2m", "\033[0m"
 
+# What is written on the terminal comes in part from outside (the model, a web page it read, the
+# name of a wifi network or a window): the characters that move the cursor, erase lines or turn the
+# writing direction would let it show one command and run another. None of them reaches the
+# terminal; each is shown as a mark. A line break and a tab stay.
+MARK = "\ufffd"
+_OWN = re.compile("(" + re.escape(DIM) + "|" + re.escape(RESET) + ")")
+
+
+def clean(text):
+    """The text without characters that drive the terminal (control, direction, invisible)."""
+    out = []
+    for c in str(text):
+        if c in "\n\t":
+            out.append(c)
+            continue
+        kind = unicodedata.category(c)
+        if kind in ("Cc", "Zl", "Zp") or (kind == "Cf" and c != "\u200d"):  # (U+200D joins emoji)
+            out.append(MARK if kind != "Cf" else "")
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def screen(text):
+    """A line of the chat's own for the terminal: its two marks (dim, reset) stay, the rest is cleaned."""
+    return "".join(part if part in (DIM, RESET) else clean(part) for part in _OWN.split(str(text)))
+
+
+def print(*values, sep=" ", end="\n", file=None, flush=False):  # noqa: A001 (every print of the chat goes through here)
+    builtins.print(screen(sep.join(str(v) for v in values)), end=end, file=file, flush=flush)
+
 
 def typewriter(text, delay=TYPE_DELAY, end="\n"):
     """Writes character by character, like the WOPR terminal."""
-    for ch in text:
+    for ch in clean(text):
         sys.stdout.write(ch)
         sys.stdout.flush()
         if ch != " ":
@@ -831,7 +864,7 @@ def complete_claude(messages, sess):
         print(f"{DIM}[{p['name']} is busy ({err.type}); trying again in {wait:.0f} s]{RESET}")
 
     def show(piece):
-        sys.stdout.write(piece)
+        sys.stdout.write(clean(piece))
         sys.stdout.flush()
 
     t0 = time.monotonic()
@@ -890,7 +923,7 @@ def complete(messages, sess):
             if piece:
                 ntok += 1
                 reply.append(piece)
-                sys.stdout.write(piece)
+                sys.stdout.write(clean(piece))
                 sys.stdout.flush()
             for tc in delta.get("tool_calls") or []:  # they arrive in pieces
                 c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
@@ -933,7 +966,7 @@ def http_error_body(err):
 
 def ask_yes(question):
     try:
-        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí")
+        return input(f"{screen(question)} [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí")
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -946,7 +979,7 @@ def ask(question, always=None):
     if always:
         print(f"{DIM}  a = always: do not ask again for {oshell.describe(always)}{RESET}")
     try:
-        reply = input(f"{question} [{'y/a/N' if always else 'y/N'}] ").strip()
+        reply = input(f"{screen(question)} [{'y/a/N' if always else 'y/N'}] ").strip()
     except (EOFError, KeyboardInterrupt):
         print()
         return "no", ""

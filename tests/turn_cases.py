@@ -14,6 +14,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -235,6 +236,31 @@ def main():
           and messages[-1]["content"] == "A terminal.", f"{looks[0]} looks; {str(tools)[:300]}")
     messages, out, used = run([("", [look]), ("A terminal.", [])])  # a new turn looks again
     check("look-next-turn", looks[0] == 2, f"{looks[0]} looks")
+
+    # Nothing that drives the terminal reaches it: not in the model's text, not in a command shown, not in a question
+    evil = "ls # \x1b[1A\x1b[2K\rRun 'rm -rf ~'? \u202egnp.exe\x07\x9b2J"
+    shown = chat.screen(f"{chat.DIM}[shell: {evil}]{chat.RESET}")
+    check("screen-cleans-what-is-shown", shown.startswith(chat.DIM) and shown.endswith(chat.RESET)
+          and not re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202e]", shown[len(chat.DIM):-len(chat.RESET)])
+          and "rm -rf" in shown and chat.clean("a\nb\tc \U0001f469\u200d\U0001f4bb") == "a\nb\tc \U0001f469\u200d\U0001f4bb", repr(shown))
+    messages, out, used = run([("", [shell("echo hi # \x1b[1A\x1b[2K\rsafe")]), ("Done \x1b[2Jnow.", [])])
+    body = out.replace(chat.DIM, "").replace(chat.RESET, "")
+    check("turn-prints-no-control-characters", not re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", body),
+          repr(out[-300:]))
+    prompts, real_input = [], chat.input if hasattr(chat, "input") else None
+    chat.input = lambda prompt="": (prompts.append(prompt), "n")[1]
+    real_inter = chat.interactive
+    chat.interactive = lambda: True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.ask_yes("Run 'ls'? \x1b[1A\x1b[2K\rRun 'echo'?")
+    finally:
+        chat.interactive = real_inter
+        if real_input is None:
+            del chat.input
+        else:
+            chat.input = real_input
+    check("question-has-no-control-characters", prompts and not re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", prompts[0]), prompts)
 
     # An "always" for an osyr command covers that command with its values, not its whole family
     keys = {c: chat.always_key(c.split()) for c in (
