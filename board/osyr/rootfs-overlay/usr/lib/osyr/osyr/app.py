@@ -71,7 +71,7 @@ def command_of(app):
         words = shlex.split(app["exec"])
     except ValueError:
         words = app["exec"].split()
-    words = [w for w in words if not re.match(r"^%[a-zA-Z]$", w)]
+    words = [w for w in words if not re.fullmatch(r"%[a-zA-Z]", w)]
     while words and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]) or words[0] == "env"):
         words = words[1:]
     return words

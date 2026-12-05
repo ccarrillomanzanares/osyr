@@ -996,13 +996,40 @@ def run_osyr(command, sess=None, text=None):
     # 'audio voice listen fast' downloads 60 MB: on a slow link, well over the usual limit
     words = [a for a in args if not a.startswith("-")]
     slow = words[:3] == ["audio", "voice", "listen"] or words[:1] == ["box"]
-    timeout = 3600 if words[:1] == ["box"] else 1800 if slow else 180
+    # Opening a program of a box from an older OSYR makes the box again first (minutes): then it
+    # gets the box's own time limit, and its progress is shown
+    from osyr import box as obox
+    long_box = words[:1] == ["box"] or (words[:2] == ["app", "run"] and obox.remake_due())
+    timeout = 3600 if long_box else 1800 if slow else 180
     for _ in range(2):
         try:
-            # (the box says what it is doing on stderr: shown as it comes, it can take minutes)
-            p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                               stderr=None if words[:1] == ["box"] else subprocess.PIPE,
-                               timeout=timeout, stdin=subprocess.DEVNULL)
+            if words[:1] in (["box"], ["app"]):
+                # A command that uses the box runs in a group of its own, so that all of it can
+                # be stopped. (the box says what it is doing on stderr: shown as it comes, it can take minutes)
+                p = subprocess.Popen(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
+                                     stderr=None if long_box else subprocess.PIPE,
+                                     stdin=subprocess.DEVNULL, start_new_session=True)
+                try:
+                    out, err = p.communicate(timeout=timeout)
+                except BaseException:
+                    # The time limit, or Ctrl+C: the command is asked to stop and given a moment to
+                    # put back what it had half done; then it and whatever it started (the container
+                    # engine) are ended, so that nothing goes on working behind the chat
+                    try:
+                        os.killpg(p.pid, signal.SIGTERM)
+                        p.communicate(timeout=30)
+                    except (OSError, subprocess.TimeoutExpired, KeyboardInterrupt):
+                        pass
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    p.wait()
+                    raise
+                p = subprocess.CompletedProcess(p.args, p.returncode, out, err)
+            else:
+                p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
+                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}

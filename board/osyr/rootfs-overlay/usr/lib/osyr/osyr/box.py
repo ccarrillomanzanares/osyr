@@ -23,11 +23,17 @@ State, in ~/.local/share/osyr/box/:
   installed.json  the packages the user asked for (not their dependencies)
   apps.json       the applications found in the box, for 'osyr app'
   lists           its date is the last time the package lists were downloaded
+  remake.lock     held by the command that is making the box again (see remake)
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import time
@@ -42,7 +48,8 @@ LISTS_MAX_AGE = 24 * 3600   # the package lists are downloaded again after a day
 MIN_FREE_MB = 500           # below this, nothing is installed
 COVER = "tmpfs-size=64k,tmpfs-mode=0700,notmpcopyup"   # an empty folder over one the box must not see
 OUT_MAX = 2800              # characters of output the model sees from 'box run'
-PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,80}$")
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,80}")    # the whole name (fullmatch): no other character, a line break included
+SEARCH_WORD = re.compile(r"[\w+.][\w+.-]{1,39}")       # the whole word, and never one that reads as an option
 # Folders of the user that the programs in the box do not see: keys, passwords,
 # the assistant's own configuration, conversations and logs, Falken's records and the
 # box itself. The list is the whole system's (osyr/zones.py); the last three of the
@@ -58,6 +65,13 @@ LAYOUT_LABEL = "osyr.box.layout"
 # itself is started only when the first X11 program asks)
 X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")
 KEEP_IMAGE = "osyr-box-base"   # what 'box upgrade' keeps of the old box: the new one is made from it
+# While the box is made again (remake): the new one is built under NEW and the old one keeps the
+# name until the new one has started; the old one then waits under OLD to be deleted. Either can
+# be left behind by a remake that was cut: settle() puts that right before any other command.
+NEW = NAME + "-new"
+OLD = NAME + "-old"
+REMADE_LABEL = "osyr.box.remade"   # on a box made from the saved image of another: it holds all that one held
+OLD_DELETE_TIMEOUT = 120
 
 
 class BoxError(Exception):
@@ -116,13 +130,26 @@ def pm(*args, timeout=120, check=False):
     return p
 
 
+def boxes():
+    """Which of the box and the two leftovers of a remake (NEW, OLD) exist, in one call."""
+    p = pm("ps", "-a", "--format", "{{.Names}}", timeout=60, check=True)
+    return {NAME, NEW, OLD} & set(p.stdout.split())
+
+
 def exists():
-    return pm("container", "exists", NAME).returncode == 0
+    """Whether there is a box. A leftover of a remake that was cut is put right first, so that
+    nobody is told there is no box while their programs sit in one."""
+    return settle(busy_ok=True)
 
 
 def running():
     p = pm("inspect", "--type", "container", "--format", "{{.State.Running}}", NAME)
     return p.returncode == 0 and p.stdout.strip() == "true"
+
+
+def label(key, name=None):
+    p = pm("inspect", "--type", "container", "--format", '{{index .Config.Labels "' + key + '"}}', name or NAME)
+    return p.stdout.strip() if p.returncode == 0 else ""
 
 
 def env_args():
@@ -162,9 +189,8 @@ def has_x11():
 
 def layout():
     """The LAYOUT the box was made with (0 if it has none: made before layouts existed)."""
-    p = pm("inspect", "--type", "container", "--format", '{{index .Config.Labels "' + LAYOUT_LABEL + '"}}', NAME)
     try:
-        return int(p.stdout.strip()) if p.returncode == 0 else 0
+        return int(label(LAYOUT_LABEL))
     except ValueError:
         return 0
 
@@ -192,8 +218,40 @@ def free_mb():
         return None
 
 
+def check_folders():
+    """The home, every folder above a hidden one and every hidden folder: each must be a real
+    folder of the user's, and is made if it is missing. The box mounts or covers exactly these, by
+    their path; the engine follows a link to wherever it points and puts the mount there, and
+    the path itself is then left as open as if the box hid nothing. Looked at before the box is
+    made and before every start (the mounts are worked out again at each start), parents first,
+    so that nothing is ever made through a link."""
+    h = home()
+    for d in [""] + folders_above_hidden() + sorted(HIDDEN, key=lambda d: d.count("/")):
+        path = os.path.join(h, d) if d else h
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            try:
+                os.mkdir(path, 0o700 if d in HIDDEN else 0o777)
+            except OSError as e:
+                raise BoxError("BOX_FAILED", f"The folder {path} could not be made.", {"error": str(e)})
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            raise BoxError("BOX_BAD_FOLDER", f"{path} is a link to another place, and the box needs the folder itself "
+                           "there. Move the folder back to that place (or remove the link) and try again.",
+                           {"path": path, "problem": "link"})
+        if not stat.S_ISDIR(st.st_mode):
+            raise BoxError("BOX_BAD_FOLDER", f"{path} is a file, and a folder of OSYR's must go there. Move it away "
+                           "and try again.", {"path": path, "problem": "not_a_folder"})
+        if st.st_uid != os.getuid():
+            raise BoxError("BOX_BAD_FOLDER", f"{path} does not belong to you, and the box needs it to. Make it yours "
+                           f"(sudo chown $USER {shlex.quote(path)}) and try again.",
+                           {"path": path, "problem": "not_yours"})
+
+
 def create():
     """Downloads Debian and makes the box. The folders in HIDDEN are covered by empty ones."""
+    check_folders()   # before the download: a refusal costs nothing
     if (free_mb() or MIN_FREE_MB) < MIN_FREE_MB:
         raise BoxError("BOX_DISK_FULL", "There is not enough free space for programs. If OSYR runs from the USB "
                        "stick, install it on the disk first (/install).", {"free_mb": free_mb()})
@@ -208,30 +266,27 @@ def create():
     refresh_lists(force=True)
     # The user's language, so that programs speak it (Debian generates only what is asked for)
     lang = os.environ.get("LANG", "")
-    if re.match(r"^[a-z]{2,3}_[A-Z]{2}\.UTF-8$", lang):
+    if re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}\.UTF-8", lang):
         say("Setting up the language...")
-        root(f"apt-get install -y -q locales && sed -i 's/^# *{lang} /{lang} /' /etc/locale.gen && locale-gen",
-             timeout=900)
+        for words in (("apt-get", "install", "-y", "-q", "locales"),
+                      ("sed", "-i", f"s/^# *{lang} /{lang} /", "/etc/locale.gen"), ("locale-gen",)):
+            if root(*words, timeout=900).returncode != 0:
+                break
 
 
-def make_container(image):
+def make_container(image, name=None):
     """The box itself, from an image, with what it sees (and does not)."""
     h, run = home(), runtime_dir()
     # Every hidden folder is made now, private, even if it does not exist yet: the cover goes
     # on a folder that exists the day the box is made, so one that appears later (keys made
     # after, the assistant's first start) would be seen. The folders above them are made too,
     # to be mounted on themselves.
-    try:
-        for d in folders_above_hidden():
-            os.makedirs(os.path.join(h, d), exist_ok=True)
-        for d in HIDDEN:
-            os.makedirs(os.path.join(h, d), mode=0o700, exist_ok=True)
-    except OSError as e:
-        raise BoxError("BOX_FAILED", "A file is where a folder of OSYR's must go. Move it away and try again.",
-                       {"error": str(e)})
-    args = ["create", "--name", NAME, "--hostname", "box", "--init", "--userns=keep-id",
-            "--security-opt", "label=disable", "--workdir", h, "--label", f"{LAYOUT_LABEL}={LAYOUT}",
-            "-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
+    check_folders()
+    args = ["create", "--name", name or NAME, "--hostname", "box", "--init", "--userns=keep-id",
+            "--security-opt", "label=disable", "--workdir", h, "--label", f"{LAYOUT_LABEL}={LAYOUT}"]
+    if image == KEEP_IMAGE:
+        args += ["--label", f"{REMADE_LABEL}=1"]
+    args += ["-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
     # The folders above a hidden one, each mounted onto itself (what is written there still lands
     # in the user's folder): a mount point cannot be renamed. Parents before children, so that a
     # later mount is never covered by an earlier one.
@@ -275,22 +330,91 @@ def own_runtime_folders():
         os.makedirs(path, mode=0o700, exist_ok=True)
 
 
-def start():
+def start(name=None):
+    check_folders()
     own_runtime_folders()
     x11_folder()   # the engine does not start a box whose mount's source is missing (/tmp emptied by a reboot)
-    pm("start", NAME, timeout=120, check=True)
+    pm("start", name or NAME, timeout=120, check=True)
     open(os.path.join(runtime_dir(), "osyr", "box-started"), "w").close()
 
 
-def ensure(make=False):
-    """The box, running. make: create it if it does not exist yet."""
-    if not exists():
+# --- making the box again, and what a remake that was cut leaves behind -----------------------
+
+@contextlib.contextmanager
+def remake_lock():
+    """One command at a time makes the box again or tidies up after a remake: another one that
+    arrived meanwhile would take the half-made box for a leftover and delete it. The system
+    lets go of the lock by itself when the command dies, however it dies."""
+    os.makedirs(state_dir(), exist_ok=True)
+    with open(os.path.join(state_dir(), "remake.lock"), "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise BoxError("BOX_BUSY", "The box is being made again by another command (it can take a few minutes). "
+                           "Wait for it to finish and try again.")
+        yield
+
+
+def tidy():
+    """Puts right whatever a remake left (called with the lock held) and returns whether the
+    box exists. The old box goes back under its name unless the new one already has it; a new
+    one that never took the name is deleted, finished or not (it is made again, from the old
+    one, which lost nothing); the old one is deleted once the new one has the name."""
+    found = boxes()
+    if NAME not in found and OLD in found:
+        pm("rename", OLD, NAME, check=True)
+        found = found - {OLD} | {NAME}
+    if NEW in found:
+        if NAME in found:
+            pm("rm", "-f", "-t", "3", NEW, timeout=120, check=True)
+        else:
+            pm("rename", NEW, NAME, check=True)   # nothing else is left: it holds the programs
+            found.add(NAME)
+    # (an old one beside a box that was not made from it is not this remake's: left alone)
+    if OLD in found and NAME in found and label(REMADE_LABEL) == "1":
+        try:
+            pm("rm", "-f", "-t", "3", OLD, timeout=OLD_DELETE_TIMEOUT)
+        except BoxError as e:
+            if e.code != "BOX_TIMEOUT":   # a slow disk: the next command finishes it
+                raise
+    return NAME in found
+
+
+def settle(busy_ok=False):
+    """Whether the box exists, after putting right what a remake that was cut left behind.
+    busy_ok: for a command that only looks, while another command is making the box again."""
+    found = boxes()
+    if not found - {NAME}:
+        return NAME in found
+    try:
+        with remake_lock():
+            return tidy()
+    except BoxError as e:
+        if busy_ok and e.code == "BOX_BUSY":
+            return NAME in found
+        raise
+
+
+def remake_due():
+    """Whether the next command that uses the box will make it again first: minutes, not
+    seconds. For the chat, which then waits longer and shows the progress."""
+    try:
+        found = boxes()
+        return (NAME in found and layout() < LAYOUT) or (NAME not in found and OLD in found)
+    except BoxError:
+        return False
+
+
+def ensure(make=False, remake_old=True):
+    """The box, running. make: create it if it does not exist yet. remake_old=False: a box of an
+    older LAYOUT is started as it is ('box remove', which frees the room its remake needs)."""
+    if not settle():
         if not make:
             raise BoxError("BOX_NOT_CREATED", "There is no box yet: it is created when the first program is "
                            "installed. Run: osyr box install <program>")
         create()
         return
-    if layout() < LAYOUT:
+    if layout() < LAYOUT and remake_old:
         # Made with an older view of the user's folder: a mount cannot be changed in a box that
         # exists, so it is made again from what is in it (the programs stay)
         say("This box was made with an older version of OSYR. Making it again, with what it hides now "
@@ -306,10 +430,11 @@ def ensure(make=False):
     start()
 
 
-def root(script, timeout=900):
-    """A shell line as the box's administrator (nothing to do with the computer's)."""
+def root(*words, timeout=900):
+    """A command as the box's administrator (nothing to do with the computer's), given word by
+    word: a name that comes from outside is one argument of the program, never text for a shell."""
     return pm("exec", "--user", "0", "-e", "DEBIAN_FRONTEND=noninteractive", "-e", "LC_ALL=C", "-w", "/",
-              NAME, "sh", "-c", script, timeout=timeout)
+              NAME, *words, timeout=timeout)
 
 
 def refresh_lists(force=False):
@@ -321,7 +446,7 @@ def refresh_lists(force=False):
     if fresh and not force:
         return
     say("Reading the list of available programs...")
-    p = root("apt-get update -q", timeout=900)
+    p = root("apt-get", "update", "-q", timeout=900)
     if p.returncode != 0:
         raise BoxError("BOX_DOWNLOAD_FAILED", "Check the Internet connection and try again.",
                        {"error": (p.stderr or p.stdout).strip()[-300:]})
@@ -358,8 +483,9 @@ def app_entry(app_id, entry, lang=""):
 
 def refresh_apps():
     """Reads the applications installed in the box and saves them. Returns the list."""
-    p = root("for f in /usr/share/applications/*.desktop; do [ -f \"$f\" ] && echo \"@@ $f\" && cat \"$f\"; done; true",
-             timeout=60)
+    # (the one shell line left: a loop over the files, with no word from outside in it)
+    p = root("sh", "-c", "for f in /usr/share/applications/*.desktop; do [ -f \"$f\" ] && echo \"@@ $f\" && cat \"$f\"; "
+             "done; true", timeout=60)
     apps = []
     for block in re.split(r"^@@ ", p.stdout, flags=re.M)[1:]:
         path, _, text = block.partition("\n")
@@ -388,7 +514,7 @@ def guarded(fn):
 
 
 def check_names(names):
-    bad = [n for n in names if not PACKAGE.match(n)]
+    bad = [n for n in names if not PACKAGE.fullmatch(n)]
     if bad:
         raise BoxError("BOX_BAD_NAME", "A program is named with lowercase letters, digits and hyphens, like "
                        "'vlc' or 'libreoffice-writer'. To find the name: osyr box search <words>", {"names": bad})
@@ -421,7 +547,7 @@ def install(args):
     refresh_lists()
     before = {a["id"] for a in apps()}
     say(f"Installing {' '.join(args.program)} (it can take a few minutes)...")
-    p = root("apt-get install -y -q " + " ".join(args.program), timeout=3000)
+    p = root("apt-get", "install", "-y", "-q", *args.program, timeout=3000)
     out = p.stdout + p.stderr
     if p.returncode != 0:
         missing = re.findall(r"Unable to locate package (\S+)", out)
@@ -457,9 +583,11 @@ def remove(args):
     if unknown:
         raise BoxError("BOX_NOT_INSTALLED", "See what is installed: osyr box list",
                        {"not_installed": unknown, "installed": done})
-    ensure()
+    # (also in a box of an older layout, as it is: this is the command that frees the room its
+    # remake needs, so it cannot wait for the remake)
+    ensure(remake_old=False)
     say(f"Removing {' '.join(args.program)}...")
-    p = root("apt-get remove -y -q --autoremove " + " ".join(args.program), timeout=900)
+    p = root("apt-get", "remove", "-y", "-q", "--autoremove", *args.program, timeout=900)
     if p.returncode != 0:
         raise BoxError("BOX_REMOVE_FAILED", None, {"error": (p.stdout + p.stderr).strip()[-400:]})
     save("installed.json", [n for n in done if n not in args.program])
@@ -469,12 +597,12 @@ def remove(args):
 
 @guarded
 def search(args):
-    words = [w for w in args.words if re.match(r"^[\w+.-]{2,40}$", w)]
+    words = [w for w in args.words if SEARCH_WORD.fullmatch(w)]
     if not words:
         raise BoxError("USAGE", "Give one or more words: osyr box search video player")
     ensure()
     refresh_lists()
-    p = root("apt-cache search -- " + " ".join(words), timeout=120)
+    p = root("apt-cache", "search", "--", *words, timeout=120)
     found = []
     for line in p.stdout.splitlines():
         name, sep, about = line.partition(" - ")
@@ -527,7 +655,7 @@ def update(args):
     ensure()
     refresh_lists(force=True)
     say("Updating the programs in the box...")
-    p = root("apt-get upgrade -y -q", timeout=3000)
+    p = root("apt-get", "upgrade", "-y", "-q", timeout=3000)
     if p.returncode != 0:
         raise BoxError("BOX_UPDATE_FAILED", None, {"error": (p.stdout + p.stderr).strip()[-400:]})
     m = re.search(r"(\d+) upgraded", p.stdout)
@@ -536,39 +664,82 @@ def update(args):
                   text=f"{m.group(1) if m else 0} packages updated.")
 
 
+def _stopped(signum, frame):
+    raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def on_stop(action, signals=(signal.SIGTERM, signal.SIGHUP)):
+    """What a request to stop does meanwhile: the chat's time limit and a terminal that closes
+    (Ctrl+C already interrupts by itself)."""
+    before = {}
+    try:
+        for s in signals:
+            before[s] = signal.signal(s, action)
+    except ValueError:   # not the main thread: the signals stay as they were
+        pass
+    try:
+        yield
+    finally:
+        for s, was in before.items():
+            signal.signal(s, was)
+
+
 def remake():
     """Makes the box again with what it lacks today (the X11 folder, the current LAYOUT), keeping
     its programs: the old box is saved as an image (its own files, with every package installed;
-    not the folders mounted into it, which are the user's), the new one is made from it, and the
-    old one is deleted only when the new one starts. If anything fails, the old box is put back.
-    The box is stopped meanwhile: windows of programs from it close."""
-    old = f"{NAME}-old"
-    if pm("container", "exists", old).returncode == 0:
-        raise BoxError("BOX_UPGRADE_LEFTOVER", f"A copy of the box from an earlier try is still there ({old}). "
-                       "Look at it with podman, or delete it with: podman rm -f " + old)
-    used = pm("inspect", "--type", "container", "--size", "--format", "{{.SizeRw}}", NAME)
-    try:
-        need = int(used.stdout.strip()) // (1024 * 1024) + MIN_FREE_MB
-    except ValueError:
-        need = 4 * MIN_FREE_MB
-    if (free_mb() or need) < need:
-        raise BoxError("BOX_DISK_FULL", f"The upgrade keeps a copy of the box while it works and needs about {need} MB "
-                       "free.", {"free_mb": free_mb(), "needed_mb": need})
-    say("Saving the box's programs (it can take a few minutes)...")
-    pm("stop", "-t", "3", NAME, timeout=60)
-    pm("commit", "-q", NAME, KEEP_IMAGE, timeout=1800, check=True)
-    pm("rename", NAME, old, check=True)
-    try:
-        say("Making the box again...")
-        make_container(KEEP_IMAGE)
-        start()
-    except (BoxError, OSError) as e:
-        pm("rm", "-f", "-t", "3", NAME, timeout=120)
-        pm("rename", old, NAME)
-        pm("rmi", KEEP_IMAGE)
-        raise BoxError("BOX_UPGRADE_FAILED", "The box was left as it was.",
-                       e.data if isinstance(e, BoxError) else {"error": str(e)})
-    pm("rm", "-f", "-t", "3", old, timeout=120)
+    not the folders mounted into it, which are the user's) and the new one is made from it under
+    another name (NEW). Only when the new one has started do the names change: the old one steps
+    aside (OLD), the new one takes the name, the old one is deleted. So the name is never without
+    a box for longer than the two renames, and if anything stops the work (an error, Ctrl+C, the
+    chat's time limit) the old box is left under its name. A command that dies without the chance
+    to do that is tidied up after by the next one (settle).
+    Everything that can refuse is looked at first: nothing is stopped or saved for a remake that
+    cannot end well. The box is stopped meanwhile: windows of programs from it close."""
+    with remake_lock():
+        if OLD in boxes():
+            raise BoxError("BOX_UPGRADE_LEFTOVER", f"A copy of the box from an earlier try is still there ({OLD}). "
+                           "Look at it with podman, or delete it with: podman rm -f " + OLD)
+        check_folders()
+        used = pm("inspect", "--type", "container", "--size", "--format", "{{.SizeRw}}", NAME)
+        try:
+            need = int(used.stdout.strip()) // (1024 * 1024) + MIN_FREE_MB
+        except ValueError:
+            need = 4 * MIN_FREE_MB
+        if (free_mb() or need) < need:
+            raise BoxError("BOX_DISK_FULL", "The box has to be made again before its programs can be used, and a copy "
+                           f"of it is kept meanwhile: that needs about {need} MB free and there are {free_mb()}. Free "
+                           "some space in your folder, or remove a program you do not use (osyr box remove <program>), "
+                           "and try again.", {"free_mb": free_mb(), "needed_mb": need})
+        try:
+            with on_stop(_stopped):
+                say("Saving the box's programs (it can take a few minutes)...")
+                pm("stop", "-t", "3", NAME, timeout=60)
+                pm("commit", "-q", NAME, KEEP_IMAGE, timeout=1800, check=True)
+                say("Making the box again...")
+                make_container(KEEP_IMAGE, NEW)
+                start(NEW)
+                pm("rename", NAME, OLD, check=True)
+                pm("rename", NEW, NAME, check=True)
+        except BaseException as e:
+            # Whatever it was, the box goes back to where it stood, and that is not cut short by
+            # a second request to stop (if it is killed all the same, the next command does it)
+            with on_stop(signal.SIG_IGN, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)):
+                try:
+                    tidy()
+                    pm("rmi", KEEP_IMAGE)
+                except BoxError:
+                    pass
+            if isinstance(e, (BoxError, OSError)):
+                raise BoxError("BOX_UPGRADE_FAILED", "The box was left as it was.",
+                               e.data if isinstance(e, BoxError) else {"error": str(e)})
+            raise
+        # The new box is in place and running: a delete that drags on is not a failure of the
+        # remake (tidy() gives it its time, and the next command finishes what is left)
+        try:
+            tidy()
+        except BoxError:
+            pass
     refresh_apps()
 
 

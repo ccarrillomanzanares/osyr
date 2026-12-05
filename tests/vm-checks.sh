@@ -969,6 +969,42 @@ r=$(osyr box run sh -c 'locale 2>&1 | grep -c "Cannot set"; echo $LANG' --json |
 [ "$r" = "['0', '$LANG']" ] && pass box-language || fail box-language "$r (LANG=$LANG)"
 r=$(osyr box install nosuchprogram-xyz --json | jcode); [ "$r" = BOX_NO_SUCH_PROGRAM ] && pass box-no-such-program || fail box-no-such-program "$r"
 r=$(osyr box search hello --json | wj '[x["name"] for x in d["data"]["results"]][:1]'); [ "$r" = "['hello']" ] && pass box-search || fail box-search "$r"
+# --- what the security review of 5 Dec asked of the box, with the real engine (tests/box_cases.py has
+# the same against a stand-in). The box has 'hello' in it here.
+# A link where the box expects a folder: refused before the start, in plain words; nothing is started
+mv ~/.config ~/.config.real && ln -s ~/.config.real ~/.config; rm -f "$XDG_RUNTIME_DIR/osyr/box-started"
+r=$(osyr box run true --json); mv -T ~/.config.real ~/.config 2>/dev/null || { rm -f ~/.config; mv ~/.config.real ~/.config; }
+[ "$(echo "$r" | jcode)" = BOX_BAD_FOLDER ] && echo "$r" | grep -q '\.config is a link' && [ -d ~/.config ] && [ ! -L ~/.config ] \
+    && pass box-refuses-link || fail box-refuses-link "$(echo "$r" | cut -c1-250) $(ls -ld ~/.config 2>&1)"
+r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-starts-after-link-gone || fail box-starts-after-link-gone "$r"
+# A box that was not made from another carries no mark of it: the answer is empty, not a placeholder
+r=$(podman inspect --type container --format '[{{index .Config.Labels "osyr.box.remade"}}]' osyr-box 2>&1)
+[ "$r" = "[]" ] && pass box-no-remade-label || fail box-no-remade-label "$r"
+# Making the box again: the new one is made beside the old one, the names change while it runs, nothing is left over
+r=$(PYTHONPATH=/usr/lib/osyr timeout 1500 python3 -c 'from osyr import box; box.remake(); print("remade")' 2>/tmp/box-remake.err)
+n=$(podman ps -a --format '{{.Names}}' | grep -c '^osyr-box')
+l=$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.remade"}} {{index .Config.Labels "osyr.box.layout"}} {{.State.Running}}' osyr-box)
+[ "$r" = remade ] && [ "$n" = 1 ] && [ "$l" = "1 1 true" ] && pass box-remake || fail box-remake "$r / $n boxes / $l / $(tail -2 /tmp/box-remake.err | tr '\n' ' ')"
+r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-remake-keeps-programs || fail box-remake-keeps-programs "$r"
+# A remake that is asked to stop (what the chat does at its time limit) leaves the old box under its name
+PYTHONPATH=/usr/lib/osyr timeout -s TERM 3 python3 -c 'from osyr import box; box.remake()' 2>/dev/null
+n=$(podman ps -a --format '{{.Names}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$n" = "osyr-box " ] && pass box-remake-stopped-rolls-back || fail box-remake-stopped-rolls-back "$n"
+# One that is killed outright is put right by the next command, even one that only looks
+PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.remake()' 2>/dev/null & sleep 3; kill -9 $!; wait $! 2>/dev/null
+sleep 5   # (a save that outlived its command may still be ending)
+r=$(osyr box status --json | wj 'd["data"]["created"]')
+r2=$(timeout 1500 osyr box run hello --json 2>/dev/null | jcode)
+n=$(podman ps -a --format '{{.Names}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$r" = True ] && [ "$r2" = OK ] && [ "$n" = "osyr-box " ] && pass box-remake-killed-recovers || fail box-remake-killed-recovers "$r $r2 $n"
+# The old box alone under the other name (the worst moment to die): it comes back under its name
+podman stop -t 3 osyr-box >/dev/null; podman rename osyr-box osyr-box-old
+r=$(osyr box run hello --json | jcode); n=$(podman ps -a --format '{{.Names}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$r" = OK ] && [ "$n" = "osyr-box " ] && pass box-old-name-recovers || fail box-old-name-recovers "$r $n"
+# Names are single words for the program, never a shell line (a line break inside a word, or at its end)
+r=$(osyr box search "$(printf 'hello\nid')" --json | jcode); [ "$r" = USAGE ] && pass box-search-whole-words || fail box-search-whole-words "$r"
+r=$(osyr box install "hello
+" --json | jcode); [ "$r" = BOX_BAD_NAME ] && pass box-install-whole-name || fail box-install-whole-name "$r"
 # A program with a window, opened and closed with osyr app (foot is small and speaks Wayland)
 r=$(timeout 1500 osyr box install foot --json 2>>/tmp/box-install.err)
 echo "$r" | wj '[a["id"] for a in d["data"]["applications"]]' | grep -q "'foot'" && pass box-install-app || fail box-install-app "$(echo "$r" | cut -c1-300)"
