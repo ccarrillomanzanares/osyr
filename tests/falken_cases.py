@@ -439,6 +439,32 @@ def main():
     check("files-tool-dispatch-is-only-for-these", chat.FILES_TOOLS.keys() >= {"files_find", "files_list", "files_read"}
           and not (set(chat.FILES_TOOLS) & set(chat.APP_TOOLS)))
 
+    # --- A confirmation is the person's: the model cannot give it ------------------------------
+    r = osyr("notes", "delete", "diario")
+    token = r.get("confirm")
+    pend = ""
+    for root, _, fs in os.walk(HOME):
+        for fn in fs:
+            if fn == "pending.json":
+                with open(os.path.join(root, fn)) as fh:
+                    pend = fh.read()
+    check("confirm-token-is-not-on-disk", r.get("code") == "CONFIRM_REQUIRED" and token and pend and token not in pend, (r, pend))
+    for spelling in (f"--confirm {token}", f"--confirm={token}", f"--conf {token}", f"--co={token}"):
+        tools, asked, _ = turn([("", [call(f"notes delete diario {spelling}")]), ("Done.", [])], answers=["no"])
+        check("confirm-written-by-the-model-is-refused " + spelling.split()[0].split("=")[0],
+              tools[0].get("code") == "USAGE" and note("diario") is not None and not asked, (tools, asked))
+    tools, asked, _ = turn([("", [call(f"notes undo --confirm {token}")]), ("Done.", [])], answers=["no"])
+    check("confirm-written-by-the-model-is-refused-in-undo", tools[0].get("code") == "USAGE" and not asked, (tools, asked))
+    tools, asked, _ = turn([("", [tool("notes_delete", note="diario", confirm=token)]), ("Done.", [])], answers=["no"])
+    check("confirm-is-no-field-of-an-application-tool", tools[0].get("code") == "USAGE" and note("diario") is not None, tools)
+    tools, asked, _ = turn([("", [{"id": "", "name": "shell", "arguments": json.dumps({"command": "cat ~/.local/state/falken/pending.json"})}]),
+                            ("Done.", [])])
+    check("pending-confirmations-are-not-read-with-the-shell", tools[0].get("code") == "BLOCKED" or tools[0].get("ok") is False, tools)
+    r = osyr("notes", "delete", "diario", "--confirm", "0000")
+    check("confirm-wrong-token-is-refused", r.get("code") == "CONFIRM_INVALID" and note("diario") is not None, r)
+    r2 = osyr("notes", "delete", "diario", "--confirm", token)
+    check("confirm-the-token-itself-still-works", r2.get("ok") is True and note("diario") is None, r2)
+
     host.write_view_request("notes", {"close": True})
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
