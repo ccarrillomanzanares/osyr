@@ -9,6 +9,7 @@ with pdftotext, if the image includes it.
 With a remote AI provider, osyr-chat asks before sending it the contents of
 a file (as with the clipboard).
 """
+import hashlib
 import os
 import re
 import shutil
@@ -20,6 +21,7 @@ from . import edits, zones
 from .result import Result, fail
 
 HOME = os.path.expanduser("~")
+REMOTE_ENV = "OSYR_CHAT_REMOTE"  # the remote provider that will read the answer (memory.py); empty: nobody outside
 ALLOWED = [HOME, "/run/media", "/media", "/mnt", "/tmp", "/usr/share/osyr"]
 CHUNK = 3000          # characters per read
 FIND_MAX = 20
@@ -134,11 +136,21 @@ def find(args):
                 partial.append((matched, p))
         return hits, partial
 
+    # Looking inside the files tells whoever reads the answer which files hold the words: a
+    # remote provider gets that only after the person's yes (the chat asks with this text and
+    # comes back with --confirm), and never by itself when no name fits
+    provider = os.environ.get(REMOTE_ENV) or ""
+    if provider and args.content and terms:
+        token = hashlib.sha256("\0".join(["files-find", provider, root] + terms).encode()).hexdigest()[:12]
+        if getattr(args, "confirm", None) != token:
+            question = (f"Look inside the text files of {short(root)} for: {' '.join(terms)}. "
+                        f"The names of the files that hold these words go to {provider}.")
+            return Result(False, "CONFIRM_REQUIRED", {"in": short(root)}, question, confirm=token, text=question)
     hits, partial = search(args.content)
     dirs = folders(root, terms) if terms else []
     # No name has any of the words: look inside the files at once (a model asked for the same
     # words again with --content, one more call for every word it tried)
-    inside = not args.content and not hits and not partial and not dirs and bool(terms)
+    inside = not provider and not args.content and not hits and not partial and not dirs and bool(terms)
     if inside:
         hits, partial = search(True)
     # Nothing has every word: offer the names that have most of them
@@ -155,6 +167,10 @@ def find(args):
     if dirs and loose:      # a folder has every word: the files with only some of them are noise
         found, loose = [], False
     if not found and not dirs:
+        if provider and not args.content:  # (only the names were looked at)
+            return Result(True, "FILES_NONE", {"files": []}, "No file's name has these words. To look "
+                          "inside the text files: osyr files find <words> --content (the user is asked).",
+                          text="No file's name has these words.")
         return Result(True, "FILES_NONE", {"files": []}, NONE_HINT,
                       text="Nothing found, in the names or inside the files.")
     data = {"files": found, "partial": True} if loose else {"files": found}
@@ -259,6 +275,7 @@ def register(sub):
     f.add_argument("words", nargs="+")
     f.add_argument("--in", dest="inside", default="~", help="folder to search (your folder by default)")
     f.add_argument("--content", action="store_true", help="also look inside text files")
+    f.add_argument("--confirm", metavar="TOKEN")
     f.set_defaults(func=find)
     ls = s.add_parser("list", help="what is in a folder")
     ls.add_argument("path", nargs="?", default="~")

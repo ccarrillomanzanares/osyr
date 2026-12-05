@@ -83,10 +83,26 @@ def listing(items):
     return "\n".join(f"{n}. {i['text']}  ({i.get('date', '')})" for n, i in enumerate(items, 1))
 
 
+def list_token(provider):
+    try:
+        changed = os.stat(PATH).st_mtime_ns
+    except OSError:
+        changed = 0
+    return hashlib.sha256(f"memory-list\0{provider}\0{changed}".encode()).hexdigest()[:12]
+
+
 def list_(args):
     items = load()
     if not items:
         return Result(True, "OK", {"items": []}, text="Nothing saved yet.")
+    # What is remembered was said to the model of this computer: a remote provider reads it only
+    # after the person's yes, asked by the chat with this text (it comes back with --confirm)
+    provider = reader()
+    if provider and getattr(args, "confirm", None) != list_token(provider):
+        question = (f"What the assistant remembers about you ({len(items)} note{'' if len(items) == 1 else 's'}) "
+                    f"is kept on this computer. Listing it now sends it to {provider}.")
+        return Result(False, "CONFIRM_REQUIRED", {"notes": len(items)}, question,
+                      confirm=list_token(provider), text=question)
     return Result(True, "OK", {"items": [{"n": n, **i} for n, i in enumerate(items, 1)]}, text=listing(items))
 
 
@@ -122,6 +138,8 @@ def forget(args):
     if not gone:
         return fail("MEMORY_NOT_FOUND", "Run: osyr memory list", {"which": args.which})
     save(items)
+    if reader():  # (a remote provider is not told what the note said)
+        return Result(True, "OK", {"forgotten": 1}, text="Forgotten.")
     return Result(True, "OK", {"text": gone["text"]}, text=f"Forgotten: {gone['text']}")
 
 
@@ -375,7 +393,9 @@ def digest(now=None):
 def register(sub):
     p = sub.add_parser("memory", help="what the assistant remembers about you")
     s = p.add_subparsers(dest="action", required=True)
-    s.add_parser("list", help="everything saved").set_defaults(func=list_)
+    ls = s.add_parser("list", help="everything saved")
+    ls.add_argument("--confirm", metavar="TOKEN")
+    ls.set_defaults(func=list_)
     a = s.add_parser("add", help="remember this (never passwords)")
     a.add_argument("text", nargs="+")
     a.set_defaults(func=add)

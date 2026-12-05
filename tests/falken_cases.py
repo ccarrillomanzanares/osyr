@@ -532,6 +532,7 @@ def main():
     os.makedirs(docs, exist_ok=True)
     with open(os.path.join(docs, "doc-0412.txt"), "w") as fh:
         fh.write("Póliza de seguro del coche. Matrícula 4471 KLM.\n")
+    os.environ.pop("OSYR_CHAT_REMOTE", None)  # (a turn with a remote provider, above, left its name)
     r = osyr("files", "find", "seguro")
     check("files-find-looks-inside-when-no-name-fits", r.get("code") == "OK"
           and [f["path"] for f in r["data"]["files"]] == ["~/Documents/doc-0412.txt"]
@@ -543,6 +544,23 @@ def main():
     check("files-find-nothing-names-the-language-and-the-list", r.get("code") == "FILES_NONE"
           and "language" in (r.get("hint") or "") and "files list" in r["hint"]
           and "--content" not in r["hint"], r)
+    # ... but not for a remote provider: by itself only the names, and inside the files after a yes
+    os.environ["OSYR_CHAT_REMOTE"] = "claude"
+    try:
+        r = osyr("files", "find", "seguro")
+        check("files-find-remote-names-only", r.get("code") == "FILES_NONE" and "--content" in r["hint"], r)
+        r = osyr("files", "find", "seguro", "--content")
+        token = r.get("confirm")
+        check("files-find-remote-inside-asks", r.get("code") == "CONFIRM_REQUIRED" and token and "doc-0412" not in json.dumps(r)
+              and "claude" in r["hint"] and "seguro" in r["hint"], r)
+        check("files-find-remote-wrong-token", osyr("files", "find", "seguro", "--content", "--confirm", "guess").get("code")
+              == "CONFIRM_REQUIRED")
+        r = osyr("files", "find", "seguro", "--content", "--confirm", token)
+        check("files-find-remote-yes", r.get("code") == "OK" and len(r["data"]["files"]) == 1, r)
+        r = osyr("files", "find", "coche", "--content", "--confirm", token)
+        check("files-find-remote-token-is-for-those-words", r.get("code") == "CONFIRM_REQUIRED", r)
+    finally:
+        os.environ.pop("OSYR_CHAT_REMOTE", None)
     os.remove(os.path.join(docs, "doc-0412.txt"))
 
     # --- A trash that is a link to another folder holds no notes ------------------------------------

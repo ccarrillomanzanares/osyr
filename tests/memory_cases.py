@@ -184,6 +184,18 @@ def main():
         check("remote-chat-yes-kept", osyr("memory", "chat", "4")[0] == 0
               and listed()[0] == [(1, "is it going to rain?"), (4, "Instálame el reproductor VLC"), (5, memory.HELD_HERE)]
               and listed("vlc")[0] == [(4, "Instálame el reproductor VLC")], listed())
+        # What is remembered: a remote provider lists it only after a yes, and is not told what it forgets
+        osyr("memory", "add", "the", "door", "code", "is", "at", "the", "bakery")
+        rc, r = osyr("memory", "list")
+        token = r.get("confirm")
+        check("remote-memory-list-asks", rc == 1 and r["code"] == "CONFIRM_REQUIRED" and token and "bakery" not in json.dumps(r)
+              and "to claude" in r["hint"], r)
+        check("remote-memory-list-wrong-token", osyr("memory", "list", "--confirm", "guess")[1]["code"] == "CONFIRM_REQUIRED")
+        rc, r = osyr("memory", "list", "--confirm", token)
+        check("remote-memory-list-yes", rc == 0 and "bakery" in json.dumps(r), r)
+        n = len(r["data"]["items"])
+        rc, r = osyr("memory", "forget", str(n))
+        check("remote-forget-says-nothing-of-it", rc == 0 and "bakery" not in json.dumps(r), r)
         os.environ[memory.REMOTE_ENV] = "ollama"
         check("remote-other-provider-asks", osyr("memory", "chat", "4")[1]["code"] == "CONFIRM_REQUIRED"
               and listed()[0][1] == (4, memory.HELD_HERE))
