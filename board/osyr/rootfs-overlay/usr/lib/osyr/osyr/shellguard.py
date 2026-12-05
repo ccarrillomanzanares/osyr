@@ -181,6 +181,15 @@ OPTIONS["ag"] = OPTIONS["rg"]
 # pdftotext writes a file unless the text is sent to '-'. Its options are whole words.
 PDFTOTEXT_FLAGS = {"-layout", "-raw", "-nopgbrk", "-q", "-htmlmeta", "-simple", "-nodiag"}
 PDFTOTEXT_TAKES = {"-f", "-l", "-r", "-x", "-y", "-W", "-H", "-enc", "-eol", "-fixed"}
+# The readers that are part of bash are not in the table: 'test -v', '[ -v' and 'printf -v'
+# make bash evaluate a word a second time, as a calculation, and a calculation can run a
+# command. reader_options() has the rule of each.
+for _prog in ("echo", "printf", "test", "["):
+    del OPTIONS[_prog]
+# What test and [ may have that begins with '-': the checks on files, on text and on numbers
+# (not -v and -R, which look a variable up by a name bash evaluates)
+TEST_WORDS = set("-a -b -c -d -e -f -g -h -k -p -r -s -t -u -w -x -G -L -N -O -S -n -z -o "
+                 "-ef -nt -ot -eq -ne -lt -le -gt -ge".split())
 
 
 def reader_options(prog, words):
@@ -196,6 +205,25 @@ def reader_options(prog, words):
                 files.append(words[i])
             i += 1
         return None if len(files) == 2 and files[1] == "-" else "pdftotext writes a file unless the text goes to '-'"
+    if prog == "echo":
+        return None  # (its options are -n, -e and -E; any other word is text that it prints)
+    if prog in ("test", "["):
+        for a in words:
+            if "[" in a:
+                return f"'{prog}' with '[' in a word: bash may evaluate that word as a calculation"
+            if a.startswith("-") and a not in TEST_WORDS and not re.fullmatch(r"-\d+", a):
+                return f"'{prog} {a}' is not known to only read"
+        return None
+    if prog == "printf":
+        # (its only option, -v, sets a variable, and so does %n in the format: both ask.
+        # The format is the first word, or the one after '--')
+        if words[:1] == ["--"]:
+            words = words[1:]
+        elif words and words[0].startswith("-") and len(words[0]) > 1:
+            return f"'printf {words[0]}' is not known to only read"
+        if words and re.search(r"%[^a-zA-Z%]*[hlLjztq]*n", words[0].replace("%%", "")):
+            return "'printf' with %n sets a variable"
+        return None
     spec = OPTIONS.get(prog) or GIT_LISTS.get(prog[4:]) or _o()  # (no line in the table: no options at all)
     if spec == ANY:
         return None
@@ -360,6 +388,7 @@ class Cmd:
         self.unknown = False  # some word has a variable whose value is not known here
         self.before = self.end = None  # the operator before it and the one after it ("|", "&&", ";", "\n"...)
         self.wrapped = set()  # the programs it runs behind: env, nice, timeout...
+        self.timed = False  # its first word is bash's own 'time', not the program of that name
 
 
 BLANK, OPERATOR = " \t", "();<>|&"
@@ -391,23 +420,30 @@ def dollar(command, i, word):
         return m.end(), False
     word.append("$")
     nxt = command[i + 1:i + 2]
-    return i + 1, bool(nxt) and (nxt.isalnum() or nxt in "_{@*#?$!-")
+    # ('$[' is bash's old way to write a calculation: not known here, like a variable)
+    return i + 1, bool(nxt) and (nxt.isalnum() or nxt in "_{@*#?$!-[")
 
 
 def scan(command):
     """The words and operators of a command line, read as bash reads them: quotes, backslashes,
-    comments and line breaks. Returns (tokens, lines): each token is (kind, text, unknown), with
-    kind "word", "op" (a run of ();<>|&) or "nl" (a line break outside quotes), and unknown
-    True for a word with a variable whose value is not known here. lines: the command has a
-    line break outside quotes, or a line continued with a backslash."""
-    toks, word, started, unknown, lines = [], [], False, False, False
+    comments and line breaks. Returns (tokens, lines): each token is (kind, text, unknown, bare),
+    with kind "word", "op" (a run of ();<>|&) or "nl" (a line break outside quotes), unknown
+    True for a word with a variable whose value is not known here, and bare True for a word
+    written with no quote, backslash or $. lines: the command has a line break outside quotes,
+    or a line continued with a backslash."""
+    toks, word, started, unknown, bare, lines = [], [], False, False, True, False
     i, n = 0, len(command)
 
     def flush():
-        nonlocal word, started, unknown
+        nonlocal word, started, unknown, bare
         if started:
-            toks.append(("word", "".join(word), unknown))
-        word, started, unknown = [], False, False
+            text = "".join(word)
+            # A word that holds the start of a substitution or of a calculation once its quotes
+            # are gone (pieces written side by side): a program that evaluates its argument
+            # again would run it. Not known here, whatever the program.
+            unknown = unknown or "$(" in text or "`" in text or "$[" in text
+            toks.append(("word", text, unknown, bare))
+        word, started, unknown, bare = [], False, False, True
 
     while i < n:
         ch = command[i]
@@ -418,16 +454,16 @@ def scan(command):
                 lines = True
             else:
                 word.append(command[i + 1])
-                started = True
+                started, bare = True, False
             i += 2
         elif ch == "'":
             j = command.find("'", i + 1)
             if j < 0:
                 raise Unreadable("unbalanced quotes")
             word.append(command[i + 1:j])
-            started, i = True, j + 1
+            started, bare, i = True, False, j + 1
         elif ch == '"':
-            started, i = True, i + 1
+            started, bare, i = True, False, i + 1
             while i < n and command[i] != '"':
                 if command[i] == "\\" and command[i + 1:i + 2] in ('"', "\\", "$", "`", "\n"):
                     if command[i + 1] != "\n":
@@ -446,13 +482,13 @@ def scan(command):
             if command[i + 1:i + 2] in ("'", '"'):  # $'...' has its own rules for where it ends
                 raise Unreadable("a kind of quoting it does not analyse")
             i, u = dollar(command, i, word)
-            started, unknown = True, unknown or u
+            started, bare, unknown = True, False, unknown or u
         elif ch in BLANK:
             flush()
             i += 1
         elif ch == "\n":
             flush()
-            toks.append(("nl", "\n", False))
+            toks.append(("nl", "\n", False, False))
             lines = True
             i += 1
         elif ch == "#" and not started:  # a comment, to the end of the line (only at the start of a word)
@@ -463,7 +499,7 @@ def scan(command):
             j = i
             while j < n and command[j] in OPERATOR:
                 j += 1
-            toks.append(("op", command[i:j], False))
+            toks.append(("op", command[i:j], False, False))
             i = j
         else:
             word.append(ch)
@@ -485,16 +521,19 @@ def lex(command):
     except Unreadable as e:
         return [], str(e), False, "\n" in command
     cmds, cur, background, i = [], Cmd(), False, 0
+    fresh = True  # nothing of the current command has been read yet
 
     def close(op):
-        nonlocal cur
+        nonlocal cur, fresh
         cur.end = op
         cmds.append(cur)
         cur = Cmd()
         cur.before = op
+        fresh = True
 
     while i < len(toks):
-        kind, t, unknown = toks[i]
+        kind, t, unknown, bare = toks[i]
+        first, fresh = fresh, False
         nkind, nxt = toks[i + 1][:2] if i + 1 < len(toks) else (None, None)
         if nkind != "word":
             nxt = None
@@ -503,6 +542,10 @@ def lex(command):
         elif kind == "word":
             # '2' in '2>/dev/null' arrives as a word of its own
             if not (t in ("0", "1", "2") and nkind == "op" and toks[i + 1][1] in (">", ">>", ">&", "<", ">|")):
+                # ('time' is bash's own word only when it is written plainly and is the very first
+                # thing of a command that is not fed by a pipe; anywhere else it is /usr/bin/time)
+                if first and bare and t == "time" and cur.before in (None, ";", "&&", "||", "&", "\n"):
+                    cur.timed = True
                 cur.words.append(t)
                 cur.unknown = cur.unknown or unknown
         elif t in ("|", "||", "&&", ";", "|&", ";;"):
@@ -658,11 +701,51 @@ def walked(prog, c, opts, ops, cwd, home):
     return [], False
 
 
+# The options of each wrapper that are read here: (the ones that stand alone, the ones that
+# take a value). With any other option the command asks: the wrapper may then do more than
+# start the program (/usr/bin/time writes its report to a file, env changes folder...).
+WRAPPER_OPTIONS = {
+    "env": ({"-", "-i", "--ignore-environment"}, set()),
+    "nice": (set(), {"-n", "--adjustment"}),
+    "ionice": ({"-t", "--ignore"}, {"-c", "-n", "--class", "--classdata"}),
+    "stdbuf": (set(), {"-i", "-o", "-e", "--input", "--output", "--error"}),
+    "command": ({"-p", "-v", "-V"}, set()),
+    "setsid": ({"-w", "--wait"}, set()),
+    "timeout": ({"--preserve-status"}, {"-s", "-k", "--signal", "--kill-after"}),
+    "nohup": (set(), set()), "builtin": (set(), set()), "chrt": (set(), set()), "time": (set(), set()),
+}
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def wrapper_option(head, w):
+    """The option at the front of w, after this wrapper: (how many words it takes up, whether
+    it is one of the wrapper's own, read whole and with a plain value)."""
+    flags, takes = WRAPPER_OPTIONS[head]
+    f, plain = w[0], lambda v: bool(re.fullmatch(r"[-+]?[A-Za-z0-9.]+", v))
+    if f in flags or (head == "nice" and re.fullmatch(r"-\d+", f)):
+        return 1, True
+    if f in takes:  # (its value is the next word)
+        return 2, plain(w[1] if len(w) > 1 else "")
+    if f.startswith("--"):
+        name, eq, value = f.partition("=")
+        return 1, bool(eq) and name in takes and plain(value)
+    if f[:2] in takes:  # ('-n5': the value is stuck to it)
+        return 1, plain(f[2:])
+    # (not one of its own: the words dropped are the ones that were always dropped here, so
+    # that the program behind is still found and judged)
+    return 2 if head in ("nice", "ionice", "chrt", "stdbuf") and f in ("-n", "-c", "-p", "-i", "-o", "-e") else 1, False
+
+
 def strip_wrappers(c):
     """Drops VAR=value, sudo and harmless wrappers from the front. Returns a block result or None."""
     w = c.words
+    if w and all(ASSIGNMENT.match(a) for a in w):
+        # (nothing but assignments: bash keeps the value for the rest of the line, and for its
+        # own later use of the name, whatever the name is)
+        c.opaque = c.opaque or "it sets a variable for the commands after it"
+    at_start = True
     while w:
-        head = os.path.basename(w[0])
+        head, first, at_start = os.path.basename(w[0]), at_start, False
         if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w[0]):
             if not SAFE_ENV.match(w[0]):
                 c.opaque = "it sets a variable that can change what the program does"
@@ -680,23 +763,33 @@ def strip_wrappers(c):
             if not w:
                 c.words = ["sudo"]
                 return None
-        elif head == "timeout":
+        elif head == "timeout" or head in WRAPPERS:
             c.wrapped.add(head)
-            w = w[1:]
-            while w and w[0].startswith("-"):
-                w = w[2:] if w[0] in ("-s", "-k", "--signal", "--kill-after") else w[1:]
-            w = w[1:]  # the duration
-        elif head in WRAPPERS:
-            w = w[1:]
-            c.wrapped.add(head)
-            while w and (w[0].startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w[0])):
-                if head in ("nice", "ionice", "chrt", "stdbuf") and w[0] in ("-n", "-c", "-p", "-i", "-o", "-e"):
+            if head == "time":
+                if not (c.timed and first and w[0] == "time"):
+                    # (not bash's own word here but the program, whose options write a file)
+                    c.opaque = c.opaque or "'time' is the program /usr/bin/time here, not bash's own word " \
+                                           "(that is only the plain first word of a command): it is not analysed"
+                elif w[1:2] == ["-p"]:  # (the one option bash's own 'time' has)
                     w = w[1:]
-                elif head == "env" and not SAFE_ENV.match(w[0]) and w[0] not in ("-", "-i", "--ignore-environment"):
-                    # (a variable, or an option that changes the folder or splits a string into a command)
-                    c.opaque = "it sets a variable that can change what the program does" if "=" in w[0] \
-                        and not w[0].startswith("-") else "env with options that are not analysed"
+            w = w[1:]
+            while w and (w[0].startswith("-") or (head != "timeout" and ASSIGNMENT.match(w[0]))):
+                if w[0].startswith("-"):
+                    n, own = wrapper_option(head, w)
+                    if not own:
+                        c.opaque = c.opaque or f"'{head} {w[0]}' is an option that is not analysed"
+                    w = w[n:]
+                    continue
+                if head != "env":
+                    # (only env takes variables: any other wrapper takes this word for the program)
+                    c.opaque = c.opaque or f"'{head}' is followed by a word with '=' in place of a program"
+                elif not SAFE_ENV.match(w[0]):
+                    c.opaque = "it sets a variable that can change what the program does"
                 w = w[1:]
+            if head == "timeout":
+                if not re.fullmatch(r"\d+(\.\d+)?[smhd]?", w[0] if w else ""):
+                    c.opaque = c.opaque or "'timeout' without a plain length of time"
+                w = w[1:]  # the duration
         else:
             break
     c.words = w
@@ -1182,6 +1275,30 @@ def falken_block():
                  "the user what you wanted the application to do.")
 
 
+# The options with which a disk tool only shows the partitions. Read whole: a letter of
+# one of them inside another option is not that option.
+DISK_LISTS = {"fdisk": {"-l", "--list", "-lu", "-ul"}, "sfdisk": {"-l", "--list", "-J", "--json", "--dump"},
+              "gdisk": {"-l"}, "sgdisk": {"-p", "--print"}, "parted": {"-l", "--list"}}
+PARTED_PLAIN = {"-s", "--script", "-m", "--machine"}
+
+
+def disk_lists(prog, words, opts, ops):
+    """Does this disk tool, with these arguments, only show the partitions?"""
+    if prog not in DISK_LISTS or "--" in words:
+        return False
+    if prog != "parted":
+        return bool(opts) and set(opts) <= DISK_LISTS[prog]
+    if not set(opts) <= DISK_LISTS[prog] | PARTED_PLAIN:
+        return False
+    if set(opts) & DISK_LISTS[prog]:
+        return not ops
+    # ('parted DISK print', with a unit before it or 'free' after it, and no other command)
+    rest = ops[1:]
+    if rest[:1] == ["unit"] and len(rest) > 1 and re.fullmatch(r"[A-Za-z%]+", rest[1]):
+        rest = rest[2:]
+    return rest in (["print"], ["print", "free"], ["print", "all"], ["print", "devices"])
+
+
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
     r = strip_wrappers(c)
@@ -1230,7 +1347,7 @@ def classify_simple(c, cwd, home):
         return block("it changes who you are or what programs are allowed to do; "
                      "ask for the exact command with sudo instead")
     if prog in INTERACTIVE and not (prog in ("top", "htop") and has_flag(opts, "b")) and not (
-            prog == "passwd" and has_flag(opts, "S", ("--status",))):
+            prog == "passwd" and set(opts) & {"-S", "--status"}):
         return block(f"'{prog}' needs a keyboard; use a command that does the same without one", "INTERACTIVE")
     if prog in INTERPRETERS and not ops and not has_flag(opts, "ce", ("--version", "--help")):
         return block(f"'{prog}' without a script needs a keyboard", "INTERACTIVE")
@@ -1273,8 +1390,7 @@ def classify_simple(c, cwd, home):
     if prog.startswith("mkfs") or prog in DISK_PROGS:
         if prog == "badblocks" and not has_flag(opts, "wn"):
             return result(CONFIRM, "it scans a disk")
-        if prog in ("fdisk", "sfdisk", "parted", "sgdisk", "gdisk") and (
-                has_flag(opts, "lpJ", ("--list", "--print", "--json", "--dump")) or "print" in ops):
+        if disk_lists(prog, c.words[1:], opts, ops):
             return result(CONFIRM if c.root else PASS, "it lists partitions")
         return block("it formats or repartitions a disk and destroys what is on it; "
                      "for a USB stick use the osyr disk commands")
@@ -1296,7 +1412,10 @@ def classify_simple(c, cwd, home):
             return block("it would kill every process, or the system's first one")
         if re.search(r"\bosyr|\bsway\b", raw) and prog != "kill":
             return block("it would close the assistant or the desktop session")
-        if has_flag(opts, "l", ("--list", "--table")):
+        # (it lists the signals only when the option is that whole word, with nothing but numbers
+        # after it: a signal can also be given by its name in small letters)
+        if c.words[1:2] and c.words[1] in ("-l", "-L", "--list", "--table") and all(
+                a.isascii() and a.isdigit() for a in c.words[2:]):
             return result(PASS)
         return result(CONFIRM, "it stops a process")
     if prog in ("systemctl", "service"):
@@ -1371,7 +1490,8 @@ def classify_simple(c, cwd, home):
             if r:
                 return r
     if prog in ("mount", "umount", "swapon", "swapoff", "losetup") and (ops or opts):
-        if prog == "mount" and has_flag(opts, "lhV", ("--help", "--version")) and not ops:
+        if prog == "mount" and set(opts) <= {"-l", "-h", "-V", "--help", "--version"} and not ops \
+                and "--" not in c.words:
             return result(PASS)
         for a in ops[-1:]:
             p = resolve(a, cwd, home)
@@ -1473,7 +1593,7 @@ def classify_simple(c, cwd, home):
         return result(PASS)
     if prog in ("iw", "ethtool", "rfkill"):
         if set(ops) & {"set", "connect", "disconnect", "del", "add", "scan", "block", "unblock", "trigger"} or (
-                prog == "ethtool" and opts and not has_flag(opts, "iSkagcTPm")):
+                prog == "ethtool" and not set(opts) <= {"-i", "-S", "-k", "-a", "-g", "-c", "-T", "-P", "-m"}):
             return result(CONFIRM, "it changes a network device")
         return result(PASS)
     if prog in ("loginctl", "timedatectl", "hostnamectl", "localectl", "resolvectl", "networkctl", "busctl",
@@ -1514,7 +1634,11 @@ def classify_simple(c, cwd, home):
             return result(PASS)
         return result(CONFIRM, "it packs or unpacks files")
     if prog in ("unzip", "zip", "7z", "unrar"):
-        if prog == "unzip" and has_flag(opts, "lZv") or (prog in ("7z", "unrar") and ops[:1] in (["l"], ["t"])):
+        # (unzip lists only when every option is a listing one, whole: the folder to unpack
+        # into, stuck to its option, has letters too)
+        if prog == "unzip" and opts and "--" not in c.words and all(
+                re.fullmatch(r"-(l|v|lv|vl|lq|ql|Z[12smlvhMtTz]*)", o) for o in opts) or (
+                prog in ("7z", "unrar") and ops[:1] in (["l"], ["t"])):
             return result(PASS)
         return result(CONFIRM, "it packs or unpacks files")
     if prog in ("top", "htop") and has_flag(opts, "b"):
