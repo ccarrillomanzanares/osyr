@@ -69,8 +69,20 @@ def find(outs, name):
     return None
 
 
+# What may go to sway and into the file it reads at every start. sway takes ';' and ',' as
+# "next command", and one of its commands starts a program: only the settings this file
+# builds itself pass, whatever the words on the command line were. The monitor's own name
+# (maker, model, serial) comes from the monitor: one that would not stay inside its quotes
+# is not written to the file (the setting then holds until the session ends).
+SETTING = re.compile(r"enable|disable|mode \d+x\d+(@\d+(\.\d+)?Hz)?|scale \d+(\.\d+)?|position -?\d+ -?\d+")
+OUTPUT = re.compile(r"[A-Za-z0-9_.:-]+")
+MONITOR = re.compile(r"[^\x00-\x1f\x7f\"\\]+")
+
+
 def remember(o, setting):
     """Saves 'setting' (e.g. 'mode 1920x1080@60Hz') for that monitor."""
+    if not SETTING.fullmatch(setting) or not MONITOR.fullmatch(o["id"]):
+        return
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     try:
         lines = open(CONF).read().splitlines()
@@ -85,6 +97,8 @@ def remember(o, setting):
 
 
 def apply(o, setting):
+    if not SETTING.fullmatch(setting) or not OUTPUT.fullmatch(o["name"]):
+        return False, "That is not a setting of a display."
     ok, msg = swaymsg("output", o["name"], *setting.split())
     if ok:
         remember(o, setting)
@@ -105,7 +119,7 @@ def show(outs):
     return "\n".join(lines)
 
 
-RESOLUTION = re.compile(r"\d+x\d+(@[\d.]+Hz)?", re.I)
+RESOLUTION = re.compile(r"\d+x\d+(@\d+(\.\d+)?Hz)?", re.I)
 
 
 def which(outs):
@@ -161,6 +175,11 @@ def display(args):
         if not args.value:
             return Result(True, "OK", {"name": o["name"], "modes": o["modes"]},
                           text=f'{o["name"]} modes: ' + ", ".join(o["modes"]))
+        if not RESOLUTION.fullmatch(args.value):
+            # (never handed on as it came: see SETTING)
+            return fail("UI_BAD_MODE", f'Use one of the modes of {o["name"]}, e.g. osyr ui display mode {o["name"]} '
+                        + (o["modes"][0] if o["modes"] else "1920x1080"), {"name": o["name"], "modes": o["modes"]},
+                        text=f'That is not a resolution. {o["name"]} modes: ' + ", ".join(o["modes"]))
         want = args.value if "@" in args.value else next(
             (m for m in o["modes"] if m.startswith(args.value + "@")), args.value)
         ok, msg = apply(o, f"mode {want}")
