@@ -9,6 +9,7 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 - **Local AI**: Qwen3.5-4B (with vision) on the CPU through llama.cpp, which picks the fastest code for each processor. The context size adapts to the RAM.
 - **The assistant** runs the system through the `osyr` command line (JSON output): wifi, sound, screens, Bluetooth, brightness, temperature, power, reminders, disks, backups, files, the browser and updates. It asks before changing anything.
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
+- **Security**: what protects what, layer by layer, and the limits it has by design today: [docs/SECURITY.md](docs/SECURITY.md).
 - **Installing programs**: `osyr box install <program>` puts them in a Debian container, the box, without touching the system; `osyr app` opens and closes them. See [Installing software](#installing-software-the-box).
 - **Voice**: hold Super+Space and speak (whisper.cpp); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window.
 - **Screen and clipboard**: `/look` shows the screen to the model; it can summarise or translate what you copied.

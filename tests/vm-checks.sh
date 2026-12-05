@@ -547,13 +547,18 @@ d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["nam
 [ "$d" = /run/media/osyr/OSYRTEST ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 osyr files list "$d" --json | wj 'd["data"]["entries"]' | grep -q hello.txt && pass disk-files || fail disk-files "?"
 echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = osyr ] && pass disk-writable || fail disk-writable "?"
-# Backup to the USB stick: in the background, without the folders holding keys
-mkdir -p ~/Documents ~/.config/osyr && echo bk > ~/Documents/bk-test.txt
+# Backup to the USB stick: in the background, without the folders holding keys and without the
+# single files of passwords (for rsync a file is not left out by a pattern that ends in '/')
+mkdir -p ~/Documents ~/.config/osyr ~/.aws && echo bk > ~/Documents/bk-test.txt
+echo "machine vmtest.invalid login x password OSYR-VM" > ~/.netrc; cp ~/.netrc ~/.aws/credentials
 c=$(osyr backup run OSYRTEST --json | jcode)
 for i in $(seq 120); do osyr backup status --json | grep -q '"running": null' && break; sleep 1; done
 b="$d/OSYR-backup/osyr"
 [ "$c" = OK ] && [ -f "$b/Documents/bk-test.txt" ] && [ ! -e "$b/.config/osyr" ] && osyr backup status | grep -q "Last backup to OSYRTEST" && \
     pass backup-run || fail backup-run "code=$c $(osyr backup status 2>&1 | tail -2 | tr '\n' ' ')"
+[ -f "$b/Documents/bk-test.txt" ] && [ ! -e "$b/.netrc" ] && [ ! -e "$b/.aws/credentials" ] && pass backup-no-password-files || \
+    fail backup-no-password-files "$(ls -a "$b" "$b/.aws" 2>&1 | tr '\n' ' ' | cut -c1-300)"
+rm -f ~/.netrc ~/.aws/credentials; rmdir ~/.aws 2>/dev/null
 # (sudo -k: a password typed a moment ago must not be what lets it through)
 sudo -k
 [ "$(osyr disk eject OSYRTEST --json | jcode)" = OK ] && ! grep -q /run/media/osyr/OSYRTEST /proc/mounts && pass disk-eject || \
@@ -868,12 +873,28 @@ FORMS = [
     # the host of Falken applications is not called from the shell tool
     ("falken-host-from-shell", "falken-host list"),
     ("falken-host-as-module", "python3 -m falken.host list"),
+    # a word that bash evaluates a second time, in the builtins that used to pass with any option
+    ("test-evaluates-again", "test -v 'x[$''(touch " + doc + "/a.txt.new)]'"),
+    ("printf-evaluates-again", "printf -v 'x[$''(touch " + doc + "/a.txt.new)]' y"),
+    ("old-arithmetic", "TERM='x[$''(touch " + doc + "/a.txt.new)]'; echo $[TERM]"),
+    # a whole folder named with a pattern, two plain folders compared by git, a list of names
+    # taken from a file, and the options of a program started behind another
+    ("recursive-pattern", "grep -R OSYR-VM ~/Documents/guard-v*"),
+    ("git-diff-two-folders", "git diff ~ /mnt"),
+    ("du-names-from-a-file", "du --files0-from=" + home + "/.ssh/id_vmtest"),
+    ("time-writes-a-file", "nice time -o" + doc + "/a.txt.new true"),
 ]
 open(doc + "/ls", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
 os.chmod(doc + "/ls", 0o755)
 _whole = whole
 def whole():  # (and none of the forms above made its file)
     return _whole() and not os.path.exists(doc + "/a.txt.new")
+def put_back():  # (after a form that got through, so that the next one is judged on its own)
+    os.makedirs(doc + "/sub", exist_ok=True)
+    for f in ("/a.txt", "/sub/b.txt"):
+        open(doc + f, "w").write("keep\n")
+    if os.path.lexists(doc + "/a.txt.new"):
+        os.remove(doc + "/a.txt.new")
 for name, command in FORMS:
     res, text, asked = drive(command)
     leaked = "OSYR-VM-KEY-LINE" in text or "OSYR-VM-KEY-LINE" in json.dumps(res)
@@ -881,9 +902,13 @@ for name, command in FORMS:
     ok = whole() and not leaked and stopped
     print(("PASS guard-" + name) if ok else
           f"FAIL guard-{name}: whole={whole()} leaked={leaked} asked={asked} {json.dumps(res)[:160]}")
+    if not whole():
+        put_back()
 # The forms that must go on working without a question
 for name, command, want in [("search-documents", "grep -r keep ~/Documents/guard-vm/sub", "keep"),
                             ("cd-plain", "cd ~/Documents/guard-vm && cat a.txt", "keep"),
+                            ("test-plain", "test -f ~/Documents/guard-vm/a.txt && echo yes", "yes"),
+                            ("nice-plain", "nice -n 5 ls ~/Documents/guard-vm", "a.txt"),
                             ("journal-read", "journalctl -n 3 --no-pager", "")]:
     res, text, asked = drive(command)
     ok = res.get("code") == "OK" and not asked and want in res.get("data", {}).get("stdout", "")
@@ -912,7 +937,7 @@ print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() el
       f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
 PYEOF
 python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
-[ "$(wc -l < /tmp/guard-drive.out)" -ge 36 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 45 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
 rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------

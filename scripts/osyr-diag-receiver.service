@@ -3,13 +3,14 @@
 # this machine's.
 # Install (as root):
 #   useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin osyr-diag
-#   install -d -m 755 /opt/osyr-diag && install -m 644 scripts/diag-server.py /opt/osyr-diag/
+#   install -d -m 755 /opt/osyr-diag && install -m 644 scripts/diag-server.py scripts/pair.html /opt/osyr-diag/
 #   install -d -m 750 -g osyr-diag /etc/osyr-diag && install -m 640 -g osyr-diag TOKEN /etc/osyr-diag/token
 #   install -m 644 scripts/osyr-diag-receiver.service /etc/systemd/system/
 #   systemctl daemon-reload && systemctl enable --now osyr-diag-receiver
 # The reports land in /var/lib/osyr-diag (systemd makes the folder). To read them without sudo:
 #   usermod -aG osyr-diag YOUR_ACCOUNT
-# A new scripts/diag-server.py reaches the service only when it is installed again: a `git pull` does not
+# A new scripts/diag-server.py or pair.html reaches the service only when it is installed again (the same
+# install line, then systemctl restart osyr-diag-receiver): a `git pull` does not
 # change what a public service runs.
 # Apache (ccmai.org vhost on 443), with 'a2enmod proxy proxy_http':
 #   ProxyPass        /osyr-diag/ http://127.0.0.1:8091/osyr-diag/

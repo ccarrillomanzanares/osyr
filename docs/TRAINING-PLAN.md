@@ -44,6 +44,7 @@ This document is meant to be read by the agent working on the `osyr` repository 
 | Publishing (13 Nov) | No intermediate images: the next one is published when all the pending changes are done. Commits are pushed as they are made |
 | Shell | With protections, for both models. The pilot decides whether the small one keeps it |
 | The 35B on the VPS (llama-hardened) | May be queried for tests, without touching its configuration |
+| The models, as they stand (decided by Carlos, 4 Dec 2026) | Local: the Qwen3.5-4B stays. On the VPS: **Qwen4-35B-A3B** serves from 5 Dec 2026 in place of Qwen3.6-35B, which is not used there any more (this one change to llama-hardened was Carlos's order; the row above holds for everything else). Measured that day on the VPS's CPU: 8.5 to 10 tokens per second with 4 threads, with tool calls and OSYR's own prompt. Still open: the large model offered for download to machines with 32 GB or more is the base Qwen3.6-35B (`lib/models.py`), and the image's llama.cpp has not been tried with Qwen4; and which 35B becomes the teacher. |
 | Training | Two rounds with real use in between |
 | Local GPU | Built on 14 Nov for AMD and Intel cards through Vulkan (`osyr ai gpu on`), untested on a discrete card; NVIDIA with the proprietary driver stays for later, with no date. It blocks nothing in this plan |
 | Lambda storage (23 Nov) | Not used, at any stage. The credits do not cover it: a persistent filesystem would be charged to the card. Everything stays on the instance's own disk and is copied out before the instance is terminated |
