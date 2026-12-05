@@ -285,6 +285,9 @@ GIT_READ = {"status", "log", "diff", "show", "blame", "shortlog", "describe", "r
 CTL_READ = {"status", "show", "list", "list-sessions", "list-users", "list-seats", "session-status",
             "user-status", "seat-status", "show-session", "show-user", "list-timezones", "list-locales",
             "list-keymaps", "timesync-status"}
+# iwctl is read by the place of its words: 'FAMILY list', or 'FAMILY NAME show' and the like.
+# Anywhere else such a word can be a name the line chooses ('station wlan0 connect NAME').
+IWCTL_SHOW = ("show", "get-networks", "get-connected-network")
 
 
 # For these tools the verb is the first word that is not an option nor the value of one, so
@@ -1787,7 +1790,7 @@ def classify_simple(c, cwd, home):
                 prog == "systemd-analyze" and verb in ("blame", "time", "critical-chain", "verify", "security", "")) or (
                 prog == "udevadm" and verb == "info") or (prog in ("wpctl", "pactl") and verb in ("status", "info", "list", "inspect", "get-volume")) or (
                 prog == "bluetoothctl" and verb in ("show", "devices", "info", "paired-devices")) or (
-                prog == "iwctl" and known[-1:] in (["list"], ["show"], ["get-networks"], ["get-connected-network"])) or (
+                prog == "iwctl" and (known[1:] == ["list"] or (len(known) == 3 and known[2] in IWCTL_SHOW))) or (
                 prog == "coredumpctl" and verb in ("list", "info")) or (prog == "networkctl" and verb in ("status", "list", "lldp")):
             return result(PASS)
         return result(CONFIRM, f"it changes a setting with {prog}")

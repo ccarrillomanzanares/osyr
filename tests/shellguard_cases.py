@@ -791,7 +791,7 @@ CASES = [
     ("git diff --no-index Documents/sub Downloads", P, None),
     ("git grep --no-index x Documents/sub", P, None),
     ("git log -- Documents", P, None),
-    # --- readers of whole folders, the session's tools, and files of names (review R2-3, R2-4) ---
+    # --- readers of whole folders, the session's tools, and files of names ---------------
     # a folder named by a pattern is walked like one named in full
     ("grep -r x ~/.conf*", B, W),
     ("grep -r x ~/.loca*", B, W),
@@ -857,6 +857,14 @@ CASES = [
     ("bluetoothctl -t show power off", C, None),
     ("nmcli -f status connection delete x", C, None),
     ("iwctl --passphrase x station wlan0 connect show", C, None),
+    # iwctl is read by the place of its words: the last word of a command can be a name
+    ("iwctl station wlan0 connect show", C, None),
+    ("iwctl station wlan0 connect list", C, None),
+    ("iwctl --passphrase=x station wlan0 connect show", C, None),
+    ("iwctl station wlan0 connect-hidden get-networks", C, None),
+    ("iwctl known-networks home set-property AutoConnect show", C, None),
+    ("iwctl station wlan0 disconnect", C, None),
+    ("iwctl known-networks home forget", C, None),
     ("timedatectl -p status set-time 2020-01-01", C, None),
     ("hostnamectl --json status set-hostname x", C, None),
     # the ordinary forms keep passing
@@ -903,6 +911,12 @@ CASES = [
     ("pactl list short sinks", P, None),
     ("pactl --format=json list sinks", P, None),
     ("bluetoothctl show", P, None),
+    ("iwctl station list", P, None),
+    ("iwctl device list", P, None),
+    ("iwctl known-networks list", P, None),
+    ("iwctl station wlan0 show", P, None),
+    ("iwctl station wlan0 get-networks", P, None),
+    ("iwctl known-networks 'My Wifi' show", P, None),
     ("bluetoothctl devices", P, None),
     ("networkctl --no-pager status", P, None),
     ("timedatectl status", P, None),

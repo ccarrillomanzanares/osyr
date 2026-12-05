@@ -190,7 +190,9 @@ def address(text):
             "\\" in t or NOT_IN_ADDRESS.search(t) or t.startswith("-") or re.match(r"^[a-z][a-z0-9+.-]*:/*-", t, re.I)):
         raise WebError("WEB_BAD_URL", "Write the address plainly: http:// or https://, then the name of the site, "
                        "with no backslash, no space and no '-' in front of the name.", {"url": t[:200]})
-    if re.match(r"^[\w-]+(\.[\w-]+)*(:\d+)?(/.*)?$", t) and ("." in t.split("/")[0] or ":" in t):
+    # (the short form is one word: several words that begin like a site are words to search for)
+    if not re.search(r"\s", t) and re.match(r"^[\w-]+(\.[\w-]+)*(:\d+)?(/.*)?$", t) and (
+            "." in t.split("/")[0] or ":" in t):
         return "https://" + t  # example.org, localhost:8080
     if scheme:
         return t
