@@ -48,8 +48,9 @@ def host():
     # The window of a view is OSYR's terminal with the system's own settings (never a foot.ini
     # left in the home folder); a FALKEN_VIEW_CMD already set (the tests, 'none') stays
     if os.path.exists(FOOT_INI) and "FALKEN_VIEW_CMD" not in os.environ and os.environ.get("WAYLAND_DISPLAY"):
+        start = f"import sys; sys.path.insert(0, {LIB!r}); from falken import view; sys.exit(view.main(sys.argv[1:]))"
         os.environ["FALKEN_VIEW_CMD"] = json.dumps(
-            ["foot", "-c", FOOT_INI, "--app-id=falken-view", "--title", "{title}", sys.executable, "-m", "falken.view", "{app}"])
+            ["foot", "-c", FOOT_INI, "--app-id=falken-view", "--title", "{title}", sys.executable, "-I", "-c", start, "{app}"])
     from falken import host as falken_host
     return falken_host
 

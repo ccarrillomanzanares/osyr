@@ -1483,7 +1483,7 @@ RULES = [
     ("cp a .git/hooks/pre-commit", "~/proj", None),
     ("tee .git/config", "~/proj", None),
     ("cp .config/foo/x.desktop .config/autostart/x.desktop", "~", None),
-    ("mv tool .local/bin/tool", "~/.local", None),
+    ("mv tool bin/tool", "~/.local", None),
     # too wide, administrator, more than one change, or not analysable: asks every time
     ("rm -r old", "~", None),
     ("rm -r ~/proj", "~", None),
