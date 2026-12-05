@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — mounts USB sticks, SD cards and external disks when plugged in.
 
 Started by osyr-automount@<partition>.service (rule 90-osyr-automount.rules),
@@ -27,8 +27,21 @@ BASE = "/run/media/osyr"
 USER_UID = USER_GID = 1000
 
 
-def sh(*args):
-    p = subprocess.run(args, capture_output=True, text=True)
+def tool(name):
+    """A program by its full path: this runs as root, and a name looked up in PATH is only as
+    safe as that PATH. Only the tests' pretend programs (OSYR_TEST_BIN, which neither sudo
+    nor systemd passes on) can come from elsewhere."""
+    fake = os.environ.get("OSYR_TEST_BIN")
+    if fake and os.access(os.path.join(fake, name), os.X_OK):
+        return os.path.join(fake, name)
+    for d in ("/usr/bin", "/usr/sbin", "/bin", "/sbin"):
+        if os.access(os.path.join(d, name), os.X_OK):
+            return os.path.join(d, name)
+    return os.path.join("/usr/bin", name)
+
+
+def sh(name, *args):
+    p = subprocess.run((tool(name), *args), capture_output=True, text=True)
     return p.returncode, p.stdout.strip()
 
 

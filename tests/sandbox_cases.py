@@ -626,7 +626,7 @@ def own_names(tmp):
         return
     # The real chat in a session, with the image's Python and procps: pgrep -x finds it by its name
     out = session(tmp, """osyr-chat </dev/null >/dev/null 2>&1 & c=$!
-        for i in $(seq 20); do [ "$(cat /proc/$c/comm)" = osyr-chat ] && break; sleep 0.5; done
+        for i in $(seq 20); do tr '\\0' ' ' < /proc/$c/cmdline | grep -q '^/usr/bin/osyr-chat' && break; sleep 0.5; done
         echo "comm=$(cat /proc/$c/comm)"; echo "args=$(tr '\\0' ' ' < /proc/$c/cmdline)"
         echo "pgrep=$(pgrep -x osyr-chat) chat=$c"; echo "python3=$(pgrep -c -x python3)"
         echo "f-python3=$(pgrep -c -f '^python3 ')"; kill $c""")

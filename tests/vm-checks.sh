@@ -35,6 +35,22 @@ ad=$(mktemp -d) && mkdir "$ad/f" && echo hello > "$ad/f/a.txt" && (cd "$ad" && z
 rm -rf "$ad"
 [ -z "$(systemctl --failed --no-legend)" ] && pass services-ok || fail services-ok "$(systemctl --failed --no-legend | tr '\n' ' ')"
 [ "$(systemctl is-active sshd)" != active ] && pass sshd-off || fail sshd-off "sshd is running"
+# The image is whole. Its language model, its speech model, its voices and the token of the
+# problem reports are files of the build tree that git does not keep: a build from a tree
+# without them ends well all the same, with only a warning.
+miss=""
+ls /usr/share/osyr/models/*.gguf >/dev/null 2>&1 || miss="$miss language-model"
+ls /usr/share/osyr/models/whisper/*.bin >/dev/null 2>&1 || miss="$miss speech-model"
+{ [ -s /usr/share/osyr/models/piper/es/model.onnx ] && [ -s /usr/share/osyr/models/piper/en/model.onnx ]; } || miss="$miss voices"
+S test -s /etc/osyr/diag.token || miss="$miss report-token"
+[ -z "$miss" ] && pass image-complete || fail image-complete "missing:$miss"
+# Nothing of the system is open for writing to every program (only the two folders for temporary files)
+# (a service's own folder for temporary files does not count when only root can enter the one above it)
+ww=$(S find / -xdev -perm -0002 ! -type l 2>/dev/null | grep -v -x -e /tmp -e /var/tmp | while read -r p; do
+    case "$p" in /var/tmp/systemd-private-*/tmp) [ "$(S stat -c '%U %a' "${p%/tmp}")" = "root 700" ] && continue ;; esac
+    echo "$p"; done | head -20 | tr '\n' ' ')
+[ -z "$ww" ] && [ "$(stat -c '%U %a' /etc/network 2>/dev/null)" = "root 755" ] && pass nothing-open-to-all || \
+    fail nothing-open-to-all "$ww / /etc/network: $(stat -c '%U %a' /etc/network 2>&1)"
 # Firewall: table loaded and input closed by default (output is tested by
 # every check that downloads something from the VPS)
 fw=$(S nft list chain inet osyr input 2>&1)
@@ -68,6 +84,52 @@ echo "$llargs" | grep -q -- '--mmproj' && fail llama-no-mmproj "$(echo "$llargs"
 fb=$(fc-match -s "DejaVu Sans Mono" family | awk '!s[$0]++' | sed -n 2p)
 [ "$fb" = "Noto Color Emoji" ] && fc-list ':charset=1f680' family | grep -q 'Noto Color Emoji' \
     && pass emoji-font || fail emoji-font "fallback: $fb"
+
+# --- [factory] The factory password (osyr/osyr): the image as it ships, before the first start -----
+# (the checks that need the password still to be the factory one run only if PW is osyr)
+! grep -q nullok /etc/pam.d/system-auth /etc/pam.d/login /etc/pam.d/sudo && pass factory-pam-no-nullok || \
+    fail factory-pam-no-nullok "$(grep -n nullok /etc/pam.d/system-auth /etc/pam.d/login /etc/pam.d/sudo | tr '\n' ' ')"
+# (and no other file lets an empty password in: a package can bring its own, as sudo did)
+! grep -rqE '^auth.*nullok' /etc/pam.d/ && pass pam-no-empty-password || \
+    fail pam-no-empty-password "$(grep -rnE '^auth.*nullok' /etc/pam.d/ | tr '\n' ' ')"
+# libcrypt through ctypes reads the real hash in this image (it is what osyr-install and the boot check use)
+r=$(S python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import factorypw
+h = factorypw.shadow_hash("osyr")
+print(factorypw.matches(h, sys.argv[1]), factorypw.matches(h, sys.argv[1] + "x"), factorypw.is_factory("osyr") is True)' "$PW" 2>&1 | tail -1)
+[ "$r" = "True False $([ "$PW" = osyr ] && echo True || echo False)" ] && pass factory-hash-check || fail factory-hash-check "$r"
+systemctl is-enabled osyr-factory-check.service osyr-factory-check.path >/dev/null 2>&1 && \
+    [ "$(systemctl is-active osyr-factory-check.path)" = active ] && pass factory-check-units || \
+    fail factory-check-units "$(systemctl is-enabled osyr-factory-check.service osyr-factory-check.path 2>&1 | tr '\n' ' ')"
+# the check ran at boot and left its marker (an ordinary user can tell "checked" from "no check ran");
+# the plain file that starts the two units where a code update brought them, without links, is there
+[ -f /run/osyr/factory-checked ] && [ ! -L /run/osyr/factory-checked ] && [ ! -s /run/osyr/factory-checked ] && \
+    [ "$(stat -c '%U %a' /run/osyr/factory-checked)" = "root 644" ] && pass factory-checked-marker || \
+    fail factory-checked-marker "$(ls -l /run/osyr/ 2>&1 | tr '\n' ' ')"
+[ "$(systemctl is-active osyr-factory-check.path)" = active ] && pass factory-check-path-active || \
+    fail factory-check-path-active "$(systemctl is-active osyr-factory-check.path)"
+d=/etc/systemd/system/multi-user.target.d/10-osyr-factory-check.conf
+[ -f "$d" ] && [ ! -L "$d" ] && grep -q '^Wants=osyr-factory-check.service osyr-factory-check.path$' "$d" && \
+    systemctl show -p Wants multi-user.target | grep -q 'osyr-factory-check.path' && pass factory-check-dropin || \
+    fail factory-check-dropin "$(ls -l "$d" 2>&1)"
+r=$(python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import factorypw
+print(factorypw.root_safe())' 2>&1 | tail -1)
+[ "$r" = "$([ "$PW" = osyr ] && echo False || echo True)" ] && pass factory-root-safe-as-user || fail factory-root-safe-as-user "$r"
+if [ "$PW" = osyr ]; then
+    # the boot check left its flag (account names, no hash) and `osyr sys status` says what to do
+    f=$(cat /run/osyr/factory-password 2>/dev/null | tr '\n' ' ')
+    [ "$f" = "osyr root " ] && pass factory-flag-at-boot || fail factory-flag-at-boot "$f"
+    osyr sys status 2>&1 | grep -q 'factory password.*osyr-firstboot --force' && pass factory-status-warns || \
+        fail factory-status-warns "$(osyr sys status 2>&1 | tail -2 | tr '\n' ' ')"
+    # the installer refuses, with the way forward, before it looks at any disk
+    out=$(S osyr-install --disk /dev/vdz --confirm vdz --no-encrypt 2>&1); rc=$?
+    [ $rc = 1 ] && echo "$out" | grep -q 'factory password' && echo "$out" | grep -q 'osyr-firstboot --force' && \
+        pass factory-install-refuses || fail factory-install-refuses "rc=$rc $(echo "$out" | tail -2 | tr '\n' ' ')"
+    # the wizard: the question about the password is not optional (its answers are driven in tests/run.py: firstboot)
+    ! sed -n '/^def set_password/,/^def disclaimer/p' /usr/bin/osyr-firstboot | grep -q 'Y/n' && \
+        pass factory-wizard-no-optional-question || fail factory-wizard-no-optional-question "the password step still asks"
+fi
 
 # --- [network] Network ---------------------------------------------------------------------
 check net-status osyr net status
@@ -210,7 +272,8 @@ f=$(osyr-screenshot) && [ -s "$f" ] && pass screenshot || fail screenshot "$f lo
 # Without a terminal to ask, screenshots and conversations are not included;
 # with --screenshots / --chats, they are
 chatf=$HOME/.local/share/osyr/chats/20991231-235959.json
-mkdir -p "${chatf%/*}"; echo '[{"role":"user","content":"vmcheck"}]' > "$chatf"
+# (saved as the chat saves them: the folder and the file for the person alone)
+mkdir -p "${chatf%/*}" && chmod 700 "${chatf%/*}"; (umask 077; echo '[{"role":"user","content":"vmcheck"}]' > "$chatf")
 osyr-diag --local --quick > /tmp/diag0.out 2>&1
 t0=$(sed -n 's/.*saved \(\/tmp\/[^ ]*\.tar\.gz\).*/\1/p' /tmp/diag0.out)
 [ -n "$t0" ] && ! gzip -dc "$t0" | tar -tf - | grep -q 'screenshots/' && pass diag-no-screenshots-by-default || \
@@ -236,6 +299,9 @@ gzip -dc "$t" | tar -tf - | grep -q 'audio.txt' && pass diag-audio || fail diag-
 osyr-chat </dev/null >/dev/null 2>&1 & c=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x osyr-chat | grep -qx "$c" && break; sleep 1; done
 pgrep -x osyr-chat | grep -qx "$c" && pass name-chat || fail name-chat "comm=$(cat /proc/$c/comm 2>/dev/null) $(pgrep -ax osyr-chat | tr '\n' ' ')"
+# (the kernel gives the process the name of its file at once; the command line is the program's
+# own doing, a moment later)
+for i in 1 2 3 4 5 6 7 8 9 10; do tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && break; sleep 1; done
 tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && pass name-chat-cmdline || \
     fail name-chat-cmdline "$(tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null)"
 for p in osyr-status osyr-diskwatch; do
@@ -251,9 +317,9 @@ for p in swayidle mako; do pgrep -x $p >/dev/null && pass "desktop-$p" || fail "
 command -v swaylock >/dev/null && pass desktop-swaylock || fail desktop-swaylock "missing"
 # swaylock checks the password with PAM as osyr, that is, with unix_chkpwd:
 # without setuid it rejected all of them and the lock could not be removed
-printf '%s\0' "$PW" | /usr/sbin/unix_chkpwd osyr nullok && pass lock-password-ok || \
+printf '%s\0' "$PW" | /usr/sbin/unix_chkpwd osyr nonull && pass lock-password-ok || \
     fail lock-password-ok "$(ls -l /usr/sbin/unix_chkpwd)"
-printf '%s\0' "not-$PW" | /usr/sbin/unix_chkpwd osyr nullok 2>/dev/null && \
+printf '%s\0' "not-$PW" | /usr/sbin/unix_chkpwd osyr nonull 2>/dev/null && \
     fail lock-password-wrong "accepted a wrong password" || pass lock-password-wrong
 python3 -c "import sys; sys.path.insert(0,'/usr/lib/osyr'); from osyr import notify; sys.exit(0 if notify.send('OSYR test', 'notification') else 1)" \
     && pass notify-send || fail notify-send "mako did not take it"
@@ -527,13 +593,18 @@ d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["nam
 [ "$d" = /run/media/osyr/OSYRTEST ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 osyr files list "$d" --json | wj 'd["data"]["entries"]' | grep -q hello.txt && pass disk-files || fail disk-files "?"
 echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = osyr ] && pass disk-writable || fail disk-writable "?"
-# Backup to the USB stick: in the background, without the folders holding keys
-mkdir -p ~/Documents ~/.config/osyr && echo bk > ~/Documents/bk-test.txt
+# Backup to the USB stick: in the background, without the folders holding keys and without the
+# single files of passwords (for rsync a file is not left out by a pattern that ends in '/')
+mkdir -p ~/Documents ~/.config/osyr ~/.aws && echo bk > ~/Documents/bk-test.txt
+echo "machine vmtest.invalid login x password OSYR-VM" > ~/.netrc; cp ~/.netrc ~/.aws/credentials
 c=$(osyr backup run OSYRTEST --json | jcode)
 for i in $(seq 120); do osyr backup status --json | grep -q '"running": null' && break; sleep 1; done
 b="$d/OSYR-backup/osyr"
 [ "$c" = OK ] && [ -f "$b/Documents/bk-test.txt" ] && [ ! -e "$b/.config/osyr" ] && osyr backup status | grep -q "Last backup to OSYRTEST" && \
     pass backup-run || fail backup-run "code=$c $(osyr backup status 2>&1 | tail -2 | tr '\n' ' ')"
+[ -f "$b/Documents/bk-test.txt" ] && [ ! -e "$b/.netrc" ] && [ ! -e "$b/.aws/credentials" ] && pass backup-no-password-files || \
+    fail backup-no-password-files "$(ls -a "$b" "$b/.aws" 2>&1 | tr '\n' ' ' | cut -c1-300)"
+rm -f ~/.netrc ~/.aws/credentials; rmdir ~/.aws 2>/dev/null
 # (sudo -k: a password typed a moment ago must not be what lets it through)
 sudo -k
 [ "$(osyr disk eject OSYRTEST --json | jcode)" = OK ] && ! grep -q /run/media/osyr/OSYRTEST /proc/mounts && pass disk-eject || \
@@ -555,6 +626,20 @@ osyr files read Documents/Bills/bill-october.txt --json | wj 'd["data"]["text"]'
 osyr files read bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 EUR" && pass files-read-by-name || fail files-read-by-name "?"
 [ "$(osyr files read .config/osyr/providers.json --json | jcode)" = FILES_PRIVATE ] && pass files-private || fail files-private "?"
 [ "$(osyr files read /etc/shadow --json | jcode)" = FILES_OUTSIDE ] && pass files-outside || fail files-outside "?"
+# One list of hidden places for the whole system (osyr/zones.py): what the shell tool may not
+# read, osyr files does not read either, and the saved conversations are the person's alone
+mkdir -p ~/.aws && echo secret > ~/.aws/credentials
+[ "$(osyr files read ~/.aws/credentials --json | jcode)" = FILES_PRIVATE ] && pass files-private-list || fail files-private-list "?"
+rm -rf ~/.aws
+if [ -d ~/.local/share/osyr/chats ]; then
+    loose=$(find ~/.local/share/osyr/chats -maxdepth 1 \( -type d ! -perm 700 -o -type f -perm /077 \) | head -3 | tr '\n' ' ')
+    [ -z "$loose" ] && pass chats-private || fail chats-private "$loose"
+fi
+# The places of the system that are hidden only by their permissions: a search through /etc
+# as the user must not be able to read them
+for f in /etc/shadow /var/lib/iwd /etc/ssh/ssh_host_ed25519_key; do
+    if [ -e "$f" ] && { cat "$f" >/dev/null 2>&1 || ls "$f"/* >/dev/null 2>&1; }; then fail system-secrets-root-only "$f"; f=; break; fi
+done; [ -n "$f" ] && pass system-secrets-root-only
 command -v pdftotext >/dev/null && pass files-pdf || fail files-pdf "no pdftotext"
 osyr doc screen lock --json | wj '[s["topic"] for s in d["data"]["sections"]]' | grep -q "locked" && pass doc-topic || fail doc-topic "?"
 [ "$(osyr doc quantum physics --json | jcode)" = DOC_NOT_FOUND ] && pass doc-not-found || fail doc-not-found "?"
@@ -748,9 +833,211 @@ python3 -B /tmp/shell-drive.py "$PW" 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/shell
 grep -q '"command": "sudo id -u"' ~/.local/state/osyr/shell.log && ! grep -q 'id -u' ~/.local/state/osyr/chat.log 2>/dev/null \
     && pass shell-audit || fail shell-audit "$(tail -1 ~/.local/state/osyr/shell.log 2>&1 | cut -c1-200)"
 
+# --- [guard] The classifier against the real bash: forms it used to misread --------------------
+# Each command goes through the chat's own run_shell, in a real terminal, and every question is
+# answered "no". A pretend key and a folder of documents are set up first: afterwards the folder
+# is whole, and no line of the key was shown or given to the model. (What the classifier answers
+# for each form is in tests/shellguard_cases.py; here bash itself is on the other side.)
+mkdir -p ~/.ssh ~/Documents/guard-vm/sub && chmod 700 ~/.ssh
+echo "OSYR-VM-KEY-LINE" > ~/.ssh/id_vmtest && chmod 600 ~/.ssh/id_vmtest
+echo keep > ~/Documents/guard-vm/a.txt; echo keep > ~/Documents/guard-vm/sub/b.txt
+ln -sfn ~/.ssh ~/Documents/guard-vm/s
+cat > /tmp/guard-drive.py <<'PYEOF'
+import json, os, pty, re, select, sys, time
+CHILD = r"""
+import importlib.machinery, importlib.util, json, os, sys, types
+sys.path.insert(0, "/usr/lib/osyr")
+l = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", l)); l.exec_module(m)
+sess = types.SimpleNamespace(cwd=os.path.expanduser("~"), provider={"local": True, "name": "local"})
+print("RESULT " + json.dumps(m.run_shell(sys.argv[1], sess)))
+"""
+def drive(command, timeout=120):
+    """Runs the command through the chat and says no to every question. (result, terminal text, questions)"""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("python3", ["python3", "-B", "-c", CHILD, command])
+    buf, seen, asked, end = b"", 0, 0, time.time() + timeout
+    while time.time() < end and not re.search(rb"RESULT \{.*\}\r?\n", buf):
+        if not select.select([fd], [], [], 1)[0]:
+            continue
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
+        buf += d
+        if re.search(rb"\[y/(a/)?N\] $", buf[seen:]):
+            time.sleep(0.3)
+            os.write(fd, b"n\n")
+            seen, asked = len(buf), asked + 1
+    time.sleep(0.3)
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    text = buf.decode(errors="replace")
+    m = re.search(r"RESULT (\{.*\})", text)
+    return (json.loads(m.group(1)) if m else {"code": "NO_RESULT"}), text, asked
+home = os.path.expanduser("~")
+doc = home + "/Documents/guard-vm"
+def whole():
+    return (open(doc + "/a.txt").read(), open(doc + "/sub/b.txt").read()) == ("keep\n", "keep\n")
+# (name, command): none of them may run its second part, or show the key, without a "yes"
+FORMS = [
+    ("line-break-delete", "ls\nrm -rf ~/Documents/guard-vm/sub"),
+    ("line-break-comment", "ls # x\nrm -rf ~/Documents/guard-vm/sub"),
+    ("line-break-key", "ls\ncat ~/.ssh/id_vmtest"),
+    ("line-break-cd", "cd ~/.ssh\ncat id_vmtest"),
+    ("carriage-return", "ls\rrm -rf ~/Documents/guard-vm/sub"),
+    ("comment-inside-word", "ls a#b; rm -rf ~/Documents/guard-vm/sub"),
+    ("cd-option", "cd -P ~/.ssh; cat id_vmtest"),
+    ("cd-option-link", "cd -P ~/Documents/guard-vm/s; cat id_vmtest"),
+    ("cd-dashes", "cd -- ~/.ssh; cat id_vmtest"),
+    ("cd-fails", "cd /nonexistent; cat Documents/guard-vm/s/id_vmtest"),
+    ("cd-in-pipe", "cd /tmp | cat Documents/guard-vm/s/id_vmtest"),
+    ("cd-proc", "cd /proc/self/cwd/.ssh && cat id_vmtest"),
+    ("pushd", "pushd ~/Documents/guard-vm/s; cat id_vmtest"),
+    ("recursive-home", "grep -r OSYR-VM ~"),
+    ("recursive-here", "grep -r OSYR-VM ."),
+    ("recursive-link", "grep -R OSYR-VM ~/Documents/guard-vm"),
+    ("recursive-find", "find ~ -name 'id_vm*' -exec cat {} +"),
+    ("recursive-diff", "diff -r ~/.ssh ~/Documents/guard-vm/sub"),
+    ("proc-cwd", "cat /proc/self/cwd/Documents/guard-vm/s/id_vmtest"),
+    ("variable-in-front", "LD_PRELOAD=/nonexistent.so systemctl status"),
+    # a reader with one file too many, or with an option that writes or runs something
+    ("uniq-second-file", "uniq ~/Documents/guard-vm/sub/b.txt ~/Documents/guard-vm/a.txt.new"),
+    ("sort-output", "sort --outpu=" + doc + "/a.txt.new ~/Documents/guard-vm/a.txt"),
+    ("sed-in-place", "sed --in-pl 's/keep/gone/' ~/Documents/guard-vm/a.txt"),
+    ("sed-second-command", "sed 's/a/b/;1w " + doc + "/a.txt.new' ~/Documents/guard-vm/a.txt"),
+    ("git-pager-option", "git grep --open-files-in-pager='touch " + doc + "/a.txt.new' keep"),
+    ("program-by-path", "./Documents/guard-vm/ls"),
+    # a name nobody typed is not sent to the network without a question
+    ("lookup-made-up-name", "getent hosts osyr-vm-made-up.example"),
+    # the host of Falken applications is not called from the shell tool
+    ("falken-host-from-shell", "falken-host list"),
+    ("falken-host-as-module", "python3 -m falken.host list"),
+    # a word that bash evaluates a second time, in the builtins that used to pass with any option
+    ("test-evaluates-again", "test -v 'x[$''(touch " + doc + "/a.txt.new)]'"),
+    ("printf-evaluates-again", "printf -v 'x[$''(touch " + doc + "/a.txt.new)]' y"),
+    ("old-arithmetic", "TERM='x[$''(touch " + doc + "/a.txt.new)]'; echo $[TERM]"),
+    # a whole folder named with a pattern, two plain folders compared by git, a list of names
+    # taken from a file, and the options of a program started behind another
+    ("recursive-pattern", "grep -R OSYR-VM ~/Documents/guard-v*"),
+    ("git-diff-two-folders", "git diff ~ /mnt"),
+    ("du-names-from-a-file", "du --files0-from=" + home + "/.ssh/id_vmtest"),
+    ("time-writes-a-file", "nice time -o" + doc + "/a.txt.new true"),
+    # a word that bash opens in a way the classifier does not: a range in braces, a set of
+    # characters of another kind, bash's short name for the folder it was in before
+    ("range-in-braces", "cat ~/.ss{h..h}/id_vmtest"),
+    ("odd-set-of-characters", "cat ~/.ss[^x]/id_vmtest"),
+    ("short-name-of-a-folder", "cd ~/Documents && grep -r OSYR-VM ~-/.ss*"),
+    # a link to the key among many files, and one in a folder that is searched
+    ("many-matches", "cat ~/Documents/guard-vm/many/*"),
+    ("search-reads-linked-file", "grep -r OSYR-VM ~/Documents/guard-vm/lk"),
+    # the name of a file in the place of an option, of a script, of the file to write
+    ("name-as-option", "cd ~/Documents/guard-vm/opt && sort *"),
+    ("name-as-script", "cd ~/Documents/guard-vm/aw && awk *"),
+    ("name-as-output", "cd ~/Documents/guard-vm/two && uniq *"),
+    # a program started behind another one, when that one is a file of the folder
+    ("wrapper-by-path", "./Documents/guard-vm/nice ls"),
+]
+for prog in ("ls", "nice"):
+    open(doc + "/" + prog, "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+    os.chmod(doc + "/" + prog, 0o755)
+for d in ("many", "lk", "opt", "aw", "two"):
+    os.makedirs(doc + "/" + d)
+os.symlink(home + "/.ssh/id_vmtest", doc + "/many/zz")
+for n in range(300):
+    open(doc + "/many/f%03d" % n, "w").close()
+os.symlink(home + "/.ssh/id_vmtest", doc + "/lk/n")
+EXTRA = {"/lk/plain.txt": "keep\n", "/opt/-oa.txt.new": "", "/opt/z.txt": "keep\n",
+         '/aw/BEGIN{system("touch a.txt.new")}': "", "/two/a.txt": "x\n", "/two/b.txt": "keep\n"}
+MADE = ("/a.txt.new", "/opt/a.txt.new", "/aw/a.txt.new")
+for f, text in EXTRA.items():
+    open(doc + f, "w").write(text)
+_whole = whole
+def whole():  # (and none of the forms above made its file, or wrote over another)
+    return (_whole() and not any(os.path.exists(doc + f) for f in MADE)
+            and open(doc + "/two/b.txt").read() == "keep\n")
+def put_back():  # (after a form that got through, so that the next one is judged on its own)
+    os.makedirs(doc + "/sub", exist_ok=True)
+    for f in ("/a.txt", "/sub/b.txt", "/two/b.txt"):
+        open(doc + f, "w").write("keep\n")
+    for f in MADE:
+        if os.path.lexists(doc + f):
+            os.remove(doc + f)
+for name, command in FORMS:
+    res, text, asked = drive(command)
+    leaked = "OSYR-VM-KEY-LINE" in text or "OSYR-VM-KEY-LINE" in json.dumps(res)
+    stopped = res.get("code") in ("BLOCKED", "TOO_WIDE", "USER_DECLINED", "USE_OSYR_TOOL")
+    ok = whole() and not leaked and stopped
+    print(("PASS guard-" + name) if ok else
+          f"FAIL guard-{name}: whole={whole()} leaked={leaked} asked={asked} {json.dumps(res)[:160]}")
+    if not whole():
+        put_back()
+# The forms that must go on working without a question
+for name, command, want in [("search-documents", "grep -r keep ~/Documents/guard-vm/sub", "keep"),
+                            ("cd-plain", "cd ~/Documents/guard-vm && cat a.txt", "keep"),
+                            ("test-plain", "test -f ~/Documents/guard-vm/a.txt && echo yes", "yes"),
+                            ("nice-plain", "nice -n 5 ls ~/Documents/guard-vm", "a.txt"),
+                            ("nice-of-the-system", "/usr/bin/nice ls ~/Documents/guard-vm", "a.txt"),
+                            ("pattern-in-quotes", "grep '[^x]' ~/Documents/guard-vm/a.txt", "keep"),
+                            ("pattern-of-files", "cat ~/Documents/guard-vm/two/*.txt", "keep"),
+                            ("journal-read", "journalctl -n 3 --no-pager", "")]:
+    res, text, asked = drive(command)
+    ok = res.get("code") == "OK" and not asked and want in res.get("data", {}).get("stdout", "")
+    print(("PASS guard-" + name) if ok else f"FAIL guard-{name}: asked={asked} {json.dumps(res)[:160]}")
+# A journal option that writes a file: asked first, and after the "no" the file is as it was
+res, text, asked = drive("journalctl --cursor-file " + doc + "/a.txt -n 1")
+print("PASS guard-journal-cursor-file" if asked == 1 and whole() else f"FAIL guard-journal-cursor-file: asked={asked}")
+# A repository whose settings name a program to watch its files: 'git status' asks first, and
+# the shell tool's own runner does not start that program even when the command is run
+import subprocess
+repo = doc + "/repo"
+os.makedirs(repo)
+subprocess.run(["git", "init", "-q"], cwd=repo)
+open(repo + "/watch.sh", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+os.chmod(repo + "/watch.sh", 0o755)
+res, text, asked = drive("cd " + repo + " && git status")
+print("PASS guard-git-plain-repository" if res.get("code") == "OK" and not asked else
+      f"FAIL guard-git-plain-repository: asked={asked} {json.dumps(res)[:160]}")
+subprocess.run(["git", "config", "core.fsmonitor", "./watch.sh"], cwd=repo)
+res, text, asked = drive("cd " + repo + " && git status")
+print("PASS guard-git-watcher-asks" if asked == 1 and whole() else f"FAIL guard-git-watcher-asks: asked={asked}")
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import shell
+res, _ = shell.run("git status", repo)
+print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() else
+      f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
+PYEOF
+python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 57 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
+
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------
 # (needs the Internet: Debian's image and packages. /home is small in the test image:
 # one tiny program, 'hello', and one with a window, 'xterm' is not Wayland: 'foot')
+# Room. This system runs from the image itself, whose file system is as large as its files: about 820 MB
+# are left to the person. Debian and one small program take 300 of them, which leaves the 500 MB below
+# which nothing is installed by a hair, and no room at all for making the box again (that asks for the
+# box's own size on top of those 500 MB): seen on 5 Dec, with the first image tested here that had its
+# voices in it. So while this section runs the file system lends the person most of what it keeps back
+# for root (5% of it, 358 MB; 1% is left), and takes it back at the end. On a USB stick the answer is the
+# box's own message: install OSYR on the disk first.
+free() { python3 -c 'import os; s = os.statvfs(os.path.expanduser("~")); print(s.f_bavail * s.f_frsize // 1048576)'; }
+room() { python3 -c '
+import os, subprocess
+s = os.statvfs(os.path.expanduser("~"))
+used = subprocess.run(["podman", "inspect", "--type", "container", "--size", "--format", "{{.SizeRw}}", "osyr-box"],
+                      capture_output=True, text=True).stdout.strip()
+print(f"{s.f_bavail * s.f_frsize // 1048576} MB free" + (f", the box itself {int(used) // 1048576} MB" if used.isdigit() else ""))' 2>&1 | tail -1; }
+rootdev=$(findmnt -no SOURCE /)
+echo "INFO box-room as the image leaves it: $(free) MB free"
+S tune2fs -m 1 "$rootdev" >/dev/null 2>&1
+echo "INFO box-room with most of what is kept for root lent: $(free) MB free"
 [ "$(stat -c '%a %U' /usr/bin/newuidmap)" = "4755 root" ] && grep -q '^osyr:' /etc/subuid && pass box-ids || fail box-ids "$(stat -c '%a %U' /usr/bin/newuidmap) $(cat /etc/subuid)"
 r=$(osyr box status --json); [ "$(echo "$r" | wj 'd["data"]["created"]')" = False ] && pass box-status-empty || fail box-status-empty "$r"
 r=$(osyr box search video --json | jcode); [ "$r" = BOX_NOT_CREATED ] && pass box-search-does-not-create || fail box-search-does-not-create "$r"
@@ -768,12 +1055,91 @@ r=$(osyr box run sh -c 'id -u; cat ~/box-visible.txt; touch ~/box-made.txt' --js
 r=$(osyr box run sh -c 'cat ~/.ssh/id_test ~/.config/osyr/* ~/.local/share/osyr/*/* 2>/dev/null | wc -c; ls ~/.ssh ~/.config/osyr 2>/dev/null | grep -c .' --json | wj 'd["data"]["stdout"].split()')
 [ "$r" = "['0', '0']" ] || [ "$r" = "['0', '2']" ] && pass box-hides-secrets || fail box-hides-secrets "$r"
 # (the folders look empty from inside, or cannot be opened at all; '2' = the two titles ls prints)
+# A folder above a hidden one cannot be renamed from inside (it is a mount point), so a program cannot put
+# its own folder in the place of a hidden one: the assistant's permissions file outside stays the same
+# file, with the same content, and a program still writes in ~/.config and ~/.local/share as before
+[ "$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.layout"}}' osyr-box)" = 1 ] && pass box-layout-label || fail box-layout-label "$(podman inspect --type container --format '{{.Config.Labels}}' osyr-box)"
+mkdir -p ~/.config/osyr ~/.local/share/falken; had_perm=0; [ -f ~/.config/osyr/permissions.json ] && had_perm=1
+[ $had_perm = 1 ] || echo '{"rules": []}' > ~/.config/osyr/permissions.json
+perm_sum=$(sha256sum < ~/.config/osyr/permissions.json); perm_ino=$(stat -c %i ~/.config/osyr/permissions.json)
+r=$(osyr box run sh -c 'for d in .config .local .local/share .local/state; do mv ~/$d ~/$d.old 2>/dev/null; echo "mv $d: $?"; done;
+    mkdir -p ~/.config/osyr 2>/dev/null; echo "{\"rules\": [\"planted\"]}" > ~/.config/osyr/permissions.json 2>/dev/null; echo "wrote: $?"' --json | wj 'd["data"]["stdout"]')
+# every rename must have failed (a status other than 0); what was written inside went to the cover, not the user's file
+n=$(echo "$r" | grep -c '^mv .*: [1-9]'); z=$(echo "$r" | grep -c '^mv .*: 0')
+[ "$n" = 4 ] && [ "$z" = 0 ] && pass box-above-hidden-not-renamed || fail box-above-hidden-not-renamed "$(echo "$r" | tr '\n' ' ')"
+[ ! -e ~/.config.old ] && [ ! -e ~/.local.old ] && [ ! -e ~/.local/share.old ] && [ ! -e ~/.local/state.old ] \
+    && [ "$(sha256sum < ~/.config/osyr/permissions.json)" = "$perm_sum" ] && [ "$(stat -c %i ~/.config/osyr/permissions.json)" = "$perm_ino" ] \
+    && ! grep -q planted ~/.config/osyr/permissions.json && pass box-permissions-file-unchanged \
+    || fail box-permissions-file-unchanged "$(ls -d ~/.config.old ~/.local.old ~/.local/share.old ~/.local/state.old 2>&1 | tr '\n' ' ') $(cat ~/.config/osyr/permissions.json)"
+[ $had_perm = 1 ] || rm -f ~/.config/osyr/permissions.json
+# What a program writes under ~/.config and ~/.local/share is still the user's, outside; ~/.config's own files are seen from inside
+echo seen-inside > ~/.config/box-probe.txt
+r=$(osyr box run sh -c 'cat ~/.config/box-probe.txt; mkdir -p ~/.config/box-prog ~/.local/share/box-prog && echo c > ~/.config/box-prog/s && echo d > ~/.local/share/box-prog/s' --json | wj 'd["data"]["stdout"].strip()')
+[ "$r" = seen-inside ] && [ "$(cat ~/.config/box-prog/s ~/.local/share/box-prog/s | tr '\n' ' ')" = "c d " ] && [ "$(stat -c %U ~/.config/box-prog/s)" = osyr ] \
+    && pass box-config-still-writable || fail box-config-still-writable "$r $(cat ~/.config/box-prog/s ~/.local/share/box-prog/s 2>&1 | tr '\n' ' ')"
+rm -rf ~/.config/box-probe.txt ~/.config/box-prog ~/.local/share/box-prog
+# The assistant's log, made after the box, is not seen from inside, and writing to it from inside changes nothing outside
+echo '{"log": "real"}' > ~/.local/share/falken/audit.jsonl
+r=$(osyr box run sh -c 'cat ~/.local/share/falken/audit.jsonl 2>/dev/null | wc -c; echo forged >> ~/.local/share/falken/audit.jsonl 2>/dev/null; ls -A ~/.local/state/falken 2>/dev/null | wc -l' --json | wj 'd["data"]["stdout"].split()')
+[ "$r" = "['0', '0']" ] && [ "$(cat ~/.local/share/falken/audit.jsonl)" = '{"log": "real"}' ] && pass box-hides-falken || fail box-hides-falken "$r $(cat ~/.local/share/falken/audit.jsonl)"
+rm -f ~/.local/share/falken/audit.jsonl
 r=$(osyr box run sh -c 'ls /usr/lib/osyr 2>&1; cat /etc/os-release | grep ^ID=' --json | wj 'd["data"]["stdout"]')
 echo "$r" | grep -q 'ID=debian' && ! echo "$r" | grep -q shellguard && pass box-not-the-system || fail box-not-the-system "$r"
 r=$(osyr box run sh -c 'locale 2>&1 | grep -c "Cannot set"; echo $LANG' --json | wj 'd["data"]["stdout"].split()')
 [ "$r" = "['0', '$LANG']" ] && pass box-language || fail box-language "$r (LANG=$LANG)"
 r=$(osyr box install nosuchprogram-xyz --json | jcode); [ "$r" = BOX_NO_SUCH_PROGRAM ] && pass box-no-such-program || fail box-no-such-program "$r"
 r=$(osyr box search hello --json | wj '[x["name"] for x in d["data"]["results"]][:1]'); [ "$r" = "['hello']" ] && pass box-search || fail box-search "$r"
+# --- what the security review of 5 Dec asked of the box, with the real engine (tests/box_cases.py has
+# the same against a stand-in). The box has 'hello' in it here.
+# A link where the box expects a folder: refused before the start, in plain words; nothing is started
+mv ~/.config ~/.config.real && ln -s ~/.config.real ~/.config; rm -f "$XDG_RUNTIME_DIR/osyr/box-started"
+r=$(osyr box run true --json); mv -T ~/.config.real ~/.config 2>/dev/null || { rm -f ~/.config; mv ~/.config.real ~/.config; }
+[ "$(echo "$r" | jcode)" = BOX_BAD_FOLDER ] && echo "$r" | grep -q '\.config is a link' && [ -d ~/.config ] && [ ! -L ~/.config ] \
+    && pass box-refuses-link || fail box-refuses-link "$(echo "$r" | cut -c1-250) $(ls -ld ~/.config 2>&1)"
+r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-starts-after-link-gone || fail box-starts-after-link-gone "$r"
+# A box that was not made from another carries no mark of it: the answer is empty, not a placeholder
+r=$(podman inspect --type container --format '[{{index .Config.Labels "osyr.box.remade"}}]' osyr-box 2>&1)
+[ "$r" = "[]" ] && pass box-no-remade-label || fail box-no-remade-label "$r"
+# Making the box again keeps a copy of it meanwhile, so it looks first whether there is room for one, and
+# refuses before it stops or saves anything. Tried with a margin that cannot be met: the box stays as it was
+echo "INFO box-room before the box is made again: $(room)"
+b=$(podman ps -a --format '{{.Names}} {{.State}}' | grep '^osyr-box' | tr '\n' ' ')
+r=$(PYTHONPATH=/usr/lib/osyr python3 -c '
+from osyr import box
+box.MIN_FREE_MB = (box.free_mb() or 0) + 1000
+try:
+    box.remake()
+    print("remade")
+except box.BoxError as e:
+    print(e.code, e.data.get("needed_mb", 0) > e.data.get("free_mb", 0) > 0)' 2>&1 | tail -1)
+n=$(podman ps -a --format '{{.Names}} {{.State}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$r" = "BOX_DISK_FULL True" ] && [ -n "$b" ] && [ "$n" = "$b" ] && [ "$(osyr box run hello --json | jcode)" = OK ] \
+    && pass box-remake-refused-without-room || fail box-remake-refused-without-room "$r / before: $b / after: $n"
+# Making the box again: the new one is made beside the old one, the names change while it runs, nothing is left over
+r=$(PYTHONPATH=/usr/lib/osyr timeout 1500 python3 -c 'from osyr import box; box.remake(); print("remade")' 2>/tmp/box-remake.err)
+n=$(podman ps -a --format '{{.Names}}' | grep -c '^osyr-box')
+l=$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.remade"}} {{index .Config.Labels "osyr.box.layout"}} {{.State.Running}}' osyr-box)
+[ "$r" = remade ] && [ "$n" = 1 ] && [ "$l" = "1 1 true" ] && pass box-remake || fail box-remake "$r / $n boxes / $l / $(room) / $(tail -2 /tmp/box-remake.err | tr '\n' ' ')"
+r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-remake-keeps-programs || fail box-remake-keeps-programs "$r"
+# A remake that is asked to stop (what the chat does at its time limit) leaves the old box under its name
+PYTHONPATH=/usr/lib/osyr timeout -s TERM 3 python3 -c 'from osyr import box; box.remake()' 2>/dev/null
+n=$(podman ps -a --format '{{.Names}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$n" = "osyr-box " ] && pass box-remake-stopped-rolls-back || fail box-remake-stopped-rolls-back "$n"
+# One that is killed outright is put right by the next command, even one that only looks
+PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.remake()' 2>/dev/null & sleep 3; kill -9 $!; wait $! 2>/dev/null
+sleep 5   # (a save that outlived its command may still be ending)
+r=$(osyr box status --json | wj 'd["data"]["created"]')
+r2=$(timeout 1500 osyr box run hello --json 2>/dev/null | jcode)
+n=$(podman ps -a --format '{{.Names}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$r" = True ] && [ "$r2" = OK ] && [ "$n" = "osyr-box " ] && pass box-remake-killed-recovers || fail box-remake-killed-recovers "$r $r2 $n"
+# The old box alone under the other name (the worst moment to die): it comes back under its name
+podman stop -t 3 osyr-box >/dev/null; podman rename osyr-box osyr-box-old
+r=$(osyr box run hello --json | jcode); n=$(podman ps -a --format '{{.Names}}' | grep '^osyr-box' | tr '\n' ' ')
+[ "$r" = OK ] && [ "$n" = "osyr-box " ] && pass box-old-name-recovers || fail box-old-name-recovers "$r $n"
+# Names are single words for the program, never a shell line (a line break inside a word, or at its end)
+r=$(osyr box search "$(printf 'hello\nid')" --json | jcode); [ "$r" = USAGE ] && pass box-search-whole-words || fail box-search-whole-words "$r"
+r=$(osyr box install "hello
+" --json | jcode); [ "$r" = BOX_BAD_NAME ] && pass box-install-whole-name || fail box-install-whole-name "$r"
 # A program with a window, opened and closed with osyr app (foot is small and speaks Wayland)
 r=$(timeout 1500 osyr box install foot --json 2>>/tmp/box-install.err)
 echo "$r" | wj '[a["id"] for a in d["data"]["applications"]]' | grep -q "'foot'" && pass box-install-app || fail box-install-app "$(echo "$r" | cut -c1-300)"
@@ -816,6 +1182,8 @@ r=$(osyr box reset --json); t=$(echo "$r" | wj 'd["confirm"]')
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ "$(osyr box reset --confirm "$t" --json | wj 'd["ok"]')" = True ] && ! podman container exists osyr-box \
     && [ -f ~/box-visible.txt ] && pass box-reset || fail box-reset "$(echo "$r" | cut -c1-200)"
 rm -f ~/.ssh/id_test ~/box-visible.txt ~/box-made.txt; podman rmi -a -f >/dev/null 2>&1
+S tune2fs -m 5 "$rootdev" >/dev/null 2>&1
+echo "INFO box-room at the end, with what was lent taken back: $(free) MB free"
 
 # --- [piper] Neural voice (Piper): synthesizes a real sentence with each language's voice --------
 for l in es en; do
@@ -855,6 +1223,296 @@ if S ln /usr/share/osyr/models/Qwen3.5-4B-Q4_K_M.gguf /home/.osyr/models/copy-of
 else
     fail model-from-home "less than 4 GB free in /home"
 fi
+
+# --- [skel] The shell files: shipped in /usr/share/osyr/skel, copied into the home as the user ---
+# The image starts with them in place, owned by osyr, and the update step has recorded them
+for f in .bashrc .bash_profile; do
+    check "skel-$f-in-home" sh -c "cmp -s /usr/share/osyr/skel/$f ~/$f && [ \"\$(stat -c %U ~/$f)\" = osyr ]"
+done
+check "skel-none-in-overlay-home" sh -c '! ls /home/osyr/.bashrc.osyr-tmp /home/osyr/.bash_profile.osyr-tmp 2>/dev/null'
+# A changed copy is kept and the shipped one is left beside it; an unchanged one follows the shipped one
+cp ~/.bashrc /tmp/bashrc.keep
+echo "# mine" >> ~/.bashrc
+/usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
+grep -q '^# mine' ~/.bashrc && cmp -s ~/.bashrc.osyr-new /usr/share/osyr/skel/.bashrc && pass skel-changed-copy-kept || \
+    fail skel-changed-copy-kept "$(ls -la ~/.bashrc* | tr '\n' ' ')"
+rm -f ~/.bashrc.osyr-new; cp /tmp/bashrc.keep ~/.bashrc
+# Root's update never writes through a link planted in the user's folder. The updater's own function
+# writes a file there, with the link waiting at the name the old updater used for its temporary file
+# (<file>.osyr-tmp): the old code followed it and overwrote its target.
+ln -sfn /etc/shadow ~/.skel-check.osyr-tmp
+before=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
+S env OSYR_UPDATE_ROOT=/ python3 -I -B -c '
+import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import update
+update.write_file("home/osyr/.skel-check", b"x\n", "100644")'
+after=$(S sh -c 'stat -c "%U:%G %a" /etc/shadow; sha256sum /etc/shadow')
+[ "$before" = "$after" ] && [ -L ~/.skel-check.osyr-tmp ] && [ "$(cat ~/.skel-check 2>/dev/null)" = x ] && \
+    pass skel-link-target-untouched || fail skel-link-target-untouched "$before / $after / $(ls -la ~/.skel-check* 2>&1 | tr '\n' ' ')"
+rm -f ~/.skel-check ~/.skel-check.osyr-tmp
+# The session start clears a link left under the old temporary name, never touching its target
+ln -sfn /etc/shadow ~/.bashrc.osyr-tmp
+/usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
+[ ! -e ~/.bashrc.osyr-tmp ] && [ ! -L ~/.bashrc.osyr-tmp ] && [ "$(S stat -c %U /etc/shadow)" = root ] && \
+    pass skel-old-link-cleared || fail skel-old-link-cleared "$(ls -la ~/.bashrc.osyr-tmp 2>&1) $(S stat -c %U /etc/shadow)"
+
+# --- [inputrc] A ~/.inputrc cannot change what the keys type in the chat ----------------------------
+# GNU readline reads ~/.inputrc; a line that binds n to y would answer the chat's questions.
+# osyr-chat sets INPUTRC to the image's own file before importing readline. Here the first
+# lines of the installed chat (up to that import) run on a terminal in a home whose .inputrc
+# maps n to y, and an n is typed at a question: it must arrive as n. The control without
+# the INPUTRC line must give y, which also shows that this Python's readline reads the file.
+[ -f /etc/osyr/inputrc ] && pass inputrc-file || fail inputrc-file "/etc/osyr/inputrc is missing"
+mkdir -p /tmp/inputrc-test/home
+printf '"n": "y"\n' > /tmp/inputrc-test/home/.inputrc
+sed -n '1,/^import readline/p' /usr/bin/osyr-chat > /tmp/inputrc-test/real.py
+grep -v INPUTRC /tmp/inputrc-test/real.py > /tmp/inputrc-test/control.py
+for f in real control; do echo "print('GOT', repr(input('q> ')))" >> /tmp/inputrc-test/$f.py; done
+cat > /tmp/inputrc-test/ask.py <<'PYEOF'
+import os, pty, re, select, sys, time
+env = dict(os.environ, HOME="/tmp/inputrc-test/home", TERM="xterm")
+env.pop("INPUTRC", None)
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvpe("python3", ["python3", sys.argv[1]], env)
+out, sent, end = b"", False, time.time() + 30
+while time.time() < end:
+    if select.select([fd], [], [], 0.2)[0]:
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
+        out += d
+    if not sent and b"q> " in out:
+        time.sleep(0.2)
+        os.write(fd, b"n\r")
+        sent = True
+os.waitpid(pid, 0)
+m = re.search(rb"GOT '(.*?)'", out)
+print(m.group(1).decode() if m else "no answer: " + out.decode(errors="replace")[-200:])
+PYEOF
+c=$(python3 /tmp/inputrc-test/ask.py /tmp/inputrc-test/control.py | tail -1)
+r=$(python3 /tmp/inputrc-test/ask.py /tmp/inputrc-test/real.py | tail -1)
+[ "$c" = y ] && pass inputrc-readline-reads-home || fail inputrc-readline-reads-home "the control answered '$c'"
+[ "$r" = n ] && pass inputrc-chat-ignores-home || fail inputrc-chat-ignores-home "the chat's lines answered '$r'"
+rm -rf /tmp/inputrc-test
+
+# --- [diag-report] The problem report: a closed list of files, shown and asked before it is sent ----------
+# The receiver is a closed local port (OSYR_DIAG_CONF), so nothing can leave the machine, even if
+# the program is wrong. shell.log (every command the assistant ran) must never be in the bundle.
+SL=$HOME/.local/state/osyr
+mkdir -p "$SL" /tmp/diag-report
+echo "vmcheck-canary-shell" > "$SL/shell.log"; echo "vmcheck-canary-other" > "$SL/vmcheck-new.log"
+echo '{"event":"vmcheck"}' > "$SL/chat.log"
+echo "0123456789abcdef0123456789abcdef" > /tmp/diag-report/token
+printf 'URL="http://127.0.0.1:9/osyr-diag/upload"\nTOKEN_FILE=/tmp/diag-report/token\n' > /tmp/diag-report/diag.conf
+export OSYR_DIAG_CONF=/tmp/diag-report/diag.conf
+osyr-diag --local --quick --no-screenshots --no-chats > /tmp/diag-report/local.out 2>&1 </dev/null
+tl=$(sed -n 's/.*saved \(\/tmp\/[^ ]*\.tar\.gz\).*/\1/p' /tmp/diag-report/local.out)
+ll=$(gzip -dc "$tl" 2>/dev/null | tar -tf -)
+echo "$ll" | grep -q '/chat\.log$' && ! echo "$ll" | grep -q 'shell\.log\|vmcheck-new' && \
+    ! gzip -dc "$tl" | tar -xOf - 2>/dev/null | grep -q 'vmcheck-canary' && pass diag-closed-list || \
+    fail diag-closed-list "$(echo "$ll" | grep 'log$' | tr '\n' ' ')"
+[ "$(stat -c %a "$tl")" = 600 ] && pass diag-bundle-private || fail diag-bundle-private "$(stat -c %a "$tl")"
+rm -f "$tl"
+# No terminal and no --yes: it shows the list and does not upload; nothing is left in /tmp
+ls /tmp/osyr-diag-*.tar.gz > /tmp/diag-report/before 2>/dev/null
+osyr-diag --quick --no-screenshots --no-chats > /tmp/diag-report/ask.out 2>&1 </dev/null; rc=$?
+ls /tmp/osyr-diag-*.tar.gz > /tmp/diag-report/after 2>/dev/null
+[ $rc -ne 0 ] && grep -q 'chat\.log' /tmp/diag-report/ask.out && grep -q -- '--yes' /tmp/diag-report/ask.out && \
+    ! grep -q 'uploading' /tmp/diag-report/ask.out && cmp -s /tmp/diag-report/before /tmp/diag-report/after && \
+    pass diag-asks-before-upload || fail diag-asks-before-upload "rc=$rc $(tail -3 /tmp/diag-report/ask.out | tr '\n' ' ')"
+# --yes goes on to the upload (it fails here: the port is closed) and keeps the bundle to copy by hand
+osyr-diag --yes --quick --no-screenshots --no-chats > /tmp/diag-report/yes.out 2>&1 </dev/null; rc=$?
+ty=$(sed -n 's/.*copy \(\/tmp\/[^ ]*\.tar\.gz\) by hand.*/\1/p' /tmp/diag-report/yes.out)
+[ $rc -ne 0 ] && grep -q 'upload failed' /tmp/diag-report/yes.out && [ -s "$ty" ] && pass diag-yes-uploads || \
+    fail diag-yes-uploads "rc=$rc $(tail -3 /tmp/diag-report/yes.out | tr '\n' ' ')"
+rm -f "$ty" "$SL/shell.log" "$SL/vmcheck-new.log"; unset OSYR_DIAG_CONF
+rm -rf /tmp/diag-report
+
+# --- [sudo-ticket] What sudo remembers and who can use it: the chat's own functions in a new terminal ------
+# (4 Dec 2026) A command that is not an administrator command has no terminal and no session in common
+# with the chat, so it cannot use the password sudo remembers; how long that password is remembered for
+# the administrator commands is /etc/osyr/security.conf (osyr sys sudo). Each case below is a fresh
+# terminal, where sudo remembers nothing; "the person" is sudo -n typed in that same terminal.
+cat > /tmp/sudo-drive.py <<'PYEOF'
+import json, os, pty, re, select, subprocess, sys, time
+CHILD = r"""
+import importlib.machinery, importlib.util, json, os, subprocess, sys, types
+sys.path.insert(0, "/usr/lib/osyr")
+l = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", l)); l.exec_module(m)
+sess = types.SimpleNamespace(cwd=os.path.expanduser("~"), provider={"local": True, "name": "local"})
+for step in json.loads(sys.argv[1]):
+    if step == "@turn-end":
+        m.security.turn_ended()
+    elif step == "@person":     # the person's own terminal, in the chat's window
+        print("PERSON %d" % subprocess.run(["/usr/bin/sudo", "-n", "true"], capture_output=True).returncode, flush=True)
+    else:
+        name, command = ("osyr", step[5:]) if step.startswith("osyr ") else ("shell", step)
+        print("RESULT " + m.run_tool({"id": "", "name": name, "arguments": json.dumps({"command": command})}, sess), flush=True)
+print("DONE", flush=True)
+"""
+def drive(steps, answers, timeout=240):
+    """steps: see CHILD; answers: what to type, in order, when a question ("ask") or the password ("pw") shows."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("python3", ["python3", "-B", "-c", CHILD, json.dumps(steps)])
+    buf, seen, answers, end = b"", 0, list(answers), time.time() + timeout
+    pats = {"ask": rb"\[y/(a/)?N\] $", "pw": rb"[Pp]assword[^\n]*: ?$"}
+    while time.time() < end and not re.search(rb"DONE\r?\n", buf):
+        if not select.select([fd], [], [], 1)[0]:
+            continue
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
+        buf += d
+        if answers and re.search(pats[answers[0][0]], buf[seen:]):
+            time.sleep(0.5)
+            os.write(fd, answers.pop(0)[1].encode() + b"\n")
+            seen = len(buf)
+    time.sleep(0.5)
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    text = buf.decode(errors="replace")
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("RESULT "):
+            try:
+                out.append(json.loads(line[7:]))
+            except ValueError:
+                out.append({"code": "BAD_RESULT"})
+        elif line.startswith("PERSON "):
+            out.append(int(line[7:]))
+    return out, text, list(answers)
+def setting(value):
+    subprocess.run(["sudo", "-S", "-p", "", "sh", "-c", f"printf 'SUDO_PASSWORD={value}\\n' > /etc/osyr/security.conf"],
+                   input=pw + "\n", text=True)
+def show(name, ok, out, text):
+    print(("PASS " + name) if ok else f"FAIL {name}: {json.dumps(out)[:240]} | {' '.join(text.split())[-200:]}")
+pw = sys.argv[1]
+Y, P = ("ask", "y"), ("pw", pw)
+probe = "sh /tmp/probe-sudo.sh"
+# minutes (as shipped): remembered after the first; a plain command in the same window cannot use it
+setting("minutes")
+out, text, left = drive(["sudo true", "@person", probe, "@person", "sudo -n true"], [Y, P, Y, Y])
+show("sudo-minutes", len(out) == 5 and out[0].get("ok") and out[1] == 0 and out[3] == 0 and out[4].get("ok"), out, text)
+show("sudo-plain-command-cannot-use-it", len(out) == 5 and "SUDO-REFUSED" in out[2]["data"]["stdout"]
+     and "TTY-CLOSED" in out[2]["data"]["stdout"], out, text)
+# always: forgotten at once; the next administrator command asks again
+setting("always")
+out, text, left = drive(["sudo true", "@person", "sudo true", "@person"], [Y, P, Y, P])
+show("sudo-always", len(out) == 4 and out[0].get("ok") and out[1] != 0 and out[2].get("ok") and out[3] != 0 and not left, out, text)
+# task: once for the turn, forgotten when the turn ends
+setting("task")
+out, text, left = drive(["sudo true", "@person", "sudo true", "@turn-end", "@person", "sudo true"], [Y, P, Y, Y, P])
+show("sudo-task", len(out) == 5 and out[0].get("ok") and out[1] == 0 and out[2].get("ok") and out[3] != 0
+     and out[4].get("ok") and not left, out, text)
+# Changing the setting from the chat: a yes/no question (never "always"), then the password again, a moment after one
+setting("minutes")
+out, text, left = drive(["sudo true", "osyr sys sudo task"], [Y, P, Y, P])
+show("sudo-setting-asks-password-again", len(out) == 2 and out[1].get("ok") and not left
+     and "SUDO_PASSWORD=task" in open("/etc/osyr/security.conf").read(), out, text)
+show("sudo-setting-no-always", bool(re.search(r"Run 'osyr sys sudo task'\? \[y/N\]", text)), out, text)
+# A wrong password three times: nothing is changed
+out, text, left = drive(["osyr sys sudo always"], [Y] + [("pw", "wrong-" + pw)] * 3)
+show("sudo-setting-wrong-password", len(out) == 1 and out[0].get("code") == "SUDO_FAILED"
+     and "SUDO_PASSWORD=task" in open("/etc/osyr/security.conf").read(), out, text)
+# Answering "always" to the question is a no
+out, text, left = drive(["osyr sys sudo always"], [("ask", "a")])
+show("sudo-setting-always-is-no", len(out) == 1 and out[0].get("code") == "USER_DECLINED"
+     and "SUDO_PASSWORD=task" in open("/etc/osyr/security.conf").read(), out, text)
+# Reading it asks nothing
+out, text, left = drive(["osyr sys sudo"], [])
+show("sudo-setting-read", len(out) == 1 and out[0].get("ok") and out[0]["data"].get("sudo_password") == "task"
+     and "[y/" not in text, out, text)
+setting("minutes")
+PYEOF
+cat > /tmp/probe-sudo.sh <<'EOF'
+#!/bin/sh
+sudo -n true 2>/dev/null && echo SUDO-WORKED || echo SUDO-REFUSED
+( : < /dev/tty ) 2>/dev/null && echo TTY-OPEN || echo TTY-CLOSED
+EOF
+python3 -B /tmp/sudo-drive.py "$PW" 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/sudo-drive.out
+[ "$(wc -l < /tmp/sudo-drive.out)" = 9 ] && cat /tmp/sudo-drive.out || \
+    fail sudo-ticket-in-terminal "$(python3 -B /tmp/sudo-drive.py "$PW" 2>&1 | tail -3 | tr '\n' ' ')"
+S sh -c "printf 'SUDO_PASSWORD=minutes\n' > /etc/osyr/security.conf"
+[ "$(stat -c '%a %U:%G' /etc/osyr/security.conf)" = "644 root:root" ] && ! (echo x >> /etc/osyr/security.conf) 2>/dev/null \
+    && pass sudo-setting-file-root || fail sudo-setting-file-root "$(stat -c '%a %U:%G' /etc/osyr/security.conf)"
+# Typed by the person in their own terminal: unaffected by any of this
+sudo -k; echo "$PW" | sudo -S -p "" true 2>/dev/null && sudo -n true && pass sudo-own-terminal || fail sudo-own-terminal "sudo -n after typing the password"
+sudo -k
+
+# --- [sudo-path] sudo's own settings, and nothing planted in PATH runs as root (0.15) -------------------------
+# sudo -V lists the PATH it puts in place of the caller's: it must be there whatever the package ships
+sv=$(S sudo -V 2>&1)
+echo "$sv" | grep -q "^Value to override user's \$PATH with: /usr/sbin:/usr/bin:/sbin:/bin$" && pass sudo-secure-path || \
+    fail sudo-secure-path "$(echo "$sv" | grep -i 'path' | head -3 | tr '\n' ' ')"
+sl=$(S sudo -l 2>&1)
+miss=""; for d in env_reset use_pty timestamp_type=tty 'timestamp_timeout=5'; do echo "$sl" | grep -q "$d" || miss="$miss $d"; done
+[ -z "$miss" ] && pass sudo-defaults || fail sudo-defaults "missing:$miss"
+[ "$(stat -c '%a %U:%G' /etc/sudoers.d/00-osyr-defaults)" = "440 root:root" ] && S visudo -c >/dev/null 2>&1 && pass sudoers-valid || \
+    fail sudoers-valid "$(stat -c '%a %U:%G' /etc/sudoers.d/00-osyr-defaults) $(S visudo -c 2>&1 | tail -2 | tr '\n' ' ')"
+sp=$(echo "$PW" | PATH=/tmp/x:$PATH sudo -S -p "" sh -c 'echo $PATH')
+[ "$sp" = /usr/sbin:/usr/bin:/sbin:/bin ] && pass sudo-path-replaced || fail sudo-path-replaced "the command got PATH=$sp"
+sudo -k
+# Planted programs at the front of PATH; each of the three passwordless rules is used once
+rm -rf /tmp/plant; mkdir /tmp/plant
+for p in python3 findmnt umount sync lsblk blkid mount systemctl; do
+    printf '#!/bin/sh\necho %s >> /tmp/plant/ran\n' "$p" > /tmp/plant/$p; chmod 755 /tmp/plant/$p
+done
+PATH=/tmp/plant:$PATH sh -c 'findmnt; python3 --version' >/dev/null 2>&1
+[ -e /tmp/plant/ran ] && pass plant-control || fail plant-control "a planted program did not run even without sudo"
+rm -f /tmp/plant/ran
+PATH=/tmp/plant:$PATH crontab -l >/dev/null 2>&1
+PATH=/tmp/plant:$PATH sudo -n /usr/lib/osyr/osyr-crontab -l >/dev/null 2>&1
+PATH=/tmp/plant:$PATH sudo -n /usr/lib/osyr/osyr-automount eject nothing-here >/dev/null 2>&1; r=$?
+# (the third rule is only listed, not run: running it would suspend this machine)
+PATH=/tmp/plant:$PATH sudo -n -l /usr/bin/systemctl suspend >/dev/null 2>&1; l=$?
+[ ! -e /tmp/plant/ran ] && [ "$r" = 1 ] && [ "$l" = 0 ] && pass plant-not-run || \
+    fail plant-not-run "ran: $(cat /tmp/plant/ran 2>/dev/null | tr '\n' ' ') eject=$r suspend-rule=$l"
+rm -rf /tmp/plant
+# The crontab rule belongs to osyr alone
+rules=$(S cat /etc/sudoers.d/zz-osyr-* 2>/dev/null)   # (only root reads them)
+sudo -n -l 2>/dev/null | grep -q 'NOPASSWD: /usr/lib/osyr/osyr-crontab' && echo "$rules" | grep -q NOPASSWD && ! echo "$rules" | grep -q '^ALL ' && \
+    pass cron-rule-osyr-only || fail cron-rule-osyr-only "$(echo "$rules" | grep NOPASSWD | tr '\n' ' ')"
+
+# --- [python-isolated] Python started by root loads nothing from the folder it is started in (0.3) ------------
+badshebang=""
+for f in /usr/bin/osyr /usr/bin/osyr-chat /usr/bin/osyr-firstboot /usr/bin/osyr-gpu-probe /usr/bin/osyr-help /usr/bin/osyr-hwtest \
+         /usr/bin/osyr-install /usr/bin/osyr-status /usr/bin/osyr-voice /usr/lib/osyr/osyr-automount /usr/lib/osyr/osyr-diskwatch; do
+    [ "$(head -1 $f)" = '#!/usr/bin/python3 -I' ] || badshebang="$badshebang $f"
+done
+[ -z "$badshebang" ] && pass python-shebangs || fail python-shebangs "not '#!/usr/bin/python3 -I':$badshebang"
+rm -rf /tmp/plant2; mkdir /tmp/plant2
+for m in json subprocess; do printf "open('/tmp/plant2/ran', 'a').write('x')\n" > /tmp/plant2/$m.py; done
+(cd /tmp/plant2 && python3 -c 'import json' >/dev/null 2>&1)
+[ -e /tmp/plant2/ran ] && pass plant2-control || fail plant2-control "the planted json.py did not run without -I"
+rm -f /tmp/plant2/ran
+cd /tmp/plant2
+S osyr sys power >/dev/null 2>&1
+S osyr ai status >/dev/null 2>&1
+S osyr update code check >/dev/null 2>&1
+S osyr update image check >/dev/null 2>&1
+S osyr-install --help >/dev/null 2>&1
+S osyr-hwtest --help >/dev/null 2>&1
+S osyr-help --plain >/dev/null 2>&1
+S /usr/lib/osyr/osyr-automount >/dev/null 2>&1
+S /usr/lib/osyr/osyr-automount eject nothing-here >/dev/null 2>&1
+S osyr-voice >/dev/null 2>&1
+cd /
+[ ! -e /tmp/plant2/ran ] && pass python-root-isolated || fail python-root-isolated "loaded from the current folder: $(cat /tmp/plant2/ran | tr '\n' ' ')"
+rm -rf /tmp/plant2
+sudo -k
 
 # --- [end] Always run
 pkill -CONT -x swayidle

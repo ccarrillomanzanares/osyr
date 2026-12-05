@@ -2,7 +2,8 @@
 
 The design is in docs/SHELL-DESIGN.md. What may run is decided before, by
 shellguard and by the person's answer in osyr-chat; this module only runs it:
-as the user, with bash, without a keyboard, with a time limit, with the same
+as the user, with bash, without a keyboard (and, unless it is an administrator command,
+without a terminal), with a time limit, with the same
 English output whatever the system language, and with the output trimmed for
 the model and saved whole to a file.
 """
@@ -23,7 +24,18 @@ TIMEOUT, TIMEOUT_MAX = 60, 600
 OUT_MAX, ERR_MAX = 2800, 700   # characters of stdout and stderr the model sees
 ENV = {"LC_ALL": "C", "LANG": "C", "NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "200", "LINES": "50",
        "PAGER": "cat", "GIT_PAGER": "cat", "SYSTEMD_PAGER": "", "SYSTEMD_COLORS": "0", "GIT_TERMINAL_PROMPT": "0",
-       "DEBIAN_FRONTEND": "noninteractive"}
+       "DEBIAN_FRONTEND": "noninteractive",
+       # git, whatever the repository says: no program to watch the files, no command as a way to
+       # reach a server, and no rewriting of the index by a command that only looks (which is
+       # what would start a hook). They are settings of this one run: the person's own git
+       # settings, name and hooks for commits stay as they are. (What a repository can still
+       # make git run is asked about first: shellguard.git_repo_runs.)
+       # A repository kept inside another has settings of its own, which nobody checked:
+       # 'status' and 'diff' say whether it moved to another commit, without going into it.
+       "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "3",
+       "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false",
+       "GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "never",
+       "GIT_CONFIG_KEY_2": "diff.ignoreSubmodules", "GIT_CONFIG_VALUE_2": "dirty"}
 
 
 def trim(text, limit):
@@ -36,16 +48,25 @@ def trim(text, limit):
 
 
 def _child():
-    # Its own process group (to stop it whole on a timeout) inside the chat's
-    # terminal session (so sudo finds the password the user typed a moment ago).
     # A program that tries to read the keyboard gets an error instead of stopping.
-    os.setpgid(0, 0)
     signal.signal(signal.SIGTTIN, signal.SIG_IGN)
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
 
 
-def run(command, cwd, timeout=None):
-    """Runs it and returns (result for the model, new current folder)."""
+def _child_admin():
+    # An administrator command (the person said yes and typed the password for it) stays in
+    # the chat's terminal session, so that sudo finds the password just typed. Its own
+    # process group, to stop it whole on a timeout.
+    os.setpgid(0, 0)
+    _child()
+
+
+def run(command, cwd, timeout=None, admin=False):
+    """Runs it and returns (result for the model, new current folder).
+    admin: the command was approved as an administrator command. Any other command starts in
+    a new session with no controlling terminal: it cannot use the password sudo remembers for
+    the chat's window, nor open /dev/tty to write on it. Either way the command leads its own
+    process group (in the second case, the whole session), which a timeout kills."""
     try:
         limit = max(1, min(int(timeout or TIMEOUT), TIMEOUT_MAX))
     except (TypeError, ValueError):
@@ -63,7 +84,9 @@ def run(command, cwd, timeout=None):
         try:
             p = subprocess.Popen(["bash", "-c", script, "osyr-shell"], cwd=cwd,
                                  env={**os.environ, **ENV, "OSYR_CWD_FILE": cwd_path},
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err, preexec_fn=_child)
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                 **({"preexec_fn": _child_admin} if admin else
+                                    {"start_new_session": True, "preexec_fn": _child}))
         except OSError as e:
             return {"ok": False, "code": "SHELL_FAILED", "data": {"error": str(e)}}, cwd
         try:

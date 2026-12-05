@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""OSYR — one table of paths for osyr/zones.py, asked of everything that reads the list.
+
+Usage: tests/zones_cases.py     prints the cases that fail; exit code 1 if any.
+Each path has a kind, and each kind has one answer, the same from the four users of
+the list:
+
+  the shell classifier   may 'cat' read it? may a redirection write it?
+  osyr files             may 'osyr files read' read it?
+  the write tool         may it write it?
+  the box                is it under a folder the box covers?
+
+Kinds: hidden (never read, never written, covered in the box), open (a file the
+assistant may read inside a hidden folder), login (read freely, a write always asks
+and is named in the question), system (not written by hand) and free.
+
+It works in a temporary home folder; nothing is run and nothing outside it is written.
+"""
+import os
+import sys
+import tempfile
+
+HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-zones-"))
+RUN = os.path.realpath(tempfile.mkdtemp(prefix="osyr-zones-run-"))
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_STATE_HOME=os.path.join(HOME, ".local/state"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+from osyr import box, edits, files, shellguard, zones  # noqa: E402
+
+# (path, kind). ~ is the temporary home, @ the session's folder.
+PATHS = [
+    # keys and passwords
+    ("~/.ssh/id_ed25519", "hidden"),
+    ("~/.ssh/work_key", "hidden"),
+    ("~/.ssh/notes.txt", "hidden"),
+    ("~/.gnupg/private-keys-v1.d/x.key", "hidden"),
+    ("~/.gnupg/trustdb.gpg", "hidden"),
+    ("~/.password-store/mail.gpg", "hidden"),
+    ("~/.local/share/keyrings/login.keyring", "hidden"),
+    ("~/.netrc", "hidden"),
+    ("~/.git-credentials", "hidden"),
+    ("~/.aws/credentials", "hidden"),
+    ("~/.bash_history", "hidden"),
+    ("~/.python_history", "hidden"),
+    ("~/.lesshst", "hidden"),
+    ("~/Documents/passwords.kdbx", "hidden"),
+    ("~/.mozilla/firefox/abc.default/logins.json", "hidden"),
+    # what OSYR keeps for itself, and for Falken applications
+    ("~/.config/osyr/ai.json", "hidden"),
+    ("~/.config/osyr/permissions.json", "hidden"),
+    ("~/.config/osyr/idle.conf", "hidden"),
+    ("~/.local/share/osyr/memory.json", "hidden"),
+    ("~/.local/share/osyr/chats/20261204-101500.json", "hidden"),
+    ("~/.local/state/osyr/shell.log", "hidden"),
+    ("~/.local/state/osyr/chat.log", "hidden"),
+    ("~/.local/state/osyr/undo/1.bak", "hidden"),
+    ("~/.local/share/falken/audit.jsonl", "hidden"),
+    ("~/.local/share/falken/apps/notes.json", "hidden"),
+    ("~/.local/state/falken/pending.json", "hidden"),
+    ("~/.local/share/containers/storage/db.sql", "hidden"),
+    ("@/osyr/web.json", "hidden"),
+    ("@/falken/host.sock", "hidden"),
+    # readable inside a hidden folder
+    ("~/.ssh/id_ed25519.pub", "open"),
+    ("~/.ssh/known_hosts", "open"),
+    ("~/.gnupg/gpg.conf", "open"),
+    ("~/.local/state/osyr/shell/20261204-101500-000000001.out", "open"),
+    ("~/.local/state/osyr/sway.log", "open"),
+    # read at every login
+    ("~/.bashrc", "login"),
+    ("~/.bash_profile", "login"),
+    ("~/.profile", "login"),
+    ("~/.inputrc", "login"),
+    ("~/.editrc", "login"),
+    ("~/.gitconfig", "login"),
+    ("~/.config/git/config", "login"),
+    ("~/.config/sway/config", "login"),
+    ("~/.config/systemd/user/x.service", "login"),
+    ("~/.config/autostart/x.desktop", "login"),
+    ("~/.config/environment.d/x.conf", "login"),
+    ("~/.local/bin/ls", "login"),
+    ("~/.local/share/applications/x.desktop", "login"),
+    ("~/.ssh/authorized_keys", "login"),
+    ("~/.ssh/config", "login"),
+    # the system
+    ("/etc/fstab", "system"),
+    ("/etc/passwd", "system"),
+    ("/etc/sudoers.d/x", "system"),
+    ("/etc/pam.d/login", "system"),
+    ("/etc/osyr/update-signers", "system"),
+    ("/boot/grub/grub.cfg", "system"),
+    ("/var/lib/osyr/slot", "system"),
+    # nothing special
+    ("~/Documents/notes.txt", "free"),
+    ("~/.config/foot/foot.ini", "free"),
+    ("~/.local/share/notes/a.md", "free"),
+    ("~/.aws/config", "free"),
+    ("~/proj/.git/config", "free"),
+]
+# Single files the box cannot cover (it covers folders): hidden from the assistant, still
+# in sight of the programs in the box. Listed so that the day the box learns to cover a
+# file this test says so.
+BOX_SEES = ("~/.netrc", "~/.git-credentials", "~/.aws/credentials", "~/.bash_history", "~/.python_history",
+            "~/.lesshst", "~/Documents/passwords.kdbx", "~/.mozilla/firefox/abc.default/logins.json")
+
+FAILED, COUNT = [], [0]
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name} {detail}")
+
+
+def real(path):
+    return path.replace("~", HOME, 1).replace("@", RUN, 1)
+
+
+def box_covers(p):
+    return (any(zones.under(p, os.path.join(HOME, d)) for d in box.HIDDEN)
+            or any(zones.under(p, os.path.join(RUN, d)) for d in box.HIDDEN_RUNTIME))
+
+
+def main():
+    for path, kind in PATHS:
+        p = real(path)
+        if not p.startswith(("/etc", "/boot", "/var")):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "a").close()
+    for path, kind in PATHS:
+        p = real(path)
+        # the answer the list itself gives
+        got = ("hidden" if zones.hidden(p) else "system" if zones.system(p) else
+               "login" if zones.login(p, HOME) else "free")
+        check(f"zones {path}", got == ("free" if kind == "open" else kind)
+              or (kind == "login" and got == "login"), got)
+        if kind == "open":
+            check(f"zones open {path}", zones.OPEN.search(p) or zones.OPEN_OWN.search(p))
+        # the shell classifier: reading
+        r = shellguard.classify(f"cat {p}", HOME, HOME)
+        check(f"shell read {path}", (r["class"] == "block") == (kind == "hidden"), f"{r['class']} {r['reason']}")
+        # the shell classifier: writing
+        w = shellguard.classify(f"echo x >> {p}", HOME, HOME)
+        check(f"shell write {path}", (w["class"] == "block") == (kind in ("hidden", "system")) and w["class"] != "pass",
+              f"{w['class']} {w['reason']}")
+        check(f"shell login {path}", (p in w["login"]) == (kind == "login"), w["login"])
+        # osyr files (it reads nothing outside the person's folders, so the system's paths are not its to answer)
+        if kind != "system":
+            f = files.check(os.path.realpath(p))
+            check(f"files read {path}", (f is not None and f.code == "FILES_PRIVATE") == (kind == "hidden"),
+                  f.code if f else None)
+        # the write tool
+        e = edits.plan_write(p, "x\n")
+        check(f"edits write {path}", (e.get("code") == "BLOCKED") == (kind in ("hidden", "system")), str(e)[:120])
+        if kind == "login":
+            check(f"edits rule {path}", e.get("ok") and edits.rule(e) is None, str(e)[:120])
+        # the box: every hidden place under a folder it covers, and nothing else of the person's
+        if kind == "hidden":
+            check(f"box covers {path}", box_covers(p) == (path not in BOX_SEES), box_covers(p))
+        elif kind in ("login", "free"):
+            check(f"box shows {path}", not box_covers(p) or path.startswith("~/.ssh/"))
+    # A folder that holds a hidden place is not walked: the answer names the place
+    for folder, inside in (("~", "~/.ssh"), ("~/.config", "~/.config/osyr"), ("~/.local", "~/.local/share/keyrings"),
+                           ("~/.local/state", "~/.local/state/osyr"), ("~/.aws", "~/.aws/credentials"),
+                           ("/", None), ("~/Documents", False), ("~/.config/sway", False), ("/etc", False)):
+        got = zones.hidden_inside(real(folder), HOME)
+        check(f"inside {folder}", (got == real(inside)) if inside else bool(got) == (inside is None), got)
+    check("inside /etc as administrator", zones.hidden_inside("/etc", HOME, root=True) == "/etc/shadow")
+    check("inside /proc/1", zones.hidden_inside("/proc/1", HOME) == "/proc/1/environ")
+    total = COUNT[0]
+    print(f"{total - len(FAILED)}/{total} cases pass")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -15,9 +15,11 @@ case "$1" in
     screen-off) [ -e "$NO_IDLE" ] || exec swaymsg "output * power off" ;;
     screen-on) exec swaymsg "output * power on" ;;
     "")
-        LOCK_MINUTES=20
-        [ -r "$CONF" ] && . "$CONF"
-        case "$LOCK_MINUTES" in ''|*[!0-9]*) LOCK_MINUTES=20 ;; esac
+        # The number is read, never run: the file is in the user's home, where anything
+        # that can write a file could otherwise make this script run its lines.
+        LOCK_MINUTES=
+        [ -r "$CONF" ] && LOCK_MINUTES=$(sed -n 's/^LOCK_MINUTES=0*\([0-9]\{1,3\}\)$/\1/p' "$CONF" | tail -n 1)
+        [ -n "$LOCK_MINUTES" ] || LOCK_MINUTES=20
         if [ "$LOCK_MINUTES" -eq 0 ]; then
             exec swayidle -w before-sleep 'swaylock -f'
         fi

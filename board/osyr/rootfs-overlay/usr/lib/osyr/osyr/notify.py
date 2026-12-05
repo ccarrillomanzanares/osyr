@@ -4,13 +4,16 @@ import pwd
 import subprocess
 
 URGENCY = {"low": "0", "normal": "1", "critical": "2"}
+# busctl takes options from any place on its line, and the title and the text come from
+# outside (a reminder, an error, a device's name): everything after "--" is taken as it is.
+BUSCTL = ["busctl", "--user", "--", "call"]
 
 
 def send(title, body="", urgency="normal", timeout_ms=8000):
     env = dict(os.environ)
     env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
     p = subprocess.run(
-        ["busctl", "--user", "call", "org.freedesktop.Notifications",
+        [*BUSCTL, "org.freedesktop.Notifications",
          "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
          "susssasa{sv}i", "OSYR", "0", "", title, body, "0",
          "1", "urgency", "y", URGENCY.get(urgency, "1"), str(timeout_ms)],
@@ -30,7 +33,7 @@ def send_to_user(title, body="", urgency="normal", user="osyr", timeout_ms=10000
     if not os.path.exists(bus):
         return False
     p = subprocess.run(
-        ["busctl", "--user", "call", "org.freedesktop.Notifications",
+        [*BUSCTL, "org.freedesktop.Notifications",
          "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
          "susssasa{sv}i", "OSYR", "0", "", title, body, "0",
          "1", "urgency", "y", URGENCY.get(urgency, "1"), str(timeout_ms)],

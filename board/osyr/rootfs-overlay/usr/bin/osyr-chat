@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — agent console (milestone 0, with the v0 agent from milestone 1).
 
 Talks to the active provider (the local model or an external one) and can use
@@ -16,6 +16,9 @@ import json
 import os
 import random
 import re
+# readline reads ~/.inputrc, and that file can make a key type other text, a question's
+# "n" included: the image's own file is the only one read (it must come before the import)
+os.environ["INPUTRC"] = "/etc/osyr/inputrc"
 import readline  # noqa: F401  (history and line editing in input())
 import shlex
 import signal
@@ -44,6 +47,9 @@ from osyr import memory  # noqa: E402  (what the person asked to remember)
 from osyr import net as osyrnet  # noqa: E402  (exact name of the wifi network)
 from osyr import shell as oshell  # noqa: E402  (runs the agent's shell commands; saved permissions)
 from osyr import shellguard  # noqa: E402  (pass, confirm or block, before anything runs)
+from osyr import security  # noqa: E402  (how long sudo remembers the password for the assistant)
+from osyr import factorypw  # noqa: E402  (the warning while the factory password is in force)
+from osyr import zones  # noqa: E402  (the places that are hidden, or read at every login)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 
@@ -448,6 +454,7 @@ READ_ONLY = [("net", "status"), ("net", "wifi", "scan"), ("audio", "status"), ("
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
+CONFIRM_OPTION, ELEVATED_OPTION = "--confirm", "--elevated"   # see run_osyr: never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
               "sys selftest, ai status")
@@ -885,13 +892,15 @@ def run_shell(command, sess, timeout=None):
     home = os.path.expanduser("~")
     cwd = getattr(sess, "cwd", None) or home
     print(f"{DIM}[shell: {command}]{RESET}")
-    g = shellguard.classify(command, cwd, home)
+    g = shellguard.classify(command, cwd, home, said=getattr(sess, "said", None))
     log = {"command": command, "cwd": cwd, "class": g["class"]}
     if g["class"] == shellguard.BLOCK:
         code = g["code"] or "BLOCKED"
         print(f"{DIM}[{'blocked' if code == 'BLOCKED' else 'not run'}: {g['reason']}]{RESET}")
         oshell.audit(**log, code=code, reason=g["reason"])
-        hint = {"BLOCKED": "Never allowed from the assistant. Tell the user they can run it themselves in a "
+        # (the classifier's own hint, when it has one: what to do instead)
+        hint = g.get("hint") or {
+                "BLOCKED": "Never allowed from the assistant. Tell the user they can run it themselves in a "
                            "terminal. Do not try another way to do the same thing.",
                 "INTERACTIVE": "It needs a keyboard, and there is none here. Use a non-interactive form "
                                "(options, a pipe), or tell the user to run it in a terminal.",
@@ -923,6 +932,11 @@ def run_shell(command, sess, timeout=None):
             heavy = shellguard.effect(command, cwd, home)
             if heavy:
                 print(f"  {heavy}.")
+            if g["login"]:
+                print(f"  {zones.login_note(g['login'], home)}.")
+            if g["sends"]:
+                # (a name the assistant wrote can carry something it has read)
+                print("  This sends a name you did not type to the network: " + ", ".join(g["sends"]))
             answer, said = ask(f"Run '{command}'?", shellguard.rule(command, cwd, home))
             if answer == "no":
                 oshell.audit(**log, answer="no")
@@ -939,7 +953,7 @@ def run_shell(command, sess, timeout=None):
     except (termios.error, OSError, ValueError):
         saved = None
     try:
-        res, sess.cwd = oshell.run(command, cwd, timeout)
+        res, sess.cwd = oshell.run(command, cwd, timeout, admin=g["root"])
     finally:
         if saved is not None:
             try:
@@ -985,11 +999,13 @@ def run_write(kind, args, sess):
 
 def sudo_ready():
     """The password is typed here, in the terminal, to sudo itself: neither the model
-    nor this program sees it. sudo remembers it for a few minutes, in this window."""
-    try:
-        return subprocess.run(["sudo", "-v"]).returncode == 0
-    except (OSError, KeyboardInterrupt):
-        return False
+    nor this program sees it. How long sudo remembers it is the person's setting
+    (osyr sys sudo): see lib/security.py."""
+    return security.verify()
+
+
+def words_of(args):
+    return [a for a in args if not a.startswith("-")]
 
 
 def is_read_only(args):
@@ -1001,7 +1017,7 @@ def is_read_only(args):
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
     # (by prefix, 'sys power apply' would pass without asking)
     return words in (["audio", "volume"], ["audio", "mic"], ["audio", "voice"], ["ui", "brightness"], ["ui", "lock"],
-                     ["sys", "power"])
+                     ["sys", "power"], ["sys", "sudo"])
 
 
 def voice_args(args, sess):
@@ -1123,16 +1139,50 @@ def _run_osyr_args(args, sess=None, text=None):
     shown = " ".join(shlex.quote(a) if not prev_is_password(args, i) else "******"
                      for i, a in enumerate(args))
     print(f"{DIM}[osyr {shown}]{RESET}")
+    # The options that say "the person agreed" are never the assistant's to write: this program
+    # adds --confirm after the person's yes, with what the command handed over, and --elevated
+    # is a command's own when it calls itself as administrator. Written in the assistant's
+    # command they are refused, in every spelling the command line would take (a shortened
+    # name, --name=value), and nothing is run.
+    if any(len(n) > 2 and (CONFIRM_OPTION.startswith(n) or ELEVATED_OPTION.startswith(n))
+           for n in (a.split("=", 1)[0] for a in args)):
+        print(f"{DIM}[not run: a confirmation is the person's to give]{RESET}")
+        return {"ok": False, "code": "USAGE", "data": {"error": "--confirm and --elevated are not options for the assistant"},
+                "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
     err = osyr_cli.validate(args)
     if err:  # unknown or mistyped command: back to the model, without bothering the user
         print(f"{DIM}[not a valid command]{RESET}")
         return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": VALID_HINT}
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
+    application = osyr_cli.application(args)
+    # (an application's command is not in the parser: it has its own, and no 'web open' in it)
+    parsed = None if application else osyr_cli.build_parser().parse_args(args)  # (valid: checked just above)
+    if parsed and (parsed.space, getattr(parsed, "action", None)) == ("web", "open"):
+        # An address the assistant wrote can carry something it has read: unless the person
+        # typed that site in this conversation, they see the whole address and are asked.
+        # (Words to search for are not asked about.) The address is the one the command will
+        # open: the line is read by the command's own parser and turned into an address by
+        # the command's own function, so the question and the command cannot differ.
+        from osyr import web as oweb
+        try:
+            url, search = oweb.aim(" ".join(parsed.target))
+        except oweb.WebError as e:  # (the command would refuse it too: it is not started)
+            print(f"{DIM}[not opened: that is not a plain web address]{RESET}")
+            return {"ok": False, "code": e.code, "data": e.data, "hint": e.hint}
+        why = None if search else shellguard.site_doubt(url, getattr(sess, "said", None))
+        if why:
+            print("  The assistant wrote this address; " + {
+                "other": "you did not type its site:",
+                "single": "its site is a word you typed, not the full name of a site:",
+                "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
+                + f"\n  {url}")
+            answer, said = ask("Open it?")
+            if answer == "no":
+                return declined("opening this address", said)
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
     # A Falken application's command: its host decides what needs the user's yes (deleting,
     # sending, spending) and asks through CONFIRM_REQUIRED below; the rest is undone with a word
-    application = osyr_cli.application(args)
     if text and (application or [a for a in args if not a.startswith("-")][:2] == ["app", "type"]):  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
     if application and sess and not sess.provider["local"] and not application_allowed(application, sess):
@@ -1149,7 +1199,13 @@ def _run_osyr_args(args, sess=None, text=None):
             if undoing:
                 print(f"{DIM}  puts back {edits.short(undoing['path'])} as it was before the change "
                       f"of {undoing['time']}{RESET}")
-        if not any(r.get("osyr") == key for r in oshell.load()):
+        if words_of(args)[:2] == ["sys", "sudo"]:
+            # Changing how often the password is asked: never "always", whatever was saved; the
+            # command itself then asks for the password (sudo -k first), so it cannot be skipped
+            answer, said = ask(f"Run 'osyr {shown}'?")
+            if answer == "no":
+                return declined("this command", said)
+        elif not any(r.get("osyr") == key for r in oshell.load()):
             answer, said = ask(f"Run 'osyr {shown}'?", {"osyr": key} if key else None)
             if answer == "no":
                 return declined("this command", said)
@@ -1162,14 +1218,42 @@ def _run_osyr_args(args, sess=None, text=None):
     # 'audio voice listen fast' downloads 60 MB: on a slow link, well over the usual limit
     words = [a for a in args if not a.startswith("-")]
     slow = words[:3] == ["audio", "voice", "listen"] or words[:1] == ["box"]
-    timeout = 3600 if words[:1] == ["box"] else 1800 if slow else 180
+    # Opening a program of a box from an older OSYR makes the box again first (minutes): then it
+    # gets the box's own time limit, and its progress is shown
+    from osyr import box as obox
+    long_box = words[:1] == ["box"] or (words[:2] == ["app", "run"] and obox.remake_due())
+    timeout = 3600 if long_box else 1800 if slow else 180
     for _ in range(2):
         try:
-            # (the box says what it is doing on stderr: shown as it comes, it can take minutes)
-            p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                               stderr=None if words[:1] == ["box"] else subprocess.PIPE,
-                               timeout=timeout, stdin=subprocess.DEVNULL,
-                               env=application_env(sess) if application else None)
+            if words[:1] in (["box"], ["app"]):
+                # A command that uses the box runs in a group of its own, so that all of it can
+                # be stopped. (the box says what it is doing on stderr: shown as it comes, it can take minutes)
+                p = subprocess.Popen(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
+                                     stderr=None if long_box else subprocess.PIPE,
+                                     stdin=subprocess.DEVNULL, start_new_session=True,
+                                     env=application_env(sess) if application else None)
+                try:
+                    out, err = p.communicate(timeout=timeout)
+                except BaseException:
+                    # The time limit, or Ctrl+C: the command is asked to stop and given a moment to
+                    # put back what it had half done; then it and whatever it started (the container
+                    # engine) are ended, so that nothing goes on working behind the chat
+                    try:
+                        os.killpg(p.pid, signal.SIGTERM)
+                        p.communicate(timeout=30)
+                    except (OSError, subprocess.TimeoutExpired, KeyboardInterrupt):
+                        pass
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    p.wait()
+                    raise
+                p = subprocess.CompletedProcess(p.args, p.returncode, out, err)
+            else:
+                p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
+                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL,
+                                   env=application_env(sess) if application else None)
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}
@@ -1190,10 +1274,13 @@ def _run_osyr_args(args, sess=None, text=None):
             text = res.get("hint") or ""
             if not ask_yes(f"{text}\nConfirm?"):
                 return {"ok": False, "code": "USER_DECLINED", "data": {}}
-            args = args + ["--confirm", res["confirm"]]
+            args = args + [CONFIRM_OPTION, res["confirm"]]
             continue
         return res
-    return res
+    # (asked for a confirmation again after the person gave one: what it carries is for this
+    # program, never for the model)
+    return {"ok": False, "code": "CONFIRM_FAILED", "data": {},
+            "hint": "The confirmation did not go through. Tell the user it was not done; do not try again."}
 
 
 def osyr_json(args, timeout=180, secret=None):
@@ -1385,7 +1472,10 @@ def run_tool(call, sess):
                                "hint": "You already looked at the screen in this turn (the answer is "
                                        "above). Do not look again: answer the user with what you have."})
         sess.looked = True
-    out = _run_tool(call, args, sess)
+    try:
+        out = _run_tool(call, args, sess)
+    finally:
+        security.after_command()  # an administrator command is done: with "always" its password goes
     if refused is not None and '"code": "USER_DECLINED"' in out[:80]:
         refused.add(key)
     # The same call with the same result teaches nothing new: the model is going round in
@@ -1451,6 +1541,8 @@ def _run_tool(call, args, sess):
 def turn(messages, sess, text, spoken_lang=None):
     """User question -> answer, with whatever tools are needed."""
     messages.append({"role": "user", "content": text})
+    # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
+    sess.said = getattr(sess, "said", set()) | shellguard.words(text)
     sess.spoken_lang = spoken_lang
     sess.question = text  # what was asked, for the log of the Falken applications
     sess.refused = set()  # what the person said no to in this turn
@@ -1461,6 +1553,7 @@ def turn(messages, sess, text, spoken_lang=None):
     try:
         _turn(messages, sess, spoken_lang)
     finally:
+        security.turn_ended()  # the password typed for this task is forgotten (with "task" and "always")
         if sess.handover is not None:
             sess.provider, sess.ctx, sess.tools = home  # the next turn is the local model's again
             sess.handover = None
@@ -1569,13 +1662,34 @@ def session_is(path):
         os.environ.pop(memory.SESSION_ENV, None)
 
 
+PRIVATE_DONE = False
+
+
+def private_chats():
+    """The saved conversations are for the person alone: the folder 0700, each file 0600.
+    The ones saved before this was so are put right, once per run."""
+    global PRIVATE_DONE
+    os.makedirs(CHATS, mode=0o700, exist_ok=True)
+    if PRIVATE_DONE:
+        return
+    PRIVATE_DONE = True
+    try:
+        os.chmod(CHATS, 0o700)
+        for name in os.listdir(CHATS):
+            path = os.path.join(CHATS, name)
+            if os.path.isfile(path) and not os.path.islink(path) and os.stat(path).st_mode & 0o077:
+                os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def save(messages):
     if len(messages) < 2:
         return
-    os.makedirs(CHATS, exist_ok=True)
+    private_chats()
     session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     tmp = SESSION_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(messages[1:], f, ensure_ascii=False)
     os.replace(tmp, SESSION_FILE)
 
@@ -1607,7 +1721,7 @@ def install():
     print(f"{DIM}The installer asks for your password, the disk to use (it ERASES the whole disk) "
           f"and whether to encrypt your files.\nCtrl+C cancels before the copy starts.{RESET}")
     try:
-        subprocess.run(["sudo", "osyr-install"])
+        subprocess.run([security.SUDO, "osyr-install"])
     except KeyboardInterrupt:
         print("\nCancelled.")
 
@@ -1630,7 +1744,7 @@ def update(words):
             return None
     before = stamp()
     try:
-        subprocess.run(["sudo", "osyr", "update", "undo" if words else "apply"])
+        subprocess.run([security.SUDO, "osyr", "update", "undo" if words else "apply"])
     except KeyboardInterrupt:
         print("\nCancelled.")
         return False
@@ -1638,7 +1752,7 @@ def update(words):
     if stamp() != before:
         print("To finish, the computer needs to restart. Your conversations are saved.")
         if ask_yes("Restart now?"):
-            subprocess.run(["sudo", "systemctl", "reboot"])
+            subprocess.run([security.SUDO, "systemctl", "reboot"])
         else:
             print("Restart it when you are ready.")
         return False
@@ -1665,8 +1779,8 @@ def relaunch():
         # an earlier version (/update undo) that cannot continue the conversation
         print(f"{DIM}[your conversation is saved: /resume brings it back]{RESET}")
         sys.stdout.flush()
-        os.execv(sys.executable, [sys.executable, me])
-    args = [sys.executable, me, "--continue"]
+        os.execv(sys.executable, [sys.executable, "-I", me])
+    args = [sys.executable, "-I", me, "--continue"]
     if SESSION_FILE:
         args.append(os.path.basename(SESSION_FILE))
     os.execv(sys.executable, args)
@@ -1677,8 +1791,8 @@ def report(words=""):
     screenshots and the latest conversations). 'chats': the conversations without asking."""
     chats = words.strip() == "chats"
     what = ("logs, hardware data and your last conversations with me" if chats else
-            "logs and hardware data (it asks before including your conversations or screenshots)")
-    print(f"{DIM}Sends a problem report to the OSYR team: {what}. Never keys or wifi passwords.\n"
+            "logs and hardware data (you see the list of files and say yes before it is sent)")
+    print(f"{DIM}Prepares a problem report for the OSYR team: {what}. Never keys, wifi passwords or the commands I ran.\n"
           f"It takes about a minute (you will hear a short beep). Ctrl+C cancels.{RESET}")
     try:
         subprocess.run(["osyr-diag"] + (["--chats"] if chats else []))
@@ -1864,6 +1978,9 @@ def main():
         pass
     signal.signal(signal.SIGUSR1, on_voice)
 
+    warning = factorypw.warning()  # (written at boot by osyr-factory-check)
+    if warning:
+        print(f"{DIM}{warning}{RESET}\n")
     messages = [{"role": "system", "content": SYSTEM}]
     if cont_name:
         messages += load_chat(cont_name) or []
@@ -1952,7 +2069,7 @@ def main():
             if words and words[0] in ("on", "off"):
                 print(f"{DIM}Switching and measuring: the model reloads, it can take a few minutes...{RESET}")
                 try:
-                    subprocess.run(["sudo", "osyr", "ai", "gpu", *words[:2]])
+                    subprocess.run([security.SUDO, "osyr", "ai", "gpu", *words[:2]])
                 except KeyboardInterrupt:
                     print("\nStopped. /gpu shows where it was left.")
             else:
@@ -1963,7 +2080,7 @@ def main():
             words = text.split()[1:]
             if len(words) == 2 and words[0] in ("get", "use", "remove"):
                 try:  # in this window: sudo asks for the password, get asks before downloading
-                    subprocess.run(["sudo", "osyr", "ai", "local", *words])
+                    subprocess.run([security.SUDO, "osyr", "ai", "local", *words])
                 except KeyboardInterrupt:
                     print("\nStopped. /model get continues where it stopped.")
             else:

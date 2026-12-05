@@ -1,0 +1,17 @@
+# OSYR — the keys of the chat's line editor (readline).
+# osyr-chat reads this file instead of ~/.inputrc: a file in the home folder could make a
+# key type other text, such as an "n" that arrives as "y" at a question. Emacs keys are
+# readline's own default; the lines below add the keys the Linux console sends and
+# make accented letters and other UTF-8 text work.
+set meta-flag on
+set input-meta on
+set convert-meta off
+set output-meta on
+"\e[1~": beginning-of-line
+"\e[4~": end-of-line
+"\e[3~": delete-char
+"\e[2~": quoted-insert
+"\e[1;5C": forward-word
+"\e[1;5D": backward-word
+"\e[5C": forward-word
+"\e[5D": backward-word

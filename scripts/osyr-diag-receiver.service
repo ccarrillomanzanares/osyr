@@ -1,6 +1,17 @@
-# osyr-diag receiver on the VPS. Install:
-#   sudo install -m 644 scripts/osyr-diag-receiver.service /etc/systemd/system/
-#   sudo systemctl enable --now osyr-diag-receiver
+# osyr-diag receiver on the VPS. It is open to the Internet through Apache, so it runs as an account of
+# its own, from code that root owns outside any checkout, and it sees neither /home nor any address but
+# this machine's.
+# Install (as root):
+#   useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin osyr-diag
+#   install -d -m 755 /opt/osyr-diag && install -m 644 scripts/diag-server.py scripts/pair.html /opt/osyr-diag/
+#   install -d -m 750 -g osyr-diag /etc/osyr-diag && install -m 640 -g osyr-diag TOKEN /etc/osyr-diag/token
+#   install -m 644 scripts/osyr-diag-receiver.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now osyr-diag-receiver
+# The reports land in /var/lib/osyr-diag (systemd makes the folder). To read them without sudo:
+#   usermod -aG osyr-diag YOUR_ACCOUNT
+# A new scripts/diag-server.py or pair.html reaches the service only when it is installed again (the same
+# install line, then systemctl restart osyr-diag-receiver): a `git pull` does not
+# change what a public service runs.
 # Apache (ccmai.org vhost on 443), with 'a2enmod proxy proxy_http':
 #   ProxyPass        /osyr-diag/ http://127.0.0.1:8091/osyr-diag/
 #   ProxyPassReverse /osyr-diag/ http://127.0.0.1:8091/osyr-diag/
@@ -9,13 +20,41 @@ Description=OSYR diagnostics receiver (osyr-diag uploads)
 After=network.target
 
 [Service]
-User=ccmai
-ExecStart=/usr/bin/python3 -I /home/ccmai/osyr/scripts/diag-server.py --dir /home/ccmai/osyr-diag
+User=osyr-diag
+Group=osyr-diag
+ExecStart=/usr/bin/python3 -I /opt/osyr-diag/diag-server.py --dir /var/lib/osyr-diag --token-file /etc/osyr-diag/token
 Restart=on-failure
+StateDirectory=osyr-diag
+StateDirectoryMode=0750
+UMask=0027
+MemoryMax=256M
+TasksMax=64
+# What it may see and do: its own folder, and Apache on this machine.
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/home/ccmai/osyr-diag
+ProtectHome=yes
 PrivateTmp=true
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
 
 [Install]
 WantedBy=multi-user.target

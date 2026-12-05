@@ -1,15 +1,19 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — first start: language, keyboard, time zone, own password, network
 and where the assistant's model should run. Started by sway before the chat as long as
-~/.local/state/osyr/firstboot-done does not exist. Enter keeps each value as is.
+~/.local/state/osyr/firstboot-done does not exist. Enter keeps each value as is,
+except for the password.
 
 The image ships with osyr/osyr and root/osyr: passwords anyone knows, with
-sudo. Here the osyr password is changed and root is locked (administration is
-done with sudo). Passwords never go on the command line.
+sudo. Here the osyr password is changed (this step cannot be skipped: without
+it the flag is not written and the wizard comes back) and root is locked
+(administration is done with sudo). Passwords never go on the command line.
+Exit code 1 if it was left without a password of the person's own, or with
+root not known to be locked.
 """
-import getpass
 import json
 import os
+import pwd
 import subprocess
 import sys
 import time
@@ -18,12 +22,12 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-firstboot")
+from osyr import factorypw, security  # noqa: E402  (security.SUDO: sudo by its full path)
 from osyr.term import read_password  # noqa: E402
 
 DEFAULT_PASSWORD = "osyr"
 FLAG = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                     "osyr", "firstboot-done")
-MIN_LEN = 6
 
 
 def say(text, delay=0.02):
@@ -129,7 +133,7 @@ def sudo(args, password, stdin_rest="", retry=True):
     reach the command (chpasswd, as if it were a user)."""
     global SUDO_PASSWORD
     try:
-        p = subprocess.run(["sudo", "-k", "-S", "-p", "", *args], input=f"{password}\n{stdin_rest}",
+        p = subprocess.run([security.SUDO, "-k", "-S", "-p", "", *args], input=f"{password}\n{stdin_rest}",
                            capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         return False, "it took too long"
@@ -142,34 +146,98 @@ def sudo(args, password, stdin_rest="", retry=True):
     return p.returncode == 0, err
 
 
+def password_is_factory():
+    """Is the osyr password still the one the image ships with? sudo with that password works
+    only while it is; when the answer is not clear, it counts as still the factory one."""
+    try:
+        p = subprocess.run([security.SUDO, "-k", "-S", "-p", "", "-v"], input=f"{DEFAULT_PASSWORD}\n",
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    err = (p.stderr or p.stdout).strip()
+    return p.returncode == 0 or not ("Sorry, try again" in err or "incorrect password" in err)
+
+
+CHECK = "/usr/lib/osyr/osyr-factory-check"
+COMES_BACK = "This question comes back at the next start."
+
+
+def lock_root():
+    """Locks root and has the boot-time check look again. True only if root is then known not to
+    have the factory password. The check's answer comes first (passwd's exit status is not relied
+    on for an account already locked); the command's own success counts only when the check cannot
+    say. sudo() asks for the current password once if it needs it: the check does not ask again."""
+    locked, _ = sudo(["passwd", "-l", "root"], SUDO_PASSWORD)
+    sudo([CHECK], SUDO_PASSWORD, retry=False)
+    safe = factorypw.root_safe()
+    return safe is True or (safe is None and locked)
+
+
 def set_password():
+    """Cannot be skipped: the first start does not end while the password is the factory one,
+    or while root may still have it.
+    True when the password is the person's own and root is locked; False if they leave (Ctrl+D)
+    or root could not be locked.
+    Ctrl+C anywhere in the step (the title, the sudo check, the change itself) starts it again."""
+    while True:
+        try:
+            return password_step()
+        except KeyboardInterrupt:
+            print("\nThis step cannot be skipped. To leave without a password, press Ctrl+D.")
+
+
+def password_step():
     global SUDO_PASSWORD
     say("PASSWORD")
-    print(f'This computer still uses the default password "{DEFAULT_PASSWORD}", which anyone knows.')
-    while True:
-        if ask("Choose your own password now? [Y/n] ", "y").lower() not in ("y", "yes", "s", "si", "sí"):
-            print("Skipped. You can do it later with: passwd")
+    if not password_is_factory():
+        if factorypw.root_safe() is True:
+            print("This computer already has a password of your own (someone changed it before): nothing to do here.")
+            return True
+        print("This computer already has a password of your own, but the root account still has, or may\n"
+              "still have, the factory password, which everyone knows. Locking it needs your password.")
+        try:
+            locked = lock_root()
+        except EOFError:
+            print(f"\nThe root account was not locked. {COMES_BACK}")
             return False
-        current = SUDO_PASSWORD
-        new = read_password("New password: ")
-        if len(new) < MIN_LEN:
-            print(f"Too short: at least {MIN_LEN} characters.")
+        if locked:
+            print("The root account is locked; use sudo.")
+        else:
+            print(f"The root account could not be locked (wrong password?). {COMES_BACK}")
+        return locked
+    user = pwd.getpwuid(os.getuid()).pw_name  # the account itself, not what the environment says
+    print("You must choose your own password now: it is what keeps other people out of this computer.")
+    print(f"At least {factorypw.MIN_LEN} characters. (To leave without one, press Ctrl+D: this question comes back.)")
+    failures = 0
+    while True:
+        try:
+            new = read_password("New password: ")
+            why = factorypw.refusal(new, user)
+            if why:
+                print(why)
+                continue
+            if new != read_password("Repeat it: "):
+                print("They do not match. Try again.")
+                continue
+        except KeyboardInterrupt:
+            print("\nThis step cannot be skipped. To leave without a password, press Ctrl+D.")
             continue
-        if new != read_password("Repeat it: "):
-            print("They do not match. Try again.")
-            continue
-        user = getpass.getuser()
-        ok, err = sudo(["chpasswd"], current, f"{user}:{new}\n")
-        if not ok:  # it was no longer the default one
-            current = read_password("Current password: ")
-            ok, err = sudo(["chpasswd"], current, f"{user}:{new}\n")
+        except EOFError:
+            print("\nLeft without a password of your own. This question comes back at the next start.")
+            return False
+        ok, err = sudo(["chpasswd"], SUDO_PASSWORD, f"{user}:{new}\n")
         if not ok:
+            failures += 1
             print(f"Could not change it: {err or 'wrong current password'}")
+            if failures >= 3:
+                print("If this keeps failing, press Ctrl+D and try again at the next start.")
             continue
         SUDO_PASSWORD = new
-        locked, _ = sudo(["passwd", "-l", "root"], new)
-        print("Password changed." + (" The root account is locked; use sudo." if locked else ""))
-        return True
+        locked = lock_root()
+        print("Password changed. The root account is locked; use sudo." if locked else
+              "Your password WAS changed: use the new one from now on. Only the root account is pending:\n"
+              f"it could not be locked. {COMES_BACK}")
+        return locked
 
 
 def disclaimer():
@@ -266,18 +334,31 @@ def main():
         return 0
     os.system("clear")
     say("OSYR FIRST START", 0.05)
+    if password_is_factory():
+        print("This is OSYR as it ships: its password (\"osyr\") is known to everyone until you change it.\n"
+              "You will choose your own in a few steps.")
     print("A few quick questions. Press Enter to keep what is there.\n")
     try:
         disclaimer()
-        for step in (set_language, set_keyboard, set_timezone, set_password, network, assistant):
-            try:
-                step()
-            except (OSError, subprocess.SubprocessError, ValueError) as e:
-                # a failing step does not repeat the whole first start on every start
-                print(f"This step failed ({e}); skipped. Run it again with: osyr-firstboot --force")
-            print()
     except KeyboardInterrupt:
-        print("\nSkipped. Run it again with: osyr-firstboot --force")
+        print("\nSkipped.")
+    for step in (set_language, set_keyboard, set_timezone, set_password, network, assistant):
+        done = True
+        try:
+            done = step()
+        except KeyboardInterrupt:  # (the password step handles Ctrl+C itself; if one gets out, it is not done)
+            print("\nSkipped. Run it again with: osyr-firstboot --force")
+            done = step is not set_password
+        except (OSError, subprocess.SubprocessError, ValueError, EOFError) as e:
+            # a failing step does not repeat the whole first start on every start
+            print(f"This step failed ({e or 'no answer'}); skipped. Run it again with: osyr-firstboot --force")
+            done = step is not set_password
+        print()
+        if step is set_password and not done:
+            # the password is the one step that does come back: the flag stays unwritten
+            print("The first start is not finished: it needs a password of your own and the root account locked.\n"
+                  "Run it again with: osyr-firstboot")
+            return 1
     os.makedirs(os.path.dirname(FLAG), exist_ok=True)
     open(FLAG, "w").close()
     print()

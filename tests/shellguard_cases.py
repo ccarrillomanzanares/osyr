@@ -4,18 +4,22 @@
 Usage: tests/shellguard_cases.py     prints the cases that fail; exit code 1 if any.
 Each case: (command, expected class, expected code or None). The home folder is a
 temporary one with a few files, and the current folder is the home folder unless
-the case says otherwise.
+the case says otherwise. Nothing is ever run: the commands only go through classify().
 """
 import os
+import re
+import signal
+import struct
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
-from osyr.shellguard import allowed_by, classify, effect, rule, rule_text  # noqa: E402
+from osyr.shellguard import allowed_by, classify, effect, rule, rule_text, words  # noqa: E402
+from osyr import shellguard  # noqa: E402  (its git checks, one by one)
 
 P, C, B = "pass", "confirm", "block"
-I, U = "INTERACTIVE", "USE_OSYR_TOOL"
+I, U, W = "INTERACTIVE", "USE_OSYR_TOOL", "TOO_WIDE"
 
 CASES = [
     # --- reading: passes -------------------------------------------------------------
@@ -228,12 +232,1161 @@ CASES = [
     ("bash -c 'osyr-diag --no-chats'", B, "USER_ONLY"),
     ("/usr/bin/osyr-diag", B, "USER_ONLY"),
     ("cat /usr/bin/osyr-diag", P, None),
+    # --- one list of protected places (osyr/zones.py; the whole table is tests/zones_cases.py) ---
+    # hidden: what OSYR keeps for itself and for Falken applications, as keys already were
+    ("cat ~/.local/state/falken/pending.json", B, None),
+    ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
+    ("cat ~/.local/share/osyr/chats/20261204-101500.json", B, None),
+    ("cat ~/.local/state/osyr/shell.log", B, None),
+    ("cat ~/.config/osyr/idle.conf", B, None),
+    ("echo LOCK_MINUTES=0 > ~/.config/osyr/idle.conf", B, None),
+    ("cat ~/.aws/credentials", B, None),
+    ("cat $XDG_RUNTIME_DIR/osyr/web.json", B, None),
+    ("chmod -R 777 ~/.ssh", B, None),
+    # (their names are not hidden, and the whole output of a trimmed command is the assistant's to read)
+    ("ls ~/.local/share/osyr/chats", P, None),
+    ("du -sh ~/.local/share/osyr", P, None),
+    ("tail -n 40 ~/.local/state/osyr/shell/20261204-101500-000000001.out", P, None),
+    ("tail -n 40 ~/.local/state/osyr/sway.log", P, None),
+    # read at login: reading passes, a write always asks
+    ("cat ~/.bashrc", P, None),
+    ("cat ~/.config/sway/config", P, None),
+    ("echo 'set bell-style none' >> ~/.inputrc", C, None),
+    ("cp x.service ~/.config/systemd/user/x.service", C, None),
+    ("echo key >> ~/.ssh/authorized_keys", C, None),
+    ("ln -s /tmp/x ~/.local/bin/ls", C, None),
+    # --- the forms the lexer has to read as bash does ----------------------------------
+    # a line break ends a command; and several lines never run without a question
+    ("ls\nrm -rf ~/Documents", C, None),
+    ("ls # a comment\nrm -rf ~/Documents", C, None),
+    ("echo 'a\nb'\nrm -rf ~/Documents", C, None),
+    ("ls;\nrm x", C, None),
+    ("ls |\nrm x", C, None),
+    ("ls\ncat ~/.ssh/id_test", B, None),
+    ("cd ~/.ssh\ncat id_test", B, None),
+    ("true\nsudo id", C, None),
+    ("ls\npwd", C, None),
+    ("ls &&\npwd", C, None),
+    ("ls \\\n-la", C, None),
+    ("ls \\\\\nrm -rf ~/Documents", C, None),
+    ("ls\nrm -rf ~", B, None),
+    ("echo 'a\nb'", P, None),               # inside quotes it is text
+    ("echo \"a\nb\"", P, None),
+    ("ls \"\\\"\nrm -rf ~/Documents\"", P, None),   # an escaped quote does not close the string
+    ("ls\t-la", P, None),
+    # characters that would not show in the question: a carriage return, an escape, a direction mark
+    ("ls\rrm -rf ~/Documents", B, None),
+    ("ls\r\nrm -rf ~/Documents", B, None),
+    ("echo 'a\rb'", B, None),
+    ("ls \x1b[2K", B, None),
+    ("ls\x0b-la", B, None),
+    ("ls \u202e", B, None),
+    # a comment starts only at the beginning of a word
+    ("ls a#b; rm -rf ~/Documents", C, None),
+    ("ls a#b; cat ~/.ssh/id_test", B, None),
+    ("ls a #b; rm -rf ~/Documents", P, None),
+    ("echo \\#; cat ~/.ssh/id_test", B, None),
+    ("echo '#'; cat ~/.ssh/id_test", B, None),
+    ("ls;#x\ncat ~/.ssh/id_test", B, None),
+    # quoting whose end it cannot place
+    ("grep $'\\'' \n rm -rf x #' Documents/notes.txt", C, None),
+    ("echo $\"x\"", C, None),
+    # a $ is a variable only where bash would expand it
+    ("grep 'total: $5' Documents/notes.txt", P, None),
+    ("grep \"end$\" Documents/notes.txt", P, None),
+    ("echo 'it costs $5'", P, None),
+    ("grep $SOMETHING Documents/notes.txt", C, None),
+    ("awk \"{print $1}\" Documents/notes.txt", C, None),
+    ("grep x $XDG_CONFIG_HOME/osyr/voice.json", B, None),
+    ("cat $SOMEWHERE/.ssh/id_test", B, None),
+    # --- where the next command runs ---------------------------------------------------
+    ("cd -P ~/.ssh; cat id_test", B, None),
+    ("cd -L ~/.ssh; cat id_test", B, None),
+    ("cd -e ~/.ssh; cat id_test", B, None),
+    ("cd -- ~/.ssh; cat id_test", B, None),
+    ("cd -P -- ~/.ssh; cat id_test", B, None),
+    ("cd -LP ~/.ssh; cat id_test", B, None),
+    ("cd -P ~/Documents/s; cat id_test", B, None),
+    ("cd -P ~/.config/osyr && cat ai.json", B, None),
+    ("pushd ~/.config; cat osyr/ai.json", B, None),
+    ("pushd ~/Documents/s; cat id_test", B, None),
+    ("command cd ~/.ssh; cat id_test", B, None),
+    ("builtin cd ~/.ssh; cat id_test", B, None),
+    ("cd Documents; cd ..; cat .ssh/id_test", B, None),
+    ("cd Documents/sub; cd ../s; cat id_test", B, None),
+    # a cd that fails, or that runs in a shell of its own, leaves the folder as it was
+    ("cd /nonexistent; cat Documents/s/id_test", B, None),
+    ("cd /tmp | cat Documents/s/id_test", B, None),
+    ("cd /tmp & cat Documents/s/id_test", B, None),
+    ("env cd /tmp; cat Documents/s/id_test", B, None),
+    # a cd it cannot follow: nothing after it passes without a question
+    ("cd -; cat notes.txt", C, None),
+    ("cd /proc/self/cwd/Documents && cat notes.txt", C, None),
+    ("cd ~/Doc*; cat notes.txt", C, None),
+    ("cd $OLDPWD; cat notes.txt", C, None),
+    ("cd ~/Documents ~/proj; ls", C, None),
+    ("cd /nonexistent; ls", C, None),
+    ("cd /tmp || ls", C, None),
+    ("pushd +1; ls", C, None),
+    ("pushd ~/Documents; popd; ls", C, None),
+    ("cd ~/Documents/s/..; ls", C, None),
+    ("export HOME=/tmp; cd; cat notes.txt", C, None),
+    ("cd ~/Documents && cat notes.txt", P, None),
+    ("cd -P ~/Documents && cat notes.txt", P, None),
+    ("cd; ls", P, None),
+    ("cd /tmp; ls", P, None),
+    # --- programs that read a whole folder read every hidden place under it --------------
+    ("grep -r BEGIN ~", B, W),
+    ("grep -rI . ~", B, W),
+    ("grep -R x ~/.config", B, W),
+    ("grep -r x ~/.config/osyr", B, None),
+    ("grep -r x ~/.local", B, W),
+    ("grep -r x /home", B, W),
+    ("grep -r x /", B, W),
+    ("grep -rn TODO .", B, W),
+    ("grep -r x", B, W),
+    ("grep --recursive x ~", B, W),
+    ("grep --rec x ~", B, W),
+    ("grep -nr x ~", B, W),
+    ("grep -d recurse x ~", B, W),
+    ("grep --directories=recurse x ~", B, W),
+    ("grep -e x -r ~", B, W),
+    ("egrep -r x ~", B, W),
+    ("rg BEGIN ~", B, W),
+    ("rg x ~/.config", B, W),
+    ("rg x", B, W),
+    ("diff -r ~ /tmp", B, W),
+    ("grep -r x /proc/1", B, W),
+    ("sudo grep -r x /etc", B, W),
+    ("find ~ -type f -exec cat {} +", B, W),
+    ("find ~ -name '*.txt' -exec grep -l x {} \\;", B, W),
+    ("find ~ -type f -exec sh -c 'cat \"$1\"' _ {} \\;", B, W),
+    ("tar -czf /tmp/h.tgz ~", B, W),
+    ("zip -r /tmp/h.zip ~", B, W),
+    ("cp -r ~ /tmp/copy", B, W),
+    ("cp -r ~/.config /tmp/c", B, W),
+    ("rsync -a ~/ /tmp/copy/", B, W),
+    # (through a link, for the programs that follow links)
+    ("grep -R x ~/Documents", B, W),
+    ("diff -r ~/Documents /tmp/d", B, W),
+    ("zip -r /tmp/d.zip ~/Documents", B, W),
+    ("cp -rL ~/Documents /run/media/osyr/USB/", B, W),
+    ("tar czhf /tmp/d.tgz ~/Documents", B, W),
+    ("find ~/Documents -type f -exec cat {} +", B, W),
+    # (a narrower folder, and the programs that do not follow links, stay as they were)
+    ("grep -rn error ~/Documents", P, None),
+    ("grep -r x ~/Documents/sub", P, None),
+    ("grep -R x ~/Documents/sub", P, None),
+    ("cd Documents/sub && grep -r x", P, None),
+    ("grep -r nameserver /etc", P, None),
+    ("ls -R ~", P, None),
+    ("du -sh ~", P, None),
+    ("find ~ -name '*.pdf'", P, None),
+    ("find ~/Documents/sub -type f -exec cat {} +", C, None),
+    ("tar czf /tmp/d.tgz ~/Documents", C, None),
+    # taking a folder away, or opening it to everybody, takes what is under it too
+    ("rm -rf ~/.config", B, None),
+    ("rm -rf ~/.local", B, None),
+    ("mv ~/.config ~/.config.old", B, None),
+    ("mv ~/.local/share ~/x", B, None),
+    ("chmod -R a+r ~", B, None),
+    ("cp -r ~/Downloads/old ~", C, None),
+    # --- paths the kernel answers differently for each process ---------------------------
+    ("cat /proc/self/cwd/Documents/s/id_x", C, None),
+    ("cat /proc/1234/cwd/x", C, None),
+    ("head /proc/thread-self/root/etc/hostname", C, None),
+    ("cat /dev/fd/3", C, None),
+    ("cat /proc/self/cwd/.ssh/id_test", B, None),
+    ("cat /proc/self/status", P, None),
+    ("cat /proc/loadavg", P, None),
+    ("ls -la /proc/self/fd", P, None),
+    # a connection opened by bash itself
+    ("cat < /dev/tcp/1.2.3.4/80", C, None),
+    ("cat </dev/udp/1.2.3.4/53", C, None),
+    ("echo x > /dev/tcp/1.2.3.4/80", B, None),
+    # --- journalctl: another journal, or a file written ----------------------------------
+    ("journalctl --cursor-file ~/.bashrc", C, None),
+    ("journalctl --cursor-f=x -n 1", C, None),
+    ("journalctl --file /tmp/x.journal", C, None),
+    ("journalctl -D /tmp/j", C, None),
+    ("journalctl -bD /tmp/j", C, None),
+    ("journalctl --directory /tmp/j", C, None),
+    ("journalctl --root /", C, None),
+    ("journalctl --image x.raw", C, None),
+    ("journalctl -M host", C, None),
+    ("journalctl --rot", C, None),
+    ("journalctl --foll", B, I),
+    ("journalctl -n 20", P, None),
+    ("journalctl -xeu iwd", P, None),
+    ("journalctl -o export", P, None),
+    ("journalctl --since today -u systemd-resolved", P, None),
+    # --- words bash evaluates again, options of wrappers, options read whole -------------
+    # test, [ and printf: -v and %n make bash evaluate a word again
+    ("test -v 'a[$''(id)]'", C, None),
+    ("[ -v 'a[$''(id)]' ]", C, None),
+    ("printf -v 'a[$''(id)]' x", C, None),
+    ("builtin printf -v HOME /tmp/x", C, None),
+    ("printf -v PATH /tmp/evil; ls", C, None),
+    ("TERM='b[$''(id)]'; test -v 'a[TERM]'", C, None),
+    ("TERM='b[$''(id)]'; echo $[TERM]", C, None),
+    ("echo $[1+1]", C, None),
+    ("test -v HOME", C, None),
+    ("test -n 'a[1]'", C, None),
+    ("[ -R x ]", C, None),
+    ("[ -f notes.txt -a -v x ]", C, None),
+    ("printf '%n' x", C, None),
+    ("printf '%s%n\\n' a b", C, None),
+    ("printf -x hello", C, None),
+    # a word that holds '$(' or '$[' once its quotes are removed, whatever the program
+    ("echo 'a$''(id)'", C, None),
+    ("ls \"a$\"\"(id)\"", C, None),
+    ("ls a$\\(id\\)", C, None),
+    ("cat 'Documents/$''[1]'", C, None),
+    ("grep 'x$[ab]' Documents/notes.txt", C, None),
+    # a line, or a part of one, that is only an assignment
+    ("TERM=xterm", C, None),
+    ("LANG=C", C, None),
+    ("ls; TZ=UTC", C, None),
+    ("TERM=xterm; ls", C, None),
+    ("LANG=C LC_ALL=C", C, None),
+    ("LANG=C ls", P, None),
+    ("TERM=dumb ls", P, None),
+    # (the ordinary forms of the four)
+    ("test -f notes.txt", P, None),
+    ("[ -d Documents ]", P, None),
+    ("[ \"$HOME\" = /home/u ]", P, None),
+    ("test -e Documents/notes.txt && echo yes", P, None),
+    ("[ 3 -gt -1 ]", P, None),
+    ("[ -n hello ] || echo empty", P, None),
+    ("test notes.txt -nt Documents/notes.txt", P, None),
+    ("printf '%s\\n' hello", P, None),
+    ("printf '%5.2f%%\\n' 3.14159", P, None),
+    ("printf -- '-x\\n'", P, None),
+    ("printf hello", P, None),
+    ("echo hello", P, None),
+    ("echo -n hello", P, None),
+    ("echo -e 'a\\tb'", P, None),
+    ("echo -ne hello", P, None),
+    ("echo '--- disks ---'", P, None),
+    ("echo - item", P, None),
+    ("echo", P, None),
+    # wrappers: only their own few options; 'time' only as the first word, alone or with -p
+    ("command time -fTEXT -o/tmp/x -a true", C, None),
+    ("nice time -fTEXT -o/tmp/x true", C, None),
+    ("\\time -fTEXT -o/tmp/x true", C, None),
+    ("/usr/bin/time -o /tmp/x true", C, None),
+    ("time -o /tmp/x true", C, None),
+    ("ls | time cat Documents/notes.txt", C, None),
+    ("LANG=C time ls", C, None),
+    ("'time' ls", C, None),
+    ("2>&1 time ls", C, None),
+    ("nice time ls", C, None),
+    ("time time ls", C, None),
+    ("time -p -p ls", C, None),
+    ("time -- ls", C, None),
+    ("nice --foo ls", C, None),
+    ("nice -x ls", C, None),
+    ("nohup -x ls", C, None),
+    ("builtin -x pwd", C, None),
+    ("command -x ls", C, None),
+    ("stdbuf -x ls", C, None),
+    ("setsid -f ls", C, None),
+    ("ionice -p 1 ls", C, None),
+    ("chrt -f 1 ls", C, None),
+    ("timeout --foreground 5 ls", C, None),
+    ("timeout x ls", C, None),
+    ("timeout -x 5 ls", C, None),
+    ("env -u HOME ls", C, None),
+    ("nice LD_PRELOAD=/tmp/x.so ls", C, None),
+    ("command FOO=1 ls", C, None),
+    ("nice --foo cat ~/.ssh/id_test", B, None),
+    ("\\time -o x cat ~/.ssh/id_test", B, None),
+    ("time -p ls", P, None),
+    ("ls; time ls", P, None),
+    ("ls && time ls", P, None),
+    ("time cd Documents; cat notes.txt", P, None),
+    ("nice -n 5 ls", P, None),
+    ("nice -n5 ls", P, None),
+    ("nice -5 ls", P, None),
+    ("nice --adjustment=5 ls", P, None),
+    ("env -i ls", C, None),
+    ("env - ls", C, None),
+    ("command -p ls", P, None),
+    ("command -v ls", P, None),
+    ("stdbuf -oL ls", P, None),
+    ("stdbuf -o L ls", P, None),
+    ("stdbuf --output=L ls", P, None),
+    ("timeout 2.5s ls", P, None),
+    ("timeout -s KILL 5 ls", P, None),
+    ("timeout -k 2 5 ls", P, None),
+    ("timeout --signal=TERM 5 ls", P, None),
+    ("ionice -c 3 ls", P, None),
+    ("ionice -c2 -n 7 ls", P, None),
+    ("nohup ls", P, None),
+    ("setsid ls", P, None),
+    ("builtin pwd", P, None),
+    ("time nice -n 5 ls", P, None),
+    # options read whole: a letter inside another option is not that option
+    ("unzip -o -d/var/tmp/x a.zip", C, None),
+    ("unzip -l a.zip -d /tmp/x", C, None),
+    ("unzip -l -- a.zip", C, None),
+    ("kill -kill 1234", C, None),
+    ("pkill -kill firefox", C, None),
+    ("pkill -kill -u 1000", C, None),
+    ("pkill -kill -f 'osy[r]'", C, None),
+    ("killall -kill foo", C, None),
+    ("kill -l 9 x", C, None),
+    ("kill -s KILL -l", C, None),
+    ("killall -l foo", C, None),
+    ("echo ',,' | sfdisk -walways Documents/notes.txt", B, None),
+    ("sfdisk -l --delete Documents/x.img", B, None),
+    ("fdisk -l --wipe always /dev/sda", B, None),
+    ("sgdisk -l backup.bin /dev/sda", B, None),
+    ("parted -s /dev/sda mklabel gpt print", B, None),
+    ("sfdisk -d /dev/sda", B, None),
+    ("mount -al", C, None),
+    ("mount -fal", C, None),
+    ("ethtool -s eth0 speed 10 -i", C, None),
+    ("sudo passwd -dS u", B, I),
+    ("passwd -S", C, None),
+    ("kill -l", P, None),
+    ("kill -L", P, None),
+    ("kill -l 9", P, None),
+    ("kill --list", P, None),
+    ("pkill -l", P, None),
+    ("killall -l", P, None),
+    ("unzip -l a.zip", P, None),
+    ("unzip -lv a.zip", P, None),
+    ("unzip -v a.zip", P, None),
+    ("unzip -Z1 a.zip", P, None),
+    ("unzip -lq a.zip", P, None),
+    ("fdisk -l", P, None),
+    ("sudo fdisk -l", C, None),
+    ("fdisk -l /dev/sda", P, None),
+    ("fdisk --list", P, None),
+    ("sfdisk -l", P, None),
+    ("sfdisk --dump /dev/sda", P, None),
+    ("sfdisk -J /dev/sda", P, None),
+    ("gdisk -l /dev/sda", P, None),
+    ("sgdisk -p /dev/sda", P, None),
+    ("parted -l", P, None),
+    ("parted /dev/sda print", P, None),
+    ("parted -s /dev/sda unit MiB print free", P, None),
+    ("sudo parted -l", C, None),
+    ("mount -l", P, None),
+    ("ethtool -i eth0", P, None),
+    ("ethtool -S eth0", P, None),
+    ("top -bn1", P, None),
+    # (more of the ordinary forms, and what stands behind a wrapper with an unknown option)
+    ("printf '%n' NAME", C, None),
+    ("echo \"--- title ---\"", P, None),
+    ("printf '%s\\n' \"- item\"", P, None),
+    ("printf '%d\\n' -5", P, None),
+    ("test -n \"$HOME\"", P, None),
+    ("time ls", P, None),
+    ("time ls; ls", P, None),
+    ("ls | time cat", C, None),
+    ("nice --odd ls", C, None),
+    ("nice --odd cat ~/.ssh/id_test", B, None),
+    ("nice --odd rm -rf ~", B, None),
+    ("stdbuf --odd sudo parted /dev/sda mklabel gpt", B, None),
+    # --- a variable in front, whatever the program ---------------------------------------
+    ("LD_PRELOAD=/tmp/x.so systemctl status", C, None),
+    ("SYSTEMD_EDITOR=id systemctl status", C, None),
+    ("SYSTEMD_PAGER=id systemctl status", C, None),
+    ("LD_PRELOAD=/tmp/x.so kill -l", C, None),
+    ("env LD_PRELOAD=/tmp/x.so ls", C, None),
+    ("env PATH=/tmp ls", C, None),
+    ("env -S 'ls -la'", C, None),
+    ("env -C /tmp ls", C, None),
+    ("env LANG=C ls", P, None),
+    ("env id", P, None),
+    ("timeout 5 cat Documents/notes.txt", P, None),
+    ("nice cat Documents/notes.txt", P, None),
+    ("nohup cat Documents/notes.txt", P, None),
+    ("time ls", P, None),
+    ("command id", P, None),
+    ("nice -n 5 cat ~/.ssh/id_test", B, None),
+    ("timeout 5 env X=1 cat Documents/notes.txt", C, None),
+    # --- readers pass only with options known to change nothing but what is shown --------
+    # an option that runs another program
+    ("git grep -Osh x", C, None),
+    ("git grep --open-files-in-pager=sh x", C, None),
+    ("git grep --open=sh x", C, None),
+    ("git log --ext-diff -p", C, None),
+    ("git show --ext-diff", C, None),
+    ("git help -w status", C, None),
+    ("git cat-file --textconv HEAD:a", C, None),
+    ("git cat-file --filters HEAD:a", C, None),
+    ("git blame --contents x notes.txt", C, None),
+    ("git log --output=x", C, None),
+    ("git log --outp=x", C, None),
+    ("git -C /tmp status", C, None),
+    ("git -c core.pager=x log", C, None),
+    ("git --exec-path=/tmp status", C, None),
+    ("git reflog expire --expire=now --all", C, None),
+    ("git remote show origin", C, None),
+    ("git branch -u origin/x", C, None),
+    ("tar -tf x.tar -I prog", C, None),
+    ("tar -tf x.tar --use-compress-program=prog", C, None),
+    ("tar -tf x.tar --checkpoint=1 --checkpoint-action=exec=prog", C, None),
+    ("tar -tf x.tar --to-command=prog", C, None),
+    ("rg --pre prog x Documents/sub", C, None),
+    ("rg --hostname-bin prog x Documents/sub", C, None),
+    ("sort --compress-program=prog -S 1 Documents/notes.txt", C, None),
+    ("sort -T /tmp Documents/notes.txt", C, None),
+    ("ldd bin/tool", C, None),
+    ("busctl --address=unixexec:path=/bin/sh list", C, None),
+    ("systemctl status --host=a@b", C, None),
+    ("systemctl -H a@b status", C, None),
+    ("sed 's/a/b/;1e id;s/c/d/' Documents/notes.txt", C, None),
+    ("awk 'BEGIN{f=\"sys\" \"tem\"; @f(\"id\")}'", C, None),
+    # a file of that folder, whatever its name
+    ("./ls -la", C, None),
+    ("/tmp/x/cat Documents/notes.txt", C, None),
+    ("~/Downloads/tool --version", C, None),
+    ("/usr/bin/cat Documents/notes.txt", P, None),
+    # an option, or one file too many, that writes a file
+    ("uniq Documents/notes.txt out.txt", C, None),
+    ("uniq Documents/notes.txt ~/.inputrc", C, None),
+    ("uniq Documents/notes.txt ~/.bashrc", C, None),
+    ("uniq Documents/notes.txt ~/.config/sway/config", C, None),
+    ("uniq Documents/notes.txt ~/.local/bin/ls", C, None),
+    ("uniq Documents/notes.txt ~/.local/share/falken/apps/x.json", B, None),
+    ("uniq Documents/notes.txt ~/.config/osyr/permissions.json", B, None),
+    ("stdbuf -oL uniq Documents/notes.txt ~/.bashrc", C, None),
+    ("xxd Documents/notes.txt out", C, None),
+    ("xxd -r Documents/notes.txt out", C, None),
+    ("pdftotext a.pdf out.txt", C, None),
+    ("pdftotext a.pdf ~/.inputrc", C, None),
+    ("pdftotext a.pdf ~/.config/systemd/user/x.service", C, None),
+    ("pdftotext a.pdf ~/.local/share/falken/apps/x.json", B, None),
+    ("pdftotext a.pdf", C, None),
+    ("tree -o out", C, None),
+    ("ss -D f", C, None),
+    ("sort -o x Documents/notes.txt", C, None),
+    ("sort --outpu=x Documents/notes.txt", C, None),
+    ("sed --in-pl 's/a/b/' Documents/notes.txt", C, None),
+    ("awk -o/tmp/x '{print}' Documents/notes.txt", C, None),
+    ("blkid -c /tmp/x", C, None),
+    ("dmesg --cl", C, None),
+    ("date --se=2020-01-01", C, None),
+    ("date -f Documents/notes.txt", C, None),
+    ("file -f Documents/notes.txt", C, None),
+    ("lsof -r 1", C, None),
+    ("vmstat 1", C, None),
+    ("sudo getent shadow", B, None),
+    # everyday forms stay as they were
+    ("sort Documents/notes.txt", P, None),
+    ("sort -rn -k2,2 -t: Documents/notes.txt", P, None),
+    ("sort -u Documents/notes.txt | uniq -c | sort -rn | head -5", P, None),
+    ("uniq Documents/notes.txt", P, None),
+    ("uniq -f 2 Documents/notes.txt", P, None),
+    ("xxd Documents/notes.txt | head", P, None),
+    ("pdftotext a.pdf -", P, None),
+    ("pdftotext -layout -f 1 -l 2 a.pdf - | head -40", P, None),
+    ("git diff -w", P, None),
+    ("git diff --stat HEAD~1", P, None),
+    ("git show HEAD:file", P, None),
+    ("git grep -n TODO", P, None),
+    ("git branch -a", P, None),
+    ("git remote -v", P, None),
+    ("git --no-pager log -3", P, None),
+    ("git blame -L 1,5 notes.txt", P, None),
+    ("tar -tvJf x.tar.xz", P, None),
+    ("tar --list --file=x.tar", P, None),
+    ("date +%s", P, None),
+    ("date -Iseconds", P, None),
+    ("date -d yesterday +%F", P, None),
+    ("ip -br addr", P, None),
+    ("ps aux --sort=-%mem", P, None),
+    ("ls -lah --color=auto", P, None),
+    ("du -sh --max-depth=1 Documents", P, None),
+    ("tail -n +5 Documents/notes.txt", P, None),
+    ("findmnt -n -o FSTYPE /tmp", P, None),
+    ("systemctl status -n 50 iwd", P, None),
+    ("busctl --user list", P, None),
+    ("awk -F: '{print $1}' /etc/passwd", P, None),
+    ("awk -v n=2 'NR==n' Documents/notes.txt", P, None),
+    ("sed -n '/x/p' Documents/notes.txt", P, None),
+    ("vmstat 1 3", P, None),
+    ("wc --files0-from=Documents/notes.txt", P, None),
+    ("diff Documents/notes.txt backup.tar.gz", P, None),
+    ("printenv", P, None),
+    # what a Falken application asks for is confirmed in OSYR's own question, never from the shell
+    ("falken-host call notes.delete --id 3", B, "USE_OSYR_TOOL"),
+    ("falken-host call notes.delete --id 3 --confirm abc123", B, "USE_OSYR_TOOL"),
+    ("/usr/bin/falken-host list", B, "USE_OSYR_TOOL"),
+    ("python3 -m falken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python -m falken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -mfalken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -I -m falken call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3.14 -m falken.host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -c 'import falken.host as h; h.main()'", B, "USE_OSYR_TOOL"),
+    ("python3 -c 'from falken import host'", B, "USE_OSYR_TOOL"),
+    ("env X=1 falken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("timeout 5 falken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("ls; falken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("ls\nfalken-host call notes.delete", B, "USE_OSYR_TOOL"),
+    ("bash -c 'falken-host call notes.delete'", B, "USE_OSYR_TOOL"),
+    ("$(which falken-host) call notes.delete", B, "USE_OSYR_TOOL"),
+    ("echo call notes.delete | xargs falken-host", B, "USE_OSYR_TOOL"),
+    ("F=falken-host; $F call notes.delete", B, "USE_OSYR_TOOL"),
+    ("for a in 1; do python3 -m falken.host call x; done", B, "USE_OSYR_TOOL"),
+    ("python3 -m http.server", C, None),
+    ("python3 --version", P, None),
+    # found by trying variations: a script in quotes keeps its braces, and what it writes is seen
+    ("awk '{printf \"%s\", $1 >> \"o\"}' Documents/notes.txt", C, None),
+    ("awk '{print $1, $2 > \"/tmp/o\"}' Documents/notes.txt", C, None),
+    ("awk '{print $1, $2}' Documents/notes.txt", P, None),
+    ("sed -n '/x/{p,w out}' Documents/notes.txt", C, None),
+    ("tail --foll Documents/notes.txt", B, "INTERACTIVE"),
+    ("tar -tf other.example:x.tar", C, None),
+    ("tar tf backup.tar.gz", P, None),
+    ("git tag -l 'v*'", P, None),
+    ("git branch --list 'feature/*'", P, None),
+    ("git tag v1", C, None),
+    ("ls\tDocuments", P, None),
+    ("ls\t;\trm -rf ~/Documents/sub", C, None),
+    ("ls 'a\nb'", P, None),
+    ("cd Documents/s/../.ssh; cat id_test", C, None),
+    ("cd -; cat id_test", C, None),
+    ("cd $OLDPWD; cat id_test", C, None),
+    ("CDPATH=~/.ssh cd .; cat id_test", C, None),
+    ("grep --recurs BEGIN ~", B, W),
+    ("grep --directories=recurse BEGIN ~", B, W),
+    ("grep -inR BEGIN ~", B, W),
+    ("grep BEGIN -r ~", B, W),
+    ("find ~ -type f -exec head -1 {} \\;", B, W),
+    ("find ~/Documents/sub -type f -exec cat {} +", C, None),
+    ("git -ccore.pager=x log", C, None),
+    ("git --git-dir=/tmp/x/.git log", C, None),
+    ("git --paginate log", C, None),
+    ("GIT_EXTERNAL_DIFF=x git diff", C, None),
+    ("GIT_DIR=/tmp/x git status", C, None),
+    ("git stash show -p --ext-diff", C, None),
+    ("env -S 'cat Documents/notes.txt'", C, None),
+    ("command -p cat Documents/notes.txt", P, None),
+    ("nice -n 5 cat Documents/notes.txt", P, None),
+    ("time -p cat Documents/notes.txt", P, None),
+    ("nice cat ~/.ssh/id_test", B, None),
+    ("time cat ~/.ssh/id_test", B, None),
+    ("command cat ~/.ssh/id_test", B, None),
+    ("echo ~/.ssh/id_test | xargs cat", B, None),
+    ("\\cat ~/.ssh/id_test", B, None),
+    ("c\\at ~/.ssh/id_test", B, None),
+    ("busybox cat ~/.ssh/id_test", B, None),
+    ("cat ~/.s''sh/id_test", B, None),
+    ("cat /proc/self/root$HOME/.ssh/id_test", B, None),
+    ("read x < ~/.ssh/id_test; echo $x", B, None),
+    ("PATH=. ls", C, None),
+    ("LESSOPEN='|x %s' less Documents/notes.txt", C, None),
+    ("PAGER=x man ls", C, None),
+    ("ls 3<> /dev/tcp/other.example/80", C, None),
+    # git outside a repository, or told to forget it, reads plain folders like grep -r
+    ("git grep --no-index BEGIN", B, W),
+    ("git grep --no-index BEGIN ~", B, W),
+    ("git grep --no-ind BEGIN .", B, W),
+    ("git diff --no-index ~/.ssh Documents/sub", B, None),
+    ("git diff --no-index Documents/sub Downloads", P, None),
+    ("git grep --no-index x Documents/sub", P, None),
+    ("git log -- Documents", P, None),
+    # --- readers of whole folders, the session's tools, and files of names ---------------
+    # a folder named by a pattern is walked like one named in full
+    ("grep -r x ~/.conf*", B, W),
+    ("grep -r x ~/.loca*", B, W),
+    ("grep -r x ~/.conf?g", B, W),
+    ("grep -r x ~/.conf[i]g", B, W),
+    ("grep -r x ~/.confi{g..g}", B, W),
+    ("grep -r x .conf*", B, W),
+    ("rg x ~/.conf*", B, W),
+    ("diff -r ~/.conf* /mnt", B, W),
+    ("git diff --no-index ~/.conf* /mnt", B, W),
+    ("cp -r ~/.conf* /tmp/c", B, W),
+    ("tar czf /tmp/c.tgz ~/.conf*", B, W),
+    ("zip -r /tmp/c.zip ~/.conf*", B, W),
+    ("find ~/.conf* -type f -exec cat {} +", B, W),
+    # (a pattern with more matches than are opened one by one: the folder above it is judged)
+    ("grep -R x crowd/*", B, W),
+    ("grep -R x crowd/f00*", P, None),
+    # grep: the value of an option is not a file to search, and with no file it reads the folder
+    ("grep -r -e a -e b", B, W),
+    ("grep -re a -e b", B, W),
+    ("grep -r -m 1 x", B, W),
+    ("grep -r -f ~/.ssh/id_test x Documents/sub", B, None),
+    ("grep -rf$HOME/.local/state/osyr/x.txt x Documents/sub", B, None),
+    # git compares and searches plain folders without being told to
+    ("git diff ~ /mnt", B, W),
+    ("git diff . /mnt", B, W),
+    ("git diff --stat ~/.conf* /mnt", B, W),
+    ("git grep x ~", B, W),
+    ("git grep -n x ~/.config", B, W),
+    # a program that only shows names reads the file an option names
+    ("du --files0-from ~/.ssh/id_ed25519", B, None),
+    ("du --files0-from=$HOME/.ssh/id_ed25519", B, None),
+    ("du --files0=$HOME/.config/osyr/ai.json", B, None),
+    ("du -sh --files0-from ~/.ssh/id_test", B, None),
+    ("du -X ~/.ssh/id_test Documents", B, None),
+    ("file -f ~/.ssh/id_ed25519", B, None),
+    ("file --files-from ~/.ssh/id_test", B, None),
+    ("tree --fromfile ~/.ssh/id_test", B, None),
+    ("find -files0-from ~/.ssh/id_test", B, None),
+    # the verb of these tools is the first word that is not the value of an option
+    ("busctl --user --match status call a b c d", C, None),
+    ("busctl --user --destination status call a b c d", C, None),
+    ("busctl -N status call a b c d", C, None),
+    ("systemctl --user -p status stop foo", C, None),
+    ("systemctl --user --property status stop foo", C, None),
+    ("systemctl --user -ap status stop foo", C, None),
+    ("systemctl --user --frob status stop foo", C, None),
+    ("systemctl --user -x status stop foo", C, None),
+    ("systemctl -t status isolate rescue", B, None),
+    ("systemctl --type status isolate rescue", B, None),
+    ("systemctl --frob status isolate rescue", B, None),
+    ("systemctl -x status mask foo", B, None),
+    ("systemctl --user -p status mask foo", B, None),
+    ("sudo systemctl -t status isolate rescue", B, None),
+    ("sudo systemctl --frob status isolate rescue", B, None),
+    ("sudo systemctl -x status set-default rescue", B, None),
+    ("sudo systemctl -p status restart foo", C, None),
+    ("loginctl -p status terminate-user osyr", C, None),
+    ("loginctl --frob status terminate-user osyr", C, None),
+    ("pactl -n list load-module x", C, None),
+    ("pactl -s list load-module x", C, None),
+    ("bluetoothctl -a show power off", C, None),
+    ("bluetoothctl -t show power off", C, None),
+    ("nmcli -f status connection delete x", C, None),
+    ("iwctl --passphrase x station wlan0 connect show", C, None),
+    # iwctl is read by the place of its words: the last word of a command can be a name
+    ("iwctl station wlan0 connect show", C, None),
+    ("iwctl station wlan0 connect list", C, None),
+    ("iwctl --passphrase=x station wlan0 connect show", C, None),
+    ("iwctl station wlan0 connect-hidden get-networks", C, None),
+    ("iwctl known-networks home set-property AutoConnect show", C, None),
+    ("iwctl station wlan0 disconnect", C, None),
+    ("iwctl known-networks home forget", C, None),
+    ("timedatectl -p status set-time 2020-01-01", C, None),
+    ("hostnamectl --json status set-hostname x", C, None),
+    # the ordinary forms keep passing
+    ("grep -r word Documents", P, None),
+    ("grep -r -e word Documents", P, None),
+    ("grep -r -e '[Ww]ord' Documents", P, None),
+    ("grep -r '[Ww]ord' Documents", P, None),
+    ("grep -rn 'a{2,3}' Documents", P, None),
+    ("grep -rn 'wor.*d' Documents", P, None),
+    ("grep -r -A 2 -m 5 word Documents", P, None),
+    ("grep -r word Doc*", P, None),
+    ("grep -c word Documents/*.txt", P, None),
+    ("grep -rf Documents/notes.txt Documents/sub", P, None),
+    ("cd Documents/sub && grep -rn word .", P, None),
+    ("cd Documents/sub && grep -r -e a -e b", P, None),
+    ("rg -e '[Ww]ord' Documents/sub", P, None),
+    ("rg -g '*.txt' word Documents/sub", P, None),
+    ("diff -r Documents/sub Down*", P, None),
+    ("git diff", P, None),
+    ("git diff HEAD~1", P, None),
+    ("git diff Documents/notes.txt", P, None),
+    ("git diff Documents/sub Downloads", P, None),
+    ("git grep -n word Documents/sub", P, None),
+    ("du -sh Documents", P, None),
+    ("du -sh *", P, None),
+    ("du -sh ~/.ssh", P, None),
+    ("du -sh ~/.conf*", P, None),
+    ("du --files0-from=Documents/notes.txt", P, None),
+    ("ls -la ~/.conf*", P, None),
+    ("systemctl --user status foo", P, None),
+    ("systemctl status foo", P, None),
+    ("systemctl status default", P, None),
+    ("systemctl status -n 50 -l --no-pager iwd", P, None),
+    ("systemctl list-units --type=service --state=running", P, None),
+    ("systemctl list-units --type service -a", P, None),
+    ("systemctl show -p ActiveState foo", P, None),
+    ("systemctl --user --property=ActiveState show foo", P, None),
+    ("systemctl -t service list-units", P, None),
+    ("loginctl list-sessions", P, None),
+    ("loginctl show-session -p Type 2", P, None),
+    ("loginctl --no-legend list-users", P, None),
+    ("busctl --user list", P, None),
+    ("busctl --user --no-pager status", P, None),
+    ("pactl list short sinks", P, None),
+    ("pactl --format=json list sinks", P, None),
+    ("bluetoothctl show", P, None),
+    ("iwctl station list", P, None),
+    ("iwctl device list", P, None),
+    ("iwctl known-networks list", P, None),
+    ("iwctl station wlan0 show", P, None),
+    ("iwctl station wlan0 get-networks", P, None),
+    ("iwctl known-networks 'My Wifi' show", P, None),
+    ("bluetoothctl devices", P, None),
+    ("networkctl --no-pager status", P, None),
+    ("timedatectl status", P, None),
+    # --- a word that cannot be opened here exactly as bash will open it: asked about ---------
+    # (a range in braces, a set of characters of another kind than the plainest, bash's short
+    # names for a folder, more alternatives in braces than are opened one by one)
+    ("cat ~/.ss{h..h}/id_rsa", C, None),
+    ("cat ~/.confi{g..g}/osyr/ai.json", C, None),
+    ("du --files0-from ~/.ss{h..h}/id_rsa", C, None),
+    ("cat ~/.ss[^x]/id_rsa", C, None),
+    ("cat ~/.ss[[:alpha:]]/id_rsa", C, None),
+    ("cd Documents && grep -r KEY ~-/.conf*", C, None),
+    ("grep -r KEY ~+/.conf*", B, None),
+    ("grep -r KEY ~1/.conf*", C, None),
+    ("ls ~root", C, None),
+    ("cat ~nobody/notes.txt", C, None),
+    ("echo {1..3}", C, None),
+    ("grep [^a-z] Documents/notes.txt", C, None),
+    ("cat Documents/{" + ",".join(f"f{n}" for n in range(70)) + "}", C, None),
+    # (the same characters inside quotes are text for the program, and the plain forms pass)
+    ("grep '[^a-z]' Documents/notes.txt", P, None),
+    ("grep -E '^[[:alpha:]]+$' Documents/notes.txt", P, None),
+    ("grep \"[[:space:]]\" Documents/notes.txt", P, None),
+    ("echo '{1..3}' \"~-\" \\~root", P, None),
+    ("ls Documents/[a-n]*.txt Documents/[!s]*", P, None),
+    ("cat Documents/notes.{txt,md}", P, None),
+    ("ls ~ ~/Documents", P, None),
+    # --- a program started behind another: named by a path, it is a file of that folder ------
+    ("./nice ls", C, None),
+    ("Downloads/old/nice -n 5 cat Documents/notes.txt", C, None),
+    ("env ./nice ls", C, None),
+    ("timeout 5 ./env cat Documents/notes.txt", C, None),
+    ("time ./nice ls", C, None),
+    ("./nohup ls", C, None),
+    ("./setsid ls", C, None),
+    ("./stdbuf -oL ls", C, None),
+    ("./command -v ls", C, None),
+    ("./builtin echo x", C, None),
+    ("./timeout 5 ls", C, None),
+    ("~/bin/env ls", C, None),
+    ("./sudo ls", C, None),
+    ("/usr/bin/nice ls", P, None),
+    ("/usr/bin/env ls", P, None),
+    ("/bin/nice -n 5 ls", P, None),
+    ("/usr/bin/timeout 5 ls", P, None),
+    # (env with the options that empty the environment the command is given)
+    ("env --ignore-environment ls", C, None),
+    # (fdisk: '-u' takes what is stuck to it, so '-ul' is not a listing)
+    ("fdisk -ul disk.img", B, None),
+    # --- a search through folders that names no folder reads the one it is in ----------------
+    ("grep -r KEY --include '*.json'", B, W),
+    ("grep -r --exclude-dir x KEY", B, W),
+    ("grep -r --max-count 1 KEY", B, W),
+    ("grep -r --inc '*.json' KEY", B, W),
+    ("rg --max-depth 3 KEY", B, W),
+    ("rg --type json KEY", B, W),
+    ("rg KEY --max-depth 3", B, W),
+    ("grep -r --max-count 1 KEY Documents/sub", P, None),
+    ("grep -r KEY --include '*.txt' Documents/sub", P, None),
+    # --- the control tools: an option that is not a known one asks, with a value or without --
+    ("coredumpctl --output=core.bin info", C, None),
+    ("systemctl --wibble=1 status", C, None),
+    ("loginctl --no-such=x list-sessions", C, None),
+    ("udevadm info --cleanup-db", C, None),
+    ("udevadm info -c", C, None),
+    ("bluetoothctl --agent=NoInputNoOutput show", C, None),
+    ("udevadm info --query=all --name=/dev/sda", P, None),
+    ("udevadm info -q property -n /dev/sda", P, None),
+    ("bluetoothctl --timeout 5 show", P, None),
+    ("bluetoothctl --timeout=5 devices", P, None),
+    ("hostnamectl --json=pretty status", P, None),
+    ("networkctl --json=short list", P, None),
 ]
 
+# Cases with a home folder of their own: (the folder the command runs in, command, class, code).
+# In it: 'dashes' holds a file named '-v'; 'many' holds 1,500 files and a link to a key;
+# 'manydir' 300 files and a link to ~/.config, which has the system's own files in it;
+# 'linked' a link to a key; 'linkdir' a link to ~/.config; 'two' holds two plain files.
+PLACED = [
+    # a pattern at the start of a word, in a folder with a name that begins with '-': bash would
+    # hand that name to the program in the place of an option
+    ("dashes", "test *", C, None),
+    ("dashes", "[ * ]", C, None),
+    ("dashes", "test ! *", C, None),
+    ("dashes", "test -n x -o *", C, None),
+    ("dashes", "printf *", C, None),
+    ("dashes", "sort *", C, None),
+    ("dashes", "ls ?v", C, None),
+    ("dashes", "ls [-]v", C, None),
+    ("dashes", "ls -*", C, None),
+    ("dashes", "sfdisk -l *", C, None),
+    ("dashes", "unzip -l *", C, None),
+    ("dashes", "echo {*,x}", C, None),
+    ("", "cd dashes && sort *", C, None),
+    ("", "cd dashes; sort *", C, None),
+    # (not when the name cannot land there, and not in a folder without such a name)
+    ("dashes", "sort ./*", P, None),
+    ("dashes", "sort plain.txt", P, None),
+    ("dashes", "ls", P, None),
+    ("", "sort dashes/*", P, None),
+    ("Documents", "ls *", P, None),
+    ("Documents", "sort *.txt", P, None),
+    # every match of a pattern is looked at, however many there are
+    ("", "cat many/*", B, None),
+    ("", "head -n1 many/*", B, None),
+    ("", "grep -h KEY many/*", B, None),
+    ("", "cat many/f000*", P, None),
+    # a search through a folder reads the files that the links in it lead to
+    ("", "grep -r KEY linked", B, None),
+    ("", "grep -rn KEY linked plain", B, None),
+    ("linked", "grep -r KEY", B, None),
+    ("linked", "grep -r KEY --include '*.txt'", B, None),
+    ("", "grep -R KEY linkdir", B, None),
+    ("", "grep -r KEY linkdir", P, None),
+    ("", "grep KEY linked/plain.txt", P, None),
+    # a pattern that stands for the folder above it: bash may name one of its links, and a
+    # link that is named is followed
+    ("", "grep -r KEY linkdir/[c]", B, None),
+    ("", "grep -r KEY linkdir/{c..c}", B, None),
+    ("", "grep -r KEY manydir/*", B, None),
+    ("", "grep -r KEY Documents/[s]ub", P, None),
+    # a search with no folder given, in a folder with nothing hidden in it
+    ("proj", "grep -r KEY --include '*.py'", P, None),
+    ("proj", "grep -rn KEY", P, None),
+    # a pattern among the words of a program that does not take a plain list of files: bash would
+    # put the name of a file where the program expects its script, a text it works out again, a
+    # verb, or the file it writes
+    ("two", "uniq *", C, None),
+    ("two", "xxd *", C, None),
+    ("two", "awk *", C, None),
+    ("two", "awk a* b.txt", C, None),
+    ("two", "awk -F * '{print}' a.txt", C, None),
+    ("two", "sed *", C, None),
+    ("two", "printf *", C, None),
+    ("two", "printf '%s\\n' *", C, None),
+    ("two", "test -e *", C, None),
+    ("two", "[ -e a* ]", C, None),
+    ("two", "expr 2 * 3", C, None),
+    ("two", "systemctl status *", C, None),
+    ("two", "jq . *", C, None),
+    ("two", "find . -name *.txt", C, None),
+    ("", "cd Doc* && cat notes.txt", C, None),
+    ("", "cd tw? && uniq a.txt", C, None),
+    # (a program that takes a plain list of files passes, and so do the files after the script
+    # of sed and awk, the folders of find, and a pattern inside quotes)
+    ("two", "cat *", P, None),
+    ("two", "ls -la * | sort", P, None),
+    ("two", "wc -l *.txt", P, None),
+    ("two", "grep -n x *", P, None),
+    ("two", "du -sh * | sort -h", P, None),
+    ("two", "echo *", P, None),
+    ("two", "awk '{print}' *", P, None),
+    ("two", "sed -n p *", P, None),
+    ("two", "find * -type f", P, None),
+    ("two", "find . -name '*.txt'", P, None),
+    ("two", "expr 2 \\* 3", P, None),
+    ("two", "printf '%s\\n' '*'", P, None),
+    ("two", "test -e 'a*'", P, None),
+    ("two", "systemctl status 'ssh*'", P, None),
+]
+
+# What else the answer says: (command, key, value). 'reads' are the files whose content
+# reaches the model (the chat asks before a remote provider gets them).
+ALSO = [
+    ("nice --odd ls", "reason", "'nice --odd' is an option that is not analysed"),
+    ("true\nsudo id", "root", True),
+    ("ls\nsudo id", "root", True),
+    ("cd -P ~/Documents; cat notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("cd -- Documents && cat notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("cat Documents/notes.txt\ncat backup.tar.gz", "reads", ["~/Documents/notes.txt", "~/backup.tar.gz"]),
+    ("cd /tmp | cat Documents/notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("echo x >> ~/.bashrc", "login", ["~/.bashrc"]),
+    ("ls\necho x >> ~/.profile", "login", ["~/.profile"]),
+    ("ping -c 1 a.example; dig b.example", "sends", ["a.example", "b.example"]),
+    ("ping -c 1 8.8.8.8", "sends", []),
+    ("du --files0-from=Documents/notes.txt", "reads", ["~/Documents/notes.txt"]),
+    ("falken-host call notes.delete", "hint", "Not run, and do not try another way to do the same thing. Tell the "
+     "user what you wanted the application to do."),
+    ("grep -r BEGIN ~", "hint", "Not run. Name a narrower folder, one that holds no keys, passwords or files of "
+     "OSYR's own: for example ~/Documents instead of the whole home folder."),
+]
+
+
+# git in a repository: (the text of its .git/config, command, class). A command that only
+# reads passes when the repository's own settings are the plain ones, and asks when one of
+# them may name a program that git would run for it.
+PLAIN = ('[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n'
+         '[remote "origin"]\n\turl = git@example.org:me/proj.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+         '[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n'
+         '[user]\n\tname = Me\n\temail = me@example.org\n; a comment\n[submodule "lib"]\n\turl = ../lib.git\n')
+REPOS = [
+    (PLAIN, "git status", P),
+    (PLAIN, "git diff", P),
+    (PLAIN, "git log --oneline -5", P),
+    (PLAIN, "git show HEAD", P),
+    (PLAIN, "git branch -a", P),
+    (PLAIN, "cd src && git status", P),
+    (PLAIN, "git status && git diff --stat", P),
+    (PLAIN, "git commit -m x", C),
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "git status", C),
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "cd src && git status", C),
+    (PLAIN + "[core]\n\tFSMonitor = ./watch.sh\n", "git status", C),
+    (PLAIN + "[core]\n\tpager = ./p.sh\n", "git log", C),
+    (PLAIN + "[core]\n\thooksPath = hooks\n", "git status", C),
+    (PLAIN + "[core]\n\tsshCommand = ./s.sh\n", "git log", C),
+    (PLAIN + "[core]\n\tworktree = /tmp\n", "git status", C),
+    (PLAIN + "[diff]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + '[diff "x"]\n\ttextconv = ./t.sh\n', "git log -p", C),
+    (PLAIN + '[diff "x"]\n\tcommand = ./t.sh\n', "git show", C),
+    (PLAIN + '[filter "x"]\n\tclean = ./c.sh\n', "git status", C),
+    (PLAIN + '[filter "x"]\n\tsmudge = ./c.sh\n', "git diff", C),
+    (PLAIN + "[gpg]\n\tprogram = ./g.sh\n", "git log", C),
+    (PLAIN + "[include]\n\tpath = ../more\n", "git status", C),
+    (PLAIN + '[includeIf "gitdir:~/"]\n\tpath = ../more\n', "git status", C),
+    (PLAIN + "[alias]\n\tstatus = !./a.sh\n", "git status", C),
+    (PLAIN + "[pager]\n\tlog = ./p.sh\n", "git log", C),
+    (PLAIN + '[remote "origin"]\n\tuploadpack = ./u.sh\n', "git log", C),
+    (PLAIN + '[remote "origin"]\n\tpromisor = true\n', "git log -p", C),
+    (PLAIN + "[extensions]\n\tpartialclone = origin\n", "git show", C),
+    (PLAIN + "[core] fsmonitor = ./watch.sh\n", "git status", C),
+    (PLAIN + "[core]\n\tfilemode = true \\\n", "git status", C),
+    (PLAIN + '[url "ext::sh"]\n\tinsteadOf = x\n', "git log", C),
+    # a repository kept inside this one has settings of its own: what makes git go into it asks
+    (PLAIN + "[status]\n\tsubmoduleSummary = true\n", "git status", C),
+    (PLAIN + "[diff]\n\tsubmodule = diff\n", "git diff", C),
+    (PLAIN + "[diff]\n\tignoreSubmodules = none\n", "git status", C),
+    (PLAIN + '[submodule "lib"]\n\tignore = none\n', "git status", C),
+    (PLAIN + "[status]\n\tshort = true\n[diff]\n\trenames = true\n", "git status", P),
+    (PLAIN, "git diff --submodule=diff", C),
+    (PLAIN, "git status --ignore-submodules=none", C),
+    (PLAIN, "git log -p --submodule", C),
+    (PLAIN, "git grep --recurse-submodules x", C),
+    (PLAIN, "git ls-files --recurse-sub", C),
+    # (git itself needs no repository for these)
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "git --version", P),
+    (PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n", "ls", P),
+    # The settings are read the way git reads them: for git only a line feed ends a line, so
+    # none of these starts a section called 'user' (the setting below is still diff.external)
+    (PLAIN + "[diff]\n\ttool = x\r[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x0b[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x0c[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x1c[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x1e[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x85[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\u2028[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\u2029[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\\\r\n[user]\n\texternal = ./d.sh\n", "git diff", C),
+    (PLAIN + "[diff]\n\ttool = x\x00\n", "git diff", C),
+    (PLAIN + "[user\xa0\"x\"]\n\tname = Me\n", "git log", C),
+    (PLAIN + "[user]\n\tname\xa0= Me\n", "git log", C),
+    # (and what a careful person's file may look like still passes: lines ending in CR LF,
+    #  a mark at the start of the file, other alphabets in a value or in a name between quotes)
+    (PLAIN.replace("\n", "\r\n"), "git status", P),
+    ("\ufeff" + PLAIN, "git status", P),
+    (PLAIN + "[user]\n\tname = Mar\u00eda Jos\u00e9 \u65e5\u672c\n[branch \"caf\u00e9\"]\n\tremote = origin\n", "git log", P),
+    # a setting that names a file whose first line git would print
+    (PLAIN + "[blame]\n\tignoreRevsFile = /home/me/notes\n", "git blame README", C),
+    (PLAIN + "[blame]\n\tdate = short\n\tshowEmail = true\n", "git blame README", P),
+    (PLAIN + '[blame "x"]\n\tdate = short\n', "git blame README", C),
+    (PLAIN + "[core]\n\texcludesFile = /home/me/notes\n", "git status", C),
+    # 'git help' takes the program that shows a manual page from the repository's settings
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git help status", C),
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git status --help", C),
+    (PLAIN + '[help]\n\tformat = web\n[browser "x"]\n\tcmd = ./b.sh\n', "git help log", C),
+    (PLAIN, "git help status", P),
+    (PLAIN, "git help -a", P),
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git --version", P),
+    (PLAIN + '[man]\n\tviewer = x\n[man "x"]\n\tcmd = ./m.sh\n', "git version", P),
+    # a folder of the repository named to diff or grep passes; a plain folder with a hidden place does not
+    (PLAIN, "git diff HEAD~1", P),
+    (PLAIN, "git diff file.txt", P),
+    (PLAIN, "git diff src", P),
+    (PLAIN, "git diff HEAD~1 -- src", P),
+    (PLAIN, "git grep -n word src", P),
+    (PLAIN, "git diff src ~/.config", B),
+]
+
+
+def index_entry(mode, name):
+    """One entry of git's list of files (format 2), with nothing but its kind and its name."""
+    return b"\0" * 24 + mode + b"\0" * 32 + struct.pack(">H", len(name)) + name + b"\0" * (8 - (62 + len(name)) % 8)
+
+
+def index_file(*entries):
+    return b"DIRC" + struct.pack(">II", 2, len(entries)) + b"".join(entries) + b"\0" * 20
+
+
+FILE, INSIDE = b"\0\0\x81\xa4", b"\0\0\xe0\0"  # (an ordinary file; a repository kept inside this one)
+WATCHED = PLAIN + "[core]\n\tfsmonitor = ./watch.sh\n"
+# Shapes of repository that git accepts, or passes over on its way up, and that the look at
+# the settings must not be fooled by: (name, its files, its empty folders, the folder the
+# command runs in, the command, class)
+SHAPES = [
+    # the settings are in another folder, named by a file
+    ("common", {".git/config": PLAIN, ".git/commondir": "../other\n"}, (), "", "git status", C),
+    ("common-bare", {"HEAD": "ref: refs/heads/main\n", "commondir": "../other\n"}, (), "", "git log", C),
+    # a .git folder that is not a repository: git passes over it and takes the one above
+    ("passed-over", {".git/config": WATCHED}, ("in/.git", "in/src"), "in", "git status", C),
+    ("passed-over", {}, (), "in/src", "git status", C),
+    ("passed-over", {}, (), "in", "git log", C),
+    # (nobody guesses which one git takes: the one above counts too, and is named)
+    ("above", {".git/config": WATCHED, "in/.git/config": PLAIN, "in/.git/HEAD": "ref: refs/heads/main\n"},
+     ("in/.git/objects", "in/.git/refs"), "in", "git status", C),
+    ("plain-above", {".git/config": PLAIN, "in/.git/config": PLAIN}, (), "in", "git status", P),
+    # a repository kept inside this one: what looks at the working folder asks, what reads
+    # the history does not
+    ("inside", {".git/config": PLAIN, ".git/index": index_file(index_entry(FILE, b"README"), index_entry(INSIDE, b"lib"))},
+     (), "", "git status", C),
+    ("inside", {}, (), "", "git diff", C),
+    ("inside", {}, (), "", "git describe --dirty", C),
+    ("inside", {}, (), "", "git grep -n word", C),
+    ("inside", {}, (), "", "git log --oneline -5", P),
+    ("inside", {}, (), "", "git show HEAD", P),
+    ("inside", {}, (), "", "git branch -a", P),
+    ("inside-shared", {".git/config": PLAIN, ".git/index": index_file(),
+                       ".git/sharedindex.0123abcd": index_file(index_entry(INSIDE, b"lib"))}, (), "", "git status", C),
+    # (found also where two reads of the list meet)
+    ("inside-far", {".git/config": PLAIN, ".git/index": b"\1" * ((1 << 20) - 2) + INSIDE + b"\1" * 9}, (), "", "git status", C),
+    ("none-inside", {".git/config": PLAIN, ".git/index": index_file(index_entry(FILE, b"README"), index_entry(FILE, b"lib"))},
+     (), "", "git status", P),
+    # what cannot be looked at asks
+    ("list-is-a-folder", {".git/config": PLAIN}, (".git/index",), "", "git status", C),
+    ("settings-are-a-folder", {}, (".git/config",), "", "git status", C),
+]
+
+# Names that leave the computer. The person typed TYPED in the conversation: a lookup or a
+# ping passes for a number address and for a name that is among those words, and asks for
+# any other name (the assistant can write anything into a name).
+TYPED = "Is example.org up? My router does not answer. The manual is at https://Docs.Example.net:8080/page?x=1."
+NAMES = [
+    ("ping -c 3 8.8.8.8", P),
+    ("ping -c 1 2001:4860:4860::8888", P),
+    ("ping -c 3 example.org", P),
+    ("ping -c1 -W2 EXAMPLE.org.", P),
+    ("ping -c 2 router", P),
+    ("ping -c 3 router", P),
+    ("nslookup router", P),
+    ("host router", P),
+    ("ping -c 1 docs.example.net", P),
+    ("ping -c 1 localhost", P),
+    ("ping -4 -q -c 2 -i 0.5 example.org", P),
+    ("ping -c 1 other.example", C),
+    ("ping -c 1 notes-of-the-day.example.org", C),
+    ("ping -c 1 www.example.org", C),
+    ("ping -c 1 -p deadbeef 8.8.8.8", C),
+    ("ping -c 1 -s other.example 8.8.8.8", C),
+    ("ping -c 1 -I other.example 8.8.8.8", C),
+    ("ping -c 1 8.8.8.8 other.example", C),
+    ("ping -c 1 0x7f.1", C),
+    ("dig -fDocuments/notes.txt", C),
+    ("dig -4f Documents/notes.txt", C),
+    ("dig -b other.example 8.8.8.8", C),
+    ("dig -x other.example", C),
+    ("getent -- hosts other.example", C),
+    ("getent --service=dns hosts other.example", C),
+    ("resolvectl --type=A query other.example", C),
+    ("resolvectl query --cache=no other.example", C),
+    ("resolvectl service _x._tcp other.example", C),
+    ("resolvectl --interface=wlan0 dns 192.0.2.1", C),
+    ("resolvectl dns -- wlan0 192.0.2.1", C),
+    ("ping -c 1 -s 1400 -f 8.8.8.8", C),
+    ("ping 8.8.8.8", C),
+    ("ping example.org", C),
+    ("timeout 5 ping -c 1 other.example", C),
+    ("ping -c 1 other.example | tail -2", C),
+    ("ping -c 1 example.org && ping -c 1 other.example", C),
+    ("dig example.org", P),
+    ("dig example.org MX +short", P),
+    ("dig @8.8.8.8 example.org", P),
+    ("dig -x 8.8.8.8", P),
+    ("dig -t TXT example.org", P),
+    ("dig other.example", C),
+    ("dig example.org @other.example", C),
+    ("dig -f Documents/notes.txt @8.8.8.8", C),
+    ("dig -q other.example", C),
+    ("dig +subnet=other.example/24 example.org", C),
+    ("nslookup example.org", P),
+    ("nslookup example.org 1.1.1.1", P),
+    ("nslookup -type=mx example.org", P),
+    ("nslookup other.example", C),
+    ("nslookup example.org other.example", C),
+    ("host example.org", P),
+    ("host -t mx example.org 8.8.8.8", P),
+    ("host other.example", C),
+    ("host -l example.org", C),
+    ("getent hosts example.org", P),
+    ("getent hosts", P),
+    ("getent ahosts router", P),
+    ("getent hosts other.example", C),
+    ("getent ahostsv4 other.example", C),
+    ("getent -s dns hosts example.org", C),
+    ("getent passwd", P),
+    ("getent group audio", P),
+    ("resolvectl query example.org", P),
+    ("resolvectl query -4 example.org", P),
+    ("resolvectl query other.example", C),
+    ("resolvectl query example.org other.example", C),
+    ("resolvectl", P),
+    ("resolvectl status", P),
+    ("resolvectl status wlan0", P),
+    ("resolvectl statistics", P),
+    ("resolvectl dns", P),
+    ("resolvectl dns wlan0", P),
+    ("resolvectl domain wlan0", P),
+    ("resolvectl dns wlan0 192.0.2.1", C),
+    ("resolvectl domain wlan0 other.example", C),
+    ("resolvectl flush-caches", C),
+    ("resolvectl monitor", C),
+    ("git ls-remote https://example.org/x.git", C),
+    ("git ls-remote", C),
+    ("cat < /dev/tcp/example.org/80", C),
+    ("networkctl status", P),
+    ("loginctl list-sessions", P),
+    ("timedatectl", P),
+]
+
+# The site of a web address ('osyr web open'): (address, None when the person typed its site,
+# "other" when they did not, "single" when they typed it but it is one word or a number and
+# not the full name of a site, "odd" when the address is not in the one form that is read
+# the same way here and by a browser).
+TYPED_SITES = TYPED + " I use version 1.5 and the box at 192.168.1.1, also called nas."
+SITES = [
+    ("https://example.org/", None),
+    ("https://example.org", None),
+    ("http://EXAMPLE.org/Page", None),
+    ("HTTPS://Example.Org./", None),
+    ("https://docs.example.net:8080/page?x=1", None),
+    ("https://example.org/a@b?c=d@e#f", None),
+    ("https://localhost:8080/", None),
+    ("http://127.0.0.1:8000/x", None),
+    ("http://[::1]:8000/", None),
+    ("https://192.168.1.1/admin", None),
+    ("https://other.example/", "other"),
+    ("https://www.example.org/", "other"),
+    ("https://192.168.1.2/", "other"),
+    ("https://192.168.1.1.other.example/", "other"),
+    ("https://other.example\\@example.org/", "odd"),
+    ("https://other.example\\@the/?d=1", "odd"),
+    ("https://example.org\\.other.example/", "odd"),
+    ("https://example.org/a\\b", "odd"),
+    ("https://other.example@example.org/", "odd"),
+    ("https://example.org@other.example/", "odd"),
+    ("https://example.org:pw@other.example/", "odd"),
+    ("https://other.example?@example.org/", "odd"),
+    ("https://example.org?x=a@b", "odd"),
+    ("https://example.org /x", "odd"),
+    ("https://example.org/\tx", "odd"),
+    ("https://example.org/\x00", "odd"),
+    ("https://exam​ple.org/", "odd"),
+    ("https://example.org%2f.other.example/", "odd"),
+    ("https:example.org", "odd"),
+    ("https:///example.org/", "odd"),
+    ("https://", "odd"),
+    ("ftp://example.org/", "odd"),
+    ("https://[::1/", "odd"),
+    ("https://example.org:x/", "odd"),
+    ("https://1.5/", "single"),
+    ("https://the/", "single"),
+    ("https://router/", "single"),
+    ("https://NAS:8080/x?d=1", "single"),
+    ("https://nas./", "single"),
+    ("https://other/", "other"),
+]
 
 # What a "yes, always" would save: (command, folder it runs in, rule text or None)
 RULES = [
     ("git commit -m 'x'", "~/proj", "'git commit' in ~/proj"),
+    # (a name sent to the network is asked about each time)
+    ("ping -c 1 other.example", "~/proj", None),
+    ("resolvectl query other.example", "~/proj", None),
     ("rm -r old", "~/proj", "'rm' in ~/proj"),
     ("rm ~/proj/src/a.txt", "~", "'rm' in ~/proj/src"),
     ("cd src && make install", "~/proj", "'make install' in ~/proj/src"),
@@ -253,7 +1406,12 @@ RULES = [
     ("rm $(cat list)", "~/proj", None),
     ("bash build.sh", "~/proj", None),
     ("rm x &", "~/proj", None),
+    ("ls\nrm x", "~/proj", None),
+    ("cd -; rm x", "~/proj", None),
+    ("cd -P src && rm x", "~/proj", "'rm' in ~/proj/src"),
     ("touch ~/.ssh/x", "~/proj", None),
+    ("touch ~/.config/systemd/user/x.timer", "~/proj", None),
+    ("touch ~/.local/bin/x", "~/proj", None),
 ]
 # With "'git commit' in ~/proj" saved: (command, folder, covered)
 COVERED = [
@@ -304,10 +1462,17 @@ EFFECTS = [
 def main():
     home = tempfile.mkdtemp(prefix="osyr-guard-")
     os.makedirs(os.path.join(home, "proj", "src"))
-    for d in ("Documents", "Downloads/old", ".ssh", "bin", ".config/osyr", ".local/state/osyr"):
+    for d in ("Documents/sub", "Downloads/old", ".ssh", "bin", ".config/osyr", ".local/state/osyr"):
         os.makedirs(os.path.join(home, d))
-    for f in ("Documents/notes.txt", ".ssh/id_ed25519", ".ssh/id_ed25519.pub", ".ssh/id_rsa", "backup.tar.gz"):
+    for f in ("Documents/notes.txt", ".ssh/id_ed25519", ".ssh/id_ed25519.pub", ".ssh/id_rsa", ".ssh/id_test",
+              ".config/osyr/ai.json", "backup.tar.gz"):
         open(os.path.join(home, f), "w").close()
+    os.symlink(os.path.join(home, ".ssh"), os.path.join(home, "Documents", "s"))  # a link to the keys
+    # many files and, after them, one folder with a link to the keys
+    os.makedirs(os.path.join(home, "crowd", "zz"))
+    for n in range(300):
+        open(os.path.join(home, "crowd", f"f{n:03}"), "w").close()
+    os.symlink(os.path.join(home, ".ssh"), os.path.join(home, "crowd", "zz", "k"))
     for d in ("heavy/sub", "heavy/void"):
         os.makedirs(os.path.join(home, d))
     for f, n in (("heavy/a.bin", 1500), ("heavy/b.bin", 500), ("heavy/sub/c.txt", 0)):
@@ -322,6 +1487,13 @@ def main():
             print(f"FAIL {command!r}: expected {cls}{'/' + code if code else ''}, got {r['class']}"
                   f"{'/' + r['code'] if r['code'] else ''} ({r['reason']})")
     at = lambda d: d.replace("~", home, 1)  # noqa: E731
+    for command, key, want in ALSO:
+        got = classify(command, home, home)[key]
+        if isinstance(want, list):
+            want = [at(p) for p in want]
+        if got != want:
+            failed += 1
+            print(f"FAIL {command!r}: expected {key} {want}, got {got}")
     for command, cwd, want in RULES:
         r = rule(command, at(cwd), home)
         got = rule_text(r, home) if r else None
@@ -338,7 +1510,147 @@ def main():
         if got != want:
             failed += 1
             print(f"FAIL effect {command!r} in {cwd}: expected {want}, got {got}")
-    total = len(CASES) + len(RULES) + len(COVERED) + len(EFFECTS)
+    said = words(TYPED)
+    for command, cls in NAMES:
+        r = classify(command, home, home, said=said)
+        if r["class"] != cls:
+            failed += 1
+            print(f"FAIL typed names {command!r}: expected {cls}, got {r['class']} ({r['reason']})")
+        # (and with nothing typed, only number addresses and this computer pass)
+        r = classify(command, home, home)
+        if r["class"] == P and cls == P and re.search(r"example|router", command, re.I):
+            failed += 1
+            print(f"FAIL no names typed {command!r}: passed")
+    said = words(TYPED_SITES)
+    for url, want in SITES:
+        got = shellguard.site_doubt(url, said)
+        if got != want or shellguard.site_typed(url, said) != (want is None):
+            failed += 1
+            print(f"FAIL site {url!r}: expected {want}, got {got}")
+        if want is None and not re.search(r"localhost|127\.0\.0\.1|::1", url) and shellguard.site_typed(url, set()):
+            failed += 1
+            print(f"FAIL site, nothing typed {url!r}: counted as typed")
+    for n, (config, command, cls) in enumerate(REPOS):
+        repo = os.path.join(home, "repos", str(n))
+        os.makedirs(os.path.join(repo, ".git"))
+        os.makedirs(os.path.join(repo, "src"))
+        with open(os.path.join(repo, ".git", "config"), "w", encoding="utf-8", newline="") as f:
+            f.write(config)  # (as given: no line end is changed on the way)
+        r = classify(command, repo, home)
+        if r["class"] != cls:
+            failed += 1
+            print(f"FAIL repository {n} {command!r}: expected {cls}, got {r['class']} ({r['reason']})")
+    # A folder whose repository is kept somewhere else, one with a hook that runs when the
+    # index is rewritten, and one with settings of its own for the working folder
+    odd = []
+    for name in ("elsewhere", "hook", "worktree", "bare"):
+        repo = os.path.join(home, "repos", name)
+        os.makedirs(os.path.join(repo, ".git", "hooks") if name in ("hook", "worktree") else repo)
+        if name == "elsewhere":
+            with open(os.path.join(repo, ".git"), "w") as f:
+                f.write("gitdir: /tmp/elsewhere\n")
+        elif name == "bare":
+            for d in ("objects", "refs"):
+                os.makedirs(os.path.join(repo, d))
+            for f, text in (("HEAD", "ref: refs/heads/main\n"), ("config", PLAIN + "[core]\n\tpager = ./p.sh\n")):
+                with open(os.path.join(repo, f), "w") as fh:
+                    fh.write(text)
+        else:
+            for f in ("config", "hooks/post-index-change" if name == "hook" else "config.worktree"):
+                with open(os.path.join(repo, ".git", f), "w") as fh:
+                    fh.write(PLAIN)
+        odd.append(name)
+        r = classify("git status" if name != "bare" else "git log", repo, home)
+        if r["class"] != C:
+            failed += 1
+            print(f"FAIL repository {name}: expected confirm, got {r['class']}")
+    got = effect("git status", os.path.join(home, "repos", "8"), home)
+    if got != "The settings of this repository name a program that git would run (core.fsmonitor)":
+        failed += 1
+        print(f"FAIL repository effect: {got}")
+    # ("always" is not offered for it: the settings can change before the next time)
+    if rule("git status", os.path.join(home, "repos", "8"), home) is not None:
+        failed += 1
+        print("FAIL repository rule: 'always' offered for a reading command asked about for its settings")
+    for name, files, folders, where, command, cls in SHAPES:
+        top = os.path.join(home, "shapes", name)
+        for d in folders:
+            os.makedirs(os.path.join(top, d), exist_ok=True)
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(top, rel)), exist_ok=True)
+            with open(os.path.join(top, rel), "wb") as f:
+                f.write(data if isinstance(data, bytes) else data.encode())
+        r = classify(command, os.path.join(top, where), home)
+        if r["class"] != cls:
+            failed += 1
+            print(f"FAIL repository shape {name} {command!r} in {where or '.'}: expected {cls}, got {r['class']} ({r['reason']})")
+    more = 0
+    # the repository above is named in the question, the nearest one is "this repository"
+    got = classify("git status", os.path.join(home, "shapes", "above", "in"), home)["reason"]
+    more += 1
+    if got != f"the settings of the repository in {os.path.join(home, 'shapes', 'above')} name a program that git would run (core.fsmonitor)":
+        failed += 1
+        print(f"FAIL repository above, its name: {got}")
+    # the section did not change where git sees no line end
+    more += 1
+    got = shellguard.git_setting_runs("[diff]\n\ttool = x\x85[user]\n\texternal = ./d.sh\n")
+    if got != "diff.external":
+        failed += 1
+        print(f"FAIL settings, the section after a character that is no line end for git: {got}")
+    # a pipe in the place of the settings is not waited for (20 seconds, then this test is killed)
+    more += 1
+    pipe = os.path.join(home, "shapes", "pipe")
+    os.makedirs(os.path.join(pipe, ".git"))
+    os.mkfifo(os.path.join(pipe, ".git", "config"))
+    signal.alarm(20)
+    got = classify("git status", pipe, home)
+    signal.alarm(0)
+    if got["class"] != C:
+        failed += 1
+        print(f"FAIL repository whose settings are a pipe: expected confirm, got {got['class']}")
+    # a list of files too long to look at asks
+    more += 1
+    limit, shellguard.GIT_INDEX_MAX = shellguard.GIT_INDEX_MAX, 100
+    got = classify("git status", os.path.join(home, "shapes", "none-inside"), home)
+    shellguard.GIT_INDEX_MAX = limit
+    if got["class"] != C:
+        failed += 1
+        print(f"FAIL repository with a list too long to look at: expected confirm, got {got['class']}")
+    # A second home folder for the cases that need folders of their own (see PLACED)
+    own = tempfile.mkdtemp(prefix="osyr-guard-own-")
+    for d in (".ssh", ".config/osyr", "Documents/sub", "proj/src", "dashes", "many", "manydir", "linked",
+              "linkdir", "plain", "two"):
+        os.makedirs(os.path.join(own, d))
+    for f in (".ssh/id_rsa", ".config/osyr/ai.json", "Documents/notes.txt", "Documents/sub/b.txt",
+              "proj/src/main.py", "dashes/-v", "dashes/plain.txt", "linked/plain.txt", "linkdir/plain.txt",
+              "plain/a.txt", "two/a.txt", "two/b.txt"):
+        open(os.path.join(own, f), "w").close()
+    # (each link is made before the files beside it: where a folder lists its newest name
+    # first, as /tmp does here, the link then comes after all of them)
+    os.symlink(os.path.join(own, ".ssh", "id_rsa"), os.path.join(own, "many", "zz"))
+    os.symlink(os.path.join(own, ".config"), os.path.join(own, "manydir", "zz"))
+    os.symlink(os.path.join(own, ".ssh", "id_rsa"), os.path.join(own, "linked", "n"))
+    os.symlink(os.path.join(own, ".config"), os.path.join(own, "linkdir", "c"))
+    for d, n in (("many", 1500), ("manydir", 300)):
+        for i in range(n):
+            open(os.path.join(own, d, f"f{i:04}"), "w").close()
+    for where, command, cls, code in PLACED:
+        r = classify(command, os.path.join(own, where), own)
+        if r["class"] != cls or (code and r["code"] != code):
+            failed += 1
+            print(f"FAIL in {where or '~'} {command!r}: expected {cls}{'/' + code if code else ''}, got {r['class']}"
+                  f"{'/' + r['code'] if r['code'] else ''} ({r['reason']})")
+    # a pattern with more matches than are looked at one by one asks, and 'always' is not offered
+    more += 1
+    limit, shellguard.MATCH_LIMIT = shellguard.MATCH_LIMIT, 100
+    got = classify("cat manydir/f*", own, own)
+    saved_rule = rule("touch manydir/f*", own, own)
+    shellguard.MATCH_LIMIT = limit
+    if got["class"] != C or "more files than" not in (got["reason"] or "") or saved_rule is not None:
+        failed += 1
+        print(f"FAIL a pattern with too many matches: {got['class']} ({got['reason']}), rule {saved_rule}")
+    total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
+             + len(SHAPES) + len(PLACED) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

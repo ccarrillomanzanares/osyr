@@ -15,7 +15,7 @@ import time
 import urllib.request
 import wave
 
-from . import audio, power, thermal, voice
+from . import audio, factorypw, power, security, thermal, voice
 from .result import REPORT, Result
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -268,11 +268,20 @@ def selftest(args):
                   text=f'{len(results) - len(bad)}/{len(results)} without failures.')
 
 
+def status(args):
+    """What needs the person's attention, one line each. Today: the factory password."""
+    warnings = [w for w in (factorypw.warning(),) if w]
+    return Result(True, "OK", {"warnings": warnings},
+                  text="\n".join(warnings) if warnings else "Nothing needs your attention.")
+
+
 def register(sub):
-    p = sub.add_parser("sys", help="system: hardware self-test, temperature, power profile")
+    p = sub.add_parser("sys", help="system: hardware self-test, temperature, power profile, password for administrator commands, warnings")
     s = p.add_subparsers(dest="action", required=True)
+    s.add_parser("status", help="what needs your attention (for now: the factory password)").set_defaults(func=status)
     t = s.add_parser("selftest", help="test the hardware of this computer (plays a short beep)")
     t.add_argument("--only", help="comma-separated tests: " + ",".join(n for n, _ in TESTS))
     t.set_defaults(func=selftest)
     s.add_parser("thermal", help="CPU temperature and thermal throttling").set_defaults(func=thermal.thermal)
     power.register(s)
+    security.register(s)

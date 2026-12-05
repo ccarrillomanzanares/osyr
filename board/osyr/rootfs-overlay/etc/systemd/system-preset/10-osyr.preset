@@ -15,6 +15,10 @@ enable osyr-update-check.timer
 # Image update (A/B): a new version that boots fine is kept
 enable osyr-boot-ok.service
 
+# Factory password: a flag at boot, and again when passwords change (osyr sys status shows it)
+enable osyr-factory-check.service
+enable osyr-factory-check.path
+
 # Compressed swap in RAM: the model takes almost all the memory of an 8 GB laptop
 enable osyr-zram.service
 enable osyr-diskwatch.service

@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 
+from . import security
 from .result import Result, fail
 
 BASE = os.environ.get("OSYR_MEDIA", "/run/media/osyr")
@@ -62,7 +63,7 @@ def list_(args):
 def eject(args):
     if args.name not in [d["name"] for d in mounted()]:
         return fail("DISK_NOT_CONNECTED", "Run: osyr disk list", {"name": args.name})
-    p = subprocess.run(["sudo", "-n", HELPER, "eject", args.name], capture_output=True, text=True, timeout=120)
+    p = subprocess.run([security.SUDO, "-n", HELPER, "eject", args.name], capture_output=True, text=True, timeout=120)
     if p.returncode != 0:
         return fail("DISK_BUSY" if "in use" in p.stderr else "DISK_EJECT_FAILED",
                     "Close the files and windows that use it, then try again.",

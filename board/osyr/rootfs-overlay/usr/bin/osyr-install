@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — disk installer. It runs from the USB and ERASES THE WHOLE DISK.
 
 Resulting disk (MBR, like the USB: boots the same on BIOS and UEFI):
@@ -17,7 +17,8 @@ The disk's GRUB cores (/usr/lib/osyr/boot, from post-build.sh) look for
 /osyr/grub/grub.cfg: they do not mix it up with the USB, which looks for /boot/grub/grub.cfg.
 
 The system and /home are copied from the USB as they are: password, language,
-wifi, AI providers and chat history stay the same on the disk.
+wifi, AI providers and chat history stay the same on the disk. That is why it
+refuses to start while the osyr (or root) account has the factory password.
 
 Usage: sudo osyr-install                 (interactive)
        sudo osyr-install --list          (disks it can be installed on)
@@ -51,6 +52,7 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-install")
+from osyr import factorypw  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
 
@@ -68,6 +70,24 @@ def run(args, input=None):
     if p.returncode != 0:
         raise InstallError(f"{' '.join(args)}: {(p.stderr or p.stdout).strip()[-400:]}")
     return p.stdout
+
+
+def factory_problem():
+    """What to tell the person if an account still has the password the image ships with (the
+    installation would copy it to the disk), or None. Every sentence says what to do next."""
+    left = factorypw.still_factory()
+    if left is None:
+        print("Could not check whether the password is still the factory one; installing anyway.",
+              file=sys.stderr)
+        return None
+    if "osyr" in left:
+        return ("The osyr account still has the factory password, which everyone knows, and the installation "
+                "would copy it to the disk. Choose your own first: run osyr-firstboot --force (or passwd), "
+                "then run osyr-install again.")
+    if "root" in left:
+        return ("The root account still has the factory password, which everyone knows. Lock it with "
+                "sudo passwd -l root, then run osyr-install again.")
+    return None
 
 
 def step(text):
@@ -434,6 +454,10 @@ def main():
     if os.path.exists(INSTALL_INFO):
         print("This OSYR is already installed on a disk. To install again, start the computer "
               "from the OSYR USB and run osyr-install there.", file=sys.stderr)
+        return 1
+    problem = factory_problem()
+    if problem:
+        print(problem, file=sys.stderr)
         return 1
     for tool in ("sfdisk", "mkfs.vfat", "mkfs.ext4", "cryptsetup", "blkid", "lsblk", "udevadm"):
         if not shutil.which(tool):

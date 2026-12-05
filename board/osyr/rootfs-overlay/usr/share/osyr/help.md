@@ -28,7 +28,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/install` | install OSYR on this computer's disk, from the USB (erases the whole disk) |
 | `/update`, `/update undo` | install OSYR updates, or go back to the previous version |
 | `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
-| `/report` | send a problem report to the OSYR team: it asks what happened, then sends logs and hardware data; it asks before including your last conversations or screenshots |
+| `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
 | `/help` | short help |
 | `/exit` | close the chat (a normal terminal stays open) |
@@ -37,7 +37,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 
 The assistant asks before changing anything. Ask it things like "connect to my wifi", "turn the volume down", "remind me at 6 to call Ana" or "how hot is the processor?".
 
-**Questions and permissions.** When the assistant wants to change something it shows the exact command and waits: `y` runs it this time, `a` runs it and does not ask again for that kind of command in that folder (for example `git commit` in one project), and anything else is a no. Instead of answering you can type what it should do instead. `/permissions` lists what you answered "always" to, and `/permissions remove <number>` takes it back. Administrator commands always ask, and ask for your password the way `sudo` does: you type it in the terminal, the assistant never sees it, and it is remembered for a few minutes.
+**Questions and permissions.** When the assistant wants to change something it shows the exact command and waits: `y` runs it this time, `a` runs it and does not ask again for that kind of command in that folder (for example `git commit` in one project), and anything else is a no. Instead of answering you can type what it should do instead. `/permissions` lists what you answered "always" to, and `/permissions remove <number>` takes it back. Administrator commands always ask, and ask for your password the way `sudo` does: you type it in the terminal, the assistant never sees it, and it is remembered for 5 minutes. If it asks again sooner or later than you expected, that is the setting `osyr sys sudo`: `always` asks every time, `task` once for each thing you ask, `minutes` (the one that comes with OSYR) remembers it for 5 minutes. Changing it always asks for your password first.
 
 **Commands.** For what its own commands do not cover, the assistant can run ordinary Linux commands: "how much disk space is left?", "which program is using the most memory?", "move these photos to a new folder", "restart bluetooth". Commands that only look run at once. Some never run from the assistant, whatever it or anyone says: erasing or formatting disks, changing the boot or the system itself, reading your keys and passwords, and turning off its own protections. If you need one of those, type it yourself in a terminal. Every command it asks for is written to `~/.local/state/osyr/shell.log`, which stays on your computer.
 
@@ -140,8 +140,8 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 - Applications with a window are opened and closed with `osyr app run <name> [file]` and `osyr app stop <name>`; `osyr app list` shows them. Each opens on a workspace of its own: Super+3, Super+4... show them (Super+2 is the web browser), and Super+1 comes back to the assistant.
 - The assistant can use the keyboard of an open program for you ("in Mousepad write a story and save it as story.txt"): `osyr app type <name> <text>` types text (a new line presses Enter) and `osyr app key <name> ctrl+s enter tab...` presses keys. It asks you every time, showing the text and the program, then the screen goes to that program for a moment and comes back to the chat; Super+3, Super+4... show the program. The assistant cannot see the window (no mouse, no screen) so it will ask you what you see after a key that opens a dialog. It never types into terminals or into a window whose title asks for a password (a window that does not say so cannot be known: do not let it type secrets), and it never presses Super keys or Ctrl+Alt combinations. Text of up to 4,000 characters per request.
 - Programs without a window (`ffmpeg`, `git`, `python3`...) run with `osyr box run <command>`.
-- The programs in the box see your folder (Documents, Downloads...), the screen and the sound. They do not see your keys and passwords (`.ssh`, `.gnupg`), the assistant's settings and conversations, or the system itself.
-- Programs that only know the X11 display system (Blender, for one) also open: OSYR starts the X11 support when one asks. A box made with an older OSYR needs `osyr box upgrade` once (it keeps your programs).
+- The programs in the box see your folder (Documents, Downloads...), the screen and the sound. They do not see your keys and passwords (`.ssh`, `.gnupg`), the assistant's settings and conversations, or the system itself. Because of that, "move to the trash" does not work in some programs of the box (they say they cannot); deleting the file does.
+- Programs that only know the X11 display system (Blender, for one) also open: OSYR starts the X11 support when one asks. A box made with an older OSYR is made again by itself the next time you use it, and keeps your programs (this takes a few minutes and closes the box's windows; `osyr box upgrade` does it by hand).
 - From the USB stick there is little room for programs: install OSYR on the disk first (`/install`).
 - `osyr box reset` deletes the box and everything installed in it; your own files are not touched.
 
@@ -186,8 +186,10 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |
 | `osyr sys selftest` | test the hardware |
+| `osyr sys status` | what needs your attention, for example a password still the factory one |
 | `osyr-hwtest` | guided test of this computer (about 10 minutes: model, vision, browser, USB, battery...; asks a few questions) and send the result |
 | `osyr sys thermal`, `osyr sys power` | temperature and battery |
+| `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
 | `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
@@ -202,7 +204,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr doc <words>` | this help, by topic |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |
-| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`) |
+| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`) |
 
 ## Credits
 

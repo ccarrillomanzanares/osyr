@@ -6,6 +6,7 @@ Checks the logic around the container engine: when the box is created, what it
 is given to see, the errors, the list of applications. The real engine is
 tested inside the image (tests/vm-checks.sh).
 """
+import fcntl
 import json
 import os
 import shutil
@@ -24,21 +25,151 @@ os.makedirs(os.path.join(HOME, "apps"))
 open(os.path.join(HOME, "apps", "foot.desktop"), "w").write("[Desktop Entry]\nName=Foot\nExec=foot\n")
 open(os.path.join(HOME, "apps", "viewer.desktop"), "w").write("[Desktop Entry]\nName=Image Viewer\nExec=true %f\n")
 open(os.path.join(HOME, "photo.png"), "w").close()
+# The stand-in knows one box. This goes around it and adds what making the box again needs: the
+# three names (the box, the one being made, the old one: box.json, box-new.json, box-old.json in
+# the state folder), 'ps', 'rename', the label of a box made from another, and commands given
+# word by word to the box's administrator (handed on as the line the stand-in understands; the
+# call is written down as it came). It can also stop the work at one call, once (trip.json):
+#   {"at": "create", "names": ["osyr-box-new"], "how": ..., "when": "before" or "after"}
+#   how: fail (the engine fails), int (Ctrl+C), term (asked to stop), kill (the command dies
+#   there and then, with no chance to tidy up), slow (the engine does not come back)
+NAMES = r'''#!/usr/bin/env python3
+import json, os, runpy, signal, sys, time
+STATE, FAKE = os.environ["FAKE_PODMAN_STATE"], os.environ["FAKE_PODMAN"]
+NAME = os.environ.get("OSYR_BOX_NAME", "osyr-box")
+ARGS = sys.argv[1:]
+FILES = {NAME: "box.json", NAME + "-new": "box-new.json", NAME + "-old": "box-old.json"}
+LOG = os.path.join(STATE, "calls.log")
+
+
+def path(name):
+    return os.path.join(STATE, FILES.get(name, "no-such-box"))
+
+
+def log():
+    with open(LOG, "a") as f:
+        f.write(json.dumps(ARGS) + "\n")
+
+
+def move(a, b):
+    if os.path.exists(a):
+        os.rename(a, b)
+
+
+def through_fake(target):
+    """The stand-in, with the named box put where it looks for its one box."""
+    args, own, aside = ARGS, path(NAME), path(NAME) + ".aside"
+    words = ARGS[ARGS.index(target) + 1:] if ARGS[0] == "exec" else []
+    as_admin = "--user" in ARGS and ARGS[ARGS.index("--user") + 1] == "0"
+    if words and as_admin and words[0] != "sh":
+        log()
+        args = ARGS[:ARGS.index(target) + 1] + ["sh", "-c", " ".join(words)]
+    if target != NAME:
+        move(own, aside)
+        move(path(target), own)
+    sys.argv, os.environ["OSYR_BOX_NAME"] = [FAKE, *args], target
+    try:
+        runpy.run_path(FAKE, run_name="__main__")
+        code = 0
+    except SystemExit as e:
+        code = e.code or 0
+    sys.stdout.flush()
+    if ARGS[0] == "create" and code == 0:
+        box = json.load(open(own))
+        box["remade"] = "1" if "osyr.box.remade=1" in ARGS else ""
+        json.dump(box, open(own, "w"))
+    if target != NAME:
+        move(own, path(target))
+        move(aside, own)
+    if args is not ARGS:   # the stand-in wrote down the line it was handed: only the real call stays
+        lines = open(LOG).readlines()
+        open(LOG, "w").writelines(lines[:-1])
+    return code
+
+
+def perform():
+    target = next((a for a in ARGS if a in FILES), NAME)
+    if ARGS[0] == "ps":
+        log()
+        print("\n".join(n for n in FILES if os.path.exists(path(n))))
+        return 0
+    if ARGS[:2] == ["container", "exists"]:
+        log()
+        return 0 if os.path.exists(path(ARGS[2])) else 1
+    if ARGS[0] == "rename":
+        log()
+        if not os.path.exists(path(ARGS[1])) or os.path.exists(path(ARGS[2])):
+            print("Error: no such container, or the name is in use", file=sys.stderr)
+            return 125
+        os.rename(path(ARGS[1]), path(ARGS[2]))
+        return 0
+    if ARGS[0] == "rm":
+        log()
+        if os.path.exists(path(target)):
+            os.unlink(path(target))
+        return 0
+    if ARGS[0] == "inspect" and "osyr.box.remade" in " ".join(ARGS):
+        log()
+        if not os.path.exists(path(target)):
+            return 125
+        print(json.load(open(path(target))).get("remade", ""))
+        return 0
+    return through_fake(target)
+
+
+try:
+    trip = json.load(open(os.path.join(STATE, "trip.json")))
+except (OSError, ValueError):
+    trip = None
+if trip and ARGS[0] == trip["at"] and trip["names"] == [a for a in ARGS if a in FILES]:
+    os.unlink(os.path.join(STATE, "trip.json"))
+    how, code = trip["how"], 0
+    if how == "fail":
+        log()
+        print("Error: made to fail", file=sys.stderr)
+        sys.exit(125)
+    if how == "slow":
+        log()
+        time.sleep(trip["seconds"])
+        sys.exit(1)
+    if trip["when"] == "after":
+        code = perform()
+        sys.stdout.flush()
+    else:
+        log()
+    os.kill(os.getppid(), {"int": signal.SIGINT, "term": signal.SIGTERM, "kill": signal.SIGKILL}[how])
+    if how != "kill":
+        time.sleep(20)   # the command that was interrupted ends this call itself
+    sys.exit(code)
+sys.exit(perform())
+'''
+PODMAN = os.path.join(HOME, "podman")
+with open(PODMAN, "w") as f:
+    f.write(NAMES)
+os.chmod(PODMAN, 0o755)
+BOX, NEW, OLD = (os.path.join(STATE, f) for f in ("box.json", "box-new.json", "box-old.json"))
 ENV = {**os.environ, "HOME": HOME, "XDG_RUNTIME_DIR": os.path.join(HOME, "run"), "LANG": "es_ES.UTF-8",
-       "PYTHONPATH": LIB, "OSYR_PODMAN": os.path.join(ROOT, "tests", "fake_podman.py"),
+       "PYTHONPATH": LIB, "OSYR_PODMAN": PODMAN, "FAKE_PODMAN": os.path.join(ROOT, "tests", "fake_podman.py"),
        "FAKE_PODMAN_STATE": STATE, "OSYR_APPLICATIONS": os.path.join(HOME, "apps"), "WAYLAND_DISPLAY": "wayland-test",
        "OSYR_X11_DIR": os.path.join(HOME, "x11")}
-for k in ("XDG_DATA_HOME", "SWAYSOCK", "DISPLAY"):
+for k in ("XDG_DATA_HOME", "SWAYSOCK", "DISPLAY", "OSYR_BOX_NAME"):
     ENV.pop(k, None)
 
 
-def osyr(*args, env=None):
-    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
-                       env={**ENV, **(env or {})}, cwd=HOME, stdin=subprocess.DEVNULL, timeout=120)
+def osyr(*args, env=None, patch=None, timeout=120):
+    """patch: lines of Python run first, with 'os' and 'box' at hand (what cannot be arranged
+    from outside: no free room, a folder that is somebody else's, a shorter wait)."""
+    how = ["-m", "osyr.cli"] if patch is None else \
+        ["-c", f"import os, sys\nfrom osyr import box, cli\n{patch}\nsys.exit(cli.main(sys.argv[1:]))"]
+    try:
+        p = subprocess.run([sys.executable, "-B", *how, *args, "--json"], capture_output=True, text=True,
+                           env={**ENV, **(env or {})}, cwd=HOME, stdin=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"code": "NO_END", "data": {}}
     try:
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
-        return {"code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
+        return {"code": "NO_JSON", "data": {"exit": p.returncode, "out": p.stdout[-300:], "err": p.stderr[-300:]}}
 
 
 def calls():
@@ -46,6 +177,57 @@ def calls():
         return [json.loads(line) for line in open(os.path.join(STATE, "calls.log"))]
     except OSError:
         return []
+
+
+def read_box(path=BOX):
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return None
+
+
+def age_box():
+    """The box as one made by the version before: no layout written on it."""
+    box = read_box()
+    box["layout"] = ""
+    json.dump(box, open(BOX, "w"))
+    return box
+
+
+def mend():
+    """Before a group of cases: one box under its name and nothing else, whatever the cases before
+    left (so that one failure does not bring down the cases after it)."""
+    if not os.path.exists(BOX) and os.path.exists(OLD):
+        os.rename(OLD, BOX)
+    for f in (OLD, NEW, os.path.join(STATE, "trip.json")):
+        if os.path.exists(f):
+            os.unlink(f)
+
+
+def trip(at, names, how, when="before", seconds=0):
+    json.dump({"at": at, "names": names, "how": how, "when": when, "seconds": seconds},
+              open(os.path.join(STATE, "trip.json"), "w"))
+
+
+def new_session():
+    """As after logging out and in again: the next command starts the box."""
+    try:
+        os.unlink(os.path.join(HOME, "run", "osyr", "box-started"))
+    except OSError:
+        pass
+
+
+def as_link(folder):
+    """Puts a link where this folder of the home is (the folder itself goes elsewhere).
+    Returns the function that puts it back."""
+    path, away = os.path.join(HOME, folder), os.path.join(HOME, "away-" + folder.replace("/", "-"))
+    os.rename(path, away)
+    os.symlink(away, path)
+
+    def back():
+        os.unlink(path)
+        os.rename(away, path)
+    return back
 
 
 def main():
@@ -94,6 +276,29 @@ def main():
     env_calls = [c for c in calls() if c[0] == "exec" and "-e" in c and "DISPLAY=:0" in c]
     check("no-display-when-none", not env_calls and not any(c[0] == "exec" and "DISPLAY=" in " ".join(c)
                                                             for c in calls()), calls()[-3:])
+    # The Falken folders are hidden like the assistant's own: the log and the pending confirmations
+    check("box-hides-falken", all(f"destination={HOME}/{d}," in text for d in (".local/share/falken", ".local/state/falken"))
+          and f"destination={HOME}/run/falken," in text, text)
+    # Every hidden folder is made before the box (one that appears later is never covered), private
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    homes = [m[1].split("=", 1)[1] for m in box["mounts"] if m[0] == "type=tmpfs" and m[1].split("=", 1)[1].startswith(HOME + "/.")]
+    check("hidden-made-before-box", len(homes) >= 10 and all(v for d, v in box["existed"].items() if d.startswith(HOME + "/."))
+          and all(oct(os.stat(d).st_mode & 0o777) == "0o700" for d in homes if not d.endswith("/.config/osyr")), (box["existed"], homes))
+    # Every folder between the home and a hidden one is a mount point (bound onto itself), and no
+    # mount comes before one it sits in (the later would be covered by the earlier)
+    dests = [next(x.split("=", 1)[1] for x in m if x.startswith("destination=")) for m in box["mounts"]]
+    binds = {next(x.split("=", 1)[1] for x in m if x.startswith("destination=")): m for m in box["mounts"] if m[0] == "type=bind"}
+    above = set()
+    for d in homes:
+        q = os.path.dirname(d)
+        while q != HOME:
+            above.add(q)
+            q = os.path.dirname(q)
+    check("folders-above-are-mounts", {os.path.relpath(q, HOME) for q in above} == {".config", ".local", ".local/share", ".local/state"}
+          and set(binds) == above and all(m[1] == f"source={d}" for d, m in binds.items()), (sorted(above), sorted(binds)))
+    check("mounts-parents-first", all(not (dests[j].startswith(dests[i] + "/") and j < i)
+                                      for i in range(len(dests)) for j in range(len(dests))), dests)
+    check("box-has-layout", box["layout"] == "1", box.get("layout"))
     check("ssh-folder-private", oct(os.stat(os.path.join(HOME, ".ssh")).st_mode & 0o777) == "0o700")
     # The folders covered in the session's folder exist, the user's, before the engine starts the
     # box: the engine would make a missing one as a uid of the box, and OSYR could not write there
@@ -103,7 +308,8 @@ def main():
           and all(os.stat(d).st_uid == os.getuid() for d in box["covered"]), box)
     check("started-mark", os.path.exists(os.path.join(run, "osyr", "box-started")))
     check("runtime-folder-private", oct(os.stat(os.path.join(run, "osyr")).st_mode & 0o777) == "0o700")
-    check("language-set-up", any(c[0] == "exec" and "locale-gen" in c[-1] and "es_ES.UTF-8" in c[-1] for c in calls()))
+    check("language-set-up", any(c[0] == "exec" and c[-1] == "locale-gen" for c in calls())
+          and any(c[0] == "exec" and "sed" in c and "es_ES.UTF-8" in c[-2] for c in calls()))
 
     # An application with a window shows up for osyr app
     r = osyr("box", "install", "vlc")
@@ -139,8 +345,8 @@ def main():
                         "os.unlink(os.path.join(box.runtime_dir(), 'osyr', 'box-started'))\n"
                         "seen = []\nreal = os.rmdir\nos.rmdir = lambda p: (seen.append(p), real(p))\n"
                         "os.getuid = lambda: mine + 1\nbox.own_runtime_folders()\nos.getuid = lambda: mine\n"
-                        "box.start()\nprint(len(seen))"], capture_output=True, text=True, env=ENV, cwd=HOME)
-    check("foreign-folder-replaced", p.stdout.strip() == "4" and os.path.exists(os.path.join(run, "osyr", "box-started")),
+                        "box.start()\nprint(len(seen) == len(box.HIDDEN_RUNTIME))"], capture_output=True, text=True, env=ENV, cwd=HOME)
+    check("foreign-folder-replaced", p.stdout.strip() == "True" and os.path.exists(os.path.join(run, "osyr", "box-started")),
           p.stdout + p.stderr)
 
     # Applications: the system's (never the terminal) and the box's
@@ -203,11 +409,245 @@ def main():
     names = [c[0] for c in calls()[n:]]
     check("upgrade", r.get("ok") and r["data"]["upgraded"] is True and box["x11"] is True and "xeyes" in box["packages"]
           and not os.path.exists(os.path.join(STATE, "box-old.json")), (r, box))
-    check("upgrade-order", names.index("commit") < names.index("rename") < names.index("create") < names.index("start")
+    check("upgrade-order", names.index("commit") < names.index("create") < names.index("start") < names.index("rename")
           < len(names) - 1 - names[::-1].index("rm"), names)
     r = osyr("box", "upgrade")
     check("upgrade-up-to-date", r.get("ok") and r["data"]["upgraded"] is False, r)
     osyr("box", "remove", "xeyes")
+
+    # A box made before layouts (its label is missing, as in one made by the version before) is made
+    # again by the next ordinary command, keeping its programs; one with the current layout is not
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("current-layout-not-remade", box["layout"] == "1")
+    box["layout"] = ""
+    box["packages"].append("hello-marker")
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    names = [c[0] for c in calls()[n:]]
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("old-layout-remade", r.get("ok") and box["layout"] == "1" and "hello-marker" in box["packages"] and box["running"]
+          and "hello" in box["packages"] and "commit" in names and names.index("commit") < names.index("create")
+          and not os.path.exists(os.path.join(STATE, "box-old.json")) and osyr("box", "list")["data"]["programs"] == ["hello", "vlc"],
+          (r, names, box))
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    check("layout-current-left-alone", r.get("ok") and not any(c[0] in ("commit", "create") for c in calls()[n:]), calls()[n:])
+    # An older box whose remaking fails stays as it was (its programs too), and the command says so
+    box["layout"] = ""
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    open(os.path.join(STATE, "fail-create-from-saved"), "w").close()
+    r = osyr("box", "run", "hello")
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    check("old-layout-remake-failure-restores", r.get("code") == "BOX_UPGRADE_FAILED" and box["layout"] == ""
+          and "hello-marker" in box["packages"] and not os.path.exists(os.path.join(STATE, "box-old.json")), (r, box))
+    os.unlink(os.path.join(STATE, "fail-create-from-saved"))
+    r = osyr("box", "upgrade")
+    check("upgrade-by-hand-old-layout", r.get("ok") and r["data"]["upgraded"] is True
+          and json.load(open(os.path.join(STATE, "box.json")))["layout"] == "1", r)
+
+    # --- Names and search words are whole words, handed to the program one by one -------------
+    # A name or a word with anything after it (a line break too), or one that reads as an option,
+    # is refused before the engine is called at all
+    n = len(calls())
+    r = osyr("box", "install", "vlc\n")
+    check("name-with-line-break", r.get("code") == "BOX_BAD_NAME" and len(calls()) == n, (r, calls()[n:]))
+    r = osyr("box", "remove", "vlc\n")
+    check("remove-name-with-line-break", r.get("code") == "BOX_BAD_NAME" and len(calls()) == n, (r, calls()[n:]))
+    r = osyr("box", "search", "video\n")
+    check("search-word-with-line-break", r.get("code") == "USAGE" and len(calls()) == n, (r, calls()[n:]))
+    r = osyr("box", "search", "--", "-n", "--names-only")
+    check("search-word-with-dash", r.get("code") == "USAGE" and len(calls()) == n, (r, calls()[n:]))
+    r = osyr("box", "search", "video", "player\n", "media-player")
+    last = next((c for c in reversed(calls()) if c[0] == "exec"), [])
+    check("search-separate-words", r.get("ok") and last[-5:] == ["apt-cache", "search", "--", "video", "media-player"]
+          and "sh" not in last, last)
+    osyr("box", "install", "vlc", "hello")
+    last = next((c for c in reversed(calls()) if c[0] == "exec" and "install" in c), [])
+    check("install-separate-words", last[-6:] == ["apt-get", "install", "-y", "-q", "vlc", "hello"] and "sh" not in last, last)
+    # No shell line carries a word from outside: the only one left is the fixed loop over the applications
+    lines = {c[-1] for c in calls()[n:] if c[0] == "exec" and "sh" in c and "-c" in c}
+    check("no-outside-word-in-a-shell-line", len(lines) == 1 and all(x.startswith("for f in /usr/share/applications/") for x in lines), lines)
+    # A test of a whole word is never written as a match from the start with an end mark
+    loose = [f"{f}: {line.strip()}" for f in ("box.py", "app.py") for line in open(os.path.join(LIB, "osyr", f))
+             if "match(" in line and "fullmatch(" not in line and "$\"" in line]
+    check("whole-word-tests", not loose and "PACKAGE.match(" not in open(os.path.join(LIB, "osyr", "box.py")).read(), loose)
+
+    # --- Making an older box again, cut at every step -------------------------------------------
+    # Whatever stops it and wherever, the next command finds the box under its name, with every
+    # program, made again, and nothing is left over. Each step is cut in every way (being asked
+    # to stop, which is what the chat does at its time limit, at three of them: it is handled as Ctrl+C is).
+    name = "osyr-box"
+    steps = [("stop", [name]), ("commit", [name]), ("create", [name + "-new"]), ("start", [name + "-new"]),
+             ("rename", [name, name + "-old"]), ("rename", [name + "-new", name]), ("rm", [name + "-old"])]
+    want = sorted(read_box()["packages"])   # hello, vlc and the marker of the cases above
+    for case, how, when in (("remake-engine-fails", "fail", "before"), ("remake-ctrl-c", "int", "before"),
+                            ("remake-asked-to-stop", "term", "before"), ("remake-dies-before-step", "kill", "before"),
+                            ("remake-dies-after-step", "kill", "after")):
+        bad = []
+        for i, (at, names) in enumerate(steps):
+            step = f"{i + 1}-{at}"
+            if how == "term" and i not in (1, 2, 5):
+                continue
+            mend()
+            age_box()
+            trip(at, names, how, when)
+            first = osyr("box", "run", "hello")
+            if os.path.exists(os.path.join(STATE, "trip.json")):
+                bad.append(f"{step}: never reached")
+                os.unlink(os.path.join(STATE, "trip.json"))
+            if how != "kill":
+                # It had the chance to put things back, and did: the box is under its name, whole
+                # (the old one, or the new one if the names had already changed), and no half-made one
+                box = read_box() or {}
+                if sorted(box.get("packages", [])) != want or os.path.exists(NEW):
+                    bad.append(f"{step}: left {sorted(os.listdir(STATE))} {first.get('code')}")
+            else:
+                # The command that comes next never says there is no box
+                status = osyr("box", "status")
+                if not status.get("data", {}).get("created"):
+                    bad.append(f"{step}: status {status}")
+            r = osyr("box", "run", "hello")
+            box = read_box() or {}
+            if not (r.get("ok") and box.get("layout") == "1" and box.get("running") and sorted(box["packages"]) == want
+                    and not os.path.exists(OLD) and not os.path.exists(NEW)):
+                bad.append(f"{step}: after the next command {r.get('code')} {box} {sorted(os.listdir(STATE))}")
+        check(case, not bad, bad)
+    # A failure says the box was left as it was, and it was: under its name the whole time
+    mend()
+    age_box()
+    trip("start", [name + "-new"], "fail")
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    names = [c[0] for c in calls()[n:]]
+    check("remake-failure-old-box-keeps-name", r.get("code") == "BOX_UPGRADE_FAILED" and read_box()["layout"] == ""
+          and not os.path.exists(NEW) and not os.path.exists(OLD) and "rename" not in names, (r, names))
+    # Died with the new box in place and the old one not yet deleted: only the delete is left to do
+    mend()
+    age_box()
+    trip("rename", [name + "-new", name], "kill", "after")
+    osyr("box", "run", "hello")
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    names = [c[0] for c in calls()[n:]]
+    check("remake-finished-not-repeated", r.get("ok") and "commit" not in names and "rm" in names and not os.path.exists(OLD)
+          and read_box()["layout"] == "1", (r, names))
+    # Only the old one left (the names were being changed, or a remake of the version before was
+    # cut): it goes back under its name before anything else, for a command that only looks too
+    mend()
+    os.rename(BOX, OLD)
+    r = osyr("box", "status")
+    check("old-box-alone-put-back", r.get("ok") and r["data"]["created"] is True and os.path.exists(BOX)
+          and not os.path.exists(OLD) and sorted(read_box()["packages"]) == want, r)
+    mend()
+    os.rename(BOX, OLD)
+    r = osyr("app", "run", "vlc", "--wait", "1")
+    check("old-box-alone-app-opens", r.get("ok") and os.path.exists(BOX) and not os.path.exists(OLD), r)
+    osyr("app", "stop", "vlc")
+    # An old one beside a box that was not made from it is nobody's leftover: it is not deleted
+    mend()
+    box = read_box()
+    json.dump(dict(box, remade=""), open(BOX, "w"))
+    json.dump(dict(box, packages=["other"]), open(OLD, "w"))
+    r = osyr("box", "run", "hello")
+    kept = os.path.exists(OLD)
+    json.dump(box, open(BOX, "w"))
+    r2 = osyr("box", "run", "hello")
+    check("old-box-deleted-only-beside-its-copy", r.get("ok") and kept and r2.get("ok") and not os.path.exists(OLD), (r, r2, kept))
+    # The delete of the old box drags on: the new box is ready all the same, and the command says
+    # so; the next command finishes the delete
+    mend()
+    age_box()
+    trip("rm", [name + "-old"], "slow", seconds=40)
+    r = osyr("box", "run", "hello", patch="box.OLD_DELETE_TIMEOUT = 1", timeout=30)
+    slow = (r.get("ok"), (read_box() or {}).get("layout"), os.path.exists(OLD))
+    r2 = osyr("box", "run", "hello")
+    check("slow-delete-is-not-a-failure", slow == (True, "1", True) and r2.get("ok") and not os.path.exists(OLD), (r, slow, r2))
+    # While one command makes the box again, another neither starts a second remake nor takes
+    # the half-made box for a leftover
+    mend()
+    age_box()
+    shutil.copy(BOX, NEW)
+    n = len(calls())
+    with open(os.path.join(HOME, ".local", "share", "osyr", "box", "remake.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        r = osyr("box", "run", "hello")
+        r2 = osyr("box", "status")
+    names = [c[0] for c in calls()[n:]]
+    check("one-remake-at-a-time", r.get("code") == "BOX_BUSY" and "wait" in r.get("hint", "").lower() and os.path.exists(NEW)
+          and r2.get("ok") and r2["data"]["created"] and not {"stop", "commit", "rm", "rename"} & set(names), (r, r2, names))
+    # ...and with nobody at work, that half-made one is a leftover: deleted, and the box made again
+    r = osyr("box", "run", "hello")
+    check("half-made-box-deleted", r.get("ok") and not os.path.exists(NEW) and read_box()["layout"] == "1"
+          and sorted(read_box()["packages"]) == want, r)
+    # The chat asks whether a remake is due, to wait longer and show the progress
+    def due():
+        p = subprocess.run([sys.executable, "-B", "-c", "from osyr import box\nprint(box.remake_due())"],
+                           capture_output=True, text=True, env=ENV, cwd=HOME)
+        return p.stdout.strip()
+    mend()
+    json.dump(dict(read_box(), layout="1"), open(BOX, "w"))
+    answers = [due()]
+    age_box()
+    answers.append(due())
+    os.rename(BOX, OLD)
+    answers.append(due())
+    os.rename(OLD, BOX)
+    check("remake-due", answers == ["False", "True", "True"] and read_box()["layout"] == "", answers)
+
+    # --- An older box and no room to make it again ---------------------------------------------
+    mend()
+    age_box()
+    # (the box is old here.) Opening a program says why not and what to do, before anything is
+    # stopped or saved; removing a program works on the box as it is, and frees the room
+    json.dump(sorted(set(json.load(open(os.path.join(HOME, ".local", "share", "osyr", "box", "installed.json"))) + ["hello-marker"])),
+              open(os.path.join(HOME, ".local", "share", "osyr", "box", "installed.json"), "w"))
+    n = len(calls())
+    r = osyr("app", "run", "vlc", "--wait", "1", patch="box.free_mb = lambda: 100")
+    names = [c[0] for c in calls()[n:]]
+    check("old-box-no-room-says-what-to-do", r.get("code") == "BOX_DISK_FULL" and "osyr box remove" in r.get("hint", "")
+          and "100" in r["hint"] and not {"stop", "commit", "create"} & set(names) and r["data"].get("needed_mb") == 501, (r, names))
+    n = len(calls())
+    r = osyr("box", "remove", "hello-marker", patch="box.free_mb = lambda: 100")
+    names = [c[0] for c in calls()[n:]]
+    box = read_box()
+    check("old-box-remove-without-remake", r.get("ok") and "hello-marker" not in box["packages"] and box["layout"] == ""
+          and not {"commit", "create", "rename"} & set(names), (r, names, box))
+    want = sorted(box["packages"])
+    r = osyr("box", "run", "hello")
+    check("old-box-remade-once-there-is-room", r.get("ok") and read_box()["layout"] == "1" and sorted(read_box()["packages"]) == want, r)
+
+    # --- A link where the box expects a folder ------------------------------------------------
+    mend()
+    # The box that exists: looked at before every start, and before an older box is stopped and saved
+    for case, folder in (("start-refuses-config-link", ".config"), ("start-refuses-local-share-link", ".local/share"),
+                         ("start-refuses-hidden-link", ".ssh")):
+        back = as_link(folder)
+        new_session()
+        n = len(calls())
+        r = osyr("box", "run", "hello")
+        back()
+        names = [c[0] for c in calls()[n:]]
+        check(case, r.get("code") == "BOX_BAD_FOLDER" and os.path.join(HOME, folder) + " is a link" in r.get("hint", "")
+              and "start" not in names and "exec" not in names, (r, names))
+    r = osyr("box", "run", "hello")
+    check("start-with-real-folders", r.get("ok") and read_box()["running"], r)
+    age_box()
+    back = as_link(".config")
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    back()
+    names = [c[0] for c in calls()[n:]]
+    check("remake-refuses-link-before-saving", r.get("code") == "BOX_BAD_FOLDER" and ".config is a link" in r.get("hint", "")
+          and not {"stop", "commit", "create", "start", "rename"} & set(names) and read_box()["running"], (r, names))
+    r = osyr("box", "run", "hello")
+    check("remake-after-link-gone", r.get("ok") and read_box()["layout"] == "1" and sorted(read_box()["packages"]) == want, r)
+    mend()
+    # A hidden folder deleted since the box was made is made again (private) at the next start
+    shutil.rmtree(os.path.join(HOME, ".gnupg"))
+    new_session()
+    r = osyr("box", "run", "hello")
+    check("missing-hidden-folder-made-again", r.get("ok") and oct(os.stat(os.path.join(HOME, ".gnupg")).st_mode & 0o777) == "0o700", r)
 
     # Removing, and deleting the box (asks first)
     r = osyr("box", "remove", "ffmpeg")
@@ -221,6 +661,52 @@ def main():
     r = osyr("box", "reset", "--confirm", r.get("confirm") or "x")
     check("reset", r.get("ok") and not os.path.exists(os.path.join(STATE, "box.json"))
           and osyr("box", "list")["data"]["programs"] == [], r)
+
+    # --- No box yet: the folders are looked at before it is made (and before the download) ------
+    def refused(case, r, path, word, n):
+        names = [c[0] for c in calls()[n:]]
+        check(case, r.get("code") == "BOX_BAD_FOLDER" and f"{path} {word}" in r.get("hint", "") and "try again" in r["hint"]
+              and not {"pull", "create", "start"} & set(names) and not os.path.exists(BOX), (r, names))
+
+    for case, folder in (("create-refuses-config-link", ".config"), ("create-refuses-local-share-link", ".local/share"),
+                         ("create-refuses-hidden-link", ".local/share/keyrings")):
+        back = as_link(folder)
+        n = len(calls())
+        r = osyr("box", "install", "hello")
+        back()
+        refused(case, r, os.path.join(HOME, folder), "is a link", n)
+    # A link to nothing, where the folder was never made
+    shutil.rmtree(os.path.join(HOME, ".password-store"))
+    os.symlink(os.path.join(HOME, "nowhere"), os.path.join(HOME, ".password-store"))
+    n = len(calls())
+    r = osyr("box", "install", "hello")
+    refused("create-refuses-link-to-nothing", r, os.path.join(HOME, ".password-store"), "is a link", n)
+    check("nothing-made-through-a-link", not os.path.exists(os.path.join(HOME, "nowhere")))
+    os.unlink(os.path.join(HOME, ".password-store"))
+    # A file there
+    open(os.path.join(HOME, ".password-store"), "w").close()
+    n = len(calls())
+    r = osyr("box", "install", "hello")
+    refused("create-refuses-file", r, os.path.join(HOME, ".password-store"), "is a file", n)
+    os.unlink(os.path.join(HOME, ".password-store"))
+    # A folder that is somebody else's (it cannot be given away without privileges: the answer
+    # about that one folder is changed instead)
+    theirs = os.path.join(HOME, ".local", "state")
+    n = len(calls())
+    r = osyr("box", "install", "hello", env={"THEIRS": theirs}, patch=(
+        "real = os.lstat\n"
+        "def lstat(path, *a, **k):\n"
+        "    st = list(real(path, *a, **k))\n"
+        "    st[4] += str(path) == os.environ['THEIRS']\n"
+        "    return os.stat_result(st)\n"
+        "os.lstat = lstat"))
+    refused("create-refuses-folder-not-yours", r, theirs, "does not belong to you", n)
+    # A home with real folders, some of them missing: made, and the box with them
+    shutil.rmtree(os.path.join(HOME, ".local", "state"))
+    r = osyr("box", "install", "hello")
+    check("create-with-real-folders", r.get("ok") and read_box()["layout"] == "1" and read_box()["running"]
+          and os.path.isdir(os.path.join(HOME, ".password-store")) and os.path.isdir(os.path.join(HOME, ".local", "state", "falken")), r)
+    osyr("box", "reset", "--confirm", "reset")
 
     print(f"{count[0] - len(failed)}/{count[0]} cases pass")
     return 1 if failed else 0

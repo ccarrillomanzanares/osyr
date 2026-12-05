@@ -1,0 +1,10 @@
+[Unit]
+Description=OSYR: warn if an account still has the factory password
+Documentation=file:/usr/lib/osyr/osyr/factorypw.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-factory-check
+
+[Install]
+WantedBy=multi-user.target

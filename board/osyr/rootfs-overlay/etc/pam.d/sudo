@@ -1,0 +1,16 @@
+# OSYR — sudo. The same as the file of the sudo package, without the option that accepts an
+# empty password: an account whose password was emptied (sudo passwd -d) must not become an
+# administrator with the Enter key.
+# Login and the lock screen already refuse an empty password (system-auth, login).
+auth        sufficient   pam_rootok.so
+auth        required     pam_wheel.so use_uid
+auth        required     pam_env.so
+auth        required     pam_unix.so
+
+account     required     pam_unix.so
+
+password    required     pam_unix.so
+
+session     required     pam_limits.so
+session     required     pam_env.so
+session     required     pam_unix.so

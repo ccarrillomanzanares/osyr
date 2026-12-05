@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import time
 
-from . import shellguard
+from . import security, shellguard, zones
 
 UNDO = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr", "undo")
 KEEP = 20
@@ -57,8 +57,6 @@ def _locate(path, cwd):
         return p, False, err("FILES_IS_FOLDER", "That is a folder; give the path of a file.", path=short(p))
     z = shellguard.zone(p, home)
     blocked = shellguard.check_write(path, cwd or home, home, root=z != "user")
-    if blocked is None and shellguard.SECRET_DIRS.search(p) and not shellguard.PUBLIC_IN_SECRET_DIRS.search(p):
-        blocked = shellguard.block("it touches a folder that holds passwords or keys")
     if blocked:
         return p, False, err("BLOCKED", "Never allowed from the assistant. Tell the user they can do it themselves "
                              "in a terminal. Do not try another way to do the same thing.", reason=blocked["reason"])
@@ -166,7 +164,7 @@ def plan_edit(path, old, new, cwd=None):
 
 
 def _sudo(*args):
-    p = subprocess.run(["sudo", "-n", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    p = subprocess.run([security.SUDO, "-n", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         raise OSError(p.stderr.strip() or "sudo failed")
 
@@ -271,7 +269,8 @@ def rule(plan):
     home = _home()
     folder = os.path.dirname(plan["path"])
     if plan["root"] or shellguard.zone(folder, home) != "user" or shellguard.under(home, folder) \
-            or folder in shellguard.USER_ROOTS or shellguard.SECRET_DIRS.search(folder + "/"):
+            or folder in shellguard.USER_ROOTS or zones.mentions_hidden(folder + "/") or zones.login(folder, home) \
+            or zones.login(plan["path"], home):
         return None
     return {"write": folder}
 

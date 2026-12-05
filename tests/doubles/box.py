@@ -321,10 +321,17 @@ def podman(args):
         return 0
     with Box() as b:
         if args[:2] == ["container", "exists"]:
-            return 0 if b["created"] else 1
+            # only the box itself: no copy from an interrupted 'osyr box upgrade' is ever left here
+            return 0 if b["created"] and args[2:3] == [NAME] else 1
         if args[0] == "inspect":
             if not b["created"]:
                 die(f"Error: no such container {NAME}", 125)
+            if any("osyr.box.layout" in a for a in args):
+                # the pretend box is always made the way this OSYR makes it (osyr/box.py: LAYOUT)
+                sys.path.insert(0, "/usr/lib/osyr")
+                from osyr import box as real
+                print(real.LAYOUT)
+                return 0
             print("true" if b["running"] else "false")
             return 0
         if args[0] == "pull":

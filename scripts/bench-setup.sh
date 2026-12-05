@@ -65,7 +65,7 @@ ssh_server() {
 
 if ! [ -s "$DIR/authorized_keys" ]; then
     echo "Sending this machine's public key to the server (osyr-diag)..."
-    if ! osyr-diag --quick --no-screenshots --message "osyr-bench key: $(cat "$DIR/tunnel_key.pub")"; then
+    if ! osyr-diag --yes --quick --no-screenshots --message "osyr-bench key: $(cat "$DIR/tunnel_key.pub")"; then
         echo "osyr-diag failed. Give this line to the developer by hand:"
         cat "$DIR/tunnel_key.pub"
     fi
@@ -120,7 +120,7 @@ else
     echo "A service did not start:" >&2
     status=$(systemctl --user --no-pager status osyr-bench-sshd.service osyr-bench-tunnel.service 2>&1 || true)
     printf '%s\n' "$status" >&2
-    osyr-diag --quick --no-screenshots --message "osyr-bench failed:
+    osyr-diag --yes --quick --no-screenshots --message "osyr-bench failed:
 $status" >&2 || true
     exit 1
 fi

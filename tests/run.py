@@ -257,12 +257,16 @@ def native():
         report("shellguard-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/edits_cases.py"], capture_output=True, text=True)
         report("edits-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/zones_cases.py"], capture_output=True, text=True)
+        report("zones-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/turn_cases.py"], capture_output=True, text=True)
         report("turn-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/box_cases.py"], capture_output=True, text=True)
         report("box-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/image_cases.py"], capture_output=True, text=True)
         report("image-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/update_cases.py"], capture_output=True, text=True)
+        report("update-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/advise_cases.py"], capture_output=True, text=True)
         report("advise-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/models_cases.py"], capture_output=True, text=True)
@@ -273,10 +277,28 @@ def native():
         report("sandbox-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bench_cases.py"], capture_output=True, text=True)
         report("bench-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/security_cases.py"], capture_output=True, text=True)
+        report("security-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/memory_cases.py"], capture_output=True, text=True)
         report("memory-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/falken_cases.py"], capture_output=True, text=True)
         report("falken-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/idle_cases.py"], capture_output=True, text=True)
+        report("idle-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/diag_cases.py"], capture_output=True, text=True)
+        report("diag-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/inputrc_cases.py"], capture_output=True, text=True)
+        report("inputrc-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/factory_cases.py"], capture_output=True, text=True)
+        report("factory-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/notify_cases.py"], capture_output=True, text=True)
+        report("notify-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/display_cases.py"], capture_output=True, text=True)
+        report("display-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/backup_cases.py"], capture_output=True, text=True)
+        report("backup-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/boxchat_cases.py"], capture_output=True, text=True)
+        report("boxchat-cases", p.returncode == 0, p.stdout.strip()[-300:])
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),
@@ -312,7 +334,7 @@ def native():
             f.write('#!/bin/sh\necho "FAKE-DIAG $*"\n')
         os.chmod(f"{fakebin}/osyr-diag", 0o755)
         # /install, /update, /update undo and /report: each launches its own program in the same window
-        ok, out = pty_run(chat, dict(chat_env, PATH=f"{fakebin}:{chat_env['PATH']}"), [
+        ok, out = pty_run(chat, dict(chat_env, PATH=f"{fakebin}:{chat_env['PATH']}", OSYR_TEST_SUDO=f"{fakebin}/sudo"), [
             (rb"> $", "/install"),
             (rb"FAKE-SUDO osyr-install\s*\r?\n\s*> $", "/update"),
             (rb"FAKE-SUDO osyr update apply\s*\r?\n\s*> $", "/update undo"),
@@ -334,7 +356,7 @@ def native():
                     f'exit 0\n')
         os.chmod(f"{livebin}/sudo", 0o755)
         before = set(glob.glob(f"{tmp}/.local/share/osyr/chats/*.json"))
-        ok, out = pty_run(chat, dict(chat_env, PATH=f"{livebin}:{chat_env['PATH']}", OSYR_SESSION_RELOAD=reload_file), [
+        ok, out = pty_run(chat, dict(chat_env, PATH=f"{livebin}:{chat_env['PATH']}", OSYR_TEST_SUDO=f"{livebin}/sudo", OSYR_SESSION_RELOAD=reload_file), [
             (rb"> $", "Hola, di solo: vale."),
             (rb"tok/s\]\s*\r?\n\s*> $", "/update"),
             (rb"conversation goes on \(1 earlier questions\)\]\s*> $", "/exit")], timeout=600)
@@ -654,11 +676,17 @@ def vm():
         if want("firstboot"):
             s.buf = b""
             s.send("osyr-firstboot --force")
-            steps = [(rb"can make mistakes(.|\n)*Press Enter to continue\. $", ""),
+            # (the sentence that the password is known to everyone comes first: the image is as it ships)
+            steps = [(rb"known to everyone until you change it(.|\n)*can make mistakes(.|\n)*Press Enter to continue\. $", ""),
                      (rb"Language \(number, Enter to keep\): $", ""),
                      (rb"Keyboard \(number, Enter to keep\): $", ""),
                      (rb"Time zone \(number, Enter to keep\): $", ""),
-                     (rb"\[Y/n\] $", "y"), (rb"New password: $", "new-password1"),
+                     # the password step cannot be skipped: Enter, the factory one and a keyboard row are
+                     # refused, each time with the reason, and the question comes back
+                     (rb"New password: $", ""),
+                     (rb"At least 8 characters\.\r?\nNew password: $", "osyrosyr"),
+                     (rb"Not that one(.|\n)*New password: $", "qwertyuiop"),
+                     (rb"Too easy(.|\n)*New password: $", "new-password1"),
                      # one * per character: you can see that you are typing
                      (rb"New password: \*{13}\r?\nRepeat it: $", "new-password1"),
                      (rb"Repeat it: \*{13}\r?\n", None), (rb"Password changed", None)]
@@ -681,6 +709,21 @@ def vm():
             s.send("echo new-password1 | sudo -S -p '' grep '^root:' /etc/shadow | cut -d: -f2 | cut -c1; echo FB-END")
             s.wait(rb"\nFB-END\r?\n", 60)
             report("firstboot-root-locked", re.search(r"^!$", s.text(), re.M) is not None, s.text()[-200:])
+            # The factory password no longer opens anything; root is locked for passwd too
+            s.buf = b""
+            s.send("echo osyr | sudo -S -k -p '' true; echo FACTORY-RC=$?; "
+                   "echo new-password1 | sudo -S -p '' passwd -S root; echo FB-END")
+            s.wait(rb"\nFB-END\r?\n", 60)
+            report("firstboot-factory-sudo-refused", re.search(r"FACTORY-RC=[1-9]", s.text()) is not None
+                   and re.search(r"^root L ", s.text(), re.M) is not None, s.text()[-300:])
+            # The warning of `osyr sys status` goes away by itself when the password changes
+            # (osyr-factory-check.path watches /etc/shadow)
+            time.sleep(5)
+            s.buf = b""
+            s.send("osyr sys status; test -e /run/osyr/factory-password; echo FLAG-RC=$?; echo FB-END")
+            s.wait(rb"\nFB-END\r?\n", 60)
+            report("firstboot-factory-warning-cleared", "Nothing needs your attention" in s.text()
+                   and "FLAG-RC=1" in s.text(), s.text()[-300:])
 
         monitor(mon, f"screendump {tmp}/screen.ppm")
         try:
@@ -722,6 +765,15 @@ def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
                          stdout=subprocess.DEVNULL, stderr=open(f"{RESULTS}/qemu-{name}.log", "w"))
     time.sleep(2)
     return q, Serial(ser)
+
+
+# The installer refuses to copy the factory password to a disk, so the tests that install first
+# give the USB system a password of its own (and lock root, as the first start does)
+INSTALL_PW = "install-test-pw1"
+
+
+def own_password(s):
+    serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd; passwd -l root'; sudo -k")
 
 
 def serial_login(s, q, seconds=900, passphrase=None, password="osyr"):
@@ -782,10 +834,22 @@ def install():
             lst = {d["name"]: d for d in json.loads(m.group(0))} if m else {}
             report("install-list", lst.get("vda", {}).get("usable") is False and lst.get("vdb", {}).get("usable"),
                    out[-300:])
-            out = serial_run(s, "echo osyr | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vda "
+            # With the factory password it refuses before looking at any disk, and says what to do;
+            # with the osyr one changed but root still on the factory one, the same for root
+            out = serial_run(s, "echo osyr | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
+                                "--no-encrypt; echo RC=$?")
+            report("install-refuses-factory-password", "RC=1" in out and "factory password" in out
+                   and "osyr-firstboot --force" in out and "Installing OSYR" not in out, out[-400:])
+            serial_run(s, f"echo osyr | sudo -S -p '' sh -c 'echo osyr:{INSTALL_PW} | chpasswd'; sudo -k")
+            out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
+                                "--no-encrypt; echo RC=$?")
+            report("install-refuses-factory-root", "RC=1" in out and "root account" in out
+                   and "passwd -l root" in out and "Installing OSYR" not in out, out[-400:])
+            serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' passwd -l root; sudo -k")
+            out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vda "
                                 "--passphrase-file /dev/null; echo RC=$?")
             report("install-refuses-mismatch", "RC=1" in out and "Not confirmed" in out, out[-300:])
-            out = serial_run(s, "printf 'test-passphrase\\n' > /tmp/pp; echo osyr | sudo -S -p '' "
+            out = serial_run(s, f"printf 'test-passphrase\\n' > /tmp/pp; echo {INSTALL_PW} | sudo -S -p '' "
                                 "osyr-install --disk /dev/vdb --confirm vdb --passphrase-file /tmp/pp; echo RC=$?", 3600)
             open(f"{RESULTS}/install-run.txt", "w").write(out)
             report("install-runs", "RC=0" in out and "OSYR is installed" in out, out[-400:])
@@ -796,7 +860,7 @@ def install():
 
             # The disk alone, in BIOS: /home passphrase (one wrong, one right), session and mounts
             q, s = qemu_boot(tmp, [(disk, True)], name="disk-bios")
-            ok, asked = serial_login(s, q, passphrase="test-passphrase")
+            ok, asked = serial_login(s, q, passphrase="test-passphrase", password=INSTALL_PW)
             open(f"{RESULTS}/install-serial-bios.txt", "w").write(s.text())
             report("install-boots-bios", ok, s.text()[-300:])
             report("install-asks-again", asked >= 2, f"passphrase asked {asked} times")
@@ -813,7 +877,7 @@ def install():
 
             # UEFI with the USB stick also plugged in: the disk boots, not the stick
             q, s = qemu_boot(tmp, [(disk, True), (IMAGE, True)], uefi=True, name="disk-uefi")
-            ok, _ = serial_login(s, q, passphrase="test-passphrase")
+            ok, _ = serial_login(s, q, passphrase="test-passphrase", password=INSTALL_PW)
             open(f"{RESULTS}/install-serial-uefi.txt", "w").write(s.text())
             report("install-boots-uefi", ok, s.text()[-300:])
             if ok:
@@ -830,7 +894,8 @@ def install():
         if not ok:
             report("install-plain-runs", False, s.text()[-300:])
             return
-        out = serial_run(s, "echo osyr | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
+        own_password(s)
+        out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' osyr-install --disk /dev/vdb --confirm vdb "
                             "--no-encrypt; echo RC=$?; ls /run/osyr/no-idle 2>&1", 3600)
         open(f"{RESULTS}/install-plain-run.txt", "w").write(out)
         report("install-plain-runs", "RC=0" in out and "OSYR is installed" in out, out[-400:])
@@ -841,7 +906,7 @@ def install():
             return
         if want("install"):
             q, s = qemu_boot(tmp, [(disk, True)], name="disk-plain")
-            ok, asked = serial_login(s, q)
+            ok, asked = serial_login(s, q, password=INSTALL_PW)
             open(f"{RESULTS}/install-serial-plain.txt", "w").write(s.text())
             report("install-plain-boots", ok and asked == 0, f"passphrase asked {asked} times; {s.text()[-300:]}")
             if ok:
@@ -969,7 +1034,8 @@ def update_image_test(tmp, disk):
     pub = open(key + ".pub").read().split()
     port = free_port()
     httplog = f"{RESULTS}/update-image-http.log"  # every request: what an update downloaded
-    http = subprocess.Popen(["python3", "-m", "http.server", str(port), "--bind", "0.0.0.0", "--directory", www],
+    # 127.0.0.1 only: the guest reaches it at 10.0.2.2, and nobody else must (it serves the whole repository)
+    http = subprocess.Popen(["python3", "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", www],
                             stdout=subprocess.DEVNULL, stderr=open(httplog, "w"))
     host = f"http://10.0.2.2:{port}"
 
@@ -981,12 +1047,12 @@ def update_image_test(tmp, disk):
     q = None
     try:
         q, s = qemu_boot(tmp, [(disk, False)], name="upd-a")
-        ok, _ = serial_login(s, q)
+        ok, _ = serial_login(s, q, password=INSTALL_PW)
         report("update-image-boots", ok, s.text()[-300:])
         if not ok:
             return
         sudo = "echo osyr2 | sudo -S -p ''"
-        setup = (f"echo osyr | sudo -S -p '' sh -c 'echo osyr:osyr2 | chpasswd'; sudo -k; "
+        setup = (f"echo {INSTALL_PW} | sudo -S -p '' sh -c 'echo osyr:osyr2 | chpasswd'; sudo -k; "
                  # sh -c and not "... | sudo tee": with "echo osyr2 | sudo" in front, tee would read the password
                  f"{sudo} sh -c 'echo test@osyr namespaces=\\\"osyr-image\\\" {pub[0]} {pub[1]} >> /etc/osyr/update-signers; "
                  f"printf \"REPO={host}/osyr.git\\nIMAGE_URL={host}/osyr.img.xz\\n\" >> /etc/osyr/update.conf; "
