@@ -36,7 +36,7 @@ def osyr(command):
     return {"id": "", "name": "osyr", "arguments": json.dumps({"command": command})}
 
 
-def run(model, text="question"):
+def run(model, text="question", provider=None):
     """Plays one turn: (messages, terminal text, replies used). The model is a list of
     replies (the last one repeats for ever) or a function of the reply number."""
     used = [0]
@@ -47,7 +47,7 @@ def run(model, text="question"):
 
     chat.complete = complete
     sess = types.SimpleNamespace(
-        cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
+        cwd=HOME, provider=provider or {"local": True, "name": "local"}, tools=True, speak_always=False,
         ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None)
     messages = [{"role": "system", "content": "test"}]
     out = io.StringIO()
@@ -235,6 +235,24 @@ def main():
           and messages[-1]["content"] == "A terminal.", f"{looks[0]} looks; {str(tools)[:300]}")
     messages, out, used = run([("", [look]), ("A terminal.", [])])  # a new turn looks again
     check("look-next-turn", looks[0] == 2, f"{looks[0]} looks")
+
+    # With a remote provider the picture of the screen is asked for every time; a no sends nothing
+    remote = {"local": False, "name": "far-away", "model": "x", "url": "https://far.example"}
+    real_yes, asked = chat.ask_yes, []
+    try:
+        chat.ask_yes = lambda q: (asked.append(q), False)[1]
+        before = looks[0]
+        messages, out, used = run([("", [look]), ("I cannot see it.", [])], provider=remote)
+        tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+        check("look-remote-asks-and-no-sends-nothing", looks[0] == before and len(asked) == 1 and "screen" in asked[0]
+              and "far-away" in asked[0] and tools[0].get("code") == "USER_DECLINED", (asked, tools))
+        chat.ask_yes = lambda q: (asked.append(q), True)[1]
+        messages, out, used = run([("", [look]), ("A terminal.", [])], provider=remote)
+        check("look-remote-yes-looks", looks[0] == before + 1 and len(asked) == 2, (looks[0], asked))
+        messages, out, used = run([("", [look]), ("A terminal.", [])])
+        check("look-local-asks-nothing", looks[0] == before + 2 and len(asked) == 2, (looks[0], asked))
+    finally:
+        chat.ask_yes = real_yes
 
     # Handing the task to the second model (ask_server)
     hand = {"id": "", "name": "ask_server", "arguments": json.dumps({"task": "find why the printer service fails"})}

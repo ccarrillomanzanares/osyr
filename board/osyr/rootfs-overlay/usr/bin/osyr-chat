@@ -1437,6 +1437,9 @@ def prev_is_password(args, i):
     return i > 0 and args[i - 1] in ("--password", "--api-key")
 
 
+SCREEN_QUESTION = "Send a picture of your whole screen to {}?"
+
+
 def run_look(question, sess):
     print(f"{DIM}[look: {question}]{RESET}")
     t0 = time.monotonic()
@@ -1598,7 +1601,13 @@ def _run_tool(call, args, sess):
         res = (run_osyr("memory add " + shlex.quote(text), sess) if text else
                {"ok": False, "code": "USAGE", "data": {"error": "remember needs the text"}})
     elif call["name"] == "look":
-        res = run_look(str(args.get("question") or "Describe the screen."), sess)
+        # The picture of the screen going to a remote provider: asked every time, like the
+        # clipboard (whatever is on the screen goes: a mail, the bank's page)
+        if not sess.provider["local"] and not ask_yes(SCREEN_QUESTION.format(sess.provider["name"])):
+            res = {"ok": False, "code": "USER_DECLINED", "data": {},
+                   "hint": "The user did not allow sending the screen. Do not ask to look again in this turn."}
+        else:
+            res = run_look(str(args.get("question") or "Describe the screen."), sess)
         if LOOK_HINT and isinstance(res, dict) and not res.get("hint"):
             res["hint"] = LOOK_HINT
     elif call["name"] == "ask_server":
@@ -2191,6 +2200,9 @@ def main():
             print(f"{DIM}[voice]{RESET} {text}")
         if text.startswith("/look"):
             question = text[5:].strip() or "Describe what is on the screen."
+            # (typed by the person, it is their own order; heard by the microphone, it is asked)
+            if not typed and not sess.provider["local"] and not ask_yes(SCREEN_QUESTION.format(sess.provider["name"])):
+                continue
             res = run_look(question, sess)
             if res.get("ok"):
                 answer = res["data"]["answer"]

@@ -225,7 +225,8 @@ apart, and the administrator password goes to `sudo`.
 ### 11. What leaves the computer
 
 With the local model nothing leaves. With a remote provider, the chat asks before the content of a file, the
-clipboard, or a whole task is sent, and a saved conversation is given to a remote provider only if it was held
+clipboard, a picture of the screen (every time the assistant wants to look; the person's own typed `/look` is
+their order) or a whole task is sent, and a saved conversation is given to a remote provider only if it was held
 with one or the person agreed.
 
 Only the person sends a problem report: the assistant's shell refuses to run it. From v0.37.0 the report is a
