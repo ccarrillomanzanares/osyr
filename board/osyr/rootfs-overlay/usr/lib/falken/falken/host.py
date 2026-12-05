@@ -2,8 +2,8 @@
 
     falken-host apps
     falken-host caps [APP]
-    falken-host call APP.CAPABILITY [--args JSON] [--confirm TOKEN] [--request TEXT]
-    falken-host undo [APP] [--confirm TOKEN]
+    falken-host call APP.CAPABILITY [--args JSON] [--confirm TOKEN] [--request TEXT] [--session ID]
+    falken-host undo [APP] [--confirm TOKEN] [--session ID]
     falken-host hide APP
     falken-host log [--last N] [--json]
 
@@ -34,11 +34,12 @@ import os
 import secrets
 import shlex
 import shutil
+import stat
 import sys
 import tempfile
 import time
 
-from . import (META_DRY_RUN, META_LISTED, META_POSTCONDITION, META_PREVIEW, META_RISK, META_SECRETS,
+from . import (META_CONFIRM, META_DRY_RUN, META_LISTED, META_POSTCONDITION, META_PREVIEW, META_RISK, META_SECRETS,
                META_VIEW, mcp)
 from .result import Result, fail
 
@@ -74,10 +75,28 @@ def runtime_dir():
     base = os.environ.get("FALKEN_RUNTIME")
     if not base:
         xdg = os.environ.get("XDG_RUNTIME_DIR")
-        base = os.path.join(xdg, "falken") if xdg else os.path.join(tempfile.gettempdir(),
-                                                                    f"falken-{os.getuid()}")
+        if xdg:
+            base = os.path.join(xdg, "falken")
+        else:
+            return own_private_dir(os.path.join(tempfile.gettempdir(), f"falken-{os.getuid()}"))
     os.makedirs(base, mode=0o700, exist_ok=True)
     return base
+
+
+def own_private_dir(path):
+    """A folder in a place anyone can write to (/tmp) is used only if it is a real folder (not a
+    link), is the user's and nobody else's can enter it. One that is there in another shape
+    may have been put by someone else: it is not used, and the error says why."""
+    try:
+        os.mkdir(path, 0o700)
+        os.chmod(path, 0o700)  # (a umask must not narrow it)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o700:
+        raise OSError(f"{path} is not a private folder of this user (a real folder, owned by them, "
+                      "mode 700): it is not used. Remove it, or set FALKEN_RUNTIME or XDG_RUNTIME_DIR.")
+    return path
 
 
 # --- The installed applications -------------------------------------------------
@@ -143,22 +162,42 @@ def _load_pending():
             pending = json.load(fh)
     except (OSError, ValueError):
         return {}
+    return _alive(pending)
+
+
+def _alive(pending):
+    """Without the confirmations that have expired (or are not what they should be)."""
     now = time.time()
-    return {t: p for t, p in pending.items() if p["expires"] > now}
+    return {t: p for t, p in pending.items()
+            if isinstance(p, dict) and isinstance(p.get("expires"), (int, float)) and p["expires"] > now}
 
 
 def _save_pending(pending):
     os.makedirs(state_dir(), mode=0o700, exist_ok=True)
     tmp = _pending_file() + ".tmp"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
-        json.dump(pending, fh)
+        json.dump(_alive(pending), fh)
     os.replace(tmp, _pending_file())
 
 
 # --- Audit log ---------------------------------------------------------------------
 
-def redact(args, secret_names):
-    return {k: ("[secret]" if k in secret_names else v) for k, v in args.items()}
+LOG_TEXT = 60  # characters of a long text the log keeps
+
+
+def redact(args, secret_names, props=None):
+    """What the log keeps of the arguments: no secrets, and of a capability's long text (the
+    parameter marked with contentMediaType) only its start and its length. What the user
+    said is in `request`; a note's whole text is in the note, not in the log."""
+    out = {}
+    for k, v in args.items():
+        if k in secret_names:
+            out[k] = "[secret]"
+        elif isinstance(v, str) and "contentMediaType" in ((props or {}).get(k) or {}):
+            out[k] = {"cut": v[:LOG_TEXT] + ("…" if len(v) > LOG_TEXT else ""), "chars": len(v)}
+        else:
+            out[k] = v
+    return out
 
 
 def audit(entry):
@@ -362,7 +401,10 @@ def start_apart(cmd, env):
 
 def open_view(app_name, title, cap_name, args):
     """Puts a view on the screen. None when it is there, or the reason it is not."""
-    write_view_request(app_name, {"call": cap_name, "args": args})
+    try:
+        write_view_request(app_name, {"call": cap_name, "args": args})
+    except OSError as e:
+        return f"there is no safe place for the window's files: {e}"
     if view_alive(app_name):
         return None  # the open window reads the new request by itself
     cmd = view_command(app_name, title)
@@ -389,15 +431,19 @@ def hide(app_name):
     if app_name not in load_manifests():
         return fail("UNKNOWN_APP", "Run: falken-host apps")
     was_open = view_alive(app_name)
-    write_view_request(app_name, {"close": True})
+    try:
+        write_view_request(app_name, {"close": True})
+    except OSError as e:
+        return fail("NO_RUNTIME", f"There is no safe place for the window's files: {e}")
     return Result(data={"closed": was_open},
                   say="Closed." if was_open else "Nothing was on the screen.")
 
 
 # --- Calling a capability -------------------------------------------------------------
 
-def call(target, args=None, token=None, request=None, views=True):
-    """Runs APP.CAPABILITY. With views=False a view is returned instead of shown."""
+def call(target, args=None, token=None, request=None, views=True, session=None):
+    """Runs APP.CAPABILITY. With views=False a view is returned instead of shown.
+    `session` is the conversation the call belongs to (undo is kept apart by it)."""
     args = args or {}
     if "." not in target:
         return fail("BAD_TARGET", "Use APP.CAPABILITY, e.g. notes.list")
@@ -410,14 +456,14 @@ def call(target, args=None, token=None, request=None, views=True):
     except (OSError, mcp.RPCError) as e:
         return fail("APP_BROKEN", "The application does not start.", {"error": str(e)})
     try:
-        return _call(client, app_name, cap_name, args, token, request, views=views)
+        return _call(client, app_name, cap_name, args, token, request, views=views, session=session)
     except mcp.RPCError as e:
         return fail("APP_ERROR", e.message)
     finally:
         client.close()
 
 
-def _call(client, app_name, cap_name, args, token, request, views=True, undoes=None):
+def _call(client, app_name, cap_name, args, token, request, views=True, undoes=None, session=None):
     tools = {t["name"]: t for t in client.list_tools()}
     tool = tools.get(cap_name)
     if tool is None:
@@ -426,15 +472,17 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
     meta = tool.get("_meta") or {}
     risk = meta.get(META_RISK, "unknown")
     secret_names = meta.get(META_SECRETS, [])
-    needs_confirm = risk in CONFIRM_RISKS or risk == "unknown"
+    props = (tool.get("inputSchema") or {}).get("properties") or {}
+    needs_confirm = risk in CONFIRM_RISKS or risk == "unknown" or meta.get(META_CONFIRM) is True
     entry = {"app": app_name, "capability": cap_name, "risk": risk,
-             "args": redact(args, secret_names), "request": request}
+             "args": redact(args, secret_names, props), "request": request, "session": session}
     if undoes:
         entry["undoes"] = undoes
 
     confirmed = False
     if needs_confirm:
         pending = _load_pending()
+        run_args = None
         if token is None:
             # A preview: what is going to happen, without doing it
             if meta.get(META_PREVIEW):
@@ -443,11 +491,15 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
                     return Result(False, preview.get("code", "ERROR"), preview.get("data"),
                                   preview.get("hint"))
                 will = preview.get("data")
+                if isinstance(will, dict) and isinstance(will.get("args"), dict):
+                    # The preview fixes what will run: the user is shown that, and that is what the yes is for
+                    run_args = will["args"]
+                    will = {k: v for k, v in will.items() if k != "args"}
             else:
                 will = {"will": f"run {app_name}.{cap_name}", "args": entry["args"]}
             token = secrets.token_hex(4)
-            pending[_key(token)] = {"target": f"{app_name}.{cap_name}", "args": args,
-                              "expires": time.time() + TOKEN_TTL}
+            pending[_key(token)] = {"target": f"{app_name}.{cap_name}", "args": args, "run": run_args,
+                                    "expires": time.time() + TOKEN_TTL}
             _save_pending(pending)
             audit({"event": "confirmation_requested", **entry})
             r = Result(False, "CONFIRM_REQUIRED", will,
@@ -462,6 +514,10 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
             return fail("CONFIRM_INVALID",
                         "The token is wrong, expired or for other arguments. Run without --confirm.")
         confirmed = True
+        if isinstance(p.get("run"), dict):
+            # What the preview fixed is what runs (the words of this call only had to match the ask)
+            args = p["run"]
+            entry["args"] = redact(args, secret_names, props)
 
     try:
         body = _structured(client.call_tool(cap_name, args))
@@ -501,29 +557,35 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
 
 # --- Undo ----------------------------------------------------------------------------
 
-def last_undoable(app_name=None):
+def last_undoable(app_name=None, session=None):
     """The latest action that can still be taken back: it went well, the application said
-    how to undo it, and no undo has taken it back yet. An undo is not undone in turn."""
+    how to undo it, and no undo has taken it back yet. An undo is not undone in turn.
+    With a session, only what that conversation did can be taken back."""
     entries = read_log(500)
     undone = {e["undoes"] for e in entries
               if e.get("undoes") and e.get("event") == "call" and e["result"]["ok"]}
     for e in reversed(entries):
         if (e.get("event") == "call" and e.get("undo") and e.get("id") and not e.get("undoes")
                 and e["result"]["ok"] and e["id"] not in undone
-                and (app_name is None or e.get("app") == app_name)):
+                and (app_name is None or e.get("app") == app_name)
+                and (session is None or e.get("session") == session)):
             return e
     return None
 
 
-def undo(app_name=None, token=None, request=None):
+def undo(app_name=None, token=None, request=None, session=None):
     """Takes back the latest action (of one application, or of any). Asked again, it takes
     back the one before. The undo goes through the same door as any call: if what it does
-    is a delete, the user confirms it."""
+    is a delete, the user confirms it. With a session, only changes of that conversation
+    are taken back: what another one did stays."""
     apps = load_manifests()
     if app_name and app_name not in apps:
         return fail("UNKNOWN_APP", "Run: falken-host apps")
-    target = last_undoable(app_name)
+    target = last_undoable(app_name, session)
     if target is None or target["app"] not in apps:
+        if session is not None and target is None and last_undoable(app_name) is not None:
+            return fail("NOTHING_TO_UNDO",
+                        "There is no change of this conversation left to take back. Tell the user.")
         return fail("NOTHING_TO_UNDO", "There is no change left to take back. Tell the user.")
     how = target["undo"]
     try:
@@ -532,7 +594,7 @@ def undo(app_name=None, token=None, request=None):
         return fail("APP_BROKEN", "The application does not start.", {"error": str(e)})
     try:
         r = _call(client, target["app"], how["call"], how.get("args") or {}, token, request,
-                  undoes=target["id"])
+                  undoes=target["id"], session=session)
     except mcp.RPCError as e:
         return fail("APP_ERROR", e.message)
     finally:
@@ -607,11 +669,15 @@ def main(argv=None):
     c.add_argument("--args", default="{}")
     c.add_argument("--confirm", metavar="TOKEN")
     c.add_argument("--request", help="what the user asked, for the audit log")
+    c.add_argument("--session", default=os.environ.get("FALKEN_SESSION") or None,
+                   help="the conversation, to keep undo apart (default: $FALKEN_SESSION)")
     c.add_argument("--print-view", action="store_true", help="print a view instead of showing it")
     c = sub.add_parser("undo")
     c.add_argument("app", nargs="?")
     c.add_argument("--confirm", metavar="TOKEN")
     c.add_argument("--request")
+    c.add_argument("--session", default=os.environ.get("FALKEN_SESSION") or None,
+                   help="only changes of this conversation are taken back (default: $FALKEN_SESSION)")
     c = sub.add_parser("hide")
     c.add_argument("app")
     c = sub.add_parser("log")
@@ -630,9 +696,9 @@ def main(argv=None):
             return emit(fail("BAD_ARGS", "--args must be a JSON object"))
         if not isinstance(args, dict):
             return emit(fail("BAD_ARGS", "--args must be a JSON object"))
-        return emit(call(a.target, args, a.confirm, a.request, views=not a.print_view))
+        return emit(call(a.target, args, a.confirm, a.request, views=not a.print_view, session=a.session))
     if a.cmd == "undo":
-        return emit(undo(a.app, a.confirm, a.request))
+        return emit(undo(a.app, a.confirm, a.request, session=a.session))
     if a.cmd == "hide":
         return emit(hide(a.app))
     if a.cmd == "log":

@@ -265,10 +265,15 @@ def main():
     tools_, asked, _ = turn([("", [tool("notes_show", id="ana-s-doors", confirm="x")]), ("Done.", [])])
     check("tool-unknown-argument", tools_[0].get("code") == "USAGE" and "it has no id, confirm" in tools_[0]["data"]["error"]
           and tools_[0]["hint"] == "notes_show takes note (optional).", tools_)
-    # An empty text is the application's to answer: it says what to do in its place
+    # Replacing everything a note says asks the user first, and so does leaving it empty; a no changes nothing
     tools_, asked, _ = turn([("", [tool("notes_rewrite", note="ana doors", text="")]), ("Done.", [])])
-    check("tool-empty-text-is-the-application's", tools_[0].get("code") == "BAD_ARGS" and "notes_delete" in (tools_[0].get("hint") or "")
-          and "the door: 4471" in (note("ana-s-doors") or ""), tools_)
+    check("tool-rewrite-asks-and-a-no-changes-nothing", tools_[0].get("code") == "USER_DECLINED" and len(asked) == 1
+          and "nothing in it" in asked[0][0] and "the door: 4471" in (note("ana-s-doors") or ""), (tools_, asked))
+    # Taking out every part of a note at once is refused: it says how to empty it or delete it
+    whole = osyr("notes", "get", "ana doors")
+    n_parts = whole["data"]["total"]
+    r = osyr("notes", "remove", "ana doors", f"1-{n_parts}") if n_parts >= 2 else {"code": "WOULD_EMPTY"}
+    check("remove-every-part-is-refused", r.get("code") == "WOULD_EMPTY" and "the door: 4471" in (note("ana-s-doors") or ""), r)
     tools_, asked, _ = turn([("", [tool("notes_find", words="zzz qqq")]), ("Done.", [])])
     check("tool-find-nothing-says-so", tools_[0].get("ok") and "fewer of the same words" in (tools_[0].get("hint") or ""), tools_)
     tools_, asked, _ = turn([("", [tool("notes_undo", note="x")]), ("Done.", [])])

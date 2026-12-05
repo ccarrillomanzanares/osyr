@@ -323,6 +323,9 @@ def run(app, words, as_json=False):
     if manifest is None:
         return fail("USAGE", "Run: osyr --help", {"error": f"no application {app}"})
     request = os.environ.get("FALKEN_REQUEST") or None
+    # The conversation the command comes from (osyr-chat sets it for its tools): "undo that" takes
+    # back only what this conversation did. From a terminal there is none, and undo is the last change
+    session = os.path.basename(os.environ.get("OSYR_CHAT_SESSION") or "") or None
     cap, rest = (words[0], words[1:]) if words else ("help", [])
     if cap in ("undo", "hide"):
         token = None
@@ -331,7 +334,7 @@ def run(app, words, as_json=False):
                 token = w.split("=", 1)[1]
             elif w == "--confirm" and i + 1 < len(rest):
                 token = rest[i + 1]
-        return to_result(h.undo(app, token, request) if cap == "undo" else h.hide(app), app, cap, as_json)
+        return to_result(h.undo(app, token, request, session=session) if cap == "undo" else h.hide(app), app, cap, as_json)
     try:
         client = h.connect(manifest)
     except Exception as e:
@@ -348,7 +351,7 @@ def run(app, words, as_json=False):
             args, token = parse(tool, rest)
         except Usage as e:
             return help_result(info, f"{app} {cap}: {e}", tool)
-        return to_result(h._call(client, app, cap, args, token, request), app, cap, as_json)
+        return to_result(h._call(client, app, cap, args, token, request, session=session), app, cap, as_json)
     except Exception as e:
         if type(e).__name__ != "RPCError":
             raise
