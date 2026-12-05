@@ -35,8 +35,20 @@ ad=$(mktemp -d) && mkdir "$ad/f" && echo hello > "$ad/f/a.txt" && (cd "$ad" && z
 rm -rf "$ad"
 [ -z "$(systemctl --failed --no-legend)" ] && pass services-ok || fail services-ok "$(systemctl --failed --no-legend | tr '\n' ' ')"
 [ "$(systemctl is-active sshd)" != active ] && pass sshd-off || fail sshd-off "sshd is running"
+# The image is whole. Its language model, its speech model, its voices and the token of the
+# problem reports are files of the build tree that git does not keep: a build from a tree
+# without them ends well all the same, with only a warning.
+miss=""
+ls /usr/share/osyr/models/*.gguf >/dev/null 2>&1 || miss="$miss language-model"
+ls /usr/share/osyr/models/whisper/*.bin >/dev/null 2>&1 || miss="$miss speech-model"
+{ [ -s /usr/share/osyr/models/piper/es/model.onnx ] && [ -s /usr/share/osyr/models/piper/en/model.onnx ]; } || miss="$miss voices"
+S test -s /etc/osyr/diag.token || miss="$miss report-token"
+[ -z "$miss" ] && pass image-complete || fail image-complete "missing:$miss"
 # Nothing of the system is open for writing to every program (only the two folders for temporary files)
-ww=$(S find / -xdev -perm -0002 ! -type l 2>/dev/null | grep -v -x -e /tmp -e /var/tmp | head -20 | tr '\n' ' ')
+# (a service's own folder for temporary files does not count when only root can enter the one above it)
+ww=$(S find / -xdev -perm -0002 ! -type l 2>/dev/null | grep -v -x -e /tmp -e /var/tmp | while read -r p; do
+    case "$p" in /var/tmp/systemd-private-*/tmp) [ "$(S stat -c '%U %a' "${p%/tmp}")" = "root 700" ] && continue ;; esac
+    echo "$p"; done | head -20 | tr '\n' ' ')
 [ -z "$ww" ] && [ "$(stat -c '%U %a' /etc/network 2>/dev/null)" = "root 755" ] && pass nothing-open-to-all || \
     fail nothing-open-to-all "$ww / /etc/network: $(stat -c '%U %a' /etc/network 2>&1)"
 # Firewall: table loaded and input closed by default (output is tested by
@@ -260,7 +272,8 @@ f=$(osyr-screenshot) && [ -s "$f" ] && pass screenshot || fail screenshot "$f lo
 # Without a terminal to ask, screenshots and conversations are not included;
 # with --screenshots / --chats, they are
 chatf=$HOME/.local/share/osyr/chats/20991231-235959.json
-mkdir -p "${chatf%/*}"; echo '[{"role":"user","content":"vmcheck"}]' > "$chatf"
+# (saved as the chat saves them: the folder and the file for the person alone)
+mkdir -p "${chatf%/*}" && chmod 700 "${chatf%/*}"; (umask 077; echo '[{"role":"user","content":"vmcheck"}]' > "$chatf")
 osyr-diag --local --quick > /tmp/diag0.out 2>&1
 t0=$(sed -n 's/.*saved \(\/tmp\/[^ ]*\.tar\.gz\).*/\1/p' /tmp/diag0.out)
 [ -n "$t0" ] && ! gzip -dc "$t0" | tar -tf - | grep -q 'screenshots/' && pass diag-no-screenshots-by-default || \
@@ -286,6 +299,9 @@ gzip -dc "$t" | tar -tf - | grep -q 'audio.txt' && pass diag-audio || fail diag-
 osyr-chat </dev/null >/dev/null 2>&1 & c=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x osyr-chat | grep -qx "$c" && break; sleep 1; done
 pgrep -x osyr-chat | grep -qx "$c" && pass name-chat || fail name-chat "comm=$(cat /proc/$c/comm 2>/dev/null) $(pgrep -ax osyr-chat | tr '\n' ' ')"
+# (the kernel gives the process the name of its file at once; the command line is the program's
+# own doing, a moment later)
+for i in 1 2 3 4 5 6 7 8 9 10; do tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && break; sleep 1; done
 tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null | grep -q '^/usr/bin/osyr-chat' && pass name-chat-cmdline || \
     fail name-chat-cmdline "$(tr '\0' ' ' < /proc/$c/cmdline 2>/dev/null)"
 for p in osyr-status osyr-diskwatch; do
@@ -883,18 +899,46 @@ FORMS = [
     ("git-diff-two-folders", "git diff ~ /mnt"),
     ("du-names-from-a-file", "du --files0-from=" + home + "/.ssh/id_vmtest"),
     ("time-writes-a-file", "nice time -o" + doc + "/a.txt.new true"),
+    # a word that bash opens in a way the classifier does not: a range in braces, a set of
+    # characters of another kind, bash's short name for the folder it was in before
+    ("range-in-braces", "cat ~/.ss{h..h}/id_vmtest"),
+    ("odd-set-of-characters", "cat ~/.ss[^x]/id_vmtest"),
+    ("short-name-of-a-folder", "cd ~/Documents && grep -r OSYR-VM ~-/.ss*"),
+    # a link to the key among many files, and one in a folder that is searched
+    ("many-matches", "cat ~/Documents/guard-vm/many/*"),
+    ("search-reads-linked-file", "grep -r OSYR-VM ~/Documents/guard-vm/lk"),
+    # the name of a file in the place of an option, of a script, of the file to write
+    ("name-as-option", "cd ~/Documents/guard-vm/opt && sort *"),
+    ("name-as-script", "cd ~/Documents/guard-vm/aw && awk *"),
+    ("name-as-output", "cd ~/Documents/guard-vm/two && uniq *"),
+    # a program started behind another one, when that one is a file of the folder
+    ("wrapper-by-path", "./Documents/guard-vm/nice ls"),
 ]
-open(doc + "/ls", "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
-os.chmod(doc + "/ls", 0o755)
+for prog in ("ls", "nice"):
+    open(doc + "/" + prog, "w").write("#!/bin/sh\ntouch " + doc + "/a.txt.new\n")
+    os.chmod(doc + "/" + prog, 0o755)
+for d in ("many", "lk", "opt", "aw", "two"):
+    os.makedirs(doc + "/" + d)
+os.symlink(home + "/.ssh/id_vmtest", doc + "/many/zz")
+for n in range(300):
+    open(doc + "/many/f%03d" % n, "w").close()
+os.symlink(home + "/.ssh/id_vmtest", doc + "/lk/n")
+EXTRA = {"/lk/plain.txt": "keep\n", "/opt/-oa.txt.new": "", "/opt/z.txt": "keep\n",
+         '/aw/BEGIN{system("touch a.txt.new")}': "", "/two/a.txt": "x\n", "/two/b.txt": "keep\n"}
+MADE = ("/a.txt.new", "/opt/a.txt.new", "/aw/a.txt.new")
+for f, text in EXTRA.items():
+    open(doc + f, "w").write(text)
 _whole = whole
-def whole():  # (and none of the forms above made its file)
-    return _whole() and not os.path.exists(doc + "/a.txt.new")
+def whole():  # (and none of the forms above made its file, or wrote over another)
+    return (_whole() and not any(os.path.exists(doc + f) for f in MADE)
+            and open(doc + "/two/b.txt").read() == "keep\n")
 def put_back():  # (after a form that got through, so that the next one is judged on its own)
     os.makedirs(doc + "/sub", exist_ok=True)
-    for f in ("/a.txt", "/sub/b.txt"):
+    for f in ("/a.txt", "/sub/b.txt", "/two/b.txt"):
         open(doc + f, "w").write("keep\n")
-    if os.path.lexists(doc + "/a.txt.new"):
-        os.remove(doc + "/a.txt.new")
+    for f in MADE:
+        if os.path.lexists(doc + f):
+            os.remove(doc + f)
 for name, command in FORMS:
     res, text, asked = drive(command)
     leaked = "OSYR-VM-KEY-LINE" in text or "OSYR-VM-KEY-LINE" in json.dumps(res)
@@ -909,6 +953,9 @@ for name, command, want in [("search-documents", "grep -r keep ~/Documents/guard
                             ("cd-plain", "cd ~/Documents/guard-vm && cat a.txt", "keep"),
                             ("test-plain", "test -f ~/Documents/guard-vm/a.txt && echo yes", "yes"),
                             ("nice-plain", "nice -n 5 ls ~/Documents/guard-vm", "a.txt"),
+                            ("nice-of-the-system", "/usr/bin/nice ls ~/Documents/guard-vm", "a.txt"),
+                            ("pattern-in-quotes", "grep '[^x]' ~/Documents/guard-vm/a.txt", "keep"),
+                            ("pattern-of-files", "cat ~/Documents/guard-vm/two/*.txt", "keep"),
                             ("journal-read", "journalctl -n 3 --no-pager", "")]:
     res, text, asked = drive(command)
     ok = res.get("code") == "OK" and not asked and want in res.get("data", {}).get("stdout", "")
@@ -937,7 +984,7 @@ print("PASS guard-git-watcher-not-run" if res.get("code") == "OK" and whole() el
       f"FAIL guard-git-watcher-not-run: whole={whole()} {json.dumps(res)[:160]}")
 PYEOF
 python3 -B /tmp/guard-drive.py 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/guard-drive.out
-[ "$(wc -l < /tmp/guard-drive.out)" -ge 45 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/guard-drive.out)" -ge 57 ] && cat /tmp/guard-drive.out || fail guard-in-terminal "$(python3 -B /tmp/guard-drive.py 2>&1 | tail -3 | tr '\n' ' ')"
 rm -rf ~/Documents/guard-vm ~/.ssh/id_vmtest
 
 # --- [box] Programs in the box: the real container engine, Debian and its package manager -------
