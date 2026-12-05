@@ -1,0 +1,648 @@
+"""The Falken host: the operating system's part between the agent and the applications.
+
+    falken-host apps
+    falken-host caps [APP]
+    falken-host call APP.CAPABILITY [--args JSON] [--confirm TOKEN] [--request TEXT]
+    falken-host undo [APP] [--confirm TOKEN]
+    falken-host hide APP
+    falken-host log [--last N] [--json]
+
+What it does for every call:
+1. Starts the application (an MCP server over stdio) and reads its capabilities.
+2. Looks at the declared risk. If the action needs confirmation (delete, send, spend,
+   or no declared risk), it does not run it: it asks the application for a preview and
+   answers CONFIRM_REQUIRED with a single-use token. The action only runs when the call
+   is repeated with that token, which the agent may pass only after the user's yes
+   (principles 3 and 4).
+3. Runs it and, if the capability has a postcondition, checks it by calling a read
+   capability (principle 5).
+4. Writes a line in the user's audit log (principle 6).
+5. If the answer carries a view, shows it in a window and leaves it out of what the
+   agent reads (principle 8).
+
+Undo is the host's too: an application says how each action is taken back (`undo` in
+its answer) and the host keeps it in the log, so "undo that" works the same everywhere.
+
+It always answers with the contract of `osyr --json`: {ok, code, data, hint, confirm},
+plus `say` (a summary to be spoken), `verified` and `undo` when there are any.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import secrets
+import shlex
+import shutil
+import sys
+import tempfile
+import time
+
+from . import (META_DRY_RUN, META_LISTED, META_POSTCONDITION, META_PREVIEW, META_RISK, META_SECRETS,
+               META_VIEW, mcp)
+from .result import Result, fail
+
+CONFIRM_RISKS = {"delete", "send", "spend"}
+TOKEN_TTL = 300  # seconds
+VIEW_WAIT = 10   # seconds a view's window has to come up (it is waited for only as long as it takes)
+LIB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _xdg(var, default):
+    return os.environ.get(var) or os.path.expanduser(default)
+
+
+def app_dirs():
+    if os.environ.get("FALKEN_APPS"):
+        return os.environ["FALKEN_APPS"].split(os.pathsep)
+    return [os.path.join(LIB_DIR, "apps"), "/usr/lib/falken/apps",
+            os.path.join(_xdg("XDG_DATA_HOME", "~/.local/share"), "falken", "apps")]
+
+
+def audit_path():
+    return os.environ.get("FALKEN_AUDIT") or os.path.join(
+        _xdg("XDG_DATA_HOME", "~/.local/share"), "falken", "audit.jsonl")
+
+
+def state_dir():
+    return os.environ.get("FALKEN_STATE") or os.path.join(
+        _xdg("XDG_STATE_HOME", "~/.local/state"), "falken")
+
+
+def runtime_dir():
+    """What lasts as long as the session: which view is on the screen."""
+    base = os.environ.get("FALKEN_RUNTIME")
+    if not base:
+        xdg = os.environ.get("XDG_RUNTIME_DIR")
+        base = os.path.join(xdg, "falken") if xdg else os.path.join(tempfile.gettempdir(),
+                                                                    f"falken-{os.getuid()}")
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    return base
+
+
+# --- The installed applications -------------------------------------------------
+
+def load_manifests():
+    """Each installed application is a file <name>.json with {name, command}.
+    In `command`, {dir} stands for the manifest's folder."""
+    apps = {}
+    for d in app_dirs():
+        if not os.path.isdir(d):
+            continue
+        for f in sorted(os.listdir(d)):
+            if not f.endswith(".json"):
+                continue
+            path = os.path.join(d, f)
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    m = json.load(fh)
+                m["command"] = [c.replace("{dir}", d) for c in m["command"]]
+                apps.setdefault(m["name"], m)  # the first one wins: the system's before the user's
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    return apps
+
+
+def connect(manifest):
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (LIB_DIR, env.get("PYTHONPATH")) if p)
+    return mcp.Client(manifest["command"], env=env)
+
+
+def describe_app(app_name):
+    """What an agent needs to use an application: its title, its instructions and its
+    capabilities (the MCP tools as the application gives them). None if it is not installed."""
+    manifest = load_manifests().get(app_name)
+    if manifest is None:
+        return None
+    client = connect(manifest)
+    try:
+        return {"name": app_name, "title": client.server_info.get("title") or app_name,
+                "description": manifest.get("description", ""),
+                "instructions": client.instructions, "tools": client.list_tools()}
+    finally:
+        client.close()
+
+
+# --- Confirmations waiting for the user ------------------------------------------
+
+def _pending_file():
+    return os.path.join(state_dir(), "pending.json")
+
+
+def _key(token):
+    """What is kept of a token: its hash. A pending confirmation is a file of the user's
+    folder, which a program of the assistant may manage to read; the token itself only
+    travels to the one who asks the user (osyr-chat), so what is on disk is no use to repeat it."""
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
+
+def _load_pending():
+    try:
+        with open(_pending_file(), encoding="utf-8") as fh:
+            pending = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    now = time.time()
+    return {t: p for t, p in pending.items() if p["expires"] > now}
+
+
+def _save_pending(pending):
+    os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+    tmp = _pending_file() + ".tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
+        json.dump(pending, fh)
+    os.replace(tmp, _pending_file())
+
+
+# --- Audit log ---------------------------------------------------------------------
+
+def redact(args, secret_names):
+    return {k: ("[secret]" if k in secret_names else v) for k, v in args.items()}
+
+
+def audit(entry):
+    """Writes one event. Its id is what a later undo points at."""
+    entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "id": secrets.token_hex(4), **entry}
+    path = audit_path()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
+def describe(e):
+    """One line of the log in plain words."""
+    args = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in e.get("args", {}).items())
+    s = f"{e['ts'][:16].replace('T', ' ')}  {e['app']}.{e['capability']}({args}) [{e['risk']}]"
+    if e.get("undoes"):
+        s += " — undo"
+    if e["event"] == "confirmation_requested":
+        return s + " — asked the user for confirmation"
+    if e["event"] == "confirmation_rejected":
+        return s + f" — not run: {e['result']['code']}"
+    if e.get("confirmed"):
+        s += " — confirmed by the user"
+    s += " — " + ("done" if e["result"]["ok"] else f"failed: {e['result']['code']}")
+    if e.get("verified") is True:
+        s += ", verified"
+    elif e.get("verified") is False:
+        s += ", VERIFICATION FAILED"
+    if e.get("undo"):
+        s += f" (undo: {e['app']}.{e['undo']['call']})"
+    if e.get("request"):
+        s += f"\n    request: {e['request']}"
+    return s
+
+
+def read_log(last=20):
+    try:
+        with open(audit_path(), encoding="utf-8") as fh:
+            lines = fh.readlines()[-last:]
+    except OSError:
+        return []
+    entries = []
+    for line in lines:
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            continue
+    return entries
+
+
+# --- Postconditions ------------------------------------------------------------------
+
+def _resolve(value, ctx):
+    """Puts the value in place of "$args.x" and "$result.data.x"."""
+    if isinstance(value, str) and value.startswith("$"):
+        cur = ctx
+        for part in value[1:].split("."):
+            if not isinstance(cur, dict) or part not in cur:
+                return None
+            cur = cur[part]
+        return cur
+    if isinstance(value, dict):
+        return {k: _resolve(v, ctx) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_resolve(v, ctx) for v in value]
+    return value
+
+
+def matches(actual, expect):
+    """Partial match: every key of `expect` must be in `actual` with that value.
+    {"$contains": x} checks that x is inside a text or a list."""
+    if isinstance(expect, dict) and set(expect) == {"$contains"}:
+        try:
+            return expect["$contains"] in actual
+        except TypeError:
+            return False
+    if isinstance(expect, dict):
+        return isinstance(actual, dict) and all(
+            k in actual and matches(actual[k], v) for k, v in expect.items())
+    return actual == expect
+
+
+def _structured(res):
+    body = res.get("structuredContent")
+    if body is None:
+        try:
+            body = json.loads(res["content"][0]["text"])
+        except (KeyError, IndexError, ValueError, TypeError):
+            body = {"ok": not res.get("isError"), "code": "OK" if not res.get("isError")
+                    else "ERROR", "data": {"content": res.get("content")}}
+    return body
+
+
+def verify(client, tools, post, args, body):
+    """Runs the postcondition's check. Returns True or False."""
+    check = tools.get(post.get("call"))
+    if check is None or (check.get("_meta") or {}).get(META_RISK) != "read":
+        return False  # only read capabilities may verify
+    ctx = {"args": args, "result": body}
+    check_args = _resolve(post.get("args", {}), ctx)
+    expect = _resolve(post.get("expect", {"ok": True}), ctx)
+    try:
+        out = _structured(client.call_tool(post["call"], check_args))
+    except mcp.RPCError:
+        return False
+    return matches(out, expect)
+
+
+# --- Views -------------------------------------------------------------------------
+#
+# A view is the answer of a read capability, drawn by the host (falken.view) in a window.
+# The application draws nothing. What is on the screen is written in a small file, the
+# request: {"call": capability, "args": {...}}; the window calls that capability itself,
+# again and again, so it always shows the work as it is now. {"close": true} closes it.
+
+def view_request_path(app_name):
+    return os.path.join(runtime_dir(), f"view-{app_name}.json")
+
+
+def view_lock_path(app_name):
+    return os.path.join(runtime_dir(), f"view-{app_name}.lock")
+
+
+def read_view_request(app_name):
+    """The request, or None when there is none (nothing to show: a view closes)."""
+    try:
+        with open(view_request_path(app_name), encoding="utf-8") as fh:
+            req = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return req if isinstance(req, dict) else None
+
+
+def write_view_request(app_name, request):
+    path = view_request_path(app_name)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(request, fh, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def view_alive(app_name):
+    """A view holds a lock on its file for as long as it lives; no stale pid to be wrong about."""
+    try:
+        fd = os.open(view_lock_path(app_name), os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def view_command(app_name, title):
+    """The command that opens the view's window, or None when there is no screen.
+    FALKEN_VIEW_CMD (a JSON list, or words as in a shell) replaces it; {app} and {title}
+    stand for the application's name and title. 'none' turns views off."""
+    custom = os.environ.get("FALKEN_VIEW_CMD")
+    if custom is not None:
+        if custom.strip().lower() in ("", "none", "off"):
+            return None
+        try:
+            words = json.loads(custom)
+        except ValueError:
+            words = shlex.split(custom)
+        if not isinstance(words, list) or not words:
+            return None
+    elif os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot"):
+        words = ["foot", "--app-id=falken-view", "--title", "{title}",
+                 sys.executable, "-m", "falken.view", "{app}"]
+    else:
+        return None
+    return [str(w).replace("{app}", app_name).replace("{title}", title) for w in words]
+
+
+def start_apart(cmd, env):
+    """Starts a program that outlives this one and is nobody's child: nothing is left to
+    wait for, whether the host is a command that ends at once or a program that stays."""
+    pid = os.fork()
+    if pid:
+        os.waitpid(pid, 0)
+        return
+    status = 0
+    try:
+        os.setsid()
+        if os.fork() == 0:
+            status = 127  # only reached if the program cannot be started
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                os.dup2(null, fd)
+            os.execvpe(cmd[0], cmd, env)
+    finally:
+        os._exit(status)
+
+
+def open_view(app_name, title, cap_name, args):
+    """Puts a view on the screen. None when it is there, or the reason it is not."""
+    write_view_request(app_name, {"call": cap_name, "args": args})
+    if view_alive(app_name):
+        return None  # the open window reads the new request by itself
+    cmd = view_command(app_name, title)
+    if not cmd:
+        return "no screen to show it on"
+    if not shutil.which(cmd[0]):
+        return f"the window could not be opened: no program {cmd[0]}"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (LIB_DIR, env.get("PYTHONPATH")) if p)
+    try:
+        start_apart(cmd, env)
+    except OSError as e:
+        return f"the window could not be opened: {e}"
+    deadline = time.monotonic() + VIEW_WAIT
+    while time.monotonic() < deadline:
+        if view_alive(app_name):
+            return None
+        time.sleep(0.05)
+    return "the window did not open"
+
+
+def hide(app_name):
+    """Closes the application's view, if one is open."""
+    if app_name not in load_manifests():
+        return fail("UNKNOWN_APP", "Run: falken-host apps")
+    was_open = view_alive(app_name)
+    write_view_request(app_name, {"close": True})
+    return Result(data={"closed": was_open},
+                  say="Closed." if was_open else "Nothing was on the screen.")
+
+
+# --- Calling a capability -------------------------------------------------------------
+
+def call(target, args=None, token=None, request=None, views=True):
+    """Runs APP.CAPABILITY. With views=False a view is returned instead of shown."""
+    args = args or {}
+    if "." not in target:
+        return fail("BAD_TARGET", "Use APP.CAPABILITY, e.g. notes.list")
+    app_name, cap_name = target.split(".", 1)
+    manifest = load_manifests().get(app_name)
+    if manifest is None:
+        return fail("UNKNOWN_APP", "Run: falken-host apps")
+    try:
+        client = connect(manifest)
+    except (OSError, mcp.RPCError) as e:
+        return fail("APP_BROKEN", "The application does not start.", {"error": str(e)})
+    try:
+        return _call(client, app_name, cap_name, args, token, request, views=views)
+    except mcp.RPCError as e:
+        return fail("APP_ERROR", e.message)
+    finally:
+        client.close()
+
+
+def _call(client, app_name, cap_name, args, token, request, views=True, undoes=None):
+    tools = {t["name"]: t for t in client.list_tools()}
+    tool = tools.get(cap_name)
+    if tool is None:
+        return fail("UNKNOWN_CAPABILITY", f"Run: falken-host caps {app_name}",
+                    {"capabilities": sorted(tools)})
+    meta = tool.get("_meta") or {}
+    risk = meta.get(META_RISK, "unknown")
+    secret_names = meta.get(META_SECRETS, [])
+    needs_confirm = risk in CONFIRM_RISKS or risk == "unknown"
+    entry = {"app": app_name, "capability": cap_name, "risk": risk,
+             "args": redact(args, secret_names), "request": request}
+    if undoes:
+        entry["undoes"] = undoes
+
+    confirmed = False
+    if needs_confirm:
+        pending = _load_pending()
+        if token is None:
+            # A preview: what is going to happen, without doing it
+            if meta.get(META_PREVIEW):
+                preview = _structured(client.call_tool(cap_name, args, {META_DRY_RUN: True}))
+                if not preview.get("ok"):
+                    return Result(False, preview.get("code", "ERROR"), preview.get("data"),
+                                  preview.get("hint"))
+                will = preview.get("data")
+            else:
+                will = {"will": f"run {app_name}.{cap_name}", "args": entry["args"]}
+            token = secrets.token_hex(4)
+            pending[_key(token)] = {"target": f"{app_name}.{cap_name}", "args": args,
+                              "expires": time.time() + TOKEN_TTL}
+            _save_pending(pending)
+            audit({"event": "confirmation_requested", **entry})
+            r = Result(False, "CONFIRM_REQUIRED", will,
+                       f"Ask the user. Only if they say yes, run again with --confirm {token}")
+            r.confirm = token
+            return r
+        p = pending.pop(_key(token), None)
+        _save_pending(pending)
+        if p is None or p["target"] != f"{app_name}.{cap_name}" or p["args"] != args:
+            audit({"event": "confirmation_rejected", **entry,
+                   "result": {"ok": False, "code": "CONFIRM_INVALID"}})
+            return fail("CONFIRM_INVALID",
+                        "The token is wrong, expired or for other arguments. Run without --confirm.")
+        confirmed = True
+
+    try:
+        body = _structured(client.call_tool(cap_name, args))
+    except mcp.RPCError as e:
+        body = {"ok": False, "code": "APP_ERROR", "data": {}, "hint": e.message}
+
+    verified = None
+    post = meta.get(META_POSTCONDITION)
+    if body.get("ok") and post:
+        verified = verify(client, tools, post, args, body)
+
+    audit({"event": "call", **entry, "confirmed": confirmed,
+           "result": {"ok": bool(body.get("ok")), "code": body.get("code")},
+           "verified": verified, "undo": body.get("undo")})
+
+    # A view is for the user's eyes: the window shows it, the agent gets the short answer
+    view = body.get("view")
+    if view is not None and not (meta.get(META_VIEW) and risk == "read"):
+        view = None  # only a read capability that declared it may put something on the screen
+    if view is not None and body.get("ok") and views:
+        title = client.server_info.get("title") or app_name
+        why = open_view(app_name, title, cap_name, args)
+        if why:
+            body = {"ok": False, "code": "NO_VIEW", "data": {"reason": why},
+                    "hint": "It could not be put on the screen. Tell the user, and give them "
+                            "the content in words instead."}
+        view = None
+
+    r = Result(bool(body.get("ok")), body.get("code", "OK"), body.get("data"), body.get("hint"),
+               body.get("say"), body.get("undo"), view)
+    r.verified = verified
+    if verified is False:
+        r.ok, r.code = False, "NOT_VERIFIED"
+        r.hint = "The application reported success but the check failed; tell the user."
+    return r
+
+
+# --- Undo ----------------------------------------------------------------------------
+
+def last_undoable(app_name=None):
+    """The latest action that can still be taken back: it went well, the application said
+    how to undo it, and no undo has taken it back yet. An undo is not undone in turn."""
+    entries = read_log(500)
+    undone = {e["undoes"] for e in entries
+              if e.get("undoes") and e.get("event") == "call" and e["result"]["ok"]}
+    for e in reversed(entries):
+        if (e.get("event") == "call" and e.get("undo") and e.get("id") and not e.get("undoes")
+                and e["result"]["ok"] and e["id"] not in undone
+                and (app_name is None or e.get("app") == app_name)):
+            return e
+    return None
+
+
+def undo(app_name=None, token=None, request=None):
+    """Takes back the latest action (of one application, or of any). Asked again, it takes
+    back the one before. The undo goes through the same door as any call: if what it does
+    is a delete, the user confirms it."""
+    apps = load_manifests()
+    if app_name and app_name not in apps:
+        return fail("UNKNOWN_APP", "Run: falken-host apps")
+    target = last_undoable(app_name)
+    if target is None or target["app"] not in apps:
+        return fail("NOTHING_TO_UNDO", "There is no change left to take back. Tell the user.")
+    how = target["undo"]
+    try:
+        client = connect(apps[target["app"]])
+    except (OSError, mcp.RPCError) as e:
+        return fail("APP_BROKEN", "The application does not start.", {"error": str(e)})
+    try:
+        r = _call(client, target["app"], how["call"], how.get("args") or {}, token, request,
+                  undoes=target["id"])
+    except mcp.RPCError as e:
+        return fail("APP_ERROR", e.message)
+    finally:
+        client.close()
+    if r.ok:
+        r.data = dict(r.data or {})
+        r.data["undid"] = {"action": f"{target['app']}.{target['capability']}",
+                           "done_at": target["ts"][:16].replace("T", " ")}
+    return r
+
+
+# --- Discovery -----------------------------------------------------------------------
+
+def compact_tool(t):
+    """A capability in short form, for a small model."""
+    props = t.get("inputSchema", {}).get("properties", {})
+    req = set(t.get("inputSchema", {}).get("required", []))
+    params = [p if p in req else p + "?" for p in props]
+    meta = t.get("_meta") or {}
+    return {"name": t["name"], "risk": meta.get(META_RISK, "unknown"),
+            "params": params, "description": t.get("description", "")}
+
+
+def list_apps():
+    apps = load_manifests()
+    return Result(data={"apps": [{"name": n, "description": m.get("description", "")}
+                                 for n, m in sorted(apps.items())]})
+
+
+def list_caps(app_name=None):
+    """The capabilities an agent is offered (those an application keeps unlisted are left out)."""
+    apps = load_manifests()
+    names = [app_name] if app_name else sorted(apps)
+    out = {}
+    for n in names:
+        if n not in apps:
+            return fail("UNKNOWN_APP", "Run: falken-host apps")
+        client = connect(apps[n])
+        try:
+            out[n] = [compact_tool(t) for t in client.list_tools()
+                      if (t.get("_meta") or {}).get(META_LISTED, True)]
+        finally:
+            client.close()
+    return Result(data=out)
+
+
+# --- Command line ----------------------------------------------------------------------
+
+def as_dict(r):
+    d = {"ok": r.ok, "code": r.code, "data": r.data, "hint": r.hint, "confirm": r.confirm}
+    for k in ("say", "undo", "view"):
+        if getattr(r, k, None):
+            d[k] = getattr(r, k)
+    if r.verified is not None:
+        d["verified"] = r.verified
+    return d
+
+
+def emit(r):
+    print(json.dumps(as_dict(r), ensure_ascii=False))
+    return 0 if r.ok else 1
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="falken-host")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("apps")
+    c = sub.add_parser("caps")
+    c.add_argument("app", nargs="?")
+    c = sub.add_parser("call")
+    c.add_argument("target")
+    c.add_argument("--args", default="{}")
+    c.add_argument("--confirm", metavar="TOKEN")
+    c.add_argument("--request", help="what the user asked, for the audit log")
+    c.add_argument("--print-view", action="store_true", help="print a view instead of showing it")
+    c = sub.add_parser("undo")
+    c.add_argument("app", nargs="?")
+    c.add_argument("--confirm", metavar="TOKEN")
+    c.add_argument("--request")
+    c = sub.add_parser("hide")
+    c.add_argument("app")
+    c = sub.add_parser("log")
+    c.add_argument("--last", type=int, default=20)
+    c.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+
+    if a.cmd == "apps":
+        return emit(list_apps())
+    if a.cmd == "caps":
+        return emit(list_caps(a.app))
+    if a.cmd == "call":
+        try:
+            args = json.loads(a.args)
+        except ValueError:
+            return emit(fail("BAD_ARGS", "--args must be a JSON object"))
+        if not isinstance(args, dict):
+            return emit(fail("BAD_ARGS", "--args must be a JSON object"))
+        return emit(call(a.target, args, a.confirm, a.request, views=not a.print_view))
+    if a.cmd == "undo":
+        return emit(undo(a.app, a.confirm, a.request))
+    if a.cmd == "hide":
+        return emit(hide(a.app))
+    if a.cmd == "log":
+        entries = read_log(a.last)
+        if a.json:
+            return emit(Result(data={"entries": entries}))
+        for e in entries:
+            print(describe(e))
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

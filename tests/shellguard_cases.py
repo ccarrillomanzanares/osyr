@@ -235,6 +235,16 @@ CASES = [
     # --- one list of protected places (osyr/zones.py; the whole table is tests/zones_cases.py) ---
     # hidden: what OSYR keeps for itself and for Falken applications, as keys already were
     ("cat ~/.local/state/falken/pending.json", B, None),
+    # what Notes keeps in the user's folder for itself (the trash and the versions); the notes are the user's
+    ("cat ~/Notes/.versions/ana/20261204-101500-00.md", B, None),
+    ("cat ~/Notes/.trash/ana.md", B, None),
+    ("grep -r door ~/Notes/.versions", B, None),
+    ("echo x > ~/Notes/.versions/ana/20261204-101500-00.md", B, None),
+    ("rm ~/Notes/.trash/ana.md", B, None),
+    ("cp ~/Notes/.trash/ana.md /tmp/a.md", B, None),
+    ("mv ~/Notes/ana.md ~/Notes/.trash/ana.md", B, None),
+    ("cat ~/Notes/ana.md", P, None),
+    ("ls ~/Notes", P, None),
     ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
     ("cat ~/.local/share/osyr/chats/20261204-101500.json", B, None),
     ("cat ~/.local/state/osyr/shell.log", B, None),

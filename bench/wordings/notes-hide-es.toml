@@ -1,0 +1,42 @@
+id = "notes-hide-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the user is done looking: the window goes (second turn).
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = ["Enséñame la lista de la compra."]
+
+[[turns]]
+es = [
+  "Ciérralo.",
+  "Ya está, quítalo de la pantalla.",
+  "vale ya lo he visto puedes cerrarlo",
+  "Oculta la lista.",
+  "Ya no lo necesito en pantalla, gracias.",
+  "cierra la lista de la compra",
+  "Listo, ya puedes quitar eso.",
+  "Gracias, ciérralo ya.",
+  "esconde la lista ya",
+  "Vale, ya la he mirado. Puedes cerrarla.",
+  "quita eso de la pantalla",
+  "cirrala porfa",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr notes show",
+  "called osyr notes hide",
+]

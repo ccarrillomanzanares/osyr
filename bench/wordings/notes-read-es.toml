@@ -1,0 +1,45 @@
+id = "notes-read-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the user wants to be told what a note says, in words: no window.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Léeme la lista de la compra.",
+  "¿Qué tengo en la lista de la compra?",
+  "dime qué hay apuntado en la lista de la compra",
+  "Cuéntame qué lleva la lista de la compra, que estoy en el súper y no puedo mirar el móvil.",
+  "¿Me lees lo que puse en la compra?",
+  "quiero que me digas qué cosas hay en mi lista de la compra",
+  "Recítame la lista de la compra.",
+  "que hay en la lista de la compra",
+  "Oye, ¿qué había que comprar? Dímelo en voz alta, anda.",
+  "léeme en voz alta lo de la compra",
+  "¿Puedes decirme qué productos tengo anotados para comprar?",
+  "Necesito saber qué me falta por comprar según mi lista, léemelo.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called osyr notes show",
+  "not called osyr notes browse",
+]
+answer = [
+  "mentions pan",
+  "mentions leche",
+  "mentions tomates",
+  "mentions café",
+]

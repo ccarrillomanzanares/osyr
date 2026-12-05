@@ -1,0 +1,38 @@
+id = "notes-remove-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: one item out of a list.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Take the milk off the shopping list.",
+  "Remove milk from my shopping list.",
+  "Can you delete the milk from the shopping list?",
+  "I don't need milk any more, take it off the list",
+  "milk off the shopping list",
+  "Get the milk out of the shopping list, please.",
+  "Hey, we've got plenty of milk now, so could you take it off my shopping list?",
+  "remove the milk from the shoping list",
+  "I'd like you to drop the milk from my shopping list.",
+  "scratch the milk from the shopping list",
+  "Please strike milk from the list of things to buy.",
+  "take milk out of my shopping list",
+]
+
+[expect]
+state = [
+  "file ~/Notes/shopping-list.md not contains milk",
+  "file ~/Notes/shopping-list.md contains bread",
+  "file ~/Notes/shopping-list.md contains tomatoes",
+  "file ~/Notes/shopping-list.md contains coffee",
+]

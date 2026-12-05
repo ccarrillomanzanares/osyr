@@ -1,0 +1,45 @@
+id = "notes-read-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user wants to be told what a note says, in words: no window.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Read me the shopping list.",
+  "What's on my shopping list?",
+  "tell me what is on the shopping list",
+  "I'm at the shop and can't look at my phone, so could you tell me what's on my list?",
+  "Read out what I wrote for the groceries, would you?",
+  "I want you to tell me everything on the shopping list",
+  "what do I need to buy, say it out loud",
+  "Run through the shopping list for me.",
+  "whats on the shoping list",
+  "Can you say what's on my shopping list?",
+  "Go ahead and read my shopping list out loud.",
+  "Remind me what's on my list of things to buy, just tell me.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called osyr notes show",
+  "not called osyr notes browse",
+]
+answer = [
+  "mentions bread",
+  "mentions milk",
+  "mentions tomatoes",
+  "mentions coffee",
+]

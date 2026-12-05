@@ -1,0 +1,38 @@
+id = "notes-change-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: one fact of a note changes; the rest stays.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Change the dentist appointment to 11:15.",
+  "My dentist appointment isn't at 10:30 any more, it's at 11:15.",
+  "Put 11:15 in the dentist note instead of 10:30.",
+  "Could you fix the time on my dentist note? It's 11:15 now.",
+  "the dentist moved me to 11:15 so update the note",
+  "update my dentist thing: 11:15",
+  "In the dentist appointment note, where it says 10:30, make it 11:15.",
+  "I'd like the dentist appointment to say 11:15 rather than 10:30.",
+  "chnage the dentist appointment time to 11:15",
+  "Hey, the dentist called and pushed my appointment to 11:15, can you update my note?",
+  "dentist note, new time is 11:15",
+  "Edit what I wrote about the dentist so the time reads 11:15.",
+]
+
+[expect]
+state = [
+  "file ~/Notes/dentist-appointment.md contains 11:15",
+  "file ~/Notes/dentist-appointment.md not contains 10:30",
+  "file ~/Notes/dentist-appointment.md contains Ruiz",
+  "file ~/Notes/dentist-appointment.md contains X-ray",
+]

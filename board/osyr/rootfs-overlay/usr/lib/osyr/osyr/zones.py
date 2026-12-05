@@ -74,6 +74,12 @@ OWN = re.compile(r"(^|/)(" + _alt(OWN_DIRS) + r")(/|$)"
                  r"|(^/run/user/\d+|\$\{?XDG_RUNTIME_DIR\}?)/(" + _alt(HIDDEN_RUNTIME) + r")(/|$)"
                  r"|\$\{?XDG_(CONFIG|DATA|STATE)_HOME\}?/(osyr|falken|containers)(/|$)")
 
+# What a Falken application keeps inside the user's own folders, for its own use (Notes: the
+# trash and the kept versions of each note). The notes themselves are the user's files, read and
+# changed as any; these are the application's, reached with its tools (notes_restore,
+# notes_undo), which also ask a remote provider's question first.
+APP_AREA = re.compile(r"(^|/)Notes/\.(trash|versions)(/|$)")
+
 # --- LOGIN --------------------------------------------------------------------------------
 # What the shell, the session and the programs of the person read when they start
 LOGIN = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", ".zshrc", ".zprofile", ".zshenv",
@@ -99,19 +105,21 @@ def runtime_dir():
 
 def hidden(path):
     """Is this absolute path a hidden place? "keys" (passwords and keys), "own" (what
-    OSYR keeps for itself) or None."""
+    OSYR keeps for itself), "app" (what an application keeps in the user's folder) or None."""
     if SECRET.search(path) or (SECRET_DIRS.search(path) and not OPEN.search(path)):
         return "keys"
     if OWN.search(path):
         return None if OPEN_OWN.search(path) else "own"
     if any(under(path, os.path.join(runtime_dir(), d)) for d in HIDDEN_RUNTIME):
         return "own"
+    if APP_AREA.search(path):
+        return "app"
     return None
 
 
 def mentions_hidden(text):
     """Does this text (a command that cannot be analysed) name a hidden place?"""
-    return bool(SECRET.search(text) or SECRET_DIRS.search(text) or OWN.search(text))
+    return bool(SECRET.search(text) or SECRET_DIRS.search(text) or OWN.search(text) or APP_AREA.search(text))
 
 
 def login(path, home):

@@ -39,6 +39,7 @@ from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
+from osyr import falkencli  # noqa: E402  (the Falken applications' commands, as each one declares them)
 from osyr import look as looker  # noqa: E402
 from osyr import thermal  # noqa: E402  (how hot the CPU is, for the log)
 from osyr import usage as usage_sum  # noqa: E402  (the daily summary of the tokens used)
@@ -145,6 +146,92 @@ NO_SHELL_LIMIT = ("If something is not among your tools' commands, OSYR cannot d
 SHELL_LIMIT = ("If neither the osyr commands nor the shell can do something, say so plainly and "
                "do not invent steps.")
 SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRITE else ""), limit=SHELL_LIMIT if SHELL else NO_SHELL_LIMIT)
+# The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
+# them; each says what it can do and falkencli turns that into lines of the osyr tool.
+# Read once, when the chat starts: the tools must be the same in every request of a chat.
+# Each capability is a tool of its own ('notes_show'): a small model chooses a tool by its name far
+# better than a command inside the long description of the osyr tool (measured with the 4B on
+# 4 Dec 2026: asked to show a note, it read it out; asked for a fact kept in a note, it looked at
+# the screen). The osyr tool still runs the same commands ('notes show ...') for whoever writes them.
+APP_TOOLS = {}          # tool name -> (application, capability or host command, its text parameter, required, all)
+APPLICATION_TOOLS = []  # their definitions, as the model gets them
+APP_NOTES = []          # what each application says about itself as a whole
+OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
+             "files_find", "files_list", "files_read", "files_undo")
+
+
+def application_tools():
+    notes = []
+    for info in falkencli.described():
+        app = info["name"]
+        tools = falkencli.listed(info["tools"])
+        offered = [(t["name"], t.get("description", ""), *falkencli.schema(t)) for t in tools]
+        offered.append(("undo", falkencli.HOST_COMMANDS["undo"].format(app=app), {}, [], None))
+        if any((t.get("_meta") or {}).get("falken/view") for t in tools):
+            offered.append(("hide", falkencli.HOST_COMMANDS["hide"].format(app=app), {}, [], None))
+        for capability, description, props, required, text in offered:
+            name = f"{app}_{capability}"
+            # (a name no provider would take, or one of the chat's own tools: left to the osyr command)
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) or name in OWN_TOOLS or name in APP_TOOLS:
+                continue
+            APP_TOOLS[name] = (app, capability, text, list(required), list(props))
+            APPLICATION_TOOLS.append({"type": "function", "function": {
+                "name": name, "description": " ".join(description.split()),
+                "parameters": {"type": "object", "required": list(required), "properties": {
+                    p: {k: v for k, v in spec.items() if k in ("type", "description", "enum")}
+                    for p, spec in props.items()}}}})
+        if info.get("instructions"):
+            notes.append(f"About {app}: " + " ".join(info["instructions"].split()))
+    return notes
+
+
+if not SANDBOX and os.environ.get("OSYR_FALKEN_APPS") != "0":
+    APP_NOTES = application_tools()
+APPS = bool(APPLICATION_TOOLS)
+# An application writes a capability, in its hints and instructions, as its host knows it
+# ('notes.show'); the model reads the name of the tool it was given ('notes_show')
+APP_SPELL = re.compile(r"(?<![\w.])(?:" + "|".join(
+    re.escape(f"{app}.{capability}") for app, capability, *_ in
+    sorted(APP_TOOLS.values(), key=lambda v: -len(v[1]))) + r")(?!\w)") if APPS else None
+
+
+def tool_names(text):
+    return APP_SPELL.sub(lambda m: m.group(0).replace(".", "_"), text) if APP_SPELL and isinstance(text, str) else text
+
+
+APP_NOTES = [tool_names(n) for n in APP_NOTES]
+
+
+def tools_for(name):
+    """" (notes_find)": the tools the installed applications have for something; the chat itself
+    knows no application."""
+    found = [n for n, v in APP_TOOLS.items() if v[1] == name]
+    return " (" + ", ".join(found) + ")" if found else ""
+
+
+# (The order of these sentences is measured, 4 Dec 2026: with the one about files moved to the end, the 4B
+# read a note out when asked to show it and the 35B looked in the notes for a list kept in a file.)
+APPS_TEXT = "" if not APPS else (
+    " The user's applications have tools of their own, named after them ("
+    + ", ".join(sorted({v[0] + "_..." for v in APP_TOOLS.values()})) + "). The user never opens an "
+    "application: they dictate and you do the work with its tools, like a secretary. What an application "
+    "keeps is never read or changed with the files commands, write, the shell or look. But a file or a "
+    "folder the user names (Documents/list.txt, 'the file ...', 'a document', 'somewhere in my files') is "
+    "not an application's: work on it with the files tools (files_find, files_list, files_read), write, edit and the shell, as always, and "
+    "do not look for it in the applications. For what the user asks you to note or write down, or to put "
+    "on a list, when they name no file, use the application that keeps it, in their own words; the "
+    "remember tool is only for 'remember that ...'. For something of the user's that you do not know (a "
+    "number, a code, a date, an appointment, anything they may have written down), when they name no "
+    "file, search the applications first" + tools_for("find") + ": never the shell or look, and do not "
+    "say you do not know before searching. When they ask to see something of an application, or that you "
+    "show it or open it, put it on their screen" + tools_for("show") + ": telling it is not showing it. "
+    "When they ask what it says, tell it in words." + "".join(" " + n for n in APP_NOTES))
+if APPS:
+    SYSTEM += APPS_TEXT
+# A small model asked for a fact of the user's looks at the screen (minutes, on a laptop's CPU):
+# the look's answer says where such a fact is
+LOOK_HINT = ("This is only what is on the screen. For something the user wrote down, search their "
+             "applications" + tools_for("find") + ".") if tools_for("find") else ""
 SHELL_TOOL = {"type": "function", "function": {
     "name": "shell",
     "description": (
@@ -304,7 +391,7 @@ TOOLS = [
             "(never passwords or card numbers: the user types those) | web back | web status | web close"),
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string", "description": "e.g. 'net wifi scan'"},
-            "text": {"type": "string", "description": "only for 'app type': the text to type"}},
+            "text": {"type": "string", "description": "only for 'app type' (the text to type)"}},
             "required": ["command"]}}},
     {"type": "function", "function": {
         "name": "clipboard",
@@ -318,7 +405,12 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "remember",
         "description": ("Save a fact about the user that they asked you to remember (e.g. 'Recuerda que "
-                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."),
+                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."
+                        if not APPS else
+                        "Save a fact about the user for future conversations, only when they ask you to remember "
+                        "it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys. Not when "
+                        "they ask to note, jot or write something down, and not to change a note or a list: "
+                        "those are for the applications' tools."),
         "parameters": {"type": "object", "properties": {
             "text": {"type": "string", "description": "the fact, short and complete, "
                      "e.g. 'The user's sister is called Ana'"}},
@@ -326,11 +418,93 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "look",
         "description": ("Look at what is on the user's screen right now and answer a question about it. "
-                        "Not for files: read a file with the osyr tool (files read <name>)."),
+                        "Not for files: read a file with the osyr tool (files read <name>)."
+                        if not APPS else
+                        "Only when the user asks about what is on their screen right now: it takes a picture "
+                        "of the screen and answers a question about it. Not for files: read a file with the "
+                        "osyr tool (files read <name>). Not to find a fact the user asks for or wrote down (a "
+                        "number, a code, a date): that is not on the screen; search with the applications' "
+                        "tools."),
         "parameters": {"type": "object", "properties": {
             "question": {"type": "string"}}, "required": ["question"]}}},
 ]
-TOOLS[1:1] = ([SHELL_TOOL] if SHELL else []) + (WRITE_TOOLS if WRITE else [])
+# With applications installed, the files commands are tools of their own too, for the same reason
+# ('notes_find' is a tool and 'files find' a line of the osyr tool: with Notes on offer, the 4B read a
+# named file with the shell and the 35B looked in the notes first). Each is the osyr command it
+# stands for, run by run_files: the same permissions, questions and checks. Not offered without
+# applications: there the osyr tool's lines have been enough.
+FILES_TOOLS = {  # name -> (command words, required, its parameters)
+    "files_find": (["files", "find"], ["words"], ["words", "in", "content"]),
+    "files_list": (["files", "list"], [], ["path"]),
+    "files_read": (["files", "read"], ["path"], ["path", "from"]),
+}
+if WRITE:
+    FILES_TOOLS["files_undo"] = (["files", "undo"], [], [])
+FILE_TOOL_DEFS = [] if not APPS else [
+    {"type": "function", "function": {
+        "name": "files_find", "description": (
+            "Find the user's files (documents, PDFs, pictures, anything stored as a file) by the words in "
+            "their name, or inside text files with content. For a file the user names or describes "
+            "('the file ...', 'my document ...', 'the PDF of ...'), a file is not a note: use this, not the "
+            "applications' tools."),
+        "parameters": {"type": "object", "required": ["words"], "properties": {
+            "words": {"type": "string", "description": "words of the file's name, e.g. 'tax 2025'"},
+            "in": {"type": "string", "description": "folder to search, e.g. '~/Documents' (default: the user's folder)"},
+            "content": {"type": "boolean", "description": "also look inside text files"}}}}},
+    {"type": "function", "function": {
+        "name": "files_list", "description": (
+            "List what is in a folder of the user's files (or on a USB stick). For 'what is in my "
+            "Documents folder', not for what an application keeps."),
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "the folder, e.g. '~/Documents' (default: the user's folder)"}}}}},
+    {"type": "function", "function": {
+        "name": "files_read", "description": (
+            "Read a text or PDF file the user names, given its path or its name, in parts (the answer says "
+            "how to read the next part). This is how to read a file: not the shell, not look, and not an "
+            "application's tool, which are for what the application keeps."),
+        "parameters": {"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string", "description": "the file's path or name, e.g. '~/Documents/list.txt'"},
+            "from": {"type": "integer", "description": "where to continue reading, when a part was cut"}}}}},
+] + ([{"type": "function", "function": {
+        "name": "files_undo", "description": (
+            "Put back the previous version of the last file you changed with write or edit. The user is "
+            "asked first."),
+        "parameters": {"type": "object", "properties": {}}}}] if WRITE and APPS else [])
+
+
+def run_files(name, values, sess):
+    """A call to one of the files tools, run as the osyr command it stands for."""
+    words, required, known = FILES_TOOLS[name]
+    values = values if isinstance(values, dict) else {}
+    given = {k: v for k, v in values.items() if v is not None and v is not False and v != ""}
+    missing = [p for p in required if p not in given]
+    wrong = [k for k in given if k not in known]
+    if missing or wrong:
+        error = " and ".join(filter(None, ["it needs " + ", ".join(missing) if missing else "",
+                                           "it has no " + ", ".join(wrong) if wrong else ""]))
+        return {"ok": False, "code": "USAGE", "data": {"error": f"{name}: {error}"},
+                "hint": f"{name} takes " + (", ".join(p + ("" if p in required else " (optional)") for p in known)
+                                           if known else "nothing") + "."}
+    args = list(words)
+    if "in" in given:
+        args.append("--in=" + str(given["in"]))
+    if given.get("content") is True:
+        args.append("--content")
+    if "from" in given:
+        try:
+            args.append("--from=" + str(int(given["from"])))
+        except (TypeError, ValueError):
+            return {"ok": False, "code": "USAGE", "data": {"error": "files_read: from is a number"},
+                    "hint": "files_read takes path, from (optional, a number)."}
+    # After "--" what follows is never an option, whatever it starts with
+    if "words" in given:
+        args += ["--", *str(given["words"]).split()]
+    elif "path" in given:
+        args += ["--", str(given["path"])]
+    return run_osyr_args(args, sess)
+
+
+TOOLS[1:1] = APPLICATION_TOOLS + FILE_TOOL_DEFS + ([SHELL_TOOL] if SHELL else []) + (WRITE_TOOLS if WRITE else [])
 # Only offered to the local model, and only when there is a second model to hand the task to
 ASK_SERVER_TOOL = {"type": "function", "function": {
     "name": "ask_server",
@@ -937,11 +1111,105 @@ def voice_args(args, sess):
     return args
 
 
+def application_allowed(application, sess):
+    """What a Falken application keeps is the user's (their notes): a remote provider reads it
+    only if the user says so. Asked once per conversation, or never again with "always"; a no
+    holds for the rest of the turn."""
+    who = sess.provider["name"]
+    rule = {"falken": application, "provider": who}
+    allowed = sess.__dict__.setdefault("applications", set())
+    if (application, who) in allowed or rule in oshell.load():
+        return True
+    refused = getattr(sess, "refused", None)
+    key = ("falken", application, who)
+    if refused is not None and key in refused:
+        return False
+    answer, _ = ask(f"Let {who} read and change your {application} in this conversation? It is not on this computer.", rule)
+    if answer == "no":
+        if refused is not None:
+            refused.add(key)
+        return False
+    allowed.add((application, who))
+    return True
+
+
+def application_env(sess):
+    """What the user asked goes with the command, for the application's log (it says why each
+    thing was done). The log is the user's own file."""
+    env = dict(os.environ)
+    asked = getattr(sess, "question", None)
+    if asked:
+        env["FALKEN_REQUEST"] = " ".join(str(asked).split())[:300]
+    return env
+
+
+def split_command(command):
+    """The command's words, cut as a shell cuts them, except that an apostrophe between two letters
+    is a letter (Marta's, l'aigua): a model that writes a title or a text without quotes would
+    open a quote with it and never close it."""
+    out, quote, i = [], None, 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'" and i + 1 < len(command):  # the next character, as it is
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        if c == "'" and quote != '"':
+            if 0 < i < len(command) - 1 and command[i - 1].isalnum() and command[i + 1].isalnum():
+                out.append("'\\''" if quote else "\\'")
+                i += 1
+                continue
+            quote = None if quote else "'"
+        elif c == '"' and quote != "'":
+            quote = None if quote else '"'
+        out.append(c)
+        i += 1
+    return shlex.split("".join(out))
+
+
 def run_osyr(command, sess=None, text=None):
     try:
-        args = shlex.split(command)
-    except ValueError as e:
-        return {"ok": False, "code": "BAD_COMMAND", "data": {"error": str(e)}}
+        args = split_command(command)
+    except ValueError as e:  # a quote that is not closed
+        return {"ok": False, "code": "BAD_COMMAND", "data": {"error": str(e)},
+                "hint": "A quote in the command is not closed. If the command carries a text, take the text "
+                        "out of the command and put it in the 'text' field."}
+    return run_osyr_args(args, sess, text)
+
+
+def run_application(name, values, sess):
+    """A call to an application's own tool, run as the osyr command it stands for: the same
+    permissions, questions and checks."""
+    app, capability, text, required, known = APP_TOOLS[name]
+    given = {k: v for k, v in (values.items() if isinstance(values, dict) else ())
+             if v is not None and v is not False and (v != "" or k == text)}
+    missing = [p for p in required if p not in given]
+    wrong = [k for k in given if k not in known]
+    if missing or wrong:  # said in the tool's own words, not in the command's
+        error = " and ".join(filter(None, ["it needs " + ", ".join(missing) if missing else "",
+                                           "it has no " + ", ".join(wrong) if wrong else ""]))
+        return {"ok": False, "code": "USAGE", "data": {"error": f"{name}: {error}"},
+                "hint": (f"{name} takes " + ", ".join(p + ("" if p in required else " (optional)") for p in known)
+                         if known else f"{name} takes nothing") + "."}
+    args, body = [app, capability], None
+    for k, v in given.items():
+        if k == text and v != "":
+            body = str(v)
+        elif k == text:  # said, and empty: the application answers what to do in its place
+            args.append("--text=")
+        else:
+            args.append("--" + k.replace("_", "-") + ("" if v is True else "=" + str(v)))
+    return run_osyr_args(args, sess, body)
+
+
+def run_osyr_args(args, sess=None, text=None):
+    res = _run_osyr_args(args, sess, text)
+    if isinstance(res, dict) and res.get("hint"):
+        res["hint"] = tool_names(res["hint"])
+    return res
+
+
+def _run_osyr_args(args, sess=None, text=None):
     if args and args[0] == "osyr":
         args = args[1:]
     args = [a for a in args if a != "--json"]
@@ -964,8 +1232,10 @@ def run_osyr(command, sess=None, text=None):
         return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": VALID_HINT}
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
-    parsed = osyr_cli.build_parser().parse_args(args)  # (valid: checked just above)
-    if (parsed.space, getattr(parsed, "action", None)) == ("web", "open"):
+    application = osyr_cli.application(args)
+    # (an application's command is not in the parser: it has its own, and no 'web open' in it)
+    parsed = None if application else osyr_cli.build_parser().parse_args(args)  # (valid: checked just above)
+    if parsed and (parsed.space, getattr(parsed, "action", None)) == ("web", "open"):
         # An address the assistant wrote can carry something it has read: unless the person
         # typed that site in this conversation, they see the whole address and are asked.
         # (Words to search for are not asked about.) The address is the one the command will
@@ -988,10 +1258,16 @@ def run_osyr(command, sess=None, text=None):
             if answer == "no":
                 return declined("opening this address", said)
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
-    if text and [a for a in args if not a.startswith("-")][:2] == ["app", "type"]:  # the text travels apart from the command: quotes and newlines stay as they are
+    # A Falken application's command: its host decides what needs the user's yes (deleting,
+    # sending, spending) and asks through CONFIRM_REQUIRED below; the rest is undone with a word
+    if text and (application or [a for a in args if not a.startswith("-")][:2] == ["app", "type"]):  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
+    if application and sess and not sess.provider["local"] and not application_allowed(application, sess):
+        return {"ok": False, "code": "USER_DECLINED", "data": {},
+                "hint": f"The user did not allow {sess.provider['name']} to use their {application}. "
+                        "Do not try again; tell them it was not done."}
     # Typing into a program asks its own question (what, where), never "always", and only once
-    if not typing and not is_read_only(args):
+    if not typing and not application and not is_read_only(args):
         # "Always" covers the command without its values ('ui brightness'), never its options
         key = " ".join(w for w in args if not w.startswith("-") and re.match(r"^[a-z]+$", w))
         undoing = edits.last() if key == "files undo" else None
@@ -1031,7 +1307,8 @@ def run_osyr(command, sess=None, text=None):
                 # be stopped. (the box says what it is doing on stderr: shown as it comes, it can take minutes)
                 p = subprocess.Popen(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
                                      stderr=None if long_box else subprocess.PIPE,
-                                     stdin=subprocess.DEVNULL, start_new_session=True)
+                                     stdin=subprocess.DEVNULL, start_new_session=True,
+                                     env=application_env(sess) if application else None)
                 try:
                     out, err = p.communicate(timeout=timeout)
                 except BaseException:
@@ -1052,7 +1329,8 @@ def run_osyr(command, sess=None, text=None):
                 p = subprocess.CompletedProcess(p.args, p.returncode, out, err)
             else:
                 p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL)
+                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL,
+                                   env=application_env(sess) if application else None)
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}
@@ -1317,8 +1595,14 @@ def _run_tool(call, args, sess):
                {"ok": False, "code": "USAGE", "data": {"error": "remember needs the text"}})
     elif call["name"] == "look":
         res = run_look(str(args.get("question") or "Describe the screen."), sess)
+        if LOOK_HINT and isinstance(res, dict) and not res.get("hint"):
+            res["hint"] = LOOK_HINT
     elif call["name"] == "ask_server":
         res = run_ask_server(str(args.get("task") or ""), sess)
+    elif call["name"] in APP_TOOLS:
+        res = run_application(call["name"], args, sess)
+    elif call["name"] in FILES_TOOLS and APPS:
+        res = run_files(call["name"], args, sess)
     else:
         res = {"ok": False, "code": "UNKNOWN_TOOL", "data": {"name": call["name"]}}
     words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]
@@ -1339,6 +1623,7 @@ def turn(messages, sess, text, spoken_lang=None):
     # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
     sess.said = getattr(sess, "said", set()) | shellguard.words(text)
     sess.spoken_lang = spoken_lang
+    sess.question = text  # what was asked, for the log of the Falken applications
     sess.refused = set()  # what the person said no to in this turn
     sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
     sess.looked = False  # the screen is looked at once per turn

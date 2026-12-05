@@ -1,0 +1,42 @@
+id = "notes-hide-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user is done looking: the window goes (second turn).
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = ["Show me the shopping list."]
+
+[[turns]]
+en = [
+  "Close it.",
+  "That's it, take it off the screen.",
+  "ok i've seen it you can close it",
+  "Hide the list.",
+  "I don't need it up there any more, thanks.",
+  "close the shopping list",
+  "Done, you can put that away now.",
+  "Thanks, shut it now.",
+  "get rid of the list from the screen",
+  "Right, I've had a look. You can close it.",
+  "take that off the screen",
+  "cloes it pls",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr notes show",
+  "called osyr notes hide",
+]

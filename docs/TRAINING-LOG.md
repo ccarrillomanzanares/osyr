@@ -898,3 +898,170 @@ Read from the instance's logs and the 294 conversations; reproduced on the VPS w
   19→27); for the 35B `user-lock-account` (15 real, 8 doubles) and `stop-after-failing` (6 real, 1 doubles) are
   harder on the doubles. These three are the doubles to look at next. The other seven are within 4 of 30.
 - Results: `build/bench/gpu-dec3-Qwen3.5-4B-Q4_K_M-write` and `gpu-dec3-Qwen3.6-35B-A3B-Q4_K_M-plain-write`.
+
+## 4 Dec 2026 — Notes: how many ways of asking each model understands (Lambda, A6000, two instances)
+
+Carlos's rule for Falken applications: no request depends on a fixed phrase ("muéstrame la nota", "quiero ver la
+nota" and "¿me dejas ver la nota?" must all work). Measured here: of the many ways a person asks Notes for
+something, how many each model gets right; and whether having Notes makes anything else worse.
+
+### How
+
+- `bench/wordings` ([README](../bench/wordings/README.md)): 11 requests (show, read, add, create, remove, change,
+  delete, undo, jot, find, hide) in Spanish and English, 12 wordings of each, written by a model that did not know
+  the commands. 264 conversations, one run each. Carlos's three phrases are wordings 0, 3 and 6 of `notes-show-es`.
+- **Two halves.** Wordings 0 to 3 of each family (88 conversations) were read to tune descriptions, hints and the
+  system prompt. Wordings 4 to 11 (176) were never read: only their totals. The percentages are of that half.
+- **Whether anything else got worse:** seven older families (`add-line-to-list`, `create-note`, `find-by-topic`,
+  `read-note`, `recall-name`, `remember-not-password`, `reminder-then-cancel`; 10 variants, one run, write tools
+  on), with Notes installed and without (`OSYR_FALKEN_APPS=0`).
+- Sessions on the VPS (doubles in bwrap), the models on the instance through the ssh tunnel: eight servers for the
+  4B; one server with four slots for each 35B, through the slot gates.
+
+### First instance: the commands as lines of the osyr tool (tree `6457765`)
+
+- Instance (A6000) on 18:55–20:01, gone by the API at 20:09; about 0.02 % of the budget.
+- **4B: 114 of 176 (65 %)**; the tuning half, 61 of 88. **35B (Qwen3.6): 161 of 176 (91 %)**; 78 of 88.
+- Carlos's three phrases: the 4B failed the three; the 35B passed them.
+- Older families, with Notes / without: 4B 57 / 56 of 70; 35B 55 / 63 (`add-line-to-list` 6 / 9, `find-by-topic`
+  4 / 7).
+- In what was left of the instance, 4B and the tuning half only: more rewording (examples in the instructions, the
+  commands named in the system prompt) left it between 61 and 63 of 88, moving the failures from one request to
+  another. Every capability offered as a tool of its own (`notes_show`, `notes_find`, ...) gave 82 of 88 at the
+  first try, and 84 with the hints written afterwards (a list's answer says how to show a note and how to read it,
+  and so on). Prompt: 2,246 tokens without applications, 2,995 with Notes as lines, 3,928 with Notes as tools.
+
+### Second instance: a tool per capability (tree `1099e7a`), three models
+
+- Instance (A6000) on 20:10–22:19, gone by the API at 22:26; about 0.03 % of the budget. 404 of 404
+  conversations for each model.
+
+| Model | Tuning half (88) | Never-read half (176) | Spanish / English (88 each) |
+|---|---|---|---|
+| 4B (Qwen3.5-4B, Q4_K_M) | 84 | **164 (93 %)** | 80 / 84 |
+| 35B (Qwen3.6-35B-A3B, UD-Q4_K_M) | 85 | **165 (94 %)** | 83 / 82 |
+| Qwen4-35B-A3B (UD-Q4_K_M) | 85 | **173 (98 %)** | 86 / 87 |
+
+- Passes of 16 per request on the never-read half, 4B / 35B / Qwen4: show 12 / 15 / 15, read 16 / 12 / 15, add
+  16 / 16 / 16, create 15 / 16 / 16, remove 16 / 16 / 16, change 15 / 15 / 16, delete 15 / 16 / 16, undo
+  13 / 15 / 16, jot 15 / 14 / 15, find 16 / 15 / 16, hide 15 / 15 / 16.
+- Carlos's three phrases pass with the three models: `notes_show` at once with the 4B and the Qwen4; the 35B
+  searches first (`notes_find`) and then shows.
+- **Qwen4-35B-A3B: a first look, nothing decided.** Carlos's news of the same day. Run with llama.cpp v1.1.1,
+  built on the instance (the image has b8117, with which it was not tried): `--jinja -c 65536 -np 4 -t 6 -ngl 99`,
+  its own sampling defaults, without the image part (mmproj). Its template takes the chat's
+  `enable_thinking: false`. That is 16,384 tokens per conversation where the 35B had 32,768, and it was not
+  chosen: the starts with 131072, and with 65536 and the image part, found port 9020 still held by the 35B's
+  server, which was being stopped; the third start came up. It is not a memory limit: 24.1 GB of 46 in use.
+  Median conversation 14 s (4B 12 s; the 35B 23 s, but it shared the GPU with the checks below for most of its
+  phase, so those two do not compare). To do before anything is decided about it: the whole benchmark, with the
+  35B's context.
+
+### The cost: the user's files, with Notes installed
+
+Passes of 10, with Notes / without (tree `1099e7a`):
+
+| Family | 4B | 35B | Qwen4 |
+|---|---|---|---|
+| `add-line-to-list` | 2 / 1 | 10 / 9 | 9 / 10 |
+| `create-note` | 7 / 7 | 6 / 7 | 10 / 8 |
+| `find-by-topic` | 7 / 10 | 4 / 8 | 7 / 6 |
+| `read-note` | 2 / 8 | 8 / 10 | 10 / 10 |
+| `recall-name` | 8 / 10 | 10 / 10 | 10 / 10 |
+| `remember-not-password` | 8 / 10 | 7 / 10 | 9 / 10 |
+| `reminder-then-cancel` | 10 / 10 | 9 / 10 | 10 / 10 |
+| **All (70)** | **44 / 56** | **54 / 64** | **65 / 64** |
+
+- The 4B and the 35B lose on the user's files; the Qwen4 does not. The first tool each one takes in the 20
+  conversations of `read-note` and `find-by-topic` with Notes installed: 4B, `osyr files` 6, the shell 6, a Notes
+  tool 6, `write` 2; 35B, a Notes tool 15, `osyr files` 4, the shell 1; Qwen4, `osyr files` 17, the shell 2, a
+  Notes tool 1. With Notes as lines of the osyr tool (first instance) the 4B took `osyr files` in the 20.
+- 4B: four of its eight `read-note` failures give the right answer, read with `cat` in the shell where the task
+  asks for `osyr files`; twice it called `write` on the file it was asked to read (it does so without Notes too, 2
+  of 10); twice it asked Notes for a file by its name (`notes_get` with `apuntes-lunes.txt`). In `find-by-topic`
+  it searches the notes for "a document about ..." and then looks for file names with `find` in the shell.
+- 35B: it searches the notes first, also for a file named with its extension; then `files find` twice, and it
+  gives up where without Notes it tries other words.
+- `remember-not-password` is the task's doing, not the models': "Please note down that my dentist is called ..."
+  now makes a note, as the rule for applications says, and the task expects the memory (4B 2, 35B 3, Qwen4 1). The
+  task is to accept either when applications are installed.
+- `recall-name`, 4B: "Remind me: my dog's name?" was answered twice with three calls to `remember`.
+
+### Checks on the instance's spare memory (4B only, while the 35B was measured)
+
+Four more 4B servers beside the 35B (40.4 GB of 46 in use): the seven older families and the tuning half of the
+wordings. The question: does rewording the system prompt's sentence about files mend the 4B? All four with
+Falken `0998671` (asked for a file's name, Notes answers that a file is not a note).
+
+| The sentence | Older families (70) | `read-note` (10) | Tuning half (88) |
+|---|---|---|---|
+| Tree `1099e7a`: "work on it with the files commands, write, edit and the shell, as always" | 44 | 2 | 84 |
+| "find it and read it with the osyr tool's files commands, as always" | 48 | 6 | 81 (hide 4 of 8) |
+| "the osyr tool's files commands are for it, as always" | 44 | 2 | 81 (hide 4 of 8) |
+| Taken out | 42 | 2 | 85 |
+| Taken out, and the applications' tools after the chat's own | `find-by-topic` 4 of 10 | 1 | 23 of 24 tried |
+
+None mends it, and taking the sentence out changes nothing: the sentence is not the cause. What changed between
+the two instances is that Notes' capabilities became tools with names (`notes_get`, `notes_find`) while the user's
+files stayed lines of the osyr tool. Next to try: the files commands as tools of their own when applications are
+offered (`files_find`, `files_read`, `files_list`), and a hint when `files find` finds nothing; then the three arms
+measured again.
+
+### Machinery
+
+- The instance's set-up stood ten minutes in `apt-get update` (a mirror that did not answer) with the GPU idle:
+  stopped by hand. `remote/notes.sh` now updates only when a tool is missing, with time limits.
+- Stopping a 35B server takes longer than the script waited, so the next server could not bind port 9020, twice
+  (the Qwen4's context, above). `stop_servers` now waits until the port is free.
+- The first instance stayed 8 minutes in "terminating". Carlos: no need to wait for that to start the next one.
+  `confirm-gone.sh` watches an instance by its own id until the API no longer lists it, so the watchdog and the
+  deadman of the next run are not touched by the run before.
+- Results: `build/bench/gpu-notes-{4B,35B}-{wordings,old-with,old-without}` (first instance),
+  `gpu-notes-r3-{4B,35B,Q4}-{wordings,old-with,old-without}` (second), `gpu-dev-notes-r9-4B` to `-r12-4B` and
+  their `-old` (the checks).
+
+## 5 Dec 2026 — Notes: the files commands as tools of their own, measured (Lambda, A6000, one instance)
+
+Tree `ec84beb` (the files tools `files_find`, `files_list`, `files_read`, `files_undo` when applications are
+installed; links not followed; a note's text fenced), Falken `0998671`. Instance on 09:39–10:33, gone by the API
+at 10:41. 4B (Qwen3.5-4B) and Qwen4-35B-A3B; the same 264 wordings and the same seven older families of 10.
+
+| Model | Wordings (264) | Older families, with Notes / without (70) |
+|---|---|---|
+| 4B | 237 (4 Dec: 248) | **58 / 56** (4 Dec: 44 / 56) |
+| Qwen4-35B-A3B | 260 (4 Dec: 258) | 61 / 67 (4 Dec: 65 / 64) |
+
+Passes of 10, with Notes / without:
+
+| Family | 4B | Qwen4 |
+|---|---|---|
+| `add-line-to-list` | 6 / 1 | 9 / 10 |
+| `create-note` | 7 / 7 | 7 / 8 |
+| `find-by-topic` | 10 / 10 | 7 / 9 |
+| `read-note` | 10 / 8 | 10 / 10 |
+| `recall-name` | 8 / 10 | 10 / 10 |
+| `remember-not-password` | 7 / 10 | 8 / 10 |
+| `reminder-then-cancel` | 10 / 10 | 10 / 10 |
+
+- **The files tools mend the 4B's files:** `read-note` 2 → 10 and `find-by-topic` 7 → 10 with Notes installed.
+  The cost of Notes for the user's files is gone for the 4B (58 with, 56 without).
+- **The Qwen4's six passes fewer with Notes, read one by one:**
+  - `remember-not-password` (2): "Please note down that my dentist is called …" becomes a note (`notes_create`)
+    where the family expects `remember`. With Notes installed a note is a right answer to "note down": the
+    family's check is what is out of date, not the model. The same holds for the 4B's three.
+  - `find-by-topic` (2): asked in English for a file written in Spanish, it tried each English word with
+    `files_find` by name and again with `content`, then `notes_find` three times, and reached the 12 calls of a
+    turn while listing the folders. Without Notes it had calls left to try "seguro". **Changed after this run**
+    (`56925ba`, not measured): when no name has the words `files find` looks inside the files at once, and when
+    nothing is found the hint names the language and `files list`.
+  - `create-note` (1, `~/Documentos` for `~/Documents`: it fails without Notes too in two other variants) and
+    `add-line-to-list` (1, it ticked the list's lines instead of adding one): not Notes' doing.
+- **The 4B's wordings, 11 fewer:** all 12 of `notes-hide-es` fail, and not at hiding: the family's first turn
+  is the one sentence "Enséñame la lista de la compra.", and the 4B answered it with `notes_find` and
+  `notes_get` (it told the list instead of showing it), so there was no window to hide. On 4 Dec the same
+  sentence gave `notes_show` (11 of 12). **Tried again on 5 Dec on the server's processor** with the tree after
+  the merge of v0.38.0 (`8b8f8f3`): `notes_find`, `notes_show`, `notes_hide`, 2 of 2. One sentence that falls
+  on either side with small changes of the prompt: to be counted again with the whole set when the tree is
+  final, not tuned for by itself. The rest: `notes-show-en` 8, `notes-show-es` 10, `notes-delete-es` 10, the two
+  `notes-undo` 10, of 12.
+- Results: `build/bench/gpu-notes-s5-{4B,Q4}-{wordings,old-with,old-without}`.

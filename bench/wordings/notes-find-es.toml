@@ -1,0 +1,38 @@
+id = "notes-find-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a fact the user wrote down somewhere; they do not say in which note.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "¿Cuál es mi matrícula?",
+  "¿Me dices la matrícula del coche? La tengo apuntada por ahí.",
+  "dime la matricula del coche",
+  "Busca en mis notas la matrícula del coche.",
+  "No me acuerdo de la matrícula, ¿la tengo anotada en alguna parte?",
+  "quiero saber la matrícula de mi coche",
+  "¿Qué matrícula tiene mi coche?",
+  "matrícula del coche",
+  "Necesito la matrícula para rellenar un papel, la apunté en algún sitio, ¿me la buscas?",
+  "oye cual era la matricula que puse del coche",
+  "Búscame la matrícula, anda.",
+  "¿Puedes mirar qué matrícula puse en mis notas?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions 4821",
+]

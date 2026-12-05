@@ -211,8 +211,75 @@ the way for everything else. For every Falken application:
   where there is no common one, it is decided case by case.
 - The Falken repository is kept up to date with these decisions as they are made (`~/falken` on the VPS, deploy key
   `github-falken`).
-- Consequences accepted, not yet designed: views need visible references (paragraph, page, line) so the user can
-  point with words; everything must be undoable ("undo that"); capabilities must be fine enough for such orders.
+- Consequences accepted: views need visible references (paragraph, page, line) so the user can point with words;
+  everything must be undoable ("undo that"); capabilities must be fine enough for such orders. Notes is the first
+  application built to them (below).
+- **No fixed phrases** (Carlos, 4 Dec: "the problem is fixed rules"). The user may ask in any way ("show me the
+  note", "I want to see the note", "can I see it?"): nothing in OSYR matches words. The model reads what each
+  application can do and chooses the command; how often it gets it right is measured, not assumed
+  (`bench/wordings`, numbers in [MILESTONE-0.md](MILESTONE-0.md)).
+
+### How an application is wired into OSYR (Notes, 4 Dec 2026)
+
+- **Where it lives.** `/usr/lib/falken`: the reference host of the Falken repository (`falken/`: MCP client, host,
+  view) and the applications (`apps/<name>.json` and their code), copied from a clean checkout by
+  `scripts/falken-sync.sh` (`VERSION` says which commit). Python's standard library only; no service runs: an
+  application is started for a command and ends with it.
+- **Its commands.** `osyr <application> <capability> ...` (`osyr/falkencli.py`): a capability's required arguments in
+  their order (or by name, `--note=...`), the optional ones as `--name value`, and its free text (the parameter the
+  schema marks with `contentMediaType`) apart, in `--text`, so that quotes and line ends arrive as written. When a
+  capability requires nothing, its first argument that takes words goes without its name (`osyr notes show
+  dentist`). Two commands are the host's, the same for every application: `undo` and `hide`. What is written
+  loosely is understood: a title without its quotes, "2, 4" with a space, a quoted text among the words. An osyr
+  space always wins over an application of the same name. This is what a person types in a terminal, and what
+  every tool call below is run as.
+- **What the model is given: a tool per capability.** Nothing in the chat knows any application. When the chat
+  starts, every capability an application lists becomes a tool of its own, named `<application>_<capability>`
+  (`notes_show`, `notes_find`), with the description and the arguments the application declares, and so do the
+  host's `undo` and `hide` (`notes_undo`, `notes_hide`). One paragraph of the system prompt says what applications
+  are for (the user dictates, the agent does the work; a file the user names is still a file) and names, from what
+  is installed, the tools that search and that show; each application's instructions follow. Capabilities marked
+  `falken/listed: false` (plumbing: what undo and the checks call) are left out. A tool call is run as the command
+  it stands for, so who is asked, what a remote provider may read and the checks are the same in both ways. An
+  argument that is missing or unknown is answered in the tool's own words ("notes_add: it needs text").
+- **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
+  for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
+  one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing
+  them (asked to show a note it read it out, with other words the reverse; asked for a fact kept in a note it
+  looked at the screen). As tools of their own, 82 of 88 at the first try, with the same descriptions; on the 176 wordings never read
+  for tuning, 114 (65 %) as lines and 164 (93 %) as tools. A small model
+  chooses among tool names far better than among lines of a description. The price is context: Notes adds about
+  1,700 tokens to the prompt (2,250 without applications, 3,000 as lines of the osyr tool, 3,950 as tools). With
+  several applications the tools of all of them will not fit a small model: which are offered in each turn is an
+  open decision (below, "Risks and open decisions").
+- **Hints.** An application writes a capability in its hints and instructions as its host knows it (`notes.show`,
+  with the arguments in words); the chat gives the model the tool's name (`notes_show`), the command line prints
+  `osyr notes show`. What a small model does next depends on the last answer it read more than on the prompt: the
+  answer that lists notes says how to show one and how to read it, a note emptied part by part says it is still
+  there, and looking at the screen answers that written things are found with the applications.
+- **Who is asked.** The host decides by the risk each capability declares, not the chat: reading, creating and
+  changing run at once (every change can be undone); deleting, sending and spending come back as
+  `CONFIRM_REQUIRED` with the application's own preview as the question ("Move the note 'X' to the trash."). The
+  generic "Run 'osyr ...'?" question is not asked for an application's commands.
+- **A remote provider** reads or changes what an application keeps only after the user's yes: asked once per
+  conversation and per application, or never again with "always" (a saved permission, listed by `/permissions`).
+- **Views.** A capability marked `falken/view` answers with what to show; the host opens one window per application
+  (`foot --app-id=falken-view` running `falken.view`), which asks the capability again several times a second, so
+  what the agent changes appears as it is done. The window opens beside what is there and does not take the
+  keyboard (`no_focus` in sway). In it the user looks and chooses (the arrows, Enter on a list, `n` for the numbers,
+  Esc); `osyr <application> hide` closes it. Without a screen the answer is `NO_VIEW` and the agent says it in words.
+- **Undo.** Every change answers with how to take it back; the host keeps that in its log
+  (`~/.local/share/falken/audit.jsonl`, with what the user asked) and `osyr <application> undo` runs the last one
+  not yet undone.
+- **Notes.** One Markdown file per note in `~/Notes`. A note is named by its id, its title or a few words of it
+  (capitals and accents do not count); its text is in numbered parts (a paragraph, a heading, each list item), the
+  numbers the window shows, so "delete the third one" is `notes remove <note> 3`. The version before every change
+  goes to `~/Notes/.versions` and a deleted note to `~/Notes/.trash`.
+- **Proposed, not yet confirmed by Carlos:** the part numbers are shown by default in a window (`n` hides them);
+  the question before a remote provider reads an application's data.
+- **Tests.** `tests/falken_cases.py` (the command line, what the model is told, who is asked, the window with no
+  screen), the `[falken]` section of `tests/vm-checks.sh` (a real window in sway) and, in the Falken repository, the
+  host, the view and Notes themselves.
 
 ## Voice, vision and the WarGames interface
 
@@ -302,7 +369,7 @@ The biggest risk is that Buildroot is meant for embedded systems, not for laptop
 | --- | --- |
 | PC hardware support (wifi, GPU, audio, suspend) | Start from a distro's kernel config, as you did with kernel #7; full `linux-firmware`; test early on both laptops |
 | Browser: Firefox and Chromium are not in official Buildroot | Done another way: WPE WebKit + cog in the base; another browser can be installed in the box |
-| A/B on PCs with BIOS and UEFI | Done without RAUC: GRUB + `grubenv`, trial boot and rollback; tested in QEMU (BIOS and UEFI) and on the HP 15-ba (BIOS) |
+| A/B on PCs with BIOS and UEFI | Done without RAUC: GRUB + `grubenv`, trial boot and rollback; tested in QEMU (BIOS and UEFI) and on the HP 15-ba (UEFI; first taken for BIOS, corrected on 4 Dec in MILESTONE-0, "Old laptop") |
 | The 4B does not reach the expected level | The benchmark will tell early; plan B: recommended 16 GB profile with a larger model |
 | Lambda credits with an expiry date | ~12 months left: milestones 0–2 in the first 4–5 months and training from then on |
 
@@ -312,6 +379,8 @@ The biggest risk is that Buildroot is meant for embedded systems, not for laptop
 - [x] Language of the agent and of the `osyr` CLI: Python.
 - [x] Graphical environment: Wayland (sway).
 - [x] Distribution: USB image (`osyr.img.xz`, BIOS and UEFI) with a disk installer, and `osyr.ova` for VirtualBox. There is no ISO.
+- [ ] Falken applications, which tools are offered in a turn: every capability is a tool of its own, and Notes alone adds about 1,700 tokens to the prompt (measured 4 Dec 2026). With several applications a small model cannot be given all of them at once. To decide when the second application is written: all the tools of the applications named or used in the conversation and one line for each of the others, or a first step that chooses the application.
+- [ ] The user's files next to the applications' tools: with Notes on offer the 4B reads a named file with the shell and the Qwen3.6 35B looks for it in the notes first (4 Dec 2026, seven older families of 10: 44 of 70 with Notes against 56 without for the 4B, 54 against 64 for the 35B; the Qwen4-35B does not lose, 65 against 64). Rewording the system prompt did not mend it. To try next: the files commands as tools of their own (`files_find`, `files_read`, `files_list`) when applications are offered, and a hint when `files find` finds nothing. Numbers in [TRAINING-LOG.md](TRAINING-LOG.md), 4 Dec.
 
 ## Sources
 

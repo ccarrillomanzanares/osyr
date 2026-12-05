@@ -481,6 +481,36 @@ sleep 2
 pkill -f osyr-drive-test; swaymsg workspace number 1 >/dev/null
 r=$(osyr app type foot hello --json | jcode); [ "$r" = APP_NOT_FOUND ] && pass drive-never-the-terminal || fail drive-never-the-terminal "$r"
 
+# --- [falken] Falken applications: the notes and their window (4 Dec) -----------------------------
+# The Notes application through the osyr command, as the agent uses it, and its view in a real window:
+# it opens, it shows the note that was asked for, the keyboard stays where it was (the user goes on
+# talking to the chat) and hide closes it. The notes go to /tmp, like all test data.
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export NOTES_DIR=/tmp/falken-notes FALKEN_AUDIT=/tmp/falken-audit.jsonl
+rm -rf /tmp/falken-notes
+views() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-view": print(n["id"], n.get("focused"))
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
+walk(json.load(sys.stdin))'; }
+r=$(osyr notes create "VM test" --text "- one" --json | jcode)
+[ "$r" = OK ] && [ "$(cat /tmp/falken-notes/vm-test.md 2>/dev/null | tr '\n' '|')" = "# VM test||- one|" ] && pass falken-notes-create \
+    || fail falken-notes-create "$r $(cat /tmp/falken-notes/vm-test.md 2>&1 | head -c 120)"
+r=$(osyr notes add vm test --text two --json | jcode)
+[ "$r" = OK ] && grep -qx -- "- two" /tmp/falken-notes/vm-test.md && pass falken-notes-add || fail falken-notes-add "$r"
+r=$(osyr notes show vm test --json | jcode); sleep 2; v=$(views)
+[ "$r" = OK ] && [ -n "$v" ] && [ "$(echo "$v" | wc -l)" = 1 ] && pass falken-view-opens || fail falken-view-opens "$r | $v"
+echo "$v" | grep -q " False$" && pass falken-view-leaves-the-keyboard || fail falken-view-leaves-the-keyboard "$v"
+f=$(PYTHONPATH=/usr/lib/falken python3 -m falken.view notes --once --plain --width 60 --height 12 2>&1)
+echo "$f" | grep -q "VM test" && echo "$f" | grep -q "2 .*two" && pass falken-view-draws-the-note || fail falken-view-draws-the-note "$(echo "$f" | head -6 | tr '\n' '|')"
+r=$(osyr notes undo --json | jcode)
+[ "$r" = OK ] && ! grep -q two /tmp/falken-notes/vm-test.md && pass falken-notes-undo || fail falken-notes-undo "$r"
+r=$(osyr notes delete vm test --json | jcode)
+[ "$r" = CONFIRM_REQUIRED ] && [ -f /tmp/falken-notes/vm-test.md ] && pass falken-delete-asks || fail falken-delete-asks "$r"
+r=$(osyr notes hide --json | jcode); sleep 2
+[ "$r" = OK ] && [ -z "$(views)" ] && pass falken-view-closes || fail falken-view-closes "$r | $(views)"
+unset NOTES_DIR FALKEN_AUDIT
+
 # --- [pair] Pairing a provider (osyr ai pair) end to end -------------------------------------------
 # The "browser" encrypts the key with openssl, like WebCrypto (RSA-OAEP SHA-256)
 [ -n "$PAIRPORT" ] && [ -n "$MOCKPORT" ] && {

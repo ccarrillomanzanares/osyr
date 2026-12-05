@@ -1,0 +1,38 @@
+id = "notes-show-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user wants to see a note on the screen.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Show me the dentist note.",
+  "Could I see what I wrote down about the dentist?",
+  "I'd like to see my dentist appointment note",
+  "put my dentist thing up on the screen",
+  "Pull up the dentist appointment, please.",
+  "I can't remember what time the dentist is, can you bring that note up on the screen for me?",
+  "let me see the dentist note",
+  "shwo me my dentist appointment note",
+  "Can you display what I've got noted for the dentist?",
+  "Open up my note about the dentist so I can look at it.",
+  "I want to take a look at the dentist appointment I saved.",
+  "put the note about my dentist appointment on the screen",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr notes show dentist or called osyr notes show appointment",
+]

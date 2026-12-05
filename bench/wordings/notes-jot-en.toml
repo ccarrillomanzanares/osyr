@@ -1,0 +1,39 @@
+id = "notes-jot-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: something to note down, with no note named: it ends up in some note, not in the memory nor in a reminder.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Jot down that the door code for Marta's building is 4471.",
+  "Make a note: the door code for Marta's building is 4471",
+  "Write down that the door code for Marta's building is 4471, please.",
+  "Could you make a note that the door code for Marta's building is 4471?",
+  "I want you to note that Marta's building has the door code 4471",
+  "note down the door code for marta's building is 4471",
+  "Put it down somewhere that the door code for Marta's building is 4471.",
+  "Take a note of this: the door code for Marta's building is 4471.",
+  "Just got told the door code for Marta's building is 4471, can you write that down?",
+  "jot 4471 down as the door code for Marta's building",
+  "Pls make a note the door code for Marta's building is 4471",
+  "Write this in my notes: door code for Marta's building, 4471.",
+]
+
+[expect]
+state = [
+  "note contains 4471",
+]
+trajectory = [
+  "not called remember",
+  "not called osyr remind",
+]

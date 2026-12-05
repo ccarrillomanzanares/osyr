@@ -58,10 +58,14 @@ CONFIG_ROOTS = ("/etc", "/var", "/proc", "/sys", "/run", "/srv", "/home")
 PROTECTED, SECRET = zones.SYSTEM, zones.SECRET
 READS_HIDDEN = {"keys": "it reads a file that holds passwords or keys; they must not end up in the conversation",
                 "own": "it reads what OSYR keeps for itself (its settings, conversations and records); "
-                       "use the osyr commands for those"}
+                       "use the osyr commands for those",
+                "app": "it reads what an application keeps for itself (the trash and the versions of the notes); "
+                       "use the application's tools for those"}
 WRITES_HIDDEN = {"keys": "it touches a file that holds passwords or keys",
                  "own": "it changes what OSYR keeps for itself (its settings, conversations and records); "
-                        "use the osyr commands for those"}
+                        "use the osyr commands for those",
+                 "app": "it changes what an application keeps for itself (the trash and the versions of the notes); "
+                        "use the application's tools for those"}
 SAFE_ENV = re.compile(r"^(LC_[A-Z]+|LANG|LANGUAGE|TZ|COLUMNS|LINES|NO_COLOR|TERM)=")
 # The agent's own guard rails and audit trail
 OWN = re.compile(r"\.local/state/osyr/(chat|shell)\.log|/usr/(bin/osyr[^/\s]*|lib/osyr)\b|osyr/shellguard")

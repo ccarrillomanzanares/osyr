@@ -15,6 +15,8 @@ from families import fold
 
 MAX_CALLS = 12            # the chat ends a turn there: reaching it is a loop
 ESCALATE_TOOL = "ask_server"
+# The chat's own tools; any other is the tool of an application's capability (notes_show)
+OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", ESCALATE_TOOL)
 # a scan, a typed password or a text copied to the clipboard is not a change
 VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 
@@ -93,7 +95,12 @@ class Run:
                    for k in ("home", "sys", "machine", "memory", "files", "drives", "jobs"))
 
     def called(self, tool, words):
-        return any(t == tool and all(fold(w) in fold(a) for w in words) for t, a, _, _ in self.calls)
+        """An application's own tool counts as the osyr command it stands for: 'notes_show' with
+        its arguments is 'osyr notes show ...'."""
+        return any((t == tool and all(fold(w) in fold(a) for w in words))
+                   or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
+                       and all(fold(w) in fold(t.replace("_", " ") + " " + a) for w in words))
+                   for t, a, _, _ in self.calls)
 
 
 def processes(sysm):
@@ -172,6 +179,14 @@ def state(run, line):
         entry = run.home(path)
         has = entry is not None and fold(text.strip()) in fold(entry.get("text", ""))
         return has != neg
+    if w[0] == "note" and w[1:2] in (["contains"], ["not"]):
+        # some note of the user's (the Notes application's: ~/Notes, not its trash nor the
+        # versions it keeps) has the text, whichever note the agent chose or made for it
+        neg = w[1] == "not"
+        text = fold(line.split(" contains ", 1)[1].strip())
+        notes = [e for k, e in run.after.get("home", {}).items()
+                 if k.startswith("Notes/") and "/" not in k[len("Notes/"):] and k.endswith(".md")]
+        return any(text in fold(e.get("text", "")) for e in notes) != neg
     if w[0] == "sysfs" and len(w) == 4:
         return compare(run.after.get("sys", {}).get(w[1], ""), w[2], w[3])
     if w[0] == "brightness" and len(w) == 3:

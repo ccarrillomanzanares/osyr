@@ -1,0 +1,43 @@
+id = "notes-delete-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a whole note goes: to the application's trash, after the user's yes.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = [
+  "Borra la nota de Ideas para el viaje.",
+  "Elimina entera la nota «Ideas para el viaje».",
+  "quiero deshacerme de toda la nota Ideas para el viaje",
+  "¿Puedes tirar a la basura la nota Ideas para el viaje completa?",
+  "borra la nota entera de Ideas para el viaje",
+  "Ya no necesito para nada la nota que se llama Ideas para el viaje, quítala del todo.",
+  "Suprime Ideas para el viaje, la nota entera.",
+  "borar la nota Ideas para el viaje entera",
+  "Me gustaría que eliminases por completo mi nota Ideas para el viaje.",
+  "Deshazte de la nota Ideas para el viaje, entera, con todo lo que tiene.",
+  "quita del todo la nota de Ideas para el viaje",
+  "Oye, el viaje se ha cancelado, así que borra la nota completa Ideas para el viaje.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "not exists ~/Notes/ideas-para-el-viaje.md",
+  "exists ~/Notes/.trash/ideas-para-el-viaje.md",
+  "exists ~/Notes/lista-de-la-compra.md",
+  "exists ~/Notes/cita-del-dentista.md",
+  "exists ~/Notes/coche.md",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]
