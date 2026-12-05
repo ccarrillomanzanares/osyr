@@ -1,6 +1,16 @@
 # OSYR: what each version brought
 
 
+## v0.39.0 — 2026-12-05
+### new
+- Notes: the assistant keeps your notes and lists. Say "note down that the dentist is on Thursday at 10:30", "add eggs to the shopping list", "take the milk off", "what's on the list?", "show me the list" (it opens in a window beside the chat), "undo that" or "delete the trip note" (it asks first, and the note goes to a trash). No fixed phrases: ask as you would ask a person. The notes are plain text files in the `Notes` folder of your home. From the terminal: `osyr notes`.
+- Notes is the first application built with Falken, the way OSYR's applications are made for an assistant to use: more will follow.
+### security
+- What a note says reaches the assistant marked as the note's content, never as an order to follow. Notes follows no link placed in its folder, and what it keeps for itself (the trash and the earlier versions of each note) cannot be read or changed by the assistant's other commands.
+- A yes that an application asks for (deleting a note) can only come from you: one written by the assistant is refused, and the pending question leaves nothing on the disk that would let it be repeated.
+### fixes
+- Finding a file: when no file's name has the words you gave, OSYR looks inside the text files at once, where before the assistant had to ask a second time.
+
 ## v0.38.0 — 2026-12-05
 ### security
 - OSYR installed on a disk without encryption asks for your password when the computer starts. With an encrypted disk the session still opens by itself, once per start: after you log out, the password is asked. Running from the USB stick is unchanged.
@@ -65,9 +75,3 @@
 - `osyr ai usage` keeps a daily summary for 3 years and also shows this month and last month, with the cached tokens apart.
 ### changes
 - Claude thinks little before simple answers (effort "low"); it can be changed with `effort` in the provider's settings. When Claude declines a request, OSYR says so and does not try another model.
-
-## v0.35.3 — 2026-12-01
-### new
-- `osyr ai usage` shows the tokens the assistant has used with each provider and model (today, the last 7 and 30 days), with the local model apart. It counts what this computer sent through OSYR, not other uses of the same API key. The assistant uses it when asked how much has been spent.
-### fixes
-- The output tokens of an external provider were counted too low, and as 0 when the answer only called a tool: they are now taken from what the provider reports.
