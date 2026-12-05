@@ -23,6 +23,7 @@
 - The write tool can no longer be turned towards another file while you read its question.
 - The browser's driver is stopped whenever the browser is closed, and OSYR talks only to the one it started.
 - Updates: the signed list of a published version now carries the date it is good until (90 days), so an old one cannot be shown to a computer for ever; keys that have been withdrawn sign nothing; and the code a new system is brought up to is always a signed release.
+- This version carries the change of the key that signs OSYR's versions: it accepts the new key, which is kept off the build server, and its spare. The next version will be signed with the new key and will withdraw the old one. A system older than v0.40.0 must update to v0.40.0 first.
 - What OSYR remembers about you reaches the assistant as notes about you, never as orders, and a damaged memory file is not read.
 
 ## v0.39.0 — 2026-12-05
