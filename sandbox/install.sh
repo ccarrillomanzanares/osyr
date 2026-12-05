@@ -65,6 +65,8 @@ if ! sudo test -f "$ETC/config.json"; then
  "prefix_file": "/opt/osyr-sandbox/prefix.json",
  "context": 16384,
  "sessions": 2,
+ "host": "ccmai.org",
+ "trusted_proxies": [],
  "code": "$code",
  "off_file": "$ETC/off",
  "log": "/var/log/osyr-sandbox/sessions.log",

@@ -6,8 +6,11 @@ It listens on one Unix socket per session and speaks just enough HTTP for
 osyr-chat: GET /v1/models and POST /v1/chat/completions. Nothing from the
 visitor is passed on as it came: the request is rebuilt with the few fields
 the chat uses, the model name and the key are put in here, and sizes, the
-number of requests per session and how many run at once are capped. The
-server's address and key never enter the container.
+number of requests per session and how many run at once are capped. When the
+operator has given the chat's own system text and tools (Upstream.prefix),
+those are sent and the visitor's are not. The model server's answer is built
+again too, field by field. The server's address and key never enter the
+container.
 
 As a program, for tests (one session, until interrupted):
 
@@ -32,6 +35,10 @@ MAX_TOOLS = 16
 ROLES = ("system", "user", "assistant", "tool")
 QUEUE_SECONDS = 180          # how long a request waits for its turn
 UPSTREAM_SECONDS = 600
+MAX_CONNECTIONS = 4          # open connections per gate: the chat makes one request at a time
+MAX_LINE = 1 << 20           # one line of a streamed answer
+MAX_ANSWER = 8 << 20         # a whole answer, when not streamed
+REQUEST_SECONDS = 30         # to read a whole request, head and body together
 
 
 class Upstream:
@@ -126,8 +133,10 @@ def clean_tool(t):
                                              else {"type": "object", "properties": {}}}}
 
 
-def clean_request(body, model):
-    """The request that goes to the server, or (None, reason)."""
+def clean_request(body, model, prefix=None):
+    """The request that goes to the server, or (None, reason). 'prefix' is the operator's
+    (system text, tools): the system message that goes is always that text, a visitor's own
+    is refused, and the tools that go are those, whatever the visitor sent."""
     if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
         return None, "no messages"
     if not 1 <= len(body["messages"]) <= MAX_MESSAGES:
@@ -135,23 +144,83 @@ def clean_request(body, model):
     messages = [clean_message(m) for m in body["messages"]]
     if None in messages:
         return None, "message not accepted"
+    if prefix:
+        rest = messages[1:] if messages[0]["role"] == "system" else messages
+        if any(m["role"] == "system" for m in rest):
+            return None, "message not accepted"
+        messages = [{"role": "system", "content": prefix[0]}] + rest
     out = {"messages": messages, "stream": bool(body.get("stream"))}
     try:
         out["max_tokens"] = max(1, min(MAX_REPLY_TOKENS, int(body.get("max_tokens") or MAX_REPLY_TOKENS)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         out["max_tokens"] = MAX_REPLY_TOKENS
     if out["stream"]:
         out["stream_options"] = {"include_usage": True}
-    if isinstance(body.get("tools"), list) and body["tools"]:
+    if prefix:
+        if prefix[1] and isinstance(body.get("tools"), list) and body["tools"]:
+            out["tools"] = prefix[1]
+    elif isinstance(body.get("tools"), list) and body["tools"]:
         tools = [clean_tool(t) for t in body["tools"][:MAX_TOOLS]]
         if None in tools:
             return None, "tool not accepted"
         out["tools"] = tools
     if isinstance(body.get("temperature"), (int, float)):
-        out["temperature"] = max(0.0, min(2.0, float(body["temperature"])))
+        try:
+            out["temperature"] = max(0.0, min(2.0, float(body["temperature"])))
+        except OverflowError:
+            pass
     if model:
         out["model"] = model
     return out, None
+
+
+def clean_part(part):
+    """A message or a delta of an answer, with the chat's fields only."""
+    out = {}
+    if part.get("role") in ROLES:
+        out["role"] = part["role"]
+    if isinstance(part.get("content"), str):
+        out["content"] = part["content"]
+    elif "content" in part and part["content"] is None:
+        out["content"] = None
+    if isinstance(part.get("tool_calls"), list):
+        calls = []
+        for c in part["tool_calls"][:MAX_TOOLS]:
+            if not isinstance(c, dict):
+                continue
+            call, f = {"type": "function"}, c.get("function")
+            if isinstance(c.get("index"), int) and not isinstance(c["index"], bool):
+                call["index"] = c["index"]
+            if isinstance(c.get("id"), str):
+                call["id"] = c["id"][:80]
+            call["function"] = {k: f[k] for k in ("name", "arguments") if isinstance(f, dict) and isinstance(f.get(k), str)}
+            calls.append(call)
+        out["tool_calls"] = calls
+    return out
+
+
+def clean_answer(obj):
+    """The model server's answer (whole, or one piece of a stream) built again: for each choice
+    the role, the text, the tool calls and the reason it ended, and the usage totals. Whatever
+    else the server adds about itself or about other requests is left out."""
+    out = {"choices": []}
+    if not isinstance(obj, dict):
+        return out
+    choices = obj.get("choices") if isinstance(obj.get("choices"), list) else []
+    for i, ch in enumerate(choices[:8]):
+        if not isinstance(ch, dict):
+            continue
+        item = {"index": ch["index"] if isinstance(ch.get("index"), int) and not isinstance(ch["index"], bool) else i}
+        for key in ("delta", "message"):
+            if isinstance(ch.get(key), dict):
+                item[key] = clean_part(ch[key])
+        item["finish_reason"] = ch["finish_reason"][:40] if isinstance(ch.get("finish_reason"), str) else None
+        out["choices"].append(item)
+    usage = obj.get("usage")
+    if isinstance(usage, dict):
+        out["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                        if isinstance(usage.get(k), int) and not isinstance(usage[k], bool)}
+    return out
 
 
 class Gate:
@@ -161,6 +230,9 @@ class Gate:
         self.path, self.up, self.left, self.log = path, upstream, max_requests, log or (lambda **kw: None)
         self.requests = self.tokens_in = self.tokens_out = 0
         self.closed = False
+        self.connections = 0                   # open connections, counted under conn_lock
+        self.conn_lock = threading.Lock()
+        self.one = threading.Lock()            # held by the request that is with the model
         self.srv = socket.socket(socket.AF_UNIX)
         try:
             os.unlink(path)
@@ -179,8 +251,21 @@ class Gate:
             try:
                 conn, _ = self.srv.accept()
             except OSError:
-                break
-            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+                if self.closed:
+                    break
+                time.sleep(0.2)   # e.g. no file left for a moment: go on, do not end for good
+                continue
+            with self.conn_lock:
+                full = self.connections >= MAX_CONNECTIONS
+                if not full:
+                    self.connections += 1
+            if full:
+                conn.close()      # refused at once
+                continue
+            try:
+                threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+            except RuntimeError:  # no thread to be had
+                self.done(conn)
 
     def close(self):
         self.closed = True
@@ -194,11 +279,18 @@ class Gate:
         except OSError:
             pass
 
+    def done(self, conn):
+        try:
+            conn.close()
+        except OSError:
+            pass
+        with self.conn_lock:
+            self.connections -= 1
+
     # --- one connection, one request ------------------------------------------------
 
     def serve(self, conn):
         try:
-            conn.settimeout(30)
             method, target, body = self.read_request(conn)
             conn.settimeout(UPSTREAM_SECONDS)
             path = urllib.parse.urlsplit(target).path.rstrip("/")
@@ -208,27 +300,43 @@ class Gate:
             if method != "POST" or path != "/v1/chat/completions":
                 return self.answer(conn, 404, {"error": {"message": "not available in the sandbox"}})
             try:
-                req, why = clean_request(json.loads(body), self.up.model)
-            except ValueError:
+                req, why = clean_request(json.loads(body), self.up.model, self.up.prefix)
+            except (ValueError, RecursionError):
                 req, why = None, "not JSON"
             if req is None:
                 return self.answer(conn, 400, {"error": {"message": f"request not accepted: {why}"}})
-            if self.left <= 0:
-                return self.answer(conn, 429, {"error": {"message": "this sandbox session has used up its requests"}})
-            self.left -= 1
-            self.forward(conn, req)
+            if not self.one.acquire(blocking=False):   # one request at a time: the chat makes no more
+                return self.answer(conn, 429, {"error": {"message": "one request at a time"}})
+            try:
+                if self.left <= 0:
+                    return self.answer(conn, 429, {"error": {"message": "this sandbox session has used up its requests"}})
+                self.left -= 1
+                self.forward(conn, req)
+            finally:
+                self.one.release()
         except (OSError, ValueError, http.client.HTTPException) as e:
             self.log(event="gate-error", error=str(e)[:200])
-        finally:
+        except Exception as e:   # whatever a visitor's request makes of it: it ends that request only
+            self.log(event="gate-error", error=type(e).__name__)
             try:
-                conn.close()
+                self.answer(conn, 400, {"error": {"message": "request not accepted"}})
             except OSError:
                 pass
+        finally:
+            self.done(conn)
 
     def read_request(self, conn):
+        end = time.time() + REQUEST_SECONDS   # one deadline for the whole request
+
+        def more():
+            left = end - time.time()
+            if left <= 0:
+                raise ValueError("request too slow")
+            conn.settimeout(left)
+            return conn.recv(65536)
         data = b""
         while b"\r\n\r\n" not in data:
-            chunk = conn.recv(65536)
+            chunk = more()
             if not chunk or len(data) > 32768:
                 raise ValueError("bad request head")
             data += chunk
@@ -245,7 +353,7 @@ class Gate:
         if not 0 <= length <= MAX_BODY:
             raise ValueError("request too large")
         while len(body) < length:
-            chunk = conn.recv(65536)
+            chunk = more()
             if not chunk:
                 raise ValueError("request cut short")
             body += chunk
@@ -286,17 +394,43 @@ class Gate:
                 # Any other text of the server may name it: the visitor only gets the status
                 return self.answer(conn, 502 if r.status in (401, 403) else r.status,
                                    {"error": {"message": f"the model server answered {r.status}"}})
-            ctype = "text/event-stream" if req["stream"] else "application/json"
-            conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nCache-Control: no-cache\r\n"
-                         "Connection: close\r\n\r\n".encode())
-            tail = b""
-            while True:
-                chunk = r.read1(65536)
-                if not chunk:
-                    break
-                conn.sendall(chunk)
-                tail = (tail + chunk)[-4096:]
-            usage = last_usage(tail)
+            if req["stream"]:
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
+                             b"Connection: close\r\n\r\n")
+                buf, done = b"", False
+                while not done:
+                    chunk = r.read1(65536)
+                    if not chunk:
+                        break
+                    buf += chunk
+                    if len(buf) > MAX_LINE:
+                        raise ValueError("answer line too long")
+                    while b"\n" in buf and not done:
+                        line, buf = buf.split(b"\n", 1)
+                        line = line.strip()
+                        if not line.startswith(b"data:"):
+                            continue   # comments, event names: not passed on
+                        data = line[5:].strip()
+                        if data == b"[DONE]":
+                            conn.sendall(b"data: [DONE]\n\n")
+                            done = True
+                            continue
+                        try:
+                            piece = clean_answer(json.loads(data))
+                        except (ValueError, RecursionError):
+                            continue
+                        usage = piece.get("usage") or usage
+                        conn.sendall(b"data: " + json.dumps(piece).encode() + b"\n\n")
+            else:
+                raw = r.read(MAX_ANSWER + 1)
+                if len(raw) > MAX_ANSWER:
+                    raise ValueError("answer too large")
+                try:
+                    whole = clean_answer(json.loads(raw))
+                except (ValueError, RecursionError):
+                    return self.answer(conn, 502, {"error": {"message": "the model server answered something else"}})
+                usage = whole.get("usage") or {}
+                self.answer(conn, 200, whole)
             up.used = time.time()
         finally:
             up.turns.release()

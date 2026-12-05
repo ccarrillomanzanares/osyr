@@ -24,6 +24,7 @@ import base64
 import collections
 import fcntl
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -51,7 +52,8 @@ DEFAULTS = {
     "key_file": None, "key_header": "Authorization", "model": "", "context": 16384,
     "extra": {},              # fields added to every model request, e.g. {"chat_template_kwargs":
                               # {"enable_thinking": false}} for a llama-server
-    "prefix_file": None,      # the chat's fixed prompt and tools (sandbox/prefix.py writes it at install)
+    "prefix_file": None,      # the chat's fixed prompt and tools (sandbox/prefix.py writes it at install);
+                              # the gate sends these and drops a visitor's own system text and tools
     "warm_minutes": 0,        # have the model server read that prompt ahead of the visitors, and again
                               # after this long without a request (0: never)
     "parallel": 1,            # requests the model server takes at once
@@ -62,18 +64,27 @@ DEFAULTS = {
     "per_address_hour": 6,    # sessions one address may start in an hour
     "connections": 60,        # terminal connections open at once, whatever their state...
     "per_address_connections": 4,   # ...and from one address
+    "host": None,             # the site's host name (e.g. "ccmai.org"): the only Origin a page may come from.
+                              # None: the Host the web server passes on (X-Forwarded-Host first), which
+                              # the visitor's side can write; set it
     "code": None,             # access code while the sandbox is private; None: open
     "off_file": None,         # if this file exists, nobody gets in (the switch)
     "log": None,              # one JSON line per event; None: standard output
     "work": None,             # folder for the sessions' folders (default: a temporary one)
     "session": os.path.join(HERE, "session"),
-    "trusted_proxies": [],    # networks of the proxies before the web server (a CDN): skipped when
-                              # looking for the visitor's address
+    "trusted_proxies": [],    # networks of proxies to skip, from the right, when looking for the visitor's
+                              # address. Leave it empty behind Apache: Apache already puts the visitor's real
+                              # address last, and a visitor whose address is inside a listed network would be
+                              # counted as the first address they write themselves
     "session_prefix": [],     # e.g. ["sudo", "-n", "-u", "osyr-sandbox"] to run it as another user
 }
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 64 * 1024
+WRONG_CODES = 20              # wrong access codes in a minute, and the door stays shut until they are fewer
 PING_SECONDS = 25             # a proxy on the way may close a connection that says nothing
+MESSAGE_SECONDS = 10          # a frame that is begun must be whole by then, or the connection is closed
+FIRST_SECONDS = 30            # the first message, from the open connection, whatever else it sends
+MAX_PER_SECOND = 100          # frames a connection may send in a second (pings and sizes too)
 
 
 class Service:
@@ -91,15 +102,18 @@ class Service:
         self.starts = collections.defaultdict(collections.deque)  # address -> times of its sessions
         self.active = set()                  # addresses with a session or a place in the queue
         self.open = collections.Counter()    # address -> its open terminal connections
+        self.wrong = collections.deque()     # when the last wrong access codes came
         self.work = cfg["work"] or tempfile.mkdtemp(prefix="osyr-sandbox-")
         os.makedirs(self.work, exist_ok=True)
         self.log_file = open(cfg["log"], "a") if cfg["log"] else sys.stdout
         self.proxies = [ipaddress.ip_network(n) for n in cfg["trusted_proxies"]]
-        if cfg["prefix_file"] and cfg["warm_minutes"]:
+        if cfg["prefix_file"]:
+            # The chat's own system text and tools: the gate sends these, never a visitor's
             with open(cfg["prefix_file"]) as f:
                 saved = json.load(f)
             self.up.prefix = (saved["system"], saved.get("tools"))
-            threading.Thread(target=self.keep_warm, daemon=True).start()
+            if cfg["warm_minutes"]:
+                threading.Thread(target=self.keep_warm, daemon=True).start()
 
     def keep_warm(self):
         """Every session's conversation starts with the same prompt (the chat's own; no
@@ -112,7 +126,8 @@ class Service:
 
     def visitor(self, peer, forwarded):
         """The visitor's address: the peer, or, behind the web server on this machine, the
-        last address of X-Forwarded-For that is not one of the trusted proxies."""
+        last address of X-Forwarded-For that is not one of the trusted proxies (none, as
+        installed: then it is the last address, the one the web server wrote)."""
         if peer not in ("127.0.0.1", "::1") or not forwarded:
             return bucket(peer)
         hops = [h.strip() for h in forwarded.split(",") if h.strip()]
@@ -145,6 +160,26 @@ class Service:
         with self.lock:
             self.log_file.write(json.dumps(kw) + "\n")
             self.log_file.flush()
+
+    def code_ok(self, given):
+        """True if 'given' is the access code. A wrong one leaves a line in the log (no address,
+        no code); after WRONG_CODES of them within a minute nothing is accepted until they have
+        aged out, the right code included."""
+        now = time.time()
+        with self.lock:
+            while self.wrong and self.wrong[0] < now - 60:
+                self.wrong.popleft()
+            if len(self.wrong) >= WRONG_CODES:
+                return False
+        if isinstance(given, str) and hmac.compare_digest(given.encode(), self.cfg["code"].encode()):
+            return True
+        with self.lock:
+            self.wrong.append(now)
+            count = len(self.wrong)
+        self.log(event="wrong-code", in_last_minute=count)
+        if count == WRONG_CODES:
+            self.log(event="code-door-shut", seconds=60)
+        return False
 
     def off(self):
         return bool(self.cfg["off_file"]) and os.path.exists(self.cfg["off_file"])
@@ -231,10 +266,10 @@ class Service:
                             "--context", str(cfg["context"]), d], env)
             finally:
                 os._exit(127)
-        resize(fd, cols, rows)
-        ws.send_json({"t": "started", "minutes": cfg["minutes"]})
         last_input = time.time()   # or output: waiting for a slow answer is not being away
         try:
+            resize(fd, cols, rows)
+            ws.send_json({"t": "started", "minutes": cfg["minutes"]})
             while True:
                 now = time.time()
                 if now - t0 > cfg["minutes"] * 60:
@@ -247,7 +282,7 @@ class Service:
                     why = "off"
                     break
                 ws.keepalive()
-                r, _, _ = select.select([fd, ws.sock], [], [], 5)
+                r, _, _ = select.select([fd, ws.sock], [], [], 0 if ws.has_frame() else 5)
                 if fd in r:
                     try:
                         data = os.read(fd, 16384)
@@ -257,15 +292,14 @@ class Service:
                         break
                     last_input = time.time()
                     ws.send(data, binary=True)
-                while ws.open and (ws.sock in r or ws.buf):
-                    r = []
-                    msg = ws.receive()
-                    if msg is None:
-                        break
-                    if msg.get("t") == "in" and isinstance(msg.get("d"), str):
+                if ws.open and (ws.sock in r or ws.buf):
+                    # One frame, then back to the limits above: what the browser sends never
+                    # holds the loop (and so the time limit and the off switch) for longer
+                    msg = ws.poll()
+                    if msg and msg.get("t") == "in" and isinstance(msg.get("d"), str):
                         last_input = time.time()
                         os.write(fd, msg["d"].encode()[:4096])
-                    elif msg.get("t") == "size":
+                    elif msg and msg.get("t") == "size":
                         resize(fd, msg.get("cols"), msg.get("rows"))
                 if not ws.open:
                     why = "left"
@@ -297,9 +331,25 @@ def bucket(address):
 def resize(fd, cols, rows):
     try:
         cols, rows = max(20, min(300, int(cols))), max(5, min(100, int(rows)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         cols, rows = 80, 24
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+def _finite(text):
+    value = float(text)
+    if value in (float("inf"), float("-inf")):
+        raise ValueError("number out of range")
+    return value
+
+
+def _no_constant(name):
+    raise ValueError("not a number")
+
+
+def load_message(data):
+    """JSON from the browser, with no number that is not finite (1e999, Infinity, NaN)."""
+    return json.loads(data, parse_float=_finite, parse_constant=_no_constant)
 
 
 def stop(pid):
@@ -329,6 +379,8 @@ class WebSocket:
         self.wlock = threading.Lock()
         self.open = True
         self.pinged = time.time()
+        self.unfinished = None             # since when a frame has been left half-sent
+        self.frames = collections.deque()  # when the last frames came, for the cap per second
 
     def keepalive(self):
         if time.time() - self.pinged > PING_SECONDS:
@@ -353,49 +405,97 @@ class WebSocket:
         except OSError:
             self.open = False
 
-    def _read(self, n):
-        while len(self.buf) < n:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                raise OSError("closed")
-            self.buf += chunk
-        out, self.buf = self.buf[:n], self.buf[n:]
-        return out
+    def _take(self, consume=True):
+        """One whole frame from the buffer as (opcode, data), or None if it is not all here yet."""
+        b = self.buf
+        if len(b) < 2:
+            return None
+        op, n = b[0] & 0x0F, b[1] & 0x7F
+        if not b[1] & 0x80 or not b[0] & 0x80:
+            raise ValueError("unmasked or fragmented frame")
+        off = 2
+        if n == 126:
+            if len(b) < 4:
+                return None
+            n, off = struct.unpack(">H", b[2:4])[0], 4
+        elif n == 127:
+            if len(b) < 10:
+                return None
+            n, off = struct.unpack(">Q", b[2:10])[0], 10
+        if n > MAX_FRAME:
+            raise ValueError("frame too large")
+        if len(b) < off + 4 + n:
+            return None
+        if not consume:
+            return op, b""
+        mask = b[off:off + 4]
+        data = bytes(c ^ mask[i % 4] for i, c in enumerate(b[off + 4:off + 4 + n]))
+        self.buf = b[off + 4 + n:]
+        return op, data
 
-    def receive(self):
-        """The next JSON message, or None when the browser is gone. Answers pings."""
+    def has_frame(self):
         try:
-            while True:
-                b1, b2 = self._read(2)
-                op, n = b1 & 0x0F, b2 & 0x7F
-                if not b2 & 0x80 or not b1 & 0x80:
-                    raise ValueError("unmasked or fragmented frame")
-                if n == 126:
-                    n = struct.unpack(">H", self._read(2))[0]
-                elif n == 127:
-                    n = struct.unpack(">Q", self._read(8))[0]
-                if n > MAX_FRAME:
-                    raise ValueError("frame too large")
-                mask = self._read(4)
-                data = bytes(c ^ mask[i % 4] for i, c in enumerate(self._read(n)))
-                if op == 8:
-                    raise OSError("close")
-                if op == 9:
-                    self.send(data, opcode=10)
-                    continue
-                if op == 10:
-                    return {"t": "pong"}
-                if op == 1:
-                    msg = json.loads(data)
-                    if isinstance(msg, dict):
-                        return msg
-        except (OSError, ValueError):
+            return self._take(False) is not None
+        except ValueError:
+            return True   # poll() will find it and close the connection
+
+    def poll(self, wait=0):
+        """The next message if a whole frame has arrived (reading what the socket has, waiting at
+        most 'wait' seconds for it); never waits for the rest of a frame. Gives a JSON object,
+        {"t": "pong"} for a pong, {"t": "ping"} for a ping, {"t": "other"} for another frame that is not a message (binary,
+        JSON that is not an object), {} when there is nothing whole yet, None when the browser is
+        gone. A frame left half-sent for MESSAGE_SECONDS, or more than MAX_PER_SECOND frames in a
+        second, end the connection."""
+        try:
+            frame = self._take()
+            if frame is None and select.select([self.sock], [], [], wait)[0]:
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise OSError("closed")
+                self.buf += chunk
+                frame = self._take()
+            now = time.time()
+            if frame is None:
+                if self.buf and self.unfinished is None:
+                    self.unfinished = now
+                if self.unfinished is not None and now - self.unfinished > MESSAGE_SECONDS:
+                    raise ValueError("message not finished")
+                return {}
+            self.unfinished = now if self.buf else None
+            self.frames.append(now)
+            while self.frames[0] < now - 1:
+                self.frames.popleft()
+            if len(self.frames) > MAX_PER_SECOND:
+                raise ValueError("too many frames")
+            op, data = frame
+            if op == 8:
+                raise OSError("close")
+            if op == 9:
+                if len(data) > 125:
+                    raise ValueError("ping too large")
+                self.send(data, opcode=10)
+                return {"t": "ping"}
+            if op == 10:
+                return {"t": "pong"}
+            if op == 1:
+                msg = load_message(data)
+                if isinstance(msg, dict) and msg:
+                    return msg
+            return {"t": "other"}
+        except (OSError, ValueError, RecursionError):
             self.open = False
             return None
 
-    def pending(self):
-        """True if there is something to read (used while waiting in the queue)."""
-        return bool(self.buf) or bool(select.select([self.sock], [], [], 0)[0])
+    def receive(self, until):
+        """The first message that is a message, waiting until time 'until' at most: the same as
+        poll(), but a ping, a binary frame and the like are skipped. {} when the time is up."""
+        while True:
+            left = until - time.time()
+            if left <= 0:
+                return {}
+            msg = self.poll(min(1, left))
+            if msg is None or (msg and msg.get("t") not in ("other", "pong", "ping")):
+                return msg
 
     def close(self):
         try:
@@ -446,8 +546,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def websocket(self):
         s = self.service
-        origin, host = self.headers.get("Origin", ""), self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
-        if origin and origin.split("://", 1)[-1] != host.split(",")[0].strip():
+        origin = self.headers.get("Origin", "")
+        host = s.cfg["host"] or (self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")).split(",")[0].strip()
+        if origin and origin.split("://", 1)[-1].lower() != host.lower():
             return self.reply(403, b"wrong origin\n", "text/plain")  # only the sandbox's own page
         address = self.address()
         if not s.connect(address):
@@ -469,13 +570,14 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         ws = WebSocket(self.connection)
         self.connection.settimeout(30)
-        first = ws.receive()   # the 30 s stay: a visitor who stops mid-message is let go
+        first = ws.receive(time.time() + FIRST_SECONDS)   # 30 s in all, whatever the visitor sends
         if not first or first.get("t") != "start":
+            s.log(event="refused", why="first message")
             return ws.close()
         if s.off():
             ws.send_json({"t": "end", "why": "off"})
             return ws.close()
-        if s.cfg["code"] and first.get("code") != s.cfg["code"]:
+        if s.cfg["code"] and not s.code_ok(first.get("code")):
             time.sleep(1)
             ws.send_json({"t": "end", "why": "code"})
             return ws.close()
@@ -486,9 +588,14 @@ class Handler(BaseHTTPRequestHandler):
         ran = False
         try:
             def alive():
-                # In the queue the browser only sends a close (or sizes, ignored)
-                while ws.open and ws.pending():
-                    ws.receive()
+                # In the queue the browser only sends a close (or sizes, ignored), and only what
+                # has already arrived is read: anything else, and the visitor is let go
+                while ws.open:
+                    msg = ws.poll()
+                    if not msg:
+                        break
+                    if msg.get("t") not in ("size", "pong", "ping"):   # (a ping may come from a proxy on the way)
+                        ws.open = False
                 ws.keepalive()
                 return ws.open
             ran = s.wait_turn(ticket, lambda pos: ws.send_json({"t": "queue", "position": pos}), alive)

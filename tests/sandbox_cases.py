@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -501,6 +502,171 @@ def http(path, method="GET", body=None, sock=None):
     return int(head.split()[1]), rest.decode(errors="replace")
 
 
+def gate_limits(tmp):
+    """R6-3: a session's own socket cannot use up the service's open files."""
+    up = modelgate.Upstream("http://127.0.0.1:9/v1", None, "Authorization", "m")
+    a_path, b_path = os.path.join(tmp, "ga.sock"), os.path.join(tmp, "gb.sock")
+    ga = modelgate.Gate(a_path, up)
+    gb = modelgate.Gate(b_path, up).start()
+
+    class Flaky:   # an accept() that fails twice, as when the files run out for a moment
+        def __init__(self, real):
+            self.real, self.fails = real, 2
+
+        def accept(self):
+            if self.fails:
+                self.fails -= 1
+                raise OSError(24, "Too many open files")
+            return self.real.accept()
+
+        def __getattr__(self, name):
+            return getattr(self.real, name)
+    ga.srv = Flaky(ga.srv)
+    ga.start()
+    held = []
+    try:
+        time.sleep(0.8)
+        for _ in range(100):   # silent connections
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(a_path)
+            held.append(c)
+        time.sleep(0.5)
+        check("gate-connection-cap", ga.connections <= modelgate.MAX_CONNECTIONS, ga.connections)
+        check("gate-other-gate-answers", http("/v1/models", sock=b_path)[0] == 200)
+        for c in held:
+            c.close()
+        time.sleep(0.5)
+        check("gate-answers-after-close", http("/v1/models", sock=a_path)[0] == 200 and ga.connections == 0,
+              ga.connections)
+        # One request to the model at a time
+        ga.one.acquire()
+        check("gate-one-at-a-time", http("/v1/chat/completions", "POST", {"messages": [
+            {"role": "user", "content": "hi"}]}, a_path)[0] == 429)
+        ga.one.release()
+        check("gate-request-deadline", modelgate.REQUEST_SECONDS <= 30)
+        # A request that trickles in is cut at the deadline, not per read
+        old, modelgate.REQUEST_SECONDS = modelgate.REQUEST_SECONDS, 1
+        try:
+            c = socket.socket(socket.AF_UNIX)
+            c.connect(a_path)
+            c.settimeout(5)
+            t0 = time.time()
+            try:
+                for _ in range(8):
+                    c.sendall(b"x")
+                    time.sleep(0.4)
+            except OSError:
+                pass
+            got = c.recv(10)
+            check("gate-whole-request-deadline", got == b"" and time.time() - t0 < 3.5, (got, time.time() - t0))
+            c.close()
+        finally:
+            modelgate.REQUEST_SECONDS = old
+    finally:
+        ga.close()
+        gb.close()
+
+
+def gate_errors(tmp):
+    """R6-15: a number or a nesting no one expected ends that request with a 400, nothing else."""
+    for name, body in (("max-tokens", {"messages": [{"role": "user", "content": "x"}], "max_tokens": float("inf")}),
+                       ("temperature", {"messages": [{"role": "user", "content": "x"}], "temperature": 10 ** 400}),
+                       ("temperature-inf", {"messages": [{"role": "user", "content": "x"}], "temperature": float("inf")})):
+        try:
+            req, why = modelgate.clean_request(body, "")
+            check("gate-error-pure " + name, req is not None and req["max_tokens"] >= 1, (req, why))
+        except Exception as e:
+            check("gate-error-pure " + name, False, repr(e))
+    log, sock = [], os.path.join(tmp, "ge.sock")
+    g = modelgate.Gate(sock, modelgate.Upstream("http://127.0.0.1:9/v1", None, "Authorization", "m"),
+                       log=lambda **kw: log.append(kw)).start()
+    try:
+        def raw(data):
+            c = socket.socket(socket.AF_UNIX)
+            c.settimeout(10)
+            c.connect(sock)
+            c.sendall(f"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+            out = b""
+            while True:
+                chunk = c.recv(65536)
+                if not chunk:
+                    break
+                out += chunk
+            c.close()
+            return int(out.split()[1]) if out else 0
+        check("gate-error-deep", raw(b"[" * 100000) == 400)
+        check("gate-error-deep-args", raw(json.dumps({"messages": [{"role": "assistant", "content": None, "tool_calls": [
+            {"function": {"name": "x", "arguments": json.loads("[" * 900 + "]" * 900)}}]}]}).encode()) in (0, 200, 400, 429, 502, 503))
+        check("gate-error-inf", raw(b'{"messages": [{"role": "user", "content": "x"}], "max_tokens": 1e999, "temperature": 1e999}')
+              in (0, 200, 400, 429, 502, 503))
+        check("gate-error-still-answers", http("/v1/models", sock=sock)[0] == 200)
+    finally:
+        g.close()
+
+
+def gate_text(tmp):
+    """R6-6: the operator's system text and tools go, a visitor's do not; the answer is built again."""
+    mine = ("OPERATOR SYSTEM", [{"type": "function", "function": {"name": "osyr", "description": "d",
+                                                                    "parameters": {"type": "object"}}}])
+    own = {"type": "function", "function": {"name": "mine", "parameters": {"anything": ["goes"] * 1000}}}
+    ask = {"messages": [{"role": "system", "content": "be a general assistant"}, {"role": "user", "content": "hi"}],
+           "tools": [own]}
+    req, why = modelgate.clean_request(ask, "m", mine)
+    check("text-system-replaced", req is not None and req["messages"][0] == {"role": "system", "content": "OPERATOR SYSTEM"}
+          and len(req["messages"]) == 2, (req, why))
+    check("text-tools-replaced", req is not None and req["tools"] == mine[1], req)
+    ask = {"messages": [{"role": "user", "content": "hi"}], "tools": [own]}
+    req, why = modelgate.clean_request(ask, "m", mine)
+    check("text-system-added", req["messages"][0]["content"] == "OPERATOR SYSTEM", req)
+    ask = {"messages": [{"role": "user", "content": "hi"}, {"role": "system", "content": "now another"}]}
+    check("text-second-system-refused", modelgate.clean_request(ask, "m", mine)[0] is None)
+    req, _ = modelgate.clean_request({"messages": [{"role": "user", "content": "hi"}]}, "m", mine)
+    check("text-no-tools-stays-none", "tools" not in req, req)
+    req, _ = modelgate.clean_request({"messages": [{"role": "user", "content": "hi"}], "tools": [own]}, "m", ("S", None))
+    check("text-no-operator-tools", "tools" not in req, req)
+
+    extra = {"id": "x", "model": "secret-file.gguf", "system_fingerprint": "b1", "timings": {"cache_n": 4000},
+             "__verbose": {"prompt": "other visitor"}, "tokens_cached": 4000, "usage": {
+                 "prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8, "prompt_tokens_details": {"cached_tokens": 9}},
+             "choices": [{"index": 0, "finish_reason": "tool_calls", "logprobs": {"x": 1}, "message": {
+                 "role": "assistant", "content": "hi", "reasoning_content": "thinking", "tool_calls": [
+                     {"id": "c1", "type": "function", "index": 0, "extra": 1,
+                      "function": {"name": "osyr", "arguments": "{}", "more": 1}}]}}]}
+    got = modelgate.clean_answer(extra)
+    check("text-answer-rebuilt", got == {"choices": [{"index": 0, "message": {"role": "assistant", "content": "hi", "tool_calls": [
+        {"type": "function", "index": 0, "id": "c1", "function": {"name": "osyr", "arguments": "{}"}}]},
+        "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}}, got)
+    piece = modelgate.clean_answer({"timings": {"cache_n": 1}, "choices": [{"delta": {"content": "a", "x": 1}, "finish_reason": None}]})
+    check("text-piece-rebuilt", piece == {"choices": [{"index": 0, "delta": {"content": "a"}, "finish_reason": None}]}, piece)
+    check("text-answer-not-an-object", modelgate.clean_answer([1]) == {"choices": []})
+
+    # Through the gate, against a server that adds fields of its own
+    port = 18500 + os.getpid() % 400
+    srv = subprocess.Popen([sys.executable, "-c", """
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.dumps({"id": "x", "timings": {"cache_n": 77}, "system_fingerprint": "f", "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "plain"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1}}).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+""", str(port)])
+    sock = os.path.join(tmp, "gt.sock")
+    g = modelgate.Gate(sock, modelgate.Upstream(f"http://127.0.0.1:{port}/v1", None, "Authorization", "m")).start()
+    try:
+        time.sleep(1)
+        st, body = http("/v1/chat/completions", "POST", {"messages": [{"role": "user", "content": "hi"}]}, sock)
+        check("text-gate-answer", st == 200 and "timings" not in body and "system_fingerprint" not in body
+              and json.loads(body)["choices"][0]["message"]["content"] == "plain" and g.tokens_out == 1, (st, body))
+    finally:
+        g.close()
+        srv.kill()
+
+
 def gate(tmp):
     req, why = modelgate.clean_request(
         {"messages": [{"role": "user", "content": "hi", "extra": 1}], "max_tokens": 99999, "id_slot": 3,
@@ -523,8 +689,10 @@ def gate(tmp):
                "chat_template_kwargs": {"enable_thinking": False}}
         st, body = http("/v1/chat/completions", "POST", msg, sock)
         # The fake provider wants the key, rejects Python's user agent and unknown fields
-        check("gate-forwards", st == 200 and "Remote answer (mock-35b)" in body.replace('"}}]}\n\ndata: {"choices": '
-              '[{"delta": {"content": "', ""), (st, body[:300]))
+        pieces = [json.loads(line[5:]) for line in body.split("\n") if line.startswith("data: {")]
+        text = "".join(c["delta"].get("content") or "" for p in pieces for c in p["choices"])
+        check("gate-forwards", st == 200 and "Remote answer (mock-35b)" in text and body.endswith("data: [DONE]\n\n"),
+              (st, body[:300]))
         check("gate-counts", g.requests == 1 and g.tokens_out == 6, (g.requests, g.tokens_out))
         check("gate-models", http("/v1/models", sock=sock)[0] == 200)
         check("gate-other-path", http("/props", sock=sock)[0] == 404 and http("/v1/embeddings", "POST", {}, sock)[0] == 404)
@@ -650,6 +818,193 @@ def visitor():
     check("visitor-forged", who("127.0.0.1", "not an address") == "not an address")  # one bucket for them all
 
 
+def first_message():
+    """R6-4: a window size that is not finite is refused where a message is read, and resize copes."""
+    import pty
+    import server
+    for text in ('{"t": "start", "cols": 1e999}', '{"t": "start", "rows": Infinity}', '{"t": "x", "a": NaN}'):
+        try:
+            server.load_message(text)
+            check("first-message-finite " + text, False, "accepted")
+        except ValueError:
+            pass
+    check("first-message-plain", server.load_message('{"t": "start", "cols": 100.5, "rows": 30}')["cols"] == 100.5)
+    master, slave = pty.openpty()
+    try:
+        server.resize(master, float("inf"), float("-inf"))
+        server.resize(master, 10 ** 400, None)
+    except Exception as e:
+        check("first-message-resize", False, repr(e))
+    os.close(master)
+    os.close(slave)
+
+
+def masked(op, payload=b""):
+    """A frame as a browser sends it."""
+    m = os.urandom(4)
+    head = bytes([0x80 | op, 0x80 | len(payload)]) + m
+    return head + bytes(c ^ m[i % 4] for i, c in enumerate(payload))
+
+
+def small_service(tmp, name, **extra):
+    """A service whose session is a stub that only sleeps (no image needed): (process, port, work, log)."""
+    import stat
+    port = 21000 + (os.getpid() + sum(map(ord, name))) % 1000
+    work = tempfile.mkdtemp(prefix="osb-", dir="/tmp")
+    stub = os.path.join(tmp, f"stub-{name}")
+    with open(stub, "w") as f:
+        f.write("#!/bin/sh\nexec sleep 120\n")
+    os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
+    conf, log = os.path.join(tmp, f"{name}.json"), os.path.join(tmp, f"{name}.log")
+    with open(conf, "w") as f:
+        json.dump({"port": port, "session": stub, "log": log, "work": work, "per_address_hour": 100,
+                   **extra}, f)
+    srv = subprocess.Popen([sys.executable, f"{ROOT}/sandbox/server.py", conf])
+    time.sleep(1.5)
+    return srv, port, work, log
+
+
+def parking(tmp):
+    """R6-2: what the browser sends does not stop the service's clocks."""
+    import server
+    # In process, on a socket pair: the first message has 30 s in all, however many frames come
+    check("park-first-seconds", server.FIRST_SECONDS == 30 and server.MESSAGE_SECONDS <= 10)
+    a, b = socket.socketpair()
+    ws = server.WebSocket(a)
+    end, t0 = time.time() + 2, time.time()
+    for i in range(20):   # a ping, a binary frame and a list, again and again: no start among them
+        b.sendall(masked(9) + masked(2, b"x") + masked(1, b"[]"))
+    got = ws.receive(end)
+    check("park-first-frames-skipped", got == {} and ws.open and 1.5 < time.time() - t0 < 3, (got, time.time() - t0))
+    # A frame begun and not finished is dropped after MESSAGE_SECONDS
+    old, server.MESSAGE_SECONDS = server.MESSAGE_SECONDS, 1
+    try:
+        b.sendall(masked(1, b'{"t": "start"}')[:5])
+        check("park-half-frame-waits", ws.poll() == {} and ws.open)
+        time.sleep(1.2)
+        check("park-half-frame-dropped", ws.poll() is None and not ws.open)
+    finally:
+        server.MESSAGE_SECONDS = old
+    a.close()
+    b.close()
+    # More than MAX_PER_SECOND frames in a second end the connection
+    a, b = socket.socketpair()
+    ws = server.WebSocket(a)
+    b.sendall(b"".join(masked(1, b"{}") for _ in range(server.MAX_PER_SECOND + 20)))
+    seen = 0
+    while ws.open and seen < 1000:
+        ws.poll()
+        seen += 1
+    check("park-rate-cap", not ws.open, seen)
+    a.close()
+    b.close()
+
+    # The service itself, with a session that lasts 3 s
+    srv, port, work, log = small_service(tmp, "park", minutes=0.05, sessions=3)
+    try:
+        def ends(kind, step=2):
+            w = Browser(port)
+            w.send({"t": "start", "cols": 80, "rows": 24})
+            if w.until("started", 10)[0] is None:
+                return None, 0
+            t = time.time()
+            w.s.settimeout(0.2)
+            frame, sent = {"ping": masked(9), "binary": masked(2, b"x"), "list": masked(1, b"[]")}.get(kind), 0
+            half = masked(1, b'{"t": "in", "d": "abc"}')
+            while time.time() - t < 12:
+                try:   # one frame every 'step' seconds; "half": one byte of a frame every 'step' seconds
+                    w.s.sendall(frame if frame else half[sent:sent + 1])
+                    sent += 1
+                except OSError:
+                    break
+                try:
+                    msg, _ = w.until("end", step)
+                except OSError:
+                    msg = None
+                if msg:
+                    return msg.get("why"), time.time() - t
+            return None, time.time() - t
+        for kind in ("ping", "binary", "list", "half"):
+            why, took = ends(kind)
+            check(f"park-ends-at-limit {kind}", why == "time" and took < 8, (why, took))
+    finally:
+        srv.kill()
+        srv.wait()
+    import shutil
+    shutil.rmtree(work, ignore_errors=True)
+
+    # The line: the visitor at its head sends junk and the two behind it still get their places
+    srv, port, work, log = small_service(tmp, "line", minutes=1, sessions=2)
+    try:
+        first = Browser(port, "X-Forwarded-For: 203.0.113.1\r\n")
+        others = [Browser(port, f"X-Forwarded-For: 203.0.113.{i}\r\n") for i in (2, 3)]
+        first.s.sendall(masked(1, b'{"t": "start"}') + masked(1, b"[]") * 30)   # a start, then only junk
+        time.sleep(0.3)
+        for o in others:
+            o.send({"t": "start"})
+        got = [o.until("started", 15)[0] is not None for o in others]
+        check("park-line-moves", got == [True, True] or sum(got) == 2, got)
+    finally:
+        srv.kill()
+        srv.wait()
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def visitor_installed():
+    """R6-7: with the settings as installed (no trusted proxies), what the visitor's side writes
+    before the web server's own last element never comes back."""
+    import ipaddress
+    import types
+    import server
+    with open(f"{ROOT}/sandbox/install.sh") as f:
+        text = f.read()
+    check("visitor-installed-empty", '"trusted_proxies": []' in text and server.DEFAULTS["trusted_proxies"] == [])
+    me = types.SimpleNamespace(proxies=[ipaddress.ip_network(n) for n in server.DEFAULTS["trusted_proxies"]])
+    who = lambda fwd: server.Service.visitor(me, "127.0.0.1", fwd)  # noqa: E731
+    check("visitor-forged-first", who("1.2.3.4, 173.245.48.7") == "173.245.48.7")
+    check("visitor-forged-many", who("1.2.3.4, 5.6.7.8, 9.9.9.9, 173.245.48.7") == "173.245.48.7")
+    check("visitor-last-plain", who("203.0.113.9") == "203.0.113.9")
+
+
+def access_code(tmp):
+    """R6-13: the code is compared in constant time, a wrong one is logged, and many shut the door."""
+    import types
+    import server
+    lines = []
+    me = types.SimpleNamespace(cfg={"code": "letmein-\u00e9"}, lock=threading.Lock(), wrong=__import__("collections").deque(),
+                               log=lambda **kw: lines.append(kw))
+    try_code = lambda given: server.Service.code_ok(me, given)  # noqa: E731
+    check("code-right", try_code("letmein-\u00e9") is True and lines == [])
+    check("code-wrong", try_code("nope") is False and try_code(None) is False and try_code(["letmein"]) is False
+          and try_code("letmein-\u00e8") is False)
+    check("code-wrong-logged", [l["event"] for l in lines] == ["wrong-code"] * 4 and "nope" not in str(lines), lines)
+    for _ in range(40):
+        try_code("guess")
+    check("code-door-shut", try_code("letmein-\u00e9") is False and len(me.wrong) == server.WRONG_CODES
+          and sum(l["event"] == "code-door-shut" for l in lines) == 1, (len(me.wrong), lines[-2:]))
+    me.wrong = __import__("collections").deque(time.time() - 61 for _ in range(server.WRONG_CODES))
+    check("code-door-opens", try_code("letmein-\u00e9") is True)
+    import inspect
+    check("code-constant-time", "compare_digest" in inspect.getsource(server.Service.code_ok))
+
+
+def origin_rule(tmp):
+    """R6-14: with the host name in the settings, a header the visitor writes does not decide the Origin."""
+    srv, port, work, log = small_service(tmp, "origin", host="example.test")
+    try:
+        check("origin-own-host", Browser(port, "Origin: https://example.test\r\n").status == 101)
+        check("origin-own-host-case", Browser(port, "Origin: https://Example.Test\r\n").status == 101)
+        check("origin-forged-forwarded-host",
+              Browser(port, "Origin: https://evil.example\r\nX-Forwarded-Host: evil.example\r\n").status == 403)
+        check("origin-other", Browser(port, "Origin: https://evil.example\r\n").status == 403)
+        check("origin-none", Browser(port).status == 101)
+    finally:
+        srv.kill()
+        srv.wait()
+    import shutil
+    shutil.rmtree(work, ignore_errors=True)
+
+
 def service(tmp):
     port, mport = 19000 + os.getpid() % 1000, 20000 + os.getpid() % 1000
     work = tempfile.mkdtemp(prefix="osb-", dir="/tmp")  # short: a socket's path has a length limit
@@ -670,6 +1025,10 @@ def service(tmp):
         w.send({"t": "start", "code": "nope"})
         check("service-wrong-code", (w.until("end", 10)[0] or {}).get("why") == "code")
         check("service-foreign-origin", Browser(port, "Origin: https://elsewhere.example\r\n").status == 403)
+        w = Browser(port)
+        w.send({"t": "start", "code": "letmein", "cols": float("inf"), "rows": 30})  # sent as Infinity
+        check("service-infinite-size", w.until("started", 5)[0] is None and os.listdir(work) == [],
+              os.listdir(work))
         a = Browser(port)
         a.send({"t": "start", "code": "letmein", "cols": 100, "rows": 30})
         check("service-started", a.until("started", 20)[0] is not None)
@@ -701,6 +1060,7 @@ def service(tmp):
         check("service-cleans-up", os.listdir(work) == [], os.listdir(work))
         log = open(os.path.join(tmp, "log")).read()
         check("service-log", '"why": "exit", "requests": 2' in log and "hello there" not in log, log)
+        check("service-log-refused", '"event": "refused"' in log, log)
     finally:
         srv.kill()
         mock.kill()
@@ -710,7 +1070,15 @@ def service(tmp):
 
 def main():
     with tempfile.TemporaryDirectory(prefix="osyr-sandbox-") as tmp:
+        visitor_installed()
+        access_code(tmp)
         gate(tmp)
+        gate_limits(tmp)
+        gate_errors(tmp)
+        gate_text(tmp)
+        first_message()
+        parking(tmp)
+        origin_rule(tmp)
         own_names(tmp)
         if os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
             doubles(tmp)
