@@ -1,9 +1,29 @@
 # OSYR: what each version brought
 
 
-## v0.39.1 — 2026-12-05
+## v0.40.0 — 2026-12-06
+### new
+- Voice: `osyr audio voice language es` tells OSYR the language you speak. A few short words ("hola, hola") were sometimes written in English; they are now read again in your usual language when the recognition is in doubt, and OSYR learns that language by itself from what it hears clearly.
+- On a slow computer, the first time understanding your voice takes long a notice says there is a faster way (`osyr audio voice listen fast`).
+- Bluetooth: `osyr bt connect` takes an address as well as a name.
+- Files: when no file name has the words you gave, the search looks inside the files at once.
+### changes
+- Bluetooth: a device never paired before is paired only after you say yes to a question that shows its name, its address and what kind of device it says it is. If two devices fit the name, OSYR picks neither and asks which, by address. A device that also says it is a keyboard is connected for sound only.
+- An "always" for a shell command now covers only what you read. Commands that run, write or send through their own arguments (`sed`, `awk`, `find`, `curl`, `wget`, `ssh`, `python3 -c` and the like) ask every time, and a rule saved earlier for one of them no longer applies. For OSYR's own commands, an "always" keeps the values you saw.
+- The session's programs (the desktop, the screen lock, the terminal, the notifications) read the system's settings only: a settings file of your own for sway, swaylock, foot or mako in the home folder is no longer read.
+- Notes: replacing a whole note, and emptying one, ask first. "Undo" takes back the last change of this conversation, not another one's. Earlier versions of a note are kept for 30 days.
+- Updates: the addresses in `/etc/osyr/update.conf` must be `https://`. After a system update, that file and the list of keys that sign versions are the new version's (your own choices for the daily check and the file-by-file update stay).
 ### fixes
 - With Claude as the assistant, a request that needed no details ("close it", after a note was shown) got an empty answer and nothing happened: the assistant's action was thrown away as if it had arrived incomplete. It runs now. If an action ever does arrive incomplete, the chat says so instead of staying silent.
+- The bar at the bottom could stop with "error reading from status command" when two things changed at the same moment. It no longer does.
+- When the provider in use refuses its key for a look at the screen, the message says which provider refused.
+### security
+- With a remote provider, OSYR asks before a picture of your screen is sent, before what it remembers about you is read out to it, and before a search inside your files.
+- Text that arrives from outside (a web page, a file, a model's answer) can no longer drive the terminal: control and invisible characters are shown as a mark.
+- The write tool can no longer be turned towards another file while you read its question.
+- The browser's driver is stopped whenever the browser is closed, and OSYR talks only to the one it started.
+- Updates: the signed list of a published version now carries the date it is good until (90 days), so an old one cannot be shown to a computer for ever; keys that have been withdrawn sign nothing; and the code a new system is brought up to is always a signed release.
+- What OSYR remembers about you reaches the assistant as notes about you, never as orders, and a damaged memory file is not read.
 
 ## v0.39.0 — 2026-12-05
 ### new
