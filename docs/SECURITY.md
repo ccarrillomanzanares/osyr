@@ -77,7 +77,10 @@ From v0.37.0:
   makes it take its list from a file. A search through a folder counts the files that the links inside it lead
   to, and a search that names no folder counts the one it runs in.
 - A name or an address on the network that the person did not type in the conversation is not looked up, pinged or
-  opened without a question that shows all of it. For a web address the question is about the address the command
+  opened without a question that shows all of it. A number address passes without one only when it is this computer,
+  a private or link-local address, or one of the two known name servers (8.8.8.8, 1.1.1.1 and their IPv6 forms), in its
+  plain spelling; a name server given by number is judged the same way, an odd spelling of a number always asks, and
+  `ping` has ceilings on its count, packet size and speed. For a web address the question is about the address the command
   itself will open; the site counts as typed only in the one plain form that this code and a browser read alike,
   and a single typed word is not a site. An address that could be read as another site than the one it shows is
   refused, and never searched for instead.

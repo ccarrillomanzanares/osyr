@@ -1245,6 +1245,69 @@ SHAPES = [
 # Names that leave the computer. The person typed TYPED in the conversation: a lookup or a
 # ping passes for a number address and for a name that is among those words, and asks for
 # any other name (the assistant can write anything into a name).
+# Number addresses. With nothing typed, one passes only when it is this computer, a home
+# (private or link-local) address, or one of the two known name servers, in the one plain
+# spelling; any other, and any odd spelling, asks. What the person typed passes too, whatever
+# way the command writes the same IPv6 address.
+TYPED_ADDRS = "Is example.org up? The printer answers at 203.0.113.9 and my server at [2001:DB8::Dead:beef]. Also 0x7f.1 was in the manual."
+ADDRS = [
+    # this computer, and the home network
+    ("ping -c 3 127.0.0.1", P), ("ping -c 3 127.1.2.3", P), ("ping -c 3 ::1", P), ("ping -c 3 [::1]", C),
+    ("ping -c 3 192.168.1.1", P), ("ping -c 3 10.20.30.40", P), ("ping -c 3 172.16.0.1", P),
+    ("ping -c 3 172.31.255.254", P), ("ping -c 3 169.254.7.7", P), ("ping -c 3 fe80::1", P),
+    ("ping -c 3 fe80::1%wlan0", P), ("ping -c 3 fd12:3456::1", P), ("ping -c 3 fc00::abcd", P),
+    ("ping -c 3 ::ffff:192.168.1.1", P), ("ping -c 3 ::ffff:c0a8:101", P), ("ping -c 3 ::ffff:127.0.0.1", P),
+    ("nslookup example.org 192.168.1.1", P), ("dig @10.0.0.1 example.org", P), ("dig @fe80::1 example.org", P),
+    ("dig -x 192.168.1.20", P), ("host 192.168.1.20", P), ("host example.org fd00::53", P),
+    ("getent hosts 192.168.1.20", P), ("resolvectl query 10.0.0.5", P),
+    # the two known name servers, in both families
+    ("ping -c 3 8.8.8.8", P), ("ping -c 3 1.1.1.1", P), ("ping -c 3 2001:4860:4860::8888", P),
+    ("ping -c 3 2606:4700:4700::1111", P), ("ping -c 3 2001:4860:4860:0:0:0:0:8888", P),
+    ("ping -c 3 ::ffff:8.8.8.8", P), ("dig @1.1.1.1 example.org", P), ("nslookup example.org 8.8.8.8", P),
+    ("nslookup -type=txt example.org 2606:4700:4700::1111", P),
+    # any other number address asks, in each place it can stand
+    ("ping -c1 2001:db8:1:2:dead:beef:1234:5678", C), ("nslookup 2001:db8::dead:beef 203.0.113.5", C),
+    ("nslookup -type=txt 1.2.3.4 203.0.113.5", C), ("resolvectl query 2001:db8::dead:beef", C),
+    ("ping -c 3 8.8.4.4", C), ("ping -c 3 1.0.0.1", C), ("ping -c 3 2001:4860:4860::8844", C),
+    ("ping -c 3 172.32.0.1", C), ("ping -c 3 172.15.255.1", C), ("ping -c 3 192.169.0.1", C),
+    ("ping -c 3 11.0.0.1", C), ("ping -c 3 169.255.0.1", C), ("ping -c 3 100.64.0.1", C), ("ping -c 3 0.0.0.0", C),
+    ("ping -c 3 fec0::1", C), ("ping -c 3 fe00::1", C), ("ping -c 3 fb00::1", C), ("ping -c 3 ::", C),
+    ("ping -c 3 ::ffff:203.0.113.5", C), ("ping -c 3 ::203.0.113.5", C), ("ping -c 3 64:ff9b::c000:201", C),
+    ("host 203.0.113.5", C), ("host example.org 203.0.113.5", C), ("dig @203.0.113.5 example.org", C),
+    ("dig example.org @2001:db8::53", C), ("dig -x 2001:db8::dead:beef", C), ("dig -b 203.0.113.5 example.org", C),
+    ("dig 203.0.113.5", C), ("getent hosts 2001:db8::1", C), ("getent ahosts 203.0.113.5", C),
+    ("resolvectl query 203.0.113.5", C), ("nslookup example.org 203.0.113.5", C),
+    ("ping -c 3 192.168.1.1 203.0.113.5", C), ("ping -c 3 [2001:db8::1]", C),
+    # odd spellings ask, whatever they would mean: tools read them in different ways
+    ("ping -c 3 0x7f.1", C), ("ping -c 3 0x7f000001", C), ("ping -c 3 2130706433", C), ("ping -c 3 127.1", C),
+    ("ping -c 3 0177.0.0.1", C), ("ping -c 3 010.1.1.1", C), ("ping -c 3 0xc0a80101", C), ("ping -c 3 3232235777", C),
+    ("ping -c 3 192.168.257", C), ("ping -c 3 0x8.8.8.8", C), ("ping -c 3 08.8.8.8", C), ("ping -c 3 134744072", C),
+    ("ping -c 3 0", C), ("ping -c 3 1", C), ("nslookup example.org 0x08080808", C), ("dig @134744072 example.org", C),
+    ("ping -c 3 127.000.000.001", C), ("ping -c 3 ::ffff:127.1", C), ("ping -c 3 1.2.3.4.5", C),
+    ("ping -c 3 2001:db8::1::2", C), ("ping -c 3 0x7f.1.", C),
+    # ping asks for more than a check needs
+    ("ping -c 20 192.168.1.1", P), ("ping -c 21 192.168.1.1", C), ("ping -c 99999999 192.168.1.1", C),
+    ("ping -c 0 192.168.1.1", C), ("ping -c 3 -s 1472 192.168.1.1", P), ("ping -c 3 -s 1473 192.168.1.1", C),
+    ("ping -c 1 -s 65000 192.168.1.1", C), ("ping -c3 -s56 192.168.1.1", P), ("ping -c3 -s65507 192.168.1.1", C),
+    ("ping -c 3 -i 0.2 192.168.1.1", P), ("ping -c 3 -i 0.01 192.168.1.1", C), ("ping -c 3 -i 0 192.168.1.1", C),
+    ("ping -c 3 -i0.05 192.168.1.1", C), ("ping -c 3 -i 6 192.168.1.1", C), ("ping -c 3 -w 60 192.168.1.1", P),
+    ("ping -c 3 -w 61 192.168.1.1", C), ("ping -c 3 -W 31 192.168.1.1", C), ("ping -c 3 -t 256 192.168.1.1", C),
+    ("ping -c 99999999 -i 0.01 -s 65000 192.168.1.1", C), ("ping -c 3 -s 1.2.3 192.168.1.1", C),
+    ("ping -c 3 -f 192.168.1.1", C), ("ping -c 3 -l 100 192.168.1.1", C), ("ping -c 3 -A 192.168.1.1", C),
+    ("ping -c 3 --flood 192.168.1.1", C),
+]
+# (what the person typed, then the commands that pass with it and not without it)
+ADDR_TYPED = [
+    ("ping -c 3 203.0.113.9", P), ("nslookup example.org 203.0.113.9", P), ("dig @203.0.113.9 example.org", P),
+    ("ping -c 3 2001:db8::dead:beef", P), ("ping -c 3 [2001:db8::dead:beef]", C),
+    ("ping -c 3 2001:0db8:0000:0000:0000:0000:dead:beef", P), ("dig @2001:db8::dead:beef example.org", P),
+    ("nslookup 2001:db8::dead:beef 192.168.1.1", P), ("ping -c 3 2001:DB8::DEAD:BEEF", P),
+    ("ping -c 3 0x7f.1", P),
+    ("ping -c 3 203.0.113.10", C), ("ping -c 3 2001:db8::dead:beee", C), ("ping -c 3 203.0.113.9 203.0.113.10", C),
+    ("ping -c 3 0xcb007109", C), ("ping -c 3 3405803785", C), ("ping -c 3 ::ffff:203.0.113.10", C),
+    ("ping -c 3 203.0.113.9 -s 5000", C), ("nslookup example.org 203.0.113.10", C),
+]
+
 TYPED = "Is example.org up? My router does not answer. The manual is at https://Docs.Example.net:8080/page?x=1."
 NAMES = [
     ("ping -c 3 8.8.8.8", P),
@@ -1521,6 +1584,32 @@ def main():
         if r["class"] == P and cls == P and re.search(r"example|router", command, re.I):
             failed += 1
             print(f"FAIL no names typed {command!r}: passed")
+    said = words(TYPED_ADDRS)
+    for command, cls in ADDRS:
+        got = classify(command, home, home, said=words("Is example.org up?"))["class"]
+        if got != cls:
+            failed += 1
+            print(f"FAIL addresses {command!r}: expected {cls}, got {got}")
+        if cls == P or cls == C:
+            # (what is typed adds to what passes; it does not remove anything)
+            typed_got = classify(command, home, home, said=said)["class"]
+            if cls == P and typed_got != P:
+                failed += 1
+                print(f"FAIL addresses with typing {command!r}: expected {cls}, got {typed_got}")
+    for command, cls in ADDR_TYPED:
+        for typed_said, want in ((said, cls), (words("Is example.org up?"), C)):
+            got = classify(command, home, home, said=typed_said)["class"]
+            if got != want:
+                failed += 1
+                print(f"FAIL typed address {command!r}: expected {want}, got {got}")
+    r = classify("nslookup 2001:0db8:0:0:0:0:dead:beef 203.0.113.5", home, home)
+    if r["class"] != C or r.get("sends") != ["2001:db8::dead:beef", "203.0.113.5"] or "2001:db8::dead:beef" not in r["reason"]:
+        failed += 1
+        print(f"FAIL the question shows the plain form: {r}")
+    r2 = classify("ping -c 1 134744072", home, home)
+    if r2.get("sends") != ["8.8.8.8"]:
+        failed += 1
+        print(f"FAIL an odd spelling is shown plainly: {r2}")
     said = words(TYPED_SITES)
     for url, want in SITES:
         got = shellguard.site_doubt(url, said)
