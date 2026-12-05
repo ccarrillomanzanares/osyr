@@ -1,6 +1,18 @@
 # OSYR: what each version brought
 
 
+## v0.38.0 — 2026-12-05
+### security
+- OSYR installed on a disk without encryption asks for your password when the computer starts. With an encrypted disk the session still opens by itself, once per start: after you log out, the password is asked. Running from the USB stick is unchanged.
+- An address given as a number (in `ping`, `dig`, `host`, `nslookup` and the like) passes without a question only when it is this computer, an address of a home network, one you typed, or one of the two well-known name servers (8.8.8.8 and 1.1.1.1). Any other asks, and the question shows the address in its plain form. `ping` asks before sending many packets, large ones, or fast.
+- Updates: a signed version carries its own name inside the signature, and a version signed before the one you have is not offered again. A system update installs the very description it checked. The question before a code update says where the code comes from, and says so when the source is not signed.
+### new
+- OSYR knows which version it is and what each one brought: ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.37.0`).
+### fixes
+- When the assistant presses keys in a program and a dialog is open (a "Save as" box), the keys go to the dialog; before, they went to the main window and nothing was saved. The assistant is also told the window's title as it is after the keys, and whether a window opened or closed.
+### updating from v0.37.0
+- If your disk is not encrypted, the computer asks for your password at the next start: it is the one you chose at the first start.
+
 ## v0.37.0 — 2026-12-05
 ### security
 - This version is the first part of a security review of the whole of OSYR. Most of it is the assistant asking in more places, and OSYR trusting less of what it reads. What protects what, and the limits it has today, is in docs/SECURITY.md.
@@ -59,10 +71,3 @@
 - `osyr ai usage` shows the tokens the assistant has used with each provider and model (today, the last 7 and 30 days), with the local model apart. It counts what this computer sent through OSYR, not other uses of the same API key. The assistant uses it when asked how much has been spent.
 ### fixes
 - The output tokens of an external provider were counted too low, and as 0 when the answer only called a tool: they are now taken from what the provider reports.
-
-## v0.35.2 — 2026-12-01
-### changes
-- The microphone has its own words: `osyr audio mic mute` and `osyr audio mic unmute`. The old `osyr audio mute --mic on|off` works as before, and every answer now says plainly whether the microphone is muted or on.
-- `osyr ui display mode` takes the display and the resolution in either order, and with one external display the name can be left out. When the name is missing or wrong, the answer lists the displays and gives the whole command.
-- The help has a topic on running something on a schedule (cron, timers, reminders), found in English and Spanish words.
-- OSYR's own programs show their names (`osyr-chat`, `osyr-status`…) in the list of processes, instead of all being `python3`: stopping a runaway Python program no longer stops the assistant too.

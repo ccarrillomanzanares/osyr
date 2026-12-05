@@ -57,6 +57,21 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.38.0 — 2026-12-05</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>security</h3>
+<ul><li>OSYR installed on a disk without encryption asks for your password when the computer starts. With an encrypted disk the session still opens by itself, once per start: after you log out, the password is asked. Running from the USB stick is unchanged.</li>
+<li>An address given as a number (in <code>ping</code>, <code>dig</code>, <code>host</code>, <code>nslookup</code> and the like) passes without a question only when it is this computer, an address of a home network, one you typed, or one of the two well-known name servers (8.8.8.8 and 1.1.1.1). Any other asks, and the question shows the address in its plain form. <code>ping</code> asks before sending many packets, large ones, or fast.</li>
+<li>Updates: a signed version carries its own name inside the signature, and a version signed before the one you have is not offered again. A system update installs the very description it checked. The question before a code update says where the code comes from, and says so when the source is not signed.</li></ul>
+<h3>new</h3>
+<ul><li>OSYR knows which version it is and what each one brought: ask the assistant, or run <code>osyr doc changes</code> (an earlier one: <code>osyr doc changes v0.37.0</code>).</li></ul>
+<h3>fixes</h3>
+<ul><li>When the assistant presses keys in a program and a dialog is open (a "Save as" box), the keys go to the dialog; before, they went to the main window and nothing was saved. The assistant is also told the window's title as it is after the keys, and whether a window opened or closed.</li></ul>
+<h3>updating from v0.37.0</h3>
+<ul><li>If your disk is not encrypted, the computer asks for your password at the next start: it is the one you chose at the first start.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.37.0 — 2026-12-05</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>security</h3>
