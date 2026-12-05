@@ -9,3 +9,7 @@
 # osyr-diag upload token: only root and the osyr group (gid 1000). With 0644 any
 # process on the system could read it (DynamicUser services included).
 /etc/osyr/diag.token	f	640	0	1000	-	-	-	-	-
+#
+# /etc/network: Buildroot's own table makes the four folders inside it and leaves this one
+# with whatever mode it gets, which came out as 777 (seen in the published list of files).
+/etc/network	d	755	0	0	-	-	-	-	-

@@ -35,6 +35,10 @@ ad=$(mktemp -d) && mkdir "$ad/f" && echo hello > "$ad/f/a.txt" && (cd "$ad" && z
 rm -rf "$ad"
 [ -z "$(systemctl --failed --no-legend)" ] && pass services-ok || fail services-ok "$(systemctl --failed --no-legend | tr '\n' ' ')"
 [ "$(systemctl is-active sshd)" != active ] && pass sshd-off || fail sshd-off "sshd is running"
+# Nothing of the system is open for writing to every program (only the two folders for temporary files)
+ww=$(S find / -xdev -perm -0002 ! -type l 2>/dev/null | grep -v -x -e /tmp -e /var/tmp | head -20 | tr '\n' ' ')
+[ -z "$ww" ] && [ "$(stat -c '%U %a' /etc/network 2>/dev/null)" = "root 755" ] && pass nothing-open-to-all || \
+    fail nothing-open-to-all "$ww / /etc/network: $(stat -c '%U %a' /etc/network 2>&1)"
 # Firewall: table loaded and input closed by default (output is tested by
 # every check that downloads something from the VPS)
 fw=$(S nft list chain inet osyr input 2>&1)
@@ -71,8 +75,11 @@ fb=$(fc-match -s "DejaVu Sans Mono" family | awk '!s[$0]++' | sed -n 2p)
 
 # --- [factory] The factory password (osyr/osyr): the image as it ships, before the first start -----
 # (the checks that need the password still to be the factory one run only if PW is osyr)
-! grep -q nullok /etc/pam.d/system-auth /etc/pam.d/login && pass factory-pam-no-nullok || \
-    fail factory-pam-no-nullok "$(grep -n nullok /etc/pam.d/system-auth /etc/pam.d/login | tr '\n' ' ')"
+! grep -q nullok /etc/pam.d/system-auth /etc/pam.d/login /etc/pam.d/sudo && pass factory-pam-no-nullok || \
+    fail factory-pam-no-nullok "$(grep -n nullok /etc/pam.d/system-auth /etc/pam.d/login /etc/pam.d/sudo | tr '\n' ' ')"
+# (and no other file lets an empty password in: a package can bring its own, as sudo did)
+! grep -rqE '^auth.*nullok' /etc/pam.d/ && pass pam-no-empty-password || \
+    fail pam-no-empty-password "$(grep -rnE '^auth.*nullok' /etc/pam.d/ | tr '\n' ' ')"
 # libcrypt through ctypes reads the real hash in this image (it is what osyr-install and the boot check use)
 r=$(S python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
 from osyr import factorypw

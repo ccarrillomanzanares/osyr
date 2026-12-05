@@ -500,7 +500,7 @@ finally:
     fb.pwd.getpwuid = real_getpwuid
 
 # --- the image's files --------------------------------------------------------------------------
-for name in ("system-auth", "login"):
+for name in ("system-auth", "login", "sudo"):
     text = open(os.path.join(OVERLAY, "etc", "pam.d", name)).read()
     check(f"pam-{name}-no-nullok", "nullok" not in text, "an empty password would let anyone in")
 sway = open(os.path.join(OVERLAY, "etc", "sway", "config")).read()
