@@ -492,6 +492,9 @@ def main():
     vers = [n for n in os.listdir(vdir)] if os.path.isdir(vdir) else []
     check("versions-are-real-copies", vers and all(not os.path.islink(os.path.join(vdir, v)) for v in vers) and "the secret" not in "".join(
         open(os.path.join(vdir, v)).read() for v in vers), vers)
+    if vers:
+        r = osyr("files", "read", os.path.join(vdir, vers[0]))
+        check("files-do-not-read-the-versions", r.get("code") == "FILES_PRIVATE", r)
     osyr("notes", "delete", "zeta")  # (asks: not confirmed here)
     os.remove(os.path.join(NOTES, "leak.md"))
     pass
