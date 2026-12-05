@@ -854,6 +854,8 @@ def complete_claude(messages, sess):
         print(f"{DIM}[the answer was cut off: it reached the length limit"
               + (f"; the call to {', '.join(rep.cut)} was not complete and did not run" if rep.cut else "")
               + "]" + RESET)
+    elif rep.cut:  # (never a silent nothing: the user must see that something did not run)
+        print(f"{DIM}[the call to {', '.join(str(n) for n in rep.cut)} did not arrive whole and did not run]{RESET}")
     calls = [{"id": x["id"], "name": x["name"], "arguments": json.dumps(x.get("input") or {}, ensure_ascii=False)}
              for x in rep.calls]
     if not calls and c["tokens"] and dt > 0:

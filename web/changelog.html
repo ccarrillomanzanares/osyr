@@ -57,6 +57,13 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.39.1 — 2026-12-05</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>fixes</h3>
+<ul><li>With Claude as the assistant, a request that needed no details ("close it", after a note was shown) got an empty answer and nothing happened: the assistant's action was thrown away as if it had arrived incomplete. It runs now. If an action ever does arrive incomplete, the chat says so instead of staying silent.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.39.0 — 2026-12-05</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>

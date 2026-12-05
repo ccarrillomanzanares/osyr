@@ -395,6 +395,20 @@ def claude_cases():
     check("stream-cut-call", rep.text == "Hi" and rep.calls == [] and rep.cut == ["osyr"] and rep.stop_reason == "max_tokens"
           and claude.counts(rep.usage) == {"prompt_tokens": 105, "tokens": 40, "cache_read_input_tokens": 90,
                                            "cache_creation_input_tokens": 5}, vars(rep))
+    # A tool that takes nothing (notes_hide): its input arrives as one empty piece, and the call is whole
+    ev0 = [{"type": "message_start", "message": {"usage": {"input_tokens": 10, "output_tokens": 1}}},
+           {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t9", "name": "notes_hide",
+                                                                         "input": {}}},
+           {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": ""}},
+           {"type": "content_block_stop", "index": 0},
+           {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 28}},
+           {"type": "message_stop"}]
+    rep0 = claude.read_stream([("data: " + json.dumps(e)).encode() for e in ev0])
+    check("stream-call-with-no-arguments", [(x["name"], x["input"]) for x in rep0.calls] == [("notes_hide", {})]
+          and rep0.cut == [], vars(rep0))
+    rep0 = claude.read_stream([("data: " + json.dumps(e)).encode() for e in ev0[:2] + ev0[3:]])
+    check("stream-call-with-no-pieces", [(x["name"], x["input"]) for x in rep0.calls] == [("notes_hide", {})]
+          and rep0.cut == [], vars(rep0))
     try:
         claude.read_stream([("data: " + json.dumps(e)).encode() for e in ev[:3]])
         check("stream-incomplete", False, "no error")

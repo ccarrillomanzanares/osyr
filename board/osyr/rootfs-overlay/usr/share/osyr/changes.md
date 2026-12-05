@@ -1,6 +1,10 @@
 # OSYR: what each version brought
 
 
+## v0.39.1 — 2026-12-05
+### fixes
+- With Claude as the assistant, a request that needed no details ("close it", after a note was shown) got an empty answer and nothing happened: the assistant's action was thrown away as if it had arrived incomplete. It runs now. If an action ever does arrive incomplete, the chat says so instead of staying silent.
+
 ## v0.39.0 — 2026-12-05
 ### new
 - Notes: the assistant keeps your notes and lists. Say "note down that the dentist is on Thursday at 10:30", "add eggs to the shopping list", "take the milk off", "what's on the list?", "show me the list" (it opens in a window beside the chat), "undo that" or "delete the trip note" (it asks first, and the note goes to a trash). No fixed phrases: ask as you would ask a person. The notes are plain text files in the `Notes` folder of your home. From the terminal: `osyr notes`.
@@ -68,10 +72,3 @@
 ## v0.35.5 — 2026-12-03
 ### fixes
 - The first `osyr box install` after a boot no longer ends in an internal error (the box was made, but OSYR could not note that it had started).
-
-## v0.35.4 — 2026-12-02
-### new
-- Claude is reached through Anthropic's own API, with prompt caching: what repeats from one question to the next (the instructions and the conversation so far) is kept by Anthropic for an hour and costs a fraction of the normal price.
-- `osyr ai usage` keeps a daily summary for 3 years and also shows this month and last month, with the cached tokens apart.
-### changes
-- Claude thinks little before simple answers (effort "low"); it can be changed with `effort` in the provider's settings. When Claude declines a request, OSYR says so and does not try another model.

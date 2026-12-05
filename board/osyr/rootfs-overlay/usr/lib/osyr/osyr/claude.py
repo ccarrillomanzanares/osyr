@@ -299,8 +299,10 @@ def read_stream(lines, on_text=None):
             i = ev["index"]
             b = blocks.get(i) or {}
             if b.get("type") == "tool_use" and i in partial:
+                # (a tool that takes nothing arrives as one empty piece: it is whole, not cut)
+                piece = partial.pop(i)
                 try:
-                    b["input"] = json.loads(partial.pop(i)) if partial.get(i, "").strip() else {}
+                    b["input"] = json.loads(piece) if piece.strip() else {}
                 except ValueError:
                     b["_cut"] = True
         elif kind == "message_delta":
