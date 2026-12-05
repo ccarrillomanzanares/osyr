@@ -514,6 +514,20 @@ def main():
     old_updater_case(check)
     release_cases(check)
 
+    # the question before applying says where the code comes from, and that nothing is signed
+    reset()
+    put("home/osyr/.bashrc", BASHRC_V1)
+    os.makedirs(update.STATE, exist_ok=True)
+    q1 = commit("q1", {"etc/osyr/q.conf": b"q1\n"})
+    q2 = commit("q2", {"etc/osyr/q.conf": b"q2\n"})
+    put("etc/osyr/q.conf", b"q1\n")
+    open(update.CURRENT, "w").write(q1 + "\n")
+    for source, want in (("main (unsigned)", "NO SIGNATURE"), ("v9.9.9 (signed)", "Source: v9.9.9 (signed)")):
+        update.fetch = lambda source=source: (q2, "test", source)
+        r = update.code_apply(types.SimpleNamespace(confirm=None, json=True))
+        check(f"question-names-source-{source.split()[0]}", r.code == "CONFIRM_REQUIRED" and want in r.text
+              and ("NO SIGNATURE" in r.text) == ("unsigned" in source), r.text[:200])
+
     # --- the image build and the session call --------------------------------------------------
     pb = open(os.path.join(ROOT, "board/osyr/post-build.sh")).read()
     check("post-build-installs-skel-into-home", "usr/share/osyr/skel" in pb and "/home/osyr/" in pb)

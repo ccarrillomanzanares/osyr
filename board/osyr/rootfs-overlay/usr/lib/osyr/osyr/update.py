@@ -422,6 +422,9 @@ def code_apply(args):
     token = token_for(new, steps)
     if args.confirm != token:
         lines = summary(new, steps, image, commits, base_ok)
+        # Where it comes from is part of the question, not only of 'check'
+        lines.insert(0, f"Source: {branch}" + ("" if "(signed)" in branch else
+                                               " -- NO SIGNATURE IS CHECKED on this channel (development only)"))
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print("\n".join(lines))
             if input("Apply these changes? [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
