@@ -869,6 +869,17 @@ def install():
                                     "ls -a ~ | grep -c bash_profile; cat /etc/osyr/install.conf")
                 open(f"{RESULTS}/install-bios.txt", "w").write(out)
                 report("install-root-on-disk", re.search(r"^/dev/vda2$", out, re.M) is not None, out[-300:])
+                # Encrypted: tty1 logged in by itself once (the flag is set, that agetty has --autologin);
+                # after a logout the next getty asks the password (restarted here: the same thing)
+                out = serial_run(s, "ls /run/osyr/autologin-done; ps -eo args | grep '[a]getty.*tty1'; "
+                                    "loginctl list-sessions --no-legend | grep -c tty1; "
+                                    "/usr/lib/osyr/osyr-getty --decide")
+                report("install-encrypted-autologin-once", "/run/osyr/autologin-done" in out
+                       and "--autologin osyr" in out and re.search(r"^password$", out, re.M) is not None, out[-300:])
+                out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' systemctl restart getty@tty1; sleep 2; "
+                                    "ps -eo args | grep '[a]getty.*tty1'; ls /run/osyr/autologin-done")
+                report("install-encrypted-second-login-asks", re.search(r"agetty.*tty1", out) is not None
+                       and "--autologin" not in out and "/run/osyr/autologin-done" in out, out[-300:])
                 report("install-home-encrypted", re.search(r"^/dev/mapper/home ext4$", out, re.M) is not None,
                        out[-300:])
                 report("install-home-copied", re.search(r"^1$", out, re.M) is not None, out[-300:])
@@ -914,6 +925,14 @@ def install():
                                     "ls /etc/crypttab 2>&1")
                 report("install-home-plain", re.search(r"^/dev/vda4 ext4$", out, re.M) is not None
                        and "ENCRYPTED=no" in out and "No such file" in out, out[-300:])
+                # Unencrypted: tty1 does not log in by itself: no flag, an agetty without --autologin
+                # (the console asks "login:"), and no session on tty1
+                out = serial_run(s, "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*tty1'; "
+                                    "echo SESSIONS=$(loginctl list-sessions --no-legend | grep -c tty1); "
+                                    "/usr/lib/osyr/osyr-getty --decide")
+                report("install-plain-asks-password-on-console", "No such file" in out
+                       and re.search(r"agetty.*tty1", out) is not None and "--autologin" not in out
+                       and "SESSIONS=0" in out and re.search(r"^password$", out, re.M) is not None, out[-300:])
             q.kill()
             q.wait()
         if want("update-image"):

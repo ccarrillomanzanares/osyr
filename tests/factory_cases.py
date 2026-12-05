@@ -202,6 +202,24 @@ if factorypw._crypt():
         os.geteuid, sys.argv = real_geteuid, real_argv
     check("install-refuses-factory-password", rc == 1 and "factory password" in err.getvalue(), f"{rc} {err.getvalue()}")
 
+# --- the installer writes what the login reads (usr/lib/osyr/osyr-getty) -------------------------
+for enc in (True, False):
+    r = os.path.join(TMP, f"root-{'enc' if enc else 'plain'}")
+    os.makedirs(os.path.join(r, "etc", "osyr"))
+    open(os.path.join(r, "etc", "fstab"), "w").write("")
+    inst.INSTALL_INFO = "/etc/osyr/install.conf"
+    inst.configure_root(r, 0x1234, "uuid-home", {"model": "M"}, enc)
+    rec = open(os.path.join(r, "etc", "osyr", "install.conf")).read()
+    check(f"install-records-encryption-{enc}", f"ENCRYPTED={'yes' if enc else 'no'}\n" in rec, rec)
+    check(f"install-no-autologin-file-{enc}", not os.path.exists(os.path.join(r, "etc", "systemd")))
+    env = dict(os.environ, OSYR_INSTALL_INFO=os.path.join(r, "etc/osyr/install.conf"),
+               OSYR_FSTAB=os.path.join(r, "etc/fstab"), OSYR_LOGIN_FLAG=os.path.join(r, "flag"))
+    out = subprocess.run(["sh", os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"), "--decide"],
+                         env=env, capture_output=True, text=True).stdout.strip()
+    check(f"install-login-decision-{enc}", out == ("autologin osyr" if enc else "password"), out)
+src = open(os.path.join(OVERLAY, "usr", "bin", "osyr-install")).read()
+check("install-says-password-without-encryption", src.count("You will type your password at every start") >= 2)
+
 # --- the first-start wizard, with a pretend sudo -----------------------------------------------
 BIN = os.path.join(TMP, "bin")
 STATE = os.path.join(TMP, "sudo-state")

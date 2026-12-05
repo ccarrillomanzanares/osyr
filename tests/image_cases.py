@@ -416,6 +416,80 @@ def file_cases(check):
     check("publish-again-changes-nothing", r["copied"] == 0 and r["removed"] == 0 and published(2) and published(3))
 
 
+GETTY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr", "osyr-getty")
+
+
+def getty(root, *args, flag=True):
+    """osyr-getty with its files in root and a pretend agetty that prints what it was given."""
+    fake = os.path.join(root, "agetty")
+    if not os.path.exists(fake):
+        write(root, "agetty", b'#!/bin/sh\necho "AGETTY $*"\n', 0o755)
+    env = dict(os.environ, OSYR_INSTALL_INFO=f"{root}/etc/osyr/install.conf", OSYR_FSTAB=f"{root}/etc/fstab",
+               OSYR_LOGIN_FLAG=f"{root}/run/osyr/autologin-done" if flag else f"{root}/etc/fstab/x/y", OSYR_AGETTY=fake)
+    return subprocess.run(["sh", GETTY, *args], env=env, capture_output=True, text=True).stdout.strip()
+
+
+def login_cases(check):
+    """Who is logged in without a password on tty1 (osyr-getty), and what an image update carries."""
+    def system(name, info, fstab="UUID=x / ext4 defaults 0 1\n"):
+        r = f"{TMP}/login-{name}"
+        write(r, "etc/fstab", fstab.encode())
+        if info is not None:
+            write(r, "etc/osyr/install.conf", info.encode())
+        return r
+    home = "UUID=h /home ext4 defaults 0 2\n"
+    usb = system("usb", None)
+    check("login-usb-automatic", getty(usb, "--decide") == "autologin osyr"
+          and getty(usb, "tty1", "linux") == "AGETTY --autologin osyr --noclear tty1 linux")
+    check("login-usb-every-time", getty(usb, "tty1", "linux").startswith("AGETTY --autologin")
+          and not os.path.exists(f"{usb}/run/osyr/autologin-done"))
+    plain = system("plain", "ENCRYPTED=no\nSLOT=a\n", home)
+    check("login-plain-asks-password", getty(plain, "--decide") == "password"
+          and getty(plain, "tty1", "linux") == "AGETTY --noclear tty1 linux")
+    check("login-plain-no-flag", not os.path.exists(f"{plain}/run/osyr/autologin-done"))
+    enc = system("enc", "ENCRYPTED=yes\nSLOT=a\n", home)
+    check("login-encrypted-first-automatic", getty(enc, "--decide") == "autologin osyr"
+          and getty(enc, "tty1", "linux") == "AGETTY --autologin osyr --noclear tty1 linux"
+          and os.path.exists(f"{enc}/run/osyr/autologin-done"))
+    check("login-encrypted-second-asks", getty(enc, "--decide") == "password"
+          and getty(enc, "tty1", "linux") == "AGETTY --noclear tty1 linux")
+    os.unlink(f"{enc}/run/osyr/autologin-done")  # a new start: /run is empty
+    check("login-encrypted-new-start-automatic", getty(enc, "tty1", "linux").startswith("AGETTY --autologin"))
+    # Whatever is unclear ends in the password, never in nothing
+    nof = system("noflag", "ENCRYPTED=yes\n", home)
+    check("login-flag-unwritable-asks", getty(nof, "tty1", "linux", flag=False) == "AGETTY --noclear tty1 linux")
+    odd = system("odd", "ENCRYPTED=maybe\n", home)
+    check("login-unclear-record-asks", getty(odd, "--decide") == "password")
+    empty = system("empty", "", home)
+    check("login-empty-record-asks", getty(empty, "--decide") == "password")
+    nofile = system("nofile", None, home)  # installed (/home in fstab) but the record is lost
+    check("login-record-lost-asks", getty(nofile, "--decide") == "password")
+    named = system("named", "ENCRYPTED=yes\nLOGIN_USER=ana\n", home)
+    check("login-user-from-record", getty(named, "--decide") == "autologin ana")
+    bogus = system("bogus", "ENCRYPTED=yes\nLOGIN_USER=a b;rm\n", home)
+    check("login-user-bad-name-ignored", getty(bogus, "--decide") == "autologin osyr")
+    # The shipped files: the drop-in runs the script, which is executable
+    drop = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "systemd", "system",
+                             "getty@tty1.service.d", "autologin.conf")).read()
+    check("login-dropin-runs-script", "ExecStart=-/usr/lib/osyr/osyr-getty %I $TERM" in drop
+          and "--autologin" not in drop and os.access(GETTY, os.X_OK))
+    # osyr update image carries the record to the new system: the choice survives
+    for name, mode in (("plain", "password"), ("enc", "autologin osyr")):
+        src, dst = f"{TMP}/mig-{name}-src", f"{TMP}/mig-{name}-dst"
+        info = open(f"{TMP}/login-{name}/etc/osyr/install.conf").read()
+        write(src, "etc/osyr/install.conf", info.encode())
+        write(src, "etc/fstab", home.encode())
+        write(dst, "etc/fstab", b"UUID=n / ext4 defaults 0 1\n")
+        os.makedirs(f"{src}/etc", exist_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            image.migrate(src, dst, "b", None)
+        got = open(f"{dst}/etc/osyr/install.conf").read()
+        check(f"login-migrate-keeps-{name}", "ENCRYPTED=" + ("no" if name == "plain" else "yes") in got
+              and "SLOT=b" in got and getty(dst, "--decide") == mode, got)
+    # the new system's own script (which an update code delivers) reads the same record
+    check("login-record-in-copy-list", "etc/osyr/install.conf" in image.COPY_FILES)
+
+
 def main():
     names, failed = [], []
 
@@ -483,6 +557,7 @@ def main():
         check("new-commit-must-exist", True)
 
     file_cases(check)
+    login_cases(check)
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0

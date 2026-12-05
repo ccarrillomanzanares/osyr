@@ -266,6 +266,9 @@ def install_grub(path, esp, sig, uuid_a, uuid_b):
 
 def configure_root(root, sig, home_uuid, disk, encrypted):
     """Root A knows it is on a disk: /home (encrypted or not) and the installation data."""
+    # Login: with ENCRYPTED=yes the user is logged in automatically once per start (the disk
+    # passphrase stands in front); with ENCRYPTED=no never. /usr/lib/osyr/osyr-getty reads this
+    # file, and 'osyr update image' carries it to the new system, so nothing else records the choice.
     if encrypted:
         open(f"{root}/etc/crypttab", "w").write(
             "# Encrypted /home: systemd-cryptsetup asks for the passphrase on the console at boot.\n"
@@ -435,7 +438,7 @@ def main():
     p.add_argument("--disk", help="disk to install on, e.g. /dev/sda")
     p.add_argument("--confirm", metavar="NAME", help="the disk name again (e.g. sda): confirms erasing it")
     p.add_argument("--passphrase-file", help="file with the passphrase for /home (otherwise it is asked)")
-    p.add_argument("--no-encrypt", action="store_true", help="do not encrypt /home (no passphrase at start-up)")
+    p.add_argument("--no-encrypt", action="store_true", help="do not encrypt /home (the password is asked at every start; no automatic login)")
     args = p.parse_args()
 
     if args.list:
@@ -507,6 +510,7 @@ def main():
 
     if args.no_encrypt:
         passphrase = None
+        print("Your files will NOT be encrypted. You will type your password at every start.")
     elif args.passphrase_file:
         passphrase = open(args.passphrase_file).read().rstrip("\n")
         if len(passphrase) < MIN_PASSPHRASE:
@@ -514,7 +518,8 @@ def main():
             return 1
     elif not ask_encrypt():
         passphrase = None
-        print("Your files will NOT be encrypted.")
+        print("Your files will NOT be encrypted. Anyone who takes this computer will be able to read them.")
+        print("You will type your password at every start (no automatic login without encryption).")
     else:
         passphrase = ask_passphrase()
         if not passphrase:
@@ -536,7 +541,7 @@ def main():
         return 1
     print(f"\nOSYR is installed on {disk['name']} ({(time.time() - t0) / 60:.0f} min).")
     print("Turn the computer off, remove the USB and turn it on"
-          + (": it will ask for the passphrase." if passphrase else "."))
+          + (": it will ask for the passphrase." if passphrase else ": it will ask for your password."))
     return 0
 
 

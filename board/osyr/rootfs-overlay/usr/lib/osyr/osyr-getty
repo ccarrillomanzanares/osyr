@@ -1,0 +1,49 @@
+#!/bin/sh
+# OSYR — starts the console login on tty1 (getty@tty1.service.d/autologin.conf).
+# It decides whether the user is logged in without a password, then execs agetty:
+#   - running from the USB stick (no installation record, no /home in fstab): automatic
+#     login at every start, as always.
+#   - installed with an encrypted /home: automatic login ONCE per start. The disk
+#     passphrase already stood in front. The flag below lives in /run (gone at each
+#     start): after a logout, or a session that ended, the next getty asks the password.
+#   - installed without encryption: never automatic; the person types the password.
+# Anything unclear (unreadable record, flag that cannot be written) ends in the plain
+# login prompt, never in a console without one. A person who has forgotten the password
+# starts the USB stick, or the recovery entry of the boot menu.
+# Usage: osyr-getty <tty> <term>.  osyr-getty --decide prints "autologin <user>" or
+# "password" and changes nothing (tests, osyr-hwtest).
+INFO=${OSYR_INSTALL_INFO:-/etc/osyr/install.conf}
+FSTAB=${OSYR_FSTAB:-/etc/fstab}
+FLAG=${OSYR_LOGIN_FLAG:-/run/osyr/autologin-done}
+AGETTY=${OSYR_AGETTY:-/sbin/agetty}
+LOGIN_USER=osyr   # the one place that names the user who logs in; install.conf may say LOGIN_USER=
+
+installed=no
+[ -e "$INFO" ] && installed=yes
+grep -qE '^[^#]*[[:space:]]/home[[:space:]]' "$FSTAB" 2>/dev/null && installed=yes
+
+MODE=autologin
+WHO=$LOGIN_USER
+if [ "$installed" = yes ]; then
+    MODE=password
+    # only an explicit "ENCRYPTED=yes" keeps the automatic login
+    if grep -qx 'ENCRYPTED=yes' "$INFO" 2>/dev/null; then
+        u=$(sed -n 's/^LOGIN_USER=\([a-z_][a-z0-9_-]*\)$/\1/p' "$INFO" 2>/dev/null | tail -n 1)
+        [ -n "$u" ] && WHO=$u
+        [ -e "$FLAG" ] || MODE=autologin
+    fi
+fi
+
+if [ "$1" = "--decide" ]; then
+    [ "$MODE" = autologin ] && echo "autologin $WHO" || echo password
+    exit 0
+fi
+
+if [ "$MODE" = autologin ] && [ "$installed" = yes ]; then
+    # the flag is written before the login: if it cannot be, ask the password
+    { mkdir -p "$(dirname "$FLAG")" && : > "$FLAG"; } 2>/dev/null || MODE=password
+fi
+if [ "$MODE" = autologin ]; then
+    exec "$AGETTY" --autologin "$WHO" --noclear "$@"
+fi
+exec "$AGETTY" --noclear "$@"

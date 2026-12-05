@@ -192,6 +192,18 @@ The installer offers to encrypt the person's files (`/home`, LUKS2) and recommen
 characters or more, is asked at every start. The system partition is not encrypted, and nothing verifies the
 system when it starts.
 
+Who is logged in at the console (from v0.38.0). On the USB stick the user is logged in by itself at every start,
+as before. On a disk installed without encryption nobody is: the person types their password at every start, and
+the installer says so before it begins. On an encrypted disk the first login after the disk passphrase is
+automatic, and only that one: the flag `/run/osyr/autologin-done` is made then and goes away at the next start,
+so after a logout, or a session that ended, the console asks for the password. The choice is `ENCRYPTED=` in
+`/etc/osyr/install.conf`, which `osyr update image` carries to the new system and `osyr update code` never
+touches; `/usr/lib/osyr/osyr-getty` reads it. Anything unclear (a lost record, a flag that cannot be written)
+ends in the password prompt. The installer refuses the factory password, so the password asked is the one the
+person chose at the first start. Forgotten, it is not recoverable from the console; the person starts the USB
+stick and takes the files from the disk (unencrypted) or reinstalls. The lock screen and `sudo` are unchanged.
+Later, several users: the login user is one variable in that script, `LOGIN_USER=` in the record can override it.
+
 ### 8. The screen lock
 
 The screen locks after twenty minutes without use (a setting) and always before suspending. From v0.37.0 the
