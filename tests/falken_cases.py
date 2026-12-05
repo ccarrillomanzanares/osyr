@@ -465,6 +465,37 @@ def main():
     r2 = osyr("notes", "delete", "diario", "--confirm", token)
     check("confirm-the-token-itself-still-works", r2.get("ok") is True and note("diario") is None, r2)
 
+    # --- A link in the notes folder is not followed ------------------------------------------------
+    outside = os.path.join(HOME, "outside")
+    os.makedirs(outside, exist_ok=True)
+    secret = os.path.join(HOME, "secret.txt")
+    with open(secret, "w") as fh:
+        fh.write("the secret 8841\n")
+    os.symlink(secret, os.path.join(NOTES, "leak.md"))
+    r, g = osyr("notes", "list"), osyr("notes", "get", "leak")
+    f_ = osyr("notes", "find", "8841")
+    check("link-is-not-a-note", "leak" not in json.dumps(r) and "the secret" not in json.dumps([r, g, f_]) and not g.get("ok"), (r, g, f_))
+    osyr("notes", "create", "Zeta", "--text=first")
+    os.makedirs(os.path.join(NOTES, ".versions"), exist_ok=True)
+    os.symlink(outside, os.path.join(NOTES, ".versions", "zeta"))
+    r = osyr("notes", "add", "zeta", "--text=second")
+    check("version-folder-link-is-not-followed", not os.listdir(outside) and not r.get("ok") and "second" not in (note("zeta") or ""), (r, os.listdir(outside)))
+    os.remove(os.path.join(NOTES, ".versions", "zeta"))
+    os.symlink(secret, os.path.join(NOTES, "zeta.md.tmp"))
+    with open(secret) as fh:
+        before = fh.read()
+    r = osyr("notes", "add", "zeta", "--text=third")
+    with open(secret) as fh:
+        after = fh.read()
+    check("planted-temp-link-is-not-written-through", r.get("ok") and before == after and "third" in note("zeta"), (r, after))
+    vdir = os.path.join(NOTES, ".versions", "zeta")
+    vers = [n for n in os.listdir(vdir)] if os.path.isdir(vdir) else []
+    check("versions-are-real-copies", vers and all(not os.path.islink(os.path.join(vdir, v)) for v in vers) and "the secret" not in "".join(
+        open(os.path.join(vdir, v)).read() for v in vers), vers)
+    osyr("notes", "delete", "zeta")  # (asks: not confirmed here)
+    os.remove(os.path.join(NOTES, "leak.md"))
+    pass
+
     host.write_view_request("notes", {"close": True})
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
