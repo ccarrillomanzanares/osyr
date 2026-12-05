@@ -920,3 +920,19 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 - **Number addresses in network commands** (`lib/shellguard.py`): a number address passes without a question only when it is this computer, a home address, one of the two known name servers or one the person typed; a name server given by number is judged the same way; odd spellings ask; `ping` has ceilings. Tests: `tests/shellguard_cases.py`.
 - **No automatic login without encryption** (5 Dec 2026, plan 3.3, decision "a password now, users later"). `getty@tty1` runs `/usr/lib/osyr/osyr-getty`, which decides from `/etc/osyr/install.conf` and `/etc/fstab`: the stick logs in every time; an installed disk with `ENCRYPTED=no` always asks the password; with `ENCRYPTED=yes` the first login is automatic and sets `/run/osyr/autologin-done`, so the next one asks. The installer says so before installing; `osyr update image` already carries `install.conf`, and a test checks the choice survives. Tests: `tests/image_cases.py` (`login_cases`), `tests/factory_cases.py`, and for the booted system `[login]` in `tests/vm-checks.sh` and `install-*` in `tests/run.py` (not run yet: no image could be built). **Several users is a planned feature**, after the server and signing-key work; today `osyr` is named in a few places (listed in the work log) and the login user is one variable in `osyr-getty`.
+
+## v0.40.0 (published 6 Dec 2026) — the interface frozen for training
+
+- **What it brings**: the changelog's entry (web/changelog.html). The security items closed are in
+  `docs/SECURITY.md` (sections 1, 6, 11 and 12); the review's follow-up list is private.
+- **Tested before publishing**: the native tests; in QEMU the sections system, login, desktop, names (with
+  `bar-survives-redraws`), bluetooth, image-signer, update (with `update-address-https-only`), drive, falken,
+  files, browser, idle, hwtest, shell, guard and skel: 165 of 165. Not run: the install and image-update tests
+  (the nightly test).
+- **The change of signing key starts here**: `update-signers` lists the old key, the new one (kept off the build
+  server) and its spare. The next version is signed with the new key and withdraws the old one.
+- **Frozen**: Carlos decided on 5 Dec that the interface the model is trained on is v0.40.0's
+  (`docs/TRAINING-READINESS.md`). A change to the tools, the command list, the prompt or the confirmations
+  after this forces a new baseline.
+- **Found after publishing**: "undo that" after a change made in a conversation's first turn found nothing
+  (`aa25721`, for the next version).

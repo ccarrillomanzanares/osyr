@@ -1065,3 +1065,27 @@ Passes of 10, with Notes / without:
   final, not tuned for by itself. The rest: `notes-show-en` 8, `notes-show-es` 10, `notes-delete-es` 10, the two
   `notes-undo` 10, of 12.
 - Results: `build/bench/gpu-notes-s5-{4B,Q4}-{wordings,old-with,old-without}`.
+
+## 5 Dec 2026 — v0.40.0 measured before publishing (Lambda, 2×A6000, one instance)
+
+The tree of v0.40.0's chat (`10ddf01`, the same chat code as the published `d3c62e7` but for one line of text
+in the look command's error message) against the image root of v0.39.0, with the measurements of 5 Dec:
+the wordings (bench/wordings, 12 variants, 1 run, write tools off) and the older families about notes, lists,
+memory and reminders, with and without the applications (10 variants, 1 run, write tools on). Sessions on the
+VPS, models on the instance (`gpu_2x_a6000`: the A6000 had no capacity; the 4B's llama-server b8117 crashed with a
+CUDA error spread over two cards and was put on the first one). About 0.03 % of the budget.
+
+| | 4B 5 Dec | 4B now | Qwen4 5 Dec | Qwen4 now |
+| --- | --- | --- | --- | --- |
+| Wordings (264) | 237 | 241 | 260 | 252 |
+| Older families, with Notes (70) | 58 | 63 | 61 | 67 |
+| Older families, without (70) | 56 | 53 | 67 | 67 |
+
+- **The Qwen4's eight wordings fewer are one bug, not the model:** `notes-undo` failed 10 times of 24 (the 4B
+  10 too). A change made in a conversation's first turn was recorded with no conversation, because the chat
+  named its conversation only when it first saved it; "undo that" in the next turn looked only for changes of
+  this conversation and found none (`NOTHING_TO_UNDO`). Fixed after v0.40.0 was published (`aa25721`): the
+  conversation is named at its first question.
+- With Notes the 4B gains five (`remember-not-password` now takes a note as a right answer: 7 → 10), the Qwen4
+  six. Without Notes the 4B loses three, within the spread of one run.
+- Results: `build/bench/gpu-m40-{4B,Q4}-{wordings,old-with,old-without}`.
