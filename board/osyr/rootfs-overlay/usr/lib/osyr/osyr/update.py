@@ -115,16 +115,66 @@ class NoRelease(Exception):
     """There is no version signed by a key in update-signers."""
 
 
+RELEASE = os.path.join(STATE, "release")   # the signed release applied last: "name date" (root's file)
+verified = {}                              # the release fetch() last accepted: {"tag", "date"}
+
+
+def tag_inside(tag):
+    """(name, date) written inside the signed tag itself, or (None, 0) if it is not a tag object.
+    The name of a ref is whatever the server says; these two are under the signature."""
+    p = subprocess.run(["git", "-C", SRC, "cat-file", "tag", f"refs/tags/{tag}"], capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    name, date = None, 0
+    if p.returncode == 0:
+        for line in p.stdout.decode(errors="replace").split("\n\n", 1)[0].splitlines():
+            if line.startswith("tag "):
+                name = line[4:].strip()
+            elif line.startswith("tagger "):
+                parts = line.rsplit(" ", 2)
+                date = int(parts[1]) if len(parts) == 3 and parts[1].isdigit() else 0
+    return name, date
+
+
+def applied_release():
+    """(name, date) of the signed release applied last, or (None, 0)."""
+    try:
+        name, date = open(RELEASE).read().split()
+        return name, int(date)
+    except (OSError, ValueError):
+        return None, 0
+
+
 def verified_tag():
-    """The highest v* tag with a valid signature (key in update-signers)."""
+    """The highest v* tag with a valid signature (key in update-signers) whose signed text names
+    that same version. A release signed before the one applied last is never given: a server
+    cannot offer an old version again, under its own name or under a higher one."""
     tags = git("tag", "-l", "v*", "--sort=-v:refname").split()
+    have, floor = applied_release()
     for tag in tags:
         p = subprocess.run(["git", "-C", SRC, "-c", "gpg.format=ssh",
                             "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", "verify-tag", tag],
                            capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
-        if p.returncode == 0:
-            return tag
+        if p.returncode != 0:
+            continue
+        name, date = tag_inside(tag)
+        if name != tag:
+            continue   # a signed tag served under another name
+        if date < floor:
+            raise NoRelease(f"the newest signed release offered ({tag}) was signed before the one "
+                            f"installed ({have})")
+        verified.update(tag=tag, date=date)
+        return tag
     raise NoRelease(f"none of {len(tags)} tag(s) is signed by a key in {SIGNERS}")
+
+
+def record_release():
+    """After a release was applied: its name and date become the floor for the next ones."""
+    if verified.get("tag"):
+        os.makedirs(STATE, exist_ok=True)
+        tmp = RELEASE + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(f"{verified['tag']} {verified['date']}\n")
+        os.replace(tmp, RELEASE)
 
 
 def fetch():
@@ -143,6 +193,7 @@ def fetch():
             raise RuntimeError(p.stderr.decode(errors="replace").strip())
     git("remote", "set-url", "origin", repo)
     git("fetch", "--quiet", "--tags", "--force", "origin", branch)
+    verified.clear()
     if channel == "main":
         return git("rev-parse", "FETCH_HEAD").strip(), repo, f"{branch} (unsigned)"
     tag = verified_tag()
@@ -407,6 +458,7 @@ def code_apply(args):
         os.unlink(os.path.join(ROOT, s["path"]))
     with open(CURRENT, "w") as f:
         f.write(new + "\n")
+    record_release()
 
     touched = [s["path"] for k in ("update", "add", "remove") for s in steps[k]]
     hint, live_lines = go_live(touched)

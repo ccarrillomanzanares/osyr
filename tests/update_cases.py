@@ -108,6 +108,51 @@ def reset():
     os.makedirs(SYS)
 
 
+def release_cases(check):
+    """Signed releases: the name inside the signature is the one that counts, and none goes back."""
+    key = os.path.join(TMP, "relkey")
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+    pub = open(key + ".pub").read().split()
+    os.makedirs(os.path.dirname(update.SIGNERS), exist_ok=True)
+    with open(update.SIGNERS, "w") as f:
+        f.write(f'release@test namespaces="git" {pub[0]} {pub[1]}\n')
+
+    def tag(name, commit, when, sign=True):
+        env = dict(os.environ, GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="release@test",
+                   GIT_COMMITTER_DATE=f"{when} +0000")
+        subprocess.run(["git", "-C", SRC, "-c", "gpg.format=ssh", "-c", f"user.signingkey={key}", "tag",
+                        "-s" if sign else "-a", "-m", name, name, commit], check=True, capture_output=True, env=env)
+
+    def offered():
+        try:
+            return update.verified_tag()
+        except update.NoRelease as e:
+            return f"refused: {e}"
+
+    first, second = git("rev-list", "--max-parents=0", "HEAD").split()[0], git("rev-parse", "HEAD")
+    for t in git("tag", "-l", "v*").split():
+        git("tag", "-d", t)
+    shutil.rmtree(update.STATE, ignore_errors=True)
+    tag("v1.0.0", first, 1700001000)
+    tag("v1.1.0", second, 1700002000)
+    tag("v1.2.0", second, 1700003000, sign=False)
+    check("release-highest-signed", offered() == "v1.1.0", offered())
+    check("release-inside", update.tag_inside("v1.1.0") == ("v1.1.0", 1700002000), update.tag_inside("v1.1.0"))
+    # the old release served under a higher name: the signature is good, the name inside is not that one
+    git("update-ref", "refs/tags/v9.0.0", git("rev-parse", "refs/tags/v1.0.0"))
+    check("release-other-name-skipped", offered() == "v1.1.0", offered())
+    update.record_release()
+    check("release-recorded", update.applied_release() == ("v1.1.0", 1700002000), update.applied_release())
+    # the server takes the new release away: the old one is not offered in its place
+    git("tag", "-d", "v1.1.0")
+    check("release-never-back", offered().startswith("refused:") and "v1.0.0" in offered(), offered())
+    tag("v1.3.0", second, 1700004000)
+    check("release-newer-still-taken", offered() == "v1.3.0", offered())
+    for t in git("tag", "-l", "v*").split():
+        git("tag", "-d", t)
+    shutil.rmtree(update.STATE, ignore_errors=True)
+
+
 OLD_TAG = "v0.36.0"  # the last release: the updater installed systems run when they take this change
 OLD_RUN = """
 import os, sys, types
@@ -467,6 +512,7 @@ def main():
                   and res[".bash_profile"] == "current")
 
     old_updater_case(check)
+    release_cases(check)
 
     # --- the image build and the session call --------------------------------------------------
     pb = open(os.path.join(ROOT, "board/osyr/post-build.sh")).read()
