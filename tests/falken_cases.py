@@ -239,17 +239,20 @@ def main():
           and all(set(v) <= {"type", "description", "enum"} for v in add["parameters"]["properties"].values())
           and tools["notes_show"]["parameters"]["required"] == [] and tools["notes_undo"]["parameters"]["properties"] == {},
           add)
-    check("tool-order", [t["function"]["name"] for t in chat.TOOLS][:2] == ["osyr", "notes_find"],
-          [t["function"]["name"] for t in chat.TOOLS])
+    order = [t["function"]["name"] for t in chat.TOOLS]  # osyr, then the applications' tools (Agenda's, Notes')
+    check("tool-order", order[0] == "osyr" and order[1:1 + len(chat.APPLICATION_TOOLS)]
+          == [t["function"]["name"] for t in chat.APPLICATION_TOOLS]
+          and [n for n in order if n.startswith("notes_")][0] == "notes_find", order)
     check("tool-leaves-the-plumbing-out", not {"notes_revert", "notes_state", "notes_browse"} & set(tools))
     check("osyr-tool-says-nothing-of-the-applications", "notes" not in desc and "<text>" not in text_field, desc[-300:])
     # The chat knows no application: the tools it names come from what the applications declare
     rest = chat.SYSTEM
-    for c in ("(notes_...)", "(notes_find)", "(notes_show)", chat.APP_NOTES[0] if chat.APP_NOTES else "-"):
+    for c in ("(agenda_..., notes_...)", "(agenda_find, notes_find)", "(agenda_show, notes_show)",
+              *(chat.APP_NOTES or ["-"])):
         check("system-prompt-names-" + c.split(":")[0][:22].strip("()"), c in rest, chat.SYSTEM[-900:])
         rest = rest.replace(c, "")
-    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM
-          and "notes" not in rest.lower().replace("note or write", ""), rest[-900:])
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 2
+          and "notes" not in rest.lower().replace("note or write", "") and "agenda" not in rest.lower(), rest[-900:])
     # What an application says of a capability ('notes.get') reaches the model as the name of its tool
     check("system-prompt-spells-the-tools", "notes_get" in chat.SYSTEM and "notes.get" not in chat.SYSTEM, chat.SYSTEM[-500:])
     check("tool-names-only-of-known-capabilities", chat.tool_names("Use notes.show, not notes.md nor other.show nor xnotes.show; notes.get.")
@@ -617,10 +620,11 @@ def main():
         check("one-tool-says-each-action", "\n- add note text [after]: add text to a note there is" in notes.get("description", "")
               and notes["description"].startswith("The user's notes and lists.")
               and "\n- undo: take back the last change made in notes" in notes["description"], notes.get("description"))
-        check("one-tool-order", [t["function"]["name"] for t in chat.TOOLS][:2] == ["osyr", "notes"])
-        size = (len(json.dumps(chat.APPLICATION_TOOLS)), len(json.dumps(each.APPLICATION_TOOLS)))
+        check("one-tool-order", [t["function"]["name"] for t in chat.TOOLS][:3] == ["osyr", "agenda", "notes"])
+        size = (len(json.dumps([t for t in chat.APPLICATION_TOOLS if t["function"]["name"] == "notes"])),
+                len(json.dumps([t for t in each.APPLICATION_TOOLS if t["function"]["name"].startswith("notes_")])))
         check("one-tool-is-less-than-half", size[0] * 2 < size[1], size)
-        check("one-tool-system-prompt", "(notes): give it the action" in chat.SYSTEM and "notes action=find" in chat.SYSTEM
+        check("one-tool-system-prompt", "(agenda, notes): give it the action" in chat.SYSTEM and "notes action=find" in chat.SYSTEM
               and "notes action=show" in chat.SYSTEM and "notes action=get" in chat.SYSTEM and "notes_" not in chat.SYSTEM
               and "notes action=find" in chat.LOOK_HINT, chat.SYSTEM[-900:])
         check("one-tool-names-in-hints", chat.tool_names("Use notes.show, not notes.md; notes.get.")

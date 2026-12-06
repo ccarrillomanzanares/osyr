@@ -62,11 +62,43 @@ def setup(variant):
         if "age_days" in f:
             t = time.time() - float(f["age_days"]) * 86400
             os.utime(path, (t, t))
+    if s.get("agenda"):
+        write_agenda(s["agenda"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+def agenda_app():
+    """The Agenda application of the image (or of the tree the session binds over it)."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or "/usr/lib/falken/apps"
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    spec = importlib.util.spec_from_file_location("bench_agenda_app", os.path.join(apps, "agenda", "agenda_app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def write_agenda(events):
+    """~/Calendar/agenda.ics with the family's appointments, their days read now ("tuesday 17:00" is the next
+    Tuesday from the start of this conversation), by the Agenda's own reader and writer."""
+    app = agenda_app()
+    t0 = app.now()
+    cal = app.Calendar()
+    for k, e in enumerate(events):
+        start, all_day = app.start_of(e["when"], t0)
+        length = app.length_of(e.get("end"), start, all_day, t0)
+        rule = app.rule_of(e.get("repeat"), e.get("until"), start, all_day, t0)
+        cal.parts.append(("VEVENT", app.new_event(f"bench-{k}@falken", e["title"], start, all_day, length,
+                                                  app.notice_of(e.get("notice")), rule, e.get("place", ""),
+                                                  e.get("text", ""))))
+    os.makedirs(app.agenda_dir(), exist_ok=True)
+    app.save(cal)
 
 
 def tree(root, skip=()):

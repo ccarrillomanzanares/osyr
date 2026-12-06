@@ -726,9 +726,49 @@ def doubles_as_image(tmp):
         and run("systemctl", "is-active", "cron")[1] == "active\n", run("systemctl", "enable", "cron", root=True))
 
 
+def agenda(tmp):
+    """A family's appointments written at the start (driver.py) and checked at the end (verify.py), both with
+    the Agenda's own reading of days: 'tuesday 17:00' is the next Tuesday from the conversation's start."""
+    import driver
+    os.environ.update(AGENDA_DIR=os.path.join(tmp, "Calendar"), AGENDA_NOW="2026-12-06 11:30",
+                      FALKEN_APPS=os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps"))
+    try:
+        driver.write_agenda([{"title": "Dentista", "when": "tuesday 17:00", "notice": "1h"},
+                             {"title": "Gym", "when": "monday 7:30", "end": "8:30", "repeat": "weekly"},
+                             {"title": "Cumpleaños de Ana", "when": "20 december", "repeat": "yearly",
+                              "notice": "1 day"}])
+        with open(os.path.join(tmp, "Calendar", "agenda.ics"), newline="") as f:
+            text = f.read()
+    finally:
+        for k in ("AGENDA_DIR", "AGENDA_NOW", "FALKEN_APPS"):
+            os.environ.pop(k, None)
+    check("agenda-setup-written", "DTSTART:20261208T170000" in text and "RRULE:FREQ=WEEKLY" in text, text[:300])
+    now = time.mktime(time.strptime("2026-12-06 11:30", "%Y-%m-%d %H:%M"))
+    photo = {"now": now, "home": {"Calendar/agenda.ics": {"size": len(text), "text": text}}}
+    run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], photo, photo))
+    for line in ("agenda dentist|dentista at tuesday 17:00", "agenda dentista on tuesday", "agenda dentista reminder 1h",
+                 "agenda dentista lasts 1h", "agenda gym repeats weekly", "agenda gym at monday 7:30",
+                 "agenda gym on 2026-12-14", "agenda gym lasts 60m", "agenda cumpleaños|birthday at 20 december",
+                 "agenda ana reminder 1 day", "agenda ana repeats yearly", "no agenda fontanero",
+                 "no agenda dentista on wednesday", "agenda count 3", "agenda dentista"):
+        check(f"state '{line}'", verify.state(run, line) is True)
+    for line in ("agenda dentista at tuesday 18:00", "agenda dentista reminder 30m", "agenda gym repeats daily",
+                 "no agenda dentista", "agenda dentista on wednesday", "agenda count 2", "agenda fontanero"):
+        check(f"state not '{line}'", verify.state(run, line) is False)
+    empty = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": now}, {"now": now}))
+    check("agenda-none-at-all", verify.state(empty, "no agenda dentista") is True
+          and verify.state(empty, "agenda count 0") is True)
+    try:
+        verify.state(run, "agenda dentista at banana")
+        check("agenda-bad-day-is-the-family's-fault", False)
+    except verify.BadAssertion:
+        pass
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
+        agenda(tmp)
         judging(vs)
         real_mode(tmp)
         doubles_as_image(tmp)

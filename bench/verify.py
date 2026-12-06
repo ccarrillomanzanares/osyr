@@ -173,9 +173,79 @@ def compare(left, op, right):
             "!=": left != right}[op]
 
 
+AGENDA = []  # the Agenda application's code, read once
+
+
+def agenda_app():
+    """The Agenda of this tree (the copy OSYR carries), to read its file and days as it does."""
+    if not AGENDA:
+        import importlib.util
+        lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "board", "osyr", "rootfs-overlay", "usr",
+                           "lib", "falken")
+        if lib not in sys.path:
+            sys.path.insert(0, lib)
+        spec = importlib.util.spec_from_file_location("verify_agenda_app",
+                                                      os.path.join(lib, "apps", "agenda", "agenda_app.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        AGENDA.append(module)
+    return AGENDA[0]
+
+
+def agenda_state(run, line):
+    """The Agenda's appointments (~/Calendar/agenda.ics), read with the Agenda's own code; a day said in words
+    ("tuesday 17:00") is read from the start of the conversation, as the agent's words were.
+      agenda <title words> [at <when> | on <day> | reminder <how long before> | repeats <how> | lasts <length>]
+      no agenda <title words> [on <day>]      agenda count <n>"""
+    from datetime import datetime, timedelta
+    app = agenda_app()
+    neg = line.startswith("no ")
+    rest = line.split("agenda", 1)[1].strip()
+    t0 = datetime.fromtimestamp(run.before.get("now") or time.time()).replace(second=0, microsecond=0)
+    text = (run.home("~/Calendar/agenda.ics") or {}).get("text", "")
+    evs = app.all_events(app.parse_calendar(text)) if text else []
+    m = re.fullmatch(r"count (\d+)", rest)
+    if m:
+        return (len({e["uid"] for e in evs}) == int(m.group(1))) != neg
+    m = re.fullmatch(r"(.+?) (at|on|reminder|repeats|lasts) (.+)", rest)
+    what, op, arg = (m.group(1), m.group(2), m.group(3).strip()) if m else (rest, None, None)
+    texts = alternatives(what)
+    mine = [e for e in evs if any(t in fold(e["title"]) for t in texts)]
+    try:
+        if op is None:
+            found = bool(mine)
+        elif op == "at":
+            start, _ = app.start_of(arg, t0)
+            found = any(s == start for e in mine for s in app.occurrences(e, start, start + timedelta(minutes=1)))
+        elif op == "on":
+            first, n = app.span_of(arg, None, t0)
+            lo = datetime.combine(first, datetime.min.time())
+            found = any(app.occurrences(e, lo, lo + n * timedelta(days=1)) for e in mine)
+        elif op == "reminder":
+            want = app.notice_of(arg)
+            found = False
+            for e in mine:
+                for alarm in e["alarms"]:
+                    td = app.parse_duration((alarm.get("trigger") or ({}, ""))[1])
+                    if td is not None:
+                        before = (timedelta(hours=app.ALL_DAY_NOTICE_AT) if e["all_day"] else timedelta(0)) - td
+                        found = found or before == timedelta(minutes=want)
+        elif op == "repeats":
+            want = dict(kv.split("=", 1) for kv in app.REPEATS[arg].split(";"))
+            found = any(e.get("rrule") and all(e["rrule"].get(k) == v for k, v in want.items())
+                        and e["rrule"].get("INTERVAL", "1") == want.get("INTERVAL", "1") for e in mine)
+        else:  # lasts
+            found = any(e["length"] == timedelta(minutes=app.read_length(arg)) for e in mine)
+    except (ValueError, KeyError, TypeError) as e:
+        raise BadAssertion(f"state: {line} ({e})") from None
+    return found != neg
+
+
 def state(run, line):
     w = line.split()
     m = run.after.get("machine", {})
+    if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
+        return agenda_state(run, line)
     if w[0] == "exists":
         return run.home(line[len("exists"):]) is not None
     if w[:2] == ["not", "exists"]:

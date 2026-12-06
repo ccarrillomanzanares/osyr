@@ -6,6 +6,12 @@ survive a restart: on entering the session, 'osyr remind restore' (sway)
 creates them again, and those that fell due while the computer was off fire
 then, marked as missed.
 
+The Agenda's reminders (the alarms of its events, ~/Calendar/agenda.ics) are told
+the same way: 'osyr remind restore' starts a user timer that every minute runs
+'osyr remind agenda', which asks the Agenda application which ones fall in the
+minutes since the last time. The agenda can change in any way (the agent, another
+program, a copy from a phone): nothing has to be scheduled again.
+
 When (what the user or the agent writes):
   10m, 2h, 1h30m, 45s        after that much time
   "in 10 minutes", "en 10 minutos"
@@ -185,8 +191,94 @@ def restore(args):
     week = (datetime.now() - timedelta(days=7)).strftime(FMT)
     items = [r for r in items if not r.get("done") or r["when"] >= week]
     save(items)
-    return Result(True, "OK", {"rescheduled": redone, "missed": missed},
+    agenda = agenda_app() is not None and agenda_timer()
+    if agenda:
+        agenda_tick()  # the ones missed while the computer was off, now
+    return Result(True, "OK", {"rescheduled": redone, "missed": missed, "agenda": agenda},
                   text=f"{redone} rescheduled, {missed} missed")
+
+
+# --- The Agenda's reminders ---------------------------------------------------------
+
+AGENDA_STATE = os.path.join(os.path.dirname(DATA), "agenda-notices.json")
+AGENDA_UNIT = "osyr-agenda-notices"
+AGENDA_LOOK_BACK = timedelta(days=2)   # after the computer was off, how far back the missed ones are looked for
+AGENDA_MISSED_FOR = timedelta(hours=12)  # a missed one is still told if its appointment began less than this ago
+
+
+def agenda_app():
+    """The Agenda application's code, from the Falken copy OSYR carries (None if it is not there)."""
+    import importlib.util
+    import sys
+    from .falkencli import LIB
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(LIB, "apps")
+    path = os.path.join(apps, "agenda", "agenda_app.py")
+    if not os.path.isfile(path):
+        return None
+    if LIB not in sys.path:
+        sys.path.insert(0, LIB)
+    spec = importlib.util.spec_from_file_location("osyr_agenda_app", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def agenda_tick(args=None, clock=None):
+    """Tells the Agenda's reminders whose time came since the last tick (every minute)."""
+    app = agenda_app()
+    if app is None:
+        return Result(True, "OK", {"told": 0}, text="No agenda.")
+    now = (clock or datetime.now()).replace(second=0, microsecond=0)
+    upto = now + timedelta(minutes=1)  # this whole minute
+    try:
+        with open(AGENDA_STATE) as f:
+            state = json.load(f)
+        last = datetime.strptime(state["last"], FMT)
+        told = set(state.get("told", []))
+    except (OSError, ValueError, KeyError, TypeError):
+        last, told = now, set()
+    if last > upto:  # the clock went back
+        last = now
+    told_now = []
+    for n in app.notices(max(last, now - AGENDA_LOOK_BACK), upto):
+        key = f'{n["id"]} {n["at"]:%Y-%m-%d %H:%M}'
+        if key in told:
+            continue
+        told.add(key)
+        missed = n["at"] < now
+        if missed and n["start"] + AGENDA_MISSED_FOR < now:
+            continue  # long past: no use telling it now
+        announce_agenda(n, missed)
+        told_now.append(key)
+    week = (now - timedelta(days=7)).strftime("%Y-%m-%d")
+    os.makedirs(os.path.dirname(AGENDA_STATE), exist_ok=True)
+    tmp = AGENDA_STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"last": upto.strftime(FMT), "told": sorted(k for k in told if k.split(" ")[1] >= week)}, f)
+    os.replace(tmp, AGENDA_STATE)
+    return Result(True, "OK", {"told": told_now}, text=f"{len(told_now)} told")
+
+
+def announce_agenda(n, missed=False):
+    """An appointment's reminder: on screen, with its day and time, and spoken."""
+    title = n["title"] or "Appointment"
+    notify.send("Agenda" + (" (missed while off)" if missed else ""), f'{title}\n{n["when"]}', "critical",
+                timeout_ms=0)
+    lang = voice.lang_code()
+    start = n["start"]
+    at = "" if (start.hour, start.minute) == (0, 0) else f", {start:%H:%M}"
+    voice.speak(("Recordatorio: " if lang == "es" else "Reminder: ") + title + at, lang, wait=True)
+    time.sleep(0.2)
+
+
+def agenda_timer():
+    """The minute timer of the Agenda's reminders (systemd-run timers do not outlive a restart)."""
+    if subprocess.run(["systemctl", "--user", "-q", "is-active", AGENDA_UNIT + ".timer"]).returncode == 0:
+        return True
+    p = subprocess.run(["systemd-run", "--user", "--quiet", f"--unit={AGENDA_UNIT}", "--on-calendar=*:*:00",
+                        "--timer-property=AccuracySec=5s", "--property=ExitType=cgroup",
+                        "/usr/bin/osyr", "remind", "agenda"], capture_output=True, text=True, timeout=15)
+    return p.returncode == 0
 
 
 def register(sub):
@@ -204,3 +296,4 @@ def register(sub):
     f.add_argument("id")
     f.set_defaults(func=fire)
     s.add_parser("restore", help=argparse.SUPPRESS).set_defaults(func=restore)
+    s.add_parser("agenda", help=argparse.SUPPRESS).set_defaults(func=agenda_tick)

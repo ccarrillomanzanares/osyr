@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""OSYR — the Agenda application in OSYR: its reminders, told by 'osyr remind agenda' (remind.py), and its
+capabilities as osyr commands and as the chat's tools.
+
+Usage: tests/agenda_cases.py     prints the cases that fail; exit code 1 if any.
+The Agenda application itself (the file, the days in words, undo) is tested in the Falken repository
+(tests/test_agenda.py). Nothing is shown or spoken here: the notification and the voice are recorded.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import types
+from datetime import datetime, timedelta
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
+LIB = os.path.join(OVERLAY, "lib", "osyr")
+HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-agenda-"))
+for var in ("NOTES_DIR", "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "OSYR_APP_TOOLS", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
+            "WAYLAND_DISPLAY", "AGENDA_NOW"):
+    os.environ.pop(var, None)
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
+                  AGENDA_DIR=os.path.join(HOME, "Calendar"), FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"),
+                  FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
+                  FALKEN_RUNTIME=os.path.join(HOME, "run"), FALKEN_VIEW_CMD="none")
+sys.dont_write_bytecode = True
+sys.path.insert(0, LIB)
+from osyr import remind  # noqa: E402
+
+FAILED = []
+TOTAL = 0
+shown, spoken, ran = [], [], []
+
+
+def check(name, ok, detail=""):
+    global TOTAL
+    TOTAL += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name}: {detail}")
+
+
+def calendar(*events):
+    """An agenda file with these events: (uid, title, start 'YYYYMMDDTHHMMSS', minutes before, rrule)."""
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:test"]
+    for uid, title, start, before, rule in events:
+        out += ["BEGIN:VEVENT", f"UID:{uid}", f"SUMMARY:{title}", f"DTSTART:{start}"]
+        out += [f"RRULE:{rule}"] if rule else []
+        out += ["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER:-PT{before}M", "END:VALARM"] if before is not None else []
+        out += ["END:VEVENT"]
+    os.makedirs(os.environ["AGENDA_DIR"], exist_ok=True)
+    with open(os.path.join(os.environ["AGENDA_DIR"], "agenda.ics"), "w", newline="") as f:
+        f.write("\r\n".join(out + ["END:VCALENDAR"]) + "\r\n")
+
+
+def tick(at):
+    shown.clear()
+    spoken.clear()
+    return remind.agenda_tick(clock=datetime.strptime(at, "%Y-%m-%d %H:%M"))
+
+
+def forget():
+    if os.path.exists(remind.AGENDA_STATE):
+        os.remove(remind.AGENDA_STATE)
+
+
+def load_chat(**env):
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+        loader.exec_module(module)
+        return module
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def reminders():
+    remind.notify.send = lambda title, body, *a, **kw: shown.append((title, body))
+    remind.voice.speak = lambda text, *a, **kw: spoken.append(text)
+    remind.voice.lang_code = lambda: "es"
+    remind.time.sleep = lambda s: None
+
+    calendar(("d1", "Dentista", "20261208T170000", 60, None), ("g1", "Gym", "20261207T073000", 10, "FREQ=WEEKLY"),
+             ("n1", "No reminder", "20261208T090000", None, None))
+    forget()
+    r = tick("2026-12-08 15:59")
+    check("nothing due yet", r.ok and r.data["told"] == [] and not shown, (r.data, shown))
+    r = tick("2026-12-08 16:00")
+    check("told when its time comes", len(r.data["told"]) == 1 and r.data["told"][0].endswith(" 2026-12-08 16:00")
+          and shown == [("Agenda", "Dentista\nTue 2026-12-08 17:00")], (r.data, shown))
+    check("spoken with its time", spoken == ["Recordatorio: Dentista, 17:00"], spoken)
+    r = tick("2026-12-08 16:00")
+    check("told once", r.data["told"] == [] and not shown, (r.data, shown))
+    r = tick("2026-12-08 16:01")
+    check("not told again a minute later", r.data["told"] == [], r.data)
+    with open(remind.AGENDA_STATE) as f:
+        state = json.load(f)
+    check("the last minute looked at is kept", state["last"] == "2026-12-08 16:02:00", state)
+
+    # The computer was off from Monday morning to Tuesday afternoon
+    forget()
+    tick("2026-12-07 07:00")
+    r = tick("2026-12-08 16:30")
+    check("missed while off, appointment still ahead: told as missed",
+          [t for t, _ in shown] == ["Agenda (missed while off)"] and "Dentista" in shown[0][1], shown)
+    check("missed long ago: not told", not any("Gym" in b for _, b in shown), shown)
+
+    # A repeating one: every week
+    forget()
+    tick("2026-12-14 07:19")
+    r = tick("2026-12-14 07:20")
+    check("a repeating one, its second week", shown == [("Agenda", "Gym\nMon 2026-12-14 07:30")], shown)
+
+    # The clock went back: it does not tell everything again, nor go quiet
+    forget()
+    tick("2026-12-08 16:00")
+    r = tick("2026-12-08 15:00")
+    check("clock back: nothing told twice", not shown, shown)
+    r = tick("2026-12-14 07:20")
+    check("clock back: then on as usual", [b for _, b in shown] == ["Gym\nMon 2026-12-14 07:30"], shown)
+
+    # Without the application
+    old = os.environ["FALKEN_APPS"]
+    os.environ["FALKEN_APPS"] = os.path.join(HOME, "no-apps")
+    try:
+        r = remind.agenda_tick(clock=datetime(2026, 12, 8, 16, 0))
+        check("no agenda application: nothing", r.ok and r.data["told"] == 0, r.data)
+    finally:
+        os.environ["FALKEN_APPS"] = old
+
+    # On entering the session: the minute timer is started (once)
+    real_run = remind.subprocess.run
+
+    def fake_run(argv, *a, **kw):
+        ran.append(list(argv))
+        active = argv[:3] == ["systemctl", "--user", "-q"] and len(ran) > 3
+        return types.SimpleNamespace(returncode=0 if active else (3 if argv[0] == "systemctl" else 0),
+                                     stdout="", stderr="")
+    remind.subprocess.run = fake_run
+    try:
+        ran.clear()
+        remind.restore(None)
+        timer = [a for a in ran if a[0] == "systemd-run"]
+        check("restore starts the minute timer",
+              len(timer) == 1 and "--unit=osyr-agenda-notices" in timer[0] and "--on-calendar=*:*:00" in timer[0]
+              and timer[0][-3:] == ["/usr/bin/osyr", "remind", "agenda"], ran)
+    finally:
+        remind.subprocess.run = real_run
+
+
+def commands():
+    env = dict(os.environ, PYTHONPATH=LIB, AGENDA_NOW="2026-12-06 11:30")
+
+    def osyr(*args):
+        p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
+                           timeout=60, env=env)
+        try:
+            return json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
+
+    os.remove(os.path.join(os.environ["AGENDA_DIR"], "agenda.ics"))
+    r = osyr("agenda", "add", "Cena con Ana", "15 de diciembre a las 21:00", "--notice", "1h")
+    check("osyr agenda add", r.get("ok") and r["data"]["when"] == "Tue 2026-12-15 21:00-22:00", r)
+    r = osyr("agenda", "list", "--day", "15 december")
+    check("osyr agenda list", r.get("ok") and [e["title"] for e in r["data"]["events"]] == ["Cena con Ana"], r)
+    r = osyr("agenda", "delete", "cena")
+    check("osyr agenda delete asks first", r.get("code") == "CONFIRM_REQUIRED" and r.get("confirm"), r)
+
+
+def tools():
+    chat = load_chat()
+    names = {t["function"]["name"] for t in chat.tools_now(True)}
+    want = {"agenda_list", "agenda_find", "agenda_show", "agenda_add", "agenda_change", "agenda_delete",
+            "agenda_undo", "agenda_hide"}
+    check("the chat offers the agenda's capabilities", want <= names, sorted(names))
+    check("not its plumbing", not names & {"agenda_state", "agenda_revert"}, sorted(names))
+    one = load_chat(OSYR_APP_TOOLS="one")
+    tool = next((t for t in one.tools_now(True) if t["function"]["name"] == "agenda"), None)
+    actions = tool and tool["function"]["parameters"]["properties"]["action"]["enum"]
+    check("one tool: agenda with its actions",
+          actions == ["list", "find", "show", "add", "change", "delete", "undo", "hide"], actions)
+
+
+def main():
+    reminders()
+    commands()
+    tools()
+    print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
