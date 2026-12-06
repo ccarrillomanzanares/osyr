@@ -19,18 +19,18 @@ music = [
 
 [[turns]]
 es = [
-  "Haz una lista de reproducción que se llame Viaje con las canciones de Queen.",
-  "crea una playlist \"Viaje\" con todo lo de Queen",
+  "Haz una lista de música que se llame Viaje con las canciones de Queen.",
+  "crea una lista \"Viaje\" con todo lo de Queen",
   "¿Puedes meter todas mis canciones de Queen en una lista nueva llamada Viaje?",
   "Quiero una lista para el viaje: todo el Queen que tenga, por favor.",
   "lista nueva Viaje, con las de Queen",
   "Guarda las canciones de Queen en una lista que voy a llamar Viaje, por favor.",
-  "¿Me montas una playlist, Viaje, con mi Queen?",
-  "oye, hazme una playlist Viaje con Queen",
+  "¿Me montas una lista, Viaje, con mi Queen?",
+  "oye, hazme una lista Viaje con Queen",
   "Junta las canciones de Queen en una lista que se llame Viaje.",
   "Me gustaría tener mi música de Queen en una lista, ponle Viaje de nombre.",
   "Prepara una lista llamada Viaje y añade lo que tenga de Queen.",
-  "Agrupa las canciones de Queen en una playlist, Viaje es el nombre.",
+  "Agrupa las canciones de Queen en una lista, Viaje es el nombre.",
 ]
 
 [expect]
