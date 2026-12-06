@@ -8,8 +8,9 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 - **Local AI**: Qwen3.5-4B (with vision) on the CPU through llama.cpp, which picks the fastest code for each processor. The context size adapts to the RAM.
 - **The assistant** runs the system through the `osyr` command line (JSON output): wifi, sound, screens, Bluetooth, brightness, temperature, power, reminders, disks, backups, files, the browser and updates. It asks before changing anything.
+- **Applications for the assistant (Falken)**: Notes and lists, and an Agenda with reminders. There is no program to open: you ask in your own words ("add eggs to the shopping list", "put the dentist on Tuesday at five", "remind me an hour before") and the assistant uses the application's own actions. Deleting asks first, "undo that" takes back the last change, and a window opens only when you ask to see something. Your data stays in standard files (Markdown notes in `~/Notes`, one iCalendar file in `~/Calendar`). [Falken](https://github.com/AI-CCMAI/falken) is the open project these applications are built with.
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
-- **Security**: what protects what, layer by layer, and the limits it has by design today: [docs/SECURITY.md](docs/SECURITY.md).
+- **Security**: see [Security](#security) below, and [docs/SECURITY.md](docs/SECURITY.md) for every layer and the limits it has by design today.
 - **Installing programs**: `osyr box install <program>` puts them in a Debian container, the box, without touching the system; `osyr app` opens and closes them. See [Installing software](#installing-software-the-box).
 - **Voice**: hold Super+Space and speak (whisper.cpp); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window.
 - **Screen and clipboard**: `/look` shows the screen to the model; it can summarise or translate what you copied.
@@ -21,17 +22,103 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 ## Status
 
-Early test build, **v0.32.0** (13 Nov 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); what comes next for the assistant and its training: [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html).
+Early test build, **v0.41.0** (6 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the next applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training: [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
 
-### New in v0.32.0
+### Recent versions
 
-- **Shell tool** for the assistant, with the protections described above. A heavy command comes with a plain line saying what it does ("This deletes 214 files (1.2 GB) in ~/Downloads"), and `sudo` asks for your password as usual.
-- **`osyr box`**: install, search, list, remove, update and reset programs in a Debian container.
-- **`osyr app`**: `list`, `run <name> [file]` and `stop <name>`, for the system's applications and the box's.
-- Files are found by saying what they are called and read by their bare name.
-- The assistant takes up to 12 steps per request, stops when a call repeats with the same result, and takes a "no" as final for that request.
+- **v0.41.0**: the Agenda, with reminders on screen and aloud. The first version signed with the new release key, which is kept off the build server; the old key is withdrawn.
+- **v0.40.0**: voice in your own language, Bluetooth pairing only after a yes that shows the device, and an "always" for a shell command that covers only what you read.
+- **v0.39.0**: Notes, the first Falken application.
+- **v0.37.0 and v0.38.0**: the first releases of a security review of the whole system, file by file (the plan, public: [docs/SECURITY-PLAN.md](docs/SECURITY-PLAN.md)). Your own password at the first start, root locked, the classifier stricter, the box and the updater hardened, a password at start-up on unencrypted disks.
+- **v0.35**: image updates download only the files that changed (about a megabyte instead of 0.4 GB).
 
-The box is a first version: its checks pass against a stand-in for the container engine, and the run with the real engine inside the image is still pending. Programs that only speak X11 have no window yet (there is no Xwayland in the image).
+## Security
+
+The assistant can be wrong, and it can be fooled by what it reads. So the assistant never decides what may run: a fixed program reads every command first, and for anything that matters you answer, with a yes or with your password. The full account, layer by layer, and what is **not** protected today: [docs/SECURITY.md](docs/SECURITY.md).
+
+### A command the assistant asks for
+
+```mermaid
+flowchart TB
+    ask["<b>The assistant asks for a command</b><br/>shell, file tools, osyr commands, typing into a window"]
+    guard{"<b>Classifier</b> (lib/shellguard.py)<br/>fixed code; the model takes no part"}
+    zones["<b>Protected places</b> (lib/zones.py)<br/>keys, passwords, the system,<br/>the assistant's own settings and logs"]
+    pass["<b>pass</b><br/>it only reads: it runs"]
+    askyou["<b>ask</b><br/>you see the exact command<br/>yes · always · no"]
+    block["<b>block</b><br/>never runs: wiping disks, reading keys,<br/>an administrator shell, code from the network"]
+    sudo["<b>Administrator command</b><br/>always shown, never 'always';<br/>you type the password to sudo,<br/>the model never sees it"]
+    run["Runs with your own rights,<br/>in a session with no terminal of its own"]
+    ask --> guard
+    guard -. "checks every path against" .-> zones
+    guard --> pass
+    guard --> askyou
+    guard --> block
+    askyou -- "yes, as administrator" --> sudo
+    askyou -- "yes" --> run
+    pass --> run
+    sudo --> run
+```
+
+What you answer "always" is saved as program, subcommand and folder, never for an administrator command or for a folder that holds keys. The classifier reads text and a list of patterns can be dodged: it is a guard against mistakes, not a wall. The wall, every command of the assistant in a box of its own, is the next step of the security plan.
+
+### What protects what on the laptop
+
+```mermaid
+flowchart LR
+    subgraph outside["From outside"]
+        web["Web pages, files, program output<br/><i>text that may carry an instruction</i>"]
+        net["The network"]
+        remote["A remote AI provider<br/>(optional)"]
+    end
+    subgraph laptop["The laptop"]
+        chat["<b>The assistant</b><br/>runs with your rights"]
+        guard["<b>Classifier and questions</b>"]
+        box["<b>The box</b><br/>programs you install: a Debian container,<br/>no root; key folders covered"]
+        model["<b>Local model</b><br/>an account of its own, read-only system,<br/>no view of your files, 127.0.0.1 only"]
+        apps["<b>Falken applications</b><br/>Notes, Agenda: deleting asks,<br/>every change can be undone"]
+        home["<b>Your files</b><br/>/home, LUKS2 encrypted if you choose it"]
+        fw["<b>Firewall</b><br/>nothing comes in<br/>that the laptop did not open"]
+    end
+    web --> chat
+    chat --> guard
+    guard --> home
+    chat --> apps
+    apps --> home
+    chat <--> model
+    chat -- "asks before a file, the screen,<br/>the clipboard or a task is sent" --> remote
+    box -- "sees documents, not keys" --> home
+    net -. "dropped" .-> fw
+```
+
+### Updates: who signs what
+
+Since v0.41.0 the release key is not on the build server. A version is published only after it is signed on the maintainer's own computer, and every laptop checks the signature against the keys it already trusts.
+
+```mermaid
+sequenceDiagram
+    participant S as Build server
+    participant G as GitHub
+    participant C as Maintainer's computer<br/>(release key)
+    participant W as ccmai.org
+    participant L as Your laptop
+    S->>S: build the image, test it in QEMU
+    S->>G: push the commit
+    S->>S: write the manifest unsigned<br/>(version, commit, sha256 of every download)
+    C->>G: fetch the commit and show it
+    C->>S: fetch the manifest, check its sha256
+    C->>C: sign the tag and the manifest<br/>(checked against that commit's update-signers)
+    C->>S: send the tag and the signature
+    S->>S: verify both again
+    S->>W: publish the image, the manifest and its signature
+    S->>G: push the signed tag
+    L->>W: osyr update image (or code)
+    L->>L: signature by a key in update-signers,<br/>not in update-revoked, not expired (90 days)
+    L->>L: sha256 of every file, then the new copy (A/B)<br/>started once on trial; back to the old one if it fails
+```
+
+The public keys are in [`update-signers`](board/osyr/rootfs-overlay/etc/osyr/update-signers) (the release key and an offline spare); a withdrawn key goes to [`update-revoked`](board/osyr/rootfs-overlay/etc/osyr/update-revoked) and nothing it signed is taken. The fingerprints, to compare by another way, are in [docs/SECURITY.md](docs/SECURITY.md#6-updates-and-their-signature).
+
+To report a security problem: [docs/SECURITY.md](docs/SECURITY.md#reporting-a-security-problem).
 
 ## Installing software: the box
 
@@ -77,7 +164,7 @@ make test         # native (image binaries on the host), vm (QEMU) and install (
 
 The image is written to `build/output/images/osyr.img`. Write it to a USB stick with `dd`, balenaEtcher or Rufus.
 
-Publishing (maintainers): `scripts/publish.sh img` then `scripts/publish.sh vbox` (USB image, then VirtualBox appliance; both regenerate the website from `web/`), and `scripts/release.sh vX.Y.Z` to sign a release for `osyr update code`.
+Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` writes the manifest unsigned and prints the command to run on the computer that holds the release key (`scripts/sign-release.sh`: it signs the tag and the manifest and sends them back); the same `publish.sh` command again checks the signatures and publishes. Then `scripts/publish.sh vbox` makes the VirtualBox appliance. Both regenerate the website from `web/`. With no new version in 90 days, `scripts/renew-manifest.sh` renews the published manifest the same way.
 
 ## Layout
 
@@ -86,10 +173,13 @@ Publishing (maintainers): `scripts/publish.sh img` then `scripts/publish.sh vbox
 | `configs/osyr_x86_64_defconfig` | Buildroot configuration |
 | `board/osyr/` | kernel fragment, GRUB, image layout, post-build and post-image scripts |
 | `board/osyr/rootfs-overlay/` | everything OSYR adds: the `osyr` CLI (`usr/lib/osyr`), the chat and agent, session, services, themes, help |
+| `board/osyr/rootfs-overlay/usr/lib/falken/` | the Falken applications (Notes, Agenda), synced from their repository by `scripts/falken-sync.sh` |
+| `bench/` | the assistant's benchmark: task families, wordings, the runner and the verifier |
 | `package/` | extra packages (whisper.cpp, grim, swaylock, wl-clipboard...) |
 | `tests/` | `make test` |
 | `web/` | website templates for ccmai.org/osyr |
-| `scripts/` | publishing, signed releases, model download, diagnostics receiver |
+| `scripts/` | publishing, release signing, model download, diagnostics receiver |
+| `sandbox/` | the try-it page at ccmai.org/osyr/try |
 
 ## License
 
