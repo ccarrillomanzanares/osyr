@@ -52,6 +52,12 @@ option), and Agenda ships that way: its 8 tools make the fixed prompt about 6,00
 once at the warm-up and kept; the laptop's context (16K or 32K) holds it. A and B are built before the third
 application (Music and Photos), when the prompt would grow again.
 
+**A and B built (6 Dec).** `OSYR_APP_TOOLS=named` (A) and `choose` (B) in osyr-chat: each application first as
+one small tool, `use_<app>`, and its own tools (the same as the default form's) once the user names it, the model
+calls `use_<app>`, or (B) a short first request, with no tools, picks it (the 35B picked right 6 of 6 on the VPS).
+The benchmark leaves `use_` calls out of its checks. Measured on Lambda (run ab1, 6 Dec: the four forms, the 4B
+and the Qwen4, Notes' and Agenda's wordings families); results here when it ends.
+
 ## Agenda
 
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",

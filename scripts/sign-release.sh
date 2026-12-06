@@ -41,8 +41,8 @@ for c in git ssh scp ssh-keygen; do command -v "$c" >/dev/null 2>&1 || die "$c i
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# sign_manifest REMOTE_PATH SUM [COMMIT VERSION]: fetched, checked and signed into $work/m(.sig)
-sign_manifest() {
+# fetch_manifest REMOTE_PATH SUM [COMMIT VERSION]: fetched and checked into $work/m
+fetch_manifest() {
     scp -q "$HOST:$1" "$work/m" || die "could not fetch $1 from $HOST"
     [ "$(sum256 "$work/m")" = "$2" ] || die "the manifest on the server is not the one it printed (sha256 differs)"
     if [ -n "${3:-}" ]; then
@@ -52,6 +52,10 @@ sign_manifest() {
     say ""
     say "The manifest:"
     grep -E '^(VERSION|COMMIT|IMAGE_SHA256|IMAGE_SIZE|EXPIRES)=' "$work/m" | sed 's/^/    /'
+}
+
+# sign_manifest: $work/m, with the user's yes, into $work/m.sig
+sign_manifest() {
     yes_or_stop "Sign this manifest?"
     ssh-keygen -Y sign -q -f "$KEY" -n osyr-image "$work/m" </dev/tty || die "the manifest could not be signed"
 }
@@ -70,7 +74,8 @@ if [ "${1:-}" = renew ]; then
     git -C "$work/r" fetch -q --depth=1 "$REPO" main || die "could not fetch $REPO"
     git -C "$work/r" show "FETCH_HEAD:$SIGNERS_PATH" > "$work/signers"
     git -C "$work/r" show "FETCH_HEAD:$REVOKED_PATH" > "$work/revoked"
-    sign_manifest osyr/build/renew/osyr.img.xz.manifest "$2"
+    fetch_manifest osyr/build/renew/osyr.img.xz.manifest "$2"
+    sign_manifest
     check_manifest
     scp -q "$work/m.sig" "$HOST:osyr/build/renew/osyr.img.xz.manifest.sig" || die "could not send the signature"
     say "Sent. On the server: scripts/renew-manifest.sh (the same command again) publishes it."
@@ -95,20 +100,26 @@ say "OSYR $VERSION would be this commit:"
 git -C "$work/r" log -1 --format='    %H%n    %s%n    %an, %ad' --date=format:'%Y-%m-%d %H:%M' "$COMMIT"
 say "and the last changes up to it:"
 git -C "$work/r" log --format='    %h %<(70,trunc)%s' "$COMMIT" | head -8
+# The manifest first: the image's sha256 goes inside the tag too, so that GitHub keeps a copy of it
+# that only this computer can write (docs/KEY-STOLEN.md: the hash in two places)
+fetch_manifest "osyr/build/osyr-$short.img.xz.manifest" "$SUM" "$COMMIT" "$VERSION"
+image_sum=$(sed -n 's/^IMAGE_SHA256=//p' "$work/m")
+case "$image_sum" in *[!0-9a-f]*|"") die "the manifest has no IMAGE_SHA256" ;; esac
 yes_or_stop "Sign the tag $VERSION on it?"
 
 # The tag, signed as the commit's author (as scripts/release.sh did on the server)
 GIT_COMMITTER_NAME=$(git -C "$work/r" log -1 --format=%an "$COMMIT")
 GIT_COMMITTER_EMAIL=$(git -C "$work/r" log -1 --format=%ae "$COMMIT")
 export GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
-git -C "$work/r" -c gpg.format=ssh -c user.signingkey="$KEY" tag -s "$VERSION" -m "OSYR $VERSION" "$COMMIT" </dev/tty \
+git -C "$work/r" -c gpg.format=ssh -c user.signingkey="$KEY" tag -s "$VERSION" -m "OSYR $VERSION" \
+    -m "osyr.img.xz sha256 $image_sum (the same as on https://ccmai.org/osyr/: if they differ, do not install)" "$COMMIT" </dev/tty \
     || die "the tag could not be signed"
 git -C "$work/r" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$work/signers" \
     -c gpg.ssh.revocationFile="$work/revoked" verify-tag "$VERSION" >/dev/null 2>&1 \
     || die "the tag's signature does not verify against that commit's update-signers: is $KEY the release key?"
 say "Tag $VERSION signed."
 
-sign_manifest "osyr/build/osyr-$short.img.xz.manifest" "$SUM" "$COMMIT" "$VERSION"
+sign_manifest
 check_manifest
 
 # Both are good: to the server (the signature first; the tag says "ready")

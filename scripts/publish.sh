@@ -232,6 +232,10 @@ EOT
         exit 0
     fi
     verify_signature "$m" || { echo "The manifest's signature is not good: nothing is published" >&2; exit 1; }
+    # the tag carries the image's sha256 too, GitHub's copy of it (sign-release.sh): it must be this image's
+    tag_sum=$(git -C "$ROOT" cat-file tag "$TAG" 2>/dev/null | sed -n 's/^osyr.img.xz sha256 \([0-9a-f]\{64\}\) .*/\1/p')
+    [ -z "$tag_sum" ] || [ "$tag_sum" = "$(sed -n 's/^IMAGE_SHA256=//p' "$m")" ] || \
+        { echo "Tag $TAG names another image (sha256 $tag_sum): nothing is published" >&2; exit 1; }
 }
 
 # verify_signature FILE: FILE.sig is good for a key of update-signers that is not withdrawn

@@ -113,15 +113,22 @@ What the person does by hand:
 2. Download the image again from `https://ccmai.org/osyr/` (`osyr.img.xz` or `osyr.ova`) **on another
    computer**, and compare its sha256 with the hash published in **two places**:
    - the website (`osyr.img.xz.sha256`, and the page);
-   - **ONE MORE PLACE: to be chosen by Carlos.**
+   - GitHub: the version's signed tag (from the version after v0.41.0) says `osyr.img.xz sha256 ...` inside. See it at
+     `https://github.com/ccarrillomanzanares/osyr/releases/tag/vX.Y.Z`, or with
+     `git cat-file tag vX.Y.Z` in a clone. Carlos chose GitHub (6 Dec 2026). The line is written by
+     `sign-release.sh` on his computer, under his signature, not by the server: a thief on the server
+     can push to GitHub with the server's key, but cannot sign a tag without a release key, and a
+     version already published keeps its tag (protect `v*` tags on GitHub so they cannot be moved).
+   - The `.ova` has its hash only on the website.
    Compare with `sha256sum osyr.img.xz`. If the two places differ, or either differs from the file, stop
    and do not install.
 3. Install from that image (a clean install, not an update). Restore documents from a backup made before
    the false update.
 
 Why two places: a thief who controls the server can change the image and the hash on the website
-together. The second place must be somewhere the thief cannot reach with this key or this server. Until
-Carlos picks it, this step is only half protected.
+together. The second place must be somewhere the thief cannot reach with this key or this server. If the
+thief has the key too, a new false version can carry a false hash in both places: compare with a version
+published before the theft, or wait for the withdrawing release.
 
 ## 5. Things the scripts do not support (known gaps)
 
