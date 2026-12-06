@@ -138,10 +138,18 @@ published before the theft, or wait for the withdrawing release.
 - **Highest number wins.** Until a laptop has the withdrawing release, a false tag with a higher number
   beats it. The withdrawing release must be numbered above every false tag; there is no script check
   for that, you must look.
-- **The date inside a tag is the signer's word.** A thief can sign a tag with a far-future date. A laptop
-  that applied it keeps that date as its "floor" (`update.py` `record_release`) and then refuses a genuine
-  release dated earlier ("signed before the one installed"). This is another reason a machine that took a
-  false release must be reinstalled.
+- **The date inside a tag is the signer's word (narrowed on 6 Dec 2026, ships in the next minor version).**
+  A thief can sign a tag with a far-future date; a laptop that applied it would keep that date as its "floor"
+  (`update.py` `record_release`) and then refuse every genuine release dated earlier. Now `verified_tag`
+  refuses any tag dated more than one day (`CLOCK_MARGIN`) after the laptop's clock, so such a date never
+  becomes the floor; the laptop says to check its date and time. What is left: the thief can still push the
+  floor up to about one day ahead (only genuine releases signed within that day are refused), and a laptop
+  whose clock is far ahead accepts a date up to its clock. A laptop that already recorded a floor later than
+  its clock (one that took a false release before this change) is not healed: both `update code` and
+  `update image` refuse and say "set the clock right, or if it is right, reinstall OSYR". That is the
+  reinstall case of this runbook anyway.
+  The image manifest has no date kept as a floor: its `EXPIRES` only ends it. A false manifest with a far
+  `EXPIRES` stays good until a release puts the stolen key in `update-revoked`.
 - `sign-release.sh` finds the commit in the last 200 commits of `main` on GitHub. The withdrawing release
   must be on `main` there.
 - The spare "on paper" must be typed or scanned back into a file. That step has not been tried (section 6).

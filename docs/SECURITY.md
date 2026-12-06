@@ -178,6 +178,11 @@ SSH is off by default; when turned on it takes keys only, and never root.
   laptop refuses it and says the server is out of date, so an old signed version cannot be shown for ever. The
   date is judged against a time never earlier than the installed image's own build. With no new version in 90
   days the publisher renews it (`scripts/renew-manifest.sh`).
+- The date inside the release applied last is the floor: a signed release dated earlier is refused, so an old
+  one cannot be served again. A signed date more than a day after the laptop's clock is refused too, so it never
+  becomes the floor (a stolen key could otherwise date a tag years ahead and block every genuine release after
+  it). The laptop then says to check its date and time; it never takes such a release. A floor already later than
+  the clock is not lowered: the message says to set the clock right or, if it is right, to reinstall.
 - `/etc/osyr/update-revoked` lists keys that no longer sign: both updaters refuse what such a key signed, even if
   `update-signers` still names it.
 - The addresses versions come from (`REPO`, `IMAGE_URL`) are https and nothing else.

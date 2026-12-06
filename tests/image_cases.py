@@ -201,6 +201,12 @@ def file_cases(check):
     else:
         open(image.code.BUILD_INFO, "w").write(info)
     check("list-good-until-tomorrow", image.latest()["VERSION"] == "v9.9.9")
+    # A floor dated far after the clock (a false release taken, or the clock wrong): the message says
+    # so, not "ran out", and the floor stays as it is
+    with open(image.code.RELEASE, "w") as f:
+        f.write(f"v8.0.0 {int(time.time()) + 400 * 86400}\n")
+    check("future-floor-says-clock-or-reinstall", refused(image.latest, word="reinstall"))
+    os.unlink(image.code.RELEASE)
     # A key in the list of withdrawn ones signs nothing any more
     sign(old_format)
     with open(image.code.REVOKED, "w") as f:

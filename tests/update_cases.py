@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -158,6 +159,36 @@ def release_cases(check):
         f.write("# none\n")
     check("release-empty-withdrawn-list", offered() == "v1.3.0", offered())
     os.unlink(update.REVOKED)
+    # A date inside a tag later than the clock (beyond a day) is the signer's word only: such a tag is
+    # not taken, so it never becomes the floor; the person is told to look at the clock
+    now = int(time.time())
+    tag("v1.4.0", second, now + 3 * 86400)
+    try:
+        update.verified_tag()
+        check("release-future-date-refused", False, "taken")
+    except update.BadDate as e:
+        check("release-future-date-refused", "is dated" in str(e) and "clock" in str(e), e)
+    check("release-future-date-not-floor", update.applied_release() == ("v1.1.0", 1700002000),
+          update.applied_release())
+    git("tag", "-d", "v1.4.0")
+    tag("v1.4.0", second, now + 3600)   # an hour ahead: within the margin
+    check("release-slightly-ahead-taken", offered() == "v1.4.0", offered())
+    git("tag", "-d", "v1.4.0")
+    # A floor already far ahead of the clock (a false release taken, or the clock wrong) is not lowered:
+    # the laptop refuses, and says to set the clock or reinstall; code_check shows the clock hint
+    with open(update.RELEASE, "w") as f:
+        f.write(f"v8.0.0 {now + 400 * 86400}\n")
+    check("release-future-floor-refused", offered().startswith("refused:") and "reinstall" in offered(), offered())
+    check("release-future-floor-kept", update.applied_release() == ("v8.0.0", now + 400 * 86400))
+    def bad_date():
+        raise update.BadDate("x")
+    update.fetch = bad_date
+    r = update.code_check(types.SimpleNamespace(json=True))
+    update.fetch = REAL_FETCH
+    check("release-bad-date-hint", r.code == "UPDATE_NO_RELEASE" and "date and time" in (r.hint or ""), r.hint)
+    with open(update.RELEASE, "w") as f:
+        f.write("v1.1.0 1700002000\n")   # a floor recorded by an earlier version: read as before
+    check("release-old-floor-still-works", offered() == "v1.3.0", offered())
     # the address is https and nothing else outside a test system; and the code a new image is
     # brought up to is a signed release whatever the channel says
     with open(update.CONF, "w") as f:

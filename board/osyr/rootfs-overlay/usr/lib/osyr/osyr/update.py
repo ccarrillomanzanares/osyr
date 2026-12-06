@@ -129,6 +129,37 @@ def https_only(name, url):
 
 class NoRelease(Exception):
     """There is no version signed by a key in update-signers."""
+    hint = "There is no signed OSYR release yet."
+
+
+class BadDate(NoRelease):
+    """A signed date later than this computer's clock: the clock is wrong, or the release is false."""
+    hint = ("Check this computer's date and time (they are set from the network once it is online), "
+            "then try again.")
+
+
+# A signed date may be this far ahead of the clock (time zones, a clock a little behind); no more.
+# The date inside a tag is the signer's word: a stolen key could date a tag years ahead, and a laptop
+# that took it as its floor would refuse every genuine release after it (docs/KEY-STOLEN.md section 5).
+CLOCK_MARGIN = 86400
+
+
+def day(t):
+    return time.strftime("%Y-%m-%d", time.gmtime(t))
+
+
+def floor_problem(now=None):
+    """What is wrong with the floor (the date of the release applied last) for this clock, or None.
+    A floor later than the clock means the clock is wrong or that release was false; it is never
+    lowered here: if the clock is right, only a reinstall clears it."""
+    have, floor = applied_release()
+    now = time.time() if now is None else now
+    if floor <= now + CLOCK_MARGIN:
+        return None
+    return (f"the release installed last ({have}) is dated {day(floor)}, later than this computer's clock "
+            f"({day(now)}). If the clock is wrong, set it right and try again. If the clock is right, that "
+            "release was not a genuine OSYR release: reinstall OSYR from a USB made with the image on "
+            "ccmai.org/osyr")
 
 
 RELEASE = os.path.join(STATE, "release")   # the signed release applied last: "name date" (root's file)
@@ -163,9 +194,14 @@ def applied_release():
 def verified_tag():
     """The highest v* tag with a valid signature (key in update-signers) whose signed text names
     that same version. A release signed before the one applied last is never given: a server
-    cannot offer an old version again, under its own name or under a higher one."""
+    cannot offer an old version again, under its own name or under a higher one. Nor one dated
+    more than CLOCK_MARGIN after the clock: its date would become the floor."""
     tags = git("tag", "-l", "v*", "--sort=-v:refname").split()
     have, floor = applied_release()
+    now = time.time()
+    problem = floor_problem(now)
+    if problem:
+        raise BadDate(problem)
     for tag in tags:
         p = subprocess.run(["git", "-C", SRC, "-c", "gpg.format=ssh",
                             "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}",
@@ -180,6 +216,10 @@ def verified_tag():
         if date < floor:
             raise NoRelease(f"the newest signed release offered ({tag}) was signed before the one "
                             f"installed ({have})")
+        if date > now + CLOCK_MARGIN:   # never applied, so never a floor
+            raise BadDate(f"the newest signed release offered ({tag}) is dated {day(date)}, later than "
+                          f"this computer's clock ({day(now)}). If the clock is wrong, set it right and "
+                          "try again. If the clock is right, that release is not genuine and is not taken")
         verified.update(tag=tag, date=date)
         return tag
     raise NoRelease(f"none of {len(tags)} tag(s) is signed by a key in {SIGNERS}")
@@ -327,8 +367,7 @@ def code_check(args):
     try:
         new, repo, branch = fetch()
     except NoRelease as e:
-        return Result(True, "UPDATE_NO_RELEASE", {"error": str(e)},
-                      "There is no signed OSYR release yet.", text=f"No signed release: {e}")
+        return Result(True, "UPDATE_NO_RELEASE", {"error": str(e)}, e.hint, text=f"No signed release: {e}")
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         return fail("UPDATE_FETCH_FAILED", "Check the network with: osyr net status",
                     {"error": str(e)}, text=f"Could not download the OSYR code: {e}")
@@ -425,8 +464,7 @@ def code_apply(args):
     try:
         new, _, branch = fetch()
     except NoRelease as e:
-        return Result(True, "UPDATE_NO_RELEASE", {"error": str(e)},
-                      "There is no signed OSYR release yet.", text=f"No signed release: {e}")
+        return Result(True, "UPDATE_NO_RELEASE", {"error": str(e)}, e.hint, text=f"No signed release: {e}")
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         return fail("UPDATE_FETCH_FAILED", "Check the network with: osyr net status",
                     {"error": str(e)}, text=f"Could not download the OSYR code: {e}")

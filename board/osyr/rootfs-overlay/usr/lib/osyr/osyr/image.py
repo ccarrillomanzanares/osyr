@@ -153,6 +153,9 @@ def expired(m):
         until = calendar.timegm(time.strptime(m.get("EXPIRES", ""), "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         raise ImageError("the signed list of the published version has no date it is good until")
+    problem = code.floor_problem()   # (else today() would be that false date: "ran out" would mislead)
+    if problem:
+        raise ImageError(problem)
     if today() > until:
         raise ImageError(f"the signed list of the published version ran out on {m['EXPIRES'][:10]}: "
                          "what the server shows is out of date, and newer versions may be held back. "
