@@ -113,7 +113,7 @@ sequenceDiagram
     S->>G: push the signed tag
     L->>W: osyr update image (or code)
     L->>L: signature by a key in update-signers,<br/>not in update-revoked, not expired (90 days)
-    L->>L: sha256 of every file, then the new copy (A/B)<br/>started once on trial; back to the old one if it fails
+    L->>L: sha256 of every file, then the new copy (A/B)<br/>started once on trial, back to the old one if it fails
 ```
 
 The public keys are in [`update-signers`](board/osyr/rootfs-overlay/etc/osyr/update-signers) (the release key and an offline spare); a withdrawn key goes to [`update-revoked`](board/osyr/rootfs-overlay/etc/osyr/update-revoked) and nothing it signed is taken. The fingerprints, to compare by another way, are in [docs/SECURITY.md](docs/SECURITY.md#6-updates-and-their-signature).
