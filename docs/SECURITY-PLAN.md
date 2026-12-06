@@ -688,6 +688,8 @@ The widest damage: one false signed update reaches every installed OSYR. Nothing
 
 Write it now, one page: how installed systems are told, which release withdraws the key, how the second key signs it, what a person must do by hand if their system already took a false update. Rehearse once in QEMU.
 
+Written: `docs/KEY-STOLEN.md`, 6 Dec 2026; rehearsal pending.
+
 ### 2.4 Publishing and GitHub · S · [A, checked]
 
 `scripts/publish.sh` checks a good deal before publishing (clean tree at build time, changelog entry, signed tag, commit on `main`, archive test, manifest signature). Gaps: `FORCE=1` skips the clean-tree check and still tags and signs (`publish.sh:72`); the push comes before the manifest is built (`:109` against `:194`); files ignored by git (`models/`, `local/`) never count as "dirty" although `post-build.sh` copies them into the image (2.9).
