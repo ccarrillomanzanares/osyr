@@ -772,6 +772,9 @@ def local_post(path, body, timeout=300):
         return json.load(r)
 
 
+WARM_REMOTE = os.environ.get("OSYR_WARM_REMOTE", "1") != "0"
+
+
 def warm_prefix():
     """Leaves the fixed prompt (system + tools) already processed in the local model.
 
@@ -805,6 +808,29 @@ def warm_prefix():
             pass  # not saved yet (or from another version)
         local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT})
         local_post("/slots/0?action=save", {"filename": name}, timeout=60)
+    except (urllib.error.URLError, OSError, ValueError, KeyError):
+        pass
+
+
+def warm_remote(p):
+    """The same for the user's own llama.cpp server (their 35B): one request of the fixed prompt
+    (system and tools, the same in every chat and with nothing personal: the memory never goes to
+    a remote provider) and a word, so that the server keeps it and the first question reads only
+    itself. On the 35B of a VPS reading those ~6,000 tokens takes minutes; this happens while the
+    user types. Only for a llama.cpp server: an API that bills by the token is not sent anything."""
+    try:
+        if "llama_cpp" not in p:
+            p["llama_cpp"] = aiconf.is_llama_cpp(p)
+        if not p["llama_cpp"]:
+            return
+        body = {"messages": [{"role": "system", "content": system_prompt(False)}, {"role": "user", "content": "."}],
+                "tools": tools_now(False), "max_tokens": 1, "stream": False,
+                "chat_template_kwargs": {"enable_thinking": False}}
+        if p.get("model"):
+            body["model"] = p["model"]
+        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                                     headers=aiconf.headers(p))
+        urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p)).read()
     except (urllib.error.URLError, OSError, ValueError, KeyError):
         pass
 
@@ -866,14 +892,21 @@ class Session:
         self.cwd = os.path.expanduser("~")  # current folder of the shell tool
         self.open_apps = set()  # under OSYR_APP_TOOLS=named or choose: the applications whose tools are given
         self.warm = None        # thread that prepares the fixed prompt in the local model
-        if provider["local"]:
-            self.warm = threading.Thread(target=warm_prefix, daemon=True)
+        self.start_warm()
+
+    def start_warm(self):
+        """The fixed prompt read ahead: the local model's (its saved slot), or the user's own
+        llama.cpp server's."""
+        p = self.provider
+        if p["local"] or (WARM_REMOTE and self.tools):
+            self.warm = threading.Thread(target=warm_prefix if p["local"] else warm_remote,
+                                         args=() if p["local"] else (p,), daemon=True)
             self.warm.start()
 
     def wait_warm(self):
-        # Only the local model shares its slot with the warm-up. A remote provider
-        # does not wait for it (on a slow CPU it takes minutes after /pair).
-        if self.warm is not None and self.provider["local"]:
+        # The first question waits for the warm-up: it reads the same fixed prompt, and two
+        # requests at once on a CPU would only share it, both slower
+        if self.warm is not None:
             self.warm.join()
             self.warm = None
 
@@ -892,9 +925,7 @@ class Session:
             return
         self.provider, self.ctx, self.tools = p, Context(p), True
         dbg("switch", **pinfo(p), n_ctx=self.ctx.n_ctx)
-        if p["local"]:
-            self.warm = threading.Thread(target=warm_prefix, daemon=True)
-            self.warm.start()
+        self.start_warm()
         where = "this computer" if p["local"] else p["url"]
         print(f'{DIM}[now using {p["name"]}: {p.get("model") or "local model"}, {where}]{RESET}')
 

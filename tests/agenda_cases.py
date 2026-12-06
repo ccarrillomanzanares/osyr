@@ -205,6 +205,23 @@ def tools():
         check(f"{form}: use_agenda opens it", out.get("ok") and sess.open_apps == {"agenda"}
               and "agenda_add" in now and "use_agenda" not in now and "use_notes" in now, (out, sorted(now)))
     check("each: no use_ tools", not any(n.startswith("use_") for n in names), sorted(names))
+    # The user's own llama.cpp server gets the fixed prompt ahead (system and tools, nothing personal); an API
+    # that is not llama.cpp gets nothing
+    chat = load_chat()
+    sent = []
+    real = chat.urllib.request.urlopen
+    chat.urllib.request.urlopen = lambda req, **kw: sent.append(json.loads(req.data)) or types.SimpleNamespace(
+        read=lambda: b"{}")
+    chat.memory.prompt_block = lambda: "PERSONAL"
+    try:
+        chat.warm_remote({"local": False, "url": "https://x/v1", "llama_cpp": True})
+        chat.warm_remote({"local": False, "url": "https://y/v1", "llama_cpp": False})
+    finally:
+        chat.urllib.request.urlopen = real
+    check("warm: one request to the llama.cpp server only", len(sent) == 1, sent)
+    check("warm: the fixed prompt and the tools, nothing personal, one token",
+          sent and sent[0]["max_tokens"] == 1 and sent[0]["tools"] == chat.tools_now(False)
+          and sent[0]["messages"][0]["content"] == chat.SYSTEM and "PERSONAL" not in json.dumps(sent[0]), sent[:1])
 
 
 def main():
