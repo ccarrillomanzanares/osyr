@@ -769,10 +769,97 @@ def agenda(tmp):
         pass
 
 
+def music(tmp):
+    """A family's songs written at the start (driver.py, small files with tags; the player started when the
+    family begins with something playing) and the checks of the end (verify.py): what plays, paused, stopped,
+    and the playlists."""
+    import driver
+    home = os.path.join(tmp, "musichome")
+    os.makedirs(home)
+    saved = {k: os.environ.get(k) for k in ("HOME", "FALKEN_APPS", "MUSIC_DIR", "MUSIC_PLAY_CMD", "MUSIC_NO_SYSTEMD",
+                                            "MUSIC_VOLUME_CMD", "MUSIC_STATE", "MUSIC_MEDIA", "XDG_CACHE_HOME",
+                                            "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME")}
+    old_home, old_state = driver.HOME, driver.MUSIC_STATE
+    driver.HOME, driver.MUSIC_STATE = home, os.path.join(home, ".music-bench")
+    os.environ.update(HOME=home, MUSIC_DIR=os.path.join(home, "Music"), MUSIC_MEDIA=os.path.join(home, "none"),
+                      XDG_CACHE_HOME=os.path.join(home, ".cache"), FALKEN_STATE=os.path.join(home, "fstate"),
+                      FALKEN_AUDIT=os.path.join(home, "audit"), FALKEN_RUNTIME=os.path.join(home, "frun"),
+                      FALKEN_APPS=os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps"))
+    try:
+        driver.setup({"setup": {"music": [
+            {"artist": "Joan Manuel Serrat", "album": "Mediterraneo", "title": "Mediterraneo"},
+            {"artist": "Joan Manuel Serrat", "album": "Mediterraneo", "title": "Tio Alberto"},
+            {"artist": "Rosalia", "album": "Motomami", "title": "Saoko"}], "music_playing": "serrat"}})
+        check("music-setup-songs", os.path.exists(os.path.join(home, "Music", "Rosalia", "Motomami", "Saoko.mp3")))
+        check("music-setup-env", os.environ.get("MUSIC_NO_SYSTEMD") == "1" and os.environ.get("MUSIC_VOLUME_CMD") == "none"
+              and "{file}" in os.environ.get("MUSIC_PLAY_CMD", ""))
+        status_file = os.path.join(driver.MUSIC_STATE, "status.json")
+        end = time.time() + 5
+        while time.time() < end and not os.path.exists(status_file):
+            time.sleep(0.05)
+        check("music-setup-playing", os.path.exists(status_file))
+
+        def photo():
+            out = {}
+            for base, _, files in os.walk(home):
+                for n in files:
+                    if n.endswith((".json", ".m3u8")):
+                        path = os.path.join(base, n)
+                        with open(path) as f:
+                            out[os.path.relpath(path, home)] = {"text": f.read()}
+            return {"now": time.time(), "home": out}
+
+        def run_of(p):
+            return verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], p, p))
+        run = run_of(photo())
+        for line in ("music playing serrat", "music playing mediterraneo|tio alberto", "music playing serrat motomami|alberto"):
+            check(f"state '{line}'", verify.state(run, line) is not None)
+        check("state music playing serrat", verify.state(run, "music playing serrat") is True)
+        check("state not music playing rosalia", verify.state(run, "music playing rosalia") is False)
+        check("state not music stopped", verify.state(run, "music stopped") is False)
+        check("state not music paused", verify.state(run, "music paused") is False)
+        paused = photo()
+        st = json.loads(paused["home"][".music-bench/status.json"]["text"])
+        st["paused"] = True
+        paused["home"][".music-bench/status.json"]["text"] = json.dumps(st)
+        check("state music paused", verify.state(run_of(paused), "music paused") is True)
+        # a playlist
+        music_mod = driver.music_app()
+        r = music_mod.playlist("Running", "rosalia")
+        check("music-playlist-made", getattr(r, "ok", False), r)
+        run = run_of(photo())
+        check("state playlist running songs 1", verify.state(run, "playlist running songs 1") is True)
+        check("state not playlist running songs 2", verify.state(run, "playlist running songs 2") is False)
+        check("state no playlist chill", verify.state(run, "no playlist chill") is True)
+        check("state not no playlist running", verify.state(run, "no playlist running") is False)
+        music_mod.control("stop")
+        end = time.time() + 5
+        while time.time() < end and os.path.exists(status_file):
+            time.sleep(0.05)
+        run = run_of(photo())
+        check("state music stopped", verify.state(run, "music stopped") is True)
+        try:
+            verify.state(run, "music banana")
+            check("music-bad-line-is-the-family's-fault", False)
+        except verify.BadAssertion:
+            pass
+    finally:
+        driver.HOME, driver.MUSIC_STATE = old_home, old_state
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        for k in ("MUSIC_PLAY_CMD", "MUSIC_NO_SYSTEMD", "MUSIC_VOLUME_CMD", "MUSIC_STATE"):
+            if saved.get(k) is None:
+                os.environ.pop(k, None)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
         agenda(tmp)
+        music(tmp)
         judging(vs)
         real_mode(tmp)
         doubles_as_image(tmp)

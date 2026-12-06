@@ -64,6 +64,13 @@ def setup(variant):
             os.utime(path, (t, t))
     if s.get("agenda"):
         write_agenda(s["agenda"])
+    if s.get("music"):
+        write_music(s["music"])
+        if s.get("music_playing"):
+            # the family starts with something playing ("skip to the next one"): started by the application itself
+            r = music_app().play(s["music_playing"])
+            if not getattr(r, "ok", False):
+                print("music_playing did not start:", r, file=sys.stderr)
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -100,6 +107,48 @@ def write_agenda(events):
                                                   e.get("text", ""))))
     os.makedirs(app.agenda_dir(), exist_ok=True)
     app.save(cal)
+
+
+MUSIC_STATE = os.path.join(HOME, ".music-bench")   # where the player's status.json is (outside OWN: it is photographed)
+
+
+def id3(title, artist, album):
+    """The bytes of a small fake MP3: an ID3v2.3 tag and a frame of silence (nothing here is ever decoded)."""
+    import struct
+    body = b""
+    for fid, text in (("TIT2", title), ("TPE1", artist), ("TALB", album)):
+        data = b"\x01" + text.encode("utf-16")
+        body += fid.encode() + struct.pack(">I", len(data)) + b"\x00\x00" + data
+    n = len(body)
+    return (b"ID3" + bytes([3, 0, 0]) + bytes([(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127])
+            + body + b"\xff\xfb" + b"\x00" * 64)
+
+
+def write_music(songs):
+    """~/Music/<artist>/<album>/<title>.mp3 with the family's songs (small files with tags), and the Music
+    application told, for the conversation that follows, to play with a command that only waits (no sound),
+    without systemd and without touching the volume. The player's state is kept where it is photographed."""
+    for song in songs:
+        artist, album, title = song["artist"], song.get("album") or "", song["title"]
+        path = os.path.join(HOME, "Music", artist, album, f"{title}.mp3")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(id3(title, artist, album))
+    os.environ.update(MUSIC_PLAY_CMD=json.dumps([sys.executable, "-c", "import time; time.sleep(3600)", "{file}"]),
+                      MUSIC_NO_SYSTEMD="1", MUSIC_VOLUME_CMD="none", MUSIC_STATE=MUSIC_STATE)
+
+
+def music_app():
+    """The Music application of the image (or of the tree the session binds over it), as agenda_app()."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    spec = importlib.util.spec_from_file_location("bench_music_app", os.path.join(apps, "music", "music_app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def tree(root, skip=()):

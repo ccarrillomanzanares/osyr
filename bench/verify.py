@@ -249,9 +249,66 @@ def agenda_state(run, line):
     return found != neg
 
 
+def music_state(run, line):
+    """What Music is doing, from the player's status.json (kept in ~/.music-bench, driver.py) and the playlists
+    (~/Music/Playlists/<name>.m3u8, the songs in them counted):
+      music playing <words>     the song now chosen in the queue has all these words in its path (artist, album,
+                                title; 'a|b' for either); music paused      music stopped (no player at all)
+      playlist <name> songs <n>   a playlist with that name (words, any case) with n songs
+      no playlist <name>          none by that name"""
+    rest = line.split(None, 1)[1].strip() if " " in line else ""
+    neg = line.startswith("no ")
+    if neg:
+        rest = line.split(None, 2)[2].strip() if line.count(" ") >= 2 else ""
+    status = None
+    entry = run.home("~/.music-bench/status.json")
+    if entry and entry.get("text"):
+        try:
+            status = json.loads(entry["text"])
+        except ValueError:
+            status = None
+    if w0(line) == "music":
+        if rest.split()[:1] not in (["stopped"], ["paused"], ["playing"]):
+            raise BadAssertion(f"state: {line}")
+        if rest == "stopped":
+            return not status
+        if not status:
+            return False
+        if rest == "paused":
+            return bool(status.get("paused"))
+        if rest.startswith("playing"):
+            queue = status.get("queue") or []
+            pos = int(status.get("pos", 0))
+            if not 0 <= pos < len(queue) or status.get("paused"):
+                return False
+            path = fold(queue[pos])
+            return all(any(t in path for t in alternatives(word)) for word in rest[len("playing"):].split())
+        raise BadAssertion(f"state: {line}")
+    # playlist
+    lists = {}
+    for k, e in run.after.get("home", {}).items():
+        if k.startswith("Music/Playlists/") and k.endswith(".m3u8") and "/" not in k[len("Music/Playlists/"):]:
+            lists[fold(k[len("Music/Playlists/"):-len(".m3u8")])] = e.get("text", "")
+    m = re.fullmatch(r"playlist (.+?) songs (\d+)", line)
+    if m and not neg:
+        name = fold(m.group(1))
+        return any(name in n and len([l for l in t.splitlines() if l.strip() and not l.startswith("#")]) == int(m.group(2))
+                   for n, t in lists.items())
+    if neg and line.startswith("no playlist "):
+        name = fold(line[len("no playlist "):])
+        return not any(name in n for n in lists)
+    raise BadAssertion(f"state: {line}")
+
+
+def w0(line):
+    return "music" if line.startswith("music ") else "playlist"
+
+
 def state(run, line):
     w = line.split()
     m = run.after.get("machine", {})
+    if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
+        return music_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
     if w[0] == "exists":
