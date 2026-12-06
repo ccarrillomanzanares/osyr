@@ -1089,3 +1089,51 @@ CUDA error spread over two cards and was put on the first one). About 0.03 % of 
 - With Notes the 4B gains five (`remember-not-password` now takes a note as a right answer: 7 → 10), the Qwen4
   six. Without Notes the 4B loses three, within the spread of one run.
 - Results: `build/bench/gpu-m40-{4B,Q4}-{wordings,old-with,old-without}`.
+
+## 6 Dec 2026 — the training pilot: the fine-tuned 4B does not pass its gate (Lambda, two instances)
+
+Stage 2 of [TRAINING-PLAN.md](TRAINING-PLAN.md), on Carlos's advance OK of 5 Dec. One instance after the other:
+P1 (A6000, 6.1 h) measured both models on all 54 families and made the teacher's conversations; P2 (A100 40 GB,
+5.0 h in four starts, the first three stopped by errors in their first half hour) trained and measured. About
+0.22 % of the budget, both starts together. The chat code is v0.40.0's throughout (tree `7061d44`: `d3c62e7` with
+bench scripts only), so base and fine-tuned are compared on one interface.
+
+1. **Data.** The Qwen4-35B-A3B as teacher on the 44 train families, variants 10 to 49 (0 to 9 are the
+   benchmark's), one run, every request the chat sent logged at the slot gates. 1412 of 1574 conversations passed
+   and 1402 were matched to their requests: 42 families (the two that need the write tools are left out, as in the
+   product's default). One training example per conversation: the last request as the chat sent it, and the answer.
+2. **Training.** LoRA rank 16 on the 248 linear layers of the language model, 2 epochs (194 steps of 16
+   sequences), learning rate 1e-4 falling to 0, loss on the assistant's turns only (225 thousand tokens of 7.8
+   million), the sequences written by the image's own llama-server (b8117) so they are exactly what it would see.
+   88 minutes; loss from 0.31 to 0.16. Merged, converted with b8117's converter and quantized to Q4_K_M; the base
+   the same way, so the two differ only in the training.
+3. **Measured.** Both on the same instance, eight one-slot servers each, sessions on the VPS. The gate's
+   comparison is paired by variant (the mean of its three runs) with a bootstrap of 10,000 resamples.
+
+| | Base 4B (same pipeline) | Fine-tuned 4B | Difference |
+| --- | --- | --- | --- |
+| Held-out families (10 families, 100 variants, 3 runs) | 66.7 % | 66.0 % | −0.7 points (95 % interval −9.0 to +8.0) |
+| Train families, variants 0–9, never trained on (42, 1 run) | 76.7 % | 93.8 % | +17.1 |
+| Notes' wordings (264, 1 run, all held out) | 88.6 % | 80.7 % | −8.0 |
+
+**The gate is not passed** (at least 10 points over the base on the held-out families, the interval leaving zero
+out): spending on training stopped and Carlos decided (below). The base made here is within the spread of the
+image's own GGUF (69.7 % held-out on P1's runs; 91.3 % of the wordings on 5 Dec): the conversion costs nothing.
+
+- **It learns families, not the skill.** 17 points more on the variants of the trained families, nothing on new
+  families: there the differences are large both ways and cancel out (runaway-process +43, user-add-to-group +20,
+  bt-off +10, remember-not-password +10, disk-full-delete-biggest +7; three families equal; daily-script-timer
+  −40, service-file-moved −57). 42 kinds of task are too few to carry over to a new one.
+- **It loses what the data did not have.** The training conversations called Notes 16 times in 1402 (shell 1532,
+  osyr 1420, the files tools 268): the wordings, all about Notes, lose eight points.
+- **The losses look like habits copied without their reason.** In daily-script-timer (12 of 30 to 0) the
+  fine-tuned model looks around with `ls` and repeats the same call until the turn is over, scheduling nothing;
+  in disk-full-delete-biggest it deleted a path it had guessed and said it was done. The teacher looks before it
+  acts; the student copied the looking but not when it is enough.
+- **What a round costs**, for the plan of the applications: about 11 hours of instances, both baselines included.
+- **Decision (Carlos, 6 Dec): training is paused.** The applications go on ([APPS-PLAN.md](APPS-PLAN.md)), each
+  with its own families; the next round is trained when there are about twice as many kinds of task (some 80
+  against 42), with Notes and the applications in the data. Gentler settings (one epoch, a lower rate) were not
+  tried: they may stop the losses, but not give what is missing.
+- Results: `build/bench/gpu-pilot-4B-{base,ft}-{heldout,train,wordings}`; P1's baselines in
+  `build/bench/gpu-pilot-4B-all` and `gpu-pilot-Q4-all`. The fine-tuned GGUF is kept on the VPS, not in the image.

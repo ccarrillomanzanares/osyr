@@ -948,4 +948,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
   `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).
 - **A test brought up to date**: `tests/sandbox_cases.py` repeats a first Bluetooth pairing with the person's yes
   (`--confirm`), as the chat does since v0.40.0; three of its cases failed after that change.
+- **The training pilot** (5–6 Dec, [TRAINING-LOG.md](TRAINING-LOG.md)): the fine-tuned 4B does not pass its gate
+  (nothing gained on new kinds of task); training is paused until there are about twice as many (Carlos). It
+  changes nothing in the image.
 

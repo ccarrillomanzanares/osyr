@@ -39,6 +39,11 @@ form and lets the descriptions be shorter (a trained model needs less explanatio
 passes the plan's gate, C is the way: measured untrained only as its starting point, then trained (the Qwen4 as
 teacher on C, the 4B learning from it), and A and B are not built. If it does not pass, the three are measured.
 
+**It did not pass** ([TRAINING-LOG.md](TRAINING-LOG.md), 6 Dec: the fine-tuned 4B learned the trained families and
+nothing carried over to new ones), and Carlos paused training until there are about twice as many kinds of task.
+So C is measured untrained first (Lambda, 6 Dec, against the tool per capability of today); A and B are built
+only if C loses conversations, since C is the smallest prompt and the same in every chat, the fastest on the laptop.
+
 ## Agenda
 
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",
@@ -83,9 +88,10 @@ One application or two is decided when it is written (they share the way they fi
 ## Training
 
 Each application adds tools, so it changes what the model sees (the freeze of v0.40.0,
-[TRAINING-READINESS.md](TRAINING-READINESS.md)). The pilot of 6 Dec measures what a round costs (the teacher's conversations, training,
-measuring: hours and a few euros); with that, every application comes with its benchmark families and wordings,
-and the next round is trained on the interface as it is then.
+[TRAINING-READINESS.md](TRAINING-READINESS.md)). The pilot of 6 Dec measured what a round costs: about 11 hours of
+instances, the teacher's conversations, training and measuring together. Every application comes with its
+benchmark families and wordings, and the next round is trained on the interface as it is then, when the families
+are about twice today's 42 (Carlos, 6 Dec).
 
 ## Order and time
 

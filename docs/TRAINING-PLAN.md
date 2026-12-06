@@ -182,6 +182,8 @@ Result: the whole plan in miniature, to learn early how far each model gets and 
 
 **Gate:** the fine-tuned small model beats its baseline by at least 10 points on the held-out families (mean of three runs), the interval of that difference over the held-out variants leaves zero out, and the exported model works on the 16 GB profile. If it does not improve, work stops and the next step is decided with Carlos before spending more.
 
+**First pilot, 5–6 Dec 2026 (steps 1 to 5): the gate is not passed** ([TRAINING-LOG.md](TRAINING-LOG.md)). The fine-tuned 4B gains 17 points on the trained families' unseen variants and nothing on the held-out families (−0.7 points, interval −9 to +8), and loses 8 on Notes, absent from its data. Carlos paused training on 6 Dec: the next attempt when there are about twice as many kinds of task (some 80 families against 42), the applications' included. Steps 6 and 7 wait for it.
+
 ## Stage 3: full benchmark and sandbox (2 %, May)
 
 Result: 300–500 tasks and hundreds of disposable instances in parallel.
@@ -249,7 +251,7 @@ Confirmed in the Lambda account on 23 Nov 2026: the credits expire around 4 Nove
 - [x] Approve the shell design: what is blocked, what asks for confirmation and what goes through. Approved on 13 Nov 2026 as built ([SHELL-DESIGN.md](SHELL-DESIGN.md)); it can still be adjusted until the interface is frozen.
 - [ ] Approve the task format and the list of categories before the 30–50 tasks are written. Waits until the features are built (13 Nov): the tasks depend on the interface that is left. **The list of families was approved on 24 Nov 2026** (forty-five, in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)); nine of them are held out, drawn at random by level (24 Nov). The format's other questions (variants per family, judged checks) are still open.
 - [ ] Go-ahead for every Lambda instance start (instance, hours and share of the budget).
-- [ ] After the pilot: whether the small model keeps the shell and whether to go on with it.
+- [ ] After the pilot: whether the small model keeps the shell and whether to go on with it. **6 Dec 2026:** the first pilot did not pass its gate; training is paused until there are about twice as many kinds of task (Carlos). The shell: not decided.
 - [ ] Where the sandbox instances run: VPS, Scaleway or AWS.
 - [ ] Whether to use the Nemotron tokens to generate requests, once the licence is checked.
 - [ ] After the first round: what goes into the second.
