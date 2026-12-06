@@ -625,10 +625,18 @@ def choose_app(messages, sess):
         body["id_slot"] = 1
     elif p.get("model"):
         body["model"] = p["model"]
-    try:
+    def ask(body):
         req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
                                      data=json.dumps(body).encode(), headers=aiconf.headers(p))
-        out = json.load(urllib.request.urlopen(req, timeout=120, context=aiconf.ssl_context(p)))
+        return json.load(urllib.request.urlopen(req, timeout=120, context=aiconf.ssl_context(p)))
+    try:
+        try:
+            out = ask(body)
+        except urllib.error.HTTPError:
+            if "id_slot" not in body:
+                raise
+            body.pop("id_slot")  # a server with one slot (the benchmark's): the chat's own, read again after
+            out = ask(body)
         said = str(out["choices"][0]["message"].get("content") or "").lower()
     except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError):
         return None
