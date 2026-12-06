@@ -1,0 +1,39 @@
+id = "music-play-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: something by one artist is played.
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+
+[[turns]]
+en = [
+  "Play something by Rosalía.",
+  "put on some Rosalía",
+  "Can you play Rosalía for me?",
+  "I feel like listening to Rosalía.",
+  "Play me a couple of songs from Rosalía, please.",
+  "hey, play Rosalia",
+  "I'd love some Rosalía right now, could you put her on?",
+  "Start playing music by Rosalía.",
+  "rosalia please",
+  "Could you throw on a bit of Rosalía?",
+  "Let's hear some Rosalía.",
+  "Can I have Rosalía on, whatever song you find?",
+]
+
+[expect]
+state = [
+  "music playing rosalia",
+]

@@ -254,6 +254,7 @@ def music_state(run, line):
     (~/Music/Playlists/<name>.m3u8, the songs in them counted):
       music playing <words>     the song now chosen in the queue has all these words in its path (artist, album,
                                 title; 'a|b' for either); music paused      music stopped (no player at all)
+                                music position <n>   the n-th song of the queue is the one playing (1 is the first)
       playlist <name> songs <n>   a playlist with that name (words, any case) with n songs
       no playlist <name>          none by that name"""
     rest = line.split(None, 1)[1].strip() if " " in line else ""
@@ -268,7 +269,7 @@ def music_state(run, line):
         except ValueError:
             status = None
     if w0(line) == "music":
-        if rest.split()[:1] not in (["stopped"], ["paused"], ["playing"]):
+        if rest.split()[:1] not in (["stopped"], ["paused"], ["playing"], ["position"]):
             raise BadAssertion(f"state: {line}")
         if rest == "stopped":
             return not status
@@ -276,6 +277,8 @@ def music_state(run, line):
             return False
         if rest == "paused":
             return bool(status.get("paused"))
+        if rest.split()[0] == "position":
+            return rest.split()[1:] == [str(int(status.get("pos", 0)) + 1)]
         if rest.startswith("playing"):
             queue = status.get("queue") or []
             pos = int(status.get("pos", 0))

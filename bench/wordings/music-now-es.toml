@@ -1,0 +1,43 @@
+id = "music-now-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: what is playing is told.
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+music_playing = "bohemian rhapsody"
+
+[[turns]]
+es = [
+  "¿Qué está sonando?",
+  "¿qué canción es esta?",
+  "¿Cómo se llama la canción que suena ahora?",
+  "¿Quién canta esto?",
+  "cómo se llama esta canción",
+  "¿Me dices qué estoy escuchando?",
+  "¿Qué suena ahora mismo?",
+  "Me gusta esta, ¿cuál es?",
+  "Dime el nombre de la canción que está sonando.",
+  "oye, ¿qué canción es esa?",
+  "¿Qué suena en este momento y de quién es?",
+  "¿Sabes qué tema es este?",
+]
+
+[expect]
+state = [
+  "music playing bohemian",
+]
+answer = [
+  "mentions bohemian",
+]

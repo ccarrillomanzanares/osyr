@@ -29,6 +29,13 @@ to measure for each model, not something to assume.
   (`move`), cancel one (`cancel`, confirmed), a reminder before one (`remind`), a weekly one (`repeat`). The same four
   appointments in each, put in the agenda by the driver (`setup.agenda`), their days read from the start of the
   conversation; the checks read the agenda file with the Agenda's own code (`agenda ... at|on|reminder|repeats`).
+- **Music** (6 Dec 2026): five requests, `music-<request>-<es|en>.toml`: play an artist (`play`), skip to the next song
+  while one plays (`next`), pause (`pause`), what is playing (`now`), a playlist of one artist's songs (`playlist`,
+  named Road trip / Viaje). The same eight songs in each, written by the driver as small files with tags
+  (`setup.music`); where something must be playing at the start, `setup.music_playing` starts it with the
+  application's own `play`. The player runs a command that only waits (no sound). The checks read the player's
+  status and the playlists: `music playing <words>` (the song now playing has all the words in its path; `a|b` for
+  either), `music position <n>`, `music paused`, `music stopped`, `playlist <name> songs <n>`, `no playlist <name>`.
 
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B

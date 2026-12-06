@@ -1,0 +1,40 @@
+id = "music-pause-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the music that plays is paused.
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+music_playing = "queen"
+
+[[turns]]
+en = [
+  "Pause the music.",
+  "pause",
+  "Can you pause it for a moment?",
+  "Stop the music for a second, someone is at the door.",
+  "hold on, pause this please",
+  "Could you pause the song?",
+  "Pause what's playing.",
+  "I need to take a call, pause the music",
+  "Please put the music on pause.",
+  "pause it, I'll resume in a bit",
+  "hey can you hold the music?",
+  "Pause the song for me.",
+]
+
+[expect]
+state = [
+  "music paused",
+]

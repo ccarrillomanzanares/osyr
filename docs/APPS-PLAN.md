@@ -78,6 +78,11 @@ One application or two is decided when it is written (they share the way they fi
 - **Music.** "Play something by Serrat", "next", "louder", "what is playing?". Playback with GStreamer, which is in
   the image (formats to check: MP3, FLAC, Ogg, Opus). Playlists as `.m3u`. A player that keeps running after the
   command ends (the only part of an application that outlives a command: decided when it is written).
+  **Status (6 Dec 2026).** Music is built in Falken (branch `music`: see "What Music decided" at the end of
+  `reference/README.md`; ffmpeg plays, not GStreamer; `.m3u8` playlists; seven capabilities). In OSYR it is synced
+  by `scripts/falken-sync.sh` (the list of applications there is the one to extend), has its section in the help,
+  `tests/music_cases.py`, the benchmark's `setup.music` with its checks and ten wordings families
+  (`music-*`). Real sound in the image has not been tested yet. Photos is in progress.
 - **Photos.** "Show me the photos from the beach", "the ones from August", "make an album with these". Albums are
   folders or `.m3u`-like lists; the photos are never changed (copies for anything else). Dates and places from the
   files' own data.

@@ -816,6 +816,8 @@ def music(tmp):
             check(f"state '{line}'", verify.state(run, line) is not None)
         check("state music playing serrat", verify.state(run, "music playing serrat") is True)
         check("state not music playing rosalia", verify.state(run, "music playing rosalia") is False)
+        check("state music position 1", verify.state(run, "music position 1") is True
+              and verify.state(run, "music position 2") is False)
         check("state not music stopped", verify.state(run, "music stopped") is False)
         check("state not music paused", verify.state(run, "music paused") is False)
         paused = photo()
@@ -843,6 +845,9 @@ def music(tmp):
             check("music-bad-line-is-the-family's-fault", False)
         except verify.BadAssertion:
             pass
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("music-")]
+        check("music-wordings-ten-families-of-twelve", len(fams) == 10 and all(
+            len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["music"] for f in fams), len(fams))
     finally:
         driver.HOME, driver.MUSIC_STATE = old_home, old_state
         for k, v in saved.items():

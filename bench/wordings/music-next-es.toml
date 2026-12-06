@@ -1,0 +1,41 @@
+id = "music-next-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the song that plays is skipped.
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+music_playing = "serrat"
+
+[[turns]]
+es = [
+  "Siguiente canción.",
+  "salta esta",
+  "¿Puedes pasar a la siguiente canción?",
+  "Esta no me gusta, pon la siguiente.",
+  "siguiente, por favor",
+  "Pasa a la siguiente pista.",
+  "¿Me pones la canción que sigue?",
+  "esta es un rollo, sáltala",
+  "¿Puedes cambiar a la siguiente?",
+  "Pon otra de esta lista, la que toque después.",
+  "oye, pasa de canción",
+  "Venga, a la siguiente.",
+]
+
+[expect]
+state = [
+  "music playing serrat",
+  "music position 2",
+]

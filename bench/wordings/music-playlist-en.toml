@@ -1,0 +1,39 @@
+id = "music-playlist-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a playlist is made with the songs of one artist.
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+
+[[turns]]
+en = [
+  "Make a playlist called Road trip with the Queen songs.",
+  "create a playlist \"Road trip\" with everything by Queen",
+  "Can you put all my Queen songs in a new playlist named Road trip?",
+  "I want a playlist for the road trip: all the Queen I have, please.",
+  "new playlist Road trip, Queen songs in it",
+  "Please save the songs by Queen in a playlist that I'll call Road trip.",
+  "Could you build me a playlist, Road trip, with my Queen?",
+  "hey, make me a Road trip playlist with Queen",
+  "Put the Queen songs together in a list called Road trip.",
+  "I'd like to have my Queen music in a playlist, name it Road trip.",
+  "Set up a playlist named Road trip and add whatever I have by Queen.",
+  "Group the Queen songs into a playlist, Road trip is the name.",
+]
+
+[expect]
+state = [
+  "playlist road trip songs 2",
+]
