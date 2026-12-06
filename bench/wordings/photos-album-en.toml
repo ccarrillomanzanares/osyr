@@ -1,0 +1,40 @@
+id = "photos-album-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: an album is made with the photos of one place.
+[setup]
+photos = [
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Ana's birthday/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Christmas 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Christmas 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Mountain trip/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Mountain trip/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+en = [
+  "Make an album called Summer with the beach photos.",
+  "create an album \"Summer\" with my pictures from the beach",
+  "Can you put the beach photos in a new album named Summer?",
+  "I want an album for the summer: all the beach photos, please.",
+  "new album Summer, with the beach pictures in it",
+  "Please save the photos from the beach in an album that I'll call Summer.",
+  "Could you build me an album, Summer, with the beach photos?",
+  "hey, make me a Summer album with the pictures from the beach",
+  "Put the beach photos together in an album called Summer.",
+  "I'd like to have my beach pictures in an album, name it Summer.",
+  "Set up an album named Summer and add the beach photos to it.",
+  "Group the beach photos into an album, Summer is the name.",
+]
+
+[expect]
+state = [
+  "album summer photos 3",
+]

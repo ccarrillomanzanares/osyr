@@ -36,6 +36,14 @@ to measure for each model, not something to assume.
   application's own `play`. The player runs a command that only waits (no sound). The checks read the player's
   status and the playlists: `music playing <words>` (the song now playing has all the words in its path; `a|b` for
   either), `music position <n>`, `music paused`, `music stopped`, `playlist <name> songs <n>`, `no playlist <name>`.
+- **Photos** (6 Dec 2026): three requests, `photos-<request>-<es|en>.toml`: which photos there are of the beach (`find`),
+  see one event's photos on the screen (`show`), an album of the beach photos (`album`, named Summer / Verano). The
+  same nine photos in each, in folders named in the family's language (beach, Ana's birthday, Christmas, mountain),
+  written by the driver as small JPEGs with an Exif date (`setup.photos`: `path` under `~/Pictures`, `taken`). Dates
+  are always in 2024 and 2025, so that nothing depends on the day the family runs. The checks read the albums:
+  `album <name> photos <n>`, `album <name> has <words>`, `no album <name>`; `find` and `show` check the command
+  asked (`called osyr photos find|show ...`) and that nothing changed: whether the window really shows the
+  pictures is not checked by the bench.
 
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B

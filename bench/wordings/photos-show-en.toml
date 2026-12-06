@@ -1,0 +1,43 @@
+id = "photos-show-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user wants to see one event's photos on the screen.
+[setup]
+photos = [
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Ana's birthday/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Christmas 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Christmas 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Mountain trip/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Mountain trip/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+en = [
+  "Show me the photos from Ana's birthday.",
+  "Can I see the pictures from Ana's birthday?",
+  "put the photos of Ana's birthday on the screen",
+  "I'd like to look at the pictures from Ana's birthday party.",
+  "Open up Ana's birthday photos, please.",
+  "let me see the birthday photos of Ana",
+  "Could you display the pictures from Ana's birthday?",
+  "bring up the photos from Ana's birthday",
+  "I want to see how Ana's birthday turned out, show me the photos.",
+  "Pull up the pictures we took at Ana's birthday.",
+  "show Ana's birthday pictures",
+  "Can you put the Ana's birthday photos up on the screen for me?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr photos show ana or called osyr photos show birthday",
+]

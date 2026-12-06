@@ -891,6 +891,9 @@ def photos(tmp):
         check("state not album verano has cumple", verify.state(run, "album verano has cumple") is False)
         check("state no album cumple", verify.state(run, "no album cumple") is True)
         check("state not no album verano", verify.state(run, "no album verano") is False)
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-")]
+        check("photos-wordings-six-families-of-twelve", len(fams) == 6 and all(
+            len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams), len(fams))
         check("the versions are not albums", verify.state(run_of({"Pictures/Albums/.versions/Old.1.m3u8": "x\n"}), "no album old") is True)
         try:
             verify.state(run, "album banana")

@@ -1,0 +1,43 @@
+id = "photos-show-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the user wants to see one event's photos on the screen.
+[setup]
+photos = [
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Cumple de Ana/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Navidad 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Navidad 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Excursión a la sierra/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Excursión a la sierra/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+es = [
+  "Enséñame las fotos del cumpleaños de Ana.",
+  "¿Puedo ver las fotos del cumple de Ana?",
+  "pon en pantalla las fotos del cumpleaños de Ana",
+  "Me gustaría mirar las fotos de la fiesta de cumpleaños de Ana.",
+  "Abre las fotos del cumple de Ana, por favor.",
+  "a ver, las fotos del cumpleaños de Ana",
+  "¿Podrías mostrarme las fotos del cumpleaños de Ana?",
+  "saca las fotos del cumple de Ana",
+  "Quiero ver cómo salió el cumpleaños de Ana, ponme las fotos.",
+  "Muéstrame las fotos que hicimos en el cumple de Ana.",
+  "muestra las fotos del cumpleaños de Ana",
+  "¿Me pones en la pantalla las fotos del cumple de Ana?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr photos show ana or called osyr photos show cumple",
+]

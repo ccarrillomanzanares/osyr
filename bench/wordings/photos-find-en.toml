@@ -1,0 +1,43 @@
+id = "photos-find-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user wants to know which photos there are of the beach.
+[setup]
+photos = [
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Ana's birthday/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Christmas 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Christmas 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Mountain trip/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Mountain trip/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+en = [
+  "Which photos do I have from the beach?",
+  "find my beach photos",
+  "Do I have any pictures of the beach?",
+  "Can you look for the photos from the beach trip?",
+  "search my pictures for the beach",
+  "I'm looking for the beach photos, what do I have?",
+  "Hey, where are my photos of the beach?",
+  "Look up the beach pictures for me, please.",
+  "What photos from the beach are there on this computer?",
+  "how many pictures do I have from the beach",
+  "Could you check whether I have pictures from the beach in August?",
+  "Pull up a list of my beach photos.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr photos find beach or called osyr photos show beach",
+]

@@ -82,10 +82,18 @@ One application or two is decided when it is written (they share the way they fi
   `reference/README.md`; ffmpeg plays, not GStreamer; `.m3u8` playlists; seven capabilities). In OSYR it is synced
   by `scripts/falken-sync.sh` (the list of applications there is the one to extend), has its section in the help,
   `tests/music_cases.py`, the benchmark's `setup.music` with its checks and ten wordings families
-  (`music-*`). Real sound in the image has not been tested yet. Photos is in progress.
+  (`music-*`). Real sound in the image has not been tested yet.
 - **Photos.** "Show me the photos from the beach", "the ones from August", "make an album with these". Albums are
   folders or `.m3u`-like lists; the photos are never changed (copies for anything else). Dates and places from the
   files' own data.
+  **Status (6 Dec 2026).** Photos is built in Falken (see "What Photos decided" at the end of `reference/README.md`;
+  six capabilities offered: find, show, albums, album_add, album_remove, album_delete; albums are `.m3u8` in
+  `~/Pictures/Albums`; pictures in the view, as sixel through ffmpeg, in the Falken host too). In OSYR it is synced
+  by `scripts/falken-sync.sh`, has its section in the help, `tests/photos_cases.py`, the benchmark's `setup.photos`
+  with its checks (`album ...`) and six wordings families (`photos-*`). OSYR's window is started with
+  `FALKEN_SIXEL=1` (foot shows sixel; no question to the terminal at each start). **Not verified yet:** pictures in a
+  real foot window (only the Falken tests and the headless view have run), and whether the 4B picks the right one
+  of the six tools (the families have not been run on it).
 - **View with pictures.** The Falken view draws text in a terminal (foot). foot shows pictures (sixel): the view
   learns to draw an image, scaled by ffmpeg, which is in the image. This is a change to the Falken reference host,
   so it goes into the Falken repository too.

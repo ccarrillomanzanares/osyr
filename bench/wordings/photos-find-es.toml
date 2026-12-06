@@ -1,0 +1,43 @@
+id = "photos-find-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the user wants to know which photos there are of the beach.
+[setup]
+photos = [
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Cumple de Ana/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Navidad 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Navidad 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Excursión a la sierra/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Excursión a la sierra/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+es = [
+  "¿Qué fotos tengo de la playa?",
+  "busca mis fotos de la playa",
+  "¿Tengo fotos de la playa?",
+  "¿Puedes buscar las fotos del viaje a la playa?",
+  "mira en mis fotos a ver si hay algo de la playa",
+  "Estoy buscando las fotos de la playa, ¿cuáles tengo?",
+  "Oye, ¿dónde están mis fotos de la playa?",
+  "Búscame las fotos de la playa, por favor.",
+  "¿Qué fotos de la playa hay en este ordenador?",
+  "cuántas fotos tengo de la playa",
+  "¿Podrías comprobar si tengo fotos de la playa de agosto?",
+  "Dime qué fotos de la playa tengo.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr photos find playa or called osyr photos show playa",
+]
