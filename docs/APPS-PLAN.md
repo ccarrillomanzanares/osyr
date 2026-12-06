@@ -56,7 +56,26 @@ application (Music and Photos), when the prompt would grow again.
 one small tool, `use_<app>`, and its own tools (the same as the default form's) once the user names it, the model
 calls `use_<app>`, or (B) a short first request, with no tools, picks it (the 35B picked right 6 of 6 on the VPS).
 The benchmark leaves `use_` calls out of its checks. Measured on Lambda (run ab1, 6 Dec: the four forms, the 4B
-and the Qwen4, Notes' and Agenda's wordings families); results here when it ends.
+and the Qwen4, Notes' and Agenda's wordings families).
+
+**A wins with the 4B, all equal with the Qwen4 (run ab1, 6 Dec, one run).** Counted on the same conversations
+in every form (three 4B runs stopped at their time limit), conversations passed:
+
+| | each (today) | one (C) | named (A) | choose (B) |
+|---|---|---|---|---|
+| 4B, Notes and Agenda wordings (375) | 312 | 315 | 326 | 327 |
+| 4B, older families (52) | 42 | 39 | 42 | 45 |
+| 4B, all the families (520) | 332 | 384 | 393 | 381 |
+| Qwen4, wordings (432) | 407 | 412 | 412 | 407 |
+| Qwen4, older families (70) | 66 | 69 | 67 | 67 |
+| Fixed prompt, tokens (4B, wordings) | 5,987 | 4,701 | 4,749 | 4,749 |
+| Fixed prompt, tokens (Qwen4, wordings) | 5,855 | 4,569 | 3,380 | 3,380 |
+
+A and B lose the fewest; B costs one more request before every first answer (seconds on the laptop) for no gain
+over A, and A's prompt is the smallest and the same in every chat until an application is named. Where the 4B
+still fails in every form: notes-change (5 of 24 under A), agenda-remind (14 of 24); the tool per capability
+also failed notes-hide in every conversation (0 of 24), which the other forms pass. Logs:
+`~/lambda-run/run-ab1/` on the VPS.
 
 ## Agenda
 
