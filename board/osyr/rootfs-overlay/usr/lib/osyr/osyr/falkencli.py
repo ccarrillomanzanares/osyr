@@ -46,9 +46,11 @@ def host():
     if LIB not in sys.path:
         sys.path.insert(0, LIB)
     # The window of a view is OSYR's terminal with the system's own settings (never a foot.ini
-    # left in the home folder); a FALKEN_VIEW_CMD already set (the tests, 'none') stays
+    # left in the home folder); a FALKEN_VIEW_CMD already set (the tests, 'none') stays.
+    # foot shows sixel, so the window is told so and skips the question it would ask the terminal
     if os.path.exists(FOOT_INI) and "FALKEN_VIEW_CMD" not in os.environ and os.environ.get("WAYLAND_DISPLAY"):
-        start = f"import sys; sys.path.insert(0, {LIB!r}); from falken import view; sys.exit(view.main(sys.argv[1:]))"
+        start = (f"import os, sys; os.environ.setdefault('FALKEN_SIXEL', '1'); sys.path.insert(0, {LIB!r}); "
+                 "from falken import view; sys.exit(view.main(sys.argv[1:]))")
         os.environ["FALKEN_VIEW_CMD"] = json.dumps(
             ["foot", "-c", FOOT_INI, "--app-id=falken-view", "--title", "{title}", sys.executable, "-I", "-c", start, "{app}"])
     from falken import host as falken_host

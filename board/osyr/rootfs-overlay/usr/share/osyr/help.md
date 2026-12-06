@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda and Music are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music and Photos are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -105,6 +105,21 @@ The assistant plays your songs and keeps your playlists. Say what you want as yo
 **Playlists** are normal `.m3u8` files in `Music/Playlists`, which other music programs read too. The version before each change is kept in `Music/Playlists/.versions`; "undo that" takes it back. The music goes on playing after the assistant answers.
 
 In a terminal, `osyr music` lists its commands: `osyr music find <words>`, `osyr music play <words>`, `osyr music control next`, `osyr music playing`.
+
+## Photos
+
+The assistant finds your photos and keeps your albums. Say what you want as you would to a person:
+
+- "show me the photos from the beach", "the ones from August", "Ana's birthday last year": a window with the pictures
+- "make an album with these", "add the third one to the Summer album", "take number 2 out of it"
+- "which albums do I have?"
+- "delete the Summer album": it asks first, and only the list goes, never a photo
+
+**Where the photos go.** In the `Pictures` folder of your home, in any folders you like. The assistant knows when a photo was taken from the photo itself (or from its name), and where from the names of its folders ("Beach 2025"). It never changes a photo: no rename, no move.
+
+**Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot); in a terminal that cannot draw them, the window gives the names.
+
+In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
 
 ## Usage: tokens used
 
