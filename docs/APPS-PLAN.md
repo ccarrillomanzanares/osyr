@@ -49,8 +49,9 @@ only if C loses conversations, since C is the smallest prompt and the same in ev
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",
   "move Thursday's meeting to Friday", "remind me an hour before". Recurring events ("every Monday").
 - **Format.** iCalendar (`~/Calendar/agenda.ics`): Thunderbird, GNOME Calendar and any phone read it.
-- **Reminders.** An event with a notice uses the notice of `osyr remind` (on screen and spoken, a systemd timer
-  remade at login). `osyr remind` stays for short alarms ("in 10 minutes"); what has a date goes to the agenda.
+- **Reminders.** An event with a notice uses the notice of `osyr remind` (on screen and spoken). Built as one
+  minute timer for all of them (`osyr remind agenda`, started at login), not a timer per event: the file can be
+  changed by another program (a phone's sync), and a timer per event would go stale. `osyr remind` stays for short alarms ("in 10 minutes"); what has a date goes to the agenda.
 - **View.** Day, week, a list of what is next; each line with its reference (`3`, `Tue 17:00`) so the user can
   point with words.
 - **Confirmation.** Deleting an event; nothing else (it can all be undone).

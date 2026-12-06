@@ -74,7 +74,8 @@ def setup(variant):
 def agenda_app():
     """The Agenda application of the image (or of the tree the session binds over it)."""
     import importlib.util
-    apps = os.environ.get("FALKEN_APPS") or "/usr/lib/falken/apps"
+    # (a doubles session binds the tree's copy at OSYR_FALKEN, sandbox/session; the image has its own)
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
     lib = os.path.dirname(os.path.realpath(apps))
     if lib not in sys.path:
         sys.path.insert(0, lib)

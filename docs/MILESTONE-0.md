@@ -943,6 +943,12 @@ The first release of a review of the whole tree, file by file (404 tracked files
   first question, before any tool runs.
 - **The next applications are planned** ([APPS-PLAN.md](APPS-PLAN.md), Carlos, 6 Dec): Agenda, then Music and
   Photos, then Mail, each published when it is ready and measured.
+- **Agenda, the second Falken application** (6 Dec; Falken `5a45577`): appointments in `~/Calendar/agenda.ics`,
+  days and times in words (English, Spanish, French, German), repeating ones, one day of a series changed or taken
+  out, notices before, undo, a day or week view. Its notices are told by `osyr remind agenda`, a minute timer
+  started on entering the session (on screen and spoken; one missed while the computer was off is told once, as
+  missed, if the appointment is still ahead). Tests: 24 in Falken, `tests/agenda_cases.py` (19), and the
+  benchmark's `agenda` checks (`tests/bench_cases.py`). Not yet measured with a model.
 - **One tool per application** (`OSYR_APP_TOOLS=one`, off by default): the applications' capabilities as one tool
   each, with the capability as its action ([ARCHITECTURE.md](ARCHITECTURE.md)). Tests: 15 cases in
   `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).
