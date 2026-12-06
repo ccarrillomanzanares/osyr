@@ -184,18 +184,14 @@ Waits: an image build and QEMU (about 1.5 h), one Lambda instance (about 2 h) fo
 Qwen4, and Carlos: a test account with an application password, for one real check before publishing (never used by
 the benchmark). This is 3 hours more than APPS-PLAN's 10-12, for the part of 1.2 that Mail brings.
 
-## 7. Questions for Carlos
+## 7. Decided by Carlos (6 Dec 2026)
 
-1. **Which accounts in the first version?**
-   (a) *Recommended:* those that accept a password or an application password (Gmail, iCloud, Yahoo, Fastmail, GMX,
-   most others); Outlook and Hotmail later. (b) Also OAuth for Gmail and Outlook now: about 8-12 hours more, and
-   Google's review of OSYR as an application, weeks.
-2. **Who may receive a mail?**
-   (a) *Recommended:* only addresses the user typed, people they wrote to before or in their contacts, and the
-   sender of the mail answered. (b) Any address; the preview is the only guard.
-3. **Publish Mail before every application runs in its own box (F.1)?**
-   (a) *Recommended:* yes, with outside marking, F.3 and the rules above in; the box comes after, as planned.
-   (b) Wait for F.1 (a large piece of work, several days).
-4. **A delay before a mail really leaves ("undo send")?**
-   (a) *Recommended:* no in the first version: the whole preview is the guard, and a delay needs a program that
-   keeps running. (b) Yes, 30 seconds in which "undo that" stops it.
+1. **Accounts:** password and app-password accounts only (Gmail with an app password, iCloud, Yahoo, GMX and
+   most others). Outlook/Hotmail and Google's web sign-in (OAuth) are left for later.
+2. **Who may receive:** only known addresses (named by the user, already written to, in the contacts file, or
+   the sender being answered). Any other address is refused before the question.
+3. **Before every application runs in its own box (F.1):** Mail is published with the other defences of this
+   plan; the box comes later.
+4. **No "undo send" delay:** the question with the whole mail shown before sending is the guard.
+
+(The questions as they were asked, with the options, are in this file's history: commit bc65a7a.)
