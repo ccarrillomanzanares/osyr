@@ -162,8 +162,16 @@ APP_NOTES = []          # what each application says about itself as a whole
 # untrained 4B chose best with. "one" (OSYR_APP_TOOLS=one): a tool per application, named after it,
 # whose 'action' is the capability: about half the tokens, and one tool more per application however
 # many capabilities it has; the form to train the model on. Either way the call runs the same command.
-APP_FORM = "one" if os.environ.get("OSYR_APP_TOOLS") == "one" else "each"
+# Two more forms keep the tool per capability but give it only for the applications the chat needs
+# (docs/APPS-PLAN.md, A and B): each other application is one small tool, use_<app>, that opens it.
+# "named" (A): an application the user names, or whose use_ tool the model calls, is opened from the next
+# request on. "choose" (B): the same, and before the first answer one short request asks the model which
+# application the message needs. A change of tools makes the local model read the whole prompt again.
+APP_FORM = os.environ.get("OSYR_APP_TOOLS") if os.environ.get("OSYR_APP_TOOLS") in ("one", "named", "choose") else "each"
 APP_ONE = {}            # under "one": application -> its actions (capabilities and host commands), in order
+APP_GROUPS = {}         # under "named" and "choose": application -> its tools, given once it is open
+APP_STUBS = {}          # and the tool that opens it: use_<app> -> application
+APP_ABOUT = {}          # application -> what it says it is (for the choosing request)
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
              "files_find", "files_list", "files_read", "files_undo")
 
@@ -192,10 +200,21 @@ def application_tools():
             APP_ONE[app] = [capability for capability, *_ in mine]
             APPLICATION_TOOLS.append(one_tool(app, info.get("description") or "", mine))
         else:
-            for capability, description, required, props in mine:
+            defs = [{"type": "function", "function": {
+                "name": f"{app}_{capability}", "description": description,
+                "parameters": {"type": "object", "required": required, "properties": props}}}
+                for capability, description, required, props in mine]
+            stub = f"use_{app}"
+            if (APP_FORM in ("named", "choose") and defs and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stub)
+                    and stub not in OWN_TOOLS):
+                about = " ".join((info.get("description") or app).split()).rstrip(".")
+                APP_GROUPS[app], APP_STUBS[stub], APP_ABOUT[app] = defs, app, about
                 APPLICATION_TOOLS.append({"type": "function", "function": {
-                    "name": f"{app}_{capability}", "description": description,
-                    "parameters": {"type": "object", "required": required, "properties": props}}})
+                    "name": stub, "description": (about[:1].upper() + about[1:] + ". Call this first to get "
+                                                  f"the tools of {app} ({app}_...)."),
+                    "parameters": {"type": "object", "properties": {}}}})
+            else:
+                APPLICATION_TOOLS.extend(defs)
         if info.get("instructions"):
             notes.append(f"About {app}: " + " ".join(info["instructions"].split()))
     return notes
@@ -257,7 +276,10 @@ def tools_for(name):
 # read a note out when asked to show it and the 35B looked in the notes for a list kept in a file.)
 APPS_TEXT = "" if not APPS else (
     (" The user's applications have tools of their own, named after them ("
-     + ", ".join(sorted({v[0] + "_..." for v in APP_TOOLS.values()})) + ")." if not APP_ONE else
+     + ", ".join(sorted({v[0] + "_..." for v in APP_TOOLS.values()})) + ")."
+     + (" An application whose tools you do not have yet is given as use_<application> ("
+        + ", ".join(sorted(APP_STUBS)) + "): call it first and its tools are given to you." if APP_STUBS else "")
+     if not APP_ONE else
      " Each of the user's applications has a tool named after it (" + ", ".join(sorted(APP_ONE))
      + "): give it the action and that action's values.") + " The user never opens an "
     "application: they dictate and you do the work with its tools, like a secretary. What an application "
@@ -564,11 +586,54 @@ ASK_SERVER_TOOL = {"type": "function", "function": {
         "required": ["task"]}}}
 
 
-def tools_now(local=True):
-    """The tools the model is given now."""
+def tools_now(local=True, sess=None):
+    """The tools the model is given now: under "named" and "choose", an open application's own
+    tools in the place of its use_ tool."""
+    tools = TOOLS
+    opened = getattr(sess, "open_apps", None)
+    if opened:
+        tools = []
+        for t in TOOLS:
+            app = APP_STUBS.get(t["function"]["name"])
+            tools.extend(APP_GROUPS[app] if app in opened else [t])
     if local and aiconf.second():
-        return TOOLS + [ASK_SERVER_TOOL]
-    return TOOLS
+        return tools + [ASK_SERVER_TOOL]
+    return tools
+
+
+def apps_named(text):
+    """The applications whose name the user wrote ('the agenda', 'my notes')."""
+    words = set(re.findall(r"\w+", str(text).lower()))
+    return {app for app in APP_GROUPS if app in words or app.rstrip("s") in words}
+
+
+def choose_app(messages, sess):
+    """B: the application the last message needs, asked of the model in a short request of its own
+    (its own slot on the local model: the fixed prompt kept in the chat's slot stays)."""
+    choices = "\n".join(f"- {app}: {about}" for app, about in APP_ABOUT.items())
+    question = ("Which of these applications does the user's last message need? Answer with its name "
+                "only, or none.\n" + choices + "\n- none: anything else")
+    talk = [m for m in messages if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+            and m.get("content")][-3:]
+    body = {"messages": [{"role": "system", "content": question}] + [
+        {"role": m["role"], "content": m["content"][:1500]} for m in talk],
+        "stream": False, "max_tokens": 8, "temperature": 0}
+    p = sess.provider
+    if p.get("llama_cpp", True):
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    if p["local"]:
+        body["id_slot"] = 1
+    elif p.get("model"):
+        body["model"] = p["model"]
+    try:
+        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
+                                     data=json.dumps(body).encode(), headers=aiconf.headers(p))
+        out = json.load(urllib.request.urlopen(req, timeout=120, context=aiconf.ssl_context(p)))
+        said = str(out["choices"][0]["message"].get("content") or "").lower()
+    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    found = [app for app in APP_ABOUT if re.search(r"\b" + re.escape(app) + r"\b", said)]
+    return found[0] if len(found) == 1 else None
 # Queries the agent can run without asking (they change nothing)
 READ_ONLY = [("net", "status"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
@@ -791,6 +856,7 @@ class Session:
         self.speak_always = False
         self.spoken_lang = None  # language of the question when it came by voice (this turn)
         self.cwd = os.path.expanduser("~")  # current folder of the shell tool
+        self.open_apps = set()  # under OSYR_APP_TOOLS=named or choose: the applications whose tools are given
         self.warm = None        # thread that prepares the fixed prompt in the local model
         if provider["local"]:
             self.warm = threading.Thread(target=warm_prefix, daemon=True)
@@ -874,7 +940,7 @@ def request(messages, sess, stream=True):
     if stream:
         body["stream_options"] = {"include_usage": True}
     if sess.tools:
-        body["tools"] = tools_now(sess.provider["local"])
+        body["tools"] = tools_now(sess.provider["local"], sess)
     if TEMPERATURE is not None:
         body["temperature"] = TEMPERATURE
     p = sess.provider
@@ -901,7 +967,7 @@ def complete_claude(messages, sess):
     turned into Messages blocks with cache breakpoints, the answer's events are read as they
     come, and its blocks are left in sess.claude_blocks for _turn to keep on the message."""
     p = sess.provider
-    b = claude.body(outgoing(messages, sess), p, tools_now(p["local"]) if sess.tools else None)
+    b = claude.body(outgoing(messages, sess), p, tools_now(p["local"], sess) if sess.tools else None)
 
     def waiting(err, wait):
         dbg("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
@@ -1732,6 +1798,11 @@ def _run_tool(call, args, sess):
             res["hint"] = LOOK_HINT
     elif call["name"] == "ask_server":
         res = run_ask_server(str(args.get("task") or ""), sess)
+    elif call["name"] in APP_STUBS:
+        app = APP_STUBS[call["name"]]
+        sess.open_apps.add(app)
+        res = {"ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in APP_GROUPS[app]]},
+               "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
     elif call["name"] in APP_ONE:
         res = run_app_action(call["name"], args, sess)
     elif call["name"] in APP_TOOLS:
@@ -1784,6 +1855,18 @@ def _turn(messages, sess, spoken_lang):
         claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
     answer = ""
     stripped = False
+    if APP_STUBS and sess.tools:
+        sess.open_apps |= apps_named(messages[start].get("content"))
+        # (and those already used in this conversation: a resumed one too)
+        sess.open_apps |= {APP_TOOLS[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
+                           if isinstance(c, dict) and (c.get("function") or {}).get("name") in APP_TOOLS
+                           and APP_TOOLS[c["function"]["name"]][0] in APP_GROUPS}
+        if APP_FORM == "choose" and not sess.open_apps:
+            sess.wait_warm()
+            chosen = choose_app(messages, sess)
+            dbg("choose", app=chosen)
+            if chosen:
+                sess.open_apps.add(chosen)
     for _ in range(MAX_STEPS):
         sess.claude_blocks = None
         try:
@@ -2242,6 +2325,7 @@ def main():
             break
         if text == "/clear":
             messages = messages[:1]
+            sess.open_apps.clear()
             session_is(None)  # (the note about the previous conversation stays: see DIGEST)
             print("Conversation cleared.")
             continue

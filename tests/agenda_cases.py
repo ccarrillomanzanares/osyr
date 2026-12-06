@@ -190,6 +190,21 @@ def tools():
     actions = tool and tool["function"]["parameters"]["properties"]["action"]["enum"]
     check("one tool: agenda with its actions",
           actions == ["list", "find", "show", "add", "change", "delete", "undo", "hide"], actions)
+    # A and B (docs/APPS-PLAN.md): each application first as use_<app>, its tools once it is open
+    for form in ("named", "choose"):
+        chat = load_chat(OSYR_APP_TOOLS=form)
+        sess = types.SimpleNamespace(open_apps=set())
+        first = {t["function"]["name"] for t in chat.tools_now(True, sess)}
+        check(f"{form}: only use_ tools at first", {"use_agenda", "use_notes"} <= first
+              and not first & {"agenda_add", "notes_show"}, sorted(first))
+        check(f"{form}: the system prompt says so", "use_agenda" in chat.SYSTEM, chat.SYSTEM[-600:])
+        check(f"{form}: an application the user names", chat.apps_named("¿Qué tengo en la agenda mañana?") == {"agenda"}
+              and chat.apps_named("show my notes") == {"notes"} and not chat.apps_named("dentist on Tuesday"))
+        out = json.loads(chat._run_tool({"name": "use_agenda"}, {}, sess))
+        now = {t["function"]["name"] for t in chat.tools_now(True, sess)}
+        check(f"{form}: use_agenda opens it", out.get("ok") and sess.open_apps == {"agenda"}
+              and "agenda_add" in now and "use_agenda" not in now and "use_notes" in now, (out, sorted(now)))
+    check("each: no use_ tools", not any(n.startswith("use_") for n in names), sorted(names))
 
 
 def main():

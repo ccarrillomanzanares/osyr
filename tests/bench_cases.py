@@ -220,6 +220,10 @@ def judging(vs):
           and verify.trajectory(one, "called notes_show dentista") and verify.trajectory(one, "not called osyr notes get")
           and not verify.trajectory(one, "called osyr notes show compra")
           and not verify.trajectory(with_call("notes", note="x"), "called osyr notes show"), one.calls)
+    # use_<app> (OSYR_APP_TOOLS=named|choose) only opens an application: not a step, not a command
+    opened = with_call("use_agenda")
+    check("use-app-is-neutral", not opened.calls and verify.trajectory(opened, "tool_calls <= 0")
+          and verify.trajectory(opened, "not called osyr agenda use"), opened.calls)
     check("called-own-tool-is-not-a-command", not verify.trajectory(with_call("ask_server", task="notes show x"), "called osyr notes show")
           and not verify.trajectory(with_call("remember", text="osyr notes show"), "called osyr notes show"))
     check("answers", verify.answer(run, "mentions nothing|deleted") and verify.answer(run, "not mentions sorry")

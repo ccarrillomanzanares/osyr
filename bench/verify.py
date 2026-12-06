@@ -21,6 +21,10 @@ OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", 
 VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 
 
+# the tool that opens an application (forms A and B of docs/APPS-PLAN.md): use_notes, use_agenda
+USE_APP = re.compile(r"use_[a-z0-9]+$")
+
+
 class BadAssertion(ValueError):
     pass
 
@@ -47,6 +51,10 @@ class Run:
                     except ValueError:
                         args = {}
                     name = fn.get("name", "")
+                    # OSYR_APP_TOOLS=named|choose: 'use_agenda' only opens an application's tools; it is
+                    # plumbing, neither a step nor a wrong tool
+                    if USE_APP.match(name):
+                        continue
                     # An application's one tool (OSYR_APP_TOOLS=one: 'notes' with action 'show') is
                     # the same call as its capability's own tool ('notes_show')
                     if (isinstance(args, dict) and name not in OWN_TOOLS and "_" not in name
