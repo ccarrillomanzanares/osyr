@@ -34,6 +34,11 @@ The measure: Notes' wordings and the older families with Notes written each way 
 for A and B), 4B and Qwen4, and the seconds of prompt each way costs on the laptop's speed. The one that loses
 fewest conversations within an acceptable wait is kept; if none is good enough untrained, C is kept for training.
 
+**It depends on the pilot (6 Dec).** Training does not make the laptop read faster, but it can teach the compact
+form and lets the descriptions be shorter (a trained model needs less explanation). If the pilot's fine-tuned 4B
+passes the plan's gate, C is the way: measured untrained only as its starting point, then trained (the Qwen4 as
+teacher on C, the 4B learning from it), and A and B are not built. If it does not pass, the three are measured.
+
 ## Agenda
 
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",
