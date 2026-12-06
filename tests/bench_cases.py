@@ -860,11 +860,53 @@ def music(tmp):
                 os.environ.pop(k, None)
 
 
+def photos(tmp):
+    """A family's photos written at the start (driver.py, small JPEGs with an Exif date, in folders) and the
+    checks of the end (verify.py): the albums (~/Pictures/Albums) and the number of photos in them."""
+    import driver
+    home = os.path.join(tmp, "photoshome")
+    os.makedirs(home)
+    old_home = driver.HOME
+    driver.HOME = home
+    try:
+        driver.setup({"setup": {"photos": [
+            {"path": "Playa 2025/IMG_0001.jpg", "taken": "2025:08:12 18:03:00"},
+            {"path": "Playa 2025/IMG_0002.jpg", "taken": "2025:08:13 10:30:00"},
+            {"path": "Cumple de Ana/IMG_0003.jpg", "taken": "2025:03:02 17:00:00"}]}})
+        first = os.path.join(home, "Pictures", "Playa 2025", "IMG_0001.jpg")
+        check("photos-setup-files", os.path.exists(first) and os.path.exists(os.path.join(home, "Pictures", "Cumple de Ana", "IMG_0003.jpg")))
+        with open(first, "rb") as f:
+            data = f.read()
+        check("photos-setup-exif", data[:2] == b"\xff\xd8" and b"2025:08:12 18:03:00" in data and data[-2:] == b"\xff\xd9")
+
+        def run_of(files):
+            p = {"now": time.time(), "home": {k: {"text": v} for k, v in files.items()}}
+            return verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], p, p))
+        run = run_of({"Pictures/Albums/Verano 2025.m3u8": "#EXTM3U\n#PLAYLIST:Verano 2025\n../Playa 2025/IMG_0001.jpg\n../Playa 2025/IMG_0002.jpg\n",
+                      "Pictures/Albums/.versions/Verano 2025.1.m3u8": "#EXTM3U\n"})
+        check("state album verano photos 2", verify.state(run, "album verano photos 2") is True)
+        check("state not album verano photos 3", verify.state(run, "album verano photos 3") is False)
+        check("state not album cumple photos 2", verify.state(run, "album cumple photos 2") is False)
+        check("state album verano has playa", verify.state(run, "album verano has playa|beach") is True)
+        check("state not album verano has cumple", verify.state(run, "album verano has cumple") is False)
+        check("state no album cumple", verify.state(run, "no album cumple") is True)
+        check("state not no album verano", verify.state(run, "no album verano") is False)
+        check("the versions are not albums", verify.state(run_of({"Pictures/Albums/.versions/Old.1.m3u8": "x\n"}), "no album old") is True)
+        try:
+            verify.state(run, "album banana")
+            check("photos-bad-line-is-the-family's-fault", False)
+        except verify.BadAssertion:
+            pass
+    finally:
+        driver.HOME = old_home
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
         agenda(tmp)
         music(tmp)
+        photos(tmp)
         judging(vs)
         real_mode(tmp)
         doubles_as_image(tmp)

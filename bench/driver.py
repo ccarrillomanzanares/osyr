@@ -11,6 +11,7 @@ Only the standard library of the image's Python.
 """
 import hashlib
 import json
+import base64
 import os
 import pty
 import re
@@ -71,6 +72,8 @@ def setup(variant):
             r = music_app().play(s["music_playing"])
             if not getattr(r, "ok", False):
                 print("music_playing did not start:", r, file=sys.stderr)
+    if s.get("photos"):
+        write_photos(s["photos"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -149,6 +152,36 @@ def music_app():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+BASE_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYwLjMxLjEwMgD/2wBDAAg+Pkk+SVVVVVVVVWRdZGhoaGRkZGRoaGhwcHCDg4Nw"
+    "cHBoaHBwfHyDg4+Tj4eHg4eTk5ubm7q6srLZ2eD/////xABqAAEBAQAAAAAAAAAAAAAAAAAHAgYBAQEBAQAAAAAAAAAAAAAAAAUH"
+    "AwYQAAEDBAMBAAAAAAAAAAAAAAIRAAEyMRMDUSFhQREAAQMCBgMBAQAAAAAAAAAAAQACERIDcVEzMSEEoWGB0RP/wAARCAAIABAD"
+    "ARIAAhIAAxIA/9oADAMBAAIRAxEAPwDLxrLFHX3xpI0C1LN1jSQTzORywUgGokXuoaQ4xw2B7qJPiEF291GQY2xK2Vb8M/Ksn19u"
+    "1caJIgYj9VnOmk7Qr/pHM00/N1r1Nl//2Q==")   # a real JPEG of 16x8 pixels, without Exif
+
+
+def jpeg(taken=None):
+    """BASE_JPEG with the date it was taken ('YYYY:MM:DD HH:MM:SS') as an Exif block written by hand; none: no Exif."""
+    import struct
+    if not taken:
+        return BASE_JPEG
+    text = taken.encode() + b"\0"
+    ifd0 = struct.pack(">H", 1) + struct.pack(">HHII", 0x8769, 4, 1, 26) + b"\0\0\0\0"          # at 8: points to 26
+    exif = struct.pack(">H", 1) + struct.pack(">HHII", 0x9003, 2, len(text), 44) + b"\0\0\0\0"  # at 26: the text at 44
+    app1 = b"Exif\0\0MM\0\x2a" + struct.pack(">I", 8) + ifd0 + exif + text
+    return BASE_JPEG[:2] + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + BASE_JPEG[2:]
+
+
+def write_photos(photos):
+    """~/Pictures/<path> for each {path, taken?}: a small JPEG with its Exif date (the folders' names say the rest).
+    The Photos application keeps its index and what it showed last in ~/.cache, which is not photographed."""
+    for ph in photos:
+        path = os.path.join(HOME, "Pictures", ph["path"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(jpeg(ph.get("taken")))
 
 
 def tree(root, skip=()):

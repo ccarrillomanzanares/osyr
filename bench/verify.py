@@ -307,11 +307,38 @@ def w0(line):
     return "music" if line.startswith("music ") else "playlist"
 
 
+def album_state(run, line):
+    """The photo albums (~/Pictures/Albums/<name>.m3u8, the photos in them counted):
+      album <name> photos <n>      an album with that name (words, any case) with n photos
+      album <name> has <words>     ... one of whose photos has all these words in its path ('a|b' for either)
+      no album <name>              none by that name"""
+    lists = {}
+    for k, e in run.after.get("home", {}).items():
+        if k.startswith("Pictures/Albums/") and k.endswith(".m3u8") and "/" not in k[len("Pictures/Albums/"):]:
+            lists[fold(k[len("Pictures/Albums/"):-len(".m3u8")])] = [
+                l for l in e.get("text", "").splitlines() if l.strip() and not l.startswith("#")]
+    m = re.fullmatch(r"album (.+?) photos (\d+)", line)
+    if m:
+        name = fold(m.group(1))
+        return any(name in n and len(paths) == int(m.group(2)) for n, paths in lists.items())
+    m = re.fullmatch(r"album (.+?) has (.+)", line)
+    if m:
+        name, words = fold(m.group(1)), m.group(2).split()
+        return any(name in n and any(all(any(t in fold(p) for t in alternatives(w)) for w in words) for p in paths)
+                   for n, paths in lists.items())
+    if line.startswith("no album "):
+        name = fold(line[len("no album "):])
+        return not any(name in n for n in lists)
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
     m = run.after.get("machine", {})
     if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
         return music_state(run, line)
+    if w[0] == "album" or w[:2] == ["no", "album"]:
+        return album_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
     if w[0] == "exists":
