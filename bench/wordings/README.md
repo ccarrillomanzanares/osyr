@@ -24,6 +24,12 @@ to measure for each model, not something to assume.
   change (`undo`, second turn), note something down without saying where (`jot`), find a fact in some note
   (`find`), close the window (`hide`, second turn).
 
+- **Agenda** (6 Dec 2026): seven requests, `agenda-<request>-<es|en>.toml`, written the same way by a model that did
+  not see the Agenda's tools: a new appointment (`add`), when one is (`when`), what is on a day (`day`), another time
+  (`move`), cancel one (`cancel`, confirmed), a reminder before one (`remind`), a weekly one (`repeat`). The same four
+  appointments in each, put in the agenda by the driver (`setup.agenda`), their days read from the start of the
+  conversation; the checks read the agenda file with the Agenda's own code (`agenda ... at|on|reminder|repeats`).
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

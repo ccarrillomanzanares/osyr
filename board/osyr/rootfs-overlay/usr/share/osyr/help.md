@@ -70,9 +70,25 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes is the first such application; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes and the Agenda are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
+
+## Agenda
+
+The assistant keeps your appointments too. Say the day and the time as you would to a person:
+
+- "put the dentist on Tuesday at five", "dinner with Ana on the 15th at 9 pm, at La Tagliatella"
+- "what do I have tomorrow?", "when is the haircut?", "show me this week": a window with the days
+- "move the dentist to six", "the gym is every Monday at 7:30", "remind me an hour before"
+- "cancel Friday's dinner": it asks first. "Undo that" takes back the last change
+- For a repeating one, "not this Monday" takes out one day and keeps the others
+
+**Reminders.** An appointment with a reminder is told on screen and aloud when its time comes. One missed while the computer was off is told once when it starts again, if the appointment is still ahead.
+
+**Where it is.** One iCalendar file, `Calendar/agenda.ics` in your home folder, which calendar programs and phones can read. The version before each change is kept in `Calendar/.versions`.
+
+In a terminal, `osyr agenda` lists its commands: `osyr agenda list`, `osyr agenda add <title> <when>`, `osyr agenda find <words>`, `osyr agenda undo`.
 
 ## Usage: tokens used
 

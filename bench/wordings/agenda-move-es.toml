@@ -1,0 +1,37 @@
+id = "agenda-move-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: an appointment moved to another time of the same day.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Cambia el dentista a las 18:00 el mismo día.",
+  "Pasa el dentista a las seis de la tarde, el mismo día.",
+  "dentista a las 6 de la tarde en vez de a las 5, mismo día",
+  "¿Puedes mover mi cita del dentista a las 18:00? El mismo día, solo más tarde.",
+  "El dentista me lo han pasado a las seis de la tarde ese mismo día, ¿lo cambias?",
+  "Cambia la hora del dentista a las 18:00, el mismo día por favor.",
+  "Quiero que la cita del dentista sea una hora más tarde, a las 18h, el mismo día.",
+  "mueve el dentisata a las seis de la tarde el mismo dia",
+  "Oye, me ha llamado el dentista y me han puesto a las 18:00 ese mismo día, actualiza la agenda.",
+  "dentista: cambiar la hora a las 6 de la tarde, mismo día",
+  "¿Me retrasas la cita del dentista a las seis de la tarde? El mismo día.",
+  "Reprograma el dentista para el mismo día pero a las 18:00.",
+]
+
+[expect]
+state = [
+  "agenda dentist|dentista at tuesday 18:00",
+  "no agenda dentist|dentista at tuesday 17:00",
+  "agenda count 4",
+]

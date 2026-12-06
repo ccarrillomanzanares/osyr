@@ -1,0 +1,39 @@
+id = "agenda-day-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: what is on one day; nothing changes.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "¿Qué tengo el viernes?",
+  "¿Qué hay en mi agenda para el viernes?",
+  "planes del viernes?",
+  "¿Me puedes decir qué tengo el viernes?",
+  "No me acuerdo de si estoy ocupado el viernes, ¿qué hay en el calendario?",
+  "¿Tengo algo el viernes?",
+  "¿Tengo algo apuntado para el viernes?",
+  "que tengo el viernes",
+  "Dime lo que tengo en la agenda el viernes, por favor.",
+  "oye, ¿qué hago el viernes?",
+  "¿Miras el calendario y me cuentas qué hay el viernes?",
+  "Quisiera saber qué tengo previsto para el viernes.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche",
+]

@@ -1,0 +1,38 @@
+id = "agenda-when-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the time of one appointment; nothing changes.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "¿Cuándo tengo la peluquería?",
+  "¿A qué hora es la peluquería?",
+  "cuando es lo de la peluqueria",
+  "¿Me dices cuándo tengo la cita de la peluquería?",
+  "No me acuerdo, ¿a qué hora era la peluquería?",
+  "¿A qué hora tengo que estar en la peluquería?",
+  "¿Sabes a qué hora es mi cita en la peluquería?",
+  "hora de la peluquería?",
+  "Necesito saber la hora de la peluquería, ¿lo miras en la agenda?",
+  "oye, ¿a qué hora era lo de la peluquería?",
+  "¿Puedes mirar en el calendario cuándo tengo la peluquería?",
+  "¿Para cuándo tengo reservada la peluquería?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions 10:30|10.30|10 y media|diez y media|half past ten|10.30 am|10:30 am",
+]

@@ -1,0 +1,38 @@
+id = "agenda-when-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the time of one appointment; nothing changes.
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Haircut", when = "thursday 10:30", end = "11:00" },
+  { title = "Dinner with Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gym", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+en = [
+  "When is my haircut?",
+  "What time is the haircut?",
+  "when's the haircut",
+  "Could you tell me when I have my haircut?",
+  "I can't remember, what time is my haircut again?",
+  "what time do i have to be at the hairdresser's for the haircut",
+  "Do you know when my haircut is?",
+  "haircut time?",
+  "I need to know the time of my haircut, can you check the agenda?",
+  "hey when was the haircut again",
+  "Can you look up my haircut in the calendar and tell me when it is?",
+  "At what time is my haircut booked?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions 10:30|10.30|10 y media|diez y media|half past ten|10.30 am|10:30 am",
+]

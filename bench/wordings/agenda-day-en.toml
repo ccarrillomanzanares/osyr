@@ -1,0 +1,39 @@
+id = "agenda-day-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: what is on one day; nothing changes.
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Haircut", when = "thursday 10:30", end = "11:00" },
+  { title = "Dinner with Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gym", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+en = [
+  "What do I have on Friday?",
+  "What's on my agenda for Friday?",
+  "friday plans?",
+  "Could you tell me what I've got on Friday?",
+  "I can't remember if I'm busy on Friday, what's in my calendar?",
+  "Anything on Friday?",
+  "Do I have anything booked for Friday?",
+  "whats on friday",
+  "Read me my agenda for Friday, please.",
+  "hey what am i doing on friday",
+  "Can you check the calendar and tell me what's happening on Friday?",
+  "I'd like to know what I have planned for Friday.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche",
+]

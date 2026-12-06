@@ -1,0 +1,37 @@
+id = "agenda-add-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new appointment on a day and time, nothing else touched.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Añade una cita con el veterinario el miércoles a las 12:00.",
+  "Apúntame el veterinario el miércoles a mediodía.",
+  "veterinario miércoles 12:00 porfa",
+  "¿Puedes ponerme en la agenda el veterinario el miércoles a las doce?",
+  "Tengo que llevar al perro al veterinario el miércoles a las 12, apúntalo.",
+  "Crea una cita: veterinario, miércoles, 12:00.",
+  "el miercoles a las 12 tengo veterinario, metelo en la agenda",
+  "Agenda una visita al veterinario el miércoles al mediodía.",
+  "Oye, que el miércoles a las doce tengo cita con el veterinario, anótamelo en la agenda.",
+  "nueva cita: veterinario, miércoles 12h",
+  "Me gustaría añadir a mi agenda la visita al veterinario del miércoles a las 12:00.",
+  "Acuérdate de que el miércoles a mediodía voy al veterinario, ponlo en el calendario.",
+]
+
+[expect]
+state = [
+  "agenda vet|veterinari at wednesday 12:00",
+  "agenda count 5",
+  "agenda dentist|dentista at tuesday 17:00",
+]

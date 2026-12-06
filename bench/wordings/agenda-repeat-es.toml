@@ -1,0 +1,37 @@
+id = "agenda-repeat-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new appointment that repeats every week, with no end.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Añade natación todos los miércoles a las 19:00.",
+  "Apúntame natación en la agenda todos los miércoles a las 7 de la tarde.",
+  "natación miércoles 19:00 cada semana",
+  "¿Puedes añadir una clase de natación semanal los miércoles a las 19:00?",
+  "Me he apuntado a natación, es todos los miércoles a las siete de la tarde, ponlo.",
+  "Programa natación, cada miércoles, a las 19h, a partir de ahora.",
+  "Quiero natación en mi calendario cada miércoles a las 19:00.",
+  "mete natacion todos los miercoles a las 7 de la tarde",
+  "Oye, empiezo natación los miércoles a las 19:00, todas las semanas, apúntalo en la agenda.",
+  "natación: cada miércoles 19:00, que se repita",
+  "¿Me pones natación como algo fijo los miércoles a las siete de la tarde?",
+  "A partir de ahora voy a nadar todos los miércoles a las 19:00, anótalo.",
+]
+
+[expect]
+state = [
+  "agenda swim|nata|piscina repeats weekly",
+  "agenda swim|nata|piscina at wednesday 19:00",
+  "agenda count 5",
+]

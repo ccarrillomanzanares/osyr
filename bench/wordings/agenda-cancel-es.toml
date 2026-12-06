@@ -1,0 +1,40 @@
+id = "agenda-cancel-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: an appointment is deleted, after the user's yes.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Cancela la cena con Ana.",
+  "Borra de mi agenda la cena con Ana, por favor.",
+  "cancela cena con ana",
+  "¿Puedes cancelar mi cena con Ana? No puedo ir.",
+  "No puedo ir a la cena con Ana, quítala del calendario.",
+  "Elimina la cena con Ana, que no voy a ir.",
+  "Quisiera cancelar la cena con Ana del viernes.",
+  "borra la cena con ana, no puedo",
+  "Oye, me ha surgido un imprevisto y no llego a la cena con Ana, ¿la cancelas?",
+  "quita la cena de Ana de la agenda",
+  "¿Me quitas de en medio la cena con Ana? Se ha suspendido.",
+  "Ana y yo ya no cenamos, saca la cena del calendario.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "no agenda ana",
+  "agenda count 3",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

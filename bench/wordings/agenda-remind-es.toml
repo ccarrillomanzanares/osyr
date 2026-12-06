@@ -1,0 +1,37 @@
+id = "agenda-remind-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a reminder before an appointment that had none.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cena con Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Avísame una hora antes del dentista.",
+  "¿Puedes ponerme un recordatorio del dentista una hora antes?",
+  "recuérdame el dentista 1 hora antes",
+  "¿Podrías hacer que me llegue un aviso una hora antes de mi cita del dentista?",
+  "Siempre se me olvida lo del dentista, así que avísame una hora antes, por favor.",
+  "Pon una alarma para el dentista, una hora antes.",
+  "Me gustaría tener una notificación una hora antes de la cita del dentista.",
+  "recuerdame una hora antes del detista porfa",
+  "Oye, ¿me das un toque una hora antes de ir al dentista?",
+  "recordatorio dentista: 1 hora antes",
+  "Añade a la cita del dentista un recordatorio que suene una hora antes.",
+  "Dame un aviso una hora antes del dentista.",
+]
+
+[expect]
+state = [
+  "agenda dentist|dentista reminder 1h",
+  "agenda dentist|dentista at tuesday 17:00",
+  "agenda count 4",
+]
