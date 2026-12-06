@@ -10,18 +10,29 @@ They are developed in the Falken repository (`~/falken`, `apps/`) and copied int
 
 ## First: which tools the model is given (before any of the three)
 
-Notes alone adds about 1,700 tokens of tools to the prompt (4 Dec). Four applications would be about 7,000, beyond
-what the 4B can be given with room left for the conversation. [ARCHITECTURE.md](ARCHITECTURE.md) left this to be
-decided "when the second application is written". The two ways it names, measured with the benchmark before
-choosing:
+Notes alone adds about 1,700 tokens of tools to the prompt (4 Dec). Four applications would be about 7,000: with
+the rest of the fixed prompt, more than the 8,192 tokens the image's 4B is started with.
+[ARCHITECTURE.md](ARCHITECTURE.md) left this to be decided "when the second application is written".
+
+**What makes it hard is speed, not only size.** The tools are written at the very start of the prompt (the
+template puts them in the system block). On the laptop of the hardware test the 4B reads 14 to 24 tokens of
+prompt a second (MILESTONE-0.md): the fixed prompt is read once and kept (the warm-up and its saved slot), but a
+change of the tools in the middle of a chat means reading the whole prompt and the conversation again, minutes.
+So the candidates are judged on two things, the conversations they lose and the seconds they add:
 
 - **A. Named or used.** Every tool of the applications named or used in the conversation, and one line for each of
-  the others ("mail: the user's e-mail; say `open mail` to use it").
-- **B. A first step that chooses.** The model is given only the list of applications and chooses one; that
-  application's tools are given in the next step.
+  the others ("mail: the user's e-mail"). Changes the tools in the middle of a chat.
+- **B. A first step that chooses.** Before the first answer the model is given only the list of applications and
+  chooses one; the chat goes on with that application's tools, its prompt read once and saved to disk per
+  application, as the fixed prompt is today. Changing application later in the same chat is the slow case.
+- **C. One tool per application.** `agenda(action, ...)` with the actions listed in the tool's own description:
+  the same tools in every chat, about 300 tokens an application. A tool per capability was chosen on 4 Dec because
+  the untrained 4B picked a capability far better by a tool's name than inside the long description of the osyr
+  tool; with training (the next round) the compact form may be learned. Measured untrained first.
 
-The measure: Notes' wordings and the older families, with Notes and a dummy second application, 4B and Qwen4. A
-measures fewer extra steps; B a smaller prompt. Whichever loses fewer conversations is kept.
+The measure: Notes' wordings and the older families with Notes written each way (and a dummy second application
+for A and B), 4B and Qwen4, and the seconds of prompt each way costs on the laptop's speed. The one that loses
+fewest conversations within an acceptable wait is kept; if none is good enough untrained, C is kept for training.
 
 ## Agenda
 
@@ -78,7 +89,7 @@ is ready and measured, without waiting for a trained model.
 
 | Step | My work | Waits |
 | --- | --- | --- |
-| Which tools are given (A or B), measured | 3–4 h | one Lambda instance, about 2 h |
+| Which tools are given (A, B or C), measured | 4–6 h | one Lambda instance, about 2 h |
 | Agenda | 5–6 h | image build and QEMU (about 1.5 h), one Lambda instance |
 | Music and Photos (with pictures in the view) | 6–8 h | the same |
 | Mail | 10–12 h | the same, and Carlos: an application password for a test account |
