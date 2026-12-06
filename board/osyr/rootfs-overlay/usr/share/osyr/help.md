@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes and the Agenda are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda and Music are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -89,6 +89,22 @@ The assistant keeps your appointments too. Say the day and the time as you would
 **Where it is.** One iCalendar file, `Calendar/agenda.ics` in your home folder, which calendar programs and phones can read. The version before each change is kept in `Calendar/.versions`.
 
 In a terminal, `osyr agenda` lists its commands: `osyr agenda list`, `osyr agenda add <title> <when>`, `osyr agenda find <words>`, `osyr agenda undo`.
+
+## Music
+
+The assistant plays your songs and keeps your playlists. Say what you want as you would to a person:
+
+- "play something by Serrat", "play Mediterráneo", "put on some music": it finds and plays in one step
+- "next", "go back", "pause", "go on", "louder", "quieter", "stop"
+- "what is playing?", "who sings this?", "show me what comes next": a window with the list
+- "make a playlist called running with the Rosalía songs", or "save this as a playlist" for what is playing
+- "delete the running playlist": it asks first, and only the list goes, never a song
+
+**Where the songs go.** In the `Music` folder of your home, or on a USB stick that is plugged in: any folder layout works (`Artist/Album/03 Title.mp3` is read even without tags). MP3, FLAC, Ogg, Opus and AAC play. The assistant never changes a song.
+
+**Playlists** are normal `.m3u8` files in `Music/Playlists`, which other music programs read too. The version before each change is kept in `Music/Playlists/.versions`; "undo that" takes it back. The music goes on playing after the assistant answers.
+
+In a terminal, `osyr music` lists its commands: `osyr music find <words>`, `osyr music play <words>`, `osyr music control next`, `osyr music playing`.
 
 ## Usage: tokens used
 
