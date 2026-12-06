@@ -44,6 +44,14 @@ nothing carried over to new ones), and Carlos paused training until there are ab
 So C is measured untrained first (Lambda, 6 Dec, against the tool per capability of today); A and B are built
 only if C loses conversations, since C is the smallest prompt and the same in every chat, the fastest on the laptop.
 
+**C lost (measured 6 Dec, Lambda, Notes only, one run).** The 4B with one tool per application against a tool per
+capability: Notes' wordings 78.4 % against 92.8 %, the older families with Notes 80.0 % against 90.0 %, all the
+benchmark's families 74.4 % against 76.9 %. The Qwen4 does the same either way (wordings 98.5 % both; older
+families 98.6 % and 94.3 %). So the tool per capability stays the default (`OSYR_APP_TOOLS=one` stays as an
+option), and Agenda ships that way: its 8 tools make the fixed prompt about 6,000 tokens (about 4,600 before), read
+once at the warm-up and kept; the laptop's context (16K or 32K) holds it. A and B are built before the third
+application (Music and Photos), when the prompt would grow again.
+
 ## Agenda
 
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",
