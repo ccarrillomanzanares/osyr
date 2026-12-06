@@ -242,6 +242,13 @@ the way for everything else. For every Falken application:
   `falken/listed: false` (plumbing: what undo and the checks call) are left out. A tool call is run as the command
   it stands for, so who is asked, what a remote provider may read and the checks are the same in both ways. An
   argument that is missing or unknown is answered in the tool's own words ("notes_add: it needs text").
+- **Or one tool per application (6 Dec 2026, not the default).** With `OSYR_APP_TOOLS=one` each application is one
+  tool named after it (`notes`) whose `action` is the capability: its description says, a line each, what every
+  action does and what it takes (`- add note text [after]: ...`), and its parameters are all of theirs together
+  (a name with two kinds becomes text: `part`). Notes goes from 4,988 to 2,301 characters. A call runs as the
+  capability's own tool would (another action's values are left out), hints and the system prompt spell a
+  capability as `notes action=show`, and a call by the capability's own name still runs. Meant for the trained
+  model with several applications ([APPS-PLAN.md](APPS-PLAN.md)); measured untrained before anything is decided.
 - **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
   for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
   one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing

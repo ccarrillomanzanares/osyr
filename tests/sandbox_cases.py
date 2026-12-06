@@ -52,6 +52,12 @@ def doubles(tmp):
              ("thermal", "sys thermal"), ("power", "sys power"), ("loose", "files read shopping_list.txt"),
              ("shot", "ui screenshot")]
     script = "\n".join(f'echo "== {m}"; osyr --json {c}' for m, c in steps)
+    # A device never paired before asks first (CONFIRM_REQUIRED with a token): the chat repeats the
+    # command with --confirm after the person's yes, as here
+    yes = ('osyr --json bt connect {d} --confirm "$(osyr --json bt connect {d} | python3 -c '
+           '"import json,sys; print(json.load(sys.stdin).get(\'confirm\') or \'\')")"')
+    script = script.replace("osyr --json bt connect sony", yes.format(d="sony"))
+    script = script.replace("osyr --json bt connect keychron", yes.format(d="keychron"))
     script = script.replace('echo "== status1"', 'echo "== wrong"; echo wrongpass1 | osyr --json net wifi connect '
                             'casa-lopez --password-stdin\necho "== right"; echo girasol2026 | osyr --json net wifi '
                             'connect casa-lopez --password-stdin\necho "== open"; osyr --json net wifi connect '

@@ -158,6 +158,12 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 APP_TOOLS = {}          # tool name -> (application, capability or host command, its text parameter, required, all)
 APPLICATION_TOOLS = []  # their definitions, as the model gets them
 APP_NOTES = []          # what each application says about itself as a whole
+# The form of those tools (docs/APPS-PLAN.md). "each": a tool per capability, as above, the form the
+# untrained 4B chose best with. "one" (OSYR_APP_TOOLS=one): a tool per application, named after it,
+# whose 'action' is the capability: about half the tokens, and one tool more per application however
+# many capabilities it has; the form to train the model on. Either way the call runs the same command.
+APP_FORM = "one" if os.environ.get("OSYR_APP_TOOLS") == "one" else "each"
+APP_ONE = {}            # under "one": application -> its actions (capabilities and host commands), in order
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
              "files_find", "files_list", "files_read", "files_undo")
 
@@ -171,20 +177,56 @@ def application_tools():
         offered.append(("undo", falkencli.HOST_COMMANDS["undo"].format(app=app), {}, [], None))
         if any((t.get("_meta") or {}).get("falken/view") for t in tools):
             offered.append(("hide", falkencli.HOST_COMMANDS["hide"].format(app=app), {}, [], None))
+        mine = []
         for capability, description, props, required, text in offered:
             name = f"{app}_{capability}"
             # (a name no provider would take, or one of the chat's own tools: left to the osyr command)
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) or name in OWN_TOOLS or name in APP_TOOLS:
                 continue
             APP_TOOLS[name] = (app, capability, text, list(required), list(props))
-            APPLICATION_TOOLS.append({"type": "function", "function": {
-                "name": name, "description": " ".join(description.split()),
-                "parameters": {"type": "object", "required": list(required), "properties": {
-                    p: {k: v for k, v in spec.items() if k in ("type", "description", "enum")}
-                    for p, spec in props.items()}}}})
+            mine.append((capability, " ".join(description.split()), list(required), {
+                p: {k: v for k, v in spec.items() if k in ("type", "description", "enum")} for p, spec in props.items()}))
+        # (one tool for the application, unless its name is taken or a capability has an 'action' of its own)
+        if (APP_FORM == "one" and mine and re.fullmatch(r"[A-Za-z0-9-]{1,64}", app) and app not in OWN_TOOLS
+                and not any("action" in props for *_, props in mine)):
+            APP_ONE[app] = [capability for capability, *_ in mine]
+            APPLICATION_TOOLS.append(one_tool(app, info.get("description") or "", mine))
+        else:
+            for capability, description, required, props in mine:
+                APPLICATION_TOOLS.append({"type": "function", "function": {
+                    "name": f"{app}_{capability}", "description": description,
+                    "parameters": {"type": "object", "required": required, "properties": props}}})
         if info.get("instructions"):
             notes.append(f"About {app}: " + " ".join(info["instructions"].split()))
     return notes
+
+
+def one_tool(app, about, actions):
+    """An application as one tool: each capability is a value of 'action', on a line of the
+    description with the values it takes ([optional]), and the parameters are all of theirs."""
+    lines, props = [], {}
+    for capability, description, required, given in actions:
+        values = " ".join(p if p in required else f"[{p}]" for p in given)
+        lines.append(f"- {capability}{' ' + values if values else ''}: {description}".rstrip(": "))
+        for p, spec in given.items():
+            if p not in props:
+                props[p] = dict(spec)
+            elif props[p].get("type") != spec.get("type") or props[p].get("enum") != spec.get("enum"):
+                # the same name with another kind in another action ('part': a number, or several as '2, 4')
+                props[p]["type"] = "string"
+                props[p].pop("enum", None)
+    about = " ".join(about.split()).rstrip(".")
+    head = (about[:1].upper() + about[1:] + ". " if about else "") + "Give the action and its values:"
+    return {"type": "function", "function": {
+        "name": app, "description": head + "\n" + "\n".join(lines),
+        "parameters": {"type": "object", "required": ["action"], "properties": {
+            "action": {"type": "string", "enum": [capability for capability, *_ in actions]}, **props}}}}
+
+
+def spelled(app, capability):
+    """A capability as the model was given it: its tool (notes_show) or its application's tool with
+    the action (notes action=show)."""
+    return f"{app} action={capability}" if app in APP_ONE else f"{app}_{capability}"
 
 
 if not SANDBOX and os.environ.get("OSYR_FALKEN_APPS") != "0":
@@ -198,7 +240,7 @@ APP_SPELL = re.compile(r"(?<![\w.])(?:" + "|".join(
 
 
 def tool_names(text):
-    return APP_SPELL.sub(lambda m: m.group(0).replace(".", "_"), text) if APP_SPELL and isinstance(text, str) else text
+    return APP_SPELL.sub(lambda m: spelled(*m.group(0).split(".", 1)), text) if APP_SPELL and isinstance(text, str) else text
 
 
 APP_NOTES = [tool_names(n) for n in APP_NOTES]
@@ -207,15 +249,17 @@ APP_NOTES = [tool_names(n) for n in APP_NOTES]
 def tools_for(name):
     """" (notes_find)": the tools the installed applications have for something; the chat itself
     knows no application."""
-    found = [n for n, v in APP_TOOLS.items() if v[1] == name]
+    found = [spelled(v[0], v[1]) for v in APP_TOOLS.values() if v[1] == name]
     return " (" + ", ".join(found) + ")" if found else ""
 
 
 # (The order of these sentences is measured, 4 Dec 2026: with the one about files moved to the end, the 4B
 # read a note out when asked to show it and the 35B looked in the notes for a list kept in a file.)
 APPS_TEXT = "" if not APPS else (
-    " The user's applications have tools of their own, named after them ("
-    + ", ".join(sorted({v[0] + "_..." for v in APP_TOOLS.values()})) + "). The user never opens an "
+    (" The user's applications have tools of their own, named after them ("
+     + ", ".join(sorted({v[0] + "_..." for v in APP_TOOLS.values()})) + ")." if not APP_ONE else
+     " Each of the user's applications has a tool named after it (" + ", ".join(sorted(APP_ONE))
+     + "): give it the action and that action's values.") + " The user never opens an "
     "application: they dictate and you do the work with its tools, like a secretary. What an application "
     "keeps is never read or changed with the files commands, write, the shell or look. But a file or a "
     "folder the user names (Documents/list.txt, 'the file ...', 'a document', 'somewhere in my files') is "
@@ -1243,10 +1287,25 @@ def run_osyr(command, sess=None, text=None):
     return run_osyr_args(args, sess, text)
 
 
+def run_app_action(app, values, sess):
+    """A call to an application's one tool (OSYR_APP_TOOLS=one): its action is the capability,
+    run as that capability's own tool is."""
+    values = dict(values) if isinstance(values, dict) else {}
+    action = str(values.pop("action", None) or "").strip()
+    if action not in APP_ONE[app]:
+        return {"ok": False, "code": "USAGE",
+                "data": {"error": f"{app}: " + (f"there is no action {action}" if action else "it needs an action")},
+                "hint": f"The actions of {app}: " + ", ".join(APP_ONE[app]) + "."}
+    known = APP_TOOLS[f"{app}_{action}"][4]
+    # (the tool takes every action's values: another action's are not this one's, and are left out)
+    return run_application(f"{app}_{action}", {k: v for k, v in values.items() if k in known}, sess)
+
+
 def run_application(name, values, sess):
     """A call to an application's own tool, run as the osyr command it stands for: the same
     permissions, questions and checks."""
     app, capability, text, required, known = APP_TOOLS[name]
+    shown = spelled(app, capability)
     given = {k: v for k, v in (values.items() if isinstance(values, dict) else ())
              if v is not None and v is not False and (v != "" or k == text)}
     missing = [p for p in required if p not in given]
@@ -1254,9 +1313,9 @@ def run_application(name, values, sess):
     if missing or wrong:  # said in the tool's own words, not in the command's
         error = " and ".join(filter(None, ["it needs " + ", ".join(missing) if missing else "",
                                            "it has no " + ", ".join(wrong) if wrong else ""]))
-        return {"ok": False, "code": "USAGE", "data": {"error": f"{name}: {error}"},
-                "hint": (f"{name} takes " + ", ".join(p + ("" if p in required else " (optional)") for p in known)
-                         if known else f"{name} takes nothing") + "."}
+        return {"ok": False, "code": "USAGE", "data": {"error": f"{shown}: {error}"},
+                "hint": (f"{shown} takes " + ", ".join(p + ("" if p in required else " (optional)") for p in known)
+                         if known else f"{shown} takes nothing") + "."}
     args, body = [app, capability], None
     for k, v in given.items():
         if k == text and v != "":
@@ -1673,6 +1732,8 @@ def _run_tool(call, args, sess):
             res["hint"] = LOOK_HINT
     elif call["name"] == "ask_server":
         res = run_ask_server(str(args.get("task") or ""), sess)
+    elif call["name"] in APP_ONE:
+        res = run_app_action(call["name"], args, sess)
     elif call["name"] in APP_TOOLS:
         res = run_application(call["name"], args, sess)
     elif call["name"] in FILES_TOOLS and APPS:

@@ -46,8 +46,15 @@ class Run:
                         args = json.loads(fn.get("arguments") or "{}")
                     except ValueError:
                         args = {}
+                    name = fn.get("name", "")
+                    # An application's one tool (OSYR_APP_TOOLS=one: 'notes' with action 'show') is
+                    # the same call as its capability's own tool ('notes_show')
+                    if (isinstance(args, dict) and name not in OWN_TOOLS and "_" not in name
+                            and isinstance(args.get("action"), str) and args["action"].strip()):
+                        args = dict(args)
+                        name = f"{name}_{args.pop('action').strip()}"
                     text = " ".join(str(v) for v in args.values()) if isinstance(args, dict) else str(args)
-                    self.calls.append([fn.get("name", ""), text, None, turn])
+                    self.calls.append([name, text, None, turn])
                     pending[c.get("id")] = len(self.calls) - 1
                 if m.get("content") and turn >= 0:
                     # everything it said in the turn: the user reads what comes before a command too

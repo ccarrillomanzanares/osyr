@@ -40,9 +40,26 @@ os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, PATH=BIN + os.pathsep + os.en
                   FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]))
 sys.dont_write_bytecode = True
 sys.path.insert(0, LIB)
-loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
-chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
-loader.exec_module(chat)
+
+
+def load_chat(**env):
+    """osyr-chat as a module, read with these variables set (the form of the applications' tools)."""
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+        loader.exec_module(module)
+        return module
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+chat = load_chat()
 from osyr import cli, falkencli  # noqa: E402
 
 NOTES = os.path.join(HOME, "Notes")
@@ -127,6 +144,7 @@ def parsed(tool, *words):
 
 
 def main():
+    global chat
     failed, names = [], []
 
     def check(name, ok, detail=""):
@@ -582,6 +600,60 @@ def main():
     os.remove(trash)
     os.remove(os.path.join(outside, "plan.md"))
     os.rename(trash + ".aside", trash)
+
+    # --- One tool per application (OSYR_APP_TOOLS=one, docs/APPS-PLAN.md) --------------------------
+    each = chat
+    chat = load_chat(OSYR_APP_TOOLS="one")
+    try:
+        tools = {t["function"]["name"]: t["function"] for t in chat.TOOLS}
+        notes = tools.get("notes", {})
+        props = notes.get("parameters", {}).get("properties", {})
+        actions = ["find", "list", "get", "show", "create", "add", "change", "remove", "rewrite", "rename",
+                   "delete", "restore", "undo", "hide"]
+        check("one-tool-per-application", chat.APP_FORM == "one" and not any(n.startswith("notes_") for n in tools)
+              and notes.get("parameters", {}).get("required") == ["action"] and props.get("action", {}).get("enum") == actions
+              and {"words", "note", "title", "text", "part", "after", "offset", "start"} <= set(props)
+              and props["part"]["type"] == "string" and props["after"]["type"] == "integer", notes)
+        check("one-tool-says-each-action", "\n- add note text [after]: add text to a note there is" in notes.get("description", "")
+              and notes["description"].startswith("The user's notes and lists.")
+              and "\n- undo: take back the last change made in notes" in notes["description"], notes.get("description"))
+        check("one-tool-order", [t["function"]["name"] for t in chat.TOOLS][:2] == ["osyr", "notes"])
+        size = (len(json.dumps(chat.APPLICATION_TOOLS)), len(json.dumps(each.APPLICATION_TOOLS)))
+        check("one-tool-is-less-than-half", size[0] * 2 < size[1], size)
+        check("one-tool-system-prompt", "(notes): give it the action" in chat.SYSTEM and "notes action=find" in chat.SYSTEM
+              and "notes action=show" in chat.SYSTEM and "notes action=get" in chat.SYSTEM and "notes_" not in chat.SYSTEM
+              and "notes action=find" in chat.LOOK_HINT, chat.SYSTEM[-900:])
+        check("one-tool-names-in-hints", chat.tool_names("Use notes.show, not notes.md; notes.get.")
+              == "Use notes action=show, not notes.md; notes action=get.")
+        tools_, asked, _ = turn([("", [tool("notes", action="create", title="Ana's gate", text="the gate: 5521")]), ("Done.", [])])
+        check("one-tool-create", tools_[0].get("ok") and note("ana-s-gate") == "# Ana's gate\n\nthe gate: 5521\n" and not asked,
+              (tools_, asked))
+        # (the tool takes every action's values: one that is another action's is left out, not an error)
+        tools_, asked, _ = turn([("", [tool("notes", action="add", note="ana gate", text="- the shed: 7710", words="shed",
+                                            part="")]), ("Done.", [])])
+        check("one-tool-other-actions-values-left-out", tools_[0].get("ok") and "- the shed: 7710" in (note("ana-s-gate") or ""),
+              tools_)
+        tools_, asked, _ = turn([("", [tool("notes", note="ana gate")]), ("Done.", [])])
+        check("one-tool-needs-an-action", tools_[0].get("code") == "USAGE" and tools_[0]["data"]["error"] == "notes: it needs an action"
+              and tools_[0]["hint"] == "The actions of notes: " + ", ".join(actions) + ".", tools_)
+        tools_, asked, _ = turn([("", [tool("notes", action="erase", note="ana gate")]), ("Done.", [])])
+        check("one-tool-unknown-action", tools_[0].get("code") == "USAGE" and "there is no action erase" in tools_[0]["data"]["error"]
+              and note("ana-s-gate"), tools_)
+        tools_, asked, _ = turn([("", [tool("notes", action="add", note="ana gate")]), ("Done.", [])])
+        check("one-tool-missing-value", tools_[0].get("code") == "USAGE" and tools_[0]["data"]["error"] == "notes action=add: it needs text"
+              and tools_[0]["hint"] == "notes action=add takes note, text, after (optional).", tools_)
+        tools_, asked, _ = turn([("", [tool("notes", action="list")]), ("Done.", [])])
+        check("one-tool-hints-name-the-actions", tools_[0].get("ok") and "notes action=show" in tools_[0]["hint"]
+              and "notes_" not in tools_[0]["hint"] and "notes." not in tools_[0]["hint"], tools_)
+        tools_, asked, _ = turn([("", [tool("notes_find", words="shed")]), ("Done.", [])])
+        check("one-tool-capability-tool-still-runs", tools_[0].get("ok"), tools_)
+        tools_, asked, _ = turn([("", [tool("notes", action="undo")]), ("Done.", [])])
+        check("one-tool-undo", tools_[0].get("ok") and "shed" not in (note("ana-s-gate") or ""), tools_)
+        tools_, asked, _ = turn([("", [tool("notes", action="delete", note="ana-s-gate")]), ("Done.", [])], answers=["yes"])
+        check("one-tool-delete-asks", tools_[0].get("ok") and note("ana-s-gate") is None and len(asked) == 1
+              and "trash" in asked[0][0], (tools_, asked))
+    finally:
+        chat = each
 
     host.write_view_request("notes", {"close": True})
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")

@@ -936,3 +936,16 @@ The first release of a review of the whole tree, file by file (404 tracked files
   after this forces a new baseline.
 - **Found after publishing**: "undo that" after a change made in a conversation's first turn found nothing
   (`aa25721`, for the next version).
+
+## Next version (in progress)
+
+- **"Undo that" after a change made in a conversation's first turn** (`aa25721`): the conversation is named at its
+  first question, before any tool runs.
+- **The next applications are planned** ([APPS-PLAN.md](APPS-PLAN.md), Carlos, 6 Dec): Agenda, then Music and
+  Photos, then Mail, each published when it is ready and measured.
+- **One tool per application** (`OSYR_APP_TOOLS=one`, off by default): the applications' capabilities as one tool
+  each, with the capability as its action ([ARCHITECTURE.md](ARCHITECTURE.md)). Tests: 15 cases in
+  `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).
+- **A test brought up to date**: `tests/sandbox_cases.py` repeats a first Bluetooth pairing with the person's yes
+  (`--confirm`), as the chat does since v0.40.0; three of its cases failed after that change.
+
