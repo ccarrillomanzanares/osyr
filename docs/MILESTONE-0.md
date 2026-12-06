@@ -937,7 +937,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **Found after publishing**: "undo that" after a change made in a conversation's first turn found nothing
   (`aa25721`, for the next version).
 
-## Next version (in progress)
+## v0.41.0 (published 6 Dec 2026)
 
 - **"Undo that" after a change made in a conversation's first turn** (`aa25721`): the conversation is named at its
   first question, before any tool runs.
@@ -952,7 +952,8 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **The new release key signs** (v0.41.0, Carlos's choice of 6 Dec): the tag and the manifest are signed on his
   computer (`scripts/sign-release.sh`); `scripts/publish.sh img` and `scripts/renew-manifest.sh` write the
   manifest unsigned, print his command, and publish when the signatures are back and good. The old key is out of
-  `update-signers` and in `update-revoked`. After publishing: delete the old private key from the build server.
+  `update-signers` and in `update-revoked`. Published 6 Dec (QEMU: 69 of 69 in system, login, desktop, idle,
+  falken, drive, browser and update); the old private key is deleted from the build server.
 - **One tool per application** (`OSYR_APP_TOOLS=one`, off by default): the applications' capabilities as one tool
   each, with the capability as its action ([ARCHITECTURE.md](ARCHITECTURE.md)). Tests: 15 cases in
   `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).
