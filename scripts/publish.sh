@@ -3,9 +3,12 @@
 #
 #   scripts/publish.sh img [vX.Y.Z]
 #                             osyr.img -> osyr.img.xz (+ .sha256): USB, BIOS and UEFI.
-#                             With vX.Y.Z it signs that tag on the image's commit
-#                             (scripts/release.sh); without it, the commit must already have one.
 #                             The changelog (web/changelog.html) must have its entry.
+#                             Since v0.41.0 the release key is not on this server: the first run
+#                             writes the manifest unsigned and prints what Carlos runs on his
+#                             computer (scripts/sign-release.sh: it signs the tag vX.Y.Z on the
+#                             image's commit and the manifest, and sends both here). The same
+#                             command again, once both are here, checks them and publishes.
 #                             OSYR_FILE_UPDATE=1 also publishes the list of files and the
 #                             objects of the file-by-file update (see files_build below).
 #   scripts/publish.sh vbox   osyr.img -> osyr.ova (+ .sha256): VirtualBox VM ready to
@@ -29,6 +32,11 @@ IMG="$ROOT/build/output/images/osyr.img"
 INFO="$ROOT/build/output/target/etc/osyr/build-info"
 RELEASES="${OSYR_RELEASES:-/var/www/ccmai.org/osyr/releases}"
 URL="https://ccmai.org/osyr/releases"
+SIGNERS="$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-signers"
+REVOKED="$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-revoked"
+# what Carlos runs on his computer, and the address it reaches this server by
+SIGN_URL="https://raw.githubusercontent.com/ccarrillomanzanares/osyr/main/scripts/sign-release.sh"
+SIGN_HOST="${OSYR_SIGN_HOST:-ccmai@31.220.80.78}"
 
 WEB="$(dirname "$RELEASES")"
 
@@ -87,15 +95,18 @@ case "$1" in img|vbox)
         echo "The image ($COMMIT) has no version (the latest is ${last:-none}): $0 $1 vX.Y.Z" >&2; exit 1
     fi
     v="${TAG:-$WANT}"
+    VERSION="$v"
     grep -q "<h2>$v " "$ROOT/web/changelog.html" || \
         { echo "web/changelog.html has no entry for $v: write it and commit" >&2; exit 1; }
-    if [ -z "$TAG" ]; then
-        "$ROOT/scripts/release.sh" "$WANT" "OSYR $WANT" "$FULL"
-        TAG="$WANT"
-    else
-        git -C "$ROOT" -c gpg.format=ssh \
-            -c gpg.ssh.allowedSignersFile="$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-signers" \
-            verify-tag "$TAG" >/dev/null 2>&1 || { echo "Tag $TAG is not signed with the OSYR key" >&2; exit 1; }
+    if [ -n "$TAG" ]; then
+        git -C "$ROOT" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNERS" \
+            -c gpg.ssh.revocationFile="$REVOKED" \
+            verify-tag "$TAG" >/dev/null 2>&1 || { echo "Tag $TAG is not signed with an OSYR key" >&2; exit 1; }
+        # the version's name inside the signed text (what laptops check, update.py tag_inside)
+        git -C "$ROOT" cat-file tag "$TAG" | grep -qx "OSYR $TAG" || \
+            { echo "Tag $TAG does not say 'OSYR $TAG' inside" >&2; exit 1; }
+    elif [ "$1" = vbox ]; then
+        echo "The image ($COMMIT) is not signed yet: '$0 img $WANT' first" >&2; exit 1
     fi
     ;;
 esac
@@ -106,8 +117,9 @@ case "$1" in img|vbox)
     [ "$(git -C "$ROOT" branch --show-current)" = main ] || { echo "Publish from the main branch" >&2; exit 1; }
     git -C "$ROOT" merge-base --is-ancestor "$FULL" main || \
         { echo "The image commit ($COMMIT) is not on main" >&2; exit 1; }
-    git -C "$ROOT" -c credential.helper=store push origin main "$TAG" || \
-        { echo "Pushing main and $TAG failed: nothing is published" >&2; exit 1; }
+    # (main first, alone, while the tag is not signed: the signing script fetches the commit)
+    git -C "$ROOT" -c credential.helper=store push origin main $TAG || \
+        { echo "Pushing main${TAG:+ and $TAG} failed: nothing is published" >&2; exit 1; }
     ;;
 esac
 
@@ -146,6 +158,11 @@ files_build() {
     [ "$OSYR_FILE_UPDATE" = 1 ] || return 0
     fdir="$ROOT/build/files-$COMMIT"
     mnt="$fdir.mnt"
+    # already made by the first run, the one that waited for the signature
+    if [ -f "$fdir/osyr-$(echo "$FULL" | cut -c1-12).files.xz" ] && [ -d "$fdir/objects" ]; then
+        FILES_LIST="$fdir/osyr-$(echo "$FULL" | cut -c1-12).files.xz"
+        return 0
+    fi
     # partition 2 of the MBR table: "offset size" in bytes
     geo=$(python3 -c 'import struct, sys
 e = open(sys.argv[1], "rb").read(512)[446 + 16:446 + 32]
@@ -186,16 +203,42 @@ files_publish() {
 # have them. Generated, and the signature verified, BEFORE publishing anything: if it
 # fails (no key, debugfs...), the website stays intact with the previous version.
 manifest_build() {
-    [ -n "$TAG" ] || { echo "No version: no manifest" >&2; exit 1; }
+    [ -n "$VERSION" ] || { echo "No version: no manifest" >&2; exit 1; }
     m="$ROOT/build/osyr-$COMMIT.img.xz.manifest"
     upd="$ROOT/build/osyr-$COMMIT-update.img.xz"
     # OSYR_UPDATE_KEEP: models new in this version (e.g. usr/share/osyr/models/piper)
     files_build
-    python3 "$ROOT/scripts/image-manifest.py" "$IMG" "$1" "$TAG" "$FULL" "$m" --update "$upd" \
-        ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} ${FILES_LIST:+--files "$FILES_LIST"}
-    ssh-keygen -Y verify -f "$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-signers" \
-        -I osyr-release@ccmai.org -n osyr-image -s "$m.sig" < "$m" >/dev/null || \
-        { echo "The manifest does not verify against update-signers: nothing is published" >&2; exit 1; }
+    # Written once, unsigned: the signature that comes back is for these very bytes. Made again
+    # only if it is not this image's and version's, or if the image is newer.
+    if ! { [ -f "$m" ] && [ -f "$upd" ] && [ "$m" -nt "$IMG" ] && grep -qx "COMMIT=$FULL" "$m" \
+           && grep -qx "VERSION=$VERSION" "$m" && grep -qx "IMAGE_SHA256=$(sha256sum "$1" | cut -d' ' -f1)" "$m"; }; then
+        rm -f "$m" "$m.sig"
+        python3 "$ROOT/scripts/image-manifest.py" "$IMG" "$1" "$VERSION" "$FULL" "$m" --update "$upd" --key - \
+            ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} ${FILES_LIST:+--files "$FILES_LIST"} >/dev/null
+    fi
+    if [ -z "$TAG" ] || [ ! -f "$m.sig" ]; then
+        sum=$(sha256sum "$m" | cut -d' ' -f1)
+        cat <<EOT
+
+WAITING FOR THE SIGNATURE: nothing is published yet.
+On Carlos's computer (where the key osyr-release-2026 is):
+
+    curl -fsSLo sign-release.sh $SIGN_URL
+    sh sign-release.sh $VERSION $FULL $sum
+
+It signs the tag $VERSION and the manifest and sends both to $SIGN_HOST.
+Then here, the same command again: $0 $ACTION $VERSION
+EOT
+        exit 0
+    fi
+    verify_signature "$m" || { echo "The manifest's signature is not good: nothing is published" >&2; exit 1; }
+}
+
+# verify_signature FILE: FILE.sig is good for a key of update-signers that is not withdrawn
+verify_signature() {
+    who=$(ssh-keygen -Y find-principals -f "$SIGNERS" -s "$1.sig" 2>/dev/null | head -1)
+    [ -n "$who" ] && ssh-keygen -Y verify -f "$SIGNERS" -r "$REVOKED" -I "$who" -n osyr-image \
+        -s "$1.sig" < "$1" >/dev/null 2>&1
 }
 
 # The manifest goes last: whoever reads it already finds both images it names
@@ -208,6 +251,7 @@ manifest_publish() {
     echo "PUBLISHED $URL/osyr.img.xz.manifest (+ .sig, $TAG)"
 }
 
+ACTION="$1"
 case "$1" in
 img)
     out="$ROOT/build/osyr-$COMMIT.img.xz"
@@ -230,6 +274,7 @@ manifest)
     [ -f "$out" ] || { echo "Missing $out" >&2; exit 1; }
     [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$RELEASES/osyr.img.xz.sha256")" ] || \
         { echo "$out is not the published image" >&2; exit 1; }
+    VERSION="$TAG"
     manifest_build "$out"
     publish "$upd" osyr-update.img.xz
     files_publish

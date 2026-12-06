@@ -949,6 +949,10 @@ The first release of a review of the whole tree, file by file (404 tracked files
   started on entering the session (on screen and spoken; one missed while the computer was off is told once, as
   missed, if the appointment is still ahead). Tests: 24 in Falken, `tests/agenda_cases.py` (19), and the
   benchmark's `agenda` checks (`tests/bench_cases.py`). Not yet measured with a model.
+- **The new release key signs** (v0.41.0, Carlos's choice of 6 Dec): the tag and the manifest are signed on his
+  computer (`scripts/sign-release.sh`); `scripts/publish.sh img` and `scripts/renew-manifest.sh` write the
+  manifest unsigned, print his command, and publish when the signatures are back and good. The old key is out of
+  `update-signers` and in `update-revoked`. After publishing: delete the old private key from the build server.
 - **One tool per application** (`OSYR_APP_TOOLS=one`, off by default): the applications' capabilities as one tool
   each, with the capability as its action ([ARCHITECTURE.md](ARCHITECTURE.md)). Tests: 15 cases in
   `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).

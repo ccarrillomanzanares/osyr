@@ -1,11 +1,10 @@
 # OSYR — keys that sign the versions (v* tags) accepted by 'osyr update code'
 # and the image manifests of 'osyr update image' (namespace osyr-image).
 # ssh-keygen allowed_signers format.
-# Three keys from v0.40.0 on, the release that carries the change of key:
-#   osyr-release          the first key, a file on the build server. It signs v0.40.0 and is then
-#                         withdrawn (/etc/osyr/update-revoked) by the first release the new key signs.
-#   osyr-release-2026     the key that signs from then on, made on 5 Dec 2026 and kept off the server.
+#   osyr-release-2026     the key that signs, made on 5 Dec 2026 and kept off the build server:
+#                         versions are signed on Carlos's computer (scripts/sign-release.sh).
 #   osyr-release-spare    its spare, kept offline: it signs only if the other one is lost.
-osyr-release@ccmai.org namespaces="git,osyr-image" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFHv8mu4H3CzjPZ6AEj6BkQtCoI5NWiKBakYJKSdVLoi
+# The first key (osyr-release, a file on the build server) signed up to v0.40.0, the release that
+# brought the two above; v0.41.0 withdraws it (/etc/osyr/update-revoked).
 osyr-release-2026@ccmai.org namespaces="git,osyr-image" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAPB5rs3UJGOmzNJu/rgqT4v6KEdKGPE1uDb5eYp/wOG
 osyr-release-spare@ccmai.org namespaces="git,osyr-image" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDZGgfnaeFQHmCLKXV+ztB5isZRFYu3OzdricNZKuMcr

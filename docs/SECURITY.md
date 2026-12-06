@@ -194,10 +194,16 @@ SSH is off by default; when turned on it takes keys only, and never root.
 A system on v0.36.0 takes v0.37.0 with the updater it already has, so these fixes count from the next update on
 (the release note says what to look at first).
 
-Releases are signed with one key today, an ed25519 key whose public half is in the repository
-(`board/osyr/rootfs-overlay/etc/osyr/update-signers`). Its fingerprint, to compare by another way:
-`SHA256:5kKkrOd3ravGlQZteAwUCK4dIefbxmspvUuANxS2MLo` (`ssh-keygen -lf` on that key). The private half is kept
-on the build server; moving it off that server is in "What comes next".
+Since v0.41.0 releases are signed with a key that is not on the build server: Carlos signs the version's tag
+and the image's manifest on his own computer (`scripts/sign-release.sh`), after checking the commit (fetched from
+GitHub, not from the server) and the manifest's sha256 that the server printed; the server checks both
+signatures again before it publishes (`scripts/publish.sh img`). Its public half, and that of a spare kept
+offline, are in the repository (`board/osyr/rootfs-overlay/etc/osyr/update-signers`). Their fingerprints, to
+compare by another way (`ssh-keygen -lf`): `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` (osyr-release-2026) and
+`SHA256:aQXQysc2u4EpgxxOPtzzcxkaeoWnaI0UfRKIORl7KyQ` (the spare). The first key, which was a file on the build server, signed up to
+v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. The server can still try
+to slip a bad image into a version Carlos signs (he signs a hash, not what is inside); a second build that
+gives the same hash would close that, and is not done.
 
 ### 7. The encrypted disk and the boot
 
@@ -290,7 +296,7 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 
 - **Confining the assistant.** Every command of the assistant runs in a box of its own, so that a mistake of the
   classifier costs nothing; what is read is data.
-- **Signing.** The release key kept offline and a second key; the page on what to do if a key is stolen.
+- **Signing.** The page on what to do if a key is stolen.
 - **A stolen laptop and verified boot.** Everything personal on the encrypted part; a system that is checked when
   it starts.
 - **The rest, before 1.0.** The program box, the locked screen, backups, the running system.

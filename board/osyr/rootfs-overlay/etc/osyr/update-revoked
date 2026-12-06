@@ -1,3 +1,5 @@
 # OSYR — keys that no longer sign versions: one public key per line ("ssh-ed25519 AAAA...").
 # Nothing signed by a key listed here is taken, by "osyr update code" or "osyr update image",
-# even if update-signers still names it. Empty while no key has been withdrawn.
+# even if update-signers still names it.
+# osyr-release, the first key: a file on the build server, withdrawn by v0.41.0 (6 Dec 2026)
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFHv8mu4H3CzjPZ6AEj6BkQtCoI5NWiKBakYJKSdVLoi

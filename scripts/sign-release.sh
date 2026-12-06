@@ -1,0 +1,121 @@
+#!/bin/sh
+# OSYR — signs a version on Carlos's computer, where the release key is (osyr-release-2026).
+# The build server has no key since v0.41.0: it builds the image, writes its manifest
+# unsigned and prints the command to run here (scripts/publish.sh img vX.Y.Z).
+#
+#   sh sign-release.sh vX.Y.Z COMMIT SHA256    a new version: the tag and the image manifest
+#   sh sign-release.sh renew SHA256            the published manifest, good for 90 more days
+#                                              (scripts/renew-manifest.sh prints this one)
+#
+# A version: it fetches the commit from GitHub and shows it; with your yes it signs the tag
+# vX.Y.Z on it ("OSYR vX.Y.Z" inside, what laptops check), fetches the manifest from the server,
+# checks that it is the one the server printed (SHA256) and that it names this commit and
+# version, signs it, checks both signatures against the update-signers of that very commit,
+# and only then sends the tag and the signature to the server. Nothing is published from
+# here: the server checks both again and publishes.
+#
+# Needs: git 2.34 or newer, OpenSSH (ssh, scp, ssh-keygen), and sha256sum or shasum (Linux,
+# macOS, or Git Bash on Windows). The key asks for its passphrase twice (tag and manifest).
+#   OSYR_KEY   the private key (default ~/.ssh/osyr-release-2026)
+#   OSYR_HOST  the build server (default ccmai@31.220.80.78, the account you log in with)
+set -eu
+export GIT_PAGER=cat PAGER=cat
+KEY="${OSYR_KEY:-$HOME/.ssh/osyr-release-2026}"
+HOST="${OSYR_HOST:-ccmai@31.220.80.78}"
+REPO="${OSYR_REPO:-https://github.com/ccarrillomanzanares/osyr}"
+SIGNERS_PATH="board/osyr/rootfs-overlay/etc/osyr/update-signers"
+REVOKED_PATH="board/osyr/rootfs-overlay/etc/osyr/update-revoked"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'STOPPED: %s\nNothing was sent to the server.\n' "$*" >&2; exit 1; }
+sum256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+yes_or_stop() {
+    printf '%s [y/N] ' "$1"
+    read -r answer
+    case "$answer" in y|Y|yes|s|S|si|sí) ;; *) die "you said no" ;; esac
+}
+
+[ -f "$KEY" ] || die "no key at $KEY (OSYR_KEY=path to choose another)"
+for c in git ssh scp ssh-keygen; do command -v "$c" >/dev/null 2>&1 || die "$c is missing"; done
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# sign_manifest REMOTE_PATH SUM [COMMIT VERSION]: fetched, checked and signed into $work/m(.sig)
+sign_manifest() {
+    scp -q "$HOST:$1" "$work/m" || die "could not fetch $1 from $HOST"
+    [ "$(sum256 "$work/m")" = "$2" ] || die "the manifest on the server is not the one it printed (sha256 differs)"
+    if [ -n "${3:-}" ]; then
+        grep -qx "COMMIT=$3" "$work/m" || die "the manifest is for another commit"
+        grep -qx "VERSION=$4" "$work/m" || die "the manifest is for another version"
+    fi
+    say ""
+    say "The manifest:"
+    grep -E '^(VERSION|COMMIT|IMAGE_SHA256|IMAGE_SIZE|EXPIRES)=' "$work/m" | sed 's/^/    /'
+    yes_or_stop "Sign this manifest?"
+    ssh-keygen -Y sign -q -f "$KEY" -n osyr-image "$work/m" </dev/tty || die "the manifest could not be signed"
+}
+
+# check_manifest: its signature is good for a key of the signers that is not withdrawn
+check_manifest() {
+    who=$(ssh-keygen -Y find-principals -f "$work/signers" -s "$work/m.sig" 2>/dev/null | head -1)
+    [ -n "$who" ] && ssh-keygen -Y verify -f "$work/signers" -r "$work/revoked" -I "$who" -n osyr-image \
+        -s "$work/m.sig" < "$work/m" >/dev/null 2>&1 || die "the manifest's signature does not verify: is $KEY the release key?"
+    say "Manifest signed by $who."
+}
+
+if [ "${1:-}" = renew ]; then
+    [ $# -eq 2 ] || die "usage: sh $0 renew SHA256"
+    git -C "$work" init -q r
+    git -C "$work/r" fetch -q --depth=1 "$REPO" main || die "could not fetch $REPO"
+    git -C "$work/r" show "FETCH_HEAD:$SIGNERS_PATH" > "$work/signers"
+    git -C "$work/r" show "FETCH_HEAD:$REVOKED_PATH" > "$work/revoked"
+    sign_manifest osyr/build/renew/osyr.img.xz.manifest "$2"
+    check_manifest
+    scp -q "$work/m.sig" "$HOST:osyr/build/renew/osyr.img.xz.manifest.sig" || die "could not send the signature"
+    say "Sent. On the server: scripts/renew-manifest.sh (the same command again) publishes it."
+    exit 0
+fi
+
+[ $# -eq 3 ] || die "usage: sh $0 vX.Y.Z COMMIT SHA256 (as the server printed it)"
+VERSION="$1"; COMMIT="$2"; SUM="$3"
+case "$VERSION" in v[0-9]*.[0-9]*.[0-9]*) ;; *) die "the version must be like v0.41.0" ;; esac
+case "$COMMIT" in *[!0-9a-f]*|"") die "the commit must be the whole hexadecimal id" ;; esac
+[ ${#COMMIT} -eq 40 ] || die "the commit must be the whole id (40 characters)"
+short=$(printf '%s' "$COMMIT" | cut -c1-7)
+
+# The commit, from GitHub (not from the server): it must be on main
+git -C "$work" init -q r
+git -C "$work/r" fetch -q --depth=200 "$REPO" main || die "could not fetch $REPO"
+git -C "$work/r" cat-file -e "$COMMIT^{commit}" 2>/dev/null || die "$COMMIT is not in the last 200 commits of main on GitHub"
+git -C "$work/r" ls-remote --tags "$REPO" "refs/tags/$VERSION" | grep -q . && die "GitHub already has a tag $VERSION"
+git -C "$work/r" show "$COMMIT:$SIGNERS_PATH" > "$work/signers"
+git -C "$work/r" show "$COMMIT:$REVOKED_PATH" > "$work/revoked"
+say "OSYR $VERSION would be this commit:"
+git -C "$work/r" log -1 --format='    %H%n    %s%n    %an, %ad' --date=format:'%Y-%m-%d %H:%M' "$COMMIT"
+say "and the last changes up to it:"
+git -C "$work/r" log --format='    %h %<(70,trunc)%s' "$COMMIT" | head -8
+yes_or_stop "Sign the tag $VERSION on it?"
+
+# The tag, signed as the commit's author (as scripts/release.sh did on the server)
+GIT_COMMITTER_NAME=$(git -C "$work/r" log -1 --format=%an "$COMMIT")
+GIT_COMMITTER_EMAIL=$(git -C "$work/r" log -1 --format=%ae "$COMMIT")
+export GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+git -C "$work/r" -c gpg.format=ssh -c user.signingkey="$KEY" tag -s "$VERSION" -m "OSYR $VERSION" "$COMMIT" </dev/tty \
+    || die "the tag could not be signed"
+git -C "$work/r" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$work/signers" \
+    -c gpg.ssh.revocationFile="$work/revoked" verify-tag "$VERSION" >/dev/null 2>&1 \
+    || die "the tag's signature does not verify against that commit's update-signers: is $KEY the release key?"
+say "Tag $VERSION signed."
+
+sign_manifest "osyr/build/osyr-$short.img.xz.manifest" "$SUM" "$COMMIT" "$VERSION"
+check_manifest
+
+# Both are good: to the server (the signature first; the tag says "ready")
+scp -q "$work/m.sig" "$HOST:osyr/build/osyr-$short.img.xz.manifest.sig" || die "could not send the signature"
+# (-f: a tag left there by an earlier try is replaced; GitHub has none, checked above)
+git -C "$work/r" push -q -f "$HOST:osyr" "refs/tags/$VERSION" || {
+    printf 'The signature was sent but the tag was not: run this command again.\n' >&2; exit 1; }
+say ""
+say "Sent: the tag $VERSION and the manifest's signature. On the server:"
+say "    OSYR_FILE_UPDATE=1 scripts/publish.sh img $VERSION"

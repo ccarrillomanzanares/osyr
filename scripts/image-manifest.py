@@ -16,7 +16,9 @@ Usage: scripts/image-manifest.py IMG XZ VERSION COMMIT OUTPUT [--key KEY] [--upd
           by file. Older ones ignore them.
 Writes OUTPUT (osyr.img.xz.manifest) and OUTPUT.sig, signed with the release
 key (~/.ssh/osyr-release, or --key) in the osyr-image namespace. Machines
-verify it with /etc/osyr/update-signers.
+verify it with /etc/osyr/update-signers. With --key - (and KEY - for --renew) nothing is
+signed: since v0.41.0 the key is not on the build server, and the manifest is signed on
+Carlos's computer (scripts/sign-release.sh).
 """
 import argparse
 import hashlib
@@ -189,12 +191,19 @@ def renew(manifest, key=None, days="90"):
     until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + int(days) * 86400))
     lines = [x for x in open(manifest).read().splitlines() if not x.startswith("EXPIRES=")]
     open(manifest, "w").write("\n".join(lines + [f"EXPIRES={until}"]) + "\n")
-    if os.path.exists(manifest + ".sig"):
-        os.unlink(manifest + ".sig")
-    r = subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "osyr-image", manifest])
-    if r.returncode != 0 or not os.path.exists(manifest + ".sig"):
-        raise SystemExit("could not sign the manifest")
+    sign(manifest, key)
     print(f"EXPIRES={until}")
+
+
+def sign(path, key):
+    """PATH.sig, made with KEY; with KEY '-' only the old signature is taken away (it signs elsewhere)."""
+    if os.path.exists(path + ".sig"):
+        os.unlink(path + ".sig")
+    if key == "-":
+        return
+    r = subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", key, "-n", "osyr-image", path])
+    if r.returncode != 0 or not os.path.exists(path + ".sig"):
+        raise SystemExit("could not sign the manifest")
 
 
 def main():
@@ -229,11 +238,7 @@ def main():
     if a.files:
         text += files_fields(a.files)
     open(a.out, "w").write(text)
-    if os.path.exists(a.out + ".sig"):
-        os.unlink(a.out + ".sig")
-    r = subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", a.key, "-n", "osyr-image", a.out])
-    if r.returncode != 0 or not os.path.exists(a.out + ".sig"):
-        raise SystemExit("could not sign the manifest")
+    sign(a.out, a.key)
     sys.stdout.write(text)
 
 

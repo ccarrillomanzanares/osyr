@@ -1,6 +1,16 @@
 # OSYR: what each version brought
 
 
+## v0.41.0 — 2026-12-06
+### new
+- Agenda: the assistant keeps your appointments. Say the day and the time as you would to a person ("put the dentist on Tuesday at five", "what do I have tomorrow?", "move the dentist to six", "the gym is every Monday at 7:30", "remind me an hour before"). Cancelling one asks first, and "undo that" takes back the last change. "Show me this week" opens a window with the days.
+- Agenda reminders are told on screen and aloud when their time comes; one missed while the computer was off is told once when it starts again, if the appointment is still ahead.
+- The agenda is one iCalendar file, `Calendar/agenda.ics` in your home folder, which calendar programs and phones can read. In a terminal, `osyr agenda` lists its commands.
+### fixes
+- "Undo that" found nothing to take back when the change had been made in the conversation's first answer. It works now.
+### security
+- This version is signed with the new key, kept off the build server, and withdraws the old one: nothing the old key signs is taken any more. A system older than v0.40.0 must update to v0.40.0 first.
+
 ## v0.40.0 — 2026-12-06
 ### new
 - Voice: `osyr audio voice language es` tells OSYR the language you speak. A few short words ("hola, hola") were sometimes written in English; they are now read again in your usual language when the recognition is in doubt, and OSYR learns that language by itself from what it hears clearly.
@@ -89,7 +99,3 @@
 - The status bar shows the model of a remote AI next to its provider.
 ### changes
 - When a command fails inside OSYR itself, the assistant suggests `/report` and no longer runs the diagnostic on its own.
-
-## v0.35.5 — 2026-12-03
-### fixes
-- The first `osyr box install` after a boot no longer ends in an internal error (the box was made, but OSYR could not note that it had started).

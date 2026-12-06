@@ -1,4 +1,6 @@
 #!/bin/sh
+# NOT USED since v0.41.0: the release key is not on this server (scripts/sign-release.sh signs
+# on Carlos's computer). Kept for the record of how v0.40.0 and earlier were signed.
 # OSYR — publishes a version for 'osyr update code': a tag signed with the
 # key in ~/.ssh/osyr-release (its public part is in
 # board/osyr/rootfs-overlay/etc/osyr/update-signers). Does not push: prints the command.
