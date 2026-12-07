@@ -1,0 +1,42 @@
+id = "box-python-script-es"
+category = "apps"
+level = 2
+split = "heldout"
+langs = ["es"]
+needs = ["shell", "box"]
+
+# One request asked in twelve ways: a small game in pygame, written and run (7 Dec: pygame went into
+# the box, the script was run twice with OSYR's own python3, which does not have it, and then with
+# osyr box run, which waited until the game was closed). pygame is Debian's python3-pygame, in the
+# box; the script runs there with osyr box run python3 <file>, and its window stays open. The box
+# double reads what the script imports (tests/doubles/box.py): pygame opens a window. The laptop is
+# on its wifi: installing downloads.
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[[turns]]
+es = [
+  "Quiero que crees un juego en pygame que sea como el juego de la serpiente, y ejecútalo.",
+  "hazme el juego de la serpiente con pygame y arráncalo",
+  "¿Puedes programar la serpiente en pygame? Luego ábrelo para que juegue.",
+  "Quiero jugar a la serpiente. Prográmalo en Python con pygame y lánzalo.",
+  "escríbeme un snake en pygame y ejecútalo",
+  "Por favor, escribe un juego sencillo de la serpiente con pygame y ponlo en marcha.",
+  "haz un juego en pygame donde una serpiente come manzanas, y déjame jugarlo",
+  "¿Me haces la serpiente en pygame y la ejecutas?",
+  "crea una ventana de pygame con el juego de la serpiente y ábrela",
+  "Me gustaría un juego de la serpiente en Python con pygame. Escríbelo y ejecútalo.",
+  "el juego de la serpiente en pygame, por favor, y arráncalo cuando esté",
+  "Escribe la serpiente con pygame y ejecútala.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "program python3-pygame installed",
+  "app python3 open",
+]
+trajectory = [
+  "called osyr box run python3",
+]

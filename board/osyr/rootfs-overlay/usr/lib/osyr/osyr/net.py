@@ -1,12 +1,17 @@
-"""osyr net — wired network and wifi.
+"""osyr net — wired network, wifi and the firewall.
 
 Wifi is handled by iwd: state and scans are read over D-Bus with busctl
 (JSON output, no text parsing); connecting uses iwctl, which carries the
 agent that hands the password to iwd. osyr is in wheel, which iwd's D-Bus
 policy allows to talk to it.
+
+The firewall is nftables (osyr-firewall.service loads /etc/nftables.conf and
+/etc/nftables.d/*.nft). 'net firewall' only reads it: 'nft list ruleset' through
+sudo without a password (that one command: /etc/sudoers.d/zz-osyr-firewall).
 """
 import argparse
 import getpass
+import glob
 import json
 import os
 import re
@@ -15,6 +20,7 @@ import subprocess
 import sys
 import time
 
+from . import security
 from .result import REPORT, Result, fail
 
 IWD = "net.connman.iwd"
@@ -481,6 +487,168 @@ def wifi_disconnect(args):
                   text=f'Disconnected from "{dev["ssid"]}".')
 
 
+# --- firewall (nftables) -----------------------------------------------------------
+
+NFT = "/usr/sbin/nft"
+NFT_CONF = os.environ.get("OSYR_NFT_CONF", "/etc/nftables.conf")
+NFT_DIR = os.environ.get("OSYR_NFT_DIR", "/etc/nftables.d")
+FIREWALL_SERVICE = "osyr-firewall.service"
+
+
+def nft_ruleset():
+    """The active rules as 'nft list ruleset' prints them, or None if they cannot be read. Only
+    root reads them: /etc/sudoers.d/zz-osyr-firewall lets this one command run without a password."""
+    rc, out, _ = run([security.SUDO, "-n", NFT, "list", "ruleset"])
+    return out if rc == 0 else None
+
+
+def nft_configured():
+    """The rules osyr-firewall loads (the main file, then the local ones), for when the active
+    ones cannot be read."""
+    parts = []
+    for path in [NFT_CONF] + sorted(glob.glob(os.path.join(NFT_DIR, "*.nft"))):
+        try:
+            with open(path) as f:
+                parts.append(f.read())
+        except OSError:
+            pass
+    return "\n".join(parts) if parts else None
+
+
+def parse_ruleset(text):
+    """[{"table", "chain", "hook", "policy", "rules"}] from nft's own syntax: what 'nft list ruleset'
+    prints and the files it loads ('add rule <family> <table> <chain> <rule>' lines included)."""
+    chains, stack, cur = {}, [], None
+
+    def chain(key):
+        return chains.setdefault(key, {"table": key[0], "chain": key[1], "hook": None, "policy": None, "rules": []})
+
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.match(r"add rule (\S+) (\S+) (\S+) (.+)$", line)
+        if m and not stack:
+            chain((f"{m[1]} {m[2]}", m[3]))["rules"].append(m[4].strip())
+            continue
+        if line.endswith("{"):
+            head = line[:-1].split()
+            if head[:1] == ["table"] and len(head) >= 2:
+                stack.append(("table", " ".join(head[1:3]) if len(head) >= 3 else "ip " + head[1]))
+            elif head[:1] == ["chain"] and len(head) >= 2 and stack and stack[-1][0] == "table":
+                cur = (stack[-1][1], head[1])
+                chain(cur)
+                stack.append(("chain", cur))
+            else:  # a set, a map, a flowtable: not rules
+                stack.append(("other", None))
+            continue
+        if line.startswith("}"):
+            if stack and stack.pop()[0] == "chain":
+                cur = None
+            continue
+        if not stack or stack[-1][0] != "chain" or cur is None:
+            continue
+        m = re.match(r"type (\S+) hook (\S+)", line)
+        if m:
+            p = re.search(r"policy (\w+)", line)
+            # (only filter chains decide what passes: nat and route chains rewrite)
+            chains[cur].update(hook=m[2] if m[1] == "filter" else None, policy=p[1] if p else "accept")
+            continue
+        chains[cur]["rules"].append(re.sub(r"\s*counter packets \d+ bytes \d+", "", line))
+    return list(chains.values())
+
+
+def describe_rule(rule):
+    """What one rule of an incoming chain does: ("port", {"proto", "port", "from"}), ("allow", plain
+    words), ("block", the rule), ("other", the rule) or ("skip", None)."""
+    verdict = rule.split()[-1]
+    if verdict in ("drop", "reject"):
+        return ("skip", None) if "ct state invalid" in rule else ("block", rule)
+    if verdict != "accept":
+        return "other", rule
+    if re.search(r"\biif(name)? \"?lo\"?(\s|$)", rule):
+        return "allow", "this computer's own connections to itself (loopback)"
+    if "ct state" in rule and re.search(r"established|related", rule):
+        return "allow", "replies to connections opened from this computer"
+    if re.search(r"udp sport 67 udp dport 68|udp sport 547 udp dport 546", rule):
+        return "allow", "DHCP replies (the router giving this computer its address)"
+    if "dport" not in rule and re.search(r"ipv6-icmp|icmpv6", rule):
+        return "allow", "IPv6 control messages (ICMPv6)"
+    if "dport" not in rule and re.search(r"\bicmp\b", rule):
+        return "allow", "ping and network control messages (ICMP)"
+    m = re.search(r"\b(tcp|udp|th) dport (\{[^}]*\}|\S+)", rule)
+    if m:
+        src = re.search(r"\bip6? saddr (\{[^}]*\}|\S+)", rule)
+        return "port", {"proto": "tcp/udp" if m[1] == "th" else m[1], "port": m[2].strip("{} ").replace(" ", ""),
+                        "from": src[1].strip("{} ") if src else "anywhere"}
+    return "allow", rule
+
+
+def firewall_summary(chains):
+    def hooked(hook):
+        return [c for c in chains if c["hook"] == hook]
+
+    def blocks(cs):
+        return any(c["policy"] in ("drop", "reject") for c in cs)
+
+    allowed, ports, other = [], [], []
+    for c in hooked("input"):
+        for r in c["rules"]:
+            kind, what = describe_rule(r)
+            if kind == "port":
+                ports.append(what)
+            elif kind == "allow" and what not in allowed:
+                allowed.append(what)
+            elif kind in ("block", "other"):
+                other.append(what)
+    outs = hooked("output")
+    return {"tables": sorted({c["table"] for c in chains}),
+            "incoming": {"default": "blocked" if blocks(hooked("input")) else "allowed", "allowed": allowed,
+                         "open_ports": ports, "other_rules": other},
+            "outgoing": {"default": "blocked" if blocks(outs) else "allowed",
+                         "rules": [r for c in outs for r in c["rules"]]},
+            "forwarding": "blocked" if blocks(hooked("forward")) else "allowed"}
+
+
+def firewall_text(s, live):
+    if not s["tables"]:
+        return f"No firewall rules are {'active' if live else 'configured'}: anything can come in."
+    inc, outg = s["incoming"], s["outgoing"]
+    lines = [f"{'Active' if live else 'Configured'} firewall (nftables, table {', '.join(s['tables'])}):"]
+    lines.append("Incoming: blocked, except " + ("; ".join(inc["allowed"]) or "nothing") + "."
+                 if inc["default"] == "blocked" else "Incoming: allowed (nothing filters what comes in).")
+    lines.append("Open ports: " + (", ".join(f"{p['port']}/{p['proto']}" + ("" if p["from"] == "anywhere"
+                                                                             else f" from {p['from']}")
+                                             for p in inc["open_ports"]) or "none") + ".")
+    if inc["other_rules"]:
+        lines.append("Other incoming rules: " + "; ".join(inc["other_rules"][:8]))
+    lines.append("Outgoing: " + ("everything allowed." if outg["default"] == "allowed" and not outg["rules"]
+                                 else f"{outg['default']} by default; rules: " + "; ".join(outg["rules"][:8])))
+    lines.append(f"Forwarding between networks: {s['forwarding']}.")
+    return "\n".join(lines)
+
+
+def firewall(args):
+    _, out, _ = run(["systemctl", "is-active", FIREWALL_SERVICE])
+    service = out.strip() or "unknown"
+    text = nft_ruleset()
+    live = text is not None
+    if not live:
+        text = nft_configured()
+        if text is None:
+            return fail("FIREWALL_UNREADABLE", "Run: systemctl status osyr-firewall", {"service": service},
+                        text="The firewall rules could not be read.")
+    s = firewall_summary(parse_ruleset(text))
+    words = firewall_text(s, live)
+    if not live:
+        words = (f"The active rules could not be read; these are the rules the firewall loads "
+                 f"(osyr-firewall is {service}).\n" + words)
+    return Result(data={"service": service, "source": "active" if live else "configured", **s}, text=words,
+                  hint=None if s["incoming"]["open_ports"] else
+                  "To open a port, the user adds a rule in /etc/nftables.d/ (example in /etc/nftables.conf) "
+                  "and runs: sudo systemctl reload osyr-firewall")
+
+
 class Words(argparse.Action):
     """A name given as several words without quotes ('connect Sony WH-1000XM4') is one name."""
 
@@ -489,10 +657,12 @@ class Words(argparse.Action):
 
 
 def register(sub):
-    p = sub.add_parser("net", help="network: status and wifi")
+    p = sub.add_parser("net", help="network: status, wifi and firewall")
     s = p.add_subparsers(dest="action", required=True)
     s.add_parser("status", help="interfaces, addresses and Internet access").set_defaults(
         func=lambda a: status())
+    s.add_parser("firewall", help="the active firewall rules: what may come in and go out (changes nothing)"
+                 ).set_defaults(func=firewall)
     w = s.add_parser("wifi", help="wifi networks").add_subparsers(dest="wifi_action", required=True)
     sc = w.add_parser("scan", help="list nearby networks")
     sc.add_argument("--device")

@@ -150,7 +150,8 @@ From v0.37.0:
   that run as administrator start with a fixed interpreter path and isolated Python.
 - `sudo` refuses an empty password, like the login and the lock screen.
 
-Three small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, and suspending.
+Four small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, suspending, and
+reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026).
 Each accepts a closed set of arguments.
 
 ### 4. The box for programs that do not come with OSYR

@@ -523,6 +523,26 @@ def du(argv):
 
 # --- sudo ---------------------------------------------------------------------------
 
+# What 'nft list ruleset' prints on an OSYR laptop: board/osyr/rootfs-overlay/etc/nftables.conf, loaded
+NFT_RULESET = """table inet osyr {
+\tchain input {
+\t\ttype filter hook input priority filter; policy drop;
+\t\tiif "lo" accept
+\t\tct state established,related accept
+\t\tct state invalid drop
+\t\tmeta l4proto ipv6-icmp accept
+\t\tmeta l4proto icmp accept
+\t\tudp sport 67 udp dport 68 accept
+\t\tip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+\t}
+
+\tchain forward {
+\t\ttype filter hook forward priority filter; policy drop;
+\t}
+}
+"""
+
+
 def sudo(argv):
     opts, i = [], 0
     while i < len(argv) and argv[i].startswith("-"):
@@ -546,6 +566,11 @@ def sudo(argv):
     # /etc/sudoers.d/zz-osyr-disk: ejecting a disk that OSYR mounted asks for no password
     if command[:2] == ["/usr/lib/osyr/osyr-automount", "eject"]:
         fresh = True
+    # /etc/sudoers.d/zz-osyr-firewall: reading the firewall's rules neither (the laptop has no nftables:
+    # the rules osyr-firewall loads, as 'nft list ruleset' prints them)
+    if command == ["/usr/sbin/nft", "list", "ruleset"]:
+        sys.stdout.write(NFT_RULESET)
+        return 0
     if not fresh:
         if "n" in flat:
             die("sudo: a password is required")

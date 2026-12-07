@@ -17,13 +17,16 @@ by itself, the next time the box is used, for a box made with an older LAYOUT (w
 and how).
 
 Graphical programs installed here are opened with 'osyr app'; programs
-without a window, with 'osyr box run'.
+without a window, and scripts that need the box's programs (python3 <file>), with
+'osyr box run'. A command of 'box run' that opens a window is left running, its window
+on a workspace of its own (see run).
 
 State, in ~/.local/share/osyr/box/:
   installed.json  the packages the user asked for (not their dependencies)
   apps.json       the applications found in the box, for 'osyr app'
   lists           its date is the last time the package lists were downloaded
   remake.lock     held by the command that is making the box again (see remake)
+  run.out, run.err  what the last 'box run' wrote (kept while a program it left open runs)
 """
 import contextlib
 import fcntl
@@ -48,6 +51,7 @@ LISTS_MAX_AGE = 24 * 3600   # the package lists are downloaded again after a day
 MIN_FREE_MB = 500           # below this, nothing is installed
 COVER = "tmpfs-size=64k,tmpfs-mode=0700,notmpcopyup"   # an empty folder over one the box must not see
 OUT_MAX = 2800              # characters of output the model sees from 'box run'
+WATCH_SECONDS = 0.5         # how often 'box run' looks for a window of the command while it runs
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,80}")    # the whole name (fullmatch): no other character, a line break included
 SEARCH_WORD = re.compile(r"[\w+.][\w+.-]{1,39}")       # the whole word, and never one that reads as an option
 # Folders of the user that the programs in the box do not see: keys, passwords,
@@ -570,8 +574,15 @@ def install(args):
         data["disk_used"] = m.group(1)
     if "is already the newest version" in out and not new and not m:
         data["already_installed"] = True
-    hint = (f"Open it with: osyr app run {new[0]['id']}" if new else
-            "It has no window. Run it with: osyr box run <command>")
+    if new:
+        hint = f"Open it with: osyr app run {new[0]['id']}"
+    elif any(n.startswith("python3-") for n in args.program):
+        # (OSYR's own python3 does not see it: a script written for it failed there twice, 7 Dec)
+        hint = "It is installed in the box, not in OSYR: run scripts that need it with osyr box run python3 <file>"
+    elif all(n.startswith("lib") for n in args.program):
+        hint = "It is a library in the box: programs that use it run with osyr box run <command>"
+    else:
+        hint = "Run it with: osyr box run <command> (a window it opens goes to a workspace of its own)"
     return Result(data=data, hint=hint, text=f"Installed: {' '.join(args.program)}")
 
 
@@ -628,26 +639,116 @@ def listing(args):
                   hint=None if done else "To install a program: osyr box install <program>")
 
 
+def host_pids():
+    """The processes running in the box, by their number as the system sees them."""
+    p = pm("top", NAME, "hpid", timeout=20)
+    return {int(w) for w in p.stdout.split() if w.isdigit()}
+
+
+def new_windows(before, sway_windows):
+    """The windows of the box's programs that were not there before (ids). Windows that are not the
+    box's are added to 'before', so that they are asked about once. A window of Xwayland is taken
+    as the box's: the number X11 gives is the one inside the box, and OSYR's own programs speak Wayland."""
+    now = sway_windows()
+    fresh = {con: w for con, w in (now or {}).items() if con not in before}
+    if not fresh:
+        return []
+    try:
+        boxed = host_pids()
+    except BoxError:
+        boxed = set()
+    mine = [con for con, w in fresh.items() if w["pid"] in boxed or w["shell"] == "xwayland"]
+    before.update(con for con in fresh if con not in mine)
+    return mine
+
+
+def output_files():
+    """Where a command run with 'box run' writes: files, not pipes, so that a program left running
+    with its window never waits on a reader that has gone (the chat reads this command's output
+    to its end)."""
+    os.makedirs(state_dir(), exist_ok=True)
+    files = []
+    for name in ("run.out", "run.err"):
+        path = os.path.join(state_dir(), name)
+        with contextlib.suppress(OSError):
+            os.unlink(path)   # (a program still open from an earlier run keeps writing to its own)
+        files.append(open(path, "w+b"))
+    return files
+
+
 @guarded
 def run(args):
     if not args.command:
         raise BoxError("USAGE", "Give the command: osyr box run ffmpeg -version")
     ensure()
+    from . import app   # (it uses this module: imported here)
     cwd = os.getcwd()
     cwd = cwd if (cwd == home() or cwd.startswith(home() + "/")) else home()
+    # A program that opens a window (a game, an editor started by hand) is left running, and its
+    # window goes to a workspace of its own as with 'osyr app run'. Which is which is seen, not
+    # guessed: while the command runs, the session's windows are looked at; one of the box's that
+    # appears means a window. A command without one runs to its end, as always. Without a session
+    # (no sway) nothing is watched.
+    before = app.sway_windows()
+    watching = before is not None
+    before = set(before or ())
+    out, err = output_files()
     t0 = time.monotonic()
-    p = pm("exec", "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *env_args(), NAME, *args.command,
-           timeout=args.timeout)
-    cut = len(p.stdout) > OUT_MAX
-    data = {"exit": p.returncode, "stdout": p.stdout[:OUT_MAX], "stderr": p.stderr[-700:],
-            "seconds": round(time.monotonic() - t0, 1)}
-    if cut:
+    try:
+        p = subprocess.Popen([PODMAN, "exec", "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *env_args(),
+                              NAME, *args.command], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                             start_new_session=True)
+    except FileNotFoundError:
+        raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
+    shown = []
+    while True:
+        try:
+            p.wait(timeout=WATCH_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if time.monotonic() - t0 > args.timeout:
+            p.kill()
+            p.wait()
+            raise BoxError("BOX_TIMEOUT", f"It was still running after {args.timeout} s. For a longer job: "
+                           f"osyr box run --timeout <seconds> {args.command[0]} ...", {"seconds": args.timeout})
+        if watching:
+            shown = new_windows(before, app.sway_windows)
+            if shown:
+                break
+    texts = []
+    for f in (out, err):
+        f.seek(0)
+        texts.append(f.read().decode(errors="replace"))
+        f.close()
+    stdout, stderr = texts
+    data = {"stdout": stdout[:OUT_MAX], "stderr": stderr[-700:], "seconds": round(time.monotonic() - t0, 1)}
+    if len(stdout) > OUT_MAX:
         data["truncated"] = True
-    if p.returncode == 127 or (p.returncode in (126, 255) and "not found" in p.stderr):
+    if shown:
+        workspace = app.own_workspace(shown)
+        data.update(running=True, window=True)
+        if workspace:
+            data["workspace"] = workspace
+        return Result(data=data, text=f"{args.command[0]} is running in its window"
+                      + (f" on workspace {workspace}." if workspace else "."),
+                      hint=("It stays open until the user closes it"
+                            + (f"; Super+{workspace} shows it and Super+{app.HOME_WORKSPACE} comes back to the "
+                               f"assistant." if workspace else ".")))
+    for name in ("run.out", "run.err"):
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(state_dir(), name))
+    data["exit"] = p.returncode
+    if p.returncode == 127 or (p.returncode in (126, 255) and "not found" in stderr):
         return fail("BOX_NO_SUCH_COMMAND", f"That command is not in the box. Install it: "
                     f"osyr box install {args.command[0]}", data)
+    hint = None
+    missing = re.search(r"ModuleNotFoundError: No module named '([\w.]+)'", stdout + stderr)
+    if missing and p.returncode != 0:
+        hint = (f"That Python module is not in the box. Look for its package: osyr box search python3 "
+                f"{missing[1].split('.')[0]} (usually python3-<name>; there is no pip)")
     return Result(ok=p.returncode == 0, code="OK" if p.returncode == 0 else "EXIT_NONZERO", data=data,
-                  text=(p.stdout + p.stderr).rstrip())
+                  text=(stdout + stderr).rstrip(), hint=hint)
 
 
 @guarded

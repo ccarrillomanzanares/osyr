@@ -148,6 +148,48 @@ with open(PODMAN, "w") as f:
     f.write(NAMES)
 os.chmod(PODMAN, 0o755)
 BOX, NEW, OLD = (os.path.join(STATE, f) for f in ("box.json", "box-new.json", "box-old.json"))
+# A stand-in for swaymsg, for 'box run' of a program with a window: the windows are in windows.json
+# ({"focused": n, "windows": [{"id", "pid", "ws", "shell"}]}; the stand-in for podman adds the box's),
+# the assistant's own window (this test's process) on workspace 1; every call goes to sway.log
+SWAYMSG = r'''#!/usr/bin/env python3
+import json, os, sys
+STATE = os.environ["FAKE_PODMAN_STATE"]
+W = os.path.join(STATE, "windows.json")
+try:
+    s = json.load(open(W))
+except (OSError, ValueError):
+    s = {"focused": 1, "windows": []}
+a = sys.argv[1:]
+open(os.path.join(STATE, "sway.log"), "a").write(json.dumps(a) + "\n")
+wins = [{"id": 7, "pid": int(os.environ["CHAT_PID"]), "ws": 1}] + [w for w in s["windows"] if os.path.exists(f"/proc/{w['pid']}")]
+if a[:2] == ["-t", "get_tree"]:
+    spaces = {s["focused"]: []}
+    for w in wins:
+        spaces.setdefault(w["ws"], []).append({"id": w["id"], "pid": w["pid"], "shell": w.get("shell", "xdg_shell"),
+                                               "type": "con", "nodes": [], "floating_nodes": []})
+    print(json.dumps({"id": 1, "type": "root", "nodes": [{"id": 2, "type": "output", "floating_nodes": [], "nodes": [
+        {"id": 10 + n, "type": "workspace", "num": n, "nodes": v, "floating_nodes": []} for n, v in sorted(spaces.items())]}],
+        "floating_nodes": []}))
+elif a[:2] == ["-t", "get_workspaces"]:
+    print(json.dumps([{"num": n} for n in sorted({s["focused"]} | {w["ws"] for w in wins})]))
+elif a[:2] == ["workspace", "number"]:
+    s["focused"] = int(a[2])
+    print("[]")
+elif a and a[0].startswith("[con_id=") and a[1:6] == ["move", "container", "to", "workspace", "number"]:
+    for w in s["windows"]:
+        if w["id"] == int(a[0][len("[con_id="):-1]):
+            w["ws"] = int(a[6])
+    print("[]")
+else:
+    sys.exit(1)
+json.dump(s, open(W, "w"))
+'''
+os.makedirs(os.path.join(HOME, "bin"))
+with open(os.path.join(HOME, "bin", "swaymsg"), "w") as f:
+    f.write(SWAYMSG)
+os.chmod(os.path.join(HOME, "bin", "swaymsg"), 0o755)
+SWAY = {"SWAYSOCK": os.path.join(HOME, "run", "sway.sock"), "PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"],
+        "CHAT_PID": str(os.getpid())}
 ENV = {**os.environ, "HOME": HOME, "XDG_RUNTIME_DIR": os.path.join(HOME, "run"), "LANG": "es_ES.UTF-8",
        "PYTHONPATH": LIB, "OSYR_PODMAN": PODMAN, "FAKE_PODMAN": os.path.join(ROOT, "tests", "fake_podman.py"),
        "FAKE_PODMAN_STATE": STATE, "OSYR_APPLICATIONS": os.path.join(HOME, "apps"), "WAYLAND_DISPLAY": "wayland-test",
@@ -329,6 +371,42 @@ def main():
     check("run", r.get("ok") and r["data"]["stdout"].strip() == "Hello, world!", r)
     r = osyr("box", "run", "nothere", "--version")
     check("run-missing", r.get("code") == "BOX_NO_SUCH_COMMAND" and "box install nothere" in r.get("hint", ""), r)
+
+    # 'box run' of a program with a window (7 Dec: a pygame game blocked the chat until the time
+    # limit and covered the chat's workspace): back at once, the program left running, its window on
+    # a workspace of its own. A command without one still runs to its end, a window of the system
+    # that opens meanwhile notwithstanding.
+    game = os.path.join(HOME, "snake.py")
+    open(game, "w").write("import pygame\npygame.init()\n")
+    r = osyr("box", "run", "python3", game, env=SWAY)
+    check("run-module-missing", r.get("code") == "EXIT_NONZERO" and "python3 pygame" in (r.get("hint") or ""), r)
+    r = osyr("box", "install", "python3-pygame")
+    check("install-python-hint", r.get("ok") and "osyr box run python3 <file>" in (r.get("hint") or ""), r)
+    r = osyr("box", "run", "python3", game, env=SWAY, timeout=20)
+    wins = json.load(open(os.path.join(STATE, "windows.json")))
+    mine = [w for w in wins["windows"] if w["id"] >= 600 and w["id"] < 700]
+    check("run-window-returns", r.get("ok") and r["data"].get("window") is True and r["data"]["seconds"] < 10
+          and "pygame 2.6.1" in r["data"]["stdout"], r)
+    check("run-window-own-workspace", r.get("data", {}).get("workspace") == 3 and wins["focused"] == 3
+          and mine and mine[-1]["ws"] == 3 and "Super+3" in (r.get("hint") or ""), (r, wins))
+    try:
+        pid = int(open(os.path.join(STATE, "game-running")).read())
+        os.kill(pid, 0)
+        still = True
+    except (OSError, ValueError):
+        pid, still = None, False
+    check("run-window-keeps-running", still, pid)
+    if pid:
+        os.kill(pid, 15)
+    json.dump({"focused": 1, "windows": []}, open(os.path.join(STATE, "windows.json"), "w"))
+    r = osyr("box", "run", "slowcli", "--host-window", env=SWAY)
+    check("run-cli-to-the-end", r.get("ok") and r["data"].get("stdout", "").strip() == "done"
+          and r["data"]["exit"] == 0 and "window" not in r["data"]
+          and json.load(open(os.path.join(STATE, "windows.json")))["focused"] == 1, r)
+    r = osyr("box", "run", "--timeout", "1", "slowcli", env=SWAY)
+    check("run-timeout-hint", r.get("code") == "BOX_TIMEOUT" and "--timeout" in (r.get("hint") or "")
+          and "Internet" not in r["hint"], r)
+    osyr("box", "remove", "python3-pygame")
 
     # A new session (its folder is emptied at logout): the box is started again, and the covered
     # folders are again made before the engine can

@@ -459,7 +459,7 @@ TOOLS = [
         "name": "osyr",
         "description": (
             "Run an OSYR system command and get its JSON result. Use ONLY these commands:\n"
-            "- net status: network and Internet state\n"
+            "- net status: network and Internet state | net firewall: the active firewall rules (open ports)\n"
             "- net wifi scan | net wifi connect <ssid> | net wifi disconnect\n"
             "  (never put a wifi password in the command or ask for it in the chat: "
             "OSYR asks the user for it privately)\n"
@@ -494,7 +494,7 @@ TOOLS = [
                if WRITE else "") + "\n"
             "- box install <program>: install a program (a Debian package name, e.g. vlc; the only "
             "way to install software: no apt outside it; it takes minutes) | box search <english words> | "
-            "box remove <program> | box list | box run <command>: run an installed program that has no window | "
+            "box remove <program> | box list | box run <command>: run an installed program, or a script that needs one (box run python3 <file>) | "
             "box update: update them | box reset: delete the box and all its programs\n"
             "- app list: applications, and which are open | app run <id> [file]: open one | app stop <id>\n"
             "- app type <id>: type the 'text' field into that open program | app key <id> <keys...>: press "
@@ -690,7 +690,7 @@ def choose_app(messages, sess):
     found = [app for app in APP_ABOUT if re.search(r"\b" + re.escape(app) + r"\b", said)]
     return found[0] if len(found) == 1 else None
 # Queries the agent can run without asking (they change nothing)
-READ_ONLY = [("net", "status"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
+READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"),

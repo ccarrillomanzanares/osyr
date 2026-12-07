@@ -139,6 +139,9 @@ def shell_cases():
     # The environment of the command is as before (nothing of the chat's terminal state leaks in)
     res, _ = shell.run("echo $LC_ALL $TERM", HOME)
     check("shell-env-unchanged", res["data"]["stdout"].strip() == "C dumb", str(res))
+    # A Python module missing on OSYR's python3 points to the box (7 Dec: pygame was in the box)
+    res, _ = shell.run("echo \"ModuleNotFoundError: No module named 'pygame'\" >&2; exit 1", HOME)
+    check("shell-module-hint-box", "osyr box run python3 <file>" in (res.get("hint") or ""), str(res))
 
 
 # --- the setting (lib/security.py) --------------------------------------------------------------
@@ -298,6 +301,9 @@ def sudoers_cases():
                        if x.strip() and not x.startswith("#") and not x.startswith("Defaults")]
     cron = rules["zz-osyr-cron"]
     check("cron-rule-for-osyr", cron == ["osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-crontab"], str(cron))
+    # 'osyr net firewall': reading the rules, one exact command with no wildcard (nft -f would load others)
+    fw = rules.get("zz-osyr-firewall")
+    check("firewall-rule-read-only", fw == ["osyr ALL=(root) NOPASSWD: /usr/sbin/nft list ruleset"], str(fw))
     check("passwordless-rules-name-the-user", all(r.startswith("osyr ") for n in rules if n.startswith("zz-")
                                                    for r in rules[n]), str(rules))
     crontab = open(os.path.join(OVERLAY, "usr", "bin", "crontab")).read()
@@ -445,7 +451,79 @@ def python_cases():
             os.unlink(marker)
 
 
+# --- osyr net firewall: reading the rules through the one passwordless command ----------------------
+
+def firewall_cases():
+    def fw(sudo, conf_dir=None):
+        env = dict(os.environ, PYTHONPATH=LIB, OSYR_TEST_SUDO=sudo,
+                   OSYR_NFT_CONF=os.path.join(OVERLAY, "etc", "nftables.conf"),
+                   OSYR_NFT_DIR=conf_dir or os.path.join(OVERLAY, "etc", "nftables.d"))
+        p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "net", "firewall", "--json"],
+                           capture_output=True, text=True, env=env, timeout=30)
+        try:
+            return json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"out": p.stdout, "err": p.stderr[-400:]}
+
+    # The active rules, as nft lists them: the exact command of the sudoers rule, without a password
+    live = os.path.join(TMP, "sudo-nft")
+    with open(live, "w") as f:
+        f.write(f"""#!/bin/sh
+echo "$*" >> {TMP}/nft.log
+[ "$*" = "-n /usr/sbin/nft list ruleset" ] || exit 1
+cat <<'EOF'
+table inet osyr {{
+	chain input {{
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+		ct state invalid drop
+		meta l4proto icmp accept
+		tcp dport {{ 22, 8080 }} counter packets 3 bytes 180 accept
+		ip saddr 192.168.1.0/24 udp dport 5353 accept
+	}}
+	chain forward {{
+		type filter hook forward priority filter; policy drop;
+	}}
+}}
+table ip nat {{
+	chain output {{
+		type nat hook output priority -100; policy accept;
+		jump DOCKER
+	}}
+}}
+EOF
+""")
+    os.chmod(live, 0o755)
+    r = fw(live)
+    d = r.get("data", {})
+    check("firewall-active", r.get("ok") and d.get("source") == "active"
+          and open(os.path.join(TMP, "nft.log")).read() == "-n /usr/sbin/nft list ruleset\n", str(r))
+    check("firewall-open-ports", d.get("incoming", {}).get("open_ports") == [
+        {"proto": "tcp", "port": "22,8080", "from": "anywhere"}, {"proto": "udp", "port": "5353", "from": "192.168.1.0/24"}]
+        and d["incoming"]["default"] == "blocked", str(d))
+    check("firewall-plain-words", "replies to connections opened from this computer" in d.get("incoming", {}).get("allowed", [])
+          and d.get("outgoing") == {"default": "allowed", "rules": []} and d.get("forwarding") == "blocked", str(d))
+    # Without the rule (sudo refuses): the rules osyr-firewall loads, said to be those, local files included
+    local = os.path.join(TMP, "nftables.d")
+    os.makedirs(local)
+    open(os.path.join(local, "ssh.nft"), "w").write("add rule inet osyr input tcp dport 22 accept\n")
+    r = fw("/bin/false", local)
+    d = r.get("data", {})
+    check("firewall-configured", r.get("ok") and d.get("source") == "configured" and d["incoming"]["default"] == "blocked"
+          and d["incoming"]["open_ports"] == [{"proto": "tcp", "port": "22", "from": "anywhere"}]
+          and "DHCP replies (the router giving this computer its address)" in d["incoming"]["allowed"], str(r))
+    r = fw("/bin/false")
+    check("firewall-image-defaults", r.get("ok") and r["data"]["incoming"]["open_ports"] == []
+          and "/etc/nftables.d/" in (r.get("hint") or ""), str(r))
+    # The chat runs it without asking: it only reads
+    text = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
+    check("firewall-read-only-in-chat", re.search(r'^READ_ONLY = \[.*\("net", "firewall"\)', text, re.M)
+          and "net firewall:" in text)
+
+
 def main():
+    firewall_cases()
     shell_cases()
     setting_cases()
     chat_cases()

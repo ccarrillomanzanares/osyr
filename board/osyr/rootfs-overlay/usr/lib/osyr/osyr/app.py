@@ -155,6 +155,39 @@ def free_workspace():
     return n if sway("workspace", "number", str(n)) is not None else None
 
 
+def sway_windows():
+    """Every window of the session: {id: {"pid", "shell", "ws"}}, or None without sway."""
+    out = sway("-t", "get_tree")
+    try:
+        tree = json.loads(out or "")
+    except ValueError:
+        return None
+    found, stack = {}, [(tree, None)]
+    while stack:
+        n, ws = stack.pop()
+        if n.get("type") == "workspace":
+            ws = n.get("num")
+        stack += [(c, ws) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
+        if n.get("pid"):
+            found[n["id"]] = {"pid": n["pid"], "shell": n.get("shell", ""), "ws": ws}
+    return found
+
+
+def own_workspace(cons):
+    """Moves these windows (one program's, which opened on the assistant's workspace) to the first
+    free workspace, as 'osyr app run' opens one, and shows it there. Its number, or None."""
+    out = sway("-t", "get_workspaces")
+    try:
+        used = {w.get("num") for w in json.loads(out or "")}
+    except ValueError:
+        return None
+    n = next(i for i in range(FIRST_WORKSPACE, 100) if i not in used)
+    for con in cons:
+        if sway(f"[con_id={con}]", "move", "container", "to", "workspace", "number", str(n)) is None:
+            return None
+    return n if sway("workspace", "number", str(n)) is not None else None
+
+
 def window_nodes(app):
     """The sway windows of this application (nodes of the tree, each with its workspace
     number as "ws", and "floating" for a dialog): those of its processes, and those that carry its name (a program
