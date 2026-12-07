@@ -243,6 +243,8 @@ CASES = [
     ("systemctl --user stop osyr-sync.service", B, "USER_ONLY"),
     ("systemctl --user disable osyr-sync", B, "USER_ONLY"),
     ("ls /home/user/osyr-sync-engine", P, None),
+    ("ls /home/user/osyr-sync/notes", P, None),
+    ("systemctl --user start 'osyr-sync'", B, "USER_ONLY"),
     ("echo rsync is a program", P, None),
     # --- one list of protected places (osyr/zones.py; the whole table is tests/zones_cases.py) ---
     # hidden: what OSYR keeps for itself and for Falken applications, as keys already were
