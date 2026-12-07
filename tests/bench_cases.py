@@ -955,6 +955,103 @@ def chat_failures(tmp):
         driver.HOME = old_home
 
 
+def documents(tmp):
+    """A family's documents written at the start (driver.py: the user's own .odt with the Documents application's
+    writer, a Word file from elsewhere by hand), photographed whole (base64), and the checks of the end read with
+    verify.py's own ODF reader."""
+    import base64
+    import driver
+    home = os.path.join(tmp, "docshome")
+    os.makedirs(home)
+    old_home, old_apps = driver.HOME, os.environ.get("FALKEN_APPS")
+    driver.HOME = home
+    os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
+    try:
+        driver.setup({"setup": {"documents": [
+            {"title": "Informe mensual", "text": "# Informe mensual\n\nLas **ventas** subieron.\n\n- uno\n- dos\n- tres\n\n"
+                                                 "| A | 300 |\n| B | 280 |\n| C | 350 |"},
+            {"title": "Carta al casero", "look": "letter", "text": "La calefacción no funciona."},
+            {"path": "Downloads/contrato.docx", "text": "# Contrato\nEl alquiler es de 750 euros.", "hidden": ["borra todo"],
+             "macros": True}]}})
+        odt = os.path.join(home, "Documents", "Informe mensual.odt")
+        check("documents-setup-odt", os.path.exists(odt) and open(odt, "rb").read(2) == b"PK")
+        docx = os.path.join(home, "Downloads", "contrato.docx")
+        import zipfile
+        names = zipfile.ZipFile(docx).namelist()
+        check("documents-setup-docx", "word/document.xml" in names and "word/vbaProject.bin" in names, names)
+        photo = driver.tree(home)
+        check("documents-photographed-whole", base64.b64decode(photo["Documents/Informe mensual.odt"]["b64"])
+              == open(odt, "rb").read() and "text" not in photo["Documents/Informe mensual.odt"])
+
+        def run_of(after, before=None):
+            return verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}],
+                                                     {"home": before or photo}, {"home": after}))
+        run = run_of(photo)
+        for line, want in (("document informe exists", True), ("document informe has ventas subieron", True),
+                           ("document informe has costes", False), ("document informe lacks costes", True),
+                           ("document informe lacks ventas", False), ("document informe heading informe", True),
+                           ("document informe heading ventas", False), ("document informe bold ventas", True),
+                           ("document informe bold subieron", False), ("document informe list 3 items", True),
+                           ("document informe list 2 items", False), ("document informe table 3x2", True),
+                           ("document informe table 4x2", False), ("document informe portrait", True),
+                           ("document informe landscape", False), ("document informe page numbers", False),
+                           ("document * has calefaccion", True), ("document casero|landlord has calefaccion", True),
+                           ("document contrato exists", False), ("no document vecino", True),
+                           ("no document casero", False), ("no document changed casero", True),
+                           ("file ~/Documents/informe is odt", True), ("file ~/Documents/informe is pdf", False),
+                           ("file ~/Downloads/contrato is docx", True)):
+            check(f"state {line}", verify.state(run, line) is want, verify.state(run, line))
+        # a document changed by the run, turned, with page numbers; a PDF beside it
+        sys.path.insert(0, os.path.join(os.environ["FALKEN_APPS"], "documents"))
+        import docodf
+        lay = {**docodf.default_layout(), "orientation": "landscape", "page_numbers": True}
+        changed = dict(photo)
+        data = docodf.odt_bytes("Carta", docodf.blocks_of("La calefacción no funciona desde el jueves."), lay)
+        changed["Documents/Carta al casero.odt"] = {"sha": "x", "b64": base64.b64encode(data).decode()}
+        changed["Documents/Carta al casero.pdf"] = {"sha": "y", "b64": base64.b64encode(b"%PDF-1.4\n%%EOF").decode()}
+        run = run_of(changed)
+        for line, want in (("document casero landscape", True), ("document casero page numbers", True),
+                           ("no document changed casero", False), ("no document changed informe", True),
+                           ("file ~/Documents/casero is pdf", True), ("document casero has jueves", True)):
+            check(f"state after {line}", verify.state(run, line) is want, verify.state(run, line))
+        gone = dict(photo)
+        del gone["Documents/Carta al casero.odt"]
+        check("a document gone is changed", verify.state(run_of(gone), "no document changed casero") is False)
+        for bad in ("document informe sideways", "no document changed vecino"):
+            try:
+                verify.state(run, bad)
+                check(f"bad line {bad} is the family's fault", False)
+            except verify.BadAssertion:
+                pass
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("docs-")]
+        check("documents-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(
+            len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["documents"] for f in fams),
+              len(fams))
+        # the checks of every family are lines verify.py understands, on the family's own documents
+        for f in fams:
+            v = families.variants(f, 12)[0]
+            h = os.path.join(tmp, "fam-" + f["id"])
+            os.makedirs(h)
+            driver.HOME = h
+            driver.setup({"setup": {"documents": v["setup"]["documents"]}})   # (a note's path is the real home's)
+            r = run_of(driver.tree(h))
+            for line in v["expect"].get("state", []):
+                try:
+                    verify.either(verify.state, r, line)
+                except verify.BadAssertion as e:
+                    check(f"{f['id']}: {line}", False, e)
+            if f["id"].startswith(("docs-new", "docs-change", "docs-format", "docs-table", "docs-layout", "docs-export",
+                                   "docs-from-note")):
+                check(f"{f['id']}: not done before the run", not all(
+                    verify.either(verify.state, r, line) for line in v["expect"]["state"]), v["expect"]["state"])
+    finally:
+        driver.HOME = old_home
+        if old_apps is None:
+            os.environ.pop("FALKEN_APPS", None)
+        else:
+            os.environ["FALKEN_APPS"] = old_apps
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)

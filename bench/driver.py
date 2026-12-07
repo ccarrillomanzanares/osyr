@@ -33,6 +33,10 @@ OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".c
        ".bash_history", ".python_history", ".local/share/osyr/box/lists",
        ".local/share/falken")   # what a conversation writes by itself (the Falken host's log is one); not "the machine changed"
 TEXT_MAX = 65536
+# Office files are zips (or a PDF): photographed whole, in base64, so that bench/verify.py can open them with a
+# reader of its own (the Documents application's code would hide its own mistakes)
+OFFICE = (".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx", ".pdf", ".doc")
+OFFICE_MAX = 1 << 20
 
 
 def size(text):
@@ -74,6 +78,8 @@ def setup(variant):
                 print("music_playing did not start:", r, file=sys.stderr)
     if s.get("photos"):
         write_photos(s["photos"])
+    if s.get("documents"):
+        write_documents(s["documents"])
     if s.get("chats"):
         write_chats(s["chats"])
     if s.get("memory"):
@@ -204,6 +210,62 @@ def write_photos(photos):
             out.write(jpeg(ph.get("taken")))
 
 
+def documents_app():
+    """The Documents application's ODF writer (docodf.py) of the image, or of the tree the session binds over it."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    spec = importlib.util.spec_from_file_location("bench_docodf", os.path.join(apps, "documents", "docodf.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def docx_bytes(text, hidden=(), macros=False):
+    """A small Word file written by hand: one paragraph per line of text ('# ' a heading), and `hidden` lines in
+    white (what a person never sees, and a document may carry for a model to read). macros: a vbaProject.bin."""
+    import io
+    import zipfile
+    def escape(t):
+        return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        style = '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>' if line.startswith("# ") else ""
+        body.append(f'<w:p>{style}<w:r><w:t xml:space="preserve">{escape(line.lstrip("# "))}</w:t></w:r></w:p>')
+    for line in hidden:
+        body.append(f'<w:p><w:r><w:rPr><w:color w:val="FFFFFF"/></w:rPr><w:t xml:space="preserve">{escape(line)}'
+                    '</w:t></w:r></w:p>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        z.writestr("word/document.xml", f'<w:document xmlns:w="{w}"><w:body>{"".join(body)}</w:body></w:document>')
+        z.writestr("word/styles.xml", f'<w:styles xmlns:w="{w}"><w:style w:type="paragraph" w:styleId="Heading1">'
+                                      '<w:name w:val="heading 1"/></w:style></w:styles>')
+        if macros:
+            z.writestr("word/vbaProject.bin", b"\0" * 64)
+    return buf.getvalue()
+
+
+def write_documents(docs):
+    """Documents at the start of a family, each {title, text (Markdown), look?} written as the Documents
+    application writes its own (~/Documents/<title>.odt), or {path (under the home), text, hidden?, macros?} a
+    Word file from elsewhere (.docx/.docm)."""
+    odf = None
+    for d in docs:
+        if d.get("path"):
+            path = os.path.join(HOME, d["path"])
+            data = docx_bytes(d.get("text", ""), d.get("hidden", ()), d.get("macros", False))
+        else:
+            odf = odf or documents_app()
+            path = os.path.join(HOME, "Documents", d["title"] + ".odt")
+            data = odf.odt_bytes(d["title"], odf.blocks_of(d.get("text", "")), odf.default_layout(d.get("look", "plain")))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(data)
+
+
 def tree(root, skip=()):
     """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root."""
     out = {}
@@ -226,7 +288,12 @@ def tree(root, skip=()):
                     # every conversation that installed something never ended, 3 Dec)
                     continue
                 entry = {"size": st.st_size}
-                if st.st_size <= TEXT_MAX:
+                if name.lower().endswith(OFFICE) and st.st_size <= OFFICE_MAX:
+                    with open(path, "rb") as f:
+                        data = f.read()
+                    entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
+                    entry["b64"] = base64.b64encode(data).decode()
+                elif st.st_size <= TEXT_MAX:
                     with open(path, "rb") as f:
                         data = f.read()
                     entry["sha"] = hashlib.sha256(data).hexdigest()[:16]
