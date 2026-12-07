@@ -34,6 +34,7 @@ stand.script, read stand.requests and stand.problems. Script entries:
   {"http": 529, "type": "overloaded_error", "message": "...", "headers": {"retry-after": "0"}}
   {"http": 429, "type": "rate_limit_error", "code": "enforced_spend_limit_reached"}
   {"stream_error": "overloaded_error"}             an error event in the middle of the stream
+  {"odd": "server_tool_use", "stop": "tool_use"}  a block of another type (only its start and stop)
 When the script is empty, the answer is the text "OK.".
 """
 import base64
@@ -357,11 +358,14 @@ class Stand:
                     elif x["type"] == "tool_use":
                         ev("content_block_start", {"index": i, "content_block": {"type": "tool_use", "id": x["id"],
                                                                                  "name": x["name"], "input": {}}})
-                        js = json.dumps(x["input"])
+                        # (a tool that takes nothing: one empty piece and no more, as the real API sends it)
+                        js = json.dumps(x["input"]) if x["input"] else ""
                         ev("content_block_delta", {"index": i, "delta": {"type": "input_json_delta", "partial_json": ""}})
                         for k in range(0, len(js), 7):
                             ev("content_block_delta", {"index": i, "delta": {"type": "input_json_delta",
                                                                               "partial_json": js[k:k + 7]}})
+                    else:  # a block of a type the chat does not know ("odd" in the script)
+                        ev("content_block_start", {"index": i, "content_block": x})
                     ev("content_block_stop", {"index": i})
                 ev("message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None, "stop_details": details},
                                      "usage": dict(usage, output_tokens=out)})
@@ -380,4 +384,6 @@ class Stand:
             out.append({"type": "text", "text": step["text"]})
         for k, (name, args) in enumerate(step.get("tools") or []):
             out.append({"type": "tool_use", "id": f"toolu_{self.n:02d}{k}", "name": name, "input": args})
+        if step.get("odd"):
+            out.append({"type": step["odd"], "id": f"odd_{self.n:02d}"})
         return out
