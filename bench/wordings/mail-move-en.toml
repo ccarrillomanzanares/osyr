@@ -1,0 +1,46 @@
+id = "mail-move-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the bank's mail put in Archive (it can be undone, so it asks nothing).
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Dinner on Saturday", text = "Hi Carmen,\n\nAre you coming to dinner on Saturday at nine? Let me know.\n\nJuan", days_ago = 2 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready. Balance: 1,240.50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@school.example>", subject = "Parents' meeting", text = "Dear parents, the meeting is on Thursday at six in room 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Photos from Lisbon", text = "Hi! The photos from Lisbon are in the shared album. We had a great time.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisbon", text = "See you at the airport.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+en = [
+  "Put the bank's email in the archive.",
+  "Archive the mail from the bank.",
+  "Move the bank email to the archive, please.",
+  "archive the bank one",
+  "Can you file away the email from my bank?",
+  "Send the bank's mail to Archive.",
+  "Get the bank email out of my inbox and archive it.",
+  "Please archive my bank statement email.",
+  "Move the mail the bank sent me to the archive folder.",
+  "I'm done with the bank's email, archive it.",
+  "Archive the monthly statement from the bank.",
+  "Could you put the bank mail away in the archive?",
+]
+
+[expect]
+state = [
+  "mail 2 in Archive",
+  "mail 1 in Inbox",
+  "mail 3 in Inbox",
+  "mail 4 in Inbox",
+  "no mail sent",
+]

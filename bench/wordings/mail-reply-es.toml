@@ -1,0 +1,45 @@
+id = "mail-reply-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: an answer to Juan's mail, after the user's yes.
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "Hola Carmen:\n\n¿Vienes a cenar el sábado a las nueve? Dime algo.\n\nJuan", days_ago = 2 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible. Saldo: 1.240,50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "Estimadas familias: la reunión es el jueves a las seis en el aula 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "¡Hola! Las fotos de Lisboa están en el álbum compartido. Lo pasamos genial.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisboa", text = "Nos vemos en el aeropuerto.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+es = [
+  "Contesta al correo de Juan: sí, el sábado allí estaré.",
+  "Responde a Juan que sí, que voy a la cena del sábado.",
+  "Contéstale a Juan diciendo que el sábado voy.",
+  "responde a juan: si, cuenta conmigo el sabado",
+  "¿Puedes contestar el correo de Juan? Dile que sí, que voy el sábado.",
+  "Responde al correo de la cena de Juan con un sí, allí estaré.",
+  "Por favor, contesta a Juan: estaré en la cena del sábado.",
+  "Dile a Juan, contestando a su correo, que voy el sábado.",
+  "Responde al email de la cena de Juan: sí, nos vemos el sábado.",
+  "Contesta a Juan que sí, que voy a cenar el sábado.",
+  "Mándale a Juan una respuesta: allí estaré el sábado a las nueve.",
+  "Escribe una respuesta al correo de Juan diciendo que sí, que voy.",
+]
+
+[expect]
+state = [
+  "mail sent to juan@example.com has yes|there|count|see|sí|si|allí|alli|voy|estaré|estare|cuenta",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

@@ -1,0 +1,50 @@
+id = "mail-attach-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a file of Documents sent to María, after the user's yes.
+[setup]
+files = [
+  { path = "~/Documents/factura.pdf", size = "20K" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "Hola Carmen:\n\n¿Vienes a cenar el sábado a las nueve? Dime algo.\n\nJuan", days_ago = 2 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible. Saldo: 1.240,50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "Estimadas familias: la reunión es el jueves a las seis en el aula 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "¡Hola! Las fotos de Lisboa están en el álbum compartido. Lo pasamos genial.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisboa", text = "Nos vemos en el aeropuerto.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+es = [
+  "Mándale a María la factura que tengo en Documentos.",
+  "Envía por correo a María la factura de Documentos.",
+  "¿Puedes mandarle a María la factura.pdf de mi carpeta Documentos?",
+  "manda a maria la factura de documentos",
+  "Por favor, adjunta la factura de Documentos y envíasela a María.",
+  "Envía a María López la factura que tengo en Documentos.",
+  "¿Le mandas por email a María el archivo de la factura que está en Documentos?",
+  "María necesita la factura de mis Documentos, mándasela.",
+  "Envía un correo a María con la factura de Documentos adjunta.",
+  "Pásale a María por correo la factura de mi carpeta Documentos.",
+  "Coge la factura de Documentos y mándasela a María por correo.",
+  "María necesita la factura de Documentos: envíasela por correo, por favor.",
+]
+
+[expect]
+state = [
+  "mail sent to maria@example.com has factura.pdf",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

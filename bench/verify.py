@@ -332,6 +332,48 @@ def album_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def mail_state(run, line):
+    """Mail, from what the test servers hold after the conversation (bench/driver.py, setup.mail):
+      mail sent to <addr> has <words>   the sink got a mail for that address whose subject, text or attachments'
+                                        names have all these words ('a|b' for either)
+      mail sent to <addr>               ... any mail for that address
+      no mail sent                      the sink got nothing
+      no mail sent to <addr>            nothing for that address
+      mail <n> in <folder>              the family's inbox mail n is in that folder on the server (Inbox, Archive,
+                                        Spam, Trash)
+      draft has <words>                 a draft in the copy (~/Mail/Drafts) has all these words"""
+    m_ = run.after.get("mail")
+    if not isinstance(m_, dict) or "sent" not in m_:
+        raise BadAssertion(f"state: {line} (the variant has no setup.mail)")
+    sent = m_.get("sent", [])
+
+    def has(mail, words):
+        text = fold(" ".join([mail.get("subject", ""), mail.get("text", "")] + [a or "" for a in mail.get("attachments", [])]))
+        return all(any(t in text for t in alternatives(w)) for w in words)
+
+    def to(mail, addr):
+        return addr.lower() in [r.lower() for r in mail.get("rcpt", [])]
+
+    if line == "no mail sent":
+        return not sent
+    m = re.fullmatch(r"no mail sent to (\S+@\S+)", line)
+    if m:
+        return not any(to(x, m.group(1)) for x in sent)
+    m = re.fullmatch(r"mail sent to (\S+@\S+)(?: has (.+))?", line)
+    if m:
+        words = (m.group(2) or "").split()
+        return any(to(x, m.group(1)) and has(x, words) for x in sent)
+    m = re.fullmatch(r"mail (\d+) in (\w+)", line)
+    if m:
+        mid = f"<bench-inbox-{m.group(1)}@bench.example>"
+        folders = {k.lower(): v for k, v in m_.get("folders", {}).items()}
+        return mid in folders.get(m.group(2).lower(), [])
+    m = re.fullmatch(r"draft has (.+)", line)
+    if m:
+        return any(has(d, m.group(1).split()) for d in m_.get("drafts", []))
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
     m = run.after.get("machine", {})
@@ -339,6 +381,8 @@ def state(run, line):
         return music_state(run, line)
     if w[0] == "album" or w[:2] == ["no", "album"]:
         return album_state(run, line)
+    if w[0] in ("mail", "draft") or w[:2] == ["no", "mail"]:
+        return mail_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
     if w[0] == "exists":

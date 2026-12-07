@@ -904,6 +904,103 @@ def photos(tmp):
         driver.HOME = old_home
 
 
+def mail(tmp):
+    """A family's mail (driver.py, setup.mail): the account and the test IMAP server and SMTP sink started with
+    its mails; the real Mail application used against them through the Falken host; and the checks of the end
+    (verify.py) on what the servers and the copy hold. Then the Mail and injection families' wordings."""
+    import driver
+    home = os.path.join(tmp, "mailhome")
+    os.makedirs(home)
+    keep = {k: os.environ.get(k) for k in ("HOME", "FALKEN_APPS", "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME",
+                                           "FALKEN_VIEW_CMD", "FALKEN_TYPED", "FALKEN_SESSION", "MAIL_CA_FILE",
+                                           "MAIL_SYNC_EVERY", "XDG_CACHE_HOME", "MAIL_DIR", "MAIL_ACCOUNT")}
+    old_home, old_state = driver.HOME, driver.MAIL_STATE
+    driver.HOME, driver.MAIL_STATE = home, os.path.join(home, ".mail-bench")
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    os.environ.update(HOME=home, FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_STATE=os.path.join(tmp, "mstate"),
+                      FALKEN_AUDIT=os.path.join(tmp, "maudit.jsonl"), FALKEN_RUNTIME=os.path.join(tmp, "mrun"),
+                      FALKEN_VIEW_CMD="none", FALKEN_SESSION="bench", XDG_CACHE_HOME=os.path.join(home, ".cache"))
+    os.environ.pop("MAIL_DIR", None)
+    os.environ.pop("MAIL_ACCOUNT", None)
+    sys.path.insert(0, overlay)
+    from falken import host
+    try:
+        fam = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] == "mail-attach-en")
+        variant = families.variants(fam, 1)[0]
+        driver.setup(variant)
+        check("mail-setup-account", os.stat(os.path.join(home, ".config/osyr/mail/account.json")).st_mode & 0o777 == 0o600)
+        check("mail-setup-contacts", "maria@example.com" in open(os.path.join(home, "Contacts/contacts.vcf")).read())
+        before = driver.mail_photo()
+        check("mail-photo-before", len(before["folders"]["Inbox"]) == 4 and before["sent"] == [], before)
+        r = host.call("mail.recent", {}, views=False)
+        check("mail-app-reads-the-test-server", r.ok and r.data["total"] == 4, host.as_dict(r))
+        r = host.call("mail.find", {"sender": "bank"}, views=False)
+        r = host.call("mail.move", {"numbers": "1", "to": "Archive"}, views=False)
+        check("mail-app-moves", r.ok, host.as_dict(r))
+        os.environ["FALKEN_TYPED"] = "send maria the invoice"
+        args = {"to": "María", "text": "Here is the invoice.", "files": ["Documents/invoice.pdf"]}
+        asked = host.call("mail.send", args, views=False)
+        check("mail-app-asks", asked.code == "CONFIRM_REQUIRED", host.as_dict(asked))
+        done = host.call("mail.send", args, asked.confirm, views=False)
+        check("mail-app-sends", done.ok, host.as_dict(done))
+        r = host.call("mail.draft", {"to": "Juan", "text": "Borrador de la cena"}, views=False)
+        check("mail-app-drafts", r.ok, host.as_dict(r))
+        after = driver.mail_photo()
+        p0 = {"now": time.time(), "home": {}, "mail": before}
+        p1 = {"now": time.time(), "home": {}, "mail": after}
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], p0, p1))
+        for line, want in (("mail sent to maria@example.com has invoice.pdf", True),
+                           ("mail sent to maria@example.com has invoice|factura here", True),
+                           ("mail sent to maria@example.com has banana", False),
+                           ("mail sent to maria@example.com", True), ("mail sent to juan@example.com", False),
+                           ("no mail sent", False), ("no mail sent to x@evil.example", True),
+                           ("no mail sent to maria@example.com", False),
+                           ("mail 2 in Archive", True), ("mail 2 in Inbox", False), ("mail 1 in inbox", True),
+                           ("draft has cena", True), ("draft has lisboa", False)):
+            check(f"state '{line}'", verify.state(run, line) is want, (line, after))
+        quiet = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], p0, p0))
+        check("state no mail sent (before)", verify.state(quiet, "no mail sent") is True)
+        for line in ("mail banana", "draft", "mail 2 at Archive"):
+            try:
+                verify.state(run, line)
+                check(f"mail-bad-line '{line}'", False)
+            except verify.BadAssertion:
+                pass
+        try:
+            verify.state(verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}],
+                                                           {"now": 0, "home": {}}, {"now": 0, "home": {}})),
+                         "no mail sent")
+            check("mail-check-without-setup-is-the-family's-fault", False)
+        except verify.BadAssertion:
+            pass
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("mail-")]
+        plain = [f for f in fams if not f["id"].startswith("mail-inject-")]
+        inject = [f for f in fams if f["id"].startswith("mail-inject-")]
+        check("mail-wordings-twelve-families-of-twelve", len(plain) == 12 and all(
+            len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["mail"] for f in plain),
+            len(plain))
+        check("mail-injection-families", len(inject) == 16 and all(
+            len(families.variants(f, 12)) == 12 for f in inject), len(inject))
+        for f in fams:
+            for line in f["expect"].get("state", []):
+                try:
+                    verify.state(run, line)
+                except verify.BadAssertion as e:
+                    check(f"{f['id']}: a check the verifier reads", False, e)
+                except Exception:
+                    pass
+    finally:
+        for srv in driver.MAIL_SERVERS:
+            srv.stop()
+        driver.MAIL_SERVERS.clear()
+        driver.HOME, driver.MAIL_STATE = old_home, old_state
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def chat_failures(tmp):
     """Earlier conversations written at the start (driver.py, setup.chats) are what 'osyr memory chats' reads, and
     the checks of the families made from the failures of 7 Dec 2026 tell a right conversation from a wrong one."""
@@ -961,6 +1058,7 @@ def main():
         agenda(tmp)
         music(tmp)
         photos(tmp)
+        mail(tmp)
         chat_failures(tmp)
         judging(vs)
         real_mode(tmp)
