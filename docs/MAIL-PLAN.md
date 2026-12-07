@@ -77,10 +77,13 @@ What the user says, in their own words (the model chooses the capability; nothin
 - 1.2 and F.5, *what is read is data*: every result that can carry a stranger's text is marked as outside content
   and the turn becomes "tainted" until the person speaks again; while it is, nothing that leaves, deletes or saves
   for later runs without a question, and no saved "always" counts. **Mail ships with this done for Falken
-  answers** (not the whole of 1.2): it is the defence that does not depend on the model.
-- F.3, only OSYR asks for the "yes" (`falken-host` refused in the assistant's shell). **Before Mail.**
+  answers** (not the whole of 1.2): it is the defence that does not depend on the model. *Built 7 Dec 2026*
+  (`osyr-chat`; status in SECURITY-PLAN.md 1.2 and F.5).
+- F.3, only OSYR asks for the "yes" (`falken-host` refused in the assistant's shell). **Before Mail.** *Built 7 Dec
+  2026*: also the Falken library run by its path, and no token reaches the model by any path.
 - 1.9: no "always" for `send` (already the rule; Mail adds a test).
-- F.6: with a remote model, asking once per conversation before mail goes to the provider. **Before Mail.**
+- F.6: with a remote model, asking once per conversation before mail goes to the provider. **Before Mail.** *Built
+  7 Dec 2026*, for every application: also before its earlier answers are sent; a no holds for the conversation.
 - The question the first time a `falken/network` capability is used (pending in Falken). **With Mail.**
 - F.1, every application in a box with only its folders and, for Mail, only its two servers. Question 3.
 

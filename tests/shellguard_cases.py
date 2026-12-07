@@ -743,6 +743,23 @@ CASES = [
     ("echo call notes.delete | xargs falken-host", B, "USE_OSYR_TOOL"),
     ("F=falken-host; $F call notes.delete", B, "USE_OSYR_TOOL"),
     ("for a in 1; do python3 -m falken.host call x; done", B, "USE_OSYR_TOOL"),
+    # the host's file, or an application's, run by its path: the same door (an application called
+    # straight answers a delete with no question at all)
+    ("python3 /usr/lib/falken/falken/host.py call notes.delete", B, "USE_OSYR_TOOL"),
+    ("python3 -I /usr/lib/falken/falken/host.py call notes.delete", B, "USE_OSYR_TOOL"),
+    ("/usr/bin/python3.14 /usr/lib/falken//falken/../falken/host.py call x", B, "USE_OSYR_TOOL"),
+    ("python3 -m pdb /usr/lib/falken/falken/host.py", B, "USE_OSYR_TOOL"),
+    ("python3 /usr/lib/falken/apps/notes/notes_app.py", B, "USE_OSYR_TOOL"),
+    ("python3 - < /usr/lib/falken/falken/host.py", B, "USE_OSYR_TOOL"),
+    (f"cd {os.path.join(ROOT, 'board', 'osyr', 'rootfs-overlay', 'usr', 'lib', 'falken')} && python3 falken/host.py call x",
+     B, "USE_OSYR_TOOL"),
+    (f"python3 {os.path.join(ROOT, 'board', 'osyr', 'rootfs-overlay', 'usr', 'lib', 'falken', 'falken', 'host.py')} call x",
+     B, "USE_OSYR_TOOL"),
+    ("python3 -c '__import__(\"falken\").host'", B, "USE_OSYR_TOOL"),
+    ("python3 -Ic 'import sys; sys.path.insert(0, \"/usr/lib/falken\")'", B, "USE_OSYR_TOOL"),
+    ("pypy3 /usr/lib/falken/falken/host.py", B, "USE_OSYR_TOOL"),
+    ("cat /usr/lib/falken/falken/host.py", P, None),
+    ("python3 ~/Documents/falkenstein.py", C, None),
     ("python3 -m http.server", C, None),
     ("python3 --version", P, None),
     # found by trying variations: a script in quotes keeps its braces, and what it writes is seen

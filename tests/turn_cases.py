@@ -23,6 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
 HOME = tempfile.mkdtemp(prefix="osyr-turn-")
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME)
+# (the tool per capability, the form these cases were written for; the default form is tested in falken_cases)
+os.environ["OSYR_APP_TOOLS"] = "each"
 sys.path.insert(0, os.path.join(OVERLAY, "lib", "osyr"))
 loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
 chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
