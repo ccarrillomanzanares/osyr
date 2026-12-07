@@ -365,10 +365,10 @@ def sentences(text):
             cut = cut if cut > 40 else part.rfind(" ", 0, SENTENCE_MAX)
             cut = cut if cut > 0 else SENTENCE_MAX
             out.append(part[:cut + 1].strip())
-            part = part[cut + 1:].strip()
+            part = part[cut + 1:].strip().lstrip("-–— ")  # (every piece: "…, -w/home/u/.profile")
         if re.search(r"\w", part):
             out.append(part)
-    return out
+    return [x for x in out if re.search(r"\w", x)]
 
 
 def speak(text, lang=None, wait=False):

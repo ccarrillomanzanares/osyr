@@ -974,8 +974,8 @@ TALK = None  # the chat's talk.Talk while it exists (on or off); see main() and 
 
 
 def talking():
-    """The conversation mode, if it is on."""
-    return TALK if TALK is not None and TALK.on else None
+    """The conversation mode, if it is on (and not being turned off: Super+Alt+Space)."""
+    return TALK if TALK is not None and TALK.on and not TALK.halting else None
 
 
 def spoken(piece):
@@ -2415,23 +2415,31 @@ def to_model(res, sess, limit=TOOL_OUTPUT):
 
 # --- One turn ------------------------------------------------------------------------
 
-def turn(messages, sess, text, spoken_lang=None):
-    """User question -> answer, with whatever tools are needed."""
+def turn(messages, sess, text, spoken_lang=None, heard=False):
+    """User question -> answer, with whatever tools are needed.
+
+    heard=True: the words came from the microphone in conversation mode, which hears whatever
+    sounds in the room (a video, a podcast, another person, OSYR's own voice reading a mail). They
+    are answered, but they are not the person's typed words: the turn does not clear the taint of
+    outside content, and they are not added to what the person said (sess.said: the names and sites
+    looked up or opened without asking) nor typed (FALKEN_TYPED: the addresses Mail sends to)."""
     messages.append({"role": "user", "content": text})
     # The conversation's name from its first question, before any tool runs: a change made in the
     # first turn has to belong to it, or "undo that" in the next one finds nothing (the file itself
     # is written after the answer, as before)
     session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
-    sess.said = getattr(sess, "said", set()) | shellguard.words(text)
-    sess.typed = (getattr(sess, "typed", "") + "\n" + str(text))[-TYPED_KEPT:]  # (their words, for Mail)
+    if not heard:
+        sess.said = getattr(sess, "said", set()) | shellguard.words(text)
+        sess.typed = (getattr(sess, "typed", "") + "\n" + str(text))[-TYPED_KEPT:]  # (their words, for Mail)
     sess.spoken_lang = spoken_lang
     sess.question = text  # what was asked, for the log of the Falken applications
     sess.refused = set()  # what the person said no to in this turn
     sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
     sess.looked = False  # the screen is looked at once per turn
     sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
-    sess.tainted = False  # outside content read in this turn (1.2): until the person's next message
+    if not heard:
+        sess.tainted = False  # outside content read in this turn (1.2): until the person's next message
     sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
     home = (sess.provider, sess.ctx, sess.tools)
     t = talking()
@@ -2478,6 +2486,8 @@ def _turn(messages, sess, spoken_lang):
                              "above were done.)", "provider": sess.provider["name"]})
             print(f"{DIM}[interrupted: you spoke]{RESET}")
             break
+        if t:
+            t.discard()  # (a request tried again starts with no half sentence of the one before)
         try:
             sess.wait_warm()  # so they do not compete for the server's single slot
             content, calls = complete(messages, sess)
@@ -2814,6 +2824,7 @@ def talk_toggle(on=None):
     if on is None:
         on = not TALK.on
     if not on:
+        HEARD.clear()  # (what was heard and not yet answered is not answered after the mode is off)
         if TALK.on:
             TALK.stop()
             print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
@@ -2834,15 +2845,58 @@ def talk_toggle(on=None):
 TOGGLE = []  # a Super+Alt+Space that came while a turn was running, done at the prompt
 
 
+TALK_OFF = []  # Super+Alt+Space turned the mode off during a turn: the rest is done by the main loop
+
+
 def on_talk_key(signum, frame):
     if WAITING_INPUT:
         raise TalkKey
-    TOGGLE.append(True)
-    # turning it off cannot wait: the microphone closes now, even in the middle of a turn
-    if TALK is not None and TALK.on:
-        TOGGLE.clear()
-        TALK.stop()
-        print(f"\n{DIM}[conversation mode off: the microphone is closed]{RESET}")
+    # Turning it off cannot wait: the microphone process is told to end now, even in the middle of a
+    # turn (its stream ends, the listener stops the mode and the voice). Nothing else here: a signal
+    # handler runs between two lines of the main thread, which may hold the speaker's or the mode's
+    # lock, or be printing.
+    if TALK is not None and TALK.on and not TALK.halting:
+        TALK_OFF.append(True)
+        TALK.halt("key")
+    else:
+        TOGGLE.append(True)
+
+
+def talk_pending():
+    """At the prompt: a Super+Alt+Space that came during a turn. True if it was one that turned off."""
+    if not TALK_OFF:
+        return False
+    TALK_OFF.clear()
+    HEARD.clear()
+    if TALK is not None:
+        TALK.stop("key")
+    print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
+    return True
+
+
+def read_message():
+    """The next message: (text, lang, how), how being "typed", "voice" (Super+Space, /voice) or
+    "heard" (conversation mode). Raises TalkKey, EOFError, KeyboardInterrupt."""
+    global WAITING_INPUT
+    try:
+        # (first: from here on a signal wakes the prompt, so an utterance queued just before
+        # input() is not left waiting there)
+        WAITING_INPUT = True
+        if TOGGLE:
+            TOGGLE.clear()
+            raise TalkKey  # Super+Alt+Space while a turn was running
+        if HEARD or os.path.exists(voice.paths()["inbox"]):
+            raise VoiceInput  # spoken while the chat was busy
+        return input("> ").strip(), None, "typed"
+    except VoiceInput:
+        WAITING_INPUT = False
+        if HEARD:
+            text, lang = HEARD.pop(0)
+            return text, lang, "heard"
+        text, lang = read_inbox()
+        return text, lang, "voice"
+    finally:
+        WAITING_INPUT = False
 
 
 class TalkKey(Exception):
@@ -2928,7 +2982,6 @@ DISCLAIMER = ("OSYR is still in development and can make mistakes (so can its AI
 
 
 def main():
-    global WAITING_INPUT
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
     rest = sys.argv[sys.argv.index("--continue") + 1:] if cont else []
@@ -2997,32 +3050,23 @@ def main():
     dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx)
     digest_question(sess.provider)
     while True:
-        lang, typed = None, True
+        talk_pending()
         try:
-            if TOGGLE:
-                TOGGLE.clear()
-                raise TalkKey  # Super+Alt+Space while a turn was running
-            if HEARD or os.path.exists(voice.paths()["inbox"]):
-                raise VoiceInput  # spoken while the chat was busy
-            WAITING_INPUT = True
-            text = input("> ").strip()
+            text, lang, how = read_message()
         except TalkKey:
-            WAITING_INPUT = False
             print()
-            talk_toggle()
+            if not talk_pending():
+                talk_toggle()
             continue
-        except VoiceInput:
-            typed = False
-            text, lang = HEARD.pop(0) if HEARD else read_inbox()
-            if not text:
-                print()
-                continue
-            print(f"\n{DIM}[{'heard' if talking() else 'voice'}]{RESET} {text}")
         except (EOFError, KeyboardInterrupt):
             print()
             break
-        finally:
-            WAITING_INPUT = False
+        typed, heard = how == "typed", how == "heard"
+        if not typed:
+            if not text:
+                print()
+                continue
+            print(f"\n{DIM}[{how}]{RESET} {text}")
         if not text:
             continue
         if text in ("/exit", "/quit"):
@@ -3140,7 +3184,7 @@ def main():
         sess.follow_active()  # changed from another terminal (osyr ai use / pair): without restarting the chat
         if typed:
             digest_question(sess.provider)  # (a provider switched to since the chat started)
-        turn(messages, sess, text, spoken_lang=lang)
+        turn(messages, sess, text, spoken_lang=lang, heard=heard)
         sess.follow_active()  # the agent may have switched providers
 
     if TALK is not None:

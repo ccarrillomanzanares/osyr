@@ -24,6 +24,7 @@ process is the chat's child, reads into a pipe, and dies with it).
 """
 import array
 import ctypes
+import difflib
 import http.client
 import io
 import json
@@ -51,6 +52,10 @@ PRE_MS = 300        # audio kept from before the start (the first syllable start
 MAX_S = 30          # an utterance longer than this is cut and transcribed
 IDLE_S = 300        # conversation mode goes off after five minutes without speech
 CUE_AFTER = 2.5     # seconds a tool runs before "one moment" is said
+ECHO_S = 6.0        # an utterance that repeats what the assistant said this recently is its own echo
+ECHO_LIKE = 0.75    # (the share of the heard words found, in order, in what it said)
+STALL_S = 5.0       # the microphone gives nothing for this long while it is read: it stopped
+TICK_S = 1.0        # how often the watchdog looks (the idle time, a stalled microphone, the echo canceller)
 WHISPER_SERVER = "/opt/whisper/bin/whisper-server"
 AEC_LIB = "/usr/lib/spa-0.2/aec/libspa-aec-webrtc.so"
 AEC_CONF = "/usr/share/osyr/pipewire/talk-echo-cancel.conf"
@@ -63,6 +68,25 @@ WORDS = {
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
            "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening."},
 }
+
+
+def _norm_words(text):
+    return re.findall(r"\w+", (text or "").lower())
+
+
+def echo_of(heard, said):
+    """Is what the microphone heard the assistant's own voice? (most of its words, in order, are
+    in what the assistant said lately). An utterance of one or two words only when it is a whole
+    sentence it said."""
+    h = _norm_words(heard)
+    if not h or not said:
+        return False
+    s = [_norm_words(x) for x in said]
+    if len(h) < 3:
+        return any(h == x for x in s)
+    flat = [w for x in s for w in x]
+    m = difflib.SequenceMatcher(None, h, flat, autojunk=False)
+    return sum(b.size for b in m.get_matching_blocks()) / len(h) >= ECHO_LIKE
 
 
 def words(lang, key):
@@ -316,14 +340,23 @@ class Sentences:
 
 # --- Speaking -------------------------------------------------------------------------
 
+def no_option(text):
+    """A piece to say can never look like an option to the program that says it (a sentence cut at a
+    comma can start with "-w/home/u/.profile", which espeak would take as the file to write)."""
+    return re.sub(r"^[\s\-\u2010-\u2015\u2212]+", "", text or "")
+
+
 def synth_command(text, lang, out):
-    """The program that writes the sentence as a WAV: Piper, else espeak."""
+    """(argv, text for its stdin): the program that writes the sentence as a WAV. espeak reads the
+    text from stdin; Piper (sherpa-onnx) only takes it as an argument, which is never an option:
+    it is the last one and cannot start with a dash (no_option)."""
+    text = no_option(text)
     piper = voice.piper_voice(lang)
     if piper:
         return [voice.PIPER_TTS, f"--vits-model={piper}/model.onnx", f"--vits-tokens={piper}/tokens.txt",
                 f"--vits-data-dir={voice.PIPER_DIR}/espeak-ng-data", "--num-threads=2",
-                f"--sid={voice.speaker(lang)}", f"--output-filename={out}", text]
-    return ["espeak", "-v", voice.lang_code(lang), "-s", "165", "-w", out, text]
+                f"--sid={voice.speaker(lang)}", f"--output-filename={out}", text], None
+    return ["espeak", "-v", voice.lang_code(lang), "-s", "165", "-w", out, "--stdin"], text
 
 
 def wav_seconds(path):
@@ -338,14 +371,24 @@ class Proc:
     """A process the speaker started: in its own group, registered as a voice so that the rest
     of the system (a recording, /speak off) can silence it too."""
 
-    def __init__(self, argv):
-        self.p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, start_new_session=True,
+    def __init__(self, argv, text=None):
+        self.p = subprocess.Popen(argv, stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                                   preexec_fn=_die_with_parent)
         try:
             voice._save(voice._voices() + [self.p.pid])
         except OSError:
             pass
+        if text is not None:
+            try:
+                self.p.stdin.write(text.encode("utf-8", "replace"))
+            except OSError:
+                pass
+            finally:
+                try:
+                    self.p.stdin.close()
+                except OSError:
+                    pass
 
     def wait(self, timeout=None):
         return self.p.wait(timeout)
@@ -369,7 +412,7 @@ class Speaker:
     the defaults run Piper/espeak and pw-play (to the echo canceller's sink when it is on)."""
 
     def __init__(self, synth=None, play=None, folder=None, target=None):
-        self.synth = synth or (lambda text, lang, out: Proc(synth_command(text, lang, out)))
+        self.synth = synth or (lambda text, lang, out: Proc(*synth_command(text, lang, out)))
         self.target = target
         self.play = play or self._play
         self.folder = folder or os.path.join(voice.runtime_dir(), "osyr")
@@ -381,6 +424,7 @@ class Speaker:
         self.pending = 0         # sentences given and not yet finished playing
         self.closed = False
         self.on_cut_outside = None
+        self.spoken = []         # [text, when it stopped playing (None: playing now)], for the echo check
         threading.Thread(target=self._synth_loop, daemon=True).start()
         threading.Thread(target=self._play_loop, daemon=True).start()
 
@@ -391,6 +435,7 @@ class Speaker:
         return Proc(argv + [path])
 
     def say(self, text, lang):
+        text = no_option(text)
         if not text or self.closed:
             return
         with self.lock:
@@ -412,6 +457,7 @@ class Speaker:
             self.gen += 1
             procs, self.current = self.current, []
             self.pending = 0
+            self._stopped_playing()
         for q in (self.texts, self.wavs):
             while True:
                 try:
@@ -422,6 +468,19 @@ class Speaker:
                     _unlink(item[1])
         for p in procs:
             p.kill()
+
+    def _stopped_playing(self, now=None):
+        now = time.monotonic() if now is None else now
+        for s in self.spoken:
+            if s[1] is None:
+                s[1] = now
+        self.spoken = [s for s in self.spoken if now - s[1] < 60]
+
+    def said_lately(self, within=ECHO_S, now=None):
+        """What it said (or is saying) in the last seconds: the microphone may hear it back."""
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            return [t for t, end in self.spoken if end is None or now - end <= within]
 
     def close(self):
         self.closed = True
@@ -465,18 +524,21 @@ class Speaker:
                 _unlink(out)
                 self._done(gen)
                 continue
-            self.wavs.put((gen, out))
+            self.wavs.put((gen, out, text))
 
     def _play_loop(self):
         while True:
             item = self.wavs.get()
             if item is None:
                 return
-            gen, path = item
+            gen, path, text = item
             if gen != self.gen:
                 _unlink(path)
                 continue
             rc = None
+            with self.lock:
+                said = [text, None]
+                self.spoken.append(said)
             try:
                 p = self.play(path)
                 self._track(p)
@@ -484,6 +546,9 @@ class Speaker:
                 self._track(p, add=False)
             except (OSError, subprocess.TimeoutExpired):
                 pass
+            with self.lock:
+                if said[1] is None:
+                    said[1] = time.monotonic()
             _unlink(path)
             if gen == self.gen and isinstance(rc, int) and rc < 0:
                 # killed by someone else (a recording started, /speak off): the rest is not said
@@ -655,6 +720,9 @@ class EchoCancel:
         self.stop()
         return False
 
+    def alive(self):
+        return bool(self.proc) and self.proc.poll() is None
+
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
@@ -666,10 +734,12 @@ class EchoCancel:
 
 
 def microphone(target=None):
-    """Raw 16 kHz mono 16-bit samples from the microphone, through a pipe (never a file)."""
+    """Raw 16 kHz mono 16-bit samples from the microphone, through a pipe (never a file). With a
+    target (the echo canceller's source) the stream never moves to another microphone if the target
+    goes away: it ends, and the mode goes off saying why (never silently without echo cancellation)."""
     argv = ["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16", "--raw"]
     if target:
-        argv += ["--target", target]
+        argv += ["--target", target, "-P", "{ node.dont-reconnect = true }"]
     return subprocess.Popen(argv + ["-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent)
 
@@ -682,7 +752,7 @@ class Talk:
     with .stdout (raw frames), .poll(), .terminate(); stt, speaker, aec, clock."""
 
     def __init__(self, deliver, show=print, mic=None, stt=None, speaker=None, aec=None,
-                 clock=time.monotonic, idle_s=IDLE_S):
+                 clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S):
         self.deliver, self.show = deliver, show
         self.mic_factory = mic
         self.stt = stt if stt is not None else Stt()
@@ -702,6 +772,11 @@ class Talk:
         self.busy_turn = False
         self.cued = False
         self.stopped_why = None
+        self.tick, self.stall_s = tick, stall_s
+        self.reading_since = None  # when the listener started waiting for the frame it waits for
+        self.halting = None        # off asked from a signal handler (halt): done by the threads
+        self.echoes = 0            # utterances dropped as the assistant's own voice
+        self.vad_in_speech = False
 
     # on and off
     def start(self):
@@ -715,11 +790,14 @@ class Talk:
         if not self.stt.start():
             self.stt.stop()
             return False, "speech recognition did not start"
-        self.with_aec = False
+        self.with_aec, aec_failed = False, False
         if self.aec.available():
             self.with_aec = self.aec.start()
+            aec_failed = not self.with_aec
         if self.speaker is None:
-            self.speaker = Speaker(target=AEC_SINK if self.with_aec else None)
+            self.speaker = Speaker()
+        # (every time: a mode turned on again with or without the canceller speaks to the right place)
+        self.speaker.target = AEC_SINK if self.with_aec else None
         self.speaker.on_cut_outside = self.barged.set
         try:
             self.mic = (self.mic_factory or microphone)(AEC_SOURCE if self.with_aec else None)
@@ -727,13 +805,33 @@ class Talk:
             self.stt.stop()
             self.aec.stop()
             return False, f"the microphone could not be opened ({e})"
-        self.on, self.last, self.stopped_why = True, self.clock(), None
+        self.on, self.last, self.stopped_why, self.halting = True, self.clock(), None, None
+        self.reading_since, self.vad_in_speech = None, False
         self.lang = self.lang or (voice.prefs().get("language") if isinstance(voice.prefs().get("language"), str) else None)
         self.paused.clear()
         self._mark(True)
         self.thread = threading.Thread(target=self._listen, daemon=True)
         self.thread.start()
-        return True, "with echo cancellation" if self.with_aec else "without echo cancellation"
+        threading.Thread(target=self._watch, daemon=True).start()
+        if self.with_aec:
+            return True, "with echo cancellation"
+        if aec_failed:
+            return True, "WITHOUT echo cancellation: the echo canceller did not start; speak up to interrupt"
+        return True, "WITHOUT echo cancellation: speak up to interrupt"
+
+    def halt(self, why="off"):
+        """Off, from a signal handler: no lock, no print, no waiting. Only a flag and a signal to the
+        microphone process; the listener (its stream ends) and the chat's main loop do the rest."""
+        self.halting = why
+        mic = self.mic
+        pid = getattr(mic, "pid", None)
+        try:
+            if isinstance(pid, int) and pid > 0:
+                os.kill(pid, signal.SIGTERM)
+            elif mic is not None:
+                mic.terminate()
+        except OSError:
+            pass
 
     def stop(self, why="off"):
         with self.lock:
@@ -767,15 +865,55 @@ class Talk:
         voice.refresh_bar()
 
     # listening
+    AEC_GONE = ("[conversation mode off: the echo canceller stopped, so the microphone is closed rather "
+                "than used without it; /talk turns it on again]")
+
+    def _aec_died(self):
+        alive = getattr(self.aec, "alive", None)
+        return self.with_aec and alive is not None and not alive()
+
+    def _watch(self):
+        """On a clock, not on frames: off after idle_s without speech, when the microphone gives
+        nothing while it is read (pw-record stalled), and when the echo canceller dies (the
+        microphone would no longer be the cancelled one). Always saying why."""
+        while self.on:
+            time.sleep(self.tick)
+            if not self.on or self.halting:
+                return
+            now = self.clock()
+            speaking = bool(self.speaker and self.speaker.busy())
+            if not self.vad_in_speech and not speaking and not self.busy_turn and not self.paused.is_set() \
+                    and now - self.last > self.idle_s:
+                self.show("[conversation mode off: five minutes without speech]")
+                self.stop("idle")
+                return
+            if self._aec_died():
+                self.show(self.AEC_GONE)
+                self.stop("echo canceller")
+                return
+            since = self.reading_since
+            if since is not None and now - since > self.stall_s:
+                self.show("[conversation mode off: the microphone stopped giving sound]")
+                self.stop("microphone")
+                return
+
     def _listen(self):
         vad = Vad(aec=self.with_aec)
         stream = self.mic.stdout
         while self.on:
+            self.reading_since = self.clock()
             frame = stream.read(FRAME_BYTES)
+            self.reading_since = None
             if not frame or len(frame) < FRAME_BYTES:
-                if self.on:
-                    self.show("[conversation: the microphone stopped]")
-                    self.stop("microphone")
+                if self.halting:
+                    self.stop(self.halting)  # (Super+Alt+Space: the chat says it)
+                elif self.on:
+                    if self._aec_died():
+                        self.show(self.AEC_GONE)
+                        self.stop("echo canceller")
+                    else:
+                        self.show("[conversation mode off: the microphone stopped]")
+                        self.stop("microphone")
                 return
             if self.paused.is_set():
                 vad = Vad(aec=self.with_aec)  # a question waits for a key: nothing heard counts
@@ -783,6 +921,7 @@ class Talk:
                 continue
             speaking = bool(self.speaker and self.speaker.busy())
             ev = vad.feed(frame, speaking)
+            self.vad_in_speech = vad.in_speech()
             if ev is None:
                 if not vad.in_speech() and not speaking and not self.busy_turn and \
                         self.clock() - self.last > self.idle_s:
@@ -805,13 +944,18 @@ class Talk:
         self.barged.set()
 
     def _heard(self, pcm):
+        said = self.speaker.said_lately() if self.speaker and hasattr(self.speaker, "said_lately") else []
         try:
             text, lang = self.transcribe(pcm)
         except (OSError, RuntimeError, ValueError) as e:
             self.show(f"[conversation: could not understand ({e})]")
             return
-        if text:
-            self.deliver(text, lang)
+        if not text or not self.on or self.halting:
+            return  # (heard while the mode was being turned off: dropped)
+        if echo_of(text, said):
+            self.echoes += 1  # its own voice, heard back (no echo canceller, or one that let it through)
+            return
+        self.deliver(text, lang)
 
     def transcribe(self, pcm):
         """(text, language). Once the conversation's language is known it is given to whisper
@@ -877,7 +1021,9 @@ class Talk:
         """A question that needs a yes is read aloud and answered by key only (a yes by voice
         is not taken): listening pauses until it is answered."""
         self.paused.set()
-        self.speaker.say(speakable(question).strip(), self.speech_lang(lang))
+        cut = Sentences()
+        for s in cut.feed(question) + cut.flush():
+            self.speaker.say(s, self.speech_lang(lang))
         self.speaker.say(words(self.speech_lang(lang), "confirm"), self.speech_lang(lang))
 
     def resume(self):

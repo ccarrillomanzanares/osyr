@@ -319,6 +319,25 @@ users or a web page could reach, no `/load` to swap the model, no static files).
 aloud but answered only by key, and the microphone is not listened to while it waits: a voice (or a recording, or
 the assistant's own echo) cannot say yes.
 
+What is heard in conversation mode is not taken for the person's own words (review of 7 Dec 2026): the microphone
+hears a video, music, a podcast, another person in the room, or OSYR's own voice reading a hostile mail. A heard
+utterance is answered like a question, but (`turn(heard=True)` in `osyr-chat`) it does not clear the taint of outside
+content left by the previous turn (1.2, F.5), and its words are not added to what the person said or typed: an
+address only heard is not one Mail sends to (`FALKEN_TYPED`; a known one still is), a site or name heard is asked about before
+it is opened or looked up (as `/look` heard asks before the screen goes to a remote provider). Without a key,
+voice can ask, chat, and run what runs without a question; it cannot confirm anything, and it does not count as
+having typed an address or a site. What its own speaker said in the last 6 seconds and comes back through the
+microphone (most of the words, in order) is dropped as an echo. Residual: a heard turn that follows an untainted
+one starts untainted, so a saved "always" still counts in it (it does for anything typed too).
+
+The voice's text never reaches eSpeak or Piper as an option: eSpeak reads it from stdin, Piper (sherpa-onnx) gets
+it as the last argument, and no piece starts with a dash (a sentence cut at a comma could start with
+`-w/home/u/.profile`, which would make eSpeak write that file). Super+Alt+Space during a turn only flags the mode
+off and ends the recorder in the signal handler; the rest is done outside it. The mode turns itself off, saying
+why, after five minutes without speech counted on a clock (not only while sound arrives), when the recorder gives
+nothing for 5 seconds, and when the echo canceller stops; the recorder of the canceller's source never moves to
+the plain microphone (`node.dont-reconnect`), and a mode that starts without the canceller says so.
+
 ### 12. OSYR's own servers
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no
