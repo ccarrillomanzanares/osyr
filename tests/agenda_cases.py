@@ -208,6 +208,16 @@ def tools():
         check(f"{form}: use_agenda opens it", out.get("ok") and sess.open_apps == {"agenda"}
               and "agenda_add" in now and "use_agenda" not in now and "use_notes" in now, (out, sorted(now)))
     check("each: no use_ tools", not any(n.startswith("use_") for n in names), sorted(names))
+    # Under named: an answer whose hint names another application's capability opens that application
+    chat = load_chat(OSYR_APP_TOOLS="named")
+    sess = types.SimpleNamespace(open_apps={"agenda"}, cwd=HOME)
+    chat.run_application = lambda name, args, s: {"ok": True, "code": "OK", "data": {},
+                                                  "hint": "It may be in a note: notes_find."}
+    chat._run_tool({"name": "agenda_find"}, {"words": "dentist"}, sess)
+    check("named: a hint naming notes_find opens the notes", "notes" in sess.open_apps, sess.open_apps)
+    agenda_add = next(d for d in chat.APP_GROUPS["agenda"] if d["function"]["name"] == "agenda_add")
+    check("descriptions name the model's tools", "agenda_change" in agenda_add["function"]["description"]
+          and "agenda.change" not in agenda_add["function"]["description"], agenda_add["function"]["description"])
     # The user's own llama.cpp server gets the fixed prompt ahead (system and tools, nothing personal); an API
     # that is not llama.cpp gets nothing
     chat = load_chat()

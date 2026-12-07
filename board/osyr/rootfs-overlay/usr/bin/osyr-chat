@@ -267,6 +267,19 @@ def tool_names(text):
 APP_NOTES = [tool_names(n) for n in APP_NOTES]
 
 
+def _respell_tool(t):
+    """A capability named in a tool's description or a parameter's ('copy it from notes.get') as the model's tool."""
+    f = t["function"]
+    f["description"] = tool_names(f.get("description"))
+    for prop in (f.get("parameters") or {}).get("properties", {}).values():
+        if isinstance(prop, dict) and "description" in prop:
+            prop["description"] = tool_names(prop["description"])
+
+
+for _t in {id(t): t for t in APPLICATION_TOOLS + [d for g in APP_GROUPS.values() for d in g]}.values():
+    _respell_tool(_t)
+
+
 def tools_for(name):
     """" (notes_find)": the tools the installed applications have for something; the chat itself
     knows no application."""
@@ -436,7 +449,7 @@ TOOLS = [
             "- ai advise: is this computer fast enough for the local model | "
             "ai local list: local models (to change them, the user types /model)\n"
             "- ai use <provider|local> [--model <id>]: switch AI (to add one, the user types /pair)\n"
-            "- remind add <when> <text>: reminder or alarm; when = 10m, 1h30m, 18:30, "
+            "- remind add <when> <text>: reminder or alarm (not for an appointment in the agenda); when = 10m, 1h30m, 18:30, "
             "'tomorrow 9:00' or '2026-10-30 09:00' (quoted if it has spaces)\n"
             "- remind list | remind cancel <id>\n"
             "- disk list: connected USB sticks and external disks (their files: files list <path>) | "
@@ -1852,6 +1865,15 @@ def _run_tool(call, args, sess):
         res = run_files(call["name"], args, sess)
     else:
         res = {"ok": False, "code": "UNKNOWN_TOOL", "data": {"name": call["name"]}}
+    # Under "named" and "choose": an answer whose hint sends the model to another application's capability
+    # ("look in the notes: notes_find") opens that application, so its tools are there in the next request
+    # (run ab1: the 4B, told "it is not in the agenda", never opened the notes where the fact was)
+    if APP_FORM in ("named", "choose") and APP_SPELL and isinstance(res.get("hint"), str):
+        for m in APP_SPELL.finditer(res["hint"]):
+            sess.open_apps.add(m.group(0).split(".", 1)[0])
+        for name, app in APP_STUBS.items():
+            if re.search(rf"(?<![\w.]){re.escape(app)}_\w", res["hint"]):
+                sess.open_apps.add(app)
     words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]
     entry = {"tool": call["name"], "ok": res.get("ok"), "code": res.get("code")}
     if words:

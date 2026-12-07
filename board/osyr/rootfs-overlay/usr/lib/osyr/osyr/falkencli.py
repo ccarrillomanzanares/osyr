@@ -32,7 +32,7 @@ FOOT_INI = "/etc/xdg/foot/foot.ini"
 LIB = os.environ.get("OSYR_FALKEN") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "falken")
 HOST_COMMANDS = {"undo": "take back the last change made in {app} (again: the one before)",
-                 "hide": "take what {app} shows off the user's screen (close its window)"}
+                 "hide": "close the {app} window, only when the user asks to close or hide it (never to show something)"}
 TEXT_NOTE = ("<text> goes in quotes; when it is long or has quotes or several lines, leave it out of the "
              "command and put it in the 'text' field.")
 
