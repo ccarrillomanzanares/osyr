@@ -495,6 +495,26 @@ def main():
     check("confirm-wrong-token-is-refused", r.get("code") == "CONFIRM_INVALID" and note("diario") is not None, r)
     r2 = osyr("notes", "delete", "diario", "--confirm", token)
     check("confirm-the-token-itself-still-works", r2.get("ok") is True and note("diario") is None, r2)
+    # ...and a confirmation never reaches the model, whatever the person answers and whatever path it
+    # came by (F.3): every result goes through one door that takes the token and its hint out
+    osyr("notes", "create", "sealed")
+    for answer in ("no", "yes"):
+        tools, asked, _ = turn([("", [call("notes delete sealed")]), ("Done.", [])], answers=[answer])
+        check(f"confirm-never-reaches-the-model-{answer}", len(asked) == 1 and tools and not any(
+            t.get("confirm") or t.get("code") == "CONFIRM_REQUIRED" or "--confirm" in json.dumps(t) for t in tools),
+            (tools, asked))
+    real = chat.run_osyr_args
+    chat.run_osyr_args = lambda args, sess=None, text=None: {
+        "ok": False, "code": "CONFIRM_REQUIRED", "data": {"will": "x"}, "confirm": "tok123",
+        "hint": "Ask the user. Only if they say yes, run again with --confirm tok123"}
+    try:
+        for how, c in (("osyr", call("notes delete x")), ("app-tool", tool("notes_delete", note="x")),
+                       ("files-tool", tool("files_read", path="~/x")), ("remember", tool("remember", text="x"))):
+            with contextlib.redirect_stdout(io.StringIO()):
+                out = chat.run_tool(c, types.SimpleNamespace(provider={"local": True, "name": "local"}))
+            check(f"confirm-is-sealed-on-every-path-{how}", "tok123" not in out and "CONFIRM_FAILED" in out, out)
+    finally:
+        chat.run_osyr_args = real
 
     # --- A link in the notes folder is not followed ------------------------------------------------
     outside = os.path.join(HOME, "outside")

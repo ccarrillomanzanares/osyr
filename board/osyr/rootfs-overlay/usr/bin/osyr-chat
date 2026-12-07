@@ -1814,15 +1814,15 @@ def _run_tool(call, args, sess):
         res = run_shell(str(args.get("command", "")), sess, args.get("timeout"))
         dbg("tool", tool="shell", ok=res.get("ok"), code=res.get("code"),
             command=" ".join(str(args.get("command", "")).split()[:1]))  # the program only; the rest stays in shell.log
-        return json.dumps(res, ensure_ascii=False)[:TOOL_OUTPUT]
+        return to_model(res, sess)
     elif call["name"] in ("write", "edit") and WRITE:
         res = run_write(call["name"], args, sess)
         dbg("tool", tool=call["name"], ok=res.get("ok"), code=res.get("code"))
-        return json.dumps(res, ensure_ascii=False)[:TOOL_OUTPUT]
+        return to_model(res, sess)
     elif call["name"] == "clipboard":
         res = run_clipboard(args, sess)
         dbg("tool", tool="clipboard", ok=res.get("ok"), code=res.get("code"))
-        return json.dumps(res, ensure_ascii=False)  # the text is already truncated
+        return to_model(res, sess, limit=None)  # the text is already truncated
     elif call["name"] == "remember":
         text = str(args.get("text") or "").strip()
         res = (run_osyr("memory add " + shlex.quote(text), sess) if text else
@@ -1859,7 +1859,25 @@ def _run_tool(call, args, sess):
     if not res.get("ok") and isinstance(res.get("data"), dict) and res["data"].get("error"):
         entry["error"] = str(res["data"]["error"])[:300]
     dbg("tool", **entry)
-    return json.dumps(res, ensure_ascii=False)[:TOOL_OUTPUT]
+    return to_model(res, sess)
+
+
+def sealed(res):
+    """F.3 of docs/SECURITY-PLAN.md: only OSYR asks for the "yes". A command that needs one answers
+    CONFIRM_REQUIRED with a token, and _run_osyr_args asks the person and adds the token itself; the
+    token, and the hint that says how to use it ("run again with --confirm ..."), are never the
+    model's. This is the one door every result goes through, so whatever path a confirmation took
+    to get here (one not handled, or handled twice), it reaches the model as not done, without them."""
+    if isinstance(res, dict) and (res.get("confirm") or res.get("code") == "CONFIRM_REQUIRED"):
+        return {"ok": False, "code": "CONFIRM_FAILED", "data": {},
+                "hint": "The confirmation did not go through. Tell the user it was not done; do not try again."}
+    return res
+
+
+def to_model(res, sess, limit=TOOL_OUTPUT):
+    """A tool's result as the model gets it: sealed, cut to the model's share of the context."""
+    out = json.dumps(sealed(res), ensure_ascii=False)
+    return out if limit is None else out[:limit]
 
 
 # --- One turn ------------------------------------------------------------------------
