@@ -1387,10 +1387,12 @@ def capability_meta(app, capability):
 
 
 def undoable(app, capability):
-    """Can this capability be undone? An application does not declare it ahead: each answer says how
-    to take back what it did, and the host keeps that in its log. So it is learnt from the log: the
-    last call of this capability that went well on this computer came back with a way to undo it.
-    Until one has been seen, it counts as one that cannot be undone, and asks (F.5)."""
+    """Can this capability be undone? An application declares it (falken/undo in the capability's
+    _meta). One that does not yet is learnt from the host's log: the last call of this capability that
+    went well on this computer came back with a way to undo it. Until one has been seen, it counts as
+    one that cannot be undone, and asks (F.5)."""
+    if (capability_meta(app, capability) or {}).get("falken/undo") is True:
+        return True
     try:
         entries = falkencli.host().read_log(500)
     except Exception:
@@ -1409,7 +1411,7 @@ def after_outside(app, capability, shown, text):
     - read, and hide: nothing changes, nothing is asked.
     - delete, send, spend, a risk not declared, and a capability that always asks (falken/confirm):
       the host asks every time, with its own preview, and the chat never offers "always" for it.
-    - create and modify that can be undone: they run, and the person is told at the end of the turn.
+    - create and modify that can be undone (declared by the application, or learnt from the log): they run, and the person is told at the end of the turn.
     - create and modify that cannot, and undo (an undo is not undone in turn): asked here, with the
       command and its whole text, and never "always"."""
     if capability == "hide":

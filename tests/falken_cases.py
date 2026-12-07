@@ -442,6 +442,16 @@ def main():
     tools, asked, _ = turn([("", [call("notes add inbox", "milk")]), ("Done.", [])])
     check("taint-ends-with-the-turn", tools[0].get("ok") and not asked and "assistant changed" not in SHOWN[0]
           and "note" in tools[0], (tools, SHOWN[0]))
+    # a capability that declares its undo runs without a question even when the log has nothing about it
+    host_now = chat.falkencli.host()
+    read_log = host_now.read_log
+    host_now.read_log = lambda *a, **k: []
+    try:
+        check("taint-declared-undo-needs-no-log", chat.undoable("notes", "add") and not chat.undoable("notes", "nosuch"))
+        tools, asked, _ = turn([("", [call("notes get inbox"), call("notes add inbox", "jam")]), ("Done.", [])])
+        check("taint-declared-undo-runs-on-an-empty-log", tools[1].get("ok") and not asked and "jam" in note("inbox"), (tools, asked))
+    finally:
+        host_now.read_log = read_log
     # one that cannot be undone asks, showing its text, and never "always" (a saved one does not count)
     learnt = chat.undoable
     chat.undoable = lambda app, capability: False
