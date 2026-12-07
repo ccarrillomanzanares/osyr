@@ -126,6 +126,13 @@ def commands(srv):
     check("an address the person typed is asked about, with the whole mail", r.get("code") == "CONFIRM_REQUIRED"
           and "To: pedro@example.com" in r.get("hint", "") and r["hint"].endswith("Once sent, this cannot be taken back."), r)
     check("nothing sent before the yes", srv.sent == [], srv.sent)
+    # One hostile mail (review of 7 Dec) breaks only itself: the folder is still listed and the mail still opens
+    srv.put("INBOX", mail(':;"<>@@', "Roto", "x", "<h1@evil.example>", "Fri, 31 Dec 9999 23:59:59 -2359"))
+    r = osyr("mail", "recent")
+    check("a hostile From and Date do not stop the folder", r.get("ok") and r["data"]["total"] == 4, r)
+    n = next((m["n"] for m in r.get("data", {}).get("mails", []) if m["subject"] == "Roto"), None)
+    r = osyr("mail", "open", "--number", str(n))
+    check("and the hostile mail opens", r.get("ok"), r)
     r = osyr("mail", "account")
     check("osyr mail account is not for a program", r.get("code") == "USER_ONLY" and "terminal" in r.get("hint", ""), r)
 
@@ -194,6 +201,19 @@ def zones():
     from osyr import zones as z
     check("the account file is hidden from the assistant and the box",
           z.hidden(os.path.join(HOME, ".config", "osyr", "mail", "account.json")))
+    # Falken cannot import OSYR's zones: Mail keeps its own copy of the rules for attachments. What zones hide,
+    # Mail does not attach
+    sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken"))
+    sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken", "apps", "mail"))
+    import mail_app
+    for rel in (".ssh/id_rsa", ".ssh/id_ed25519", ".gnupg/private-keys-v1.d/a.key", ".password-store/bank.gpg",
+                ".local/share/keyrings/login.keyring", ".netrc", ".git-credentials", ".aws/credentials",
+                ".bash_history", ".mozilla/firefox/p/logins.json", ".config/osyr/ai.json",
+                ".local/state/falken/mail/sent.jsonl", "Documents/vault.kdbx", "Backup/ssh/id_rsa",
+                "Backup/firefox/key4.db", "Backup/server.pem"):
+        path = os.path.join(HOME, rel)
+        if z.hidden(path) or z.SECRET.search(path) or rel.startswith(("Documents", "Backup")):
+            check(f"Mail does not attach {rel}", mail_app.secret_place(rel) is not None)
 
 
 def main():

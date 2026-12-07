@@ -225,5 +225,36 @@ Every item of 3 and 4 is in Falken's `apps/mail` (`mail_app.py`, `mail_net.py`, 
 - **Not built:** the question the first time a `falken/network` capability is used (a change in Falken's host, for
   every application); F.9's spoken yes (the chat's question is by key). Both are the host's or the chat's, not Mail's.
 
+**Fixed after the review of 7 Dec 2026** (Falken branch `mail-fixes`; each with a test that failed before):
+
+- One hostile mail no longer breaks a folder: headers are read through one helper that never raises (a `Date` past
+  the year 9999 once in local time, a `From` such as `:;"<>@@`, broken encoded words, charsets and attachment
+  names); a mail that still cannot be read is left out, never the folder. The same for the update of the copy.
+- The question before sending shows at most 3,000 characters of the text (the rest by its length) and repeats
+  `To: … / Attached: …` on the line right before "Once sent…". The sender of a mail in Spam or Trash is not a known
+  address (rule 2c).
+- When a mail has a plain and an HTML text, the HTML's visible text is read (what a mail program shows). Rules of
+  `<style>` blocks that hide (by class, id or tag: `display:none`, `visibility:hidden`, font size of 2px or less,
+  a colour near white unless on a dark background, opacity 0) hide; variation selectors, tag characters and the
+  blank fillers (U+3164, U+115F, U+1160, U+2800, U+034F, U+17B4, U+17B5) are dropped.
+- Attachments: also refused by name (keys, password stores: `id_rsa`, `.kdbx`, `.key`, `.pem`, `.p12`…, Mail's own
+  copy of the SECRET list of `lib/zones.py`), by the folder they really are in, and a file with more than one name
+  (a hard link), checked again when the file is read for sending.
+- Undo of a move takes back the one mail moved (its UID, kept when it was moved), never every mail sharing its
+  Message-ID; the server's NO and BAD are errors; a postcondition checks it.
+- A connection that breaks halfway through an update gives the copy with a note; a file of the copy is named by
+  its UID, so an update cut short does not copy a mail twice. The first update fetches at most 64 MB at a time.
+- A display name with an '@' shows the address alone. The test switches (`MAIL_CA_FILE`, `MAIL_ACCOUNT`,
+  `MAIL_DIR`, `CONTACTS_FILE`, `MAIL_TODAY`, `MAIL_SYNC_EVERY`) are honoured only on a test system
+  (`/etc/osyr/testing`) or when Mail does not run from the system's folders (a source checkout, the
+  benchmark's session, which binds Falken at `/run/osyr/falken`) (F.4). A mail is written in the log of what was
+  sent before it leaves, and is not sent if it cannot be: the limits fail closed. `state` answers only for files
+  of `Downloads/Mail`.
+
+**Residual (not fixed by Mail):** the raw files of `~/Mail` are readable by the assistant's shell (`cat`, `grep`),
+and what the shell reads of them is not cleaned as `mail.open` cleans it: hidden HTML, invisible characters and
+links come through as they are. The shell does not mark the turn as tainted when it reads them yet; that waits for
+the taint of SECURITY-PLAN 1.2 reaching the shell's reads.
+
 **Waiting:** one real check with Carlos's test account (an application password), an image build and QEMU, and the
 families (`mail-*`, 28 of them) on the 4B and the Qwen4 on Lambda.
