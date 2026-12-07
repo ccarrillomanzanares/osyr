@@ -77,6 +77,9 @@ still fails in every form: notes-change (5 of 24 under A), agenda-remind (14 of 
 also failed notes-hide in every conversation (0 of 24), which the other forms pass. Logs:
 `~/lambda-run/run-ab1/` on the VPS.
 
+**A is the default (Carlos, 7 Dec).** `OSYR_APP_TOOLS` unset now means `named`; `each`, `one` and `choose` stay as
+options. A benchmark run meant to compare with the older ones sets `OSYR_APP_TOOLS=each`.
+
 ## Agenda
 
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",

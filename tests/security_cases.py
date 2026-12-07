@@ -273,7 +273,7 @@ def chat_cases():
     chat.complete = lambda messages, s: ("done", [])
     sess = types.SimpleNamespace(
         cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
-        ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None)
+        ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None, open_apps=set())
     with contextlib.redirect_stdout(io.StringIO()):
         chat.turn([{"role": "system", "content": "test"}], sess, "question")
     check("turn-end-forgets-password", sudo_calls() == ["-k"])

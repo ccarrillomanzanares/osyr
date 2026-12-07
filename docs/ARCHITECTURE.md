@@ -249,6 +249,12 @@ the way for everything else. For every Falken application:
   capability's own tool would (another action's values are left out), hints and the system prompt spell a
   capability as `notes action=show`, and a call by the capability's own name still runs. Meant for the trained
   model with several applications ([APPS-PLAN.md](APPS-PLAN.md)); measured untrained before anything is decided.
+- **Only the applications the chat needs (the default since 7 Dec 2026).** Under `OSYR_APP_TOOLS=named` (the
+  default; `each` gives every application's tools from the start) each application is first one small tool,
+  `use_<app>`; its own tools (the same as above) are given once the user names the application, the model calls
+  `use_<app>`, or the conversation has already used it. `choose` adds one short request before the first answer
+  that asks the model which application the message needs. Measured on Lambda (run ab1): the untrained 4B lost
+  fewest conversations this way and the fixed prompt is the smallest ([APPS-PLAN.md](APPS-PLAN.md)).
 - **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
   for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
   one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing

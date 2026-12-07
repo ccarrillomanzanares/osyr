@@ -957,6 +957,10 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **One tool per application** (`OSYR_APP_TOOLS=one`, off by default): the applications' capabilities as one tool
   each, with the capability as its action ([ARCHITECTURE.md](ARCHITECTURE.md)). Tests: 15 cases in
   `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).
+- **Only the applications the chat needs, the default** (7 Dec, Carlos's choice after run ab1): `OSYR_APP_TOOLS`
+  unset is now `named` (A); `each` keeps the old way, `choose` (B) is an option. The 4B passed 393 of 520
+  conversations this way against 332 with every tool given; the Qwen4 the same in every form. Benchmark runs that
+  compare with older ones must set `OSYR_APP_TOOLS=each`. Tests: `tests/agenda_cases.py` (the default and both forms).
 - **A test brought up to date**: `tests/sandbox_cases.py` repeats a first Bluetooth pairing with the person's yes
   (`--confirm`), as the chat does since v0.40.0; three of its cases failed after that change.
 - **The training pilot** (5–6 Dec, [TRAINING-LOG.md](TRAINING-LOG.md)): the fine-tuned 4B does not pass its gate

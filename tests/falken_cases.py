@@ -44,6 +44,7 @@ sys.path.insert(0, LIB)
 
 def load_chat(**env):
     """osyr-chat as a module, read with these variables set (the form of the applications' tools)."""
+    env.setdefault("OSYR_APP_TOOLS", "each")  # the tool per capability, unless a test asks for another form
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     try:

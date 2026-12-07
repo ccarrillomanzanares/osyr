@@ -68,6 +68,7 @@ def photo(rel, taken):
 
 
 def load_chat(**env):
+    env.setdefault("OSYR_APP_TOOLS", "each")  # the tool per capability, unless a test asks for another form
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     try:

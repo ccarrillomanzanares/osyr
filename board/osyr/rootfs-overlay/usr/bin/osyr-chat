@@ -167,7 +167,9 @@ APP_NOTES = []          # what each application says about itself as a whole
 # "named" (A): an application the user names, or whose use_ tool the model calls, is opened from the next
 # request on. "choose" (B): the same, and before the first answer one short request asks the model which
 # application the message needs. A change of tools makes the local model read the whole prompt again.
-APP_FORM = os.environ.get("OSYR_APP_TOOLS") if os.environ.get("OSYR_APP_TOOLS") in ("one", "named", "choose") else "each"
+# "named" is the default since 7 Dec 2026 (run ab1: the 4B lost fewest conversations with it, the Qwen4 the
+# same in every form, and its prompt is the smallest); OSYR_APP_TOOLS=each gives the tool per capability.
+APP_FORM = os.environ.get("OSYR_APP_TOOLS") if os.environ.get("OSYR_APP_TOOLS") in ("each", "one", "choose") else "named"
 APP_ONE = {}            # under "one": application -> its actions (capabilities and host commands), in order
 APP_GROUPS = {}         # under "named" and "choose": application -> its tools, given once it is open
 APP_STUBS = {}          # and the tool that opens it: use_<app> -> application
