@@ -312,6 +312,17 @@ The invite code travels in a header, so Apache's access log does not hold it. An
 - The assistant sees synced data like data typed on the device (SECURITY.md layer 1: what comes from an
   application is data, not instructions). No new tool for the model.
 
+## 4b. Known limits (independent review, 7 Dec 2026, three rounds; none blocks)
+
+- A server working with a forgotten device can keep a rotation from reaching one device (it drops or replaces
+  that device's `keys/<id>` wrap); that device goes on sealing with the old key, which the forgotten device
+  holds. Nothing can prevent it when the only way is through the server; the device sees "could not be opened"
+  warnings for items of the newer epoch.
+- Two devices forgetting at the same moment both make epoch E+1 with different keys and split the space (the
+  ALARM warning shows it). Unlikely with one person; a fix would let only one rotation win per epoch.
+- The name key does not rotate (section 2); files over 47 MiB do not sync.
+- With a valid invite code, whether a device id exists or was retired can be probed (ids are random: nothing useful).
+
 ## 5. The person's commands (`cli.py`)
 
 `osyr sync on <server-url> <setup-code> [--name N]` (the first device: enrol, `SyncKeys.new()`, the `devices`
