@@ -68,6 +68,32 @@ def has_vision(p):
         return False
 
 
+def can_look(p):
+    """Can a look at the screen be answered for this provider? False only when it is sure it
+    cannot: the local server answers /props and says it has no vision (no projector), and the
+    image's own on-demand vision server (port 8084) does not take connections either. A remote
+    provider, or a server that does not answer, counts as able (as before)."""
+    if not p.get("local"):
+        return True
+    try:
+        base = p["url"].rstrip("/").removesuffix("/v1")
+        with urllib.request.urlopen(base + "/props", timeout=5) as r:
+            props = json.load(r)
+    except (urllib.error.URLError, OSError, ValueError, AttributeError, KeyError):
+        return True
+    if not isinstance(props, dict) or "modalities" not in props:
+        return True  # an older server that does not say
+    if (props.get("modalities") or {}).get("vision"):
+        return True
+    try:
+        import socket
+        port = int(VISION_URL.rsplit(":", 1)[1].split("/")[0])
+        socket.create_connection(("127.0.0.1", port), 2).close()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def describe(question, png, provider=None, usage=None):
     """Asks the model about the image; returns the text of the answer. A dict given as
     usage gets the server's token counts (prompt_tokens, completion_tokens), also when

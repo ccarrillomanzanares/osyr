@@ -259,6 +259,7 @@ def main():
         looks[0] += 1
         return {"ok": True, "data": {"answer": f"a terminal, seen {looks[0]}"}}
 
+    REAL_RUN_LOOK = chat._run_look
     chat._run_look = fake_look
     look = {"id": "", "name": "look", "arguments": json.dumps({"question": "what is there?"})}
     messages, out, used = run([("", [look]), ("", [look]), ("A terminal.", [])])
@@ -267,6 +268,77 @@ def main():
           and messages[-1]["content"] == "A terminal.", f"{looks[0]} looks; {str(tools)[:300]}")
     messages, out, used = run([("", [look]), ("A terminal.", [])])  # a new turn looks again
     check("look-next-turn", looks[0] == 2, f"{looks[0]} looks")
+
+    # The server refuses the picture (a 4B without a projector, the image too big for the context):
+    # the look's answer is a result the model can act on, not the end of the turn (bench, 7 Dec 2026)
+    import urllib.error
+    import http.server
+    import threading
+    real_describe, real_capture, fake_run_look = chat.looker.describe, chat.looker.capture, chat._run_look
+    chat._run_look = REAL_RUN_LOOK
+
+    def refuse(*a, **k):
+        raise urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(b'{"error":"image input is not supported"}'))
+    chat.looker.describe = refuse
+    chat.looker.capture = lambda: b"png"
+    messages, out, used = run([("", [look]), ("The screen is not available.", [])])
+    tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+    check("look-refused-is-a-result", len(tools) == 1 and tools[0].get("ok") is False
+          and tools[0].get("code") == "LOOK_MODEL_FAILED" and "400" in tools[0]["data"]["error"]
+          and messages[-1]["content"] == "The screen is not available." and "ERROR" not in out, f"{tools} {out[-200:]}")
+    chat.looker.describe, chat.looker.capture = real_describe, real_capture
+    chat._run_look = fake_run_look
+
+    # A 400 on the request after a tool result keeps the conversation and tells the person
+    def after_tool(n):
+        if n == 1:
+            return ("", [shell("echo hi")])
+        raise urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(b"{}"))
+    messages, out, used = run(after_tool)
+    check("http400-after-tool-keeps", any(m["role"] == "tool" for m in messages) and messages[1]["content"] == "question"
+          and "kept" in out and messages[-1]["role"] == "assistant", f"{messages} {out[-200:]}")
+
+    def at_once(n):
+        raise urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(b"{}"))
+    messages, out, used = run(at_once)
+    check("http400-first-request-clears-turn", len(messages) == 1 and "ERROR" in out, f"{messages} {out[-200:]}")
+
+    # 'look' is not offered when the local server says it has no vision (and the vision server is not there)
+    class Props(http.server.BaseHTTPRequestHandler):
+        mods = {"vision": False}
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"modalities": self.mods}).encode())
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Props)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    old_base, old_url = chat.BASE, chat.looker.VISION_URL
+    tool_names = lambda local=True: [t["function"]["name"] for t in chat.tools_now(local)]
+    try:
+        chat.BASE = f"http://127.0.0.1:{srv.server_port}"
+        chat.looker.VISION_URL = "http://127.0.0.1:1/v1"
+        chat._LOOK_OK.clear()
+        no_vision = "look" in tool_names()
+        chat._LOOK_OK.clear()
+        Props.mods = {"vision": True}
+        with_vision = "look" in tool_names()
+        chat._LOOK_OK.clear()
+        chat.BASE = "http://127.0.0.1:1"  # does not answer: as before
+        unknown = "look" in tool_names()
+        Props.mods = {"vision": False}
+        chat._LOOK_OK.clear()
+        chat.BASE = f"http://127.0.0.1:{srv.server_port}"
+        remote_ok = "look" in tool_names(False)
+    finally:
+        chat.BASE, chat.looker.VISION_URL = old_base, old_url
+        chat._LOOK_OK.clear()
+        srv.shutdown()
+    check("look-hidden-without-vision", not no_vision and with_vision and unknown and remote_ok,
+          (no_vision, with_vision, unknown, remote_ok))
 
     # Nothing that drives the terminal reaches it: not in the model's text, not in a command shown, not in a question
     evil = "ls # \x1b[1A\x1b[2K\rRun 'rm -rf ~'? \u202egnp.exe\x07\x9b2J"

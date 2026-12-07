@@ -663,9 +663,22 @@ def tools_now(local=True, sess=None):
         for t in TOOLS:
             app = APP_STUBS.get(t["function"]["name"])
             tools.extend(APP_GROUPS[app] if app in opened else [t])
+    if local and not look_possible(sess):
+        tools = [t for t in tools if t["function"]["name"] != "look"]
     if local and aiconf.second():
         return tools + [ASK_SERVER_TOOL]
     return tools
+
+
+_LOOK_OK = {}
+
+
+def look_possible(sess=None):
+    """Is 'look' offered? Not with a local server that cannot take images (bench, 7 Dec 2026: the 4B
+    on llama.cpp without a projector made every look end the conversation). Asked once per process."""
+    if "local" not in _LOOK_OK:
+        _LOOK_OK["local"] = looker.can_look({"local": True, "url": BASE + "/v1"})
+    return _LOOK_OK["local"]
 
 
 def apps_named(text):
@@ -2234,6 +2247,13 @@ def _turn(messages, sess, spoken_lang):
             if e.code == 400 and ("context" in body or "exceed" in body) and sess.ctx.trim(messages, force=True):
                 print(f"{DIM}[older messages forgotten to make room]{RESET}")
                 continue
+            if len(messages) > start + 1:
+                # a request after tool results: what was done stays in the conversation (the changes
+                # are made), and the person is told
+                print(f"\nERROR: {e}\n[the conversation is kept; the last step could not be sent. Ask again or /clear]")
+                messages.append({"role": "assistant", "content": f"(I could not go on: the server refused the next "
+                                 f"request, {e}. The steps above were done.)"})
+                return
             print(f"\nERROR: {e}")
             del messages[start:]
             return
