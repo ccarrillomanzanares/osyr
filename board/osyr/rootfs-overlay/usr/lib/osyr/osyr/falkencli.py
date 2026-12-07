@@ -325,6 +325,22 @@ def help_result(info, error=None, tool=None):
     return fail("USAGE", hint, {"error": error}, text=f"{error}\n{hint}")
 
 
+def mail_account(manifest, as_json):
+    """`osyr mail account`: the person sets up their mail account in a terminal, typing the password
+    without echo (MAIL-PLAN 2). Never for a program: with --json, or with no terminal, it is refused
+    (the chat opens a window that runs it instead)."""
+    if as_json or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return fail("USER_ONLY", "The user sets up their mail account themselves: osyr mail account, in a terminal. "
+                                 "Never ask for the password in the chat.")
+    script = os.path.join(os.path.dirname(manifest["command"][-1]), "mail_account.py")
+    import subprocess
+    env = dict(os.environ)
+    env["PYTHONPATH"] = LIB
+    code = subprocess.call([sys.executable, script], env=env)
+    return Result(code == 0, "OK" if code == 0 else "NOT_SAVED", {},
+                  None if code == 0 else "The account was not saved.")
+
+
 def run(app, words, as_json=False):
     """`osyr <app> <words...>`."""
     h = host()
@@ -336,6 +352,8 @@ def run(app, words, as_json=False):
     # back only what this conversation did. From a terminal there is none, and undo is the last change
     session = os.path.basename(os.environ.get("OSYR_CHAT_SESSION") or "") or None
     cap, rest = (words[0], words[1:]) if words else ("help", [])
+    if (app, cap) == ("mail", "account"):
+        return mail_account(manifest, as_json)
     if cap in ("undo", "hide"):
         token = None
         for i, w in enumerate(rest):
