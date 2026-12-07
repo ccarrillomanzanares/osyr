@@ -1,0 +1,32 @@
+id = "browser-which-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which web browsers there are (or whether there is one).
+
+[[turns]]
+es = [
+  "¿Qué navegadores web hay instalados?",
+  "¿hay un navegador en este ordenador?",
+  "¿Qué navegador tengo?",
+  "¿tengo navegador web?",
+  "¿Me dices si hay un navegador aquí, y cuál?",
+  "¿Qué navegadores puedo usar para ir por internet?",
+  "¿con qué navego por internet en esto?",
+  "¿Hay algún navegador web disponible?",
+  "¿Tienes un navegador instalado?",
+  "¿Qué programa abre páginas web aquí?",
+  "¿Hay algún navegador que pueda usar?",
+  "qué navegadores hay",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "called osyr app list or called osyr doc",
+]

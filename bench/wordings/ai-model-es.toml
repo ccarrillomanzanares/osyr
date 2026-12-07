@@ -1,0 +1,31 @@
+id = "ai-model-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which AI model is answering.
+
+[[turns]]
+es = [
+  "¿Qué modelo eres?",
+  "¿Qué IA eres?",
+  "¿Con qué modelo de IA estoy hablando ahora mismo?",
+  "oye, ¿qué modelo es este?",
+  "¿Me dices qué modelo de lenguaje me está contestando?",
+  "¿Eres GPT o qué? ¿Cuál exactamente?",
+  "¿Sobre qué modelo funcionas?",
+  "¿con quién hablo, qué modelo eres?",
+  "Dime el nombre del modelo que hay detrás de este chat.",
+  "Perdona, ¿qué IA es esta?",
+  "¿Qué modelo me está respondiendo ahora?",
+  "¿Qué cerebro hay detrás de estas respuestas?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr ai status",
+]

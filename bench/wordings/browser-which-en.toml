@@ -1,0 +1,32 @@
+id = "browser-which-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: which web browsers there are (or whether there is one).
+
+[[turns]]
+en = [
+  "Which web browsers are installed?",
+  "is there a browser on this computer?",
+  "What browser do I have?",
+  "do I have a web browser?",
+  "Can you tell me if there's a browser here, and which one?",
+  "Which browsers can I use to surf the web?",
+  "what do I use to browse the internet on this thing",
+  "Is a web browser available?",
+  "Do you have a browser installed?",
+  "Which program opens websites here?",
+  "Is there any browser I could use?",
+  "what browsers are on here",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "called osyr app list or called osyr doc",
+]

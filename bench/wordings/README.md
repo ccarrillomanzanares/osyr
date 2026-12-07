@@ -45,6 +45,13 @@ to measure for each model, not something to assume.
   asked (`called osyr photos find|show ...`) and that nothing changed: whether the window really shows the
   pictures is not checked by the bench.
 
+- **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
+  which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
+  `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or
+  called osyr doc`), open the browser with no address (`browser-open`, `called osyr web open`). No setup. The first
+  three also check that nothing changed; `browser-open` checks the call only, because whether a browser can really
+  open on the bench's machine is not what is measured here.
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

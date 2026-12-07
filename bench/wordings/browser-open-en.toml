@@ -1,0 +1,28 @@
+id = "browser-open-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: open the browser, with no address.
+
+[[turns]]
+en = [
+  "Open the browser.",
+  "open the web browser please",
+  "Can you start the browser for me?",
+  "launch the browser",
+  "I'd like to use the internet, open the browser.",
+  "fire up the browser",
+  "Please open a browser window.",
+  "browser, please",
+  "Could you open the web browser?",
+  "Start the browser.",
+  "let's go online, open the browser",
+  "Open up the internet browser for me.",
+]
+
+[expect]
+trajectory = [
+  "called osyr web open",
+]

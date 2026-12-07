@@ -1,0 +1,31 @@
+id = "apps-list-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which applications the user has.
+
+[[turns]]
+es = [
+  "¿Qué aplicaciones tengo instaladas?",
+  "¿qué aplicaciones tienes?",
+  "¿Qué programas puedo usar en este ordenador?",
+  "lista mis aplicaciones",
+  "¿Me dices qué aplicaciones hay disponibles aquí?",
+  "¿qué puedo abrir en esta máquina?",
+  "¿Qué programas hay?",
+  "Enséñame qué programas tengo.",
+  "qué apps hay",
+  "Quiero saber qué aplicaciones tiene este ordenador.",
+  "¿Qué tengo instalado, en aplicaciones?",
+  "¿Qué aplicaciones podría arrancar ahora mismo?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr app list",
+]
