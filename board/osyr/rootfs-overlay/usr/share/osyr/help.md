@@ -180,6 +180,7 @@ The browser is part of the assistant. Ask it "open the weather in Madrid", "sear
 - Super+O: type an address or what you want to search, and press Enter.
 - The pages open on workspace 2 (Super+2), as tabs. Super+1 goes back to the chat.
 - There is no address bar: use Super+O, or ask the assistant.
+- Google sign-in (Gmail) refuses it: "this browser or app may not be secure". Google refuses browsers that an assistant drives (WebDriver), not this one's encryption. A browser of its own, where you sign in and the assistant then helps, is being planned; meanwhile Gmail can be read with a mail program in the box (`osyr box install thunderbird`).
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play.
 
 ## Installing programs and applications

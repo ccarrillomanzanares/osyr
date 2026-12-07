@@ -358,11 +358,43 @@ WRITE_TOOLS = [
 ]
 
 
-def system_prompt(local=True):
+def model_said(p):
+    """The model that answers, as the person would name it ('Qwen4-35B-A3B-UD-Q4_K_M', 'claude-opus-5-5'):
+    the file's name without its folder, '.gguf' and the part numbers of a split file."""
+    name = os.path.basename(str(p.get("model") or "")) or p.get("name") or ""
+    return re.sub(r"(-\d{5}-of-\d{5})?\.gguf$", "", name)
+
+
+def context_said(sess, used=None):
+    """How full the conversation is, for the status bar (osyr-status: 'CTX 34%'): what the last
+    request took, its prompt and its answer, out of the context of the model in use. Written to
+    $XDG_RUNTIME_DIR/osyr/context.json with this chat's pid (the bar shows nothing once it is gone)."""
+    if used is None:
+        last = getattr(sess, "last", None) or {}
+        if not last.get("prompt_tokens"):
+            return
+        used = int(last["prompt_tokens"]) + int(last.get("tokens") or 0)
+    folder = os.path.join(voice.runtime_dir(), "osyr")
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        tmp = os.path.join(folder, f".context.{os.getpid()}")
+        with open(tmp, "w") as f:
+            json.dump({"pid": os.getpid(), "used": used, "n_ctx": sess.ctx.n_ctx}, f)
+        os.replace(tmp, os.path.join(folder, "context.json"))
+        voice.refresh_bar()  # a redraw now, not in 5 s
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def system_prompt(local=True, p=None):
     """SYSTEM and, with the local model, what the person asked to remember. It is
     built on every request: what was saved applies from the next message, and it
-    is never sent to a remote provider (it is personal data)."""
-    return SYSTEM + (memory.prompt_block() if local else "")
+    is never sent to a remote provider (it is personal data). A remote provider is told which
+    model it is (7 Dec: asked "which model are you", the 35B answered "gpt-5.4"); the local
+    prompt stays the same, saved and measured as it is."""
+    told = (f"\nYou are the model {model_said(p)}, through the provider '{p.get('name')}'. Say so if asked "
+            "which model you are.") if p and not p.get("local") and model_said(p) else ""
+    return SYSTEM + told + (memory.prompt_block() if local else "")
 
 
 # A note about the last saved conversation (memory.digest), for a new chat to know what "the
@@ -838,7 +870,7 @@ def warm_remote(p):
             p["llama_cpp"] = aiconf.is_llama_cpp(p)
         if not p["llama_cpp"]:
             return
-        body = {"messages": [{"role": "system", "content": system_prompt(False)}, {"role": "user", "content": "."}],
+        body = {"messages": [{"role": "system", "content": system_prompt(False, p)}, {"role": "user", "content": "."}],
                 "tools": tools_now(False), "max_tokens": 1, "stream": False,
                 "chat_template_kwargs": {"enable_thinking": False}}
         if p.get("model"):
@@ -980,7 +1012,7 @@ def outgoing(messages, sess):
     previous conversation in front of the first question and, during a handover, the second
     model's view."""
     if messages and messages[0]["role"] == "system":
-        messages = [{"role": "system", "content": system_prompt(sess.provider["local"])}] + messages[1:]
+        messages = [{"role": "system", "content": system_prompt(sess.provider["local"], sess.provider)}] + messages[1:]
     messages = with_digest(messages, sess.provider)
     messages = kept_here(messages, sess)
     if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
@@ -2183,6 +2215,7 @@ def _turn(messages, sess, spoken_lang):
             return
         dbg("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **heat(),
             tools=[c["name"] for c in calls], empty=not content and not calls)
+        context_said(sess)
         msg = {"role": "assistant", "content": content, "provider": sess.provider["name"]}
         if calls:
             msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
@@ -2599,6 +2632,7 @@ def main():
             sess.tainted = False
             sess.applications, sess.withheld = set(), set()  # a new conversation: asked again (F.6)
             session_is(None)  # (the note about the previous conversation stays: see DIGEST)
+            context_said(sess, 0)
             print("Conversation cleared.")
             continue
         if text in ("/help", "/?"):

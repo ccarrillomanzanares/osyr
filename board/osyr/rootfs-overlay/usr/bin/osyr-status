@@ -1,11 +1,12 @@
 #!/usr/bin/python3 -I
-"""OSYR — swaybar status line: model, network, battery, temperature, free RAM and time.
+"""OSYR — swaybar status line: model, how full the chat's context is, network, battery, temperature, free RAM and time.
 
 A single long-running process (it does not start an interpreter every 5 s). The
 network comes from osyr.net, the same code as 'osyr net status'. OSYR_SYSFS
 changes the /sys root for the tests.
 """
 import glob
+import json
 import locale
 import os
 import signal
@@ -221,6 +222,27 @@ def cpu_heat():
     return f"CPU {use + ' ' if use else ''}{round(t)}°C{mark}"
 
 
+def context_file():
+    return os.path.join(voice.runtime_dir(), "osyr", "context.json")
+
+
+def context():
+    """How full the chat's conversation is for the model in use, 'CTX 34%': what the last request
+    took (the prompt and the answer) out of that model's context, as osyr-chat writes it after each
+    answer (context.json). Nothing when no chat is open; the newest open chat when there are several."""
+    try:
+        with open(context_file()) as f:
+            c = json.load(f)
+        os.kill(int(c["pid"]), 0)  # the chat that wrote it is still open
+        used, size = int(c["used"]), int(c["n_ctx"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if size <= 0:
+        return ""
+    pct = min(100, round(100 * used / size))
+    return f"CTX {pct}%" + (" FULL" if pct >= 90 else "")
+
+
 def mem_free():
     for line in open("/proc/meminfo"):
         if line.startswith("MemAvailable:"):
@@ -229,7 +251,7 @@ def mem_free():
 
 
 def line():
-    parts = [mic(), ai(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
+    parts = [mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
     return " | ".join(p for p in parts if p)
 
 

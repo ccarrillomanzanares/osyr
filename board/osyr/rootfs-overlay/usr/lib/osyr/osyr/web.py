@@ -31,6 +31,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 DRIVER = os.environ.get("OSYR_WEBDRIVER", "WPEWebDriver")
 BROWSER = os.environ.get("OSYR_BROWSER", "cog")
 SEARCH = "https://duckduckgo.com/?q="
+START = "https://duckduckgo.com/"   # what "open the browser" opens with no address
 READ_MAX = 2200      # text characters per read: fits with the list in ~1,000 tokens
 ITEMS_MAX = 30       # numbered links and fields per read
 
@@ -311,7 +312,8 @@ def guarded(fn):
 @guarded
 def open_(args):
     sid = session()
-    url = to_url(" ".join(args.target))
+    # with no address, a start page to search from ("open the browser", 7 Dec: it answered USAGE)
+    url = to_url(" ".join(args.target)) if args.target else START
     wd("POST", f"/session/{sid}/url", {"url": url}, timeout=90)
     return result(page(sid))
 
@@ -389,7 +391,7 @@ def register(sub):
     p = sub.add_parser("web", help="web browser driven by the assistant")
     s = p.add_subparsers(dest="action", required=True)
     o = s.add_parser("open", help="open an address or search the web")
-    o.add_argument("target", nargs="+")
+    o.add_argument("target", nargs="*")
     o.set_defaults(func=open_)
     r = s.add_parser("read", help="text of the page and its numbered links and fields")
     r.add_argument("--more", action="store_true", help="longer text")

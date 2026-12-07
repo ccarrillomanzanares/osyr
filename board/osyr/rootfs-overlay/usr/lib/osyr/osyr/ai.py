@@ -213,6 +213,16 @@ def is_llama_cpp(p):
 def context_of(p):
     """The provider's context in tokens (for the local one, the server is asked)."""
     if p.get("context") not in (None, "auto"):
+        # a server that says its own size (llama.cpp's /props) is believed over the number written when
+        # it was paired: the VPS's 35B went from 32,768 to 65,536 and the chat kept trimming at 32,768
+        if not p.get("local"):
+            try:  # (only /props, and briefly: offline, the chat must not wait at the start)
+                props = get_json(server_root(p["url"]) + "/props", p, timeout=3)
+                n = (props.get("default_generation_settings") or {}).get("n_ctx") or props.get("n_ctx")
+                if n:
+                    return int(n)
+            except (urllib.error.URLError, OSError, ValueError, AttributeError):
+                pass
         return int(p["context"])
     n, _ = detect_context(p)
     return n or 16384

@@ -192,14 +192,35 @@ def windows(app):
 
 # --- commands --------------------------------------------------------------------------
 
+def builtin():
+    """What OSYR itself does for the person, which no program list shows: the Falken applications
+    (asked in words, through the assistant) and the browser (osyr web). Without them, "what apps do
+    you have" answered with the box's programs only, and "which browsers" with "none" (7 Dec)."""
+    out = []
+    try:
+        from . import falkencli
+        for info in falkencli.described():
+            out.append({"id": info["name"], "name": info["name"].capitalize(), "where": "falken",
+                        "about": (info.get("description") or "")[:160]})
+    except Exception:
+        pass
+    out.append({"id": "web", "name": "Web browser", "where": "system",
+                "about": "the assistant's browser: osyr web open <address or words to search>"})
+    return out
+
+
 def listing(args):
     procs = box_processes()
     apps = [{"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs))}
             for a in all_apps()]
-    return Result(data={"applications": apps},
-                  text="\n".join(f"{a['name']} ({a['id']}){' — running' if a['running'] else ''}" for a in apps)
+    own = builtin()
+    return Result(data={"applications": apps, "built_in": own},
+                  text="\n".join([f"{a['name']} ({a['id']}){' — running' if a['running'] else ''}" for a in apps]
+                                  + [f"{a['name']} (built in, {a['where']}): {a['about']}" for a in own])
                   or "No applications.",
-                  hint="To open one: osyr app run <id>. To install another: osyr box install <program>")
+                  hint="To open a program: osyr app run <id>. The built-in ones (Falken applications) are "
+                       "asked for in words, with their own tools; the browser is osyr web. To install another "
+                       "program: osyr box install <program>")
 
 
 def not_found(name, several):
