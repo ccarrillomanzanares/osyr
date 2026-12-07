@@ -57,6 +57,17 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.44.0 — 2026-12-08</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (<code>/talk check</code> measures again). The bar shows when it heard you and while it is understanding.</li>
+<li>Push to talk and dictation (Super+Space) are much faster on slow computers too (about 6 seconds instead of 34 for a short sentence on an older laptop).</li>
+<li>Voice conversation is not offered on a computer too slow for it.</li></ul>
+<h3>fixes</h3>
+<ul><li>After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.43.0 — 2026-12-07</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>
@@ -68,8 +79,6 @@ li.sub:before{content:"– ";color:var(--dim)}
 <li>Voice conversation listens to a real microphone even when the system's default input is something else, works with quieter built-in microphones, and says so on screen when the microphone gives no sound, speech recognition does not start or the voice cannot speak.</li></ul>
 <h3>fixes</h3>
 <ul><li>Voice conversation could show <code>● TALK</code> and hear nothing, because it listened to the speakers' output instead of the microphone.</li>
-<li>Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (<code>/talk check</code> measures again). The bar shows when it heard you and while it is understanding.</li>
-<li>After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.</li>
 <li>The apps part of the problem report was lost on a computer with the browser open.</li>
 <li>The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.</li></ul>
 <h3>security</h3>

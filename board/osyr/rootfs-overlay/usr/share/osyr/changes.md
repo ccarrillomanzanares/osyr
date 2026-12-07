@@ -1,6 +1,14 @@
 # OSYR: what each version brought
 
 
+## v0.44.0 — 2026-12-08
+### changes
+- Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (`/talk check` measures again). The bar shows when it heard you and while it is understanding.
+- Push to talk and dictation (Super+Space) are much faster on slow computers too (about 6 seconds instead of 34 for a short sentence on an older laptop).
+- Voice conversation is not offered on a computer too slow for it.
+### fixes
+- After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
+
 ## v0.43.0 — 2026-12-07
 ### new
 - Mail: `/mail account` in the chat opens the window where you set up your mail account (also `osyr mail account` in a terminal). The window stays open so you can read how it went. Asked to "connect my mail", the assistant points you there instead of opening a webmail page.
@@ -11,8 +19,6 @@
 - Voice conversation listens to a real microphone even when the system's default input is something else, works with quieter built-in microphones, and says so on screen when the microphone gives no sound, speech recognition does not start or the voice cannot speak.
 ### fixes
 - Voice conversation could show `● TALK` and hear nothing, because it listened to the speakers' output instead of the microphone.
-- Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (`/talk check` measures again). The bar shows when it heard you and while it is understanding.
-- After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
 - The apps part of the problem report was lost on a computer with the browser open.
 - The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.
 ### security
@@ -79,15 +85,3 @@
 - A yes that an application asks for (deleting a note) can only come from you: one written by the assistant is refused, and the pending question leaves nothing on the disk that would let it be repeated.
 ### fixes
 - Finding a file: when no file's name has the words you gave, OSYR looks inside the text files at once, where before the assistant had to ask a second time.
-
-## v0.38.0 — 2026-12-05
-### security
-- OSYR installed on a disk without encryption asks for your password when the computer starts. With an encrypted disk the session still opens by itself, once per start: after you log out, the password is asked. Running from the USB stick is unchanged.
-- An address given as a number (in `ping`, `dig`, `host`, `nslookup` and the like) passes without a question only when it is this computer, an address of a home network, one you typed, or one of the two well-known name servers (8.8.8.8 and 1.1.1.1). Any other asks, and the question shows the address in its plain form. `ping` asks before sending many packets, large ones, or fast.
-- Updates: a signed version carries its own name inside the signature, and a version signed before the one you have is not offered again. A system update installs the very description it checked. The question before a code update says where the code comes from, and says so when the source is not signed.
-### new
-- OSYR knows which version it is and what each one brought: ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.37.0`).
-### fixes
-- When the assistant presses keys in a program and a dialog is open (a "Save as" box), the keys go to the dialog; before, they went to the main window and nothing was saved. The assistant is also told the window's title as it is after the keys, and whether a window opened or closed.
-### updating from v0.37.0
-- If your disk is not encrypted, the computer asks for your password at the next start: it is the one you chose at the first start.
