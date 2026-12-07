@@ -896,6 +896,8 @@ class Session:
         self.tainted = False    # this turn read outside content (1.2): see turn()
         self.changed = []       # what the applications changed in a tainted turn (F.5)
         self.from_app = None    # the application that answered the call being run, and its capability
+        self.applications = set()  # (application, provider) a remote provider may read in this conversation (F.6)
+        self.withheld = set()      # and those the person said no to
         self.warm = None        # thread that prepares the fixed prompt in the local model
         self.start_warm()
 
@@ -967,6 +969,7 @@ def outgoing(messages, sess):
     if messages and messages[0]["role"] == "system":
         messages = [{"role": "system", "content": system_prompt(sess.provider["local"])}] + messages[1:]
     messages = with_digest(messages, sess.provider)
+    messages = kept_here(messages, sess)
     if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
         messages = handover_view(messages, getattr(sess, "handover_task", ""))
     return messages
@@ -977,7 +980,7 @@ def request(messages, sess, stream=True):
     # What Claude answered through the Messages API is kept on its message (claude.py), and
     # who answered on every answer (memory.held_remote reads it in the saved conversation):
     # not for an OpenAI-compatible server, which may reject fields it does not know
-    own = ("anthropic_content", "provider")
+    own = ("anthropic_content", "provider", "falken")
     messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                 for m in messages]
     body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
@@ -1451,24 +1454,50 @@ def report_changes(sess):
 
 def application_allowed(application, sess):
     """What a Falken application keeps is the user's (their notes): a remote provider reads it
-    only if the user says so. Asked once per conversation, or never again with "always"; a no
-    holds for the rest of the turn."""
+    only if the user says so (F.6 of docs/SECURITY-PLAN.md, with the rule memory.open_to keeps for
+    saved conversations). Asked once per conversation and per application, before the application
+    is used and before anything it answered earlier in the conversation (with the local model, or
+    before a change of provider or a handover) is sent; or never again with "always". A no holds
+    for the rest of the conversation: the application is not used for that provider, and what it
+    answered stays out of what is sent (kept_here)."""
     who = sess.provider["name"]
     rule = {"falken": application, "provider": who}
     allowed = sess.__dict__.setdefault("applications", set())
+    withheld = sess.__dict__.setdefault("withheld", set())
     if (application, who) in allowed or rule in oshell.load():
         return True
-    refused = getattr(sess, "refused", None)
-    key = ("falken", application, who)
-    if refused is not None and key in refused:
+    if (application, who) in withheld:
         return False
     answer, _ = ask(f"Let {who} read and change your {application} in this conversation? It is not on this computer.", rule)
     if answer == "no":
-        if refused is not None:
-            refused.add(key)
+        withheld.add((application, who))
         return False
     allowed.add((application, who))
     return True
+
+
+def kept_here(messages, sess):
+    """The conversation as a remote provider gets it (F.6): what an application answered goes only
+    if the person let this provider read that application (application_allowed, asked here once if
+    it was not yet). Otherwise the model gets, in that result's place, a short line that says the
+    result stays on the computer and why: the call is still there, so the conversation reads in order.
+    (What the assistant itself wrote after reading it, and the text of its own calls, are not taken
+    out: they are the model's words.) The results are known by the mark the chat put on them when
+    the application answered ("falken"), which is never sent."""
+    if sess.provider["local"]:
+        return messages
+    out = messages
+    for i, m in enumerate(messages):
+        app = m.get("falken") if m.get("role") == "tool" else None
+        if app and not application_allowed(app, sess):
+            if out is messages:
+                out = list(messages)
+            who = sess.provider["name"]
+            out[i] = dict(m, content=json.dumps({
+                "ok": False, "code": "KEPT_HERE", "data": {},
+                "hint": f"What {app} answered here stays on the user's computer: they did not let {who} read "
+                        f"their {app} in this conversation. Do not ask for it again."}))
+    return out
 
 
 def application_env(sess):
@@ -1617,8 +1646,8 @@ def _run_osyr_args(args, sess=None, text=None):
         args = args + ["--text=" + str(text)]
     if application and sess and not sess.provider["local"] and not application_allowed(application, sess):
         return {"ok": False, "code": "USER_DECLINED", "data": {},
-                "hint": f"The user did not allow {sess.provider['name']} to use their {application}. "
-                        "Do not try again; tell them it was not done."}
+                "hint": f"The user did not allow {sess.provider['name']} to use their {application} in this "
+                        "conversation. Do not try again; tell them it was not done."}
     capability = (words_of(args)[1:2] or ["help"])[0] if application else None
     report = False  # told to the person at the end of the turn (F.5)
     if application and sess and getattr(sess, "tainted", False):
@@ -2142,7 +2171,11 @@ def _turn(messages, sess, spoken_lang):
         if not calls:
             break
         for c, tc in zip(calls, msg["tool_calls"]):
-            messages.append({"role": "tool", "tool_call_id": tc["id"], "content": run_tool(c, sess)})
+            m = {"role": "tool", "tool_call_id": tc["id"], "content": run_tool(c, sess)}
+            came = getattr(sess, "from_app", None)
+            if came and falken_outside(*came):
+                m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)
+            messages.append(m)
         if sess.handover is not None and sess.provider["local"]:
             p = sess.handover
             sess.provider, sess.ctx, sess.tools = p, Context(p), True
@@ -2540,6 +2573,7 @@ def main():
             messages = messages[:1]
             sess.open_apps.clear()
             sess.tainted = False
+            sess.applications, sess.withheld = set(), set()  # a new conversation: asked again (F.6)
             session_is(None)  # (the note about the previous conversation stays: see DIGEST)
             print("Conversation cleared.")
             continue
@@ -2609,6 +2643,7 @@ def main():
             continue
         if text.startswith("/resume"):
             messages = resume(text[7:].strip(), messages)
+            sess.applications, sess.withheld = set(), set()  # another conversation: asked again (F.6)
             continue
         if text.startswith("/speak"):
             sess.speak_always = text[6:].strip() != "off"

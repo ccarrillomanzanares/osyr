@@ -118,11 +118,12 @@ def turn(model, answers=(), provider=None, sess=None, text="the user's own words
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         chat.turn(messages, sess, text)
-    SHOWN[0] = out.getvalue()
+    SHOWN[0], SENT[0] = out.getvalue(), messages
     return [json.loads(m["content"]) for m in messages if m["role"] == "tool"], asked, sess
 
 
 SHOWN = [""]  # what the last turn printed for the person
+SENT = [[]]   # and its conversation
 
 
 TOOL = {"name": "add", "inputSchema": {"type": "object", "required": ["note", "text"], "properties": {
@@ -508,6 +509,62 @@ def main():
     tools, asked, _ = turn([("", [call("notes get diario")]), ("Done.", [])], answers=["no"],
                            provider={"local": False, "name": "other"})
     check("remote-always-is-per-provider", len(asked) == 1 and tools[0].get("code") == "USER_DECLINED", (tools, asked))
+    # F.6: a no holds for the rest of the conversation, and is asked again in a new one
+    other = {"local": False, "name": "other"}
+    tools, asked, sess = turn([("", [call("notes get diario")]), ("No.", [])], answers=["no"], provider=other)
+    tools, asked, sess = turn([("", [call("notes get diario")]), ("No.", [])], answers=["yes"], sess=sess)
+    check("remote-no-holds-for-the-conversation", not asked and tools[0].get("code") == "USER_DECLINED", (tools, asked))
+    # What an application answered before, with the local model, goes to a remote provider (after a
+    # change of provider, or a handover) only after the same question; a no keeps it on the computer
+    tools, asked, sess = turn([("", [call("notes get diario")]), ("It says...", [])])
+    talk = SENT[0]
+    marked = [m for m in talk if m.get("falken")]
+    check("remote-results-are-marked", len(marked) == 1 and marked[0]["falken"] == "notes"
+          and "Diario" in marked[0]["content"], talk)
+    talk = talk + [{"role": "user", "content": "and now?"}]
+    asked = []
+
+    def asking(answer):
+        def ask(question, always=None):
+            asked.append((question, always))
+            return answer, ""
+        return ask
+
+    chat.ask = asking("no")
+    sess.provider = other
+    sess.applications, sess.withheld = set(), set()
+    with contextlib.redirect_stdout(io.StringIO()):
+        out = chat.outgoing(talk, sess)
+        again = chat.outgoing(talk, sess)
+    kept = [m for m in out if m.get("falken")]
+    check("remote-earlier-results-ask-first", len(asked) == 1 and "Let other read and change your notes" in asked[0][0]
+          and asked[0][1] == {"falken": "notes", "provider": "other"}, asked)
+    check("remote-earlier-results-kept-after-a-no", kept and "Diario" not in json.dumps(out)
+          and json.loads(kept[0]["content"])["code"] == "KEPT_HERE" and "Diario" in marked[0]["content"]
+          and again == out, out)
+    asked.clear()
+    chat.ask = asking("yes")
+    sess.applications, sess.withheld = set(), set()
+    with contextlib.redirect_stdout(io.StringIO()):
+        out = chat.outgoing(talk, sess)
+    check("remote-earlier-results-go-after-a-yes", len(asked) == 1 and "Diario" in json.dumps(out), out)
+    asked.clear()
+    sess.provider = {"local": True, "name": "local"}
+    with contextlib.redirect_stdout(io.StringIO()):
+        out = chat.outgoing(talk, sess)
+    check("local-results-are-not-asked-about", not asked and "Diario" in json.dumps(out), asked)
+    # the mark is the chat's own: never sent
+    bodies = []
+    real_open = chat.urllib.request.urlopen
+    chat.urllib.request.urlopen = lambda req, **kw: bodies.append(json.loads(req.data))
+    try:
+        sess.provider = {"local": False, "name": "mine", "url": "http://127.0.0.1:9/v1", "llama_cpp": False}
+        sess.ctx = types.SimpleNamespace(reply_tokens=lambda: 100)
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.request(talk, sess, stream=False)
+    finally:
+        chat.urllib.request.urlopen = real_open
+    check("remote-mark-is-not-sent", bodies and not any("falken" in m for m in bodies[0]["messages"]), bodies)
 
     # --- The files commands are tools of their own when applications are installed ---------------
     ftools = {t["function"]["name"]: t["function"] for t in chat.TOOLS}
