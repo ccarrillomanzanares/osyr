@@ -170,12 +170,19 @@ def find_source():
     return pick_source(run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"]), run(["pw-dump"]))
 
 
-def _die_with_parent():
+def _die_with_parent(sig=signal.SIGTERM):
     """preexec_fn: the child gets SIGTERM if the chat (the thread that started it) goes away."""
     try:
-        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+        ctypes.CDLL(None, use_errno=True).prctl(1, sig)  # PR_SET_PDEATHSIG
     except (OSError, AttributeError):
         pass
+
+
+def _kill_with_parent():
+    """preexec_fn for whisper-server: SIGKILL, not SIGTERM, when the chat goes away. On SIGTERM it
+    shuts down "gracefully", which waits for the transcription running: on a slow computer it went
+    on for minutes at full CPU after the chat had gone (and starved the voice)."""
+    _die_with_parent(signal.SIGKILL)
 
 
 # --- Voice activity detection ------------------------------------------------------------
@@ -720,7 +727,7 @@ class Stt:
             self.proc = subprocess.Popen([self.server, "-m", self.model, "-t", str(self.threads), "--unix",
                                           self.sock, "-nt", "--suppress-nst", "-nlp"],
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                         stderr=err, preexec_fn=_die_with_parent,
+                                         stderr=err, preexec_fn=_kill_with_parent,
                                          cwd=os.path.dirname(self.sock))
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
