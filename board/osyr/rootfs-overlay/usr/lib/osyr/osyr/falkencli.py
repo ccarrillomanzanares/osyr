@@ -325,17 +325,18 @@ def help_result(info, error=None, tool=None):
     return fail("USAGE", hint, {"error": error}, text=f"{error}\n{hint}")
 
 
-def preview(app, words):
+def preview(app, words, env=None):
     """What a capability says it would do, asked of the application without doing it (its preview,
     `falken/dry_run`): (data, None), or (None, a failure to answer instead of running it). The chat
     uses it before an address leaves (`falken/address`) and to learn a call's risk
-    (`falken/risk_by_preview`). It goes through the same reading of the words as the command."""
+    (`falken/risk_by_preview`). It goes through the same reading of the words as the command. `env`:
+    what the application is given besides (the chat gives FALKEN_TYPED, as it does to the command)."""
     h = host()
     manifest = h.load_manifests().get(app)
     if manifest is None or not words:
         return None, None
     try:
-        client = h.connect(manifest)
+        client = h.connect(manifest, env)
     except Exception as e:
         return None, fail("APP_BROKEN", "The application does not start.", {"app": app, "error": str(e)})
     try:

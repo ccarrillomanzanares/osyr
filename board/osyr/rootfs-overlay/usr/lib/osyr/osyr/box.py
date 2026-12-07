@@ -64,7 +64,8 @@ HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")
 # What the box was made with: raise it whenever the way the box is made changes what it hides,
 # and 'ensure' makes an older box again (keeping its programs). A box with no label is layout 0.
 #   1  every hidden folder made before the box, and every folder above one a mount point
-LAYOUT = 1
+#   2  ~/.cache/falken/browser hidden too (WebKit's cache of the Falken browser was there before 7 Dec)
+LAYOUT = 2
 LAYOUT_LABEL = "osyr.box.layout"
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)

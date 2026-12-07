@@ -10,6 +10,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)   # /usr/lib/osyr, or the same folder in the tree
-from osyr import appsdiag  # noqa: E402
+from osyr import appsdiag, procname  # noqa: E402
+
+procname.own("osyr-diag-apps")
 
 sys.exit(appsdiag.main(sys.argv[1:], os.path.abspath(__file__)))

@@ -3,17 +3,21 @@
 // __falken.handleLine(line) with one request (a JSON line) and sends back what it returns.
 //
 // Two functions come from the C side, the same ones the build machine tests (policy.c):
-//   __falkenSensitive(type, autocomplete, name, id, placeholder, label)  a password, code or card field
-//   __falkenCard(type, autocomplete, name, id, placeholder, label)       a payment field
-// The value of a sensitive field is never read here, so it can never be sent.
+//   __falkenSensitive(type, autocomplete, name, id, placeholder, label, inputmode, maxlength)  password, code, card
+//   __falkenCard(type, autocomplete, name, id, placeholder, label, inputmode, maxlength)       a payment field
+// The value of a sensitive field is never read here, so it can never be sent: every input is checked, whatever it
+// looks like (a password field dressed as a button is still a password field), and an input's value is a label only
+// for a submit, button or reset input (whose value is its words).
 (function () {
   'use strict';
   if (globalThis.__falken) return;
   const SENSITIVE = globalThis.__falkenSensitive, CARD = globalThis.__falkenCard;
   const TICKET_LIFE = 300000;  // ms: as long as the host's confirmation
+  const FIELDS_LISTED = 100;   // fields of a form a press preview lists (with how many there are in all)
+  const VALUE_SHOWN = 2000;    // characters of a value a preview gives whole; a longer one is given by its length
   const SEL = 'a[href], button, input, textarea, select, [role=button], [role=link], [role=textbox], ' +
               '[contenteditable=""], [contenteditable=true]';
-  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false};
+  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false, written: new WeakSet()};
 
   // The page on show in a tab is the one shown last and not hidden since (a page kept for 'back' is hidden)
   addEventListener('pageshow', () => { state.stamp = Date.now(); state.hidden = false; }, true);
@@ -54,7 +58,7 @@
     return 'text';  // contenteditable, role=textbox
   }
 
-  function fieldLabel(e) {
+  function fieldLabel(e, n) {
     let l = attr(e, 'aria-label');
     if (!l && e.labels && e.labels.length) l = e.labels[0].innerText;
     if (!l) {
@@ -62,13 +66,18 @@
       const el = by && document.getElementById(by.split(/\s+/)[0]);
       if (el) l = el.innerText;
     }
-    return clean(l || attr(e, 'placeholder') || attr(e, 'name') || attr(e, 'title') || attr(e, 'id'), 60);
+    return clean(l || attr(e, 'placeholder') || attr(e, 'name') || attr(e, 'title') || attr(e, 'id'), n || 60);
   }
+
+  const BUTTON_INPUTS = ['submit', 'button', 'reset'];
 
   function label(e, kind) {
     if (kind === 'field') return fieldLabel(e);
     let l = e.innerText;
-    if (!clean(l) && tagOf(e) === 'input') l = e.value || attr(e, 'alt');  // (a button's own value is its words)
+    if (!clean(l) && tagOf(e) === 'input') {
+      // (a submit, button or reset input's own value is its words; any other input's value is never a label)
+      l = (BUTTON_INPUTS.includes(str(e.type).toLowerCase()) ? inputValue.get.call(e) : '') || attr(e, 'alt');
+    }
     if (!clean(l)) {
       const img = e.querySelector && e.querySelector('img[alt]');
       l = attr(e, 'aria-label') || attr(e, 'title') || (img ? attr(img, 'alt') : '');
@@ -76,10 +85,12 @@
     return clean(l, 60);
   }
 
+  // What policy.c decides on: the whole label (not the cut one the agent is shown), and inputmode and maxlength
   function words(e) {
     return [fieldType(e), attr(e, 'autocomplete'), attr(e, 'name'), attr(e, 'id'), attr(e, 'placeholder'),
-            fieldLabel(e)];
+            fieldLabel(e, 8000), attr(e, 'inputmode'), attr(e, 'maxlength')];
   }
+  const typable = e => ['input', 'textarea', 'select'].includes(tagOf(e)) || kindOf(e) === 'field';
   const sensitive = e => !!SENSITIVE.apply(null, words(e));
   const card = e => !!CARD.apply(null, words(e));
 
@@ -110,13 +121,14 @@
       if (items.length >= itemsMax) break;
       if (str(e.type).toLowerCase() === 'hidden' || e.disabled || !visible(e)) continue;
       const kind = kindOf(e), n = items.length + 1;
+      const secret = typable(e) && sensitive(e);
       const it = {n, kind, label: label(e, kind)};
+      if (secret) it.sensitive = true;
       const rec = {el: e, kind, href: ''};
       if (kind === 'link') it.href = rec.href = str(e.href).slice(0, 2000);  // what follow opens: as read now
       if (kind === 'field') {
         it.type = fieldType(e);
-        if (sensitive(e)) it.sensitive = true;
-        else {
+        if (!secret) {
           const v = clean(valueOf(e), 80);
           if (v) it.value = v;
         }
@@ -171,7 +183,8 @@
     const [rec, err] = record(req.n);
     if (err) return err;
     return {ok: true, n: Number(req.n), kind: rec.kind, label: label(rec.el, rec.kind), href: rec.href,
-            ...(rec.kind === 'field' ? {type: fieldType(rec.el)} : {})};
+            ...(rec.kind === 'field' ? {type: fieldType(rec.el)} : {}),
+            ...(typable(rec.el) && sensitive(rec.el) ? {sensitive: true} : {})};
   }
 
   const YES = /^(yes|y|true|on|1|checked|check|tick|si|sí|oui|ja|marcar|marcado)$/i;
@@ -204,24 +217,29 @@
                 opts.slice(0, 15).map(x => clean(x.text, 40)).join(', ')};
       }
       e.value = o.value;
+      state.written.add(e);
       fire(e);
       return {ok: true, n: Number(req.n), label: lab, chose: clean(o.text, 60)};
     }
     if (type === 'checkbox' || type === 'radio') {
       const on = YES.test(text.trim());
       if (e.checked !== on) e.click();
+      state.written.add(e);
       return {ok: true, n: Number(req.n), label: lab, chose: on ? 'checked' : 'not checked'};
     }
     e.focus();
     if (tag === 'input') inputValue.set.call(e, text);
     else if (tag === 'textarea') areaValue.set.call(e, text);
     else e.textContent = text;
+    state.written.add(e);
     fire(e);
     return {ok: true, n: Number(req.n), label: lab};
   }
 
-  // What a press would do: a link, a button, or a button that sends its form (where, how, every field that goes)
-  function describe(e, rec) {
+  // What a press would do: a link, a button, or a button that sends its form (where, how, every field that goes).
+  // whole: every field with its whole value (what a ticket is bound to); else the preview (FIELDS_LISTED fields,
+  // values whole up to VALUE_SHOWN characters, longer ones by their length, and how many fields there are in all)
+  function describe(e, rec, whole) {
     const href = attr(e, 'href').trim();
     const p = {kind: 'button', label: label(e, rec.kind), title: clean(document.title, 120)};
     if (rec.kind === 'link' && href && !/^(#|javascript:)/i.test(href)) {
@@ -235,25 +253,29 @@
       p.kind = 'submit';
       p.action = e.hasAttribute('formaction') ? str(e.formAction) : str(formAction.call(form));
       p.method = (attr(e, 'formmethod') || attr(form, 'method') || 'get').toLowerCase();
-      p.fields = fields(form, e);
+      const all = fields(form, e, whole);
+      p.fields_total = all.length;
+      p.fields = whole ? all : all.slice(0, FIELDS_LISTED);
     }
     return p;
   }
 
-  function fields(form, submitter) {
+  function fields(form, submitter, whole) {
     const out = [];
     for (const f of Array.from(formElements.call(form))) {
-      if (out.length >= 60) break;
       const name = attr(f, 'name'), type = fieldType(f), tag = tagOf(f);
       if (!name || f.disabled || tag === 'fieldset' || tag === 'output' || tag === 'object') continue;
       if (['submit', 'button', 'reset', 'image'].includes(type) && f !== submitter) continue;
       if ((type === 'checkbox' || type === 'radio') && !f.checked) continue;
-      const entry = {name: clean(name, 60), label: fieldLabel(f), hidden: type === 'hidden'};
+      const entry = {name: whole ? str(name) : clean(name, 60), label: fieldLabel(f), hidden: type === 'hidden',
+                     visible: type !== 'hidden' && visible(f), by_assistant: state.written.has(f)};
       if (sensitive(f)) {
         entry.sensitive = true;
         entry.filled = tag === 'input' ? inputValue.get.call(f) !== '' : true;  // (only whether it is empty)
       } else {
-        entry.value = clean(type === 'checkbox' || type === 'radio' ? (f.value || 'on') : valueOf(f), 200);
+        const v = str(type === 'checkbox' || type === 'radio' ? (f.value || 'on') : valueOf(f));
+        if (whole || v.length <= VALUE_SHOWN) entry.value = v;
+        else entry.length = v.length;
       }
       if (card(f)) entry.card = true;
       out.push(entry);
@@ -280,7 +302,7 @@
       for (const [t, v] of state.tickets) if (v.expires < now) state.tickets.delete(t);
       while (state.tickets.size >= 20) state.tickets.delete(state.tickets.keys().next().value);
       const ticket = hex(16);
-      state.tickets.set(ticket, {n, el: e, seen: JSON.stringify(p), expires: now + TICKET_LIFE});
+      state.tickets.set(ticket, {n, el: e, seen: JSON.stringify(describe(e, rec, true)), expires: now + TICKET_LIFE});
       return {ok: true, preview: p, ticket};
     }
     const t = state.tickets.get(str(req.ticket));
@@ -289,7 +311,7 @@
       return {ok: false, code: 'STALE_TICKET', hint: 'Look at the button again: browser.press.'};
     }
     // What is pressed is what was shown: the same button, the same form, the same fields and values
-    if (JSON.stringify(describe(e, rec)) !== t.seen) {
+    if (JSON.stringify(describe(e, rec, true)) !== t.seen) {
       return {ok: false, code: 'PAGE_CHANGED', hint: 'The button or its form changed since it was shown: nothing was pressed.'};
     }
     if (p.kind === 'submit' && typeof e.form.requestSubmit === 'function') e.form.requestSubmit(e);

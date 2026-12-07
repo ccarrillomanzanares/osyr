@@ -321,7 +321,8 @@ def main():
     check("no-display-when-none", not env_calls and not any(c[0] == "exec" and "DISPLAY=" in " ".join(c)
                                                             for c in calls()), calls()[-3:])
     # The Falken folders are hidden like the assistant's own: the log and the pending confirmations
-    check("box-hides-falken", all(f"destination={HOME}/{d}," in text for d in (".local/share/falken", ".local/state/falken"))
+    check("box-hides-falken", all(f"destination={HOME}/{d}," in text for d in (".local/share/falken", ".local/state/falken",
+                                                                                ".cache/falken/browser"))
           and f"destination={HOME}/run/falken," in text, text)
     # Every hidden folder is made before the box (one that appears later is never covered), private
     box = json.load(open(os.path.join(STATE, "box.json")))
@@ -338,11 +339,11 @@ def main():
         while q != HOME:
             above.add(q)
             q = os.path.dirname(q)
-    check("folders-above-are-mounts", {os.path.relpath(q, HOME) for q in above} == {".config", ".local", ".local/share", ".local/state"}
+    check("folders-above-are-mounts", {os.path.relpath(q, HOME) for q in above} == {".cache", ".cache/falken", ".config", ".local", ".local/share", ".local/state"}
           and set(binds) == above and all(m[1] == f"source={d}" for d, m in binds.items()), (sorted(above), sorted(binds)))
     check("mounts-parents-first", all(not (dests[j].startswith(dests[i] + "/") and j < i)
                                       for i in range(len(dests)) for j in range(len(dests))), dests)
-    check("box-has-layout", box["layout"] == "1", box.get("layout"))
+    check("box-has-layout", box["layout"] == "2", box.get("layout"))
     check("ssh-folder-private", oct(os.stat(os.path.join(HOME, ".ssh")).st_mode & 0o777) == "0o700")
     # The folders covered in the session's folder exist, the user's, before the engine starts the
     # box: the engine would make a missing one as a uid of the box, and OSYR could not write there
@@ -498,7 +499,7 @@ def main():
     # A box made before layouts (its label is missing, as in one made by the version before) is made
     # again by the next ordinary command, keeping its programs; one with the current layout is not
     box = json.load(open(os.path.join(STATE, "box.json")))
-    check("current-layout-not-remade", box["layout"] == "1")
+    check("current-layout-not-remade", box["layout"] == "2")
     box["layout"] = ""
     box["packages"].append("hello-marker")
     json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
@@ -506,7 +507,7 @@ def main():
     r = osyr("box", "run", "hello")
     names = [c[0] for c in calls()[n:]]
     box = json.load(open(os.path.join(STATE, "box.json")))
-    check("old-layout-remade", r.get("ok") and box["layout"] == "1" and "hello-marker" in box["packages"] and box["running"]
+    check("old-layout-remade", r.get("ok") and box["layout"] == "2" and "hello-marker" in box["packages"] and box["running"]
           and "hello" in box["packages"] and "commit" in names and names.index("commit") < names.index("create")
           and not os.path.exists(os.path.join(STATE, "box-old.json")) and osyr("box", "list")["data"]["programs"] == ["hello", "vlc"],
           (r, names, box))
@@ -524,7 +525,7 @@ def main():
     os.unlink(os.path.join(STATE, "fail-create-from-saved"))
     r = osyr("box", "upgrade")
     check("upgrade-by-hand-old-layout", r.get("ok") and r["data"]["upgraded"] is True
-          and json.load(open(os.path.join(STATE, "box.json")))["layout"] == "1", r)
+          and json.load(open(os.path.join(STATE, "box.json")))["layout"] == "2", r)
 
     # --- Names and search words are whole words, handed to the program one by one -------------
     # A name or a word with anything after it (a line break too), or one that reads as an option,
@@ -589,7 +590,7 @@ def main():
                     bad.append(f"{step}: status {status}")
             r = osyr("box", "run", "hello")
             box = read_box() or {}
-            if not (r.get("ok") and box.get("layout") == "1" and box.get("running") and sorted(box["packages"]) == want
+            if not (r.get("ok") and box.get("layout") == "2" and box.get("running") and sorted(box["packages"]) == want
                     and not os.path.exists(OLD) and not os.path.exists(NEW)):
                 bad.append(f"{step}: after the next command {r.get('code')} {box} {sorted(os.listdir(STATE))}")
         check(case, not bad, bad)
@@ -611,7 +612,7 @@ def main():
     r = osyr("box", "run", "hello")
     names = [c[0] for c in calls()[n:]]
     check("remake-finished-not-repeated", r.get("ok") and "commit" not in names and "rm" in names and not os.path.exists(OLD)
-          and read_box()["layout"] == "1", (r, names))
+          and read_box()["layout"] == "2", (r, names))
     # Only the old one left (the names were being changed, or a remake of the version before was
     # cut): it goes back under its name before anything else, for a command that only looks too
     mend()
@@ -642,7 +643,7 @@ def main():
     r = osyr("box", "run", "hello", patch="box.OLD_DELETE_TIMEOUT = 1", timeout=30)
     slow = (r.get("ok"), (read_box() or {}).get("layout"), os.path.exists(OLD))
     r2 = osyr("box", "run", "hello")
-    check("slow-delete-is-not-a-failure", slow == (True, "1", True) and r2.get("ok") and not os.path.exists(OLD), (r, slow, r2))
+    check("slow-delete-is-not-a-failure", slow == (True, "2", True) and r2.get("ok") and not os.path.exists(OLD), (r, slow, r2))
     # While one command makes the box again, another neither starts a second remake nor takes
     # the half-made box for a leftover
     mend()
@@ -658,7 +659,7 @@ def main():
           and r2.get("ok") and r2["data"]["created"] and not {"stop", "commit", "rm", "rename"} & set(names), (r, r2, names))
     # ...and with nobody at work, that half-made one is a leftover: deleted, and the box made again
     r = osyr("box", "run", "hello")
-    check("half-made-box-deleted", r.get("ok") and not os.path.exists(NEW) and read_box()["layout"] == "1"
+    check("half-made-box-deleted", r.get("ok") and not os.path.exists(NEW) and read_box()["layout"] == "2"
           and sorted(read_box()["packages"]) == want, r)
     # The chat asks whether a remake is due, to wait longer and show the progress
     def due():
@@ -666,7 +667,7 @@ def main():
                            capture_output=True, text=True, env=ENV, cwd=HOME)
         return p.stdout.strip()
     mend()
-    json.dump(dict(read_box(), layout="1"), open(BOX, "w"))
+    json.dump(dict(read_box(), layout="2"), open(BOX, "w"))
     answers = [due()]
     age_box()
     answers.append(due())
@@ -695,7 +696,7 @@ def main():
           and not {"commit", "create", "rename"} & set(names), (r, names, box))
     want = sorted(box["packages"])
     r = osyr("box", "run", "hello")
-    check("old-box-remade-once-there-is-room", r.get("ok") and read_box()["layout"] == "1" and sorted(read_box()["packages"]) == want, r)
+    check("old-box-remade-once-there-is-room", r.get("ok") and read_box()["layout"] == "2" and sorted(read_box()["packages"]) == want, r)
 
     # --- A link where the box expects a folder ------------------------------------------------
     mend()
@@ -721,7 +722,7 @@ def main():
     check("remake-refuses-link-before-saving", r.get("code") == "BOX_BAD_FOLDER" and ".config is a link" in r.get("hint", "")
           and not {"stop", "commit", "create", "start", "rename"} & set(names) and read_box()["running"], (r, names))
     r = osyr("box", "run", "hello")
-    check("remake-after-link-gone", r.get("ok") and read_box()["layout"] == "1" and sorted(read_box()["packages"]) == want, r)
+    check("remake-after-link-gone", r.get("ok") and read_box()["layout"] == "2" and sorted(read_box()["packages"]) == want, r)
     mend()
     # A hidden folder deleted since the box was made is made again (private) at the next start
     shutil.rmtree(os.path.join(HOME, ".gnupg"))
@@ -784,7 +785,7 @@ def main():
     # A home with real folders, some of them missing: made, and the box with them
     shutil.rmtree(os.path.join(HOME, ".local", "state"))
     r = osyr("box", "install", "hello")
-    check("create-with-real-folders", r.get("ok") and read_box()["layout"] == "1" and read_box()["running"]
+    check("create-with-real-folders", r.get("ok") and read_box()["layout"] == "2" and read_box()["running"]
           and os.path.isdir(os.path.join(HOME, ".password-store")) and os.path.isdir(os.path.join(HOME, ".local", "state", "falken")), r)
     osyr("box", "reset", "--confirm", "reset")
 

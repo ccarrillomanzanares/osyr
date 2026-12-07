@@ -26,6 +26,7 @@ import re
 KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings")
 OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settings, conversations, logs
             ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations
+            ".cache/falken/browser",                                   # (WebKit's cache, where the Falken browser kept it before 7 Dec)
             ".local/share/containers")                                 # the box itself
 HIDDEN_DIRS = KEY_DIRS + OWN_DIRS
 # Single files of the home with passwords in them, or with what was typed before

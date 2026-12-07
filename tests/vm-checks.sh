@@ -767,8 +767,9 @@ done
 for t in web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
 
 # --- [falken-browser] The Falken browser: cog without automation, its web extension, apps/browser (7 Dec) ----
-# A real cog per tab with the extension in the sandboxed web process (cog --sandbox-path), over HTTP on
-# 127.0.0.1. What it checks only here: the socket reaches the application through WebKit's sandbox, the reader
+# A real cog per tab with the extension in the sandboxed web process (cog --sandbox-ro-path), over HTTP on
+# 127.0.0.1. What it checks only here: the page reaches the browser's link through WebKit's sandbox (read-only,
+# the link's socket alone), the reader
 # runs in its isolated world (the page cannot see it), password fields are refused and never read, a form's press
 # asks with dots, the tab's window lands on workspace 2, and no WebDriver runs.
 export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
@@ -790,11 +791,18 @@ HTML
 python3 -m http.server 8766 --bind 127.0.0.1 -d /tmp/fbt >/dev/null 2>&1 & FBSRV=$!
 sleep 1
 [ -f /usr/lib/falken-browser/extensions/libfalken-browser.so ] && pass fbrowser-extension-installed || fail fbrowser-extension-installed "no library"
-cog --help-all 2>&1 | grep -q -- --sandbox-path && pass fbrowser-cog-sandbox-path || fail fbrowser-cog-sandbox-path "cog without the patch"
+cog --help-all 2>&1 | grep -q -- --sandbox-ro-path && pass fbrowser-cog-sandbox-path || fail fbrowser-cog-sandbox-path "cog without the patch"
 r=$(osyr browser open http://127.0.0.1:8766/ --json 2>&1)
 echo "$r" | wj 'd["code"] == "OK" and "Hello from the Falken test page" in d["data"]["text"] and any("button: Press me" in i for i in d["data"]["items"])' \
     | grep -q True && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/1000/falken/browser 2>&1 | tr '\n' ' ')"
-[ "$(stat -c %a /run/user/1000/falken/browser 2>/dev/null)" = 700 ] && pass fbrowser-socket-folder-700 || fail fbrowser-socket-folder-700 "$(stat -c %a /run/user/1000/falken/browser 2>&1)"
+[ "$(stat -c %a /run/user/1000/falken/browser 2>/dev/null)" = 700 ] && [ "$(stat -c %a /run/user/1000/falken/browser-link 2>/dev/null)" = 700 ] \
+    && pass fbrowser-socket-folder-700 || fail fbrowser-socket-folder-700 "$(stat -c %a /run/user/1000/falken/browser /run/user/1000/falken/browser-link 2>&1)"
+# The sandbox sees one folder of the runtime folder, with the link's socket alone (no tabs.json, no page sockets)
+[ "$(ls -A /run/user/1000/falken/browser-link 2>&1)" = link.sock ] && pass fbrowser-link-folder-alone || fail fbrowser-link-folder-alone "$(ls -A /run/user/1000/falken/browser-link 2>&1)"
+ls /run/user/1000/falken/browser/*.*.sock >/dev/null 2>&1 && fail fbrowser-no-page-sockets "$(ls /run/user/1000/falken/browser)" || pass fbrowser-no-page-sockets
+# WebKit's cache in the profile, not in ~/.cache (the boxes and the shell see that)
+[ -d "$HOME/.local/share/falken/browser/cache" ] && [ ! -e "$HOME/.cache/falken/browser" ] && pass fbrowser-cache-hidden \
+    || fail fbrowser-cache-hidden "$(ls -d "$HOME/.local/share/falken/browser/cache" "$HOME/.cache/falken/browser" 2>&1)"
 pgrep -x WPEWebDriver >/dev/null && fail fbrowser-no-webdriver "WPEWebDriver runs" || pass fbrowser-no-webdriver
 pgrep -af 'cog .*--automation' >/dev/null && fail fbrowser-no-automation "$(pgrep -af cog | head -c 200)" || pass fbrowser-no-automation
 pgrep -af 'bwrap.*WPEWebProcess' >/dev/null && pass fbrowser-web-process-sandboxed || echo "INFO fbrowser web process: $(pgrep -af WPEWebProcess | head -c 200)"
@@ -810,7 +818,9 @@ r=$(osyr browser press 2 --json 2>&1)
 r=$(osyr browser follow 1 --json 2>&1)
 [ "$(echo "$r" | wj 'd["data"]["title"]')" = "Sign in" ] && pass fbrowser-follow || fail fbrowser-follow "$(echo "$r" | tail -c 200)"
 [ "$(osyr browser fill 2 x --json | jcode)" = SENSITIVE_FIELD ] && pass fbrowser-no-password || fail fbrowser-no-password "?"
-[ "$(osyr browser fill 1 vm@example.org --json | jcode)" = OK ] && pass fbrowser-fill || fail fbrowser-fill "?"
+# words the person did not type are asked first (the page's script reads a field as it is written); theirs are not
+[ "$(osyr browser fill 1 other@example.org --json | jcode)" = CONFIRM_REQUIRED ] && pass fbrowser-fill-asks || fail fbrowser-fill-asks "?"
+[ "$(FALKEN_TYPED="it is vm@example.org" osyr browser fill 1 vm@example.org --json | jcode)" = OK ] && pass fbrowser-fill || fail fbrowser-fill "?"
 r=$(osyr browser press 3 --json 2>&1)
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && echo "$r" | grep -q "••••••" && ! echo "$r" | grep -q hunter2-vm \
     && pass fbrowser-form-asks-with-dots || fail fbrowser-form-asks-with-dots "$(echo "$r" | tail -c 300)"
