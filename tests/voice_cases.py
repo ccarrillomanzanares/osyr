@@ -1518,6 +1518,63 @@ class StuckRecorder:
             "    os.write(1, b'\\0' * 65536)\n")
 
 
+def ptt_cases():
+    """Push to talk / dictation: whisper-cli gets the cut audio context, -nfa, -tpi 0 and the known language."""
+    import subprocess
+    import types
+    models = os.path.join(HOME, "ptt-models")
+    os.makedirs(models, exist_ok=True)
+    img, fast = os.path.join(models, "ggml-small-q5_1.bin"), os.path.join(models, "ggml-base-q5_1.bin")
+    for m in (img, fast):
+        with open(m, "wb") as f:
+            f.write(b"x")
+    wavs = {}
+    for name, sec in (("short", 2.5), ("long", 8.0), ("huge", 40.0)):
+        path = os.path.join(HOME, f"ptt-{name}.wav")
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(b"\0\0" * int(16000 * sec))
+        wavs[name] = path
+    saved = (voice.WHISPER, voice.model, voice.subprocess.run, voice.prefs, talk.load_speed)
+    seen = []
+
+    def run(argv, **kw):
+        seen.append(argv)
+        return types.SimpleNamespace(returncode=0, stdout="hola\n", stderr="")
+    voice.WHISPER = sys.executable
+    voice.model = lambda: img
+    voice.subprocess.run = run
+    try:
+        talk.load_speed = lambda key: None
+        voice.prefs = lambda: {}
+        voice.whisper(wavs["short"], "es")
+        a = seen[-1]
+        check("ptt-ctx-cut", a[a.index("-ac") + 1] == str(talk.fit_ctx(2.5)) == "175" and "-nfa" in a, a)
+        check("ptt-no-fallback", a[a.index("-tpi") + 1] == "0", a)
+        check("ptt-language-given", a[a.index("-l") + 1] == "es" and a[a.index("-m") + 1] == img, a)
+        voice.whisper(wavs["long"], "es")
+        check("ptt-ctx-long", seen[-1][seen[-1].index("-ac") + 1] == "450", seen[-1])
+        voice.whisper(wavs["huge"], "es")
+        check("ptt-ctx-whole-window", "-ac" not in seen[-1] and "-nfa" not in seen[-1], seen[-1])
+        talk.load_speed = lambda key: {"model": fast, "ok": True}
+        voice.whisper(wavs["short"], "es")
+        check("ptt-speed-model", seen[-1][seen[-1].index("-m") + 1] == fast, seen[-1])
+        talk.load_speed = lambda key: {"model": "/nonexistent.bin"}
+        voice.whisper(wavs["short"], "es")
+        check("ptt-speed-model-gone", seen[-1][seen[-1].index("-m") + 1] == img, seen[-1])
+        # a known language is not detected for a short clip
+        voice.prefs = lambda: {"language": "es"}
+        seen.clear()
+        voice.transcribe_(wavs["short"], "auto")
+        check("ptt-known-language-no-auto", len(seen) == 1 and seen[0][seen[0].index("-l") + 1] == "es", seen)
+        voice.prefs = lambda: {}
+        seen.clear()
+        voice.transcribe_(wavs["short"], "auto")
+        check("ptt-unknown-language-auto", seen and seen[0][seen[0].index("-l") + 1] == "auto", seen)
+    finally:
+        voice.WHISPER, voice.model, voice.subprocess.run, voice.prefs, talk.load_speed = saved
+
+
 def end_cases():
     import subprocess
     p = subprocess.Popen([sys.executable, "-c", StuckRecorder.CODE], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -1571,6 +1628,7 @@ def main():
     trace_cases()
     speak_notice_cases()
     speed_cases()
+    ptt_cases()
     end_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
