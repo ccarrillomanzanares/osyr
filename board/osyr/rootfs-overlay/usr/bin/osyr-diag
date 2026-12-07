@@ -260,6 +260,26 @@ run audio-alsa.txt sh -c 'for c in /proc/asound/card[0-9]*; do n=${c##*card}; ec
         echo "${p#/proc/} $c uid=$(awk "/^Uid:/{print \$2}" "$p/status")";; esac; done;
     echo; systemctl list-units --no-pager "pipewire*" "wireplumber*"'
 
+# --- Voice: the files and programs the hands-free conversation (osyr-voice talk, /talk) needs ---
+# Sizes and exit codes only; what the person said is never recorded (the "talk" events of chat.log
+# hold steps, times, levels and error reasons, no words and no audio). The microphone is not probed here
+# (this report does not record from it): the default input is named, and its level is in the talk events.
+run voice.txt sh -c '
+    echo "== whisper models (image)"; ls -l /usr/share/osyr/models/whisper 2>&1
+    echo; echo "== whisper models (chosen by the person)"; ls -l "$HOME/.local/share/osyr/models/whisper" 2>&1
+    echo; echo "== piper voices"; ls -l /usr/share/osyr/models/piper 2>&1
+    echo; echo "== programs"; ls -l /opt/whisper/bin/whisper-server /opt/whisper/bin/whisper-cli \
+        /opt/sherpa-onnx/bin/sherpa-onnx-offline-tts /usr/lib/spa-0.2/aec/libspa-aec-webrtc.so 2>&1
+    echo; echo "== whisper-server --help"; timeout 5 /opt/whisper/bin/whisper-server --help >/dev/null 2>&1; echo "exit $?"
+    echo; echo "== espeak"; command -v espeak pw-record pw-play wpctl 2>&1
+    echo; echo "== echo cancellation: pipewire -c conf for 3 s (exit 124 = it loaded and kept running)"
+    out=$(timeout 3 pipewire -c /usr/share/osyr/pipewire/talk-echo-cancel.conf 2>&1); echo "exit $?"; echo "$out" | tail -n 8
+    echo; echo "== default microphone"
+    wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>&1 | grep -E "node.name|node.description|media.class|api.alsa.path|device.api" ; wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>&1
+    echo; echo "== conversation state files"; ls -l "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osyr" 2>&1
+    echo; echo "== last talk events (chat.log)"
+    cat "${XDG_STATE_HOME:-$HOME/.local/state}/osyr/chat.log.old" "${XDG_STATE_HOME:-$HOME/.local/state}/osyr/chat.log" 2>/dev/null | grep "\"event\": \"talk\"" | tail -n 50'
+
 # --- Latest screenshots (Print Screen key): what the user saw ----------------
 # They may show conversations or other private things: the person picks which ones by
 # number (default none) and, without a terminal to ask, none go. Up to 4 MB each and

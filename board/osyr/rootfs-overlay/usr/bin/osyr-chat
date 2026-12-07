@@ -1809,24 +1809,25 @@ def talk_heard(text, lang):
 HEARD = []  # utterances heard in conversation mode, not yet answered
 
 
-def talk_toggle(on=None):
+def talk_toggle(on=None, by="key"):
     """/talk, /talk on|off, and Super+Alt+Space (SIGUSR2 from osyr-voice talk)."""
     global TALK
     if TALK is None:
-        TALK = talk.Talk(talk_heard, show=lambda line: print(f"\n{DIM}{line}{RESET}"))
+        TALK = talk.Talk(talk_heard, show=lambda line: print(f"\n{DIM}{line}{RESET}"),
+                         log=lambda **kw: dbg("talk", **kw))
     if on is None:
         on = not TALK.on
     if not on:
         HEARD.clear()  # (what was heard and not yet answered is not answered after the mode is off)
         if TALK.on:
-            TALK.stop()
+            TALK.stop("key" if by == "key" else "/talk")
             print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
         return
     if TALK.on:
         print(f"{DIM}[conversation mode is on: /talk off]{RESET}")
         return
     print(f"{DIM}[conversation mode: starting the listening...]{RESET}")
-    ok, how = TALK.start()
+    ok, how = TALK.start(by=by)
     if not ok:
         print(f"Conversation mode could not start: {how}.")
         return
@@ -2157,7 +2158,7 @@ def main():
             continue
         if text == "/talk" or text.startswith("/talk "):
             arg = text[5:].strip()
-            talk_toggle(None if arg not in ("on", "off") else arg == "on")
+            talk_toggle(None if arg not in ("on", "off") else arg == "on", by="/talk")
             continue
         if text.startswith("/speak"):
             sess.speak_always = text[6:].strip() != "off"
