@@ -1,0 +1,1127 @@
+"""The agent itself: one turn of the conversation (the model's answers and the tools they call), the
+requests to the provider, the applications' calls with who is asked and when, what a remote provider
+may read, and the note about the last conversation. Moved from osyr-chat (7 Dec 2026, decision D1 of
+the phone's plan) so that the laptop's chat and the phone's app keep one copy of every rule.
+
+Nothing here writes on a terminal or reads a key: every line and every question goes through the UI
+it is given (ui.py). What only one of them has (the laptop's shell, its osyr command, the screen, the
+sudo password; the phone's own tools) comes in as `handlers` (a tool's name -> a function) and as the
+methods a program overrides (Agent's hooks, at the end of the class).
+"""
+import json
+import os
+import re
+import shlex
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from .. import ai as aiconf
+from .. import claude
+from .. import falkencli
+from .. import memory
+from .. import shell as oshell
+from .. import shellguard
+from .apps import Applications
+from .rules import (ASKS, LATER, OUTSIDE_NOTE, RISK, TAINTED_SAID, TYPED_KEPT, app_words, capability_meta,  # noqa: F401
+                    confirm_failed, declined, falken_outside, gives_consent, handover_view, http_error_body,
+                    kept_for_later_by, model_said, msg_chars, pinfo, sealed, undoable, words_of)
+from .ui import UI
+
+MAX_REPLY = 2048     # maximum reply tokens
+HISTORY_SHARE = 0.75  # the conversation fits in 75% of the context
+MAX_STEPS = 12       # answers of the model within one turn (each may ask for tools): a diagnosis needs them
+MAX_REPEATS = 2      # the same call with the same result this many times ends the turn
+TOOL_OUTPUT = 4000   # characters of tool output the model sees (~1,000 tokens)
+APP_TIMEOUT = 180    # seconds an application's command may take
+
+
+def remember_tool(with_apps):
+    """The remember tool: what the person asks to be remembered about them (osyr/memory.py), not what
+    they ask to note down, which the applications keep."""
+    return {"type": "function", "function": {
+        "name": "remember",
+        "description": ("Save a fact about the user that they asked you to remember (e.g. 'Recuerda que "
+                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."
+                        if not with_apps else
+                        "Save a fact about the user for future conversations, only when they ask you to remember "
+                        "it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys. Not when "
+                        "they ask to note, jot or write something down, and not to change a note or a list: "
+                        "those are for the applications' tools."),
+        "parameters": {"type": "object", "properties": {
+            "text": {"type": "string", "description": "the fact, short and complete, "
+                     "e.g. 'The user's sister is called Ana'"}},
+            "required": ["text"]}}}
+
+
+# --- Context ---------------------------------------------------------------------
+
+class Context:
+    """Context budget: without trimming, once the context fills up the server
+    rejects the request and the chat would only show ERROR until /clear.
+    The size is the provider's (the local one reports it in /props)."""
+
+    def __init__(self, provider, agent):
+        self.agent = agent
+        self.n_ctx = aiconf.context_of(provider)
+        self.chars_per_token = 3.0  # adjusted with what the server measures
+        self.tools_tokens = len(json.dumps(agent.tools)) // 3
+
+    def reply_tokens(self):
+        return min(self.agent.max_reply, self.n_ctx // 4)  # in small contexts, a smaller reserve
+
+    def budget(self):
+        return min(int(self.n_ctx * self.agent.history_share), self.n_ctx - self.reply_tokens()) - self.tools_tokens
+
+    def estimate(self, messages):
+        chars = sum(msg_chars(m) for m in messages) + len(self.agent.digest["text"])  # (the note outgoing() adds)
+        return int(chars / self.chars_per_token) + 8 * len(messages)
+
+    def calibrate(self, messages, prompt_tokens):
+        chars = sum(msg_chars(m) for m in messages) + len(json.dumps(self.agent.tools))
+        if prompt_tokens and chars > 200:
+            self.chars_per_token = max(1.5, min(6.0, chars / prompt_tokens))
+
+    def trim(self, messages, force=False):
+        """Drops the oldest whole turns (question, tool calls and answer),
+        never the system message or the current turn."""
+        dropped = 0
+        while force or self.estimate(messages) > self.budget():
+            users = [i for i, m in enumerate(messages) if m["role"] == "user"]
+            if len(users) < 2:
+                break
+            del messages[users[0]:users[1]]
+            dropped += 1
+            force = False
+        return dropped
+
+
+# --- A conversation ---------------------------------------------------------------
+
+class Session:
+    def __init__(self, provider, agent):
+        self.agent = agent
+        self.provider = provider
+        self.ctx = agent.context(provider)
+        self.tools = True       # turned off if the provider does not support tools
+        self.speak_always = False
+        self.spoken_lang = None  # language of the question when it came by voice (this turn)
+        self.cwd = os.path.expanduser("~")  # current folder of the shell tool
+        self.open_apps = set()  # under OSYR_APP_TOOLS=named or choose: the applications whose tools are given
+        self.tainted = False    # this turn read outside content (1.2): see turn()
+        self.changed = []       # what the applications changed in a tainted turn (F.5)
+        self.from_app = None    # the application that answered the call being run, and its capability
+        self.applications = set()  # (application, provider) a remote provider may read in this conversation (F.6)
+        self.withheld = set()      # and those the person said no to
+        self.warm = None        # thread that prepares the fixed prompt in the model
+        # the conversation's name, for the applications' log ("undo" takes back only what it did); the
+        # laptop's chat names it itself (OSYR_CHAT_SESSION, its saved file)
+        self.name = time.strftime("%Y%m%d-%H%M%S") + ".json"
+        self.start_warm()
+
+    def start_warm(self):
+        """The fixed prompt read ahead while the person types (agent.warm(provider), when there is one)."""
+        target = self.agent.warmer(self.provider, self.tools)
+        if target is not None:
+            self.warm = threading.Thread(target=target, daemon=True)
+            self.warm.start()
+
+    def wait_warm(self):
+        # The first question waits for the warm-up: it reads the same fixed prompt, and two
+        # requests at once on a CPU would only share it, both slower
+        if self.warm is not None:
+            self.warm.join()
+            self.warm = None
+
+    def clear(self):
+        """A new conversation: no application open, nothing read from outside, and the remote
+        provider asked again (F.6)."""
+        self.name = time.strftime("%Y%m%d-%H%M%S") + ".json"
+        self.open_apps.clear()
+        self.tainted = False
+        self.applications, self.withheld = set(), set()
+
+
+# --- The agent ---------------------------------------------------------------------
+
+class Agent:
+    """One agent: its applications, its tools, its system prompt and the UI it asks through.
+
+    One process serves one conversation at a time: an application's call is given the person's words
+    and the conversation's name through this process's environment (FALKEN_REQUEST, FALKEN_TYPED,
+    OSYR_CHAT_SESSION, OSYR_CHAT_REMOTE), as osyr-chat has always done. Two conversations at once need
+    two processes.
+
+    ui        the UI (ui.py) every line and question goes through
+    apps      the applications as tools (apps.Applications)
+    system    the system prompt, the same in every chat (the applications' paragraph included)
+    tools     the tools the model is given, in order (the applications' among them)
+    handlers  the tools this agent runs that are not the applications': name -> function(args, sess),
+              which returns a result (a dict: it goes on to the model as every result does) or the
+              text the model gets, already made (a str)
+    """
+
+    def __init__(self, ui=None, apps=None, system="", tools=None, handlers=None, *, max_reply=MAX_REPLY,
+                 history_share=HISTORY_SHARE, max_steps=MAX_STEPS, max_repeats=MAX_REPEATS,
+                 tool_output=TOOL_OUTPUT, temperature=None, seed=None, slot=0):
+        self.ui = ui or UI()
+        self.apps = apps if apps is not None else Applications(described=[])
+        self.system = system
+        self.tools = tools if tools is not None else list(self.apps.definitions)
+        self.handlers = {"remember": self.remember, **(handlers or {})}
+        self.uncut = set()  # handlers whose text is not cut to tool_output (they cut it themselves)
+        self.max_reply, self.history_share = max_reply, history_share
+        self.max_steps, self.max_repeats, self.tool_output = max_steps, max_repeats, tool_output
+        # The benchmark fixes the sampling (temperature 0 and a seed); nobody else sets these
+        self.temperature, self.seed, self.slot = temperature, seed, slot
+        # A note about the last saved conversation (memory.digest), for a new chat to know what "the
+        # program I asked you to install" is. It is not part of the system prompt (system + tools stay
+        # the same in every chat: the local model's saved prefix and a provider's cache depend on it)
+        # and not part of the conversation either: outgoing() puts it in front of the first question
+        # of each request, so it is never saved, never counted as a question, and /clear cannot lose
+        # it. Read once when the chat starts and the same for the whole session. Empty in the sandbox,
+        # and when the chat continues or resumes a conversation (then the conversation itself is there).
+        # A conversation held on this computer goes to a remote provider only if the person says so:
+        #   file  the conversation it is about          open  held with a remote provider: no question
+        #   said  {provider: yes or no}, as answered or remembered for that file (memory.agreed)
+        self.digest = {"text": "", "file": "", "open": False, "said": {}}
+
+    def context(self, provider):
+        return Context(provider, self)
+
+    def session(self, provider):
+        return Session(provider, self)
+
+    # --- What the model is given ------------------------------------------------------
+
+    def system_prompt(self, local=True, p=None):
+        """The system prompt and, with the local model, what the person asked to remember. It is
+        built on every request: what was saved applies from the next message, and it
+        is never sent to a remote provider (it is personal data). A remote provider is told which
+        model it is (7 Dec: asked "which model are you", the 35B answered "gpt-5.4"); the local
+        prompt stays the same, saved and measured as it is."""
+        told = (f"\nYou are the model {model_said(p)}, through the provider '{p.get('name')}'. Say so if asked "
+                "which model you are.") if p and not p.get("local") and model_said(p) else ""
+        return self.system + told + (memory.prompt_block() if local else "")
+
+    def tools_now(self, local=True, sess=None):
+        """The tools the model is given now: under "named" and "choose", an open application's own
+        tools in the place of its use_ tool."""
+        tools = self.tools
+        opened = getattr(sess, "open_apps", None)
+        if opened:
+            tools = []
+            for t in self.tools:
+                app = self.apps.stubs.get(t["function"]["name"])
+                tools.extend(self.apps.groups[app] if app in opened else [t])
+        return self.offered(tools, local, sess)
+
+    # --- The note about the last conversation -------------------------------------------
+
+    def read_digest(self, on=True):
+        name, msgs = memory.last_chat() if on else (None, None)
+        self.digest.update(text=memory.digest() if name else "", file=name or "",
+                           open=bool(name) and memory.held_remote(msgs), said={})
+
+    def digest_goes(self, p):
+        """Is the note sent to this provider? Always to the local model; to a remote one, when the
+        conversation was held with a remote provider or the person agreed."""
+        d = self.digest
+        return bool(d["text"]) and (p["local"] or d["open"] or d["said"].get(p["name"]) is True)
+
+    def digest_question(self, p):
+        """Before the first request to a remote provider: may it be told about the last conversation,
+        held on this computer? Asked once per conversation and provider (the answer is kept); nobody
+        to ask (no keyboard) means not sent and not decided."""
+        d = self.digest
+        if not d["text"] or p["local"] or d["open"] or p["name"] in d["said"]:
+            return
+        yes = memory.agreed(d["file"], p["name"])
+        if yes is None:
+            if not self.ui.interactive():
+                return
+            yes = self.ui.ask_yes(f'Your last conversation ({memory.stamp(d["file"])}) was held on this computer.\n'
+                                  f'Send a short summary of it to {p["name"]}, so the assistant remembers it?')
+            memory.agree(d["file"], p["name"], yes)
+            self.ui.say("")
+        d["said"][p["name"]] = yes
+
+    def with_digest(self, messages, p):
+        """The conversation with the note in front of its first question, in the same message:
+        one user message, which every chat template and API takes (two in a row, not all)."""
+        if not self.digest_goes(p):
+            return messages
+        note = self.digest["text"]
+        i = next((k for k, m in enumerate(messages) if m.get("role") != "system"), len(messages))
+        first = messages[i] if i < len(messages) else None
+        if first and first.get("role") == "user" and isinstance(first.get("content"), str):
+            return messages[:i] + [dict(first, content=note + "\n\n" + first["content"])] + messages[i + 1:]
+        return messages[:i] + [{"role": "user", "content": note}] + messages[i:]
+
+    # --- What a remote provider reads -----------------------------------------------------
+
+    def application_allowed(self, application, sess):
+        """What a Falken application keeps is the user's (their notes): a remote provider reads it
+        only if the user says so (F.6 of docs/SECURITY-PLAN.md, with the rule memory.open_to keeps for
+        saved conversations). Asked once per conversation and per application, before the application
+        is used and before anything it answered earlier in the conversation (with the local model, or
+        before a change of provider or a handover) is sent; or never again with "always". A no holds
+        for the rest of the conversation: the application is not used for that provider, and what it
+        answered stays out of what is sent (kept_here)."""
+        who = sess.provider["name"]
+        rule = {"falken": application, "provider": who}
+        allowed = sess.__dict__.setdefault("applications", set())
+        withheld = sess.__dict__.setdefault("withheld", set())
+        if (application, who) in allowed or rule in oshell.load():
+            return True
+        if (application, who) in withheld:
+            return False
+        answer, _ = self.ui.ask(f"Let {who} read and change your {application} in this conversation? It is not on this computer.", rule)
+        if answer == "no":
+            withheld.add((application, who))
+            return False
+        allowed.add((application, who))
+        return True
+
+    def kept_here(self, messages, sess):
+        """The conversation as a remote provider gets it (F.6): what an application answered goes only
+        if the person let this provider read that application (application_allowed, asked here once if
+        it was not yet). Otherwise the model gets, in that result's place, a short line that says the
+        result stays on the computer and why: the call is still there, so the conversation reads in order.
+        (What the assistant itself wrote after reading it, and the text of its own calls, are not taken
+        out: they are the model's words.) The results are known by the mark the chat put on them when
+        the application answered ("falken"), which is never sent."""
+        if sess.provider["local"]:
+            return messages
+        out = messages
+        for i, m in enumerate(messages):
+            app = m.get("falken") if m.get("role") == "tool" else None
+            if app and not self.application_allowed(app, sess):
+                if out is messages:
+                    out = list(messages)
+                who = sess.provider["name"]
+                out[i] = dict(m, content=json.dumps({
+                    "ok": False, "code": "KEPT_HERE", "data": {},
+                    "hint": f"What {app} answered here stays on the user's computer: they did not let {who} read "
+                            f"their {app} in this conversation. Do not ask for it again."}))
+        return out
+
+    def outgoing(self, messages, sess):
+        """The conversation as the provider gets it: today's system prompt, the note about the
+        previous conversation in front of the first question and, during a handover, the second
+        model's view."""
+        if messages and messages[0]["role"] == "system":
+            messages = [{"role": "system", "content": self.system_prompt(sess.provider["local"], sess.provider)}] + messages[1:]
+        messages = self.with_digest(messages, sess.provider)
+        messages = self.kept_here(messages, sess)
+        if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
+            messages = handover_view(messages, getattr(sess, "handover_task", ""))
+        return messages
+
+    # --- The provider -------------------------------------------------------------------
+
+    def choose_app(self, messages, sess):
+        """B: the application the last message needs, asked of the model in a short request of its own
+        (its own slot on the local model: the fixed prompt kept in the chat's slot stays)."""
+        choices = "\n".join(f"- {app}: {about}" for app, about in self.apps.about.items())
+        question = ("Which of these applications does the user's last message need? Answer with its name "
+                    "only, or none.\n" + choices + "\n- none: anything else")
+        talk = [m for m in messages if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+                and m.get("content")][-3:]
+        body = {"messages": [{"role": "system", "content": question}] + [
+            {"role": m["role"], "content": m["content"][:1500]} for m in talk],
+            "stream": False, "max_tokens": 8, "temperature": 0}
+        p = sess.provider
+        if p.get("llama_cpp", True):
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        if p["local"]:
+            body["id_slot"] = 1
+        elif p.get("model"):
+            body["model"] = p["model"]
+
+        def ask(body):
+            req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
+                                         data=json.dumps(body).encode(), headers=aiconf.headers(p))
+            return json.load(urllib.request.urlopen(req, timeout=120, context=aiconf.ssl_context(p)))
+        try:
+            try:
+                out = ask(body)
+            except urllib.error.HTTPError:
+                if "id_slot" not in body:
+                    raise
+                body.pop("id_slot")  # a server with one slot (the benchmark's): the chat's own, read again after
+                out = ask(body)
+            said = str(out["choices"][0]["message"].get("content") or "").lower()
+        except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError):
+            return None
+        found = [app for app in self.apps.about if re.search(r"\b" + re.escape(app) + r"\b", said)]
+        return found[0] if len(found) == 1 else None
+
+    def request(self, messages, sess, stream=True):
+        messages = self.outgoing(messages, sess)
+        # What Claude answered through the Messages API is kept on its message (claude.py), and
+        # who answered on every answer (memory.held_remote reads it in the saved conversation):
+        # not for an OpenAI-compatible server, which may reject fields it does not know
+        own = ("anthropic_content", "provider", "falken")
+        messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
+                    for m in messages]
+        body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
+        if stream:
+            body["stream_options"] = {"include_usage": True}
+        if sess.tools:
+            body["tools"] = self.tools_now(sess.provider["local"], sess)
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+        p = sess.provider
+        if "llama_cpp" not in p:
+            p["llama_cpp"] = aiconf.is_llama_cpp(p)  # asked once per session and provider
+        if p["llama_cpp"]:
+            # No reasoning: on a CPU every token counts (the 35B on a server's processor spent most
+            # of each answer thinking). Only for a llama.cpp server, the local one or the user's own:
+            # a strict API rejects parameters it does not know.
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        if p["local"]:
+            body["id_slot"] = self.slot
+            if self.seed is not None:
+                body["seed"] = self.seed
+        elif p.get("model"):
+            body["model"] = p["model"]
+        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
+                                     data=json.dumps(body).encode(), headers=aiconf.headers(p))
+        return urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p))
+
+    def complete_claude(self, messages, sess):
+        """complete() for Claude, through Anthropic's Messages API (osyr/claude.py): the history is
+        turned into Messages blocks with cache breakpoints, the answer's events are read as they
+        come, and its blocks are left in sess.claude_blocks for _turn to keep on the message."""
+        p = sess.provider
+        D, R = self.ui.DIM, self.ui.RESET
+        b = claude.body(self.outgoing(messages, sess), p, self.tools_now(p["local"], sess) if sess.tools else None)
+
+        def waiting(err, wait):
+            self.trace("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
+            self.ui.say(f"{D}[{p['name']} is busy ({err.type}); trying again in {wait:.0f} s]{R}")
+
+        t0 = time.monotonic()
+        with claude.post(p, b, on_wait=waiting) as r:
+            rep = claude.read_stream(r, on_text=self.ui.text)
+        dt = time.monotonic() - t0
+        if rep.text:
+            self.ui.text("\n")
+        c = claude.counts(rep.usage)
+        sess.last = {"seconds": round(dt, 1), "tokens": c["tokens"], "prompt_tokens": c["prompt_tokens"],
+                     "cache_read_input_tokens": c["cache_read_input_tokens"],
+                     "cache_creation_input_tokens": c["cache_creation_input_tokens"],
+                     "chars": len(rep.text), "exact": True, "stop": rep.stop_reason}
+        if c["prompt_tokens"]:
+            sess.ctx.calibrate(messages, c["prompt_tokens"])
+        # Kept to be sent back unchanged; an answer with only reasoning (no text, no call) is not
+        # kept: the API allows leaving out the last thinking blocks, and the message is then empty
+        sess.claude_blocks = rep.content if (rep.text or rep.calls) else None
+        if rep.stop_reason == "refusal":
+            raise claude.Refusal(rep.stop_details)
+        if rep.stop_reason in ("max_tokens", "model_context_window_exceeded"):
+            self.ui.say(f"{D}[the answer was cut off: it reached the length limit"
+                        + (f"; the call to {', '.join(rep.cut)} was not complete and did not run" if rep.cut else "")
+                        + "]" + R)
+        elif rep.cut:  # (never a silent nothing: the user must see that something did not run)
+            self.ui.say(f"{D}[the call to {', '.join(str(n) for n in rep.cut)} did not arrive whole and did not run]{R}")
+        if rep.cut:
+            sess.last["cut"] = [str(n) for n in rep.cut]
+        if rep.lost_call:
+            # The model stopped to use a tool and no call came that can run: never a silent nothing.
+            # The block types go to the log (types only, nothing of their content) to find out why.
+            sess.last["blocks"] = rep.kinds
+            self.trace("lost_call", **pinfo(p), blocks=rep.kinds)
+            self.ui.say(f"{D}[{p['name']} meant to use a tool, but no call arrived that could run; "
+                        f"nothing was done. Ask again, or say it in another way]{R}")
+        calls = [{"id": x["id"], "name": x["name"], "arguments": json.dumps(x.get("input") or {}, ensure_ascii=False)}
+                 for x in rep.calls]
+        if not calls and c["tokens"] and dt > 0:
+            cached = (f"; {c['cache_read_input_tokens']:,} of {c['prompt_tokens']:,} input tokens from the cache"
+                      if c["cache_read_input_tokens"] else "")
+            self.ui.say(f"{D}[{c['tokens']} tokens, {c['tokens'] / dt:.1f} tok/s{cached}]{R}")
+        return rep.text, calls
+
+    def complete(self, messages, sess):
+        """One model reply, written as it arrives. (text, calls)."""
+        if aiconf.messages_api(getattr(sess, "provider", None) or {}):
+            return self.complete_claude(messages, sess)
+        D, R = self.ui.DIM, self.ui.RESET
+        reply, calls = [], {}
+        t0, ntok = time.monotonic(), 0
+        usage = timings = None
+        with self.request(messages, sess) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                chunk = json.loads(data)
+                usage = chunk.get("usage") or usage
+                timings = chunk.get("timings") or timings
+                delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+                piece = delta.get("content") or ""
+                if piece:
+                    ntok += 1
+                    reply.append(piece)
+                    self.ui.text(piece)
+                for tc in delta.get("tool_calls") or []:  # they arrive in pieces
+                    c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    fn = tc.get("function") or {}
+                    c["name"] += fn.get("name") or ""
+                    c["arguments"] += fn.get("arguments") or ""
+        dt = time.monotonic() - t0
+        if reply:
+            self.ui.text("\n")
+        # Output tokens as the server counts them (what a provider bills; 'osyr ai usage' sums them).
+        # Counting the streamed pieces gave a remote model's output too low, and 0 for an answer
+        # that only calls tools (1 Dec 2026): kept only for a server that says nothing.
+        told = (usage or {}).get("completion_tokens")
+        if told is None:
+            told = (timings or {}).get("predicted_n")
+        sess.last = {"seconds": round(dt, 1), "tokens": ntok if told is None else told,
+                     "prompt_tokens": (usage or {}).get("prompt_tokens"), "chars": sum(map(len, reply)),
+                     "exact": told is not None}
+        if usage:
+            sess.ctx.calibrate(messages, usage.get("prompt_tokens"))
+        if not calls:
+            # Speed measured by the server; if it gives none, by the clock
+            if timings and timings.get("predicted_n"):
+                self.ui.say(f"{D}[{timings['predicted_n']} tokens, "
+                            f"{timings.get('predicted_per_second', 0):.1f} tok/s]{R}")
+            elif ntok and dt > 0:
+                self.ui.say(f"{D}[{told or ntok} tokens, {(told or ntok) / dt:.1f} tok/s]{R}")
+        return "".join(reply), [calls[i] for i in sorted(calls)]
+
+    # --- The applications' calls -----------------------------------------------------------
+
+    def undoable(self, app, capability):
+        return undoable(app, capability)
+
+    def application_env(self, sess):
+        """What the user asked goes with the command, for the application's log (it says why each
+        thing was done). The log is the user's own file."""
+        env = dict(os.environ)
+        asked = getattr(sess, "question", None)
+        if asked:
+            env["FALKEN_REQUEST"] = " ".join(str(asked).split())[:300]
+        # The person's own words in this conversation (never a result's, never the model's): Mail sends
+        # only to an address they typed (or one they have written to), as 'web open' opens without asking
+        # only a site they typed (0.6)
+        env.pop("FALKEN_TYPED", None)
+        typed = getattr(sess, "typed", "")
+        if typed:
+            env["FALKEN_TYPED"] = typed[-TYPED_KEPT:]
+        return env
+
+    def typed_env(self, sess):
+        """What an application's preview is given of the person's words: the same FALKEN_TYPED as its command
+        (application_env), so that the preview and the command decide the same risk."""
+        return {"FALKEN_TYPED": self.application_env(sess).get("FALKEN_TYPED", "")}
+
+    def risk_now(self, app, capability, args, meta, sess=None, said=None):
+        """The risk of this call: the declared one, or for a capability whose risk its preview gives
+        (falken/risk_by_preview: the browser's press, a plain button or a form that sends; its fill, words
+        the person did not type) the preview's. None when the preview cannot be had (the host will answer
+        the same failure). `said`, a list, gets the preview's own words (what it will do) when there are."""
+        if not meta.get("falken/risk_by_preview"):
+            return meta.get(RISK, "unknown")
+        data, failure = falkencli.preview(app, app_words(app, args), self.typed_env(sess))
+        if failure is not None or not data:
+            return None
+        if said is not None and data.get("will"):
+            said.append(" ".join(str(data["will"]).split()))
+        return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend") else "unknown"
+
+    def ask_address(self, url, why):
+        """0.6: an address the assistant wrote, whose site the person did not type, is shown whole and
+        asked about before anything leaves. None when they say yes, else the refusal."""
+        self.ui.say("  The assistant wrote this address; " + {
+            "other": "you did not type its site:",
+            "single": "its site is a word you typed, not the full name of a site:",
+            "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
+            + f"\n  {url}")
+        answer, said = self.ui.ask("Open it?")
+        if answer == "no":
+            return declined("opening this address", said)
+        return None
+
+    def address_asked(self, app, capability, args, sess):
+        """A Falken capability that opens a web address (falken/address: the browser's open and follow)
+        gets the rule of 'web open' (0.6): the address comes from its preview, computed by the same function
+        that opens it; a search is not asked about, nor a link that stays on the page's own site; any other
+        address whose site the person did not type in this conversation is shown and asked about. A preview
+        that fails (an address the application refuses) is the answer, and nothing runs."""
+        if not (capability_meta(app, capability) or {}).get("falken/address"):
+            return None
+        data, failure = falkencli.preview(app, app_words(app, args))
+        if failure is not None:
+            self.ui.say(f"{self.ui.DIM}[not opened: {failure.code}]{self.ui.RESET}")
+            return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}
+        if not data or data.get("search") or data.get("same_site"):
+            return None
+        url = str(data.get("url") or "")
+        why = shellguard.site_doubt(url, getattr(sess, "said", None))
+        return self.ask_address(url, why) if why else None
+
+    def after_outside(self, app, capability, shown, text, args=(), sess=None):
+        """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
+        it at the end of the turn).
+        - read, and hide: nothing changes, nothing is asked.
+        - delete, send, spend, a risk not declared, and a capability that always asks (falken/confirm):
+          the host asks every time, with its own preview, and the chat never offers "always" for it.
+        - create and modify that can be undone (declared by the application, or learnt from the log): they run, and the person is told at the end of the turn.
+        - create and modify that cannot, and undo (an undo is not undone in turn): asked here, with the
+          command and its whole text, and never "always".
+        - create and modify that schedule something for later (an appointment's reminder, LATER), undoable
+          or not: asked here as 'remind add' is (1.3), with the command and its text, never "always"."""
+        D, R = self.ui.DIM, self.ui.RESET
+        if capability == "hide":
+            return None, False
+        will = []  # what the call's own preview says it will do (a press: the button and the page)
+        if capability != "undo":
+            meta = capability_meta(app, capability)
+            if meta == {}:
+                return None, False  # not a capability: the application answers how to write it
+            if meta and meta.get("falken/risk_by_preview") and self.risk_now(app, capability, args or [], meta, sess,
+                                                                              will) not in ("read", "create", "modify"):
+                return None, False  # (this call deletes, sends or spends: the host asks, with its preview)
+            if meta is not None and (meta.get(RISK, "unknown") not in ("create", "modify") or meta.get(ASKS) is True):
+                return None, False
+            later = kept_for_later_by(app, capability, args) if meta is not None else {}
+            if later:
+                self.ui.say(f"{D}  {TAINTED_SAID}{R}")
+                self.ui.say(f"{D}  It wants to set a reminder ({', '.join(f'{k} {v}' for k, v in later.items())}):{R}"
+                            f"\n  osyr {shown}" + (f"\n  {text}" if text else ""))
+                if not self.ui.ask_yes("Set it?"):
+                    return declined("keeping this for later", ""), False
+                return None, False
+            if meta is not None and self.undoable(app, capability):
+                return None, True
+        self.ui.say(f"{D}  {TAINTED_SAID} This change cannot be taken back with undo.{R}")
+        if text:
+            self.ui.say(f"{D}  Its text:{R} {text}")
+        if will:
+            self.ui.say(f"{D}  What it does:{R} {will[0]}")
+        if not self.ui.ask_yes(f"Run 'osyr {shown}'?" + (f" ({will[0]})" if will else "")):
+            return declined("this change", ""), False
+        return None, False
+
+    def kept_for_later(self, space, kept, when, sess):
+        """'memory add' and 'remind add' in a tainted turn (1.3): what is kept comes back later (a note in
+        the prompt of every conversation), so an instruction read in a note must not be saved unseen.
+        Asked, with the exact text, never "always". (With a remote provider 'memory add' already asks by
+        itself, with the text: not asked twice.) space: "memory" or "remind"; kept: what is kept;
+        when: the reminder's time."""
+        D, R = self.ui.DIM, self.ui.RESET
+        if space == "memory" and not sess.provider["local"]:
+            return None
+        self.ui.say(f"{D}  {TAINTED_SAID}{R}")
+        if space == "memory":
+            self.ui.say(f"{D}  It wants to remember this in every later conversation:{R}\n  {kept}")
+            question = "Remember it?"
+        else:
+            self.ui.say(f"{D}  It wants to set a reminder for {when}:{R}\n  {kept}")
+            question = "Set it?"
+        if not self.ui.ask_yes(question):
+            return declined("keeping this for later", "")
+        return None
+
+    def report_changes(self, sess):
+        """At the end of a tainted turn: what the applications changed with no question, and how to
+        take it back (F.5: nothing is left silent)."""
+        D, R = self.ui.DIM, self.ui.RESET
+        changed = getattr(sess, "changed", None)
+        if not changed:
+            return
+        self.ui.say(f"{D}After reading content from outside, the assistant changed:{R}")
+        for app, what in changed:
+            self.ui.say(f"{D}  {app}: {' '.join(str(what).split())[:200]}{R}")
+        apps = list(dict.fromkeys(app for app, _ in changed))
+        self.ui.say(f"{D}  To take a change back, say \"undo\" or type " + " or ".join(f"osyr {a} undo" for a in apps)
+                    + f" (once for each change).{R}")
+        self.ui.event("changed", changes=list(changed))
+        sess.changed = []
+
+    def run_app_action(self, app, values, sess):
+        """A call to an application's one tool (OSYR_APP_TOOLS=one): its action is the capability,
+        run as that capability's own tool is."""
+        values = dict(values) if isinstance(values, dict) else {}
+        action = str(values.pop("action", None) or "").strip()
+        if action not in self.apps.one[app]:
+            return {"ok": False, "code": "USAGE",
+                    "data": {"error": f"{app}: " + (f"there is no action {action}" if action else "it needs an action")},
+                    "hint": f"The actions of {app}: " + ", ".join(self.apps.one[app]) + "."}
+        known = self.apps.tools[f"{app}_{action}"][4]
+        # (the tool takes every action's values: another action's are not this one's, and are left out)
+        return self.run_application(f"{app}_{action}", {k: v for k, v in values.items() if k in known}, sess)
+
+    def run_application(self, name, values, sess):
+        """A call to an application's own tool, run as the osyr command it stands for: the same
+        permissions, questions and checks."""
+        app, capability, text, required, known = self.apps.tools[name]
+        shown = self.apps.spelled(app, capability)
+        given = {k: v for k, v in (values.items() if isinstance(values, dict) else ())
+                 if v is not None and v is not False and (v != "" or k == text)}
+        missing = [p for p in required if p not in given]
+        wrong = [k for k in given if k not in known]
+        if missing or wrong:  # said in the tool's own words, not in the command's
+            error = " and ".join(filter(None, ["it needs " + ", ".join(missing) if missing else "",
+                                               "it has no " + ", ".join(wrong) if wrong else ""]))
+            return {"ok": False, "code": "USAGE", "data": {"error": f"{shown}: {error}"},
+                    "hint": (f"{shown} takes " + ", ".join(p + ("" if p in required else " (optional)") for p in known)
+                             if known else f"{shown} takes nothing") + "."}
+        args, body = [app, capability], None
+        for k, v in given.items():
+            if k == text and v != "":
+                body = str(v)
+            elif k == text:  # said, and empty: the application answers what to do in its place
+                args.append("--text=")
+            else:
+                args.append("--" + k.replace("_", "-") + ("" if v is True else "=" + str(v)))
+        return self.run_command(args, sess, body)
+
+    def run_command(self, args, sess=None, text=None):
+        """An application's command ([app, capability, --name=value...]) and its free text, as the
+        osyr command line takes it: the line that says what runs, the checks, the call, and its
+        place in apps.log. The laptop's chat replaces it with its own osyr command, which does the
+        same for an application and runs the rest of osyr's commands besides."""
+        start = time.monotonic()
+        args = [a for a in args if a not in ("osyr", "--json")]
+        shown = " ".join(shlex.quote(a) for a in args)
+        self.ui.say(f"{self.ui.DIM}[osyr {shown}]{self.ui.RESET}")
+        if gives_consent(args):
+            self.ui.say(f"{self.ui.DIM}[not run: a confirmation is the person's to give]{self.ui.RESET}")
+            res = {"ok": False, "code": "USAGE", "data": {"error": "--confirm and --elevated are not options for the assistant"},
+                   "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
+        elif not args or args[0] not in {v[0] for v in self.apps.tools.values()}:
+            res = {"ok": False, "code": "USAGE", "data": {"error": f"no application {args[0] if args else ''}"}}
+        else:
+            self.app_stderr = ""
+            res = self.run_app(args[0], args, sess, text, shown)
+            self.log_app_call(args[0], args, res, time.monotonic() - start, getattr(self, "app_stderr", ""))
+        if isinstance(res, dict) and res.get("hint"):
+            res["hint"] = self.apps.tool_names(res["hint"])
+        return res
+
+    def run_app(self, application, args, sess=None, text=None, shown=None):
+        """An application's command, once it is known to be one ([app, capability, ...]): what a
+        remote provider may use (F.6), the address it would open (0.6), the rules of a tainted turn
+        (F.5), the call itself (exec_app), and the person's yes when the host asks for it (F.3)."""
+        if shown is None:
+            shown = " ".join(shlex.quote(a) for a in args)
+        # The text travels apart from the command: quotes and newlines stay as they are
+        if text:
+            args = args + ["--text=" + str(text)]
+        if sess and not sess.provider["local"] and not self.application_allowed(application, sess):
+            return {"ok": False, "code": "USER_DECLINED", "data": {},
+                    "hint": f"The user did not allow {sess.provider['name']} to use their {application} in this "
+                            "conversation. Do not try again; tell them it was not done."}
+        capability = (words_of(args)[1:2] or ["help"])[0]
+        if sess is not None:
+            refusal = self.address_asked(application, capability, args, sess)
+            if refusal:
+                return refusal
+        report = False  # told to the person at the end of the turn (F.5)
+        if sess and getattr(sess, "tainted", False):
+            refusal, report = self.after_outside(application, capability, shown, text, args, sess)
+            if refusal:
+                return refusal
+        if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
+            os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
+        for _ in range(2):
+            res, ran = self.exec_app(args, sess, shown)
+            if not ran:
+                return res
+            if sess:
+                sess.from_app = (application, capability)  # what it answers is the application's (to_model)
+            # The contract asks for a token for sensitive actions: the user already said yes
+            # (or is asked now, with what the command explains)
+            if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
+                question = res.get("hint") or ""
+                if not self.ui.ask_yes(f"{question}\nConfirm?"):
+                    if sess:
+                        sess.from_app = None  # (this no is the chat's own answer, not the application's)
+                    return {"ok": False, "code": "USER_DECLINED", "data": {}}
+                args = args + ["--confirm", res["confirm"]]
+                continue
+            if report and res.get("ok"):
+                sess.changed = getattr(sess, "changed", None) or []
+                sess.changed.append((application, res.get("say") or f"osyr {shown}"))
+            return res
+        # (asked for a confirmation again after the person gave one: what it carries is for this
+        # program, never for the model)
+        return confirm_failed()
+
+    def exec_app(self, args, sess, shown):
+        """Runs an application's command: (its result, True), or (a failure, False) when it did not run
+        (the application did not answer). Here the Falken host is called in this same process, with
+        what application_env gives it; the laptop runs the osyr command instead (osyr-chat)."""
+        env = self.application_env(sess) if sess is not None else dict(os.environ)
+        # (the conversation: "undo" takes back only what it did, as on the laptop, whose chat names it)
+        if getattr(sess, "name", None):
+            env[memory.SESSION_ENV] = os.path.basename(sess.name)
+        keys = ("FALKEN_REQUEST", "FALKEN_TYPED", memory.SESSION_ENV)
+        saved = {k: os.environ.get(k) for k in keys}
+        try:
+            for k in keys:
+                if env.get(k) is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = env[k]
+            try:
+                out = falkencli.run(args[0], [a for a in args[1:] if a != "--json"], True).as_dict()
+            except Exception as e:  # the contract holds even if something fails, as osyr's command line keeps it
+                out = {"ok": False, "code": "INTERNAL_ERROR", "data": {"error": f"{type(e).__name__}: {e}"},
+                       "hint": "A fault in OSYR itself, not something to try again.", "confirm": None}
+            return json.loads(json.dumps(out, ensure_ascii=False)), True
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def log_app_call(self, app, args, res, seconds, stderr=""):
+        """A call to a Falken application, in apps.log (osyr-diag sends it): the application, the
+        capability, the result code and the seconds it took (the person's answer to a question
+        included); never the arguments or any text (appsdiag.record)."""
+        from .. import appsdiag
+        words = words_of([a for a in args if a not in ("osyr", "--json")])
+        capability = words[1] if len(words) > 1 else "help"
+        known = {"undo", "hide", "help"} | {t["name"] for i in falkencli.described() if i["name"] == app
+                                            for t in i["tools"]}
+        code = res.get("code") if isinstance(res, dict) else None
+        appsdiag.record(app, capability, code, seconds, stderr, known)
+
+    def remember(self, args, sess):
+        """The remember tool where there is no osyr command (the laptop runs 'osyr memory add'): the
+        same checks, in this process. In a tainted turn it is asked first (1.3), and with a remote
+        provider the note itself asks (memory.add). Otherwise nothing is asked, as on the laptop, where
+        'memory add' is among the commands that run without a question (osyr-chat, READ_ONLY)."""
+        import argparse
+        text = str((args or {}).get("text") or "").strip()
+        if not text:
+            return {"ok": False, "code": "USAGE", "data": {"error": "remember needs the text"}}
+        self.ui.say(f"{self.ui.DIM}[osyr memory add {shlex.quote(text)}]{self.ui.RESET}")
+        if sess is not None and getattr(sess, "tainted", False):
+            refusal = self.kept_for_later("memory", text, None, sess)
+            if refusal:
+                return refusal
+        os.environ[memory.REMOTE_ENV] = "" if sess is None or sess.provider["local"] else sess.provider["name"]
+        confirm = None
+        for _ in range(2):
+            res = memory.add(argparse.Namespace(text=[text], confirm=confirm)).as_dict()
+            if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
+                if not self.ui.ask_yes(f"{res.get('hint') or ''}\nConfirm?"):
+                    return {"ok": False, "code": "USER_DECLINED", "data": {}}
+                confirm = res["confirm"]
+                continue
+            return res
+        return confirm_failed()
+
+    # --- A tool call --------------------------------------------------------------------
+
+    def to_model(self, res, sess, limit=...):
+        """A tool's result as the model gets it: sealed, cut to the model's share of the context and,
+        when an application answered with outside content (1.2, F.5), ending with the fixed line that
+        says so, which a cut never takes away; the turn is then tainted. limit: None for no cut; by
+        default, tool_output."""
+        if limit is ...:
+            limit = self.tool_output
+        res = sealed(res)
+        came = getattr(sess, "from_app", None)
+        if not (came and isinstance(res, dict) and falken_outside(*came)):
+            out = json.dumps(res, ensure_ascii=False)
+            return out if limit is None else out[:limit]
+        sess.tainted = True
+        out = json.dumps({**res, "note": OUTSIDE_NOTE}, ensure_ascii=False)
+        if limit is None or len(out) <= limit:
+            return out
+        tail = ' … "note": ' + json.dumps(OUTSIDE_NOTE) + "}"
+        return json.dumps(res, ensure_ascii=False)[:limit - len(tail)] + tail
+
+    def handed(self, name, text, sess):
+        """A handler's own text for the model, through the same door as every result: sealed (a
+        confirmation's token never goes), marked and tainting when an application answered, and cut to
+        tool_output (unless the handler is in self.uncut: it cut its result itself, as the clipboard)."""
+        try:
+            res = json.loads(text)
+        except ValueError:
+            res = None
+        came = getattr(sess, "from_app", None)
+        if isinstance(res, dict) and (sealed(res) is not res or (came and falken_outside(*came) and "note" not in res)):
+            return self.to_model(res, sess, None if name in self.uncut else ...)
+        # (cut JSON: a quote inside one of its texts is escaped, so these are its own keys, never a text's)
+        if res is None and ('"code": "CONFIRM_REQUIRED"' in text or '"confirm": "' in text):
+            return self.to_model({"code": "CONFIRM_REQUIRED"}, sess)
+        return text if name in self.uncut else text[:self.tool_output]
+
+    def run_tool(self, call, sess):
+        """One tool call. A "no" is final for the rest of the turn: the same call is not
+        asked again (an untrained model tends to insist), it goes back refused at once."""
+        D, R = self.ui.DIM, self.ui.RESET
+        try:
+            args = json.loads(call["arguments"] or "{}")
+        except ValueError:
+            args = {}
+        key = (call["name"], json.dumps(args, sort_keys=True) if isinstance(args, dict) else "")
+        sess.from_app = None  # set when a Falken application answers this call (run_app)
+        refused = getattr(sess, "refused", None)
+        if refused is not None and key in refused:
+            self.ui.say(f"{D}[{call['name']}: you already said no]{R}")
+            return json.dumps({"ok": False, "code": "USER_DECLINED", "data": {},
+                               "hint": "The user already said no to this. Do not ask again: tell them it was "
+                                       "not done, and stop."})
+        early = self.before_tool(call, sess)
+        if early is not None:
+            return early
+        try:
+            out = self._run_tool(call, args, sess)
+        finally:
+            self.tool_finished()
+        if refused is not None and '"code": "USER_DECLINED"' in out[:80]:
+            refused.add(key)
+        # The same call with the same result teaches nothing new: the model is going round in
+        # circles. It is told so instead of getting the result again (a change that is asked for
+        # twice, like raising the brightness two steps, gives a different result and goes through).
+        seen = getattr(sess, "seen", None)
+        if seen is not None:
+            same = re.sub(r'"seconds": [0-9.]+', "", out)
+            if seen.get(key) == same:
+                sess.repeats += 1
+                self.ui.say(f"{D}[{call['name']}: same result as before]{R}")
+                self.trace("tool", tool=call["name"], code="REPEATED")
+                return json.dumps({"ok": False, "code": "REPEATED", "data": {},
+                                   "hint": "You already made this call in this turn and the result is the same "
+                                           "(it is above). Do not make it again: answer the user with what you "
+                                           "have, or try something different."})
+            seen[key] = same
+        return out
+
+    def _run_tool(self, call, args, sess):
+        name = call["name"]
+        handler = self.handlers.get(name)
+        if handler is not None:
+            res = handler(args, sess)
+            if isinstance(res, str):  # (the handler made the model's text itself: it goes through the same door)
+                return self.handed(name, res, sess)
+        elif name in self.apps.stubs:
+            app = self.apps.stubs[name]
+            sess.open_apps.add(app)
+            res = {"ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in self.apps.groups[app]]},
+                   "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
+        elif name in self.apps.one:
+            res = self.run_app_action(name, args, sess)
+        elif name in self.apps.tools:
+            res = self.run_application(name, args, sess)
+        else:
+            res = {"ok": False, "code": "UNKNOWN_TOOL", "data": {"name": name}}
+        # Under "named" and "choose": an answer whose hint sends the model to another application's capability
+        # ("look in the notes: notes_find") opens that application, so its tools are there in the next request
+        # (run ab1: the 4B, told "it is not in the agenda", never opened the notes where the fact was)
+        opened = self.apps.opened_by(res.get("hint"))
+        if opened:
+            sess.open_apps |= opened
+        words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]
+        entry = {"tool": name, "ok": res.get("ok"), "code": res.get("code")}
+        if words:
+            entry["command"] = " ".join(words)
+        if not res.get("ok") and isinstance(res.get("data"), dict) and res["data"].get("error"):
+            entry["error"] = str(res["data"]["error"])[:300]
+        self.trace("tool", **entry)
+        return self.to_model(res, sess)
+
+    # --- One turn ------------------------------------------------------------------------
+
+    def turn(self, messages, sess, text, spoken_lang=None):
+        """User question -> answer, with whatever tools are needed."""
+        messages.append({"role": "user", "content": text})
+        self.turn_begins(sess, text)
+        # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
+        sess.said = getattr(sess, "said", set()) | shellguard.words(text)
+        sess.typed = (getattr(sess, "typed", "") + "\n" + str(text))[-TYPED_KEPT:]  # (their words, for Mail)
+        sess.spoken_lang = spoken_lang
+        sess.question = text  # what was asked, for the log of the Falken applications
+        sess.refused = set()  # what the person said no to in this turn
+        sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
+        sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
+        sess.tainted = False  # outside content read in this turn (1.2): until the person's next message
+        sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
+        home = (sess.provider, sess.ctx, sess.tools)
+        try:
+            self._turn(messages, sess, spoken_lang)
+        finally:
+            self.report_changes(sess)
+            self.turn_ends(sess)
+            if sess.handover is not None:
+                sess.provider, sess.ctx, sess.tools = home  # the next turn is the local model's again
+                sess.handover = None
+
+    def _turn(self, messages, sess, spoken_lang):
+        D, R = self.ui.DIM, self.ui.RESET
+        apps = self.apps
+        start = len(messages) - 1
+        if sess.ctx.trim(messages):
+            self.ui.say(f"{D}[older messages forgotten to make room]{R}")
+            claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
+        answer = ""
+        stripped = False
+        if apps.stubs and sess.tools:
+            sess.open_apps |= apps.apps_named(messages[start].get("content"))
+            # (and those already used in this conversation: a resumed one too)
+            sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
+                               if isinstance(c, dict) and (c.get("function") or {}).get("name") in apps.tools
+                               and apps.tools[c["function"]["name"]][0] in apps.groups}
+            if apps.form == "choose" and not sess.open_apps:
+                sess.wait_warm()
+                chosen = self.choose_app(messages, sess)
+                self.trace("choose", app=chosen)
+                if chosen:
+                    sess.open_apps.add(chosen)
+        for _ in range(self.max_steps):
+            sess.claude_blocks = None
+            try:
+                sess.wait_warm()  # so they do not compete for the server's single slot
+                content, calls = self.complete(messages, sess)
+            except KeyboardInterrupt:
+                self.ui.say("\n[interrupted]")
+                del messages[start:]
+                return
+            except claude.Refusal as e:
+                self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(), tools=[], empty=False)
+                self.trace("refusal", **pinfo(sess.provider), category=e.category)
+                self.ui.say(f"\n{e}")
+                del messages[start:]  # nothing of the declined turn is sent again
+                return
+            except claude.APIError as e:
+                self.trace("error", **pinfo(sess.provider), http=e.status, type=e.type, body=e.message[:300])
+                if e.thinking_mismatch and not stripped and claude.strip_thinking(messages):
+                    # Something before Claude's kept reasoning changed (a handover's note, forgotten
+                    # turns): the API rejects those blocks. Without them, the same request goes through.
+                    stripped = True
+                    self.ui.say(f"{D}[earlier reasoning left out: the conversation changed]{R}")
+                    continue
+                if e.too_long and sess.ctx.trim(messages, force=True):
+                    claude.strip_thinking(messages)
+                    self.ui.say(f"{D}[older messages forgotten to make room]{R}")
+                    continue
+                if self.kept_after_tools(messages, start, e):
+                    return
+                self.ui.say(f"\nERROR: {e}")
+                del messages[start:]
+                return
+            except urllib.error.HTTPError as e:
+                body = http_error_body(e)
+                self.trace("error", **pinfo(sess.provider), http=e.code, body=body[:300])
+                if e.code == 400 and sess.tools and "tool" in body:
+                    sess.tools = False  # provider without tools: carry on without them
+                    self.ui.say(f"{D}[this provider does not support tools]{R}")
+                    continue
+                if e.code == 400 and ("context" in body or "exceed" in body) and sess.ctx.trim(messages, force=True):
+                    self.ui.say(f"{D}[older messages forgotten to make room]{R}")
+                    continue
+                if self.kept_after_tools(messages, start, e):
+                    return
+                self.ui.say(f"\nERROR: {e}")
+                del messages[start:]
+                return
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                self.trace("error", **pinfo(sess.provider), error=f"{type(e).__name__}: {e}"[:300])
+                self.ui.say(f"\nERROR: {e}")
+                del messages[start:]
+                return
+            self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(),
+                     tools=[c["name"] for c in calls], empty=not content and not calls)
+            self.replied(sess)
+            msg = {"role": "assistant", "content": content, "provider": sess.provider["name"]}
+            if calls:
+                msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
+                                      "function": {"name": c["name"], "arguments": c["arguments"]}}
+                                     for i, c in enumerate(calls)]
+            if getattr(sess, "claude_blocks", None) is not None:
+                msg["anthropic_content"] = sess.claude_blocks  # sent back as it came (claude.py)
+            messages.append(msg)
+            answer = content
+            if not calls:
+                break
+            for c, tc in zip(calls, msg["tool_calls"]):
+                m = {"role": "tool", "tool_call_id": tc["id"], "content": self.run_tool(c, sess)}
+                came = getattr(sess, "from_app", None)
+                if came and falken_outside(*came):
+                    m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)
+                messages.append(m)
+            if sess.handover is not None and sess.provider["local"]:
+                p = sess.handover
+                sess.provider, sess.ctx, sess.tools = p, self.context(p), True
+                self.trace("handover", **pinfo(p))
+                self.ui.say(f'{D}[{p["name"]} goes on with it]{R}')
+            if sess.repeats >= self.max_repeats:
+                self.ui.say(f"{D}[stopped: the assistant kept repeating the same step]{R}")
+                self.trace("stopped", why="repeats")
+                break
+        else:
+            self.ui.say(f"{D}[stopped after {self.max_steps} steps; say \"go on\" to continue]{R}")
+            self.trace("stopped", why="steps")
+        self.answered(answer, spoken_lang, sess)
+        self.save(messages)
+
+    def kept_after_tools(self, messages, start, error):
+        """A request refused after tool results (llama.cpp's or another server's HTTP error, Claude's
+        API error): what was done stays in the conversation, since the changes are made, the person is
+        told, and the conversation is saved as it is. False on the turn's first request (nothing was
+        done: the turn is taken back)."""
+        if len(messages) <= start + 1:
+            return False
+        self.ui.say(f"\nERROR: {error}\n[the conversation is kept; the last step could not be sent. Ask again or /clear]")
+        messages.append({"role": "assistant", "content": f"(I could not go on: the server refused the next "
+                         f"request, {error}. The steps above were done.)"})
+        self.save(messages)
+        return True
+
+    # --- Hooks: what a program that uses the agent may replace ----------------------------------
+
+    def offered(self, tools, local, sess):
+        """The tools of this request, once the open applications are in (the laptop leaves out look when
+        the local model cannot see, and adds ask_server)."""
+        return tools
+
+    def warmer(self, provider, tools):
+        """A function that reads the fixed prompt ahead in this provider, run in a thread when a session
+        starts, or None."""
+        return None
+
+    def turn_begins(self, sess, text):
+        """A turn starts (the person's message is already in the conversation), before any tool runs."""
+
+    def turn_ends(self, sess):
+        """A turn has ended, whatever way (after report_changes)."""
+
+    def before_tool(self, call, sess):
+        """Before a tool call runs: the model's text in its place (the call does not run), or None."""
+        return None
+
+    def tool_finished(self):
+        """A tool call is done, whatever way."""
+
+    def replied(self, sess):
+        """The model has answered one request of the turn (sess.last says what it took)."""
+
+    def answered(self, answer, spoken_lang, sess):
+        """The turn's last answer (spoken_lang: the language it was asked in, by voice)."""
+        self.ui.event("answer", text=answer)
+
+    def save(self, messages):
+        """The conversation, to be kept."""
+
+    def heat(self):
+        """What the log is told about the machine at each answer ({} here)."""
+        return {}
+
+    def trace(self, event, **kw):
+        """The technical log: never the conversation's text."""

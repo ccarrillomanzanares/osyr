@@ -48,7 +48,7 @@ def run(model, text="question", provider=None):
         used[0] += 1
         return model(used[0]) if callable(model) else model[min(used[0], len(model)) - 1]
 
-    chat.complete = complete
+    chat.AGENT.complete = complete
     sess = types.SimpleNamespace(
         cwd=HOME, provider=provider or {"local": True, "name": "local"}, tools=True, speak_always=False,
         ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None)
@@ -120,12 +120,12 @@ def main():
     # belongs to the conversation, and "undo that" in the next turn finds it (5 Dec: NOTHING_TO_UNDO)
     seen_env = []
     keep_turn = chat._turn
-    chat._turn = lambda messages, sess, lang: seen_env.append(os.environ.get(env))
+    chat.AGENT._turn = lambda messages, sess, lang: seen_env.append(os.environ.get(env))
     try:
         chat.turn([{"role": "system", "content": "test"}], types.SimpleNamespace(provider=None, ctx=None, tools=None,
                                                                                     handover=None), "q")
     finally:
-        chat._turn = keep_turn
+        chat.AGENT._turn = keep_turn
     check("session-named-before-first-tools", seen_env and seen_env[0] and chat.SESSION_FILE
           and seen_env[0] == os.path.basename(chat.SESSION_FILE), f"{seen_env} {chat.SESSION_FILE}")
     chat.session_is(None)
@@ -545,7 +545,7 @@ esac
         def complete(messages, sess):
             seen_by.append(sess.provider["name"])
             return model[min(len(seen_by), len(model)) - 1]
-        chat.complete = complete
+        chat.AGENT.complete = complete
         sess = types.SimpleNamespace(
             cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
             ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None)
@@ -600,7 +600,7 @@ esac
         return request
 
     call = {"index": 0, "id": "toolu_1", "function": {"name": "osyr", "arguments": '{"command": "ai usage"}'}}
-    chat.request = stream({"choices": [{"delta": {"tool_calls": [call]}}]},
+    chat.AGENT.request = stream({"choices": [{"delta": {"tool_calls": [call]}}]},
                           {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
                           {"choices": [], "usage": {"prompt_tokens": 2782, "completion_tokens": 57}})
     sess = types.SimpleNamespace(ctx=types.SimpleNamespace(calibrate=lambda m, n: None))
@@ -608,13 +608,13 @@ esac
         text, calls = complete([{"role": "user", "content": "q"}], sess)
     check("tool-call-tokens", calls[0]["name"] == "osyr" and sess.last["tokens"] == 57
           and sess.last["prompt_tokens"] == 2782 and sess.last["exact"] is True, sess.last)
-    chat.request = stream({"choices": [{"delta": {"content": "Four tokens "}}]},
+    chat.AGENT.request = stream({"choices": [{"delta": {"content": "Four tokens "}}]},
                           {"choices": [{"delta": {"content": "in two pieces."}}]},
                           {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 4}})
     with contextlib.redirect_stdout(io.StringIO()):
         complete([{"role": "user", "content": "q"}], sess)
     check("text-tokens-from-usage", sess.last["tokens"] == 4 and sess.last["exact"] is True, sess.last)
-    chat.request = stream({"choices": [{"delta": {"content": "No "}}]}, {"choices": [{"delta": {"content": "usage"}}]})
+    chat.AGENT.request = stream({"choices": [{"delta": {"content": "No "}}]}, {"choices": [{"delta": {"content": "usage"}}]})
     with contextlib.redirect_stdout(io.StringIO()):
         complete([{"role": "user", "content": "q"}], sess)
     check("tokens-without-usage", sess.last["tokens"] == 2 and sess.last["exact"] is False, sess.last)
@@ -673,7 +673,7 @@ def claude_cases(check, complete, request):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import mock_anthropic
     stand = mock_anthropic.Stand()
-    chat.complete, chat.request = complete, request
+    chat.AGENT.complete, chat.AGENT.request = complete, request
     claude = chat.claude
     cache = {"type": "ephemeral", "ttl": "1h"}  # 1-hour lifetime (2 Dec 2026)
     p = {"name": "claude", "url": stand.url, "api": "anthropic", "api_key": mock_anthropic.KEY,

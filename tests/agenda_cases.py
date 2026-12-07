@@ -211,8 +211,8 @@ def tools():
     # Under named: an answer whose hint names another application's capability opens that application
     chat = load_chat(OSYR_APP_TOOLS="named")
     sess = types.SimpleNamespace(open_apps={"agenda"}, cwd=HOME)
-    chat.run_application = lambda name, args, s: {"ok": True, "code": "OK", "data": {},
-                                                  "hint": "It may be in a note: notes_find."}
+    chat.AGENT.run_application = lambda name, args, s: {"ok": True, "code": "OK", "data": {},
+                                                        "hint": "It may be in a note: notes_find."}
     chat._run_tool({"name": "agenda_find"}, {"words": "dentist"}, sess)
     check("named: a hint naming notes_find opens the notes", "notes" in sess.open_apps, sess.open_apps)
     sess = types.SimpleNamespace(open_apps=set(), cwd=HOME)

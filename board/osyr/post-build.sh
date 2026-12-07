@@ -8,7 +8,8 @@ ROOT_DIR="$(readlink -f "$BOARD_DIR/../..")"
 # (lesson learned: edited from Windows they arrive with CRLF and the shebang
 #  fails; and "tr > f.lf && mv" creates a new 0644 file, so chmod goes last)
 for f in "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* \
-         "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/share/osyr/skel/.bash_profile; do
+         "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/lib/osyr/osyr/agent/*.py \
+         "$TARGET_DIR"/usr/share/osyr/skel/.bash_profile; do
     [ -f "$f" ] || continue
     tr -d '\r' < "$f" > "$f.lf" && mv -f "$f.lf" "$f"
 done
@@ -21,7 +22,7 @@ mkdir -p "$TARGET_DIR/home/osyr"
 for f in "$TARGET_DIR"/usr/share/osyr/skel/.[!.]*; do
     [ -f "$f" ] && install -m 0644 "$f" "$TARGET_DIR/home/osyr/$(basename "$f")"
 done
-chmod 0644 "$TARGET_DIR"/usr/lib/osyr/osyr/*.py
+chmod 0644 "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/lib/osyr/osyr/agent/*.py
 # .pyc from the working tree (ignored by git): stale in the image and not part of the commit
 find "$TARGET_DIR"/usr/bin "$TARGET_DIR"/usr/lib/osyr -name __pycache__ -type d -prune -exec rm -rf {} +
 
