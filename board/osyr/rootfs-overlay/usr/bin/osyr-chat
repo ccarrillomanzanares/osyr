@@ -481,7 +481,7 @@ TOOLS = [
             "- ai advise: is this computer fast enough for the local model | "
             "ai local list: local models (to change them, the user types /model)\n"
             "- ai use <provider|local> [--model <id>]: switch AI (to add one, the user types /pair)\n"
-            "- remind add <when> <text>: reminder or alarm (not for an appointment in the agenda); when = 10m, 1h30m, 18:30, "
+            "- remind add <when> <text>: an alarm on its own, with no appointment (a reminder before an appointment of the agenda is set on the appointment, with the agenda's tools); when = 10m, 1h30m, 18:30, "
             "'tomorrow 9:00' or '2026-10-30 09:00' (quoted if it has spaces)\n"
             "- remind list | remind cancel <id>\n"
             "- disk list: connected USB sticks and external disks (their files: files list <path>) | "
