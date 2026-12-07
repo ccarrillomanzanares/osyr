@@ -17,16 +17,22 @@ API (the engine codes against this; the same list is in the protocol, section 2,
     .add_epoch(epoch, key32)           a K received by rotation (unwrap_rotation)
     .export() -> dict / SyncKeys.from_export(dict)   {"epochs": {"1": hex}, "name_key": hex}
   blob_epoch(blob) -> int              the epoch in a blob's header (BadData if no header)
-  commit(b_pub) -> bytes32             B's commitment, slot `b_commit`, posted before A shows a_pub
-  check_commit(commitment, b_pub) -> bool   A: refuse the pairing when False
-  check_digits(a_pub, b_pub) -> str    6 digits, the same on both screens
+  commit(b_pub, b_device) -> bytes32  B's commitment to its key AND its id, slot `b_commit`, posted
+                                       before A shows a_pub (b_device None: the v1 form, key only)
+  check_commit(commitment, b_pub, b_device) -> bool   A: refuse the pairing when False
+  check_digits(a_pub, b_pub, a_device, b_device) -> str   6 digits over both keys and both ids
+  pairing_slot(public, device) -> bytes          the a_pub / b_pub slot: public32 || device id (ASCII hex)
+  read_pairing_slot(data) -> (public32, device)  BadData if it is not one
   wrap_for_pairing(keys, a_private, a_pub, b_pub) -> bytes      A, for slot `wrap`
   unwrap_pairing(blob, b_private, b_pub, a_pub) -> SyncKeys     B; BadData
-  wrap_rotation(a_private, to_device, to_public, from_device, epoch, key32) -> bytes
-                                       A, for PUT /v1/keys/<to_device>
+  wrap_rotation(a_private, to_device, to_public, from_device, epoch, key32, forgot=()) -> bytes
+                                       A, for PUT /v1/keys/<to_device>; the body names the device(s)
+                                       this rotation forgets
                                        blob = len(from) (2 bytes BE) || from (UTF-8) || epoch (4 BE)
                                        || sealed part
-  unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1) -> (epoch, key32, from_device)
+  unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False)
+                                       -> (epoch, key32, from_device), or with details=True
+                                       {"epoch", "key", "from", "forgot": [device ids]}
                                        devices: {device: public32}, this device's LOCAL copy of the
                                        `devices` item; BadData if the sender is not in it, is this
                                        device, the epoch is below min_epoch, or it does not open
@@ -194,24 +200,52 @@ class SyncKeys:
 
 # --- pairing ---------------------------------------------------------------------------------
 
-def commit(b_pub):
-    """B's commitment to its public key: sha256("osyr-sync commit" || b_pub). B posts it before A
-    posts a_pub, so a server cannot pick a key for B's side after seeing A's."""
-    return hashlib.sha256(_COMMIT + _key32(b_pub, "public key")).digest()
+def commit(b_pub, b_device=None):
+    """B's commitment to its public key (and, given, its device id): sha256("osyr-sync commit" || b_pub)
+    or sha256("osyr-sync commit v2" || len-prefixed b_device || b_pub). B posts it before A posts a_pub,
+    so a server cannot pick a key (or an id) for B's side after seeing A's."""
+    if b_device is None:
+        return hashlib.sha256(_COMMIT + _key32(b_pub, "public key")).digest()
+    return hashlib.sha256(_COMMIT + b" v2" + _len_prefixed(b_device) + _key32(b_pub, "public key")).digest()
 
 
-def check_commit(commitment, b_pub):
-    """True when b_pub is the key B committed to."""
+def check_commit(commitment, b_pub, b_device=None):
+    """True when b_pub (and b_device) is what B committed to."""
     if not isinstance(commitment, (bytes, bytearray)) or len(commitment) != 32:
         return False
-    return hmac.compare_digest(bytes(commitment), commit(b_pub))
+    try:
+        return hmac.compare_digest(bytes(commitment), commit(b_pub, b_device))
+    except ValueError:
+        return False
 
 
-def check_digits(a_pub, b_pub):
-    """6 digits from sha256("osyr-sync check" || a_pub || b_pub): first 4 bytes, big endian,
-    mod 10^6, zero-padded."""
-    d = hashlib.sha256(_CHECK + _key32(a_pub, "public key") + _key32(b_pub, "public key")).digest()
+def check_digits(a_pub, b_pub, a_device=None, b_device=None):
+    """6 digits from sha256("osyr-sync check" || a_pub || b_pub) or, with the device ids,
+    sha256("osyr-sync check v2" || len-prefixed a_device || a_pub || len-prefixed b_device || b_pub):
+    first 4 bytes, big endian, mod 10^6, zero-padded."""
+    if a_device is None and b_device is None:
+        d = hashlib.sha256(_CHECK + _key32(a_pub, "public key") + _key32(b_pub, "public key")).digest()
+    else:
+        d = hashlib.sha256(_CHECK + b" v2" + _len_prefixed(a_device or "") + _key32(a_pub, "public key")
+                           + _len_prefixed(b_device or "") + _key32(b_pub, "public key")).digest()
     return f"{struct.unpack('>I', d[:4])[0] % 1000000:06d}"
+
+
+def pairing_slot(public, device):
+    """The a_pub / b_pub slot: the 32-byte public key, then the device id (ASCII)."""
+    return _key32(public, "public key") + device.encode("ascii")
+
+
+def read_pairing_slot(data):
+    """(public, device) from an a_pub / b_pub slot; BadData if it is not one."""
+    data = bytes(data)
+    try:
+        device = data[32:].decode("ascii")
+    except UnicodeDecodeError:
+        raise BadData("bad pairing slot") from None
+    if len(data) < 33 or len(device) > 64 or not all(c in "0123456789abcdef" for c in device):
+        raise BadData("bad pairing slot")
+    return data[:32], device
 
 
 def _shared_key(private, public, info):
@@ -255,17 +289,18 @@ def _rotate_aad(to_device, header):
     return _ROTATE_AAD + _len_prefixed(to_device) + header
 
 
-def wrap_rotation(a_private, to_device, to_public, from_device, epoch, key):
+def wrap_rotation(a_private, to_device, to_public, from_device, epoch, key, forgot=()):
     """A, after forgetting a device: the new K for device `to_device` (PUT /v1/keys/<to_device>).
-    Clear header (sender, epoch), then the sealed body; the header is in the aad."""
+    Clear header (sender, epoch), then the sealed body; the header is in the aad. The body names the
+    device(s) forgotten (`forgot`): the receiver refuses wraps from them, and asks its person first."""
     header = _rotation_header(from_device, epoch)
     k = _shared_key(a_private, to_public, _ROTATE_INFO)
-    body = json.dumps({"epoch": epoch, "key": _key32(key).hex(), "from": from_device},
-                      separators=(",", ":")).encode()
+    body = json.dumps({"epoch": epoch, "key": _key32(key).hex(), "from": from_device,
+                       "forgot": [str(f) for f in forgot]}, separators=(",", ":")).encode()
     return header + crypto.seal(k, body, _rotate_aad(to_device, header))
 
 
-def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1):
+def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False):
     """This device: (epoch, K, from_device) from GET /v1/keys/<self>.
 
     The sender named in the header is looked up in `devices`, this device's LOCAL copy of the
@@ -296,8 +331,13 @@ def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1):
         key = bytes.fromhex(d["key"])
         if d["epoch"] != epoch or d["from"] != sender or len(key) != 32:
             raise ValueError("the body does not match the header")
+        forgot = d.get("forgot", [])
+        if not isinstance(forgot, list) or not all(isinstance(f, str) for f in forgot):
+            raise ValueError("bad list of forgotten devices")
     except (ValueError, KeyError, TypeError) as err:
         raise BadData(f"bad rotation wrap: {err}") from None
+    if details:
+        return {"epoch": epoch, "key": key, "from": sender, "forgot": forgot}
     return epoch, key, sender
 
 

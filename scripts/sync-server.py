@@ -30,6 +30,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -42,7 +43,7 @@ CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ"   # letters only, no I, L, O (easy to rea
 SETUP_LEN, INVITE_LEN = 16, 8
 SETUP_TTL, INVITE_TTL, PAIRING_TTL = 7 * 86400, 600, 1800
 MAX_ACTIVE_INVITES = 20            # per space
-TOKEN_RATE = (120, 60)             # requests, seconds, per token
+TOKEN_RATE = (600, 60)             # requests, seconds, per token (a first sync of a full folder needs many)
 WRONG_PER_ADDRESS = (5, 60)        # wrong codes, seconds, per client address
 WRONG_ALL = (300, 60)              # wrong codes, seconds, all addresses together
 NAME_RE = re.compile(r"[0-9a-f]{32}")
@@ -56,7 +57,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, quota INTEGER NOT NULL,
     seq INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, space TEXT NOT NULL, name TEXT NOT NULL,
-    token_hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, last_seen INTEGER NOT NULL, code_hash TEXT);
+    token_hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, last_seen INTEGER NOT NULL, code_hash TEXT,
+    confirmed INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS codes(hash TEXT PRIMARY KEY, space TEXT NOT NULL, kind TEXT NOT NULL,
     created INTEGER NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, inviter TEXT);
 CREATE TABLE IF NOT EXISTS items(space TEXT NOT NULL, name TEXT NOT NULL, seq INTEGER NOT NULL,
@@ -105,7 +107,10 @@ def bucket(address):
 
 
 def good_text(v, maxlen):
-    return isinstance(v, str) and 1 <= len(v) <= maxlen and not any(ord(c) < 32 or ord(c) == 127 for c in v)
+    """A short name: no control characters (C0, C1) and no invisible or direction-changing ones (Cf: bidi
+    overrides would make a device's name read as another in a notice or a question)."""
+    return isinstance(v, str) and 1 <= len(v) <= maxlen and not any(
+        unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp", "Co", "Cs", "Cn") for c in v)
 
 
 class App:
@@ -120,6 +125,8 @@ class App:
         db = self.db()
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
+        if "confirmed" not in [r[1] for r in db.execute("PRAGMA table_info(devices)")]:  # (a database from before)
+            db.execute("ALTER TABLE devices ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1")
         self.lock = threading.Lock()
         self.token_hits = {}
         self.wrong = {}
@@ -165,6 +172,10 @@ class App:
                        "WHERE kind='invite' AND created + ? <= ?)", (PAIRING_TTL, now))
             db.execute("DELETE FROM codes WHERE kind='invite' AND created + ? <= ?", (PAIRING_TTL, now))
             db.execute("DELETE FROM codes WHERE kind='setup' AND expires < ?", (now,))
+            # A joiner its inviter never confirmed (the pairing was stopped, timed out or declined) goes
+            db.execute("DELETE FROM keys WHERE device IN (SELECT id FROM devices WHERE confirmed=0 AND created + ? <= ?)",
+                       (PAIRING_TTL, now))
+            db.execute("DELETE FROM devices WHERE confirmed=0 AND created + ? <= ?", (PAIRING_TTL, now))
 
     # -- admin -----------------------------------------------------------------------------
     def add_space(self, name, quota):
@@ -246,24 +257,39 @@ class App:
                 return None
             db.execute("UPDATE codes SET used=1 WHERE hash=?", (h,))
             token, device = secrets.token_urlsafe(32), secrets.token_hex(8)
-            db.execute("INSERT INTO devices(id, space, name, token_hash, created, last_seen, code_hash) "
-                       "VALUES(?,?,?,?,?,?,?)",
-                       (device, row[1], name, sha(token), now, now, h if row[2] == "invite" else None))
+            # A device that enrols with an invite may only pair until its inviter confirms it (confirm())
+            db.execute("INSERT INTO devices(id, space, name, token_hash, created, last_seen, code_hash, confirmed) "
+                       "VALUES(?,?,?,?,?,?,?,?)",
+                       (device, row[1], name, sha(token), now, now, h if row[2] == "invite" else None,
+                        0 if row[2] == "invite" else 1))
         return {"space": row[1], "device": device, "token": token}
 
     def auth(self, header):
-        """(device, space, token_hash) for a valid Bearer token, else None."""
+        """(device, space, token_hash, confirmed) for a valid Bearer token, else None."""
         if not header.startswith("Bearer "):
             return None
         th = sha(header[7:].strip())
-        row = self.db().execute("SELECT id, space, token_hash, last_seen FROM devices WHERE token_hash=?",
+        row = self.db().execute("SELECT id, space, token_hash, last_seen, confirmed FROM devices WHERE token_hash=?",
                                 (th,)).fetchone()
         if row is None or not hmac.compare_digest(row[2], th):
             return None
         now = self.now()
         if now - row[3] >= 60:
             self.db().execute("UPDATE devices SET last_seen=? WHERE id=?", (now, row[0]))
-        return row[0], row[1], th
+        return row[0], row[1], th, bool(row[4])
+
+    def confirm(self, space, inviter, device):
+        """The inviter confirms the device that enrolled with its invite: from then on a full member.
+        True, or None (no such waiting device), or False (not this device's inviter)."""
+        with self.tx() as db:
+            row = db.execute("SELECT d.confirmed, c.inviter FROM devices d LEFT JOIN codes c ON c.hash = d.code_hash "
+                             "WHERE d.id=? AND d.space=?", (device, space)).fetchone()
+            if row is None or row[0]:
+                return None
+            if row[1] != inviter:
+                return False
+            db.execute("UPDATE devices SET confirmed=1 WHERE id=? AND space=?", (device, space))
+        return True
 
     def invite(self, space, device):
         self.purge()
@@ -305,9 +331,9 @@ class App:
         return bytes(row[0]) if row else None
 
     def devices(self, space):
-        return [{"device": i, "name": n, "created": c, "last_seen": s} for i, n, c, s in
-                self.db().execute("SELECT id, name, created, last_seen FROM devices WHERE space=? ORDER BY created, id",
-                                  (space,))]
+        return [{"device": i, "name": n, "created": c, "last_seen": s, "confirmed": bool(f)} for i, n, c, s, f in
+                self.db().execute("SELECT id, name, created, last_seen, confirmed FROM devices WHERE space=? "
+                                  "ORDER BY created, id", (space,))]
 
     def forget(self, space, device):
         with self.tx() as db:
@@ -523,10 +549,12 @@ class Handler(BaseHTTPRequestHandler):
         who = self.app.auth(self.headers.get("Authorization", ""))
         if who is None:
             return self.error(401, "unknown token")
-        device, space, th = who
+        device, space, th, confirmed = who
         if self.app.token_limited(th):
             return self.error(429, "too many requests", [("Retry-After", "60")])
         self.device, self.space = device, space
+        if not confirmed and res != "pairing":
+            return self.error(403, "waiting for the inviting device to confirm this one")
         if res == "invite" and not rest:
             return self.invite() if method == "POST" else self.error(405, "method not allowed")
         if res == "changes" and not rest:
@@ -535,6 +563,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, self.app.devices(space)) if method == "GET" else self.error(405, "method not allowed")
         if res == "devices" and len(rest) == 1:
             return self.forget(rest[0]) if method == "DELETE" else self.error(405, "method not allowed")
+        if res == "devices" and len(rest) == 2 and rest[1] == "confirm":
+            return self.confirm(rest[0]) if method == "POST" else self.error(405, "method not allowed")
         if res == "pairing" and len(rest) == 1:
             if method in ("GET", "PUT"):
                 return self.pairing(method, rest[0], q)
@@ -602,6 +632,16 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return self.error(404, "empty")
         self.send_bytes(200, data, "application/octet-stream")
+
+    def confirm(self, dev):
+        if not DEVICE_RE.fullmatch(dev):
+            return self.error(400, "bad device id")
+        done = self.app.confirm(self.space, self.device, dev)
+        if done is None:
+            return self.error(404, "no device of this space waits for confirmation under that id")
+        if done is False:
+            return self.error(403, "only the device that invited it confirms it")
+        self.send_json(200, {"ok": True})
 
     def forget(self, dev):
         if not DEVICE_RE.fullmatch(dev):

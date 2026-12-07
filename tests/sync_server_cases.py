@@ -4,7 +4,7 @@
 Usage: tests/sync_server_cases.py     prints the cases that fail; exit code 1 if any.
 The server runs in a thread of this process on a random port with a temporary data folder and an injected
 clock (no sleeping); nothing is installed and no root is needed. Covers: enrolling (setup code, invite,
-one-time codes, expiry, the wrong-code limit per address, X-Forwarded-For), the 120 requests a minute per
+one-time codes, expiry, the wrong-code limit per address, X-Forwarded-For), the 600 requests a minute per
 token, revoked tokens, space isolation, pairing slot rules, names and sizes (400, 411, 413 before the body,
 507), If-Seq races, changes paging and gone entries, the admin commands, files and logs.
 """
@@ -104,6 +104,26 @@ def run_cases(app, srv, url):
     check("invite is 8 letters, 10 minutes", len(inv) == 8 and exp == int(T[0]) + 600, (inv, exp))
     b = anon.enroll(inv, "phone")
     check("enroll with an invite", b.space == a.space and b.device != a.device)
+    # Until its inviter confirms it, a device enrolled with an invite may only pair (review of 7 Dec, 8)
+    e = raises(C.Refused, b.changes)
+    check("unconfirmed: no changes (403)", isinstance(e, C.Refused) and e.status == 403, e)
+    check("unconfirmed: no devices, no items, no invites", all(isinstance(raises(C.Refused, f), C.Refused) for f in
+                                                              (b.devices, b.invite, lambda: b.get(name_of(1)))))
+    check("unconfirmed: listed as such", [d["confirmed"] for d in a.devices() if d["device"] == b.device] == [False])
+    check("confirm: not by the joiner itself", isinstance(raises(C.Refused, b.confirm, b.device), C.Refused))
+    check("confirm: an unknown id is 404", isinstance(raises(C.NotFound, a.confirm, "%016x" % 7), C.NotFound))
+    a.confirm(b.device)
+    check("confirmed: a full member", b.changes()["items"] == [] and isinstance(b.devices(), list))
+    check("confirm: only once (404 after)", isinstance(raises(C.NotFound, a.confirm, b.device), C.NotFound))
+    inv_x, _ = a.invite()
+    stray = anon.enroll(inv_x, "never-confirmed")
+    T[0] += 1801
+    app.purge()
+    check("unconfirmed: dropped 30 minutes after the invite", all(d["device"] != stray.device for d in a.devices())
+          and isinstance(raises(C.Refused, stray.pairing_get, "a_pub", inv_x), C.Refused))
+    check("names with direction or invisible characters are refused",
+          raw(url, "POST", "/v1/enroll", {"Content-Type": "application/json"},
+              json.dumps({"code": "ABCDEFGH", "name": "phone\u202egpj"}).encode())[0] == 400)
     check("invite is one-time", isinstance(raises(C.Refused, anon.enroll, inv, "x"), C.Refused))
     T[0] += 10
     inv2, _ = a.invite()
@@ -115,7 +135,7 @@ def run_cases(app, srv, url):
     T[0] += 120
     devs = a.devices()
     check("devices lists both", {d["name"] for d in devs} == {"laptop", "phone"}
-          and all(set(d) == {"device", "name", "created", "last_seen"} for d in devs), devs)
+          and all(set(d) == {"device", "name", "created", "last_seen", "confirmed"} for d in devs), devs)
 
     # --- wrong codes: 5 a minute per address ----------------------------------------------------
     T[0] += 120
@@ -266,18 +286,22 @@ def run_cases(app, srv, url):
     check("the /osyr-sync prefix is accepted", raw(url, "GET", "/osyr-sync/v1/devices", {"Authorization": "Bearer " + a.token})[0] == 200)
     check("wrong method is 405", raw(url, "POST", "/v1/changes", {"Authorization": "Bearer " + a.token, "Content-Length": "0"})[0] == 405)
 
-    # --- 120 requests a minute per token ----------------------------------------------------------------
+    # --- 600 requests a minute per token ----------------------------------------------------------------
     T[0] += 120
     codes = []
     t = C.Client(url, a.token)
-    for _ in range(120):
+    for _ in range(S.TOKEN_RATE[0]):
         try:
             t.devices()
             codes.append(200)
         except C.RateLimited:
             codes.append(429)
     e = raises(C.RateLimited, t.devices)
-    check("120 requests a minute, then 429 with Retry-After", codes.count(200) == 120 and e and e.retry_after == 60, (codes.count(200), e))
+    check("600 requests a minute, then 429 with Retry-After", S.TOKEN_RATE[0] == 600 and codes.count(200) == 600
+          and e and e.retry_after == 60, (codes.count(200), e))
+    waited = []
+    patient = C.Client(url, a.token, sleep=lambda s: (waited.append(s), T.__setitem__(0, T[0] + s)), retries_429=3)
+    check("a client that may wait sits out the 429 and goes on", len(patient.devices()) >= 1 and waited == [60], waited)
     T[0] += 61
     check("the limit lifts after the minute", len(t.devices()) >= 1)
 
@@ -314,6 +338,7 @@ def run_cases(app, srv, url):
     k1 = C.Client(url).enroll(kcode, "k1")
     k2inv, _ = k1.invite()
     k2 = C.Client(url).enroll(k2inv, "k2")
+    k1.confirm(k2.device)
     k1.keys_put(k2.device, b"wrapped")
     check("keys: the device reads its own", k2.keys_get(k2.device) == b"wrapped")
     check("keys: nothing waiting is 404", isinstance(raises(C.NotFound, k1.keys_get, k1.device), C.NotFound))

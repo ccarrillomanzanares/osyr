@@ -20,6 +20,9 @@ What it holds:
   devices   this device's LOCAL copy of the last `devices` item it accepted (rotation wraps are checked
             against it, never against one just fetched)
   reseal    {"epoch", "left": [names]}: items still to seal again with a new key (after a rotation)
+  forgotten device ids forgotten (by this device, or named in a key change it accepted): never a sender
+  declined  hashes of key changes the person said no to
+  behind    the highest epoch seen on the server; while it is above this device's own, nothing is sent
 """
 import json
 import os
@@ -46,6 +49,9 @@ class State:
         self.seq = 0
         self.devices = []
         self.reseal = None
+        self.forgotten = []
+        self.declined = []
+        self.behind = 0
         self._changes = 0
         self._saved_at = time.monotonic()
         self.items = {}
@@ -84,6 +90,9 @@ class State:
         st.notices = [n for n in data.get("notices") or [] if isinstance(n, dict)]
         st.devices = [d for d in data.get("devices") or [] if isinstance(d, dict)]
         st.reseal = data.get("reseal") if isinstance(data.get("reseal"), dict) else None
+        st.forgotten = [d for d in data.get("forgotten") or [] if isinstance(d, str)]
+        st.declined = [d for d in data.get("declined") or [] if isinstance(d, str)]
+        st.behind = int(data.get("behind") or 0)
         return st
 
     def save(self):
@@ -92,7 +101,8 @@ class State:
         data = json.dumps({"v": VERSION, "device": self.device, "counter": self.counter, "reserved": self.reserved,
                            "seq": self.seq, "items": self.items, "gone": self.gone, "pending": self.pending,
                            "manifests": self.manifests, "notices": self.notices, "devices": self.devices,
-                           "reseal": self.reseal},
+                           "reseal": self.reseal, "forgotten": self.forgotten, "declined": self.declined,
+                           "behind": self.behind},
                           ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         tmp = f"{self.path}.{secrets.token_hex(6)}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)

@@ -3,7 +3,8 @@
 The plan and Carlos's decisions: osyr-mobile's `docs/SYNC-PLAN.md`
 (github.com/ccarrillomanzanares/osyr-mobile). In short: every device connects out to a small service on the
 person's server; everything is encrypted on the device before it leaves and the server cannot read it; 2 GB per
-person; on a conflict both versions are kept; the mail password is never synced; deletion marks kept 30 days.
+person; on a conflict both versions are kept; the mail password is never synced; deletion marks are kept for ever
+(sealed, tiny; the review of 7 Dec 2026: a server that can delete items can make every device delete its data).
 This file is the contract between the pieces. Branch `sync` of OSYR; nothing of it is merged into main or
 installed on a server without Carlos's word.
 
@@ -65,27 +66,45 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
   trying keys until they do (6 digits alone fall to about a million tries, seconds of work).
   1. A: `POST /v1/invite` → code (8 letters, 10 minutes). A shows the server URL and the code (text and QR).
      A posts nothing yet.
-  2. B: `POST /v1/enroll` with the code → token; B makes its key pair and puts in slot `b_commit`
-     `commit(b_pub) = sha256(b"osyr-sync commit" || b_pub)` (32 bytes). Not `b_pub` yet.
-  3. A: reads `b_commit` (waits until it is there), keeps it, and only then puts its public key in slot `a_pub`.
-  4. B: reads `a_pub`, and only then puts `b_pub` in slot `b_pub`.
-  5. A: reads `b_pub`; if `sha256(b"osyr-sync commit" || b_pub)` is not the `b_commit` it kept
-     (`check_commit`), A stops the pairing and says the server changed a key. A slot that changes after it
-     was read (a second `b_commit`, `a_pub` or `b_pub`) also stops it.
-  6. Both show the **check digits**: 6 digits from `sha256(b"osyr-sync check" || a_pub || b_pub)` (first 4 bytes,
-     big endian, mod 10^6, zero-padded), each with the keys it has. The person sees they are the same on both
+  2. B: `POST /v1/enroll` with the code → token and device id B; B makes its key pair and puts in slot `b_commit`
+     `commit(b_pub, B) = sha256(b"osyr-sync commit v2" || len(B) (2 bytes) || B || b_pub)` (32 bytes): its key
+     and its id are fixed now. Not `b_pub` yet.
+  3. A: reads `b_commit` (waits until it is there), keeps it, makes a key pair **for this pairing only** and
+     puts `pairing_slot(a_pub, A) = a_pub || A` in slot `a_pub`. (Not A's long-term key: an earlier pairing
+     showed that one to the server, which could then grind a `b_pub` whose digits match, about 10^6 tries.)
+  4. B: reads `a_pub` and A's id, and only then puts `b_pub || B` in slot `b_pub`.
+  5. A: reads `b_pub` and B; it stops the pairing (the server changed a key or a device) if `check_commit`
+     fails, if `b_commit` changed, if B is a device it already knows (itself or one in its `devices`), or if B
+     is not in the server's device list.
+  6. Both show the **check digits**: 6 digits from
+     `sha256(b"osyr-sync check v2" || len(A) || A || a_pub || len(B) || B || b_pub)` (first 4 bytes, big endian,
+     mod 10^6, zero-padded), each with the keys and ids it has. The person sees they are the same on both
      screens and says yes on A.
-  7. A puts in slot `wrap`: `seal(hkdf(x25519(a_priv, b_pub), b"osyr-sync wrap v1"), json{K by epoch, name key},
-     aad = b"osyr-sync wrap" || a_pub || b_pub)`; A adds B to the `devices` item. B opens it.
+  7. A puts in slot `wrap`: `seal(hkdf(x25519(a_priv_pairing, b_pub), b"osyr-sync wrap v1"), json{K by epoch,
+     name key}, aad = b"osyr-sync wrap" || a_pub || b_pub)`; A confirms B on the server
+     (`POST /v1/devices/B/confirm`) and adds B, with `b_pub`, to the `devices` item. B opens the wrap.
+  8. B syncs nothing until the `devices` item lists B with its own public key (until then the server could have
+     handed it into someone else's space).
+  Stopped any other way (a no, a timeout, Ctrl+C), A forgets B on the server; a joiner that never said who it is
+  stays unconfirmed (pairing rights only) and the server drops it 30 minutes after the invite.
 - **Forgetting a device** D (from device A): `DELETE /v1/devices/D` (the server refuses D at once); A makes a new
   `K'` with epoch+1, and for each other device X in `devices`: `PUT /v1/keys/X` =
-  `header || seal(hkdf(x25519(a_priv, X.public), b"osyr-sync rotate v1"), json{epoch, key: hex K', from: A}, aad)`,
+  `header || seal(hkdf(x25519(a_priv, X.public), b"osyr-sync rotate v1"), json{epoch, key: hex K', from: A,
+  forgot: [D]}, aad)`,
   with the clear `header = len(A) (2 bytes, big endian) || A (UTF-8) || epoch (4 bytes, big endian)` and
   `aad = b"osyr-sync rotate" || len(X) (2 bytes) || X (UTF-8) || header`; the body must agree with the header.
   A removes D from `devices` and seals the `devices` item again with `K'` first, then every other item.
   Each device, at the start of its next cycle (before reading items), reads `GET /v1/keys/<self>`, takes the
-  sender from the header, looks up its public key in its **local** copy of `devices` (a sender not in it, or
-  itself, is refused), and opens the wrap with its private key; an epoch not above the one it knows is ignored.
+  sender from the header, looks up its public key in its **local** copy of `devices` (a sender not in it,
+  itself, or one it knows as forgotten is refused), and opens the wrap with its private key; an epoch below the
+  one it knows is ignored. A wrap that names no forgotten device, or names this one, is refused. Then the
+  **person's yes**: "'A' forgot 'D' and sends a new key. Accept it?" — asked by `osyr sync now` in a terminal;
+  the timer cannot ask, so it only warns and waits (and sends nothing meanwhile). A no is remembered for that
+  wrap. The devices named in `forgot` are kept as forgotten: never a sender again. Two different keys for one
+  epoch raise an alarm and change nothing. (A forgotten device still holds the old `K` and, with the server's
+  help, could put a wrap of its own; the yes, with its name in the question, is the guard.)
+- **A device behind**: a device that sees a wrap or a blob with an epoch above its own sends nothing (its changes
+  wait) until it has that key: it would otherwise keep sealing with the key the forgotten device has.
 - **Known limit**: the name key does not rotate, so a forgotten device can still compute item names. That tells it
   only which items exist (metadata, not content), and only if it could still see the server's list, which its
   refused token stops; the server sees the same names anyway.
@@ -146,6 +165,7 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 | `PUT /v1/pairing/<slot>` / `GET`, header `X-Pair-Code: <invite code>` | slots `a_pub`, `b_pub`, `wrap` (≤ 4 KiB each) and `b_commit` (≤ 64 bytes; the server only stores it); only the inviter's and the enrolled joiner's tokens, both may read all, only the inviter writes `a_pub` and `wrap`, only the joiner writes `b_pub` and `b_commit` (403 otherwise); in the order of section 2; **write-once**: a second PUT to a filled slot is 409; gone 30 minutes after the invite |
 | `GET /v1/devices` | → `[{device, name, created, last_seen}]` |
 | `DELETE /v1/devices/<device>` | its token refused from then on |
+| `POST /v1/devices/<device>/confirm` | only the device that made the invite the other enrolled with; 404 for an unknown or already confirmed device, 403 for anyone else. Until then a device enrolled with an invite may use only the pairing slots (403 "waiting for the inviting device to confirm this one" otherwise); unconfirmed devices are dropped 30 minutes after the invite |
 | `GET /v1/changes?since=<seq>&limit=<n≤1000>` | → `{seq, more, items: [{name, seq, size, gone}]}` in seq order; `seq` grows by one per write in the space |
 | `GET /v1/items/<name>` | → the bytes, header `X-Seq`; 404 |
 | `PUT /v1/items/<name>` | header `If-Seq` (0 = must be new) → `{seq}`; 409 `{seq}` if it changed meanwhile; 413 over 64 MiB; 507 over the space's quota |
@@ -153,7 +173,9 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 | `PUT/GET /v1/keys/<device>` | ≤ 4 KiB, the rotation wrap for that device |
 
 - Names: `[0-9a-f]{32}`; anything else 400. Bodies over their limit: 413 before reading them.
-- 120 requests a minute per token (429). Spaces: `/var/lib/osyr-sync/` (one sqlite database for tokens,
+- 600 requests a minute per token (429 with Retry-After; the devices' client waits it out, up to 3 times).
+  Device names: at most 64 characters, no control, invisible, direction-changing or private-use characters
+  (400); the devices also clean names to 40 characters before any notice or question. Spaces: `/var/lib/osyr-sync/` (one sqlite database for tokens,
   codes, seq and metadata; item files written atomically, 0600).
 - `sync-server.py add-space <name> [--quota 2G]` prints the setup code; `list-spaces`; `remove-space`. Run by
   the server's administrator, never over HTTP.
@@ -237,15 +259,25 @@ The invite code travels in a header, so Apache's access log does not hold it. An
   last sync, else it is a conflict; **concurrent** → conflict.
 - **Conflicts** (Carlos: nothing lost): note or document → the local one stays, the other is written beside it
   as `<name> (from <device name>).<ext>`, a new item, and the next turn of the assistant says so; agenda event →
-  the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; an event's `at` is
+  the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; an edit beats a
+  deletion, on either side; an event's `at` is
   its own `LAST-MODIFIED`, else its `DTSTAMP`, else the time agenda.ics was written; memory notes →
   both kept; conversations are written by one device, and if they meet anyway both are kept.
 - **Old epochs**: after a rotation an item still sealed with an older epoch (not yet sealed again) is accepted
   only if its `vv` is not newer than the one already known; anything newer must come at the current epoch.
-- **Deletions**: an item `deleted: true` (no data), kept 30 days, then `DELETE`d (by any device that sees it
-  that old). A device that was away does not bring a deleted note back: within 30 days it gets the mark; after,
-  the server's `gone` entry (kept for ever) deletes its unchanged copy. A copy changed meanwhile is sent again
-  (an edit beats a deletion).
+  A device seals an old-epoch item again only when its `vv` and `by` are the ones it already knows (so it never
+  launders a forged item into the new key). `manifest` items from an old epoch are ignored.
+- **Dispatch by name**: only the `devices` item's own name (`item_name("devices", "all")`) is read as the list of
+  devices; a `devices` kind under any other name is refused. An item that does not open or parse (bad JSON,
+  nesting too deep, not an object) is left out alone: the cycle goes on.
+- **Deletions**: only a sealed item `deleted: true` (no data) deletes anything, and it is **kept for ever**: no
+  device `DELETE`s items (a device that was away a year still gets the mark). A bare `gone` entry is the
+  server's word alone: it never deletes local data; the device sends the item again. A copy changed meanwhile is
+  sent again (an edit beats a deletion). What a deletion takes away is kept: notes and documents in their
+  `.trash`, conversations in `chats/.trash/`, memory notes in `memory-trash.json` (0600, never read by the
+  assistant).
+- **Never a deletion**: a file that is there but not read (over 47 MiB, unreadable, not a regular file) is
+  skipped with a warning and never taken as deleted on the other devices.
 - **Missing items**: each device keeps a `manifest` item (id = its device) listing `name → its own counter` of
   every item it last wrote; a reader finding one missing or older says "the server is holding back items" (does
   not stop).
@@ -275,11 +307,14 @@ The invite code travels in a header, so Apache's access log does not hold it. An
 
 `osyr sync on <server-url> <setup-code> [--name N]` (the first device: enrol, `SyncKeys.new()`, the `devices`
 item with itself), `osyr sync add` (the inviter's side of pairing: the code as text and, with `qrencode`, a QR
-code; waits for `b_commit`, puts `a_pub`, reads `b_pub`, `check_commit`, shows the 6 digits and asks yes/no in the
-terminal, puts the wrap, adds the new device to `devices`; the new device's id is the newest one on
-`GET /v1/devices` that is not in the local `devices` copy), `osyr sync join <server-url> <code> [--name N]` (the
-joiner's side: `b_commit`, then `b_pub` after `a_pub`, the digits, the wrap, a first cycle once the `devices` item
-names it), `osyr sync now`, `osyr sync devices`, `osyr sync forget <name>` (asks yes/no; `DELETE` the device,
+code; waits for `b_commit`, puts a pairing-only `a_pub`, reads `b_pub` with B's id, `check_commit`, shows the 6 digits and asks yes/no in the
+terminal, puts the wrap, confirms the new device on the server and adds it to `devices`; the new device's id is
+the one it committed to in `b_commit`; stopped any other way, it forgets that device on the server),
+`osyr sync join <server-url> <code> [--name N]` (the joiner's side: `b_commit`, then `b_pub` after `a_pub`, the
+digits, the wrap, a first cycle once the `devices` item names it with its own key), `osyr sync now` (asks yes/no in
+the terminal for a key change from another device; the timer cannot ask: it warns and waits),
+`osyr sync devices` (also shows devices the server has that are not in the local list, and unconfirmed ones),
+`osyr sync forget <name>` (also finds devices only the server has; asks yes/no; `DELETE` the device,
 `rotate()` and save the keys first, a wrap to every other device of the local `devices` copy, `devices` without
 it, then every item sealed again; a forget cut halfway is finished by the next `osyr sync now`), `osyr sync off`
 (asks yes/no; the server forgets the device; keys.json and state.json are deleted, the files stay).

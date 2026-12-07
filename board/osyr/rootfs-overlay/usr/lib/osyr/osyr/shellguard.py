@@ -1636,7 +1636,7 @@ def resolvectl(args, said):
 # person, may give it.
 # The person's sync (osyr sync, its code run some other way, its timer and service)
 SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|from\s+osyr\s+import\s+sync\b"
-                      r"|\bosyr-sync\.(timer|service)\b")
+                      r"|\bosyr-sync(\.(timer|service))?(?![\w.-])")
 FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
 
 

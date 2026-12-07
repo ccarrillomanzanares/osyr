@@ -74,7 +74,7 @@ class Account:
 
     def client(self):
         from .client import Client
-        return Client(self.me.server, self.me.token)
+        return Client(self.me.server, self.me.token, retries_429=3)
 
     def state(self):
         from .state import State
@@ -91,17 +91,31 @@ class Account:
                                     S.ChatsSource(os.path.join(data, "chats")),
                                     S.MemorySource(os.path.join(data, "memory.json")))}
 
-    def engine(self, st=None, client=None):
+    def engine(self, st=None, client=None, approve=None):
         from .engine import Engine
         st = st or self.state()
         return Engine(st, self.sources(), self.keys, client or self.client(), self.name(st), None, self.clock,
-                      device=self.me, save_keys=self.save_keys)
+                      device=self.me, save_keys=self.save_keys, approve=approve)
 
     def name(self, st=None):
         for d in (st.devices if st else []):
             if d.get("device") == self.me.device:
                 return d.get("name")
         return socket.gethostname()
+
+
+def S_clean(name):
+    from .engine import clean_name
+    return clean_name(name)
+
+
+def terminal_approve(ask=input):
+    """The person's yes to a key change, asked in the terminal; None (wait) when there is no terminal."""
+    def approve(question):
+        if ask is input and not (sys.stdin.isatty() and sys.stdout.isatty()):
+            return None
+        return ask(question + " [y/N] ").strip().lower() in YES
+    return approve
 
 
 def entry(me, name, added_by, at):
@@ -161,9 +175,13 @@ def on(server, code, name=None, acc=None, out=print):
 
 
 def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=True):
-    """The inviter's side of pairing (section 2): code, b_commit, a_pub, b_pub, the 6 digits, the yes, the wrap."""
-    from . import keys
-    from .client import NotFound
+    """The inviter's side of pairing (section 2): code; b_commit (B's key and id, committed); then a_pub (a key
+    pair made for this pairing only: a long-lived one, seen in an earlier pairing, would let the server grind
+    a key whose digits match); b_pub with B's id; the 6 digits over both keys and both ids; the yes; the wrap;
+    B confirmed on the server and added to the devices list. Stopped any other way (no, timeout, Ctrl+C), the
+    device that enrolled with the code is forgotten by the server: it was never given the keys."""
+    from . import crypto, keys
+    from .client import NotFound, SyncError
     acc = (acc or Account()).load()
     c = acc.client()
     st = acc.state()
@@ -173,54 +191,66 @@ def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=Tru
     if show_qr and shutil.which("qrencode"):
         subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", line])
     out("Waiting for the other device... (Ctrl+C to cancel)")
-    b_commit = poll(c, "b_commit", code, wait, sleep, NotFound)
-    known = {d.get("device") for d in st.devices} | {acc.me.device}
-    new = [d for d in c.devices() if d["device"] not in known]
-    if not new:
-        raise Stop("SYNC_PAIR_LOST", "The new device is not on the server's list: run osyr sync add again.")
-    b = max(new, key=lambda d: (d.get("created") or 0, d["device"]))  # (the one that just enrolled)
-
-    def stop(code_, text):
+    b_id, done = None, False
+    try:
+        b_commit = poll(c, "b_commit", code, wait, sleep, NotFound)
+        a_private, a_public = crypto.x25519_keypair()  # for this pairing only
+        c.pairing_put("a_pub", code, keys.pairing_slot(a_public, acc.me.device))
         try:
-            c.forget(b["device"])  # its token is refused from now on: it was never given the keys
-        except NotFound:
-            pass
-        raise Stop(code_, text)
-    c.pairing_put("a_pub", code, acc.me.public)
-    b_pub = poll(c, "b_pub", code, wait, sleep, NotFound)
-    if poll(c, "b_commit", code, 0, sleep, NotFound) != b_commit or not keys.check_commit(b_commit, b_pub):
-        stop("SYNC_PAIR_TAMPERED", "The server changed a key during the pairing: stopped, nothing was handed "
-                                   "over. Tell whoever runs the server.")
-    digits = keys.check_digits(acc.me.public, b_pub)
-    out(f"\nCheck digits:  {digits[:3]} {digits[3:]}\n")
-    answer = ask(f"Does '{b.get('name')}' show the same 6 digits? [y/N] ").strip().lower()
-    if answer not in YES:
-        stop("SYNC_PAIR_DECLINED", "Not the same digits: stopped, nothing was handed over.")
-    c.pairing_put("wrap", code, keys.wrap_for_pairing(acc.keys, acc.me.private, acc.me.public, b_pub))
-    eng = acc.engine(st, c)
-    eng.write_devices(lambda entries: [e for e in entries if e["device"] != b["device"]]
-                      + [{"device": b["device"], "name": b.get("name") or b["device"][:8], "public": b_pub.hex(),
-                          "added_by": acc.me.device, "at": int(acc.clock())}])
-    out(f"Added '{b.get('name')}'. It syncs from now on.")
-    return b
+            b_pub, b_id = keys.read_pairing_slot(poll(c, "b_pub", code, wait, sleep, NotFound))
+        except keys.BadData:
+            raise Stop("SYNC_PAIR_TAMPERED", "The other side sent something that is not a key: stopped.") from None
+        known = {d.get("device") for d in st.devices} | {acc.me.device}
+        listed = {d["device"]: d for d in c.devices()}
+        if (poll(c, "b_commit", code, 0, sleep, NotFound) != b_commit
+                or not keys.check_commit(b_commit, b_pub, b_id) or b_id in known or b_id not in listed):
+            raise Stop("SYNC_PAIR_TAMPERED", "The server changed a key or a device during the pairing: stopped, "
+                                             "nothing was handed over. Tell whoever runs the server.")
+        b_name = S_clean(listed[b_id].get("name") or b_id[:8])
+        digits = keys.check_digits(a_public, b_pub, acc.me.device, b_id)
+        out(f"\nCheck digits:  {digits[:3]} {digits[3:]}\n")
+        answer = ask(f"Does '{b_name}' show the same 6 digits? [y/N] ").strip().lower()
+        if answer not in YES:
+            raise Stop("SYNC_PAIR_DECLINED", "Not the same digits: stopped, nothing was handed over.")
+        c.pairing_put("wrap", code, keys.wrap_for_pairing(acc.keys, a_private, a_public, b_pub))
+        c.confirm(b_id)
+        eng = acc.engine(st, c)
+        eng.write_devices(lambda entries: [e for e in entries if e["device"] != b_id]
+                          + [{"device": b_id, "name": b_name, "public": b_pub.hex(),
+                              "added_by": acc.me.device, "at": int(acc.clock())}])
+        done = True
+    finally:
+        if not done:
+            # The device that enrolled with this code (if it said who it is) is refused from now on; one that
+            # never did is dropped by the server 30 minutes after the invite, unconfirmed
+            for d in ([b_id] if b_id else []):
+                try:
+                    c.forget(d)
+                except (NotFound, SyncError):
+                    pass
+    out(f"Added '{b_name}'. It syncs from now on.")
+    return {"device": b_id, "name": b_name}
 
 
 def join(server, code, name=None, acc=None, out=print, sleep=time.sleep, wait=WAIT, settle=JOIN_SETTLE):
     """The joiner's side of pairing: b_commit, then (after a_pub) b_pub, the digits, the wrap; then a first sync."""
     from . import keys
-    from .client import Client, NotFound
+    from .client import Client, NotFound, Refused as ServerRefused
     acc = acc or Account()
     if acc.exists():
         raise Stop("SYNC_ALREADY_ON", "Sync is already on for this device (osyr sync off first).")
     name = name or socket.gethostname()
-    c = Client(server).enroll(code, name)
+    c = Client(server, retries_429=3).enroll(code, name)
     acc.me = keys.Device.new(c.device, c.token, server.rstrip("/"))
     keys.save_state(None, acc.me, acc.dir)
-    c.pairing_put("b_commit", code, keys.commit(acc.me.public))
+    c.pairing_put("b_commit", code, keys.commit(acc.me.public, acc.me.device))  # this key and this id, fixed now
     out("Waiting for the other device...")
-    a_pub = poll(c, "a_pub", code, wait, sleep, NotFound)
-    c.pairing_put("b_pub", code, acc.me.public)
-    digits = keys.check_digits(a_pub, acc.me.public)
+    try:
+        a_pub, a_id = keys.read_pairing_slot(poll(c, "a_pub", code, wait, sleep, NotFound))
+    except keys.BadData:
+        raise Stop("SYNC_PAIR_TAMPERED", "The other side sent something that is not a key: stopped.") from None
+    c.pairing_put("b_pub", code, keys.pairing_slot(acc.me.public, acc.me.device))
+    digits = keys.check_digits(a_pub, acc.me.public, a_id, acc.me.device)
     out(f"\nCheck digits:  {digits[:3]} {digits[3:]}\n\nSay yes on the other device only if it shows the same.")
     wrap = poll(c, "wrap", code, wait, sleep, NotFound)
     acc.keys = keys.unwrap_pairing(wrap, acc.me.private, acc.me.public, a_pub)
@@ -228,10 +258,19 @@ def join(server, code, name=None, acc=None, out=print, sleep=time.sleep, wait=WA
     st = acc.state()
     eng = acc.engine(st, c)
     end = time.monotonic() + settle
-    while True:  # the inviter writes the devices list right after the wrap
-        r = eng.cycle()
-        if any(d.get("device") == acc.me.device for d in st.devices) or time.monotonic() >= end:
+    while True:  # the inviter confirms this device and writes the devices list right after the wrap
+        try:
+            listed = eng.member()
+        except ServerRefused as e:
+            if getattr(e, "status", 0) != 403 or time.monotonic() >= end:
+                raise
+            listed = False  # (not confirmed yet)
+        if listed:
+            r = eng.cycle()
             break
+        if time.monotonic() >= end:
+            raise Stop("SYNC_NOT_LISTED", "The other device did not add this one to the list of devices with this "
+                                          "device's own key: not syncing. Run osyr sync off, then join again.")
         sleep(1)
     out(f"Joined as '{name}'.\n" + report_text(r))
     out(TIMER_HINT)
@@ -251,18 +290,19 @@ def finish_rotation(acc, st, eng, out=print):
         if d["device"] in (acc.me.device, rot["forget"]) or d["device"] in rot.get("done", []):
             continue
         c.keys_put(d["device"], keys.wrap_rotation(acc.me.private, d["device"], bytes.fromhex(d["public"]),
-                                                   acc.me.device, epoch, key))
+                                                   acc.me.device, epoch, key, forgot=[rot["forget"]]))
         rot.setdefault("done", []).append(d["device"])
         st.reseal = {"rotation": rot}
         st.save()
+    st.forgotten = sorted(set(st.forgotten) | {rot["forget"]})
     eng.write_devices(lambda entries: [e for e in entries if e["device"] != rot["forget"]])
     eng.start_reseal()
 
 
-def now(acc=None, out=print):
+def now(acc=None, out=print, ask=input):
     acc = (acc or Account()).load()
     st = acc.state()
-    eng = acc.engine(st)
+    eng = acc.engine(st, approve=terminal_approve(ask))
     finish_rotation(acc, st, eng, out)
     r = eng.cycle()
     out(report_text(r))
@@ -277,15 +317,20 @@ def devices(acc=None, out=print):
     for d in listed:
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(d.get("last_seen") or 0)) if d.get("last_seen") else "never"
         me = "  (this one)" if d["device"] == acc.me.device else ""
-        out(f"{names.get(d['device']) or d.get('name')}  last seen {when}{me}")
+        odd = "" if d["device"] in names else ("  (waiting to be confirmed)" if not d.get("confirmed", True)
+                                                else "  (NOT in this device's list: forget it if you do not know it)")
+        out(f"{S_clean(names.get(d['device']) or d.get('name'))}  last seen {when}{me}{odd}")
     return listed
 
 
-def find_device(st, me, said):
+def find_device(st, me, said, server_list=()):
+    """The device to forget: from the local devices list, or one the server has that is not in it (a joiner that
+    never finished, or a device added behind this one's back)."""
     said = said.strip()
-    hits = [d for d in st.devices if d.get("name") == said or d.get("device") == said]
+    pool = list(st.devices) + [d for d in server_list if d["device"] not in {x.get("device") for x in st.devices}]
+    hits = [d for d in pool if d.get("name") == said or d.get("device") == said]
     if not hits:
-        hits = [d for d in st.devices if said and (d.get("name") or "").lower() == said.lower()]
+        hits = [d for d in pool if said and (d.get("name") or "").lower() == said.lower()]
     if len(hits) != 1:
         raise Stop("SYNC_NO_SUCH_DEVICE", f"No single device called '{said}': see osyr sync devices.")
     if hits[0]["device"] == me:
@@ -298,11 +343,11 @@ def forget(said, acc=None, out=print, ask=input):
     from .client import NotFound
     acc = (acc or Account()).load()
     st = acc.state()
-    d = find_device(st, acc.me.device, said)
-    answer = ask(f"Forget '{d.get('name')}'? It will no longer sync, and the other devices change keys. [y/N] ")
+    c = acc.client()
+    d = find_device(st, acc.me.device, said, c.devices())
+    answer = ask(f"Forget '{S_clean(d.get('name'))}'? It will no longer sync, and the other devices change keys. [y/N] ")
     if answer.strip().lower() not in YES:
         raise Stop("SYNC_DECLINED", "Nothing was changed.")
-    c = acc.client()
     try:
         c.forget(d["device"])
     except NotFound:
@@ -385,6 +430,8 @@ def run(args):
         return fail("SYNC_SERVER", text=f"Sync failed: {e}")
     except Unavailable as e:
         return fail("SYNC_NO_CRYPTO", text=f"No usable libcrypto on this system: {e}")
+    except (Exception, RecursionError) as e:  # the last resort: one bad item or answer never ends in a traceback
+        return fail("SYNC_FAILED", text=f"Sync stopped: {type(e).__name__}. It is tried again at the next sync.")
     return Result(True, "OK", {})
 
 

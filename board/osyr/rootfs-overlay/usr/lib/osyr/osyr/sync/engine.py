@@ -11,8 +11,9 @@ Conflicts (Carlos: nothing lost): note, document, conversation -> the local one 
 beside it as "<name> (from <device>).<ext>", a new item, and a notice is kept for the assistant's next turn;
 agenda event -> the later `at` wins (equal: the higher device id), the other goes to the Agenda's .versions;
 memory notes -> both kept. An edit always beats a deletion.
-Deletion marks are kept 30 days, then DELETEd on the server; a `gone` entry deletes the local copy if it was not
-changed since (else it is sent again as new): a device that was away does not bring a deleted note back.
+Deletions travel only as sealed deletion marks (deleted: true), kept for ever (they are tiny): a device that was
+away does not bring a deleted note back. A bare `gone` entry is the server's word alone: it never deletes local
+data; the item is sent again.
 Each device keeps a `manifest` item (id = its device id): {name: its own counter} of every item it wrote; a
 reader that has something older says "the server is holding back items".
 Keys (section 2): at the start of each cycle the rotation wrap waiting for this device is read and opened with
@@ -45,10 +46,10 @@ import hashlib
 import json
 import sys
 import time
+import unicodedata
 
 from .sources import Busy, Refused, MAX_CONTENT
 
-KEEP_DELETED = 30 * 86400        # seconds a deletion mark is kept on the server
 MAX_BLOB = 64 * 1024 * 1024      # the server's limit of one item
 MAX_ATTEMPTS = 4                 # 409 -> merge -> send again, at most this many times per item
 PAGE = 1000
@@ -57,6 +58,10 @@ FOREIGN_KINDS = ("devices",)     # items of keys.py: kept track of, never writte
 
 
 class _Never(Exception):
+    pass
+
+
+class _Skip(Exception):
     pass
 
 
@@ -83,6 +88,15 @@ def vmax(a, b):
     return {k: max(a.get(k, 0), b.get(k, 0)) for k in set(a) | set(b)}
 
 
+def clean_name(name, limit=40):
+    """A device's name as it may be shown in a notice or a question: no control, invisible or direction-
+    changing characters, one line, at most `limit` characters."""
+    text = "".join(" " if unicodedata.category(c) in ("Zl", "Zp") else c for c in str(name or "")
+                   if unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs", "Cn"))
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+
+
 class Item:
     """An item as opened from the server (old: sealed with an epoch older than the current one)."""
     __slots__ = ("kind", "id", "vv", "deleted", "at", "by", "meta", "data", "old")
@@ -104,7 +118,7 @@ def valid_devices(entries):
 
 class Engine:
     def __init__(self, state, sources, sealer, client, device_name=None, devices_names_lookup=None, clock=None,
-                 device=None, save_keys=None):
+                 device=None, save_keys=None, approve=None):
         self.state = state
         self.sources = sources
         self.sealer = sealer
@@ -119,6 +133,8 @@ class Engine:
         self.kmod = sys.modules.get(type(sealer).__module__)
         self.me = device                      # keys.Device: this device's key pair
         self.save_keys = save_keys or (lambda: None)
+        # approve(question) -> True / False / None (cannot ask now: a timer): a key change needs the person's yes
+        self.approve = approve
         self.report = {"sent": 0, "received": 0, "conflicts": [], "deleted": 0, "warnings": []}
 
     # --- The cycle ----------------------------------------------------------------------------
@@ -127,14 +143,18 @@ class Engine:
         self.report = {"sent": 0, "received": 0, "conflicts": [], "deleted": 0, "warnings": []}
         try:
             self.take_rotation()
+            if not self.member():
+                return self.report
             self.reseal()
+            if (self.state.item(self.devices_name()) or {}).get("dirty") and self.state.devices \
+                    and self.sending_allowed():
+                self.write_devices(lambda entries: entries or list(self.state.devices))
             self.up()
             for name in list(self.state.pending):  # what could not be written last time
                 self.state.pending.remove(name)
                 self.state.touch()
                 self.down_one(name, None, False)
             self.down()
-            self.expire()
             self.send_manifest()
             self.check_manifests()
         finally:
@@ -147,7 +167,33 @@ class Engine:
 
     def who(self, device):
         mine = next((d.get("name") for d in self.state.devices if d.get("device") == device), None)
-        return mine or self.names(device) or str(device)[:8]
+        return clean_name(mine or self.names(device) or str(device)[:8])
+
+    def member(self):
+        """This device is in the devices list with its own public key (a new device waits for it before it
+        syncs: until then the server could have handed it someone else's space). Without keys (tests with a
+        fake sealer), always."""
+        if self.me is None:
+            return True
+        mine = self.me.public.hex()
+
+        def listed():
+            return any(d.get("device") == self.device and d.get("public") == mine for d in self.state.devices)
+        if not listed():
+            got = self.fetch(self.devices_name())
+            if got is not None and got[0] is not None:
+                self.take_devices(self.devices_name(), got[0], got[1])
+        if listed():
+            return True
+        self.warn("this device is not (yet) in the list of devices with its own key: not syncing")
+        return False
+
+    def sending_allowed(self):
+        if self.state.behind > self.epoch:
+            self.warn("the other devices use a newer key this device has not been given: nothing is sent until "
+                      "it has (osyr sync now, in a terminal)")
+            return False
+        return True
 
     @property
     def epoch(self):
@@ -171,6 +217,8 @@ class Engine:
             except (Refused, Busy, OSError) as e:
                 self.warn(f"{kind}: not synced this time ({e})")
                 continue
+            for iid in sorted(getattr(src, "skipped", ()) or ()):
+                self.warn(f"{kind} {iid}: too big or cannot be read: not synced (and not deleted elsewhere)")
             for iid, entry in (listing or {}).items():
                 if not src.valid_id(iid):
                     continue
@@ -184,6 +232,8 @@ class Engine:
                 continue  # no folder: nothing is taken as deleted
             for name, s in list(self.state.of_kind(kind).items()):
                 if not s.get("deleted") and s.get("id") not in listing:
+                    if s["id"] in (getattr(src, "skipped", ()) or ()) or (hasattr(src, "exists") and src.exists(s["id"])):
+                        continue  # there, but not read: never a deletion
                     self.push_safe(name, kind, s["id"])
 
     def push_safe(self, name, kind, iid):
@@ -194,6 +244,8 @@ class Engine:
 
     def push(self, name, kind, iid, attempt=0, base_vv=None, if_seq=None):
         """Sends the local version (or a deletion mark, when it is not there) over what the server has."""
+        if not self.sending_allowed():
+            return self.mark_dirty(name, kind, iid, (self.state.item(name) or {}).get("vv") or {})
         s = self.state.item(name) or {}
         entry = self.sources[kind].read(iid)
         vv = dict(s.get("vv") or {}) if base_vv is None else dict(base_vv)
@@ -259,7 +311,12 @@ class Engine:
             else:
                 plaintext = self.sealer.open_item(name, blob)
             item = self.parse(name, plaintext)
-        except (self.BadData, ValueError, KeyError, TypeError):
+        except Exception:  # (BadData, bad JSON, a RecursionError from deep nesting...: this item only)
+            if self.blob_epoch(blob) > self.epoch:  # sealed with a key not given yet: fetched again once it is
+                self.state.behind = max(self.state.behind, self.blob_epoch(blob))
+                if name not in self.state.pending:
+                    self.state.pending.append(name)
+                self.state.touch()
             self.warn("an item from the server could not be opened: left out")
             return None, seq
         item.old = self.blob_epoch(blob) < self.epoch
@@ -270,6 +327,8 @@ class Engine:
 
     def parse(self, name, plaintext):
         d = json.loads(plaintext.decode("utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError("not an item")
         it = Item()
         it.kind, it.id, it.vv = d["kind"], d["id"], d["vv"]
         it.deleted, it.at, it.by, it.meta = d.get("deleted"), d.get("at"), d.get("by"), d.get("meta") or {}
@@ -320,13 +379,18 @@ class Engine:
         if remote is None:
             return
         try:
-            if remote.kind == "manifest":
-                return self.take_manifest(name, remote, rseq)
-            if remote.kind == "devices":
+            # By name: only the devices item's own name reaches take_devices; a manifest only at the current epoch
+            if name == self.devices_name() or remote.kind == "devices":
+                if name != self.devices_name() or remote.id != "all":
+                    return self.warn("an item claiming to be a list of devices under another name was refused")
                 return self.take_devices(name, remote, rseq)
+            if remote.kind == "manifest":
+                if remote.old:
+                    return  # (an old key's manifest: a forgotten device could have written it)
+                return self.take_manifest(name, remote, rseq)
             self.merge(name, remote, rseq)
         except (Refused, Busy, OSError) as e:
-            self.warn(f"{remote.kind} {remote.id}: not written here ({e}); tried again next time")
+            self.warn(f"{remote.kind} {clean_name(remote.id, 80)}: not written here ({e}); tried again next time")
             if name not in self.state.pending:
                 self.state.pending.append(name)
                 self.state.touch()
@@ -390,8 +454,13 @@ class Engine:
     def resolve(self, src, iid, local, remote, s):
         """A conflict: what each kind keeps (nothing is lost)."""
         kind, who = src.kind, self.who(remote.by)
+        if src.conflict == "later_wins" and remote.deleted:
+            return  # changed here, deleted there: the change stays
+        if src.conflict == "later_wins" and local is None:
+            self.apply(src, iid, remote)  # deleted here, changed there: the change comes back
+            return
         if src.conflict == "later_wins":
-            local_at = local.meta.get("mtime") if local and local.meta.get("mtime") else self.clock()
+            local_at = local.meta.get("mtime") if local.meta.get("mtime") else self.clock()
             local_at = min(local_at, self.clock())
             remote_wins = (remote.at, remote.by) > (int(local_at), self.device)
             if remote_wins:
@@ -424,38 +493,22 @@ class Engine:
     # --- Deletions ----------------------------------------------------------------------------
 
     def gone(self, name, seq):
+        """A `gone` entry: the server says the item is no more. Nobody deletes items on the server (deletions
+        travel as sealed deletion marks), so it is the server's word alone: local data is never deleted for it,
+        and what this device knows of the item is sent again (over the mark: its seq)."""
         self.state.gone[name] = seq
         self.state.touch()
         s = self.state.item(name)
-        if s is None or s.get("skipped") or s.get("deleted") or s.get("kind") not in self.sources:
-            return self.state.drop_item(name)
-        src = self.sources[s["kind"]]
-        try:
-            local = src.read(s["id"])
-            if local is None:
-                return self.state.drop_item(name)
-            if sha(local.content) == s.get("hash") and not s.get("dirty"):
-                src.delete(s["id"])
-                self.report["deleted"] += 1
-                return self.state.drop_item(name)
-        except (Refused, Busy, OSError) as e:
-            self.warn(f"{s['kind']} {s['id']}: not deleted here ({e})")
+        if s is None:
             return
-        self.state.put_item(name, **{**s, "seq": seq or 0, "dirty": True})  # changed here since: sent again
-
-    def expire(self):
-        now = self.clock()
-        for name, s in list(self.state.items.items()):
-            if not s.get("deleted") or s.get("skipped") or now - (s.get("at") or 0) < KEEP_DELETED:
-                continue
-            try:
-                self.client.delete(name, s.get("seq", 0))
-            except self.Conflict:
-                continue  # written again meanwhile: the down phase brings it
-            except self.NotFound:
-                pass
-            self.state.gone[name] = s.get("seq", 0)
-            self.state.drop_item(name)
+        if s.get("kind") == "manifest" and s.get("id") == self.device:
+            return self.state.put_item(name, **{**s, "seq": seq or 0, "hash": None})  # (sent again at the end)
+        if s.get("kind") == "devices":
+            return self.state.put_item(name, **{**s, "seq": seq or 0, "dirty": True})  # (written again: cycle)
+        if s.get("skipped"):
+            return
+        self.warn("the server dropped items this device has: they are sent again")
+        self.state.put_item(name, **{**s, "seq": seq or 0, "dirty": True})
 
     # --- Manifests ----------------------------------------------------------------------------
 
@@ -535,6 +588,8 @@ class Engine:
             entries = valid_devices(json.loads(remote.data.decode("utf-8")))
         except (UnicodeDecodeError, ValueError):
             return self.warn("the list of devices could not be read")
+        for d in entries:
+            d["name"] = clean_name(d.get("name") or d["device"][:8])
         self.state.devices = entries
         self.state.touch()
         if entries and not any(d["device"] == self.device for d in entries):
@@ -561,7 +616,10 @@ class Engine:
             blob = self.sealer.seal_item(name, json.dumps(item, sort_keys=True).encode("utf-8"))
             try:
                 seq = self.client.put(name, blob, seq)
-            except self.Conflict:
+            except self.Conflict as c:
+                if getattr(c, "seq", None) is not None:  # (gone on the server: written over its mark)
+                    self.state.put_item(name, **{**(self.state.item(name) or {"kind": "devices", "id": "all",
+                                                                              "skipped": True}), "seq": c.seq})
                 continue
             self.state.devices = entries
             self.state.put_item(name, kind="devices", id="all", vv=vv, seq=seq, at=item["at"], by=self.device,
@@ -571,8 +629,10 @@ class Engine:
         raise RuntimeError("the list of devices kept changing on the server")
 
     def take_rotation(self):
-        """A new key from another device: GET /v1/keys/<self>, opened with the sender's public key from the
-        local copy of the devices item; one not above the known epoch is left (it is the last one taken)."""
+        """A new key from another device: GET /v1/keys/<self>. Taken only when the sender is in the LOCAL copy of
+        the devices list and was never named as forgotten, the change names the device(s) it forgets, and the
+        person says yes (approve): a forgotten device, with the server's help, could otherwise hand over a key
+        of its own. Two different keys for one epoch raise the alarm."""
         unwrap = getattr(self.kmod, "unwrap_rotation", None)
         if self.me is None or unwrap is None or not hasattr(self.client, "keys_get"):
             return
@@ -584,25 +644,61 @@ class Engine:
             return
         n = int.from_bytes(blob[:2], "big")
         said = int.from_bytes(blob[2 + n:6 + n], "big") if len(blob) >= 6 + n else 0
-        if said <= self.epoch:
-            return  # (taken before)
+        sender = blob[2:2 + n].decode("utf-8", "replace")
+        if said < self.epoch:
+            return  # (an old one, taken before)
+        if said > self.epoch:
+            self.state.behind = max(self.state.behind, said)
+            self.state.touch()
+        if sender in self.state.forgotten:
+            return self.warn(f"a key change from a forgotten device ({self.who(sender)}) was refused")
         devices = {}
         for d in self.state.devices:
             try:
-                devices[d["device"]] = bytes.fromhex(d["public"])
+                if d["device"] not in self.state.forgotten:
+                    devices[d["device"]] = bytes.fromhex(d["public"])
             except (KeyError, ValueError):
                 pass
         try:
-            epoch, key, sender = unwrap(blob, self.me.private, self.device, devices, min_epoch=self.epoch + 1)
-            self.sealer.add_epoch(epoch, key)
+            got = unwrap(blob, self.me.private, self.device, devices, min_epoch=said, details=True)
+        except (self.BadData, ValueError, TypeError) as e:
+            if said > self.epoch:
+                self.warn(f"a new key was offered but not taken ({e})")
+            return
+        known = self.sealer.epochs.get(got["epoch"]) if hasattr(self.sealer, "epochs") else None
+        if known is not None:
+            if known != got["key"]:
+                self.warn(f"ALARM: two different keys claim key number {got['epoch']}: someone may be attacking "
+                          "the sync. Nothing was changed; check which devices are in (osyr sync devices).")
+            return
+        forgot = [f for f in got["forgot"] if f]
+        if not forgot or self.device in forgot:
+            return self.warn("a key change that forgets no other device was refused")
+        mark = hashlib.sha256(blob).hexdigest()
+        if mark in self.state.declined:
+            return self.warn("a key change you said no to is still waiting on the server")
+        question = (f"'{self.who(got['from'])}' forgot {', '.join(repr(self.who(f)) for f in forgot)} and sends "
+                    "a new key. Accept it?")
+        answer = self.approve(question) if self.approve else None
+        if answer is None:
+            return self.warn(question + " Run osyr sync now in a terminal to answer; until then this device "
+                                        "sends nothing.")
+        if not answer:
+            self.state.declined.append(mark)
+            self.state.save()
+            return self.warn("the key change was refused: this device sends nothing while the others use the new key")
+        try:
+            self.sealer.add_epoch(got["epoch"], got["key"])
         except (self.BadData, ValueError) as e:
-            return self.warn(f"a new key was offered but not taken ({e})")
+            return self.warn(f"ALARM: the new key could not be taken ({e})")
         self.save_keys()
+        self.state.forgotten = sorted(set(self.state.forgotten) | set(forgot))
         # What this device sent with the old key, and that nobody sealed again yet, is sealed with the new one
-        self.state.reseal = {"epoch": epoch, "left": sorted(n for n, s in self.state.items.items()
-                                                            if s.get("by") == self.device)}
+        self.state.reseal = {"epoch": got["epoch"], "left": sorted(n for n, s in self.state.items.items()
+                                                                   if s.get("by") == self.device)}
         self.state.save()
-        self.report["rotated"] = {"epoch": epoch, "from": self.who(sender)}
+        self.report["rotated"] = {"epoch": got["epoch"], "from": self.who(got["from"]),
+                                  "forgot": [self.who(f) for f in forgot]}
 
     def start_reseal(self):
         """After this device made a rotation (and wrote the devices item with the new key): every item."""
@@ -624,13 +720,23 @@ class Engine:
             if blob is not None and self.blob_epoch(blob) < self.epoch:
                 try:
                     plaintext = self.sealer.open_item(name, blob)
+                    # Only what this device already knows and trusts is sealed again: the same kind/id (parse),
+                    # the same vector and the same writer as in its state. Anything else (a forged item a
+                    # forgotten device put there with the old key) is left for its writer to send again.
+                    it, s = self.parse(name, plaintext), self.state.item(name)
+                    if s is None or s.get("vv") != it.vv or s.get("by") != it.by:
+                        self.warn("an item sealed with the old key was not sealed again: it is not the version "
+                                  "this device knows")
+                        raise _Skip()
                     new = self.client.put(name, self.sealer.seal_item(name, plaintext), seq)
                     s = self.state.item(name)
                     if s and s.get("seq") == seq:
                         self.state.put_item(name, **{**s, "seq": new})
                 except self.Conflict:
                     pass  # written again meanwhile: by a device that has the new key, or it seals its own
-                except self.BadData:
+                except _Skip:
+                    pass
+                except (self.BadData, ValueError, KeyError, TypeError, RecursionError):
                     self.warn("an item could not be sealed again with the new key")
             r["left"].remove(name)
             self.state.touch()

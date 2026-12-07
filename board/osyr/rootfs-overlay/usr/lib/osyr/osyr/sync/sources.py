@@ -49,6 +49,10 @@ class Busy(Exception):
     """Not written now: try again at the next cycle."""
 
 
+class Skipped(Refused):
+    """There, but not synced: too big, unreadable, or not a regular file (a link). Never taken as deleted."""
+
+
 class Entry:
     __slots__ = ("content", "meta")
 
@@ -86,6 +90,22 @@ def read_bytes(path, limit=MAX_CONTENT):
         if st.st_size > limit:
             return None
         return fh.read(limit + 1), st.st_mtime
+
+
+def read_entry(path, limit=MAX_CONTENT):
+    """The Entry of a regular file; None when nothing is there; Skipped when something is there that is not
+    read (too big, unreadable, a link): it must never count as deleted."""
+    try:
+        got = read_bytes(path, limit)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        if not os.path.lexists(path):
+            return None
+        raise Skipped(f"{os.path.basename(path)} cannot be read ({e.strerror or e})") from None
+    if got is None:
+        raise Skipped(f"{os.path.basename(path)} is over {MAX_CONTENT // (1024 * 1024)} MiB")
+    return Entry(got[0], {"mtime": got[1]})
 
 
 def write_atomic(path, data, mode=0o666):
@@ -204,30 +224,32 @@ class NotesSource:
     def list(self):
         if not is_dir(self.root):
             return None
-        app, out = self.app(), {}
+        app, out, self.skipped = self.app(), {}, set()
         with env("NOTES_DIR", self.root):
             for note_id in app.all_ids():  # regular .md files, not hidden, no links
                 iid = note_id + ".md"
                 if not plain_name(iid):
                     continue
-                e = self._read(note_id)
+                try:
+                    e = self._read(note_id)
+                except Skipped:
+                    self.skipped.add(iid)
+                    continue
                 if e is not None:
                     out[iid] = e
         return out
 
     def _read(self, note_id):
-        try:
-            got = read_bytes(os.path.join(self.root, note_id + ".md"))
-        except OSError:
-            return None
-        if got is None:
-            return None
-        return Entry(got[0], {"mtime": got[1]})
+        return read_entry(os.path.join(self.root, note_id + ".md"))
 
     def read(self, iid):
         if not self.valid_id(iid) or not is_dir(self.root):
             return None
         return self._read(iid[:-3])
+
+    def exists(self, iid):
+        """Something is there under this name (a note, or anything else): it is never taken as deleted."""
+        return self.valid_id(iid) and os.path.lexists(os.path.join(self.root, iid))
 
     def write(self, iid, content, meta=None):
         if not self.valid_id(iid):
@@ -242,7 +264,10 @@ class NotesSource:
             if os.path.lexists(path) and not app.has(note_id):
                 raise Refused(f"{iid} is not a file of its own (a link?)")
             if app.has(note_id):
-                now = self._read(note_id)
+                try:
+                    now = self._read(note_id)
+                except Skipped as e:
+                    raise Refused(str(e)) from None
                 if now is not None and now.content == content:
                     return
                 app.keep_version(note_id)  # what it said before, as the application keeps it
@@ -308,7 +333,7 @@ class DocumentsSource:
     def list(self):
         if not is_dir(self.root):
             return None
-        out, stack = {}, [(self.root, 0)]
+        out, stack, self.skipped = {}, [(self.root, 0)], set()
         while stack:
             folder, depth = stack.pop()
             try:
@@ -328,18 +353,24 @@ class DocumentsSource:
                         stack.append((p, depth + 1))
                 elif stat.S_ISREG(st.st_mode):
                     iid = os.path.relpath(p, self.root).replace(os.sep, "/")
-                    if self.valid_id(iid) and st.st_size <= MAX_CONTENT:
-                        e = self._read(p)
+                    if self.valid_id(iid):
+                        try:
+                            e = self._read(p)
+                        except Skipped:
+                            self.skipped.add(iid)
+                            continue
                         if e is not None:
                             out[iid] = e
         return out
 
     def _read(self, p):
+        return read_entry(p)
+
+    def exists(self, iid):
         try:
-            got = read_bytes(p)
-        except OSError:
-            return None
-        return None if got is None else Entry(got[0], {"mtime": got[1]})
+            return os.path.lexists(self.path(iid))
+        except Refused:
+            return False
 
     def _inside(self, p):
         """Every folder between the root and p is a real one (no link)."""
@@ -385,7 +416,10 @@ class DocumentsSource:
                 raise Refused(f"{iid} is not a file of its own (a link?)")
             if self.busy(p):
                 raise Busy(f"{iid} is open in LibreOffice")
-            now = self._read(p)
+            try:
+                now = self._read(p)
+            except Skipped as e:
+                raise Refused(str(e)) from None
             if now is not None and now.content == content:
                 return
             if now is not None:
@@ -553,8 +587,15 @@ class EventsSource:
         """The Agenda's lock: its own if it has one, else a flock on .agenda.lock in its folder."""
         app = self.app()
         if hasattr(app, "lock"):
-            with env("AGENDA_DIR", self.root), app.lock():
-                yield
+            # The Agenda's own lock (Falken's agenda_app.lock(): a flock on .agenda.lock, at most 10 s): ONLY it,
+            # never also a flock of ours on the same file from another descriptor (they would block each other)
+            app_busy = getattr(app, "Busy", None)
+            busy = (app_busy,) if isinstance(app_busy, type) and issubclass(app_busy, BaseException) else ()
+            try:
+                with env("AGENDA_DIR", self.root), app.lock():
+                    yield
+            except busy as e:
+                raise Busy(f"the Agenda is busy ({e})") from None
             return
         real_dir(self.root)
         fd = os.open(os.path.join(self.root, AGENDA_LOCK), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -635,6 +676,9 @@ class EventsSource:
     def conflict_copy(self, iid, content, from_name):
         raise Refused("events are not copied: the later change wins")
 
+    def exists(self, iid):
+        return False  # (agenda.ics is read whole, or not at all: then nothing is taken as deleted)
+
 
 # --- Conversations --------------------------------------------------------------------------
 
@@ -651,10 +695,14 @@ class ChatsSource:
     def list(self):
         if not is_dir(self.root):
             return None
-        out = {}
+        out, self.skipped = {}, set()
         for n in os.listdir(self.root):
             if self.valid_id(n):
-                e = self.read(n)
+                try:
+                    e = self.read(n)
+                except Skipped:
+                    self.skipped.add(n)
+                    continue
                 if e is not None:
                     out[n] = e
         return out
@@ -662,11 +710,10 @@ class ChatsSource:
     def read(self, iid):
         if not self.valid_id(iid) or not is_dir(self.root):
             return None
-        try:
-            got = read_bytes(os.path.join(self.root, iid))
-        except OSError:
-            return None
-        return None if got is None else Entry(got[0], {"mtime": got[1]})
+        return read_entry(os.path.join(self.root, iid))
+
+    def exists(self, iid):
+        return self.valid_id(iid) and os.path.lexists(os.path.join(self.root, iid))
 
     def write(self, iid, content, meta=None):
         if not self.valid_id(iid):
@@ -683,11 +730,17 @@ class ChatsSource:
         write_atomic(p, content, 0o600)
 
     def delete(self, iid):
+        """To chats/.trash (a conversation deleted on another device can be brought back by hand)."""
         if not self.valid_id(iid):
             raise Refused("not a conversation's name")
         p = os.path.join(self.root, iid)
         if is_dir(self.root) and is_file(p):
-            os.remove(p)
+            trash = real_dir(os.path.join(self.root, ".trash"))
+            dest, k = os.path.join(trash, iid), 2
+            while os.path.lexists(dest):
+                dest = os.path.join(trash, f"{iid[:-5]} ({k}).json")
+                k += 1
+            os.replace(p, dest)
 
     def conflict_copy(self, iid, content, from_name):
         stem = iid[:-5]
@@ -723,15 +776,18 @@ class MemorySource:
         return isinstance(iid, str) and re.fullmatch(r"[0-9a-f]{32}", iid) is not None
 
     def _raw(self):
-        """The list in the file, or None when there is no file."""
+        """The list in the file, or None when there is no file; Skipped when it cannot be read as one (it is
+        then neither changed nor taken as emptied)."""
         if not os.path.lexists(self.path):
             return None
         try:
             got = read_bytes(self.path, 1024 * 1024)
-            items = json.loads(got[0].decode("utf-8")) if got else []
-        except (OSError, ValueError):
-            return None
-        return items if isinstance(items, list) else []
+            items = json.loads(got[0].decode("utf-8")) if got else None
+        except (OSError, ValueError, RecursionError) as e:
+            raise Skipped(f"memory.json cannot be read ({type(e).__name__})") from None
+        if not isinstance(items, list):
+            raise Skipped("memory.json is not a list of notes")
+        return items
 
     def _entries(self, items):
         from .. import memory
@@ -755,6 +811,12 @@ class MemorySource:
 
     def read(self, iid):
         return (self.list() or {}).get(iid)
+
+    def exists(self, iid):
+        return False  # (the list is whole, or the file is skipped and nothing is taken as deleted)
+
+    def trash_path(self):
+        return os.path.join(os.path.dirname(self.path), "memory-trash.json")
 
     def _save(self, items):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
@@ -794,6 +856,16 @@ class MemorySource:
         left = [i for i in items if not (isinstance(i, dict) and isinstance(i.get("text"), str)
                                          and self.id_of(memory.one_line(i["text"])[:memory.MAX_CHARS]) == iid)]
         if len(left) != len(items):
+            # The note goes to memory-trash.json (kept, never read by the assistant), then out of the list
+            gone = [i for i in items if i not in left]
+            try:
+                got = read_bytes(self.trash_path(), 4 * 1024 * 1024)
+                kept = json.loads(got[0].decode("utf-8")) if got else []
+            except (OSError, ValueError, RecursionError):
+                kept = []
+            kept = (kept if isinstance(kept, list) else []) + [{**g, "deleted": int(time.time())} for g in gone]
+            write_atomic(self.trash_path(), json.dumps(kept[-500:], ensure_ascii=False, indent=1).encode("utf-8"),
+                         0o600)
             self._save(left)
 
     def conflict_copy(self, iid, content, from_name):

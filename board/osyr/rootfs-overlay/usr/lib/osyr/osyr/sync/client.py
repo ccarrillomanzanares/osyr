@@ -7,11 +7,14 @@ Redirects are never followed. Every failure is a SyncError subclass; nothing els
 import json
 import os
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 MAX_ITEM = 64 * 1024 * 1024
+MAX_ANSWER = MAX_ITEM + 64 * 1024   # bytes read of any answer: an item, or a page of changes
+MAX_WAIT_429 = 120                  # seconds: a longer Retry-After is not waited out
 
 
 class SyncError(Exception):
@@ -79,7 +82,7 @@ def _context():
 
 
 class Client:
-    def __init__(self, base_url, token=None, timeout=30):
+    def __init__(self, base_url, token=None, timeout=30, sleep=time.sleep, retries_429=0):
         u = urllib.parse.urlsplit(base_url)
         local = u.hostname in ("127.0.0.1", "localhost", "::1")
         if u.scheme != "https" and not (u.scheme == "http" and local):
@@ -87,7 +90,7 @@ class Client:
         if not u.hostname or u.query or u.fragment or u.username or u.password:
             raise ValueError("bad sync server URL")
         self.base_url = base_url.rstrip("/")
-        self.token, self.timeout = token, timeout
+        self.token, self.timeout, self.sleep, self.retries_429 = token, timeout, sleep, retries_429
         self.space = self.device = None       # set on the Client that enroll() returns
         handlers = [_NoRedirect()]
         if u.scheme == "https":
@@ -96,6 +99,17 @@ class Client:
 
     # -- plumbing --------------------------------------------------------------------------
     def _call(self, method, path, body=None, headers=None, ctype=None, auth=True):
+        """One call; with retries_429, a 429 is waited out (its Retry-After) and tried again that many times."""
+        for attempt in range(self.retries_429 + 1):
+            try:
+                return self._call_once(method, path, body, headers, ctype, auth)
+            except RateLimited as e:
+                wait = e.retry_after if e.retry_after is not None else 60
+                if attempt == self.retries_429 or wait > MAX_WAIT_429:
+                    raise
+                self.sleep(wait)
+
+    def _call_once(self, method, path, body=None, headers=None, ctype=None, auth=True):
         h = dict(headers or {})
         if auth:
             if not self.token:
@@ -106,7 +120,10 @@ class Client:
         req = urllib.request.Request(self.base_url + path, data=body, method=method, headers=h)
         try:
             with self._opener.open(req, timeout=self.timeout) as r:
-                return r.read(), r.headers
+                raw = r.read(MAX_ANSWER + 1)
+                if len(raw) > MAX_ANSWER:
+                    raise ServerError("answer too long", 200)
+                return raw, r.headers
         except urllib.error.HTTPError as e:
             try:
                 raw = e.read(65536)
@@ -145,26 +162,28 @@ class Client:
             return e
         return ServerError(text, code)
 
-    def _json(self, method, path, obj=None, auth=True):
+    def _json(self, method, path, obj=None, auth=True, shape=None):
+        """The answer as JSON; shape(d) checks it (any KeyError, TypeError, ValueError: ServerError)."""
         body = json.dumps(obj).encode() if obj is not None else None
         raw, _ = self._call(method, path, body, ctype="application/json", auth=auth)
         try:
-            return json.loads(raw)
-        except ValueError:
+            d = json.loads(raw)
+            return shape(d) if shape else d
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             raise ServerError("unreadable answer", 200) from None
 
     # -- calls -----------------------------------------------------------------------------
     def enroll(self, code, name):
         """Use a setup code or an invite code; returns a NEW Client holding the token (with .space, .device)."""
-        d = self._json("POST", "/v1/enroll", {"code": code, "name": name}, auth=False)
-        c = Client(self.base_url, d["token"], self.timeout)
+        d = self._json("POST", "/v1/enroll", {"code": code, "name": name}, auth=False, shape=_enrolled)
+        c = Client(self.base_url, d["token"], self.timeout, self.sleep, self.retries_429)
         c.space, c.device = d["space"], d["device"]
         return c
 
     def invite(self):
         """-> (code, expires): an 8-letter code, valid 10 minutes; `expires` is unix seconds."""
-        d = self._json("POST", "/v1/invite")
-        return d["code"], d["expires"]
+        d = self._json("POST", "/v1/invite", shape=lambda d: (_str(d["code"]), _int(d["expires"])))
+        return d
 
     def pairing_put(self, slot, code, data):
         """Write-once: a second put to a filled slot raises Conflict (seq 0). Slots: a_pub, b_pub, wrap
@@ -176,15 +195,20 @@ class Client:
         return self._call("GET", f"/v1/pairing/{slot}", headers={"X-Pair-Code": code})[0]
 
     def devices(self):
-        """-> [{device, name, created, last_seen}]"""
-        return self._json("GET", "/v1/devices")
+        """-> [{device, name, created, last_seen, confirmed}]"""
+        return self._json("GET", "/v1/devices", shape=_devices)
 
     def forget(self, device):
         self._call("DELETE", f"/v1/devices/{device}")
 
+    def confirm(self, device):
+        """The inviter: the device that enrolled with its invite becomes a full member (until then it may
+        only use the pairing slots). NotFound: no such waiting device; Refused: not its inviter."""
+        self._call("POST", f"/v1/devices/{device}/confirm")
+
     def changes(self, since=0, limit=1000):
         """-> {seq, more, items: [{name, seq, size, gone}]}, in seq order."""
-        return self._json("GET", f"/v1/changes?since={int(since)}&limit={int(limit)}")
+        return self._json("GET", f"/v1/changes?since={int(since)}&limit={int(limit)}", shape=_changes)
 
     def get(self, name):
         """-> (bytes, seq); NotFound for a missing or deleted item."""
@@ -199,12 +223,12 @@ class Client:
         if len(data) > MAX_ITEM:
             raise TooLarge("over 64 MiB")
         raw, _ = self._call("PUT", f"/v1/items/{name}", bytes(data), {"If-Seq": str(int(if_seq))})
-        return json.loads(raw)["seq"]
+        return _seq_of(raw)
 
     def delete(self, name, if_seq):
         """-> the seq of the deletion mark. Conflict(seq) on 409; NotFound if absent or already deleted."""
         raw, _ = self._call("DELETE", f"/v1/items/{name}", headers={"If-Seq": str(int(if_seq))})
-        return json.loads(raw)["seq"]
+        return _seq_of(raw)
 
     def keys_put(self, device, data):
         self._call("PUT", f"/v1/keys/{device}", bytes(data))
@@ -212,3 +236,44 @@ class Client:
     def keys_get(self, device):
         """-> bytes; only for the device's own id (Refused otherwise); NotFound when nothing is waiting."""
         return self._call("GET", f"/v1/keys/{device}")[0]
+
+
+# --- The shapes of the answers (a wrong one is a ServerError, never a KeyError in the caller) --------
+
+def _str(v):
+    if not isinstance(v, str):
+        raise TypeError("not a string")
+    return v
+
+
+def _int(v):
+    if type(v) is not int:
+        raise TypeError("not a number")
+    return v
+
+
+def _enrolled(d):
+    return {"space": _str(d["space"]), "device": _str(d["device"]), "token": _str(d["token"])}
+
+
+def _devices(d):
+    if not isinstance(d, list):
+        raise TypeError("not a list")
+    return [{"device": _str(x["device"]), "name": _str(x.get("name", "")), "created": x.get("created"),
+             "last_seen": x.get("last_seen"), "confirmed": bool(x.get("confirmed", True))} for x in d]
+
+
+def _changes(d):
+    items = d["items"]
+    if not isinstance(items, list):
+        raise TypeError("not a list")
+    return {"seq": _int(d["seq"]), "more": bool(d.get("more")),
+            "items": [{"name": _str(i["name"]), "seq": _int(i["seq"]), "size": i.get("size", 0),
+                       "gone": bool(i.get("gone"))} for i in items]}
+
+
+def _seq_of(raw):
+    try:
+        return _int(json.loads(raw)["seq"])
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise ServerError("unreadable answer", 200) from None

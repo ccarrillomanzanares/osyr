@@ -213,6 +213,20 @@ def pairing_and_rotation():
     check("commit-refuses-garbage", not keys.check_commit(b"short", nb.public)
           and not keys.check_commit(bytes(32), nb.public))
     check("commit-domain", keys.commit(nb.public) != hashlib.sha256(nb.public).digest())
+    # v2 (review of 7 Dec): the commitment and the digits bind the device ids too; slots carry key and id
+    b_id, a_id = "%016x" % 11, "%016x" % 12
+    c2 = keys.commit(nb.public, b_id)
+    check("commit-v2-binds-id", keys.check_commit(c2, nb.public, b_id) and not keys.check_commit(c2, nb.public, a_id)
+          and not keys.check_commit(c2, nb.public) and c2 != keys.commit(nb.public))
+    d2 = keys.check_digits(a.public, nb.public, a_id, b_id)
+    check("digits-v2-bind-ids", d2 != keys.check_digits(a.public, nb.public, a_id, "%016x" % 13)
+          and d2 != keys.check_digits(a.public, nb.public, b_id, a_id) and len(d2) == 6 and d2.isdigit())
+    check("pairing-slot-roundtrip", keys.read_pairing_slot(keys.pairing_slot(nb.public, b_id)) == (nb.public, b_id))
+    check("pairing-slot-refuses", all(refused(keys.read_pairing_slot, x) for x in
+                                      (nb.public, nb.public + b"../x", nb.public + "é".encode(), b"short", nb.public + b"a" * 65)))
+    w = keys.wrap_rotation(a.private, "%016x" % 14, nb.public, "A", 5, bytes(32), forgot=["D"])
+    got = keys.unwrap_rotation(w, nb.private, "%016x" % 14, {"A": a.public}, details=True)
+    check("rotation-names-forgotten", got["forgot"] == ["D"] and got["from"] == "A" and got["epoch"] == 5, got)
 
     name = space.item_name("note", "n.md")
     old_blob = space.seal_item(name, b"before")

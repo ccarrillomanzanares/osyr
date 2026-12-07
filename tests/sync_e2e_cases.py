@@ -88,9 +88,22 @@ class Dev:
     def out(self, text):
         self.said.append(str(text))
 
-    def now(self):
+    def now(self, answer="y"):
+        """osyr sync now; a key change is answered `answer` (None: as the timer, which cannot ask)."""
         minute()
-        return S.now(self.acc(), out=self.out)
+        self.asked = []
+
+        def ask(question):
+            self.asked.append(question)
+            return answer(question) if callable(answer) else answer
+        if answer is None:
+            from osyr.sync import engine as E
+            acc = self.acc().load()
+            st = acc.state()
+            eng = E.Engine(st, acc.sources(), acc.keys, acc.client(), "x", None, CLOCK, device=acc.me,
+                           save_keys=acc.save_keys, approve=None)
+            return eng.cycle()
+        return S.now(self.acc(), out=self.out, ask=ask)
 
     def write(self, rel, text):
         p = os.path.join(self.home, rel)
@@ -188,8 +201,165 @@ def gate_cases():
           and shellguard.classify("python3 -m osyr.sync.cli now")["class"] == "block")
 
 
+def fresh_space(tag):
+    """A server of its own and three paired devices that have synced twice (the review's set-up)."""
+    app = SERVER.App(os.path.join(TMP, "server-" + tag), clock=lambda: T[0])
+    srv = SERVER.make_server(app, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    setup = app.add_space("p" + tag, SERVER.parse_quota("2G"))
+    a, b, c = Dev("lap" + tag), Dev("pho" + tag), Dev("tab" + tag)
+    a.write("Notes/shopping.md", "milk\n")
+    S.on(url, setup, "laptop", a.acc(), out=a.out)
+    assert not pair(url, a, b)[0]
+    assert not pair(url, a, c)[0]
+    b.write("Notes/bnote.md", "written on phone\n")
+    b.write(".local/share/osyr/chats/x.json", "[]")
+    for d in (a, b, c, a, b, c):
+        d.now()
+    return app, srv, url, a, b, c
+
+
+def space_id(app):
+    return next(r[0] for r in app.db().execute("SELECT id FROM spaces"))
+
+
+def attack_cases():
+    """The review of the sync branch (7 Dec): each attack, as reproduced, must fail now."""
+    from osyr.sync import crypto
+    # 1. Pairing: the a_pub slot holds a key made for that pairing only (never the long-term one, which an
+    #    earlier pairing showed the server: it could grind a key whose digits match, ~10^6 tries)
+    app, srv, url, a, b, c = fresh_space("m1")
+    slots = [bytes(r[0]) for r in app.db().execute("SELECT data FROM pairing WHERE slot='a_pub'")]
+    longterm = K.load_state(a.dir)[1].public
+    check("pairing-fresh-a-key", len(slots) == 2 and len({x[:32] for x in slots}) == 2
+          and all(x[:32] != longterm for x in slots), [x[:8].hex() for x in slots])
+    check("pairing-ids-in-slots", all(K.read_pairing_slot(x)[1] == K.load_state(a.dir)[1].device for x in slots))
+    # 2. The forgotten device, with the server's help, hands over a key of its own: refused without a yes,
+    #    and the person is told who sends it ('tablet'), so they say no
+    ck, cd = K.load_state(c.dir)
+    bk, bd = K.load_state(b.dir)
+    S.forget(c.label, a.acc(), out=a.out, ask=lambda q: "y")
+    evil = crypto.random(32)
+    app.keys_put(space_id(app), bd.device, K.wrap_rotation(cd.private, bd.device, bd.public, cd.device, 2, evil,
+                                                            forgot=[K.load_state(a.dir)[1].device]))
+    rb = b.now(answer=lambda q: "n" if f"'{c.label}' forgot" in q else "y")
+    check("forged-rotation-asked-and-refused", K.load_state(b.dir)[0].epochs.get(2) != evil
+          and b.asked and f"'{c.label}' forgot 'laptop'" in b.asked[0], (b.asked, rb))
+    rb = b.now()
+    check("forged-rotation-not-asked-again", K.load_state(b.dir)[0].epochs.get(2) != evil and not b.asked
+          and any("said no" in w for w in rb["warnings"]), (b.asked, rb))
+    srv.shutdown()
+
+    # 3. The forgotten device plants a 'devices' item under another id, with the old key: refused, the local
+    #    list unchanged, so a wrap 'from laptop' with the tablet's key does not open
+    app, srv, url, a, b, c = fresh_space("m2")
+    ck, cd = K.load_state(c.dir)
+    aacc, bacc = a.acc().load(), b.acc().load()
+    S.forget(c.label, a.acc(), out=a.out, ask=lambda q: "y")
+    b.now()
+    before = sorted(d["public"] for d in b.acc().load().state().devices)
+    entries = [{"device": aacc.me.device, "name": "laptop", "public": cd.public.hex()},
+               {"device": bacc.me.device, "name": "phone", "public": bacc.me.public.hex()}]
+    nm = ck.item_name("devices", "evil")
+    item = {"v": 1, "kind": "devices", "id": "evil", "vv": {"x": 1}, "deleted": False, "at": 1, "by": "x", "meta": {},
+            "data": base64.b64encode(json.dumps(entries).encode()).decode()}
+    tb = C.Client(url, K.load_state(b.dir)[1].token)
+    tb.put(nm, ck.seal_item(nm, json.dumps(item).encode()), 0)
+    rb = b.now()
+    check("devices-under-other-name-refused", sorted(d["public"] for d in b.acc().load().state().devices) == before
+          and any("list of devices under another name" in w for w in rb["warnings"]), rb)
+    evil = crypto.random(32)
+    tb.keys_put(bacc.me.device, K.wrap_rotation(cd.private, bacc.me.device, bacc.me.public, aacc.me.device, 3, evil,
+                                                forgot=["x"]))
+    b.now()
+    check("forged-from-laptop-not-taken", K.load_state(b.dir)[0].epochs.get(3) is None)
+    # 4. Reseal does not launder a forged old-key item into the new key
+    nm = ck.item_name("note", "bnote.md")
+    cur, seq = tb.get(nm)
+    vv = json.loads(K.load_state(b.dir)[0].open_item(nm, cur))["vv"]
+    forged = {"v": 1, "kind": "note", "id": "bnote.md", "vv": {**vv, "zz": 50}, "deleted": False,
+              "at": int(time.time()), "by": "zz", "meta": {}, "data": base64.b64encode(b"FORGED\n").decode()}
+    tb.put(nm, ck.seal_item(nm, json.dumps(forged).encode()), seq)
+    st = b.acc().load().state()  # (b still has its own items to seal again, as right after taking the key)
+    st.reseal = {"epoch": 2, "left": [nm]}
+    st.save()
+    b.now()
+    a.now()
+    b.now()
+    check("reseal-does-not-launder", "FORGED" not in (b.read("Notes/bnote.md") or "")
+          and "FORGED" not in (a.read("Notes/bnote.md") or "") and K.blob_epoch(tb.get(nm)[0]) == 1)
+    srv.shutdown()
+
+    # 5. The server alone marks every item gone: nothing is deleted anywhere, everything is sent again
+    app, srv, url, a, b, c = fresh_space("m3")
+    sid = space_id(app)
+    with app.tx() as db:
+        for (n,) in db.execute("SELECT name FROM items WHERE space=? AND gone=0", (sid,)).fetchall():
+            q = db.execute("SELECT seq FROM spaces WHERE id=?", (sid,)).fetchone()[0] + 1
+            db.execute("UPDATE spaces SET seq=? WHERE id=?", (q, sid))
+            db.execute("UPDATE items SET gone=1, seq=? WHERE space=? AND name=?", (q, sid, n))
+    for d in (a, b, c, a, b, c):  # (marked in the first round, sent again in the next)
+        d.now()
+    check("forged-gone-deletes-nothing", all(d.notes() == ["bnote.md", "shopping.md"] for d in (a, b, c))
+          and all(os.path.exists(os.path.join(d.home, ".local/share/osyr/chats/x.json")) for d in (a, b, c)),
+          [d.notes() for d in (a, b, c)])
+    check("forged-gone-sent-again", app.db().execute("SELECT COUNT(*) FROM items WHERE gone=0").fetchone()[0] >= 4,
+          app.db().execute("SELECT name, gone FROM items").fetchall())
+    # 6. A file that grows past 47 MiB (or cannot be read) is not deleted on the other devices
+    a.write("Documents/report.txt", "v1\n")
+    a.now()
+    b.now()
+    with open(os.path.join(a.home, "Documents/report.txt"), "ab") as f:
+        f.write(b"x" * (48 * 1024 * 1024))
+    a.write("Notes/locked.md", "# Locked\n")
+    a.now()
+    b.now()
+    os.chmod(os.path.join(a.home, "Notes/locked.md"), 0)
+    ra = a.now()
+    b.now()
+    os.chmod(os.path.join(a.home, "Notes/locked.md"), 0o644)
+    check("too-big-not-deleted-elsewhere", b.read("Documents/report.txt") == "v1\n"
+          and any("too big or cannot be read" in w for w in ra["warnings"]), ra)
+    check("unreadable-not-deleted-elsewhere", os.geteuid() == 0 or b.read("Notes/locked.md") == "# Locked\n")
+    os.remove(os.path.join(a.home, "Documents/report.txt"))
+    # 7. Deeply nested JSON from the server stops nothing
+    ka = K.load_state(a.dir)[0]
+    nm = ka.item_name("note", "deep.md")
+    C.Client(url, K.load_state(a.dir)[1].token).put(nm, ka.seal_item(nm, b"[" * 200000 + b"]" * 200000), 0)
+    a.write("Notes/still.md", "# Still\n")
+    a.now()
+    rb = b.now()
+    check("deep-json-one-item-only", b.read("Notes/still.md") == "# Still\n"
+          and any("could not be opened" in w for w in rb["warnings"]), rb)
+    # 8. A device that enrolled with an invite but was never confirmed has no access, and forget finds it
+    inv, _ = C.Client(url, K.load_state(a.dir)[1].token, retries_429=3).invite()
+    lurker = C.Client(url).enroll(inv, "lurker")
+    e = None
+    try:
+        lurker.changes()
+    except C.Refused as err:
+        e = err
+    check("unconfirmed-joiner-no-access", e is not None and e.status == 403, e)
+    S.forget("lurker", a.acc(), out=a.out, ask=lambda q: "y")
+    # 9. A device listed in the devices item with another key than its own syncs nothing
+    acc = a.acc().load()
+    eng = acc.engine()
+    bdev = K.load_state(b.dir)[1].device
+    eng.write_devices(lambda entries: [dict(e, public="22" * 32) if e["device"] == bdev else e for e in entries])
+    b.now()  # (takes the new list)
+    b.write("Notes/not-sent.md", "# no\n")
+    rb = b.now()
+    check("not-listed-with-own-key-syncs-nothing", rb["sent"] == 0
+          and any("not (yet) in the list of devices" in w for w in rb["warnings"]), rb)
+    check("forget-finds-server-only-device", all(d["device"] != lurker.device
+                                                 for d in C.Client(url, K.load_state(a.dir)[1].token).devices()))
+    srv.shutdown()
+
+
 def main():
     gate_cases()
+    attack_cases()
     app = SERVER.App(os.path.join(TMP, "server"), clock=lambda: T[0])
     srv = SERVER.make_server(app, 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -248,8 +418,16 @@ def main():
     S.forget("tablet", a.acc(), out=a.out, ask=lambda q: "y")
     ka = K.load_state(a.dir)[0]
     check("forget-rotated", ka.epoch == 2, ka.epoch)
+    rb = b.now(answer=None)  # the timer: cannot ask, so the key waits and nothing is sent
+    b.write("Notes/while-waiting.md", "# Waiting\n")
+    rb2 = b.now(answer=None)
+    check("rotation-waits-for-yes", K.load_state(b.dir)[0].epoch == 1 and rb2["sent"] == 0
+          and any("forgot 'tablet'" in w for w in rb["warnings"])
+          and any("nothing is sent" in w for w in rb2["warnings"]), (rb, rb2))
     rb = b.now()
-    check("forget-b-took-key", K.load_state(b.dir)[0].epoch == 2 and rb.get("rotated", {}).get("from") == "laptop", rb)
+    check("forget-b-took-key", K.load_state(b.dir)[0].epoch == 2 and rb.get("rotated", {}).get("from") == "laptop"
+          and b.asked and "'laptop' forgot 'tablet'" in b.asked[0], (rb, b.asked))
+    os.remove(os.path.join(b.home, "Notes", "while-waiting.md"))
     names = sorted(e["name"] for e in b.acc().load().state().devices)
     check("forget-devices-item", names == ["laptop", "phone"], names)
     a.write("Notes/after.md", "# After\n\nwritten after the tablet was forgotten\n")
@@ -281,19 +459,28 @@ def main():
     check("old-epoch-newer-refused", "planted" not in b.read("Notes/after.md")
           and any("old key" in w for w in rb["warnings"]), rb)
 
-    # --- Deletion marks: 30 days, then gone entries the server never purges -----------------------------
+    # --- Deletion marks are kept for ever; a bare gone entry (the server's word) deletes nothing ----------
     os.remove(os.path.join(a.home, "Notes", "ideas.md"))
     a.now()
     b.now()
-    check("deletion-travels", b.read("Notes/ideas.md") is None)
-    CLOCK.t += 31 * DAY
+    check("deletion-travels", b.read("Notes/ideas.md") is None and b.read("Notes/.trash/ideas.md") == "# Ideas\n")
+    CLOCK.t += 400 * DAY
     a.now()
+    mark = tb.get(ka.item_name("note", "ideas.md"))[0]
+    check("deletion-mark-kept-for-ever", json.loads(K.load_state(a.dir)[0].open_item(
+        ka.item_name("note", "ideas.md"), mark))["deleted"] is True)
+    n_after = ka.item_name("note", "after.md")
+    tb.delete(n_after, tb.get(n_after)[1])  # (a gone entry, as a server that deletes on its own would make)
     T[0] += 365 * DAY
     app.purge()
     gone = [n for n, g in app.db().execute("SELECT name, gone FROM items").fetchall() if g]
-    check("gone-kept-after-purge", ka.item_name("note", "ideas.md") in gone, gone)
+    check("gone-kept-after-purge", n_after in gone, gone)
+    rb = b.now()
+    check("gone-deletes-nothing", b.read("Notes/after.md") is not None
+          and any("dropped" in w for w in rb["warnings"]), rb)
     b.now()
-    check("gone-no-resurrection", b.read("Notes/ideas.md") is None and a.read("Notes/ideas.md") is None)
+    check("gone-item-sent-again", n_after not in [n for n, g in app.db().execute(
+        "SELECT name, gone FROM items").fetchall() if g])
 
     # --- Off ------------------------------------------------------------------------------------
     S.off(b.acc(), out=b.out, ask=lambda q: "y")

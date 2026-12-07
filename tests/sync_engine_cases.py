@@ -8,10 +8,12 @@ sealer (HMAC-checked, readable): keys.py and client.py are tested on their own. 
 read and written with the real Falken applications: the copy OSYR carries, or $FALKEN (a Falken checkout).
 """
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -110,6 +112,7 @@ class Client:
         return self.s.seq
 
     def delete(self, name, if_seq):
+        self.deletes = getattr(self, "deletes", 0) + 1
         if name not in self.s.items:
             raise NotFound(name)
         if self.s.items[name][1] != if_seq:
@@ -228,6 +231,10 @@ def seal_item(kind, iid, data, by="evil", vv=None, deleted=False):
     return name, SEALER.seal_item(name, json.dumps(item).encode())
 
 
+def client_deletes(dev):
+    return getattr(dev.client, "deletes", 0)
+
+
 def fresh(*labels):
     server, clock = Server(), Clock()
     for label in labels:
@@ -327,23 +334,19 @@ def deletions():
     r = c.cycle()  # away all this time
     check("away-device-no-resurrection", c.read("Notes/old.md") is None and c.read("Notes/keep.md") == "# Keep\n"
           and ("note", "old.md") in server_items(server) and server_items(server)[("note", "old.md")]["deleted"], r)
-    # Expiry: 31 days later the mark is deleted on the server; a device away all that time does not bring it back
+    # Deletion marks are kept for ever (no DELETE on the server): a device away a year does not bring it back
     a.write("Notes/gone.md", "# Gone\n")
     for d in (a, b, c):
         d.cycle()
     os.remove(os.path.join(a.notes, "gone.md"))
     a.cycle()
-    clock.t += 29 * DAY
-    a.cycle()
-    check("tombstone-kept-under-30-days", ("note", "gone.md") in server_items(server))
-    clock.t += 2 * DAY
+    clock.t += 400 * DAY
     a.cycle()
     name = SEALER.item_name("note", "gone.md")
-    check("tombstone-expires", name not in server.items and name in server.gone
-          and name not in state.State.load(a.state_path).items, server.gone)
+    check("tombstone-kept-for-ever", server_items(server)[("note", "gone.md")]["deleted"] and name not in server.gone
+          and client_deletes(a) == 0)
     r = c.cycle()
-    check("expired-away-no-resurrection", c.read("Notes/gone.md") is None and name not in server.items
-          and c.read("Notes/.trash/gone.md") == "# Gone\n", r)
+    check("away-year-no-resurrection", c.read("Notes/gone.md") is None and c.read("Notes/.trash/gone.md") == "# Gone\n", r)
     # Changed on the away device after it was deleted elsewhere: the change is kept and sent again
     b.write("Notes/gone2.md", "# Gone2\n")
     for d in (a, b, c):
@@ -610,9 +613,133 @@ def three_devices():
     check("three-quiet", all(r["sent"] == r["received"] == 0 and not r["warnings"] for r in rs), rs)
 
 
+class BusyAgenda:
+    """The Agenda application with a lock() that is always taken by someone else (Falken b8bba24's Busy)."""
+
+    class Busy(Exception):
+        pass
+
+    def __init__(self, real):
+        self._real = real
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    @contextlib.contextmanager
+    def lock(self):
+        raise BusyAgenda.Busy("locked for 10 s")
+        yield
+
+
+def review():
+    """The review of 7 Dec: each attack as reproduced, now harmless (fake sealer: no keys, no epochs)."""
+    server, clock, (a, b) = fresh("a10", "b10")
+    a.write("Notes/one.md", "# One\n")
+    a.write("Notes/two.md", "# Two\n")
+    a.write(".local/share/osyr/chats/c1.json", "[]")
+    a.write(".local/share/osyr/memory.json", json.dumps([{"text": "my dog is Rex", "date": "2026-12-01"}]))
+    a.write("Documents/report.txt", "v1\n")
+    a.write("Calendar/agenda.ics", calendar(vevent("e1@x", "Dentist"), vevent("e2@x", "Gym")))
+    for d in (a, b, a, b):
+        d.cycle()
+    # 5. The server alone turns every item into a bare gone entry: nothing is deleted, all is sent again
+    for name in list(server.items):
+        del server.items[name]
+        server.gone[name] = server.bump()
+    rb = b.cycle()
+    ra = a.cycle()
+    check("forged-gone-deletes-nothing", a.notes_here() == b.notes_here() == ["one.md", "two.md"]
+          and rb["deleted"] == ra["deleted"] == 0 and b.read(".local/share/osyr/chats/c1.json") == "[]"
+          and "Rex" in b.read(".local/share/osyr/memory.json") and "Dentist" in b.read("Calendar/agenda.ics")
+          and any("dropped" in w for w in rb["warnings"]), (rb, ra))
+    b.cycle()
+    a.cycle()
+    check("forged-gone-sent-again", ("note", "one.md") in server_items(server) and len(server.gone) == 0,
+          len(server.gone))
+    # 3. A 'devices' item under another id (or any id but its own name) is refused
+    b.state.devices = [{"device": b.id, "name": "b10", "public": "00" * 32}]
+    b.state.save()
+    name, blob = seal_item("devices", "evil", json.dumps([{"device": "x", "name": "evil", "public": "11" * 32}]).encode())
+    server.items[name] = [blob, server.bump()]
+    rb = b.cycle()
+    check("devices-under-other-name-refused", [d["name"] for d in state.State.load(b.state_path).devices] == ["b10"]
+          and any("list of devices under another name" in w for w in rb["warnings"]), rb)
+    # 7. Deeply nested JSON (and a non-object) stops nothing: only that item is left out
+    for iid, pt in (("deep.md", b"[" * 200000 + b"]" * 200000), ("list.md", b"[1, 2]")):
+        name = SEALER.item_name("note", iid)
+        server.items[name] = [SEALER.seal_item(name, pt), server.bump()]
+    a.write("Notes/three.md", "# Three\n")
+    a.cycle()
+    rb = b.cycle()
+    check("deep-json-one-item-only", b.read("Notes/three.md") == "# Three\n"
+          and any("could not be opened" in w for w in rb["warnings"]), rb)
+    for iid in ("deep.md", "list.md"):
+        server.items.pop(SEALER.item_name("note", iid))
+    # 6. A file grown past 47 MiB, or that cannot be read, is not deleted on the other devices
+    with open(os.path.join(a.docs, "report.txt"), "ab") as f:
+        f.write(b"x" * (sources.MAX_CONTENT + 10))
+    os.chmod(os.path.join(a.notes, "two.md"), 0)
+    ra = a.cycle()
+    b.cycle()
+    os.chmod(os.path.join(a.notes, "two.md"), 0o644)
+    check("too-big-not-deleted-elsewhere", b.read("Documents/report.txt") == "v1\n"
+          and server_items(server)[("doc", "report.txt")].get("deleted") is False
+          and any("report.txt: too big" in w for w in ra["warnings"]), ra)
+    check("unreadable-not-deleted-elsewhere", os.geteuid() == 0 or b.read("Notes/two.md") == "# Two\n")
+    os.remove(os.path.join(a.docs, "report.txt"))
+    a.cycle()
+    b.cycle()
+    # 11. Agenda: an edit beats a delete, whichever side syncs first
+    for first, second in ((a, b), (b, a)):
+        t = first.read("Calendar/agenda.ics")
+        start = t.index("BEGIN:VEVENT\r\nUID:e1@x")
+        first.write("Calendar/agenda.ics", t[:start] + t[t.index("END:VEVENT\r\n", start) + 12:])
+        t2 = second.read("Calendar/agenda.ics")
+        word = "Dentist edited by " + second.label
+        second.write("Calendar/agenda.ics", re.sub(r"SUMMARY:Dentist[^\r]*", "SUMMARY:" + word, t2), time.time() + 5)
+        first.cycle()
+        second.cycle()
+        first.cycle()
+        check(f"agenda-edit-beats-delete-{first.label}-first", all(word in d.read("Calendar/agenda.ics") for d in (a, b)),
+              [d.read("Calendar/agenda.ics") for d in (a, b)])
+    # The Agenda's own lock taken by someone else: its Busy becomes the sync's Busy (tried again next time)
+    real = sources.falken_app("agenda")
+    sources._APPS["agenda"] = BusyAgenda(real)
+    try:
+        a.write("Calendar/agenda.ics", a.read("Calendar/agenda.ics").replace("SUMMARY:Gym", "SUMMARY:Gym at six"))
+        a.cycle()
+        rb = b.cycle()
+        held = "Gym at six" not in b.read("Calendar/agenda.ics") and any("busy" in w for w in rb["warnings"])
+    finally:
+        sources._APPS["agenda"] = real
+    b.cycle()
+    check("agenda-busy-mapped", held and "Gym at six" in b.read("Calendar/agenda.ics"), rb)
+    # Chats and memory notes deleted elsewhere are kept in a trash
+    os.remove(os.path.join(a.data, "chats", "c1.json"))
+    a.write(".local/share/osyr/memory.json", "[]")
+    a.cycle()
+    b.cycle()
+    check("chat-deleted-to-trash", not os.path.exists(os.path.join(b.data, "chats", "c1.json"))
+          and b.read(".local/share/osyr/chats/.trash/c1.json") == "[]")
+    check("memory-deleted-kept", "Rex" not in b.read(".local/share/osyr/memory.json")
+          and "Rex" in (b.read(".local/share/osyr/memory-trash.json") or "")
+          and oct(os.stat(os.path.join(b.data, "memory-trash.json")).st_mode & 0o777) == "0o600")
+    # 10. A device that saw a newer key than its own stops sending (its changes wait)
+    st = state.State.load(b.state_path, device=b.id)
+    st.behind = 2
+    st.save()
+    b.write("Notes/late.md", "# Late\n")
+    rb = b.cycle()
+    check("behind-sends-nothing", rb["sent"] == 0 and ("note", "late.md") not in server_items(server)
+          and any("newer key" in w for w in rb["warnings"]), rb)
+    # Device names in notices: no direction or control characters, at most 40 characters
+    check("names-cleaned", engine.clean_name("pho\u202ene\x1b[2J" + "x" * 80) == "phone[2J" + "x" * 31 + "\u2026",
+          engine.clean_name("pho\u202ene\x1b[2J" + "x" * 80))
+
+
 def main():
     for case in (notes_travel, same_note_both, deletions, agenda, replay_and_holdback, safety, chats_and_memory,
-                 crash, three_devices):
+                 crash, three_devices, review):
         try:
             case()
         except Exception as e:  # a case that breaks is a failure, the others still run
