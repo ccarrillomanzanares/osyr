@@ -305,6 +305,12 @@ def native():
         report("boxchat-cases", p.returncode == 0, p.stdout.strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_crypto_cases.py"], capture_output=True, text=True)
         report("sync-crypto-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_server_cases.py"], capture_output=True, text=True)
+        report("sync-server-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_engine_cases.py"], capture_output=True, text=True)
+        report("sync-engine-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_e2e_cases.py"], capture_output=True, text=True)
+        report("sync-e2e-cases", p.returncode == 0, p.stdout.strip()[-300:])
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),

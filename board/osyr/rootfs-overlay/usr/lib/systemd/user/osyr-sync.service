@@ -1,0 +1,12 @@
+# OSYR: one sync cycle between the person's devices (osyr sync now). Started by osyr-sync.timer, which is
+# off by default: the person turns it on with  systemctl --user enable --now osyr-sync.timer
+[Unit]
+Description=OSYR sync with the person's other devices
+ConditionPathExists=%h/.local/share/osyr/sync/keys.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/osyr sync now
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

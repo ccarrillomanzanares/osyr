@@ -15,16 +15,26 @@ Deletion marks are kept 30 days, then DELETEd on the server; a `gone` entry dele
 changed since (else it is sent again as new): a device that was away does not bring a deleted note back.
 Each device keeps a `manifest` item (id = its device id): {name: its own counter} of every item it wrote; a
 reader that has something older says "the server is holding back items".
-The state is saved after every item: a cycle cut halfway is taken up by the next one.
+Keys (section 2): at the start of each cycle the rotation wrap waiting for this device is read and opened with
+the sender's public key from the LOCAL copy of the `devices` item (state.devices); the `devices` item is opened
+only at the current epoch or later (open_devices); an item still sealed with an older epoch is accepted only if
+its vector is not newer than the one known. After a rotation this device made, the `devices` item is sealed again
+first (write_devices), then every other item (reseal); after one it received, the items it wrote itself.
+The state is saved in batches; each save is consistent: a cycle cut halfway is taken up by the next one.
 
 --- What the engine assumes of keys.py and client.py (check these names at the merge) ------------------------
   sealer.item_name(kind, id) -> str              32 hex
   sealer.seal_item(name, plaintext: bytes) -> bytes
-  sealer.open_item(name, blob: bytes) -> bytes   raises sealer.BadData (or BadData of the sealer's module)
+  sealer.open_item(name, blob: bytes, min_epoch=None) -> bytes   raises BadData (of the sealer or its module)
+  sealer.open_devices(blob) -> bytes; .epoch; .add_epoch(epoch, key)      (optional: a sealer without epochs)
+  sealer's module: blob_epoch(blob), unwrap_rotation(blob, private, device, {device: public}, min_epoch)
+  device (keys.Device: .device, .private), save_keys() -> None        (optional: no rotations without them)
   client.changes(since: int, limit: int) -> {"seq": int, "more": bool, "items": [{name, seq, size, gone}]}
   client.get(name) -> (bytes, seq)               404: raises client.NotFound (or returns None)
   client.put(name, data: bytes, if_seq: int) -> seq   409: raises client.Conflict with .seq
   client.delete(name, if_seq: int)               409: Conflict; 404: NotFound
+  client.keys_get(device) -> bytes               404: NotFound (nothing waiting)
+  A gone name still exists for If-Seq: recreating it takes the seq of its mark (Conflict.seq on if_seq 0).
   Any other error of the client with .status 413 or 507 skips that item with a warning; any other exception
   stops the cycle (the state stays as after the last item done).
   The exception classes are looked up as attributes of the sealer/client object, then of its module.
@@ -34,6 +44,7 @@ import base64
 import hashlib
 import json
 import sys
+import time
 
 from .sources import Busy, Refused, MAX_CONTENT
 
@@ -73,13 +84,27 @@ def vmax(a, b):
 
 
 class Item:
-    """An item as opened from the server."""
-    __slots__ = ("kind", "id", "vv", "deleted", "at", "by", "meta", "data")
+    """An item as opened from the server (old: sealed with an epoch older than the current one)."""
+    __slots__ = ("kind", "id", "vv", "deleted", "at", "by", "meta", "data", "old")
+
+
+def valid_devices(entries):
+    """The entries of a `devices` item that are well formed: [{device, name, public (64 hex), ...}]."""
+    out = []
+    for d in entries if isinstance(entries, list) else []:
+        if isinstance(d, dict) and isinstance(d.get("device"), str) and d["device"] \
+                and isinstance(d.get("name", ""), str) and isinstance(d.get("public"), str):
+            try:
+                if len(bytes.fromhex(d["public"])) == 32:
+                    out.append({k: d[k] for k in ("device", "name", "public", "added_by", "at") if k in d})
+            except ValueError:
+                pass
+    return out
 
 
 class Engine:
-    def __init__(self, state, sources, sealer, client, device_name=None, devices_names_lookup=None, clock=None):
-        import time
+    def __init__(self, state, sources, sealer, client, device_name=None, devices_names_lookup=None, clock=None,
+                 device=None, save_keys=None):
         self.state = state
         self.sources = sources
         self.sealer = sealer
@@ -91,21 +116,29 @@ class Engine:
         self.Conflict = _exc(client, "Conflict", _Never)
         self.NotFound = _exc(client, "NotFound", _Never)
         self.BadData = _exc(sealer, "BadData", ValueError)
-        self.report = None
+        self.kmod = sys.modules.get(type(sealer).__module__)
+        self.me = device                      # keys.Device: this device's key pair
+        self.save_keys = save_keys or (lambda: None)
+        self.report = {"sent": 0, "received": 0, "conflicts": [], "deleted": 0, "warnings": []}
 
     # --- The cycle ----------------------------------------------------------------------------
 
     def cycle(self):
         self.report = {"sent": 0, "received": 0, "conflicts": [], "deleted": 0, "warnings": []}
-        self.up()
-        for name in list(self.state.pending):  # what could not be written last time
-            self.state.pending.remove(name)
-            self.state.save()
-            self.down_one(name, None, False)
-        self.down()
-        self.expire()
-        self.send_manifest()
-        self.check_manifests()
+        try:
+            self.take_rotation()
+            self.reseal()
+            self.up()
+            for name in list(self.state.pending):  # what could not be written last time
+                self.state.pending.remove(name)
+                self.state.touch()
+                self.down_one(name, None, False)
+            self.down()
+            self.expire()
+            self.send_manifest()
+            self.check_manifests()
+        finally:
+            self.state.flush()
         return self.report
 
     def warn(self, text):
@@ -113,7 +146,21 @@ class Engine:
             self.report["warnings"].append(text)
 
     def who(self, device):
-        return self.names(device) or str(device)[:8]
+        mine = next((d.get("name") for d in self.state.devices if d.get("device") == device), None)
+        return mine or self.names(device) or str(device)[:8]
+
+    @property
+    def epoch(self):
+        return getattr(self.sealer, "epoch", 1)
+
+    def blob_epoch(self, blob):
+        f = getattr(self.kmod, "blob_epoch", None)
+        if f is None:
+            return self.epoch
+        try:
+            return f(blob)
+        except Exception:  # (no header: open_item refuses it anyway)
+            return self.epoch
 
     # --- Up -----------------------------------------------------------------------------------
 
@@ -166,14 +213,14 @@ class Engine:
             return
         try:
             seq = self.client.put(name, blob, if_seq)
-        except self.Conflict:
+        except self.Conflict as c:
             if attempt >= MAX_ATTEMPTS:
                 self.mark_dirty(name, kind, iid, vv)
                 self.warn(f"{kind} {iid}: kept changing on the server; tried again next time")
                 return
             got = self.fetch(name)
-            if got is None:  # gone meanwhile: sent as new
-                return self.push(name, kind, iid, attempt + 1, vv, 0)
+            if got is None:  # gone: sent as new, over its deletion mark
+                return self.push(name, kind, iid, attempt + 1, vv, getattr(c, "seq", 0) or 0)
             remote, rseq = got
             if remote is None:
                 self.mark_dirty(name, kind, iid, vv)
@@ -207,11 +254,19 @@ class Engine:
             return None
         blob, seq = got
         try:
-            item = self.parse(name, self.sealer.open_item(name, blob))
+            if name == self.devices_name() and hasattr(self.sealer, "open_devices"):
+                plaintext = self.sealer.open_devices(blob)  # (never at an epoch a forgotten device holds)
+            else:
+                plaintext = self.sealer.open_item(name, blob)
+            item = self.parse(name, plaintext)
         except (self.BadData, ValueError, KeyError, TypeError):
             self.warn("an item from the server could not be opened: left out")
             return None, seq
+        item.old = self.blob_epoch(blob) < self.epoch
         return item, seq
+
+    def devices_name(self):
+        return self.sealer.item_name("devices", "all")
 
     def parse(self, name, plaintext):
         d = json.loads(plaintext.decode("utf-8"))
@@ -245,11 +300,11 @@ class Engine:
                 self.down_one(e["name"], e["seq"], bool(e.get("gone")))
                 if e["seq"] > self.state.seq:
                     self.state.seq = e["seq"]
-                    self.state.save()
+                    self.state.touch()
             if not page.get("more") or not entries:
                 if not page.get("more") and page.get("seq", 0) > self.state.seq:
                     self.state.seq = page["seq"]
-                    self.state.save()
+                    self.state.touch()
                 break
 
     def down_one(self, name, seq, gone):
@@ -267,12 +322,14 @@ class Engine:
         try:
             if remote.kind == "manifest":
                 return self.take_manifest(name, remote, rseq)
+            if remote.kind == "devices":
+                return self.take_devices(name, remote, rseq)
             self.merge(name, remote, rseq)
         except (Refused, Busy, OSError) as e:
             self.warn(f"{remote.kind} {remote.id}: not written here ({e}); tried again next time")
             if name not in self.state.pending:
                 self.state.pending.append(name)
-                self.state.save()
+                self.state.touch()
 
     def record_skipped(self, name, remote, rseq):
         self.state.put_item(name, kind=remote.kind, id=remote.id, vv=remote.vv, seq=rseq, at=remote.at,
@@ -291,6 +348,11 @@ class Engine:
         s = self.state.item(name)
         base = (s or {}).get("vv") or {}
         rel = compare(remote.vv, base)
+        if getattr(remote, "old", False) and rel not in ("older", "equal"):
+            # Sealed with a key from before the last rotation, and newer than what is known: a forgotten
+            # device could have made it. Taken when it comes again at the current epoch.
+            self.warn("an item sealed with an old key was left out until it is sealed with the new one")
+            return
         if s and not s.get("skipped") and rel in ("older", "equal"):
             if rseq > s.get("seq", 0):
                 if rel == "older":
@@ -357,13 +419,13 @@ class Engine:
         c = {"kind": kind, "id": iid, "copy": copy, "from": who, "what": what}
         self.report["conflicts"].append(c)
         self.state.notices.append({**c, "at": int(self.clock())})
-        self.state.save()
+        self.state.touch()
 
     # --- Deletions ----------------------------------------------------------------------------
 
     def gone(self, name, seq):
         self.state.gone[name] = seq
-        self.state.save()
+        self.state.touch()
         s = self.state.item(name)
         if s is None or s.get("skipped") or s.get("deleted") or s.get("kind") not in self.sources:
             return self.state.drop_item(name)
@@ -379,7 +441,7 @@ class Engine:
         except (Refused, Busy, OSError) as e:
             self.warn(f"{s['kind']} {s['id']}: not deleted here ({e})")
             return
-        self.state.put_item(name, **{**s, "seq": 0, "dirty": True})  # changed here since: sent again as new
+        self.state.put_item(name, **{**s, "seq": seq or 0, "dirty": True})  # changed here since: sent again
 
     def expire(self):
         now = self.clock()
@@ -440,7 +502,7 @@ class Engine:
         if isinstance(entries, dict):
             self.state.manifests[remote.id] = {n: c for n, c in entries.items()
                                                if isinstance(n, str) and type(c) is int}
-            self.state.save()
+            self.state.touch()
 
     def check_manifests(self):
         def held(device, name, counter):
@@ -461,3 +523,116 @@ class Engine:
         if missing:
             said = ", ".join(f"{n} from {self.who(d)}" for d, n in sorted(missing.items()))
             self.warn(f"the server is holding back items ({said})")
+
+    # --- Keys: the devices item, rotations, sealing again -------------------------------------------
+
+    def take_devices(self, name, remote, rseq):
+        """The `devices` item (opened at the current epoch or later): kept as this device's local copy."""
+        self.record_skipped(name, remote, rseq)
+        if remote.deleted:
+            return
+        try:
+            entries = valid_devices(json.loads(remote.data.decode("utf-8")))
+        except (UnicodeDecodeError, ValueError):
+            return self.warn("the list of devices could not be read")
+        self.state.devices = entries
+        self.state.touch()
+        if entries and not any(d["device"] == self.device for d in entries):
+            self.warn("this device is not in the space's list of devices: it may have been forgotten")
+
+    def write_devices(self, change):
+        """Writes the `devices` item as change(entries) makes it, sealed with the current epoch, over the
+        server's (a 409: read it again and change that). The local copy follows."""
+        name = self.devices_name()
+        for _ in range(MAX_ATTEMPTS):
+            s = self.state.item(name) or {}
+            entries, seq, vv = list(self.state.devices), s.get("seq", 0), dict(s.get("vv") or {})
+            got = self.fetch(name)
+            if got is not None:
+                remote, seq = got
+                if remote is not None and not remote.deleted:
+                    entries = valid_devices(json.loads(remote.data.decode("utf-8")))
+                    vv = vmax(vv, remote.vv)
+            entries = valid_devices(change(entries))
+            vv[self.device] = self.state.next_counter()
+            item = {"v": 1, "kind": "devices", "id": "all", "vv": vv, "deleted": False, "at": int(self.clock()),
+                    "by": self.device, "meta": {},
+                    "data": base64.b64encode(json.dumps(entries, sort_keys=True).encode("utf-8")).decode("ascii")}
+            blob = self.sealer.seal_item(name, json.dumps(item, sort_keys=True).encode("utf-8"))
+            try:
+                seq = self.client.put(name, blob, seq)
+            except self.Conflict:
+                continue
+            self.state.devices = entries
+            self.state.put_item(name, kind="devices", id="all", vv=vv, seq=seq, at=item["at"], by=self.device,
+                                skipped=True)
+            self.state.save()
+            return entries
+        raise RuntimeError("the list of devices kept changing on the server")
+
+    def take_rotation(self):
+        """A new key from another device: GET /v1/keys/<self>, opened with the sender's public key from the
+        local copy of the devices item; one not above the known epoch is left (it is the last one taken)."""
+        unwrap = getattr(self.kmod, "unwrap_rotation", None)
+        if self.me is None or unwrap is None or not hasattr(self.client, "keys_get"):
+            return
+        try:
+            blob = self.client.keys_get(self.device)
+        except self.NotFound:
+            return
+        if len(blob) < 6:
+            return
+        n = int.from_bytes(blob[:2], "big")
+        said = int.from_bytes(blob[2 + n:6 + n], "big") if len(blob) >= 6 + n else 0
+        if said <= self.epoch:
+            return  # (taken before)
+        devices = {}
+        for d in self.state.devices:
+            try:
+                devices[d["device"]] = bytes.fromhex(d["public"])
+            except (KeyError, ValueError):
+                pass
+        try:
+            epoch, key, sender = unwrap(blob, self.me.private, self.device, devices, min_epoch=self.epoch + 1)
+            self.sealer.add_epoch(epoch, key)
+        except (self.BadData, ValueError) as e:
+            return self.warn(f"a new key was offered but not taken ({e})")
+        self.save_keys()
+        # What this device sent with the old key, and that nobody sealed again yet, is sealed with the new one
+        self.state.reseal = {"epoch": epoch, "left": sorted(n for n, s in self.state.items.items()
+                                                            if s.get("by") == self.device)}
+        self.state.save()
+        self.report["rotated"] = {"epoch": epoch, "from": self.who(sender)}
+
+    def start_reseal(self):
+        """After this device made a rotation (and wrote the devices item with the new key): every item."""
+        self.state.reseal = {"epoch": self.epoch, "left": sorted(n for n in self.state.items
+                                                                 if n != self.devices_name())}
+        self.state.save()
+
+    def reseal(self):
+        """Seals again with the current epoch the items left in state.reseal (unchanged plaintext: the other
+        devices see the same vector and keep what they have)."""
+        r = self.state.reseal
+        if not r or "rotation" in r:  # (a rotation not finished yet: osyr sync now finishes it first)
+            return
+        for name in list(r.get("left") or []):
+            try:
+                blob, seq = self.client.get(name)
+            except self.NotFound:
+                blob = None
+            if blob is not None and self.blob_epoch(blob) < self.epoch:
+                try:
+                    plaintext = self.sealer.open_item(name, blob)
+                    new = self.client.put(name, self.sealer.seal_item(name, plaintext), seq)
+                    s = self.state.item(name)
+                    if s and s.get("seq") == seq:
+                        self.state.put_item(name, **{**s, "seq": new})
+                except self.Conflict:
+                    pass  # written again meanwhile: by a device that has the new key, or it seals its own
+                except self.BadData:
+                    self.warn("an item could not be sealed again with the new key")
+            r["left"].remove(name)
+            self.state.touch()
+        self.state.reseal = None
+        self.state.save()

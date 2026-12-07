@@ -13,12 +13,13 @@ valid_id(id). write/delete raise Refused (not written, e.g. memory full or an un
 later: LibreOffice has the file open).
 
 Never: a link followed (files opened with O_NOFOLLOW, folders checked with lstat), a path outside the source's
-folder, hidden files and folders (.versions, .trash), files over 64 MiB. Writes are atomic (a new file nobody
+folder, hidden files and folders (.versions, .trash), files over 47 MiB (MAX_CONTENT). Writes are atomic (a new file nobody
 could have planted, then os.replace). What a remote device sends is checked here as anything else from outside.
 
 Nothing is lost: a note or document overwritten from another device keeps its version before in .versions, and
 one deleted from another device goes to .trash, as the applications do themselves.
 """
+import calendar
 import contextlib
 import fcntl
 import hashlib
@@ -32,7 +33,8 @@ import sys
 import time
 import unicodedata
 
-MAX_CONTENT = 64 * 1024 * 1024   # bytes of one item's content (the protocol's limit)
+# Bytes of one item's content: the item travels as base64 inside JSON (4/3), sealed, under the server's 64 MiB
+MAX_CONTENT = 47 * 1024 * 1024
 DOC_EXTS = (".odt", ".ods", ".odp", ".pdf", ".md", ".txt")
 DOC_DEPTH = 8                    # folders inside ~/Documents walked
 AGENDA_LOCK = ".agenda.lock"     # the lock this module takes on the agenda (the Agenda has none of its own yet)
@@ -502,8 +504,30 @@ class EventsSource:
             mtime = os.lstat(self.path()).st_mtime
         except OSError:
             mtime = None
-        return {iid: Entry("\r\n".join(cal.parts[k][1]).encode("utf-8"), {"mtime": mtime})
+        return {iid: Entry("\r\n".join(cal.parts[k][1]).encode("utf-8"),
+                           {"mtime": self.changed_at(cal.parts[k][1]) or mtime})
                 for iid, k in self._events(cal).items()}
+
+    def changed_at(self, lines):
+        """When the event was last changed, as it says itself: LAST-MODIFIED, else DTSTAMP (UTC, unix
+        seconds); None when it says neither (then the file's time is used)."""
+        app, found, depth = self.app(), {}, 0
+        for line in lines[1:-1]:
+            up = line[:6].upper()
+            if up.startswith("BEGIN:"):
+                depth += 1
+            elif up.startswith("END:"):
+                depth -= 1
+            elif depth == 0 and up[:3] in ("LAS", "DTS"):
+                p = app.parse_line(line)
+                if p and p[0] in ("LAST-MODIFIED", "DTSTAMP"):
+                    m = re.fullmatch(r"(\d{8}T\d{6})Z?", p[2].strip())
+                    if m:
+                        try:
+                            found[p[0]] = calendar.timegm(time.strptime(m.group(1), "%Y%m%dT%H%M%S"))
+                        except ValueError:
+                            pass
+        return found.get("LAST-MODIFIED") or found.get("DTSTAMP")
 
     def read(self, iid):
         got = self.list()

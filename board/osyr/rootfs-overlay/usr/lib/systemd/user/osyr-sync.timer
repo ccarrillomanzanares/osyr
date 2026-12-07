@@ -1,0 +1,12 @@
+# OSYR: sync every 5 minutes (off by default; osyr sync on/join say how to turn it on)
+[Unit]
+Description=OSYR sync every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

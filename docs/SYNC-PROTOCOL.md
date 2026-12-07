@@ -21,7 +21,7 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 | `L/sources.py` | the synced data: notes, documents, agenda events, conversations, memory notes |
 | `L/state.py` | the device's sync state on disk |
 | `scripts/sync-server.py` | the server (standard library: `http.server`, `sqlite3`) |
-| `L/cli.py` (later) | `osyr sync on/add/join/now/devices/forget/off`; the person's, never the model's |
+| `L/cli.py` | `osyr sync on/add/join/now/devices/forget/off`; the person's, never the model's (section 5) |
 
 ## 1. Crypto (`crypto.py`)
 
@@ -149,7 +149,7 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 | `GET /v1/changes?since=<seq>&limit=<n≤1000>` | → `{seq, more, items: [{name, seq, size, gone}]}` in seq order; `seq` grows by one per write in the space |
 | `GET /v1/items/<name>` | → the bytes, header `X-Seq`; 404 |
 | `PUT /v1/items/<name>` | header `If-Seq` (0 = must be new) → `{seq}`; 409 `{seq}` if it changed meanwhile; 413 over 64 MiB; 507 over the space's quota |
-| `DELETE /v1/items/<name>` | header `If-Seq`; leaves a `gone` entry in the changes |
+| `DELETE /v1/items/<name>` | header `If-Seq`; leaves a `gone` entry in the changes, **kept for ever** (never purged: a device away for months must still learn that the item was deleted, or it would send it back as new) |
 | `PUT/GET /v1/keys/<device>` | ≤ 4 KiB, the rotation wrap for that device |
 
 - Names: `[0-9a-f]{32}`; anything else 400. Bodies over their limit: 413 before reading them.
@@ -237,22 +237,55 @@ The invite code travels in a header, so Apache's access log does not hold it. An
   last sync, else it is a conflict; **concurrent** → conflict.
 - **Conflicts** (Carlos: nothing lost): note or document → the local one stays, the other is written beside it
   as `<name> (from <device name>).<ext>`, a new item, and the next turn of the assistant says so; agenda event →
-  the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; memory notes →
+  the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; an event's `at` is
+  its own `LAST-MODIFIED`, else its `DTSTAMP`, else the time agenda.ics was written; memory notes →
   both kept; conversations are written by one device, and if they meet anyway both are kept.
 - **Old epochs**: after a rotation an item still sealed with an older epoch (not yet sealed again) is accepted
   only if its `vv` is not newer than the one already known; anything newer must come at the current epoch.
-- **Deletions**: an item `deleted: true` (no data), kept 30 days, then `DELETE`d. A device that was away does not
-  bring a deleted note back.
+- **Deletions**: an item `deleted: true` (no data), kept 30 days, then `DELETE`d (by any device that sees it
+  that old). A device that was away does not bring a deleted note back: within 30 days it gets the mark; after,
+  the server's `gone` entry (kept for ever) deletes its unchanged copy. A copy changed meanwhile is sent again
+  (an edit beats a deletion).
 - **Missing items**: each device keeps a `manifest` item (id = its device) listing `name → its own counter` of
   every item it last wrote; a reader finding one missing or older says "the server is holding back items" (does
   not stop).
 - Writing locally: atomic (write beside, `os.replace`), and through the application's own lock when it has one
   (Agenda); never following symlinks; nothing outside the source's folder.
+- **Size**: an item's content is at most **47 MiB**: it travels as base64 inside the JSON plaintext (4/3 of its
+  size), sealed, and the server takes at most 64 MiB. Bigger files are left out with a warning.
+- **State** (`state.py`, `~/.local/share/osyr/sync/state.json`, 0600): saved in batches (every 50 item changes or
+  2 seconds, and at the end of a cycle); each save is whole and consistent, so a cycle cut halfway is taken up
+  from the last save: work after it is done again (an item sent again over its own copy, or found to be the
+  same), never lost. Counters are reserved in blocks saved before use, so a counter is never reused.
+- **Keys at each cycle**: first `GET /v1/keys/<self>` (a rotation: section 2), then items left to seal again
+  (after a rotation this device made: every item, the `devices` item first; after one it received: the items it
+  wrote itself, which a device that changed keys before it could not have sealed again).
+- **Missing items**: a name a manifest lists that the changes never brought is asked for by name (`GET`) before
+  the warning, so an item the server held back and then gave back is taken.
 - **Sources**: notes `~/Notes/*.md` (`$NOTES_DIR`), id = the file name; documents `~/Documents/` (`*.odt`,
-  `*.ods`, `*.odp`, `*.pdf`, `*.md`, `*.txt`; ≤ 64 MiB), id = the path inside; agenda events from
+  `*.ods`, `*.odp`, `*.pdf`, `*.md`, `*.txt`), id = the path inside; agenda events from
   `~/Calendar/agenda.ics` (`$AGENDA_DIR`), id = UID (+ RECURRENCE-ID), the event as its VEVENT text, the
   calendar's other parts kept as they are; conversations `~/.local/share/osyr/chats/*.json`, id = the file name;
   memory notes from `memory.json`, id = a hash of the note's text. Never: hidden files and folders (`.versions`,
   `.trash`), symlinks, anything under `~/.local/share/osyr/sync/`.
 - The assistant sees synced data like data typed on the device (SECURITY.md layer 1: what comes from an
   application is data, not instructions). No new tool for the model.
+
+## 5. The person's commands (`cli.py`)
+
+`osyr sync on <server-url> <setup-code> [--name N]` (the first device: enrol, `SyncKeys.new()`, the `devices`
+item with itself), `osyr sync add` (the inviter's side of pairing: the code as text and, with `qrencode`, a QR
+code; waits for `b_commit`, puts `a_pub`, reads `b_pub`, `check_commit`, shows the 6 digits and asks yes/no in the
+terminal, puts the wrap, adds the new device to `devices`; the new device's id is the newest one on
+`GET /v1/devices` that is not in the local `devices` copy), `osyr sync join <server-url> <code> [--name N]` (the
+joiner's side: `b_commit`, then `b_pub` after `a_pub`, the digits, the wrap, a first cycle once the `devices` item
+names it), `osyr sync now`, `osyr sync devices`, `osyr sync forget <name>` (asks yes/no; `DELETE` the device,
+`rotate()` and save the keys first, a wrap to every other device of the local `devices` copy, `devices` without
+it, then every item sealed again; a forget cut halfway is finished by the next `osyr sync now`), `osyr sync off`
+(asks yes/no; the server forgets the device; keys.json and state.json are deleted, the files stay).
+
+They are the person's alone: refused with `--json` and inside a chat's session (`OSYR_CHAT_SESSION`); the ones
+that change who is in, without a terminal. The chat refuses the `sync` space (`USER_ONLY`), and the shell guard
+blocks `osyr sync`, `osyr.sync` run as Python and the `osyr-sync` timer and service. The timer
+(`/usr/lib/systemd/user/osyr-sync.timer`, every 5 minutes, runs `osyr sync now`) is off by default:
+`systemctl --user enable --now osyr-sync.timer`.
