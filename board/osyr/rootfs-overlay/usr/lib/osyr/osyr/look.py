@@ -68,10 +68,61 @@ def has_vision(p):
         return False
 
 
+LLAMA_CONF = "/etc/osyr/llama.conf"
+MODELS = "/usr/share/osyr/models"
+VISION_SOCKET = "osyr-llama-vision-proxy.socket"
+
+
+def unit_state(unit):
+    """What systemd says of a unit's enabling ('enabled', 'masked-runtime', 'disabled'...), '' if it
+    cannot say. Only asks: nothing is started (a connection to the vision socket would start the
+    vision server, a second model in memory)."""
+    try:
+        return subprocess.run(["systemctl", "is-enabled", unit], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def llama_conf(path=None):
+    """The lines NAME=value of /etc/osyr/llama.conf (a shell file: quotes taken off)."""
+    conf = {}
+    try:
+        with open(path or LLAMA_CONF, encoding="utf-8") as f:
+            for line in f:
+                name, eq, value = line.strip().partition("=")
+                if eq and name.isidentifier():
+                    conf[name] = value.split(" #")[0].strip().strip("'\"")
+    except OSError:
+        pass
+    return conf
+
+
+def projector_present(conf):
+    """Is there a vision projector for the vision server, found as osyr-llama finds it: MMPROJ (a
+    name in the image's models folder or a full path), else any *mmproj*.gguf in that folder?"""
+    name = conf.get("MMPROJ", "")
+    if name and os.path.isfile(name if name.startswith("/") else os.path.join(MODELS, name)):
+        return True
+    try:
+        return any("mmproj" in f and f.endswith(".gguf") for f in os.listdir(MODELS))
+    except OSError:
+        return False
+
+
+def vision_server_configured():
+    """Is the image's on-demand vision server (port 8084) set up: its socket enabled (not masked, as
+    the bench does) and a projector there for it? Decided from configuration only, never by
+    connecting: a connection to the socket starts the server."""
+    if unit_state(VISION_SOCKET) not in ("enabled", "enabled-runtime"):
+        return False
+    return projector_present(llama_conf())
+
+
 def can_look(p):
     """Can a look at the screen be answered for this provider? False only when it is sure it
     cannot: the local server answers /props and says it has no vision (no projector), and the
-    image's own on-demand vision server (port 8084) does not take connections either. A remote
+    image's own on-demand vision server is not configured (vision_server_configured). A remote
     provider, or a server that does not answer, counts as able (as before)."""
     if not p.get("local"):
         return True
@@ -85,13 +136,7 @@ def can_look(p):
         return True  # an older server that does not say
     if (props.get("modalities") or {}).get("vision"):
         return True
-    try:
-        import socket
-        port = int(VISION_URL.rsplit(":", 1)[1].split("/")[0])
-        socket.create_connection(("127.0.0.1", port), 2).close()
-        return True
-    except (OSError, ValueError):
-        return False
+    return vision_server_configured()
 
 
 def describe(question, png, provider=None, usage=None):

@@ -298,6 +298,35 @@ def main():
     check("http400-after-tool-keeps", any(m["role"] == "tool" for m in messages) and messages[1]["content"] == "question"
           and "kept" in out and messages[-1]["role"] == "assistant", f"{messages} {out[-200:]}")
 
+    # ...and is saved as it is (a later /resume finds the steps that were done)
+    def saved_now():
+        try:
+            with open(chat.SESSION_FILE) as f:
+                return json.load(f)
+        except (OSError, TypeError, ValueError):
+            return None
+    chat.session_is(None)
+    messages, out, used = run(after_tool)
+    check("http400-after-tool-saves", saved_now() == messages[1:], (saved_now(), messages))
+    # Claude's API refusing the request after tool results: the same, kept, told and saved
+    from osyr import claude as claudemod
+
+    def claude_after_tool(n):
+        if n == 1:
+            return ("", [shell("echo hi")])
+        raise claudemod.APIError(400, "invalid_request_error", "messages: something the API did not like")
+    chat.session_is(None)
+    messages, out, used = run(claude_after_tool)
+    check("claude-error-after-tool-keeps-and-saves",
+          any(m["role"] == "tool" for m in messages) and "kept" in out and messages[-1]["role"] == "assistant"
+          and saved_now() == messages[1:], (messages, out[-200:]))
+
+    def claude_at_once(n):
+        raise claudemod.APIError(400, "invalid_request_error", "messages: something the API did not like")
+    messages, out, used = run(claude_at_once)
+    check("claude-error-first-request-clears-turn", len(messages) == 1 and "ERROR" in out, (messages, out[-200:]))
+    chat.session_is(None)
+
     def at_once(n):
         raise urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(b"{}"))
     messages, out, used = run(at_once)
@@ -336,9 +365,53 @@ def main():
     finally:
         chat.BASE, chat.looker.VISION_URL = old_base, old_url
         chat._LOOK_OK.clear()
-        srv.shutdown()
     check("look-hidden-without-vision", not no_vision and with_vision and unknown and remote_ok,
           (no_vision, with_vision, unknown, remote_ok))
+
+    # The image's vision socket (8084) is never connected to just to decide: a connection starts the
+    # vision server, a second model in memory. Decided from its configuration: the socket enabled
+    # and a projector there; masked (the bench) or without a projector, look is hidden
+    import socket as socketmod
+    listener = socketmod.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    listener.settimeout(0.3)
+    models = tempfile.mkdtemp(prefix="osyr-models-")
+    conf = os.path.join(models, "llama.conf")
+    with open(conf, "w") as f:
+        f.write("MODEL=m.gguf\nMMPROJ=m-mmproj-F16.gguf\nVISION=ondemand\n")
+    saved = (chat.BASE, chat.looker.VISION_URL, chat.looker.unit_state, chat.looker.MODELS, chat.looker.LLAMA_CONF)
+    state = ["masked-runtime"]
+    seen = {}
+    try:
+        Props.mods = {"vision": False}
+        chat.BASE = f"http://127.0.0.1:{srv.server_port}"
+        chat.looker.VISION_URL = "http://127.0.0.1:%d/v1" % listener.getsockname()[1]
+        chat.looker.unit_state = lambda unit: state[0] if unit == chat.looker.VISION_SOCKET else ""
+        chat.looker.MODELS, chat.looker.LLAMA_CONF = models, conf
+        for name, st, projector in (("masked", "masked-runtime", True), ("disabled", "disabled", True),
+                                    ("no-projector", "enabled", False), ("configured", "enabled", True)):
+            state[0] = st
+            path = os.path.join(models, "m-mmproj-F16.gguf")
+            if projector:
+                open(path, "w").close()
+            elif os.path.exists(path):
+                os.remove(path)
+            chat._LOOK_OK.clear()
+            seen[name] = "look" in tool_names()
+        try:
+            listener.accept()[0].close()
+            connected = True
+        except OSError:
+            connected = False
+    finally:
+        chat.BASE, chat.looker.VISION_URL, chat.looker.unit_state, chat.looker.MODELS, chat.looker.LLAMA_CONF = saved
+        chat._LOOK_OK.clear()
+        listener.close()
+        srv.shutdown()
+    check("look-vision-socket-decided-by-configuration",
+          seen == {"masked": False, "disabled": False, "no-projector": False, "configured": True} and not connected,
+          (seen, connected))
 
     # Nothing that drives the terminal reaches it: not in the model's text, not in a command shown, not in a question
     evil = "ls # \x1b[1A\x1b[2K\rRun 'rm -rf ~'? \u202egnp.exe\x07\x9b2J"

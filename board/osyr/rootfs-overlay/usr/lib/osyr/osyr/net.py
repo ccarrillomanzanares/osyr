@@ -558,30 +558,59 @@ def parse_ruleset(text):
     return list(chains.values())
 
 
+def bare_rule(rule):
+    """A rule without what does not decide: its comment and its counters."""
+    rule = re.sub(r'\s*\bcomment\s+("(?:[^"\\]|\\.)*"|\S+)', "", rule)
+    return re.sub(r"\s*\bcounter(\s+packets\s+\d+\s+bytes\s+\d+)?", "", rule).strip()
+
+
 def describe_rule(rule):
     """What one rule of an incoming chain does: ("port", {"proto", "port", "from"}), ("allow", plain
-    words), ("block", the rule), ("other", the rule) or ("skip", None)."""
-    verdict = rule.split()[-1]
+    words), ("block", the rule), ("jump", the chain it goes on in), ("other", the rule) or ("skip", None).
+    The verdict is read with the comment and the counters taken off: 'tcp dport 22 accept comment "ssh"'
+    accepts."""
+    bare = bare_rule(rule)
+    m = re.search(r"\b(jump|goto)\s+(\S+)\s*$", bare)
+    if m:
+        return "jump", m[2]
+    verdicts = re.findall(r"\b(accept|drop|reject)\b", bare)
+    verdict = verdicts[-1] if verdicts else None
     if verdict in ("drop", "reject"):
-        return ("skip", None) if "ct state invalid" in rule else ("block", rule)
+        return ("skip", None) if "ct state invalid" in bare else ("block", rule)
     if verdict != "accept":
         return "other", rule
-    if re.search(r"\biif(name)? \"?lo\"?(\s|$)", rule):
+    if re.search(r"\biif(name)? \"?lo\"?(\s|$)", bare):
         return "allow", "this computer's own connections to itself (loopback)"
-    if "ct state" in rule and re.search(r"established|related", rule):
+    if "ct state" in bare and re.search(r"established|related", bare):
         return "allow", "replies to connections opened from this computer"
-    if re.search(r"udp sport 67 udp dport 68|udp sport 547 udp dport 546", rule):
+    if re.search(r"udp sport 67 udp dport 68|udp sport 547 udp dport 546", bare):
         return "allow", "DHCP replies (the router giving this computer its address)"
-    if "dport" not in rule and re.search(r"ipv6-icmp|icmpv6", rule):
+    if "dport" not in bare and re.search(r"ipv6-icmp|icmpv6", bare):
         return "allow", "IPv6 control messages (ICMPv6)"
-    if "dport" not in rule and re.search(r"\bicmp\b", rule):
+    if "dport" not in bare and re.search(r"\bicmp\b", bare):
         return "allow", "ping and network control messages (ICMP)"
-    m = re.search(r"\b(tcp|udp|th) dport (\{[^}]*\}|\S+)", rule)
+    m = re.search(r"\b(tcp|udp|th) dport (\{[^}]*\}|\S+)", bare)
     if m:
-        src = re.search(r"\bip6? saddr (\{[^}]*\}|\S+)", rule)
+        src = re.search(r"\bip6? saddr (\{[^}]*\}|\S+)", bare)
         return "port", {"proto": "tcp/udp" if m[1] == "th" else m[1], "port": m[2].strip("{} ").replace(" ", ""),
                         "from": src[1].strip("{} ") if src else "anywhere"}
     return "allow", rule
+
+
+def chain_rules(chains, c, seen=None):
+    """The rules a packet meets in chain c: those of the chains it jumps to (in its own table) in
+    their place, once each."""
+    seen = (seen or set()) | {(c["table"], c["chain"])}
+    out = []
+    for r in c["rules"]:
+        kind, what = describe_rule(r)
+        target = next((x for x in chains if x["table"] == c["table"] and x["chain"] == what), None) \
+            if kind == "jump" else None
+        if target is not None and (target["table"], target["chain"]) not in seen:
+            out.extend(chain_rules(chains, target, seen))
+        else:
+            out.append(r)
+    return out
 
 
 def firewall_summary(chains):
@@ -591,19 +620,29 @@ def firewall_summary(chains):
     def blocks(cs):
         return any(c["policy"] in ("drop", "reject") for c in cs)
 
+    # Every table's input chain sees each packet: a port another table accepts is open only when the
+    # chains that drop by default (osyr's own) accept it too
+    inputs = hooked("input")
+    described = {id(c): [describe_rule(r) for r in chain_rules(chains, c)] for c in inputs}
     allowed, ports, other = [], [], []
-    for c in hooked("input"):
-        for r in c["rules"]:
-            kind, what = describe_rule(r)
+    for c in inputs:
+        for kind, what in described[id(c)]:
             if kind == "port":
-                ports.append(what)
+                stoppers = [x["table"] for x in inputs if x is not c and x["policy"] in ("drop", "reject")
+                            and ("port", what) not in described[id(x)]]
+                if not stoppers:
+                    if what not in ports:
+                        ports.append(what)
+                else:
+                    other.append(f"{what['port']}/{what['proto']} accepted by table {c['table']} but not open: "
+                                 f"table {', '.join(stoppers)} drops it")
             elif kind == "allow" and what not in allowed:
                 allowed.append(what)
-            elif kind in ("block", "other"):
-                other.append(what)
+            elif kind in ("block", "other", "jump"):
+                other.append(what if kind != "jump" else f"jump {what}")
     outs = hooked("output")
     return {"tables": sorted({c["table"] for c in chains}),
-            "incoming": {"default": "blocked" if blocks(hooked("input")) else "allowed", "allowed": allowed,
+            "incoming": {"default": "blocked" if blocks(inputs) else "allowed", "allowed": allowed,
                          "open_ports": ports, "other_rules": other},
             "outgoing": {"default": "blocked" if blocks(outs) else "allowed",
                          "rules": [r for c in outs for r in c["rules"]]},

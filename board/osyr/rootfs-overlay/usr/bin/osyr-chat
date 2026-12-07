@@ -1479,7 +1479,28 @@ def undoable(app, capability):
     return False
 
 
-def after_outside(app, capability, shown, text):
+# An application's argument that makes it speak up later, on its own (an agenda appointment's reminder
+# pops up with its title at the time): what it keeps comes back later, as 'remind add' does (1.3)
+LATER = ("notice",)
+
+
+def kept_for_later_by(app, capability, args):
+    """The arguments of this application call that schedule something for later ({name: value}), read
+    with the application's own parser; {} when there are none (or the call cannot be read: the
+    application refuses it)."""
+    tool = next((t for info in falkencli.described() if info["name"] == app
+                 for t in info["tools"] if t.get("name") == capability), None)
+    if tool is None or not any(k in (falkencli.schema(tool)[0]) for k in LATER):
+        return {}
+    try:
+        values, _ = falkencli.parse(tool, [a for a in args[2:] if a != "--json"])
+    except Exception:
+        return {}
+    return {k: v for k, v in values.items()
+            if k in LATER and v is not None and str(v).strip().lower() not in ("", "none")}
+
+
+def after_outside(app, capability, shown, text, args=()):
     """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
     it at the end of the turn).
     - read, and hide: nothing changes, nothing is asked.
@@ -1487,7 +1508,9 @@ def after_outside(app, capability, shown, text):
       the host asks every time, with its own preview, and the chat never offers "always" for it.
     - create and modify that can be undone (declared by the application, or learnt from the log): they run, and the person is told at the end of the turn.
     - create and modify that cannot, and undo (an undo is not undone in turn): asked here, with the
-      command and its whole text, and never "always"."""
+      command and its whole text, and never "always".
+    - create and modify that schedule something for later (an appointment's reminder, LATER), undoable
+      or not: asked here as 'remind add' is (1.3), with the command and its text, never "always"."""
     if capability == "hide":
         return None, False
     if capability != "undo":
@@ -1495,6 +1518,14 @@ def after_outside(app, capability, shown, text):
         if meta == {}:
             return None, False  # not a capability: the application answers how to write it
         if meta is not None and (meta.get(RISK, "unknown") not in ("create", "modify") or meta.get(ASKS) is True):
+            return None, False
+        later = kept_for_later_by(app, capability, args) if meta is not None else {}
+        if later:
+            print(f"{DIM}  {TAINTED_SAID}{RESET}")
+            print(f"{DIM}  It wants to set a reminder ({', '.join(f'{k} {v}' for k, v in later.items())}):{RESET}"
+                  f"\n  osyr {shown}" + (f"\n  {text}" if text else ""))
+            if not ask_yes("Set it?"):
+                return declined("keeping this for later", ""), False
             return None, False
         if meta is not None and undoable(app, capability):
             return None, True
@@ -1740,7 +1771,7 @@ def _run_osyr_args(args, sess=None, text=None):
     capability = (words_of(args)[1:2] or ["help"])[0] if application else None
     report = False  # told to the person at the end of the turn (F.5)
     if application and sess and getattr(sess, "tainted", False):
-        refusal, report = after_outside(application, capability, shown, text)
+        refusal, report = after_outside(application, capability, shown, text, args)
         if refusal:
             return refusal
     if (parsed and sess and getattr(sess, "tainted", False)
@@ -2234,6 +2265,8 @@ def _turn(messages, sess, spoken_lang):
                 claude.strip_thinking(messages)
                 print(f"{DIM}[older messages forgotten to make room]{RESET}")
                 continue
+            if kept_after_tools(messages, start, e):
+                return
             print(f"\nERROR: {e}")
             del messages[start:]
             return
@@ -2247,12 +2280,7 @@ def _turn(messages, sess, spoken_lang):
             if e.code == 400 and ("context" in body or "exceed" in body) and sess.ctx.trim(messages, force=True):
                 print(f"{DIM}[older messages forgotten to make room]{RESET}")
                 continue
-            if len(messages) > start + 1:
-                # a request after tool results: what was done stays in the conversation (the changes
-                # are made), and the person is told
-                print(f"\nERROR: {e}\n[the conversation is kept; the last step could not be sent. Ask again or /clear]")
-                messages.append({"role": "assistant", "content": f"(I could not go on: the server refused the next "
-                                 f"request, {e}. The steps above were done.)"})
+            if kept_after_tools(messages, start, e):
                 return
             print(f"\nERROR: {e}")
             del messages[start:]
@@ -2297,6 +2325,20 @@ def _turn(messages, sess, spoken_lang):
     if answer and (spoken_lang or sess.speak_always):
         voice.speak(answer, spoken_lang)
     save(messages)
+
+
+def kept_after_tools(messages, start, error):
+    """A request refused after tool results (llama.cpp's or another server's HTTP error, Claude's
+    API error): what was done stays in the conversation, since the changes are made, the person is
+    told, and the conversation is saved as it is. False on the turn's first request (nothing was
+    done: the turn is taken back)."""
+    if len(messages) <= start + 1:
+        return False
+    print(f"\nERROR: {error}\n[the conversation is kept; the last step could not be sent. Ask again or /clear]")
+    messages.append({"role": "assistant", "content": f"(I could not go on: the server refused the next "
+                     f"request, {error}. The steps above were done.)"})
+    save(messages)
+    return True
 
 
 # --- History ---------------------------------------------------------------------------
