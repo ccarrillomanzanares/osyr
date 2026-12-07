@@ -116,16 +116,27 @@ def close_all():
         pass
 
 
+def end_link():
+    try:
+        with open(os.path.join(HOME, "falken", "browser", "link.pid")) as fh:
+            os.kill(int(fh.read()), signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+
+
 def commands():
     r = osyr("browser", "open", "shop.example")
     check("osyr browser open starts a tab and reads it", r.get("ok") and r["data"]["title"] == "Shop"
           and "1 link: Sign in -> https://shop.example/login" in r["data"]["items"], r)
     started = lines(os.environ["FAKE_COG_ARGS"])
     args = started[0]["args"] if started else []
-    check("cog without automation, with the extension, its folder in the sandbox and one profile",
-          "--automation" not in args and "--gapplication-app-id=falken-browser.t1" in args
+    check("cog without automation, with the extension, the link's folder alone in the sandbox (read-only) and one "
+          "profile", "--automation" not in args and "--gapplication-app-id=falken-browser.t1" in args
           and "--web-extensions-dir=/usr/lib/falken-browser/extensions" in args
-          and f"--sandbox-path={os.path.join(HOME, 'falken', 'browser')}" in args
+          and f"--sandbox-ro-path={os.path.join(HOME, 'falken', 'browser-link')}" in args
+          and not any(a.startswith("--sandbox-path") for a in args)
+          and os.listdir(os.path.join(HOME, "falken", "browser-link")) == ["link.sock"]
+          and started[0].get("cache") == os.path.join(HOME, ".local", "share", "falken", "browser", "cache")
           and f"--cookie-jar=sqlite:{os.path.join(HOME, '.local', 'share', 'falken', 'browser', 'cookies.sqlite')}"
           in args, args)
     r = osyr("browser", "find", "prices")
@@ -138,7 +149,13 @@ def commands():
     r = osyr("browser", "fill", "2", "hunter3")
     check("a password field is refused", r.get("code") == "SENSITIVE_FIELD", r)
     r = osyr("browser", "fill", "1", "ana@example.org")
-    check("osyr browser fill", r.get("ok") and r["data"]["field"] == "Email", r)
+    check("a fill of words the person did not type asks, with the site and the whole text",
+          r.get("code") == "CONFIRM_REQUIRED" and "shop.example" in r["data"]["will"]
+          and '"ana@example.org"' in r["data"]["will"], r)
+    os.environ["FALKEN_TYPED"] = "my address is ana@example.org"
+    r = osyr("browser", "fill", "1", "ana@example.org")
+    del os.environ["FALKEN_TYPED"]
+    check("osyr browser fill of the person's own words", r.get("ok") and r["data"]["field"] == "Email", r)
     r = osyr("browser", "press", "4")
     check("pressing a form's button asks, with what goes and where (passwords as dots)",
           r.get("code") == "CONFIRM_REQUIRED" and r.get("confirm") and "Password = ••••••" in r["data"]["will"]
@@ -230,6 +247,27 @@ def tainted(chat, sess):
     check("a form that sends: the host's question with its preview, the chat's own not added",
           r.get("code") in ("USER_DECLINED", "CONFIRM_REQUIRED", "DECLINED") and len(asked) == 1
           and "Password = ••••••" in (asked[0] + shown) and lines(os.environ["FAKE_SENT"]) == [], (r, asked, shown))
+    # A fill after reading a page: words the person did not type are asked once (the host's question, with the
+    # site and the whole text), and nothing is written before the yes; theirs are written and told at the end
+    sess.tainted = True
+    r, asked, shown = run(chat, sess, "browser", "fill", "1", "ana@example.org", "and", "the", "notes")
+    check("a fill of words the person did not type, in a tainted turn, is asked with the site and the text",
+          len(asked) == 1 and "shop.example" in asked[0] and "ana@example.org and the notes" in asked[0]
+          and r.get("code") == "USER_DECLINED", (r, asked, shown))
+    r2 = osyr("browser", "read")
+    check("and nothing was written before the yes", r2.get("ok") and not any(
+        i.startswith("1 ") and "notes" in i for i in r2["data"]["items"]), r2)
+    sess.typed = "please log in as sign@example.org"
+    sess.changed = []
+    r, asked, shown = run(chat, sess, "browser", "fill", "1", "sign@example.org")
+    check("a fill of the person's own words, in a tainted turn, runs and is told at the end",
+          not asked and r.get("ok") and sess.changed, (r, asked, shown, sess.changed))
+    # A plain press after reading a page: its question shows what the preview says
+    run(chat, sess, "browser", "back")
+    sess.tainted = True
+    r, asked, shown = run(chat, sess, "browser", "press", "6")
+    check("a plain press in a tainted turn is asked with its preview", len(asked) == 1
+          and "Press 'Show more' on shop.example" in asked[0], (r, asked, shown))
 
 
 def image():
@@ -238,8 +276,23 @@ def image():
     check("the extension's package is in the image", "\nBR2_PACKAGE_FALKEN_BROWSER_EXT=y\n" in defconfig)
     check("and in OSYR's packages", 'package/falken-browser-ext/Config.in"' in open(os.path.join(ROOT, "Config.in")).read())
     mk = open(os.path.join(ROOT, "external.mk")).read()
-    check("cog gets the sandbox-path patch", "COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH" in mk
-          and os.path.exists(os.path.join(EXT, "cog", "0001-launcher-sandbox-path.patch")))
+    patch = open(os.path.join(EXT, "cog", "0001-launcher-sandbox-path.patch")).read()
+    check("cog gets the sandbox-ro-path patch, read-only", "COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH" in mk
+          and '"sandbox-ro-path"' in patch and "s_options.sandbox_paths[i],\n+" in patch
+          and "+                                               TRUE);" in patch and "FALSE);" not in patch)
+    ext = open(os.path.join(EXT, "src", "extension.c")).read()
+    check("the extension listens on nothing: it connects to the link", "g_socket_service_new" not in ext
+          and "g_socket_listener_add_address" not in ext and "g_socket_client_connect" in ext and "link.sock" in ext)
+    js = open(os.path.join(EXT, "src", "reader.js")).read()
+    check("the reader never takes an input's value for a label (but a button's)", "l = e.value" not in js
+          and "BUTTON_INPUTS.includes" in js)
+    check("the reader classifies on the whole label, with inputmode and maxlength",
+          "fieldLabel(e, 8000), attr(e, 'inputmode'), attr(e, 'maxlength')" in js)
+    check("a press ticket is bound to every field's whole value", "seen: JSON.stringify(describe(e, rec, true))" in js
+          and "JSON.stringify(describe(e, rec, true)) !== t.seen" in js and "out.length >= 60" not in js)
+    from osyr import zones
+    check("WebKit's old cache folder is hidden (zones)", zones.hidden(os.path.join(HOME, ".cache", "falken", "browser",
+                                                                                  "WebKitCache", "x")))
     sway = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "sway", "config")).read()
     check("its windows go to workspace 2 in tabs", 'for_window [app_id="^falken-browser\\."] move container to '
           'workspace number 2' in sway)
@@ -256,6 +309,11 @@ def image():
         p = subprocess.run(f"{cc} -Wall -Wextra -Werror -O2 -o test_policy test_policy.c policy.c && ./test_policy",
                            shell=True, cwd=t, capture_output=True, text=True, timeout=120)
         check("the extension's refusals (policy.c)", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
+        p = subprocess.run(f"{cc} -g -fsanitize=address,undefined -fno-sanitize-recover=undefined "
+                           "-fno-omit-frame-pointer -o test_policy_san test_policy.c policy.c && ./test_policy_san",
+                           shell=True, cwd=t, capture_output=True, text=True, timeout=180,
+                           env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
+        check("the extension's refusals under ASan and UBSan", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
 
 
 def main():
@@ -267,6 +325,7 @@ def main():
         image()
     finally:
         close_all()
+        end_link()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

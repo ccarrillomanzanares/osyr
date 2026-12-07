@@ -129,28 +129,54 @@ Built: steps 1 to 3 of the order of work and the OSYR part of step 5 (no local s
 history, downloads, saved passwords and `sign_in` are next). `osyr web` is not retired.
 
 - **The web extension**, `package/falken-browser-ext` (C, `libfalken-browser.so` in
-  `/usr/lib/falken-browser/extensions`). One socket per page, `$XDG_RUNTIME_DIR/falken/browser/<tab>.<pid>.<page>.sock`
-  (the folder 0700, checked by both sides; only the same user is answered); one JSON object per line: `hello`,
+  `/usr/lib/falken-browser/extensions`). It listens on nothing (since 7 Dec, security review): each page connects to
+  the browser's link (`apps/browser/browser_link.py`, started by the application with the first tab, ended by
+  itself with the last), the one socket of `$XDG_RUNTIME_DIR/falken/browser-link` (0700, checked by both sides), says
+  which page of its process it is, and answers what the link sends; it links again by itself when the link comes
+  back. The link knows each page by its process from the kernel (`SO_PEERCRED`), bound to the tab whose cog started
+  it (its parents, up to that cog's pid and start time in `tabs.json`): a page's process can only speak for its own
+  pages. The application asks the link on `$XDG_RUNTIME_DIR/falken/browser/control.sock`, where `tabs.json` is too;
+  the sandbox never sees that folder. One JSON object per line: `hello`,
   `read`, `find`, `item`, `fill`, `press` (without a ticket the preview and a ticket, with it the press, only if the
   button, its form and its values are still what was shown), `go`, `back`, `forward`, `reload`. The reader
   (`reader.js`) runs in an isolated script world; it takes the form's action and fields through the prototypes'
   getters (a field named `action` cannot fake the preview). The refusals are C (`policy.c`), tested on the build
   machine (`make test`, and `tests/browser_cases.py`).
 - **WebKit's sandbox.** With the WPE 2.0 API the web process always runs in bubblewrap, where the runtime folder is
-  empty: cog gets `--sandbox-path` (a patch applied from `external.mk`, `package/falken-browser-ext/cog/`), and the
-  application passes the socket folder. cog must be rebuilt for it (`make cog-dirclean` before the image).
+  empty: cog gets `--sandbox-ro-path` (a patch applied from `external.mk`, `package/falken-browser-ext/cog/`), and the
+  application passes the link's folder, which the sandbox gets read-only (connecting to a socket needs no write
+  access to its mount). Before 7 Dec it was `--sandbox-path`, read-write, on the folder of every page's socket and
+  `tabs.json`: a hijacked page process could reach the other tabs' pages, plant a socket and rewrite the tabs. cog
+  must be rebuilt for it (`make cog-dirclean` before the image; an old cog refuses the new option, so it fails
+  loudly).
 - **The application**, `apps/browser` in Falken: the table's names; `press` declares `falken/risk_by_preview` (the
   host asks for the preview first and takes its risk: modify, delete, send or spend), `open` and `follow` declare
   `falken/address` (their preview gives the address; `osyr-chat` applies 0.6 to it, a link on the same site is not
   asked). `read`, `find`, `back`, `forward` and `reload` are the open world (`openWorldHint`), so the system prompt
   does not list the browser's `find` among the searches of the user's own data. Tabs: one cog per tab, app id
   `falken-browser.t<N>` (sway: workspace 2, tabbed; `osyr app type` refuses `falken-` windows), one profile in
-  `~/.local/share/falken/browser` (cookies `cookies.sqlite`, the sites' storage in `data/`).
+  `~/.local/share/falken/browser` (cookies `cookies.sqlite`, the sites' storage in `data/`, WebKit's cache in
+  `cache/`; it was in `~/.cache/falken/browser`, which the boxes and the shell saw: taken away when a tab starts, and
+  `~/.cache/falken` is hidden in `osyr/zones.py` too, box layout 2).
+- **What the security review of 7 Dec changed** (each with a test that fails before it): `fill` declares
+  `falken/risk_by_preview`; its preview is `send` to the page's site, asked with the site and the whole text,
+  unless the text is words the person typed in this conversation (`FALKEN_TYPED`; the chat gives its previews the
+  same), empty, or an option or a tick; nothing is written before the yes, so the page's script gets nothing.
+  Card and one-time-code fields are sensitive (`policy.c`: card numbers and codes, `carte`, `carta`, `card`, `pan`
+  as words, `cardno`; a code, token or PIN field with `inputmode=numeric` or `maxlength` up to 8; digit boxes;
+  the cardholder's name and the expiry stay writable; the whole label is classified; tests under ASan and UBSan).
+  An input's value is never a label unless it is a submit, button or reset input, and every input is checked
+  whatever it looks like. A press's question names every field, whole (a value over 2,000 characters by its
+  length), those the assistant wrote first and the hidden ones marked, with how many there are; a form with more
+  than 30 fields is refused (the person presses it); the ticket is bound to every field's whole value. In a tainted
+  turn a plain press is asked with its preview. Transfer, Pay now (spend), Confirm, Continue, Approve, Agree,
+  Authorize (send) and their Spanish, French and German words joined the heuristics.
 - **Checked on the build machine with the image's own WPE WebKit** (the target tree under bubblewrap, cog headless,
-  WebKit's sandbox off because namespaces do not nest there): the socket, read, find, fill and its refusals, the
+  WebKit's sandbox off because namespaces do not nest there; the link, the reader and the new refusals again on
+  7 Dec, with the extension built from this tree): the socket, read, find, fill and its refusals, the
   preview and the ticket, a press that changed form refused, a cross-site navigation in another process followed and
   back again, tabs, and the whole application through the Falken host. **Only in QEMU** (`[falken-browser]` in
-  `tests/vm-checks.sh`): the socket through WebKit's sandbox with the patched cog, the window on workspace 2, cogctl
+  `tests/vm-checks.sh`): the link through WebKit's sandbox with the patched cog (read-only, nothing else there), the window on workspace 2, cogctl
   over D-Bus, cookies kept across tabs, Google's sign-in page.
 - **Open:** tabs opened before a sign-in do not see its cookies until they are reopened (one cookie database read by
   each cog's network process); iframes are not read (payment and captcha frames); what a page's own script does

@@ -1,14 +1,19 @@
 /*
  * The Falken browser's WebKit web extension (WPE WebKit 2.0 web process extension API).
  *
- * cog loads it in each page's process (--web-extensions-dir). For each page it listens on a Unix socket,
- * $XDG_RUNTIME_DIR/falken/browser/<tab>.<process>.<page>.sock, in a folder only this user can enter (0700, checked
- * before use; the boxes never see it). Each connection carries requests, one JSON object per line, and gets one
- * JSON line back for each. The requests are answered by reader.js, run in an isolated script world: the page's own
- * scripts cannot see it, call it or change what it uses. The fields it refuses, and that it never reads the value
- * of, are decided by policy.c (tested on the build machine). Only a peer of this same user is answered.
+ * cog loads it in each page's process (--web-extensions-dir). It listens on nothing: for each page it connects to
+ * the browser's link, $XDG_RUNTIME_DIR/falken/browser-link/link.sock (the only thing in a folder only this user can
+ * enter, 0700, checked before use; cog shows the web process's sandbox that folder read-only and nothing else of
+ * the runtime folder), says which page of its process it is ({"page": N}), and then answers the requests the link
+ * sends, one JSON object per line, one JSON line back for each. The link knows the process from the kernel
+ * (SO_PEERCRED) and binds it to the tab whose cog started it: a page's process can only speak for itself. When the
+ * link is not there (not started yet, or started again) it tries again, every half second to every two.
  *
- * <tab> is FALKEN_BROWSER_TAB, which the Falken application sets when it starts cog for a tab.
+ * The requests are answered by reader.js, run in an isolated script world: the page's own scripts cannot see it,
+ * call it or change what it uses. The fields it refuses, and that it never reads the value of, are decided by
+ * policy.c (tested on the build machine).
+ *
+ * Only a cog the Falken application started links (FALKEN_BROWSER_TAB is set, a plain name).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -26,43 +31,39 @@
 #include "policy.h"
 #include "reader.h"
 
+#define RETRY_FIRST_MS 500
+#define RETRY_MAX_MS 2000
+
 typedef struct {
     WebKitWebPage *page;  /* weak */
     WebKitFrame *frame;   /* weak: the page's main frame, as its last document set it up */
-    GSocketService *service;
-    char *path;
-} PageSocket;
-
-typedef struct {
-    PageSocket *owner;
+    guint64 id;
     GSocketConnection *connection;
     GDataInputStream *in;
-} Client;
+    GCancellable *cancel;
+    guint retry;          /* the timeout that links again, or 0 */
+    guint wait_ms;
+} PageSocket;
 
 static WebKitScriptWorld *s_world;
 static GHashTable *s_pages; /* WebKitWebPage -> PageSocket */
-static GList *s_paths; /* sockets to take away when the process ends */
-
-static void remove_sockets(void)
-{
-    for (GList *l = s_paths; l; l = l->next)
-        unlink(l->data);
-}
 
 /* --- The script world ------------------------------------------------------------------------- */
 
 static gboolean js_sensitive(const char *type, const char *ac, const char *name, const char *id,
-                             const char *placeholder, const char *label, gpointer user_data)
+                             const char *placeholder, const char *label, const char *inputmode,
+                             const char *maxlength, gpointer user_data)
 {
     (void) user_data;
-    return falken_sensitive(type, ac, name, id, placeholder, label) ? TRUE : FALSE;
+    return falken_sensitive(type, ac, name, id, placeholder, label, inputmode, maxlength) ? TRUE : FALSE;
 }
 
 static gboolean js_card(const char *type, const char *ac, const char *name, const char *id,
-                        const char *placeholder, const char *label, gpointer user_data)
+                        const char *placeholder, const char *label, const char *inputmode,
+                        const char *maxlength, gpointer user_data)
 {
     (void) user_data;
-    return falken_card(type, ac, name, id, placeholder, label) ? TRUE : FALSE;
+    return falken_card(type, ac, name, id, placeholder, label, inputmode, maxlength) ? TRUE : FALSE;
 }
 
 /* The reader in this frame's isolated world, put there if the document does not have it yet. */
@@ -74,11 +75,12 @@ static JSCContext *reader_context(WebKitFrame *frame)
     g_autoptr(JSCValue) there = jsc_context_evaluate(ctx, "typeof globalThis.__falken", -1);
     g_autofree char *kind = there ? jsc_value_to_string(there) : NULL;
     if (g_strcmp0(kind, "object") != 0) {
-        GType six[6] = {G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING};
+        GType eight[8] = {G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING,
+                          G_TYPE_STRING, G_TYPE_STRING};
         g_autoptr(JSCValue) f1 = jsc_value_new_functionv(ctx, "__falkenSensitive", G_CALLBACK(js_sensitive), NULL,
-                                                         NULL, G_TYPE_BOOLEAN, 6, six);
+                                                         NULL, G_TYPE_BOOLEAN, 8, eight);
         g_autoptr(JSCValue) f2 = jsc_value_new_functionv(ctx, "__falkenCard", G_CALLBACK(js_card), NULL, NULL,
-                                                         G_TYPE_BOOLEAN, 6, six);
+                                                         G_TYPE_BOOLEAN, 8, eight);
         jsc_context_set_value(ctx, "__falkenSensitive", f1);
         jsc_context_set_value(ctx, "__falkenCard", f2);
         g_autoptr(JSCValue) done = jsc_context_evaluate_with_source_uri(ctx, FALKEN_READER_JS, -1,
@@ -150,94 +152,124 @@ static char *answer(PageSocket *ps, const char *line)
     return s;
 }
 
-/* --- The socket -------------------------------------------------------------------------------- */
+/* --- The link ---------------------------------------------------------------------------------- */
 
-static void client_free(Client *c)
+static void link_later(PageSocket *ps);
+
+static void link_close(PageSocket *ps)
 {
-    g_io_stream_close(G_IO_STREAM(c->connection), NULL, NULL);
-    g_clear_object(&c->in);
-    g_clear_object(&c->connection);
-    g_free(c);
+    if (ps->cancel) {
+        g_cancellable_cancel(ps->cancel);
+        g_clear_object(&ps->cancel);
+    }
+    if (ps->connection)
+        g_io_stream_close(G_IO_STREAM(ps->connection), NULL, NULL);
+    g_clear_object(&ps->in);
+    g_clear_object(&ps->connection);
 }
 
 static void on_line(GObject *source, GAsyncResult *res, gpointer user_data)
 {
-    Client *c = user_data;
     gsize len = 0;
     g_autoptr(GError) error = NULL;
     g_autofree char *line = g_data_input_stream_read_line_finish_utf8(G_DATA_INPUT_STREAM(source), res, &len, &error);
+    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        return; /* the page is gone, or its link was closed: user_data may be gone too */
+    PageSocket *ps = user_data;
     if (!line || len > FALKEN_LINE_MAX) {
-        client_free(c);
+        link_close(ps);
+        link_later(ps);
         return;
     }
-    g_autofree char *out = answer(c->owner, line);
-    GOutputStream *os = g_io_stream_get_output_stream(G_IO_STREAM(c->connection));
+    g_autofree char *out = answer(ps, line);
+    GOutputStream *os = g_io_stream_get_output_stream(G_IO_STREAM(ps->connection));
     if (!g_output_stream_write_all(os, out, strlen(out), NULL, NULL, NULL)
         || !g_output_stream_write_all(os, "\n", 1, NULL, NULL, NULL)) {
-        client_free(c);
+        link_close(ps);
+        link_later(ps);
         return;
     }
-    g_data_input_stream_read_line_async(c->in, G_PRIORITY_DEFAULT, NULL, on_line, c);
+    g_data_input_stream_read_line_async(ps->in, G_PRIORITY_DEFAULT, ps->cancel, on_line, ps);
 }
 
-static gboolean on_incoming(GSocketService *service, GSocketConnection *connection, GObject *source,
-                            gpointer user_data)
-{
-    (void) service;
-    (void) source;
-    /* Only the user's own programs (the folder already keeps the others out; this is the second lock) */
-    g_autoptr(GCredentials) cred = g_socket_get_credentials(g_socket_connection_get_socket(connection), NULL);
-    if (!cred || g_credentials_get_unix_user(cred, NULL) != getuid())
-        return FALSE;
-    Client *c = g_new0(Client, 1);
-    c->owner = user_data;
-    c->connection = g_object_ref(connection);
-    c->in = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(connection)));
-    g_data_input_stream_set_newline_type(c->in, G_DATA_STREAM_NEWLINE_TYPE_LF);
-    g_data_input_stream_read_line_async(c->in, G_PRIORITY_DEFAULT, NULL, on_line, c);
-    return TRUE;
-}
-
-/* A folder that is this user's, real (not a link), and that nobody else can enter: made if it is not there. */
+/* A folder that is this user's, real (not a link), and that nobody else can enter. Never made here: the link
+ * makes it (and in the sandbox it is read-only). */
 static gboolean private_dir(const char *path)
 {
     struct stat st;
-    if (mkdir(path, 0700) != 0 && errno != EEXIST)
-        return FALSE;
-    if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077))
-        return FALSE;
-    return TRUE;
+    return lstat(path, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == getuid() && !(st.st_mode & 077);
 }
 
-static char *socket_dir(void)
+static char *link_path(void)
 {
     const char *run = g_getenv("XDG_RUNTIME_DIR");
     if (!run || !*run)
         return NULL;
     g_autofree char *falken = g_build_filename(run, "falken", NULL);
-    char *dir = g_build_filename(falken, "browser", NULL);
-    if (!private_dir(falken) || !private_dir(dir)) {
-        g_warning("falken-browser: %s is not a private folder of this user: no socket", dir);
-        g_free(dir);
+    g_autofree char *dir = g_build_filename(falken, "browser-link", NULL);
+    if (!private_dir(falken) || !private_dir(dir))
+        return NULL;
+    char *path = g_build_filename(dir, "link.sock", NULL);
+    struct stat st;
+    if (lstat(path, &st) != 0 || !S_ISSOCK(st.st_mode) || st.st_uid != getuid()) {
+        g_free(path);
         return NULL;
     }
-    return dir;
+    return path;
+}
+
+/* Connects this page to the link and says which page it is; FALSE when the link is not there. */
+static gboolean link_now(PageSocket *ps)
+{
+    g_autofree char *path = link_path();
+    if (!path || !ps->page)
+        return FALSE;
+    g_autoptr(GSocketClient) client = g_socket_client_new();
+    g_autoptr(GSocketAddress) addr = g_unix_socket_address_new(path);
+    g_autoptr(GSocketConnection) connection = g_socket_client_connect(client, G_SOCKET_CONNECTABLE(addr), NULL, NULL);
+    if (!connection)
+        return FALSE;
+    /* The link is this user's (the folder is already this user's alone: this is the second lock) */
+    g_autoptr(GCredentials) cred = g_socket_get_credentials(g_socket_connection_get_socket(connection), NULL);
+    if (!cred || g_credentials_get_unix_user(cred, NULL) != getuid())
+        return FALSE;
+    g_autofree char *hello = g_strdup_printf("{\"page\":%" G_GUINT64_FORMAT "}\n", ps->id);
+    GOutputStream *os = g_io_stream_get_output_stream(G_IO_STREAM(connection));
+    if (!g_output_stream_write_all(os, hello, strlen(hello), NULL, NULL, NULL))
+        return FALSE;
+    ps->connection = g_steal_pointer(&connection);
+    ps->in = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(ps->connection)));
+    g_data_input_stream_set_newline_type(ps->in, G_DATA_STREAM_NEWLINE_TYPE_LF);
+    ps->cancel = g_cancellable_new();
+    ps->wait_ms = RETRY_FIRST_MS;
+    g_data_input_stream_read_line_async(ps->in, G_PRIORITY_DEFAULT, ps->cancel, on_line, ps);
+    return TRUE;
+}
+
+static gboolean on_retry(gpointer user_data)
+{
+    PageSocket *ps = user_data;
+    ps->retry = 0;
+    if (!link_now(ps))
+        link_later(ps);
+    return G_SOURCE_REMOVE;
+}
+
+static void link_later(PageSocket *ps)
+{
+    if (ps->retry || !ps->page)
+        return;
+    ps->retry = g_timeout_add(ps->wait_ms, on_retry, ps);
+    ps->wait_ms = MIN(ps->wait_ms * 2, RETRY_MAX_MS);
 }
 
 static void page_socket_free(PageSocket *ps)
 {
     if (ps->frame)
         g_object_remove_weak_pointer(G_OBJECT(ps->frame), (gpointer *) &ps->frame);
-    if (ps->service) {
-        g_socket_service_stop(ps->service);
-        g_socket_listener_close(G_SOCKET_LISTENER(ps->service));
-        g_clear_object(&ps->service);
-    }
-    if (ps->path) {
-        unlink(ps->path);
-        s_paths = g_list_remove(s_paths, ps->path);
-        g_free(ps->path);
-    }
+    if (ps->retry)
+        g_source_remove(ps->retry);
+    link_close(ps);
     g_free(ps);
 }
 
@@ -253,37 +285,16 @@ static void on_page_created(WebKitWebProcessExtension *extension, WebKitWebPage 
 {
     (void) extension;
     (void) user_data;
-    const char *tab = g_getenv("FALKEN_BROWSER_TAB");
-    if (!falken_tab_name_ok(tab))
-        return; /* a cog that the Falken application did not start: no socket */
-    g_autofree char *dir = socket_dir();
-    if (!dir)
-        return;
+    if (!falken_tab_name_ok(g_getenv("FALKEN_BROWSER_TAB")))
+        return; /* a cog that the Falken application did not start: no link */
     PageSocket *ps = g_new0(PageSocket, 1);
     ps->page = page;
-    g_autofree char *name = g_strdup_printf("%s.%ld.%" G_GUINT64_FORMAT ".sock", tab, (long) getpid(),
-                                            webkit_web_page_get_id(page));
-    ps->path = g_build_filename(dir, name, NULL);
-    unlink(ps->path);
-    ps->service = g_socket_service_new();
-    g_autoptr(GSocketAddress) addr = g_unix_socket_address_new(ps->path);
-    g_autoptr(GError) error = NULL;
-    mode_t old = umask(077);
-    gboolean bound = g_socket_listener_add_address(G_SOCKET_LISTENER(ps->service), addr, G_SOCKET_TYPE_STREAM,
-                                                   G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &error);
-    umask(old);
-    if (!bound) {
-        g_warning("falken-browser: no socket at %s: %s", ps->path, error->message);
-        g_clear_object(&ps->service);
-        g_clear_pointer(&ps->path, g_free);
-        g_free(ps);
-        return;
-    }
-    s_paths = g_list_prepend(s_paths, ps->path);
-    g_signal_connect(ps->service, "incoming", G_CALLBACK(on_incoming), ps);
-    g_socket_service_start(ps->service);
+    ps->id = webkit_web_page_get_id(page);
+    ps->wait_ms = RETRY_FIRST_MS;
     g_hash_table_insert(s_pages, page, ps);
     g_object_weak_ref(G_OBJECT(page), on_page_gone, ps);
+    if (!link_now(ps))
+        link_later(ps);
 }
 
 G_MODULE_EXPORT void webkit_web_process_extension_initialize(WebKitWebProcessExtension *extension)
@@ -292,5 +303,4 @@ G_MODULE_EXPORT void webkit_web_process_extension_initialize(WebKitWebProcessExt
     s_world = webkit_script_world_new_with_name("falken-browser");
     g_signal_connect(s_world, "window-object-cleared", G_CALLBACK(on_window_object_cleared), NULL);
     g_signal_connect(extension, "page-created", G_CALLBACK(on_page_created), NULL);
-    atexit(remove_sockets);
 }
