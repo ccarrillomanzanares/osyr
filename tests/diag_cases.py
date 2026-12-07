@@ -197,7 +197,9 @@ def plant_apps():
     # applications the person installed (the user's folder of manifests): three that start, one that crashes
     apps = os.path.join(HOME, ".local", "share", "falken", "apps")
     write(os.path.join(apps, "fake_app.py"), FAKE_APP)
-    for name in ("mail", "browser", "documents", "sheets", "slides"):
+    # mail, browser and the office apps are the system's since they were merged (a user manifest of the same name
+    # is shadowed); "extra" stands for one the person installed
+    for name in ("mail", "browser", "documents", "sheets", "slides", "extra"):
         write(os.path.join(apps, f"{name}.json"),
               json.dumps({"name": name, "command": ["python3", "{dir}/fake_app.py", name]}))
     write(os.path.join(HOME, f"{CANARY}-code", "broken_app.py"), BROKEN_APP)
@@ -242,7 +244,7 @@ def apps_cases():
         text = {m.name.split("/", 1)[1]: t.extractfile(m).read().decode() for m in t.getmembers() if m.isfile()}
     summary = text.get("apps/summary.txt", "")
     for want in ("falken: falken ", "[notes] (system)", "notes: 2", "in_trash: 1", "[agenda] (system)", "events: 3",
-                 "songs: 2", "playlists: 1", "photos: 2", "albums: 1", "[mail] (user)", "account_configured: yes",
+                 "songs: 2", "playlists: 1", "photos: 2", "albums: 1", "[mail]", "[extra] (user)", "account_configured: yes",
                  "extension_socket_folder: present", "open_pages: 0", "document_files: 2", "sheet_files: 1",
                  "slide_files: 1", "convert_command: no", "converter_image: unknown (no podman)",
                  "starts: yes, 2 capabilities, version 0.3.1", "[broken] (user)", "starts: NO"):
