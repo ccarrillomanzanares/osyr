@@ -29,6 +29,8 @@ LOG_MAX = 256 * 1024
 WORD = re.compile(r"[a-z][a-z0-9_]{0,39}")       # an application's or a capability's name
 CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")       # a result code
 ERROR_TYPE = re.compile(r"[A-Za-z_][\w.]{0,79}")  # an exception's class (ValueError, json.JSONDecodeError)
+PY_NAME = re.compile(r"[\w.-]{1,64}\.py")          # a source file's name; anything else is "?"
+KIND = re.compile(r"(?:[A-Za-z_]\w{0,30}\.){0,3}[A-Z]\w{0,40}(?:Error|Exception|Warning|Exit|Interrupt)")  # a Python exception class
 FRAME = re.compile(r'^\s*File "([^"]+)", line (\d+), in (\S+)')
 START_TIMEOUT = 20   # seconds an application has to start and list its capabilities
 WALK_MAX = 200_000   # files looked at when counting, at most (a huge disk does not stall the report)
@@ -48,7 +50,8 @@ def log_path():
 def where(path):
     """A file of a traceback, without the person's folders: only the file's own name (the
     application's code is known by it; a file in the home is the person's and its folders too)."""
-    return os.path.basename(path) or "?"
+    name = os.path.basename(path)
+    return name if PY_NAME.fullmatch(name) else "?"
 
 
 def trace(stderr):
@@ -66,7 +69,7 @@ def trace(stderr):
             frames.append(f"{where(m.group(1))}:{m.group(2)} {func}")
         elif line and not line[0].isspace():
             name = line.split(":", 1)[0].strip()
-            kind = name if ERROR_TYPE.fullmatch(name) else "?"
+            kind = name if KIND.fullmatch(name) else "?"
             break
     return " > ".join(frames[-6:]) + f" ; {kind or '?'}"
 
@@ -352,12 +355,15 @@ def program_errors():
     for name in ERR_FILES:
         for path in (os.path.join(falken_state(), name + ".err.old"), os.path.join(falken_state(), name + ".err")):
             try:
-                if os.path.islink(path):
-                    continue
-                with open(path, "rb") as f:
-                    f.seek(max(0, os.path.getsize(path) - ERR_READ))
+                # (O_NONBLOCK and a regular-file check: a FIFO in place of the file must not hang the report)
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as f:
+                    st = os.fstat(f.fileno())
+                    if not stat.S_ISREG(st.st_mode):
+                        continue
+                    f.seek(max(0, st.st_size - ERR_READ))
                     text = f.read().decode("utf-8", "replace")
-                when = time.strftime("%Y-%m-%dT%H:%M", time.localtime(os.path.getmtime(path)))
+                when = time.strftime("%Y-%m-%dT%H:%M", time.localtime(st.st_mtime))
             except OSError:
                 continue
             marker = "Traceback (most recent call last)"

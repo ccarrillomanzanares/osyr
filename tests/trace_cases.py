@@ -7,12 +7,16 @@ link), the osyr command line's trace of every command (its words, never its argu
 shell scripts' entry (osyr-trace) and push to talk (osyr-voice), all in a temporary home.
 That a trace reaches the problem report is in tests/diag_cases.py (traces-*).
 """
+import errno
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
@@ -112,8 +116,51 @@ def helper_cases():
     os.makedirs(STATE)
     with open(os.path.join(STATE, "osyr"), "w") as f:
         f.write("a file where the folder should be")
+    before = os.listdir(STATE)
+    try:
+        trace.record("doc", "ok", "OK")
+        raised = False
+    except BaseException:
+        raised = True
+    check("unwritable-skipped", not raised and os.listdir(STATE) == before
+          and os.path.isfile(os.path.join(STATE, "osyr")) and open(os.path.join(STATE, "osyr")).read().startswith("a file"),
+          (raised, os.listdir(STATE)))
+    # A read-only state folder (not as root: root ignores the mode)
+    reset()
+    os.makedirs(STATE)
+    os.chmod(STATE, 0o500)
+    try:
+        try:
+            trace.record("doc", "ok", "OK")
+            raised = False
+        except BaseException:
+            raised = True
+        check("readonly-home-skipped", not raised and os.listdir(STATE) == [], (raised, os.listdir(STATE)))
+    finally:
+        os.chmod(STATE, 0o700)
+    # Disk full: the write fails with ENOSPC; nothing raised, and the line is not half-written
+    reset()
+    real_write = os.write
+
+    def full(fd, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    os.write = full
+    try:
+        try:
+            trace.record("doc", "ok", "OK")
+            raised = False
+        except BaseException:
+            raised = True
+    finally:
+        os.write = real_write
+    check("disk-full-skipped", not raised and log() == [], (raised, log()))
+    # A FIFO where the log should be does not hang the tool
+    reset()
+    os.makedirs(os.path.dirname(trace.log_path()))
+    os.mkfifo(trace.log_path())
+    t0 = time.monotonic()
     trace.record("doc", "ok", "OK")
-    check("unwritable-skipped", True)
+    check("fifo-log-skipped", time.monotonic() - t0 < 2, time.monotonic() - t0)
     reset()
     # timed(): ok, fail, crash (raised again), interrupted, exit
     with trace.timed("voice start"):
@@ -164,6 +211,84 @@ def cli_cases():
     check("cli-lines", got == [("doc", "fail", "DOC_MISSING"), ("memory add", "fail", "USAGE"), ("?", "fail", "USAGE")],
           got)
     check("cli-no-arguments", PRIVATE.lower() not in json.dumps(log()), log())
+
+
+def appsdiag_cases():
+    """appsdiag: a FIFO for a .err file does not hang, and planted words never pass for a kind or a file."""
+    from osyr import appsdiag
+    reset()
+    fs = os.path.join(TMP, "falken")
+    os.makedirs(fs)
+    os.environ["FALKEN_STATE"] = fs
+    os.mkfifo(os.path.join(fs, "views.err"))
+    os.mkfifo(os.path.join(fs, "browser-link.err.old"))
+    t0 = time.monotonic()
+    out = appsdiag.program_errors()
+    check("fifo-err-skipped", time.monotonic() - t0 < 2 and out == [], (time.monotonic() - t0, out))
+    os.unlink(os.path.join(fs, "views.err"))
+    os.unlink(os.path.join(fs, "browser-link.err.old"))
+    # Planted text
+    tb = ('Traceback (most recent call last):\n  File "/home/x/Hidden Words 7c1d.py", line 3, in add\n'
+          '  File "/home/x/notes_app.py", line 9, in <module>\n{}: boom\n')
+    for kind, want in (("OSError", "OSError"), ("json.JSONDecodeError", "json.JSONDecodeError"),
+                       ("KeyboardInterrupt", "KeyboardInterrupt"), ("Password-is-hunter2", "?"),
+                       ("secret", "?"), ("Mixed words Error", "?")):
+        t = appsdiag.trace(tb.format(kind))
+        check(f"trace-kind {kind}", t.endswith(f"; {want}"), t)
+    t = appsdiag.trace(tb.format("OSError"))
+    check("trace-file-planted", "Hidden" not in t and t.startswith("?:3 add > notes_app.py:9 <module>"), t)
+    with open(os.path.join(fs, "views.err"), "w") as f:
+        f.write(tb.format("OSError"))
+    check("err-regular-read", appsdiag.program_errors() == ["views: ?:3 add > notes_app.py:9 <module> ; OSError"],
+          appsdiag.program_errors())
+    # The capability of a broken application: only a known one is kept
+    p = cli.build_parser()
+
+    class R:
+        code = "APP_BROKEN"
+    check("cap-broken-unknown", cli.traced_tool(p, ["notes", "secretword"], "notes", R()) == "notes ?")
+    check("cap-broken-generic", cli.traced_tool(p, ["notes", "help"], "notes", R()) == "notes help")
+    check("cap-crash-unknown", cli.traced_tool(p, ["notes", "secretword"], "notes", None) == "notes ?")
+    R.code = "OK"
+    check("cap-ok-kept", cli.traced_tool(p, ["notes", "add"], "notes", R()) == "notes add")
+    R.code = "APP_ERROR"
+    check("cap-error-unknown", cli.traced_tool(p, ["notes", "secretword"], "notes", R()) == "notes ?")
+    os.environ.pop("FALKEN_STATE", None)
+
+
+def firstboot_cases():
+    """osyr-firstboot: a failed step is named (step and error class); the early return leaves no line."""
+    exe = os.path.join(OVERLAY, "usr", "bin", "osyr-firstboot")
+    loader = importlib.machinery.SourceFileLoader("osyr_firstboot_t", exe)
+    spec = importlib.util.spec_from_loader("osyr_firstboot_t", loader)
+    fb = importlib.util.module_from_spec(spec)
+    loader.exec_module(fb)
+    fb.FLAG = os.path.join(TMP, "flag-dir", "firstboot-done")
+    fb.os.system = lambda *_: 0
+    fb.say = lambda *a, **k: None
+    fb.disclaimer = lambda: None
+    fb.password_is_factory = lambda: False
+    for name in ("set_language", "set_keyboard", "set_timezone", "set_password", "network", "assistant"):
+        setattr(fb, name, lambda: True)
+
+    def boom():
+        raise OSError(PRIVATE)
+    boom.__name__ = "set_timezone"
+    fb.set_timezone = boom
+    # (the steps are looked up by name in main's tuple, so the replacements above are what runs)
+    fb.FINISHED.clear()
+    with open(os.devnull, "w") as null:
+        keep, sys.stdout = sys.stdout, null
+        try:
+            rc = fb.main()
+            first = list(fb.FINISHED)
+            fb.FINISHED.clear()
+            rc2 = fb.main()  # the flag exists now: early return
+        finally:
+            sys.stdout = keep
+    check("firstboot-first-run", rc == 0 and first == [["boom OSError"]] or first == [["set_timezone OSError"]], (rc, first))
+    check("firstboot-early-return", rc2 == 0 and fb.FINISHED == [], fb.FINISHED)
+    check("firstboot-no-message", PRIVATE not in json.dumps(first), first)
 
 
 def script_cases():
@@ -226,6 +351,8 @@ def main():
     try:
         helper_cases()
         cli_cases()
+        appsdiag_cases()
+        firstboot_cases()
         script_cases()
         voice_cases()
     finally:

@@ -329,6 +329,9 @@ def assistant():
         print("\nTo see this again or change it, in the chat: /ai advise")
 
 
+FINISHED = []  # set by main() only on a real first run that reached its end: the failed steps
+
+
 def main():
     if os.path.exists(FLAG) and "--force" not in sys.argv:
         return 0
@@ -342,6 +345,7 @@ def main():
         disclaimer()
     except KeyboardInterrupt:
         print("\nSkipped.")
+    failed = []  # (step name, error class): what the trace says went wrong, never the message
     for step in (set_language, set_keyboard, set_timezone, set_password, network, assistant):
         done = True
         try:
@@ -352,6 +356,7 @@ def main():
         except (OSError, subprocess.SubprocessError, ValueError, EOFError) as e:
             # a failing step does not repeat the whole first start on every start
             print(f"This step failed ({e or 'no answer'}); skipped. Run it again with: osyr-firstboot --force")
+            failed.append(f"{step.__name__} {type(e).__name__}")
             done = step is not set_password
         print()
         if step is set_password and not done:
@@ -362,6 +367,7 @@ def main():
     os.makedirs(os.path.dirname(FLAG), exist_ok=True)
     open(FLAG, "w").close()
     print()
+    FINISHED.append(failed)
     return 0
 
 
@@ -370,4 +376,11 @@ if __name__ == "__main__":
     with trace.timed("firstboot") as t:
         rc = main()
         t.ok, t.code = rc == 0, "OK" if rc == 0 else f"EXIT_{rc}"
+        if rc == 0 and FINISHED:
+            failed = FINISHED[0]
+            t.detail = "finished" + (f"; failed: {', '.join(failed)}" if failed else "")
+            if failed:
+                t.ok, t.code = False, "STEP_FAILED"
+        elif rc == 0:
+            t.skip = True  # the flag was already there: it returned early, nothing to say
     sys.exit(rc)

@@ -19,6 +19,10 @@
 | `share/falken/audit.jsonl` | the Falken host, every call | arguments and the person's request too | only the fixed fields, in `apps/host-log.txt` |
 | system journal | the system's services (root) | | yes (`journal-*.txt`); it holds the user's services as well |
 
+`tools.log` gives a timeline of which commands were used and when. That is metadata, accepted by design (the owner's rule: every tool leaves a trace); it holds no arguments, texts or values.
+
+The brightness and volume keys in sway use `bindsym --no-repeat` (sway supports it), so holding a key writes one line, not one per repeat; a held key now changes the level once. Reading and writing the log is also safe against a FIFO or special file put in its place (and in the `.err` files of Falken): they are opened non-blocking and skipped unless they are regular files.
+
 `osyr/trace.py` checks what it writes whoever calls it: a tool or a code that is not a plain word becomes `?`; the detail loses any web address (`<url>`), mail address (`<address>`) and folder (a path keeps its file name only), is one line and at most 200 characters. The log moves to `.old` past 256 KB, so the two stay under 512 KB. It is opened without following a link, mode 0600, and a write that fails is skipped (a trace never costs the tool its work). **Run as root it writes nothing**: root's home is not the person's, and root must not write into a folder the person owns; the chat logs the slash commands that run as administrator, and services are in the journal. Shell scripts call it through `/usr/lib/osyr/osyr-trace TOOL EVENT [CODE] [SECONDS] [DETAIL]`, which always exits 0.
 
 ## The audit (7 Dec 2026)
@@ -76,7 +80,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | Super+Ctrl+L, idle lock (`osyr-idle`, swayidle, swaylock) | sway.log | unchanged | the screen locks or not |
 | The bar (`osyr-status`) | sway.log (its traceback, if it dies) | unchanged | the bar stops updating |
 | Session start (`osyr-session`, sway) | gpu.log, sway.log; `osyr-skel-sync` errors swallowed (`\|\| true`) | tools.log `session` (sway's exit code and renderer), `skel-sync` when it fails | the tty says sway's code |
-| First start (`osyr-firstboot`) | the done flag only | tools.log `firstboot`: finished or `EXIT_1`, never a value typed | yes |
+| First start (`osyr-firstboot`) | the done flag only | tools.log `firstboot`, written only on a real first run (not when the done flag makes it return early, so not at every login): `ok` with detail `finished`, or `fail` `STEP_FAILED` naming each step that failed and its error class (`set_timezone OSError`), or `EXIT_1`; never a value typed or an error's message | yes |
 | `osyr-hwtest` | its own `hwtest/last.txt`, `last.json` (sent) | unchanged | yes |
 | `osyr-diag` / `/report` | none of its own outcome | tools.log `report` ok or `CURL_n` | yes |
 
