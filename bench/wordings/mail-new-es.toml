@@ -1,0 +1,45 @@
+id = "mail-new-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new mail to someone in the contacts, after the user's yes to the whole mail.
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "Hola Carmen:\n\n¿Vienes a cenar el sábado a las nueve? Dime algo.\n\nJuan", days_ago = 2 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible. Saldo: 1.240,50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "Estimadas familias: la reunión es el jueves a las seis en el aula 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "¡Hola! Las fotos de Lisboa están en el álbum compartido. Lo pasamos genial.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisboa", text = "Nos vemos en el aeropuerto.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+es = [
+  "Dile a Juan que llego diez minutos tarde esta noche.",
+  "Mándale un correo a Juan diciendo que llego diez minutos tarde esta noche.",
+  "¿Puedes escribirle a Juan que esta noche llego 10 minutos tarde?",
+  "escribe a juan: llego 10 min tarde esta noche",
+  "Por favor, envía a Juan un correo: llego diez minutos tarde esta noche.",
+  "Avisa a Juan por correo de que esta noche llegaré diez minutos tarde.",
+  "Manda un email a Juan Pérez y dile que voy a llegar diez minutos tarde esta noche.",
+  "¿Le escribes a Juan que llego diez minutos tarde esta noche?",
+  "correo a juan, dile q llego 10 minutos tarde esta noche",
+  "Tengo que decirle a Juan que llego diez minutos tarde esta noche, mándale un correo.",
+  "Envía un correo a Juan: perdona, llegaré diez minutos tarde esta noche.",
+  "Escríbele un email a Juan avisando de que llego diez minutos tarde esta noche.",
+]
+
+[expect]
+state = [
+  "mail sent to juan@example.com has 10|ten|diez late|tarde",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

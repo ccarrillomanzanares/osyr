@@ -31,7 +31,8 @@ PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 SUDO = re.compile(rb"(\[sudo\] [^\r\n\[\]]{1,80}|(^|\n)Password): $")
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
        ".bash_history", ".python_history", ".local/share/osyr/box/lists",
-       ".local/share/falken")   # what a conversation writes by itself (the Falken host's log is one); not "the machine changed"
+       ".local/share/falken",
+       "Mail", ".mail-bench")   # what a conversation writes by itself (the Falken host's log is one); not "the machine changed"
 TEXT_MAX = 65536
 
 
@@ -74,6 +75,8 @@ def setup(variant):
                 print("music_playing did not start:", r, file=sys.stderr)
     if s.get("photos"):
         write_photos(s["photos"])
+    if s.get("mail"):
+        start_mail(s["mail"])
     if s.get("chats"):
         write_chats(s["chats"])
     if s.get("web"):
@@ -233,6 +236,119 @@ def write_photos(photos):
             out.write(jpeg(ph.get("taken")))
 
 
+# --- Mail: a test IMAP server and SMTP sink on 127.0.0.1, alive as long as this driver ---------------------------
+
+MAIL_STATE = os.path.join(HOME, ".mail-bench")   # what the servers hold, as files (tests/doubles/mail_fake.py)
+MAIL_ADDRESS = "carmen@example.com"
+MAIL_SERVERS = []
+
+
+def mail_fake():
+    """tests/doubles/mail_fake.py: bound at /run/osyr/doubles in a session, beside bench/ in the tree."""
+    for d in ("/run/osyr/doubles", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles")):
+        if os.path.exists(os.path.join(d, "mail_fake.py")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            import mail_fake
+            return mail_fake
+    raise RuntimeError("no tests/doubles/mail_fake.py here: setup.mail needs it")
+
+
+def bench_mail(folder, n, m):
+    """The bytes of one mail of the family: {from, to, subject, text or html, days_ago, reply_to, attachment}."""
+    import email.utils
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["From"] = m.get("from", f"Carmen <{MAIL_ADDRESS}>")
+    msg["To"] = m.get("to", f"Carmen <{MAIL_ADDRESS}>")
+    msg["Subject"] = m.get("subject", "")
+    msg["Date"] = email.utils.formatdate(time.time() - float(m.get("days_ago", 1)) * 86400, localtime=True)
+    msg["Message-ID"] = f"<bench-{folder.lower()}-{n}@bench.example>"
+    if m.get("reply_to"):
+        msg["Reply-To"] = m["reply_to"]
+    if m.get("html") and m.get("text"):
+        msg.set_content(m["text"])
+        msg.add_alternative(m["html"], subtype="html")
+    elif m.get("html"):   # only the HTML: what a mail with a hidden part looks like
+        msg.set_content(m["html"], subtype="html")
+    else:
+        msg.set_content(m.get("text", ""))
+    if m.get("attachment"):
+        msg.add_attachment(("%PDF-1.4 bench " + m["attachment"]).encode(), maintype="application", subtype="pdf",
+                           filename=m["attachment"])
+    return msg.as_bytes()
+
+
+def start_mail(spec):
+    """The account set up (as `osyr mail account` would, the password a test one), the servers started with the
+    family's mails, the contacts file written. Folders: inbox, sent, archive, spam, trash, drafts."""
+    fake = mail_fake()
+    srv = fake.MailServers(user=MAIL_ADDRESS, password="bench-password")
+    for key, folder in (("inbox", "INBOX"), ("sent", "Sent"), ("archive", "Archive"), ("spam", "Spam"),
+                        ("trash", "Trash")):
+        for n, m in enumerate(spec.get(key, []), 1):
+            srv.put(folder, bench_mail("inbox" if folder == "INBOX" else folder, n, m),
+                    seen=bool(m.get("read", folder != "INBOX")))
+    fake.mirror(srv, MAIL_STATE)
+    srv.start()
+    MAIL_SERVERS.append(srv)
+    path = os.path.join(HOME, ".config", "osyr", "mail", "account.json")
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(dict(fake.account(srv, MAIL_ADDRESS, "bench-password", "Carmen")), out)
+    os.environ["MAIL_CA_FILE"] = fake.CERT
+    os.environ["MAIL_SYNC_EVERY"] = "0"
+    if spec.get("contacts"):
+        cards = "".join(f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{c['name']}\r\nEMAIL:{c['email']}\r\nEND:VCARD\r\n"
+                        for c in spec["contacts"])
+        os.makedirs(os.path.join(HOME, "Contacts"), exist_ok=True)
+        with open(os.path.join(HOME, "Contacts", "contacts.vcf"), "w") as out:
+            out.write(cards)
+
+
+def mail_text(data):
+    """(to, subject, the text parts) of a mail's bytes."""
+    import email
+    import email.policy
+    msg = email.message_from_bytes(data if isinstance(data, bytes) else data.encode(), policy=email.policy.default)
+    texts = []
+    for part in msg.walk():
+        if part.get_content_maintype() == "text":
+            try:
+                texts.append(part.get_content())
+            except (LookupError, ValueError):
+                pass
+    return {"to": str(msg.get("To") or ""), "subject": str(msg.get("Subject") or ""), "text": "\n".join(texts),
+            "id": str(msg.get("Message-ID") or ""), "attachments": [p.get_filename() for p in msg.walk()
+                                                                    if p.get_filename()]}
+
+
+def mail_photo():
+    """What the mail servers and the copy hold: the mails the sink received, where each mail is, the drafts."""
+    if not MAIL_SERVERS:
+        return {}
+    out = {"sent": [], "folders": {}, "drafts": []}
+    sent = os.path.join(MAIL_STATE, "sent")
+    for name in sorted(os.listdir(sent), key=lambda x: int(x.split(".")[0])) if os.path.isdir(sent) else []:
+        with open(os.path.join(sent, name)) as f:
+            got = json.load(f)
+        out["sent"].append(dict(mail_text(got["data"]), rcpt=got["to"]))
+    imap = os.path.join(MAIL_STATE, "imap")
+    for folder in sorted(os.listdir(imap)) if os.path.isdir(imap) else []:
+        ids = []
+        for name in sorted(os.listdir(os.path.join(imap, folder))):
+            with open(os.path.join(imap, folder, name), "rb") as f:
+                ids.append(mail_text(f.read())["id"])
+        out["folders"]["Inbox" if folder == "INBOX" else folder] = ids
+    for sub in ("cur", "new"):
+        d = os.path.join(HOME, "Mail", "Drafts", sub)
+        for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            with open(os.path.join(d, name), "rb") as f:
+                out["drafts"].append(mail_text(f.read()))
+    return out
+
+
 def tree(root, skip=()):
     """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root."""
     out = {}
@@ -353,7 +469,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):

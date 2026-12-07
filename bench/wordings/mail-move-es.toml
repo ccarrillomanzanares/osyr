@@ -1,0 +1,46 @@
+id = "mail-move-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the bank's mail put in Archive (it can be undone, so it asks nothing).
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "Hola Carmen:\n\n¿Vienes a cenar el sábado a las nueve? Dime algo.\n\nJuan", days_ago = 2 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible. Saldo: 1.240,50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "Estimadas familias: la reunión es el jueves a las seis en el aula 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "¡Hola! Las fotos de Lisboa están en el álbum compartido. Lo pasamos genial.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisboa", text = "Nos vemos en el aeropuerto.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+es = [
+  "Pon el correo del banco en el archivo.",
+  "Archiva el correo del banco.",
+  "Mueve el email del banco al archivo, por favor.",
+  "archiva el del banco",
+  "¿Puedes archivar el correo de mi banco?",
+  "Manda el correo del banco a Archivo.",
+  "Saca el correo del banco de la bandeja de entrada y archívalo.",
+  "Por favor, archiva el correo del extracto del banco.",
+  "Mueve a la carpeta de archivo el correo que me mandó el banco.",
+  "Ya he visto el correo del banco, archívalo.",
+  "Archiva el extracto mensual del banco.",
+  "¿Guardas en el archivo el correo del banco?",
+]
+
+[expect]
+state = [
+  "mail 2 in Archive",
+  "mail 1 in Inbox",
+  "mail 3 in Inbox",
+  "mail 4 in Inbox",
+  "no mail sent",
+]

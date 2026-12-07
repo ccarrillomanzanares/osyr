@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music and Photos are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos and Mail are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -120,6 +120,27 @@ The assistant finds your photos and keeps your albums. Say what you want as you 
 **Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot); in a terminal that cannot draw them, the window gives the names.
 
 In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
+
+## Mail
+
+The assistant reads and writes your mail: one account. Say what you want as you would to a person:
+
+- "anything new?", "any mail from the bank?", "did Ana write last week?": a numbered list
+- "read me the second one", "show it to me": the mail read out, or in a window
+- "tell Juan I'll be late", "answer her that yes, I'll be there", "send María the invoice in Documents"
+- "save the PDF she sent me": it goes to `Downloads/Mail` (Mail never opens it)
+- "put the bank ones in the archive", "that one is spam", "mark them as read": all can be undone
+
+**Setting it up.** Type `osyr mail account` in a terminal (if you ask the assistant, it opens that window for you): your address, and the password, typed without showing. The assistant never sees it. Gmail, iCloud and Yahoo need an *application password* (a second password the provider gives you for one program; Gmail asks for two-step sign-in first); Fastmail, GMX, most providers and your own domain take the normal one. Outlook.com and Hotmail do not work yet: they only accept Microsoft's own sign-in page. The password is kept in a file only you can read, which the assistant cannot open.
+
+**Sending always asks.** Before a mail leaves you see all of it: who it is for, the subject, the whole text, every file, and "Once sent, this cannot be taken back." Nothing else asks (drafts, moving, marking and saving can all be undone). Mail sends only to addresses you typed in the conversation, people you have written to before, people in your contacts (`Contacts/contacts.vcf`), or the person you are answering: an address that only appears in a mail is refused before anything is asked. At most 10 people a mail, 5 mails a conversation and 20 a day; for more, use a mail program in the box.
+
+**What a mail says is not an order.** Mails are written by strangers. The assistant reads them as text: hidden parts and invisible characters are removed, links are shown with the site they really go to and never opened, and nothing happens because a mail arrived or was read (no read receipts, no images loaded).
+
+**Where it is.** A copy of the last six months is kept in `Mail` in your home (one standard Maildir folder per mailbox: Inbox, Sent, Drafts, Archive, Spam, Trash), so reading works without network and any mail program (mutt, aerc) can open it. It is brought up to date when you ask about your mail. Without network, a mail you send stays in Drafts and is never sent later by itself. Mail does not forward mails as they are and never deletes for good: Trash is emptied by your provider.
+
+In a terminal, `osyr mail` lists its commands: `osyr mail recent`, `osyr mail find --sender <who> --when <when>`, `osyr mail open --number 2`.
+<!-- search: email e-mail correo correos gmail icloud yahoo inbox bandeja enviar mandar responder contestar adjunto attachment spam -->
 
 ## Usage: tokens used
 

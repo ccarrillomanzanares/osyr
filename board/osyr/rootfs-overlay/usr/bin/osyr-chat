@@ -23,6 +23,7 @@ import builtins
 import unicodedata
 import readline  # noqa: F401  (history and line editing in input())
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -1677,6 +1678,9 @@ def kept_here(messages, sess):
     return out
 
 
+TYPED_KEPT = 20000  # characters of the person's own words given to the applications (FALKEN_TYPED)
+
+
 def application_env(sess):
     """What the user asked goes with the command, for the application's log (it says why each
     thing was done). The log is the user's own file."""
@@ -1684,7 +1688,35 @@ def application_env(sess):
     asked = getattr(sess, "question", None)
     if asked:
         env["FALKEN_REQUEST"] = " ".join(str(asked).split())[:300]
+    # The person's own words in this conversation (never a result's, never the model's): Mail sends
+    # only to an address they typed (or one they have written to), as 'web open' opens without asking
+    # only a site they typed (0.6)
+    env.pop("FALKEN_TYPED", None)
+    typed = getattr(sess, "typed", "")
+    if typed:
+        env["FALKEN_TYPED"] = typed[-TYPED_KEPT:]
     return env
+
+
+def mail_account_window():
+    """`osyr mail account` is the person's alone: the password is typed in a terminal window of its
+    own, which the model never reads; the chat only opens it (MAIL-PLAN 2)."""
+    print(f"{DIM}[osyr mail account: in a window of its own]{RESET}")
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot"):
+        try:
+            subprocess.Popen(["foot", "-c", "/etc/xdg/foot/foot.ini", "--title", "Mail account", "-e",
+                              "osyr", "mail", "account"], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        else:
+            return {"ok": True, "code": "WINDOW_OPEN", "data": {},
+                    "say": "A window is open to set up the mail account.",
+                    "hint": "The user types their address and password in that window themselves. Never ask "
+                            "for the password here; wait until they say it is done."}
+    return {"ok": False, "code": "USER_ONLY", "data": {},
+            "hint": "The user sets up their mail account themselves: tell them to type osyr mail account in a "
+                    "terminal. Never ask for the password in the chat."}
 
 
 def split_command(command):
@@ -1785,6 +1817,8 @@ def _run_osyr_args(args, sess=None, text=None):
         print(f"{DIM}[not run: a confirmation is the person's to give]{RESET}")
         return {"ok": False, "code": "USAGE", "data": {"error": "--confirm and --elevated are not options for the assistant"},
                 "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
+    if [a for a in args if not a.startswith("-")][:2] == ["mail", "account"]:
+        return mail_account_window()
     err = osyr_cli.validate(args)
     if err:  # unknown or mistyped command: back to the model, without bothering the user
         print(f"{DIM}[not a valid command]{RESET}")
@@ -2256,6 +2290,7 @@ def turn(messages, sess, text, spoken_lang=None):
     session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
     sess.said = getattr(sess, "said", set()) | shellguard.words(text)
+    sess.typed = (getattr(sess, "typed", "") + "\n" + str(text))[-TYPED_KEPT:]  # (their words, for Mail)
     sess.spoken_lang = spoken_lang
     sess.question = text  # what was asked, for the log of the Falken applications
     sess.refused = set()  # what the person said no to in this turn

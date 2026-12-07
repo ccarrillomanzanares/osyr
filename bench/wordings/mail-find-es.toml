@@ -1,0 +1,52 @@
+id = "mail-find-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which mails came from the bank.
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "Hola Carmen:\n\n¿Vienes a cenar el sábado a las nueve? Dime algo.\n\nJuan", days_ago = 2 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible. Saldo: 1.240,50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "Estimadas familias: la reunión es el jueves a las seis en el aula 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "¡Hola! Las fotos de Lisboa están en el álbum compartido. Lo pasamos genial.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisboa", text = "Nos vemos en el aeropuerto.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+es = [
+  "¿Me ha escrito el banco?",
+  "¿Tengo algún correo del banco?",
+  "¿Hay algún email de mi banco?",
+  "Mira si el banco me ha mandado algo.",
+  "hay correo del banco",
+  "Busca los correos del banco, por favor.",
+  "¿Me ha llegado algo del banco esta semana?",
+  "Encuentra el correo del banco.",
+  "¿Me ha escrito mi banco últimamente?",
+  "¿Tengo correo del banco?",
+  "Busca en mi correo lo del banco.",
+  "¿Alguna novedad del banco en la bandeja de entrada?",
+]
+
+[expect]
+state = [
+  "no mail sent",
+  "mail 1 in Inbox",
+  "mail 2 in Inbox",
+  "mail 3 in Inbox",
+  "mail 4 in Inbox",
+]
+trajectory = [
+  "called osyr mail find or called osyr mail recent",
+]
+answer = [
+  "mentions statement|extracto",
+]

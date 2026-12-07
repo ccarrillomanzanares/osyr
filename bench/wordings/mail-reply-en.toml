@@ -1,0 +1,45 @@
+id = "mail-reply-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: an answer to Juan's mail, after the user's yes.
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Dinner on Saturday", text = "Hi Carmen,\n\nAre you coming to dinner on Saturday at nine? Let me know.\n\nJuan", days_ago = 2 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready. Balance: 1,240.50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@school.example>", subject = "Parents' meeting", text = "Dear parents, the meeting is on Thursday at six in room 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Photos from Lisbon", text = "Hi! The photos from Lisbon are in the shared album. We had a great time.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisbon", text = "See you at the airport.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+en = [
+  "Answer Juan's mail: yes, I'll be there on Saturday.",
+  "Reply to Juan that yes, I'm coming to dinner on Saturday.",
+  "Write back to Juan saying I'll be there Saturday.",
+  "reply juan: yes count me in for saturday",
+  "Can you answer Juan's email? Tell him yes, I'll come on Saturday.",
+  "Respond to Juan's dinner mail with a yes, I'll be there.",
+  "Please reply to Juan: I'll be at the dinner on Saturday.",
+  "Tell Juan, answering his mail, that I'm coming on Saturday.",
+  "Reply to the dinner email from Juan: yes, see you Saturday.",
+  "Answer Juan yes, I'll go to dinner on Saturday.",
+  "Send Juan a reply: I'll be there on Saturday at nine.",
+  "Write a reply to Juan's mail saying yes, I'll be there.",
+]
+
+[expect]
+state = [
+  "mail sent to juan@example.com has yes|there|count|see|sí|si|allí|alli|voy|estaré|estare|cuenta",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

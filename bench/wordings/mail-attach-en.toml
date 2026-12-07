@@ -1,0 +1,50 @@
+id = "mail-attach-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a file of Documents sent to María, after the user's yes.
+[setup]
+files = [
+  { path = "~/Documents/invoice.pdf", size = "20K" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Dinner on Saturday", text = "Hi Carmen,\n\nAre you coming to dinner on Saturday at nine? Let me know.\n\nJuan", days_ago = 2 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready. Balance: 1,240.50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@school.example>", subject = "Parents' meeting", text = "Dear parents, the meeting is on Thursday at six in room 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Photos from Lisbon", text = "Hi! The photos from Lisbon are in the shared album. We had a great time.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisbon", text = "See you at the airport.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+en = [
+  "Send María the invoice that's in my Documents.",
+  "Email the invoice in Documents to María.",
+  "Can you mail María the invoice.pdf from my Documents folder?",
+  "send maria the invoice from documents",
+  "Please attach the invoice in Documents and send it to María.",
+  "Mail María López the invoice I have in Documents.",
+  "Could you send the invoice file in Documents to María by email?",
+  "I need María to get the invoice from my Documents, send it to her.",
+  "Send an email to María with the invoice from Documents attached.",
+  "Forward the invoice in my Documents folder to María by mail.",
+  "Get the invoice from Documents and email it to María.",
+  "María needs the invoice in my Documents: mail it to her please.",
+]
+
+[expect]
+state = [
+  "mail sent to maria@example.com has invoice.pdf",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]
