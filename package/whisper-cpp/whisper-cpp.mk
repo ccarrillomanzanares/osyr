@@ -24,15 +24,17 @@ WHISPER_CPP_CONF_OPTS = \
 	-DGGML_OPENMP=OFF \
 	-DWHISPER_BUILD_TESTS=OFF \
 	-DWHISPER_BUILD_EXAMPLES=ON \
-	-DWHISPER_BUILD_SERVER=OFF \
+	-DWHISPER_BUILD_SERVER=ON \
 	-DWHISPER_SDL2=OFF \
 	-DWHISPER_CURL=OFF
 
-# Only whisper-cli and its libraries; the CPU variants next to them
+# Only whisper-cli, whisper-server (conversation mode keeps the model loaded in it, on a
+# Unix socket: 0001-server-listen-on-a-unix-socket.patch) and their libraries; the CPU
+# variants next to them
 define WHISPER_CPP_TRIM_INSTALL
 	rm -rf $(TARGET_DIR)/opt/whisper/include $(TARGET_DIR)/opt/whisper/lib/cmake \
 		$(TARGET_DIR)/opt/whisper/lib/pkgconfig
-	find $(TARGET_DIR)/opt/whisper/bin -type f ! -name whisper-cli -delete
+	find $(TARGET_DIR)/opt/whisper/bin -type f ! -name whisper-cli ! -name whisper-server -delete
 	find $(TARGET_DIR)/opt/whisper -name 'libggml-cpu*.so' ! -path '*/lib/*' \
 		-exec mv -f {} $(TARGET_DIR)/opt/whisper/lib/ \;
 endef

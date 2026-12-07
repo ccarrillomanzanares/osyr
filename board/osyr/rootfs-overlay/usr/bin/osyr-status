@@ -19,7 +19,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, net, notify, security, thermal, voice  # noqa: E402
+from osyr import ai as aiconf, audio, net, notify, security, talk, thermal, voice  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
 LLAMA = "http://127.0.0.1:{}/health".format(os.environ.get("OSYR_LLAMA_PORT", "8083"))
@@ -178,6 +178,10 @@ def sound():
 
 
 def mic():
+    """● TALK while a chat is in conversation mode (the microphone is open until it is turned
+    off), ● REC while a push-to-talk recording runs."""
+    if talk.active():
+        return "● TALK"
     return "● REC" if voice.recording() else ""
 
 

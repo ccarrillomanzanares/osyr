@@ -5,9 +5,12 @@
   osyr-voice stop             stops, transcribes and sends it to the chat (on release)
   osyr-voice dictate          stops, transcribes and types it into the active window
                               (Super+Ctrl+Space: dictation in any application)
+  osyr-voice talk             turns the chat's hands-free conversation on or off
+                              (Super+Alt+Space; the same as /talk in the chat)
   osyr-voice transcribe FILE  only transcribes a WAV (tests)
 """
 import os
+import signal
 import subprocess
 import sys
 
@@ -45,6 +48,15 @@ def main():
         return 0
     if cmd == "dictate":
         return dictate()
+    if cmd == "talk":
+        # The chat turns its conversation mode on or off on SIGUSR2 (the microphone is its own)
+        pid = voice.alive(voice.paths()["chat"], "osyr-chat")
+        if not pid:
+            lang = voice.usual_language()
+            voice.speak("No hay ninguna ventana de chat abierta." if lang == "es" else "No chat window is open.", lang)
+            return 1
+        os.kill(pid, signal.SIGUSR2)
+        return 0
     if cmd in ("stop", "transcribe"):
         wav = voice.stop() if cmd == "stop" else (sys.argv[2] if len(sys.argv) > 2 else None)
         if not wav:

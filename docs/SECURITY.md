@@ -306,6 +306,19 @@ What the report sends and never sends about the Falken applications and the scre
   or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
   by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
 
+**The microphone and the voice** (conversation mode, from 7 Dec 2026, next release). The microphone is open only
+while the person holds Super+Space or Super+Ctrl+Space, during `/voice`, or while conversation mode is on; that mode
+is turned on only by the person (Super+Alt+Space or `/talk`), never by the assistant or a tool, the bar shows
+`● TALK` the whole time, and it turns off with the same key, `/talk off`, five minutes without speech or the chat
+closing (the recorder is the chat's child, writes into a pipe and gets SIGTERM if the chat goes away). Recognition
+(whisper.cpp) and synthesis (Piper, eSpeak) always run on the computer, also with a remote provider: only the text
+reaches the provider, as if typed. The audio goes from `pw-record` through a pipe into the chat's memory and to the
+recogniser; it is never written to disk. The recogniser kept loaded for the conversation (`whisper-server`) listens
+on a Unix socket in the user's runtime folder with mode 0600 (OSYR's patch to whisper.cpp: no TCP port that other
+users or a web page could reach, no `/load` to swap the model, no static files). A question that needs a yes is read
+aloud but answered only by key, and the microphone is not listened to while it waits: a voice (or a recording, or
+the assistant's own echo) cannot say yes.
+
 ### 12. OSYR's own servers
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no

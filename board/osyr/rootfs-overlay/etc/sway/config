@@ -104,6 +104,10 @@ bindsym Print exec osyr-screenshot
 bindsym --no-repeat $mod+space exec osyr-voice start
 bindsym --release $mod+space exec osyr-voice stop
 
+# Conversation with OSYR, hands free: Super+Alt+Space turns it on and off (the chat's /talk).
+# (Super+Shift+Space is sway's floating toggle)
+bindsym $mod+Mod1+space exec osyr-voice talk
+
 # Dictate into any application: hold Super+Ctrl+Space, speak and release
 bindsym --no-repeat $mod+Ctrl+space exec osyr-voice start
 bindsym --release $mod+Ctrl+space exec osyr-voice dictate

@@ -1,0 +1,902 @@
+#!/usr/bin/env python3
+"""OSYR — the hands-free conversation (osyr/talk.py and its use in osyr-chat), without a
+microphone, a loudspeaker or a model.
+
+Usage: tests/voice_cases.py     prints the cases that fail; exit code 1 if any.
+
+  vad-*        the voice detector on synthetic audio (harmonics with syllables over a noise
+               floor): start, end after 700 ms of silence, pauses, clicks, fan noise, hiss,
+               the assistant's own voice with and without echo cancellation, the length limit
+  sentences-*  the streamed answer cut into sentences (es/en: numbers, abbreviations, initials,
+               lists, markdown, code blocks), the same whatever the size of the pieces
+  speaker-*    the speech queue with a fake synthesiser and player: order, overlap, cut-off
+               (barge-in), a voice silenced from outside
+  stream-*     osyr-chat's real request code against a fake server for each provider path (the
+               local llama.cpp server, the 35B on the person's server, an OpenAI-compatible
+               provider, Anthropic's Messages API): sentences reach the voice as they stream,
+               tool calls are not said, a barge-in stops the answer and its half-written call
+  turn-*       a whole turn: "one moment" when a tool is slow, a barge-in while tools run, a
+               question that needs a yes read aloud and answered by key only
+  talk-*       the mode itself with a fake microphone, recogniser and clock: on/off, the bar's
+               state file, what is heard reaches the chat, off after silence and when the
+               microphone ends, nothing heard while a question waits, the language policy,
+               the /talk command and Super+Alt+Space
+  stt-*        the request to whisper-server over a Unix socket (a fake server)
+"""
+import array
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import math
+import os
+import random
+import socketserver
+import sys
+import tempfile
+import threading
+import time
+import types
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
+HOME = tempfile.mkdtemp(prefix="osyr-voice-")
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), LANG="es_ES.UTF-8")
+sys.path.insert(0, os.path.join(OVERLAY, "lib", "osyr"))
+from osyr import talk, voice  # noqa: E402
+
+loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
+chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+loader.exec_module(chat)
+
+failed, names = [], []
+
+
+def check(name, ok, detail=""):
+    names.append(name)
+    if not ok:
+        failed.append(name)
+        print(f"FAIL {name}: {detail}")
+
+
+# --- Synthetic audio --------------------------------------------------------------------
+
+RATE = talk.RATE
+rnd = random.Random(7)
+
+
+def db_amp(db):
+    return 32767 * 10 ** (db / 20)
+
+
+def noise(seconds, db=-62.0):
+    a = db_amp(db)
+    return [rnd.gauss(0, a) for _ in range(int(seconds * RATE))]
+
+
+def speech(seconds, db=-20.0, f0=140.0):
+    """Voiced sound: harmonics of f0, syllables at 4 Hz (never fully silent inside a word)."""
+    out = []
+    for i in range(int(seconds * RATE)):
+        t = i / RATE
+        env = 0.55 + 0.45 * math.sin(2 * math.pi * 4 * t)
+        out.append(env * sum(math.sin(2 * math.pi * f0 * k * t) / k for k in (1, 2, 3, 4)))
+    rms = math.sqrt(sum(x * x for x in out) / max(1, len(out))) or 1
+    return [x * db_amp(db) / rms for x in out]  # (its RMS level is db dBFS)
+
+
+def hiss(seconds, db):
+    a = db_amp(db)
+    return [rnd.uniform(-a, a) * 1.7 for _ in range(int(seconds * RATE))]
+
+
+def mix(*parts):
+    n = max(len(p) for p in parts)
+    return [sum(p[i] for p in parts if i < len(p)) for i in range(n)]
+
+
+def pcm(samples):
+    return array.array("h", (max(-32768, min(32767, int(x))) for x in samples)).tobytes()
+
+
+def frames(data):
+    return [data[i:i + talk.FRAME_BYTES] for i in range(0, len(data) - talk.FRAME_BYTES + 1, talk.FRAME_BYTES)]
+
+
+def run_vad(data, vad=None, speaking=False):
+    vad = vad or talk.Vad()
+    out = []
+    for i, f in enumerate(frames(data)):
+        ev = vad.feed(f, speaking(i) if callable(speaking) else speaking)
+        if ev:
+            out.append((ev[0], i * talk.FRAME_MS, ev[1]))
+    return out
+
+
+def vad_cases():
+    # 1 s of room, 1.5 s of speech, 1.5 s of room
+    room = noise(4.0)
+    data = pcm(mix(room, [0] * RATE + speech(1.5)))
+    evs = run_vad(data)
+    kinds = [e[0] for e in evs]
+    check("vad-one-utterance", kinds == ["start", "end"], kinds)
+    if kinds == ["start", "end"]:
+        start, end = evs[0][1], evs[1][1]
+        check("vad-start-is-quick", 1000 <= start <= 1250, start)
+        check("vad-end-after-700-ms", 2500 + 650 <= end <= 2500 + 800, end)
+        seconds = len(evs[1][2]) / (2 * RATE)
+        check("vad-utterance-has-its-start-and-little-silence", 1.6 <= seconds <= 2.3, seconds)
+    # a 400 ms pause between two words does not split them
+    data = pcm(mix(noise(4.0), [0] * RATE + speech(0.8) + [0] * int(0.4 * RATE) + speech(0.8)))
+    check("vad-short-pause-keeps-one-utterance", [e[0] for e in run_vad(data)] == ["start", "end"],
+          [e[0] for e in run_vad(data)])
+    # a 1 s pause makes two
+    data = pcm(mix(noise(5.0), [0] * RATE + speech(0.8) + [0] * RATE + speech(0.8)))
+    check("vad-long-pause-makes-two", [e[0] for e in run_vad(data)] == ["start", "end", "start", "end"],
+          [e[0] for e in run_vad(data)])
+    # a click (40 ms) does not start anything
+    data = pcm(mix(noise(2.0), [0] * RATE + speech(0.04, db=-10)))
+    check("vad-click-ignored", not [e for e in run_vad(data) if e[0] == "end"], run_vad(data))
+    # a steady fan at -35 dBFS from the first frame: the floor follows it, nothing is heard
+    data = pcm(noise(4.0, db=-35))
+    check("vad-steady-fan-ignored", run_vad(data) == [], [e[:2] for e in run_vad(data)])
+    # and speech over that fan is still heard
+    data = pcm(mix(noise(4.0, db=-35), [0] * RATE + speech(1.2, db=-15)))
+    check("vad-speech-over-fan", [e[0] for e in run_vad(data)] == ["start", "end"], [e[:2] for e in run_vad(data)])
+    # hiss (high zero-crossing rate) 15 dB over the room is not speech
+    data = pcm(mix(noise(3.0), [0] * RATE + hiss(1.0, -45)))
+    check("vad-hiss-ignored", run_vad(data) == [], [e[:2] for e in run_vad(data)])
+    # The assistant speaking, no echo canceller: its echo at -38 dBFS does not start anything...
+    echo = pcm(mix(noise(4.0), [0] * int(0.5 * RATE) + speech(3.0, db=-38, f0=200)))
+    check("vad-own-voice-without-aec-ignored", run_vad(echo, talk.Vad(aec=False), speaking=True) == [],
+          [e[:2] for e in run_vad(echo, talk.Vad(aec=False), speaking=True)])
+    # ...but the person speaking up over it does (barge-in), within 400 ms
+    data = pcm(mix(noise(4.0), [0] * int(0.5 * RATE) + speech(3.0, db=-38, f0=200),
+                   [0] * int(1.5 * RATE) + speech(1.5, db=-14)))
+    evs = run_vad(data, talk.Vad(aec=False), speaking=True)
+    check("vad-barge-in-without-aec", evs[:1] and evs[0][0] == "start" and 1500 <= evs[0][1] <= 1900,
+          [e[:2] for e in evs])
+    # with the echo canceller the residue is low: a normal voice is enough
+    data = pcm(mix(noise(3.0), [0] * RATE + speech(1.0, db=-30)))
+    evs = run_vad(data, talk.Vad(aec=True), speaking=True)
+    check("vad-barge-in-with-aec", evs[:1] and evs[0][0] == "start" and evs[0][1] <= 1400, [e[:2] for e in evs])
+    # the same normal voice without a canceller is not taken for a barge-in (it could be the echo)
+    evs = run_vad(data, talk.Vad(aec=False), speaking=True)
+    check("vad-normal-voice-is-not-barge-in-without-aec", evs == [], [e[:2] for e in evs])
+    # an utterance that never ends is cut at the limit
+    data = pcm(mix(noise(5.0), speech(5.0)))
+    evs = run_vad(data, talk.Vad(max_s=2))
+    check("vad-long-utterance-is-cut", [e[0] for e in evs][:2] == ["start", "end"] and
+          len(evs[1][2]) <= 2 * RATE * 2 + talk.FRAME_BYTES * 20, [e[:2] for e in evs])
+    lvl, zcr = talk.frame_level(pcm(speech(0.02)))
+    check("vad-level-of-a-frame", -21 < lvl < -19 and zcr < 0.1, (lvl, zcr))
+    lvl, zcr = talk.frame_level(pcm(hiss(0.02, -40)))
+    check("vad-hiss-crosses-zero-often", zcr > 0.4, zcr)
+
+
+# --- Sentences ------------------------------------------------------------------------
+
+def stream_sentences(text, sizes=None):
+    s = talk.Sentences()
+    out, i = [], 0
+    while i < len(text):
+        n = sizes(i) if sizes else 1
+        out += s.feed(text[i:i + n])
+        i += n
+    return out + s.flush()
+
+
+def sentence_cases():
+    cases = [
+        ("es-basic", "Hola. ¿Qué tal? ¡Muy bien!", ["Hola.", "¿Qué tal?", "¡Muy bien!"]),
+        ("es-numbers", "Cuesta 1.000 euros y pesa 2,5 kg. Son las 3.45 de la tarde. Vale.",
+         ["Cuesta 1.000 euros y pesa 2,5 kg.", "Son las 3.45 de la tarde.", "Vale."]),
+        ("es-number-at-end", "Llega el día 5. Luego vuelve.", ["Llega el día 5.", "Luego vuelve."]),
+        ("es-abbrev", "El Sr. García y la Dra. López llegan hoy. Traen papeles, libros, etc. y nada más.",
+         ["El Sr. García y la Dra. López llegan hoy.", "Traen papeles, libros, etc. y nada más."]),
+        ("en-abbrev", "Mr. Smith paid 1,000.50 dollars, e.g. for rent. It is 3 p.m. now.",
+         ["Mr. Smith paid 1,000.50 dollars, e.g. for rent.", "It is 3 p.m. now."]),
+        ("en-initials", "J. R. R. Tolkien wrote it. Read it!", ["J. R. R. Tolkien wrote it.", "Read it!"]),
+        ("list", "Pasos:\n1. Abre la app.\n2. Pulsa Guardar.", ["Pasos:", "1. Abre la app.", "2. Pulsa Guardar."]),
+        ("markdown", "**Hecho**. Mira [la web](https://example.org/x) o https://example.org ahora.",
+         ["Hecho.", "Mira la web o ahora."]),
+        ("code-block", "Ejecuta esto:\n```\nrm -rf /tmp/x\n```\nY listo.", ["Ejecuta esto:", "Y listo."]),
+        ("question-quotes", "Dijo «¿vienes?» Y fui.", ["Dijo «¿vienes?»", "Y fui."]),
+        ("no-final-dot", "Hecho, todo bien", ["Hecho, todo bien"]),
+        ("empty-and-marks", "**\n\n---\n", []),
+    ]
+    for name, text, want in cases:
+        got = stream_sentences(text)
+        check(f"sentences-{name}", got == want, got)
+        r = random.Random(name)
+        whole = stream_sentences(text, sizes=lambda i: r.randint(1, 9))
+        check(f"sentences-{name}-any-pieces", whole == got, whole)
+    # a sentence is given out as soon as the next one starts, not at the end
+    s = talk.Sentences()
+    early = s.feed("Primera frase. ") + s.feed("S")
+    check("sentences-given-out-early", early == ["Primera frase."], early)
+    check("sentences-wait-for-next-character", talk.Sentences().feed("Las 3.") == [])
+    # a long sentence is said up to a comma, so the first words come sooner
+    long = ("Esta es una frase bastante larga que sigue y sigue, con muchas palabras, para ver si se corta "
+            "antes de terminar, porque el modelo escribe despacio en un portátil sin tarjeta gráfica y la "
+            "persona no debe esperar al punto final.")
+    s = talk.Sentences()
+    got = []
+    for ch in long:
+        got += s.feed(ch)
+    check("sentences-long-cut-at-comma", got and got[0].endswith(",") and len(got[0]) >= talk.FIRST_CLAUSE, got)
+    got += s.flush()
+    check("sentences-long-all-said", " ".join(got).replace("  ", " ") == long, got)
+    very = "palabra " * 80
+    got = stream_sentences(very)
+    check("sentences-very-long-without-punctuation", all(len(x) <= voice.SENTENCE_MAX for x in got) and
+          " ".join(got).split() == very.split(), [len(x) for x in got])
+
+
+# --- Speaker --------------------------------------------------------------------------
+
+class FakeProc:
+    def __init__(self, seconds=0.0, rc=0, log=None, tag=None):
+        self.ev = threading.Event()
+        self.seconds, self.rc, self.killed = seconds, rc, False
+        self.log, self.tag = log, tag
+
+    def wait(self, timeout=None):
+        if self.seconds:
+            if self.ev.wait(self.seconds):
+                return -15
+        if self.log is not None and self.tag:
+            self.log.append(("end", self.tag))
+        return self.rc
+
+    def kill(self):
+        self.killed = True
+        self.ev.set()
+
+
+class FakeVoice:
+    """synth(text, lang, out) and play(path) that write down what happens."""
+
+    def __init__(self, synth_s=0.0, play_s=0.0):
+        self.log, self.synth_s, self.play_s = [], synth_s, play_s
+        self.procs = []
+        self.lock = threading.Lock()
+
+    def synth(self, text, lang, out):
+        with self.lock:
+            self.log.append(("synth", text, lang))
+        with open(out, "w") as f:
+            f.write(text)
+        p = FakeProc(self.synth_s)
+        self.procs.append(p)
+        return p
+
+    def play(self, path):
+        with open(path) as f:
+            text = f.read()
+        with self.lock:
+            self.log.append(("play", text))
+        p = FakeProc(self.play_s, log=self.log, tag=text)
+        self.procs.append(p)
+        return p
+
+    def said(self):
+        return [x[1] for x in self.log if x[0] == "play"]
+
+
+def speaker(fake):
+    d = tempfile.mkdtemp(dir=HOME)
+    return talk.Speaker(synth=fake.synth, play=fake.play, folder=d), d
+
+
+def speaker_cases():
+    fake = FakeVoice(synth_s=0.0, play_s=0.0)
+    sp, d = speaker(fake)
+    for x in ("Uno.", "Dos.", "Tres."):
+        sp.say(x, "es")
+    sp.wait(5)
+    check("speaker-in-order", fake.said() == ["Uno.", "Dos.", "Tres."], fake.log)
+    check("speaker-not-busy-after", not sp.busy())
+    check("speaker-files-removed", os.listdir(d) == [], os.listdir(d))
+    check("speaker-language-passed", all(x[2] == "es" for x in fake.log if x[0] == "synth"), fake.log)
+    # the next sentence is synthesised while the first plays
+    fake = FakeVoice(synth_s=0.0, play_s=0.3)
+    sp, d = speaker(fake)
+    sp.say("Uno.", "es")
+    sp.say("Dos.", "es")
+    time.sleep(0.15)
+    sp.wait(5)
+    log = [x[:2] for x in fake.log]
+    check("speaker-synthesises-ahead", log.index(("synth", "Dos.")) < log.index(("end", "Uno.")) <
+          log.index(("play", "Dos.")), fake.log)
+    # cut(): silence at once, nothing more said
+    fake = FakeVoice(synth_s=0.0, play_s=5.0)
+    sp, d = speaker(fake)
+    for x in ("Uno.", "Dos.", "Tres."):
+        sp.say(x, "es")
+    time.sleep(0.2)
+    t0 = time.monotonic()
+    sp.cut()
+    check("speaker-cut-kills-playing", any(p.killed for p in fake.procs), fake.log)
+    check("speaker-cut-is-quick", time.monotonic() - t0 < 0.5)
+    time.sleep(0.4)
+    check("speaker-cut-drops-the-rest", fake.said() == ["Uno."], fake.said())
+    check("speaker-cut-not-busy", not sp.busy())
+    time.sleep(0.2)
+    check("speaker-cut-files-removed", os.listdir(d) == [], os.listdir(d))
+    # and it speaks again after a cut
+    fake.play_s = 0.0
+    sp.say("Otra.", "es")
+    sp.wait(5)
+    check("speaker-speaks-after-cut", fake.said() == ["Uno.", "Otra."], fake.said())
+    # a voice silenced from outside (a recording started): the rest is not said, and the mode is told
+    told = []
+    fake = FakeVoice()
+    sp, d = speaker(fake)
+    sp.on_cut_outside = lambda: told.append(True)
+    real_play = fake.play
+    fake.play = lambda path: (real_play(path), FakeProc(rc=-15))[1]
+    sp.play = fake.play
+    sp.say("Uno.", "es")
+    sp.say("Dos.", "es")
+    time.sleep(0.3)
+    check("speaker-silenced-outside-stops", fake.said() == ["Uno."] and told == [True], (fake.said(), told))
+    # the real commands: Piper when the language has a voice, espeak otherwise
+    cmd = talk.synth_command("Hola.", "xx", "/tmp/o.wav")
+    check("speaker-espeak-without-piper", cmd[:3] == ["espeak", "-v", "xx"] and cmd[-1] == "Hola.", cmd)
+
+
+# --- The provider paths, through osyr-chat's real request code --------------------------
+
+def sse_openai(pieces, calls=()):
+    out = []
+    for p in pieces:
+        out.append({"choices": [{"delta": {"content": p}}]})
+    for i, (name, args) in enumerate(calls):
+        out.append({"choices": [{"delta": {"tool_calls": [{"index": i, "id": f"c{i}", "function": {"name": name, "arguments": ""}}]}}]})
+        for k in range(0, len(args), 5):
+            out.append({"choices": [{"delta": {"tool_calls": [{"index": i, "function": {"arguments": args[k:k + 5]}}]}}]})
+    out.append({"choices": [{"delta": {}}], "usage": {"completion_tokens": len(pieces), "prompt_tokens": 10}})
+    return [f"data: {json.dumps(x)}\n\n" for x in out] + ["data: [DONE]\n\n"]
+
+
+def sse_anthropic(pieces, calls=()):
+    ev = [("message_start", {"type": "message_start", "message": {"usage": {"input_tokens": 10, "output_tokens": 1}}}),
+          ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})]
+    for p in pieces:
+        ev.append(("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": p}}))
+    ev.append(("content_block_stop", {"type": "content_block_stop", "index": 0}))
+    for i, (name, args) in enumerate(calls, 1):
+        ev.append(("content_block_start", {"type": "content_block_start", "index": i,
+                                           "content_block": {"type": "tool_use", "id": f"t{i}", "name": name, "input": {}}}))
+        ev.append(("content_block_delta", {"type": "content_block_delta", "index": i,
+                                           "delta": {"type": "input_json_delta", "partial_json": args}}))
+        ev.append(("content_block_stop", {"type": "content_block_stop", "index": i}))
+    ev.append(("message_delta", {"type": "message_delta", "delta": {"stop_reason": "tool_use" if calls else "end_turn"},
+                                 "usage": {"output_tokens": len(pieces)}}))
+    ev.append(("message_stop", {"type": "message_stop"}))
+    return [f"event: {k}\ndata: {json.dumps(v)}\n\n" for k, v in ev]
+
+
+class Model:
+    """A fake server for every path: /v1/chat/completions (OpenAI-compatible: llama.cpp, the
+    35B, an external provider) and /v1/messages (Anthropic). Each request takes the next
+    script; the pieces are written with a pause between them, as a model writes."""
+
+    def __init__(self):
+        self.scripts, self.requests, self.closed_early = [], [], []
+        model = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                model.requests.append((self.path, body))
+                pieces, calls, pause = model.scripts.pop(0) if model.scripts else (["Vale."], (), 0)
+                lines = (sse_anthropic if self.path.endswith("/messages") else sse_openai)(pieces, calls)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    for line in lines:
+                        self.wfile.write(line.encode())
+                        self.wfile.flush()
+                        time.sleep(pause)
+                except (BrokenPipeError, ConnectionResetError):
+                    model.closed_early.append(self.path)
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.said, self.cuts = [], 0
+        self.busy_until = 0
+
+    def say(self, text, lang):
+        self.said.append((text, lang))
+
+    def cut(self):
+        self.cuts += 1
+
+    def busy(self):
+        return time.monotonic() < self.busy_until
+
+
+def fake_talk(lang="es"):
+    t = talk.Talk(lambda text, lang: None, show=lambda line: None, stt=types.SimpleNamespace(stop=lambda: None),
+                  aec=types.SimpleNamespace(stop=lambda: None), speaker=FakeSpeaker())
+    t.on, t.lang = True, lang
+    return t
+
+
+def session(provider):
+    return types.SimpleNamespace(
+        provider=provider, tools=False, cwd=HOME, speak_always=False, applications=set(), withheld=set(),
+        open_apps=set(), ctx=types.SimpleNamespace(reply_tokens=lambda: 200, calibrate=lambda *a: None,
+                                                    trim=lambda messages, force=False: False),
+        wait_warm=lambda: None)
+
+
+PATHS = {
+    "local-4b": lambda url: {"local": True, "name": "local", "url": url, "llama_cpp": True},
+    "35b-own-server": lambda url: {"local": False, "name": "vps", "url": url, "model": "qwen-35b", "llama_cpp": True},
+    "openai-compatible": lambda url: {"local": False, "name": "openrouter", "url": url, "model": "m", "llama_cpp": False},
+    "anthropic": lambda url: {"local": False, "name": "claude", "url": url, "model": "claude-x", "api": "anthropic",
+                              "api_key": "k"},
+}
+
+
+def stream_cases():
+    model = Model()
+    answer = ["Hola", ", soy ", "OSYR. Hoy hace ", "sol. ¿Quieres ", "algo ", "más?"]
+    for name, make in PATHS.items():
+        p = make(model.url)
+        t = fake_talk()
+        chat.TALK = t
+        sess = session(p)
+        t.begin_turn()
+        model.scripts.append((answer, (), 0.02))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            text, calls = chat.complete([{"role": "system", "content": "s"}, {"role": "user", "content": "hola"}], sess)
+        said = [x[0] for x in t.speaker.said]
+        check(f"stream-{name}-text", text == "".join(answer) and calls == [], (text, calls))
+        check(f"stream-{name}-spoken-by-sentence", said == ["Hola, soy OSYR.", "Hoy hace sol.", "¿Quieres algo más?"], said)
+        check(f"stream-{name}-in-the-conversation-language", all(x[1] == "es" for x in t.speaker.said), t.speaker.said)
+        path = model.requests[-1][0]
+        check(f"stream-{name}-right-api", path.endswith("/messages") == (name == "anthropic"), path)
+        # a tool call is not said; the words before it are
+        t = fake_talk("en")
+        chat.TALK = t
+        t.begin_turn()
+        model.scripts.append((["Let me check. "], [("osyr", json.dumps({"command": "net status"}))], 0))
+        with contextlib.redirect_stdout(io.StringIO()):
+            text, calls = chat.complete([{"role": "system", "content": "s"}, {"role": "user", "content": "wifi?"}], sess)
+        said = [x[0] for x in t.speaker.said]
+        check(f"stream-{name}-tool-call-not-said", said == ["Let me check."] and [c["name"] for c in calls] == ["osyr"],
+              (said, calls))
+        # the first sentence is said before the answer is complete
+        t = fake_talk()
+        chat.TALK = t
+        t.begin_turn()
+        model.scripts.append((["Primera frase. ", "Segunda", " frase", " que", " tarda", "."], (), 0.15))
+        first_at = []
+        orig = t.speaker.say
+        t0 = time.monotonic()
+
+        def say(text, lang, orig=orig):
+            first_at.append(time.monotonic() - t0)
+            orig(text, lang)
+        t.speaker.say = say
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.complete([{"role": "system", "content": "s"}, {"role": "user", "content": "x"}], sess)
+        total = time.monotonic() - t0
+        check(f"stream-{name}-first-sentence-early", first_at and first_at[0] < total - 0.4, (first_at, total))
+        # barge-in: the answer stops at once, its half-written call does not run
+        t = fake_talk()
+        chat.TALK = t
+        t.begin_turn()
+        model.scripts.append((["Uno. ", "Dos. ", "Tres. ", "Cuatro. ", "Cinco. "] * 4,
+                              [("shell", json.dumps({"command": "rm -rf ~/x"}))], 0.05))
+        at = []
+        threading.Timer(0.3, lambda: (at.append(len(t.speaker.said)), t.barge_in())).start()
+        out = io.StringIO()
+        t0 = time.monotonic()
+        with contextlib.redirect_stdout(out):
+            text, calls = chat.complete([{"role": "system", "content": "s"}, {"role": "user", "content": "x"}], sess)
+        check(f"stream-{name}-barge-in-stops", time.monotonic() - t0 < 1.5 and "interrupted" in out.getvalue()
+              and 0 < len(text) < 100, (time.monotonic() - t0, text))
+        check(f"stream-{name}-barge-in-no-call", calls == [], calls)
+        check(f"stream-{name}-barge-in-says-nothing-more", t.speaker.cuts >= 1 and at == [len(t.speaker.said)],
+              (at, t.speaker.said))
+    chat.TALK = None
+    # Without conversation mode nothing goes to a voice
+    p = PATHS["local-4b"](model.url)
+    model.scripts.append((["Hola. ", "Adiós."], (), 0))
+    with contextlib.redirect_stdout(io.StringIO()):
+        text, _ = chat.complete([{"role": "system", "content": "s"}, {"role": "user", "content": "x"}], session(p))
+    check("stream-off-without-talk", text == "Hola. Adiós.")
+    model.srv.shutdown()
+
+
+# --- Whole turns ----------------------------------------------------------------------
+
+def turn_cases():
+    complete = chat.complete
+    run_tool = chat._run_tool
+    try:
+        # A tool that takes long: "one moment" once, in the conversation's language
+        talk.CUE_AFTER = 0.1
+        t = fake_talk("es")
+        chat.TALK = t
+        replies = [("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "net status"})}]),
+                   ("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "audio status"})}]),
+                   ("Listo.", [])]
+        chat.complete = lambda messages, sess: replies.pop(0)
+        chat._run_tool = lambda call, args, sess: (time.sleep(0.3), json.dumps({"ok": True, "data": {}}))[1]
+        sess = session({"local": True, "name": "local"})
+        sess.tools = True
+        messages = [{"role": "system", "content": "s"}]
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.turn(messages, sess, "¿qué tal la red?", spoken_lang="es")
+        said = [x[0] for x in t.speaker.said]
+        check("turn-one-moment-once", said.count("Un momento.") == 1, said)
+        check("turn-not-said-again-at-the-end", "Listo." not in said, said)  # (complete() says it as it streams)
+        check("turn-ends-busy-off", not t.busy_turn)
+        # a fast tool: no cue
+        t = fake_talk("en")
+        chat.TALK = t
+        replies[:] = [("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "net status"})}]), ("Done.", [])]
+        chat._run_tool = lambda call, args, sess: json.dumps({"ok": True, "data": {}})
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.turn([{"role": "system", "content": "s"}], sess, "wifi?", spoken_lang="en")
+        check("turn-fast-tool-no-cue", "One moment." not in [x[0] for x in t.speaker.said], t.speaker.said)
+        # Barge-in while a tool runs: the tool finishes, the model is not asked again
+        t = fake_talk("es")
+        chat.TALK = t
+        asked = []
+
+        def model(messages, sess):
+            asked.append(1)
+            return ("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "net status"})}])
+        chat.complete = model
+
+        def slow(call, args, sess):
+            t.barge_in()
+            return json.dumps({"ok": True, "data": {}})
+        chat._run_tool = slow
+        messages = [{"role": "system", "content": "s"}]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            chat.turn(messages, sess, "mira la red", spoken_lang="es")
+        check("turn-barge-in-during-tools-stops", len(asked) == 1 and "interrupted" in out.getvalue(), (asked, out.getvalue()))
+        check("turn-barge-in-keeps-a-valid-conversation", messages[-1]["role"] == "assistant" and
+              messages[-2]["role"] == "tool", [m["role"] for m in messages])
+        # the next turn starts clean
+        chat.complete = lambda messages, sess: ("Vale.", [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.turn(messages, sess, "otra cosa", spoken_lang="es")
+        check("turn-next-after-barge-in-runs", messages[-1]["content"] == "Vale.", messages[-1])
+    finally:
+        chat.complete, chat._run_tool, talk.CUE_AFTER = complete, run_tool, 2.5
+        chat.TALK = None
+    # A question that needs a yes: read aloud with how to answer, by key only, listening paused
+    t = fake_talk("es")
+    chat.TALK = t
+    seen = []
+
+    def key(prompt):
+        seen.append(t.paused.is_set())
+        return "s"
+    chat.input = key
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ans = chat.ask("¿Borrar el archivo notas.txt?")
+        said = [x[0] for x in t.speaker.said]
+        check("turn-confirm-read-aloud", said[:1] == ["¿Borrar el archivo notas.txt?"] and
+              said[1:] == [talk.words("es", "confirm")], said)
+        check("turn-confirm-says-how", "Intro" in said[-1] and " s " in said[-1], said)
+        check("turn-confirm-by-key", ans == ("yes", ""), ans)
+        check("turn-confirm-listening-paused", seen == [True] and not t.paused.is_set(), seen)
+        t.speaker.said.clear()
+        chat.input = lambda prompt: ""
+        with contextlib.redirect_stdout(io.StringIO()):
+            check("turn-confirm-enter-alone-is-no", chat.ask_yes("¿Enviar el correo?") is False)
+        check("turn-confirm-yes-no-also-aloud", [x[0] for x in t.speaker.said][:1] == ["¿Enviar el correo?"], t.speaker.said)
+        # a yes said aloud while the question waits is not heard (paused) and not an answer
+        delivered = []
+        t2 = talk.Talk(lambda text, lang: delivered.append(text), show=lambda line: None,
+                       stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(),
+                       mic=lambda target: FakeMic(pcm(mix(noise(3.0), [0] * RATE + speech(1.0)))))
+        t2.paused.set()
+        t2.on, t2.mic = True, FakeMic(pcm(mix(noise(3.0), [0] * RATE + speech(1.0))))
+        t2._listen()
+        check("turn-confirm-voice-yes-not-heard", delivered == [], delivered)
+    finally:
+        del chat.input
+        chat.TALK = None
+
+
+# --- The mode -------------------------------------------------------------------------
+
+class FakeMic:
+    def __init__(self, data, clock=None):
+        self.stdout = self
+        self.data, self.pos, self.clock = data, 0, clock
+        self.terminated = False
+
+    def read(self, n):
+        if self.terminated:
+            return b""
+        chunk = self.data[self.pos:self.pos + n]
+        self.pos += n
+        if self.clock:
+            self.clock.t += talk.FRAME_MS / 1000
+        return chunk
+
+    def terminate(self):
+        self.terminated = True
+
+    def poll(self):
+        return 0 if self.terminated else None
+
+
+class FakeStt:
+    def __init__(self, text="hola", lang="es"):
+        self.text, self.lang = text, lang
+        self.started = self.stopped = 0
+        self.asked = []
+
+    def available(self):
+        return True
+
+    def start(self):
+        self.started += 1
+        return True
+
+    def stop(self):
+        self.stopped += 1
+
+    def transcribe(self, pcm, language):
+        self.asked.append(language)
+        return self.text, (self.lang if language == "auto" else language)
+
+
+class FakeAec:
+    def __init__(self, ok=False):
+        self.ok, self.stopped = ok, 0
+
+    def available(self):
+        return self.ok
+
+    def start(self):
+        return self.ok
+
+    def stop(self):
+        self.stopped += 1
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def mode_cases():
+    clock = Clock()
+    delivered, shown = [], []
+    audio = pcm(mix(noise(4.0), [0] * RATE + speech(1.2)))
+    mics = []
+
+    def mic(target):
+        m = FakeMic(audio, clock)
+        mics.append((m, target))
+        return m
+    stt, aec, sp = FakeStt(), FakeAec(), FakeSpeaker()
+    t = talk.Talk(lambda text, lang: delivered.append((text, lang)), show=shown.append, mic=mic, stt=stt, aec=aec,
+                  speaker=sp, clock=clock, idle_s=300)
+    check("talk-off-until-turned-on", not t.on and not mics and stt.started == 0)
+    ok, how = t.start()
+    check("talk-on", ok and t.on and stt.started == 1 and len(mics) == 1, (ok, how))
+    check("talk-without-aec-records-the-microphone", mics[0][1] is None and how == "without echo cancellation", (mics, how))
+    try:
+        state = open(talk.state_file()).read()
+    except OSError:
+        state = ""
+    check("talk-state-file-for-the-bar", state == str(os.getpid()), state)
+    t.thread.join(10)
+    check("talk-heard-reaches-the-chat", delivered == [("hola", "es")], delivered)
+    check("talk-microphone-end-turns-off", not t.on and t.stopped_why == "microphone", t.stopped_why)
+    check("talk-off-cleans-up", stt.stopped == 1 and aec.stopped == 1 and not os.path.exists(talk.state_file()),
+          (stt.stopped, aec.stopped))
+    # five minutes without speech: off (the clock moves 20 ms per frame)
+    clock = Clock()
+    audio = pcm(noise(4.0))
+    t = talk.Talk(lambda text, lang: None, show=shown.append, mic=lambda target: FakeMic(audio * 40, clock),
+                  stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, idle_s=120)
+    t.start()
+    t.thread.join(30)
+    check("talk-off-after-silence", not t.on and t.stopped_why == "idle", t.stopped_why)
+    check("talk-says-why-off", any("five minutes" in x for x in shown), shown)
+    # not while a turn runs or the assistant speaks
+    clock = Clock()
+    t = talk.Talk(lambda text, lang: None, show=shown.append, mic=lambda target: FakeMic(audio * 40, clock),
+                  stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, idle_s=120)
+    t.start()
+    t.busy_turn = True
+    t.thread.join(30)
+    check("talk-no-timeout-during-a-turn", t.stopped_why == "microphone", t.stopped_why)
+    # with the echo canceller: records from its source and speaks to its sink
+    targets = []
+    t = talk.Talk(lambda text, lang: None, show=shown.append,
+                  mic=lambda target: (targets.append(target), FakeMic(b""))[1],
+                  stt=FakeStt(), aec=FakeAec(ok=True), clock=Clock())
+    ok, how = t.start()
+    t.thread.join(5)
+    check("talk-with-aec", ok and how == "with echo cancellation" and targets == [talk.AEC_SOURCE] and
+          t.speaker.target == talk.AEC_SINK, (how, targets))
+    t.speaker.close()
+    # recognition missing: it does not start and the microphone is not opened
+    opened = []
+    stt = FakeStt()
+    stt.available = lambda: False
+    t = talk.Talk(lambda text, lang: None, mic=lambda target: opened.append(1), stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
+    ok, how = t.start()
+    check("talk-without-whisper-does-not-start", not ok and not opened and not t.on, how)
+    # barge-in from the listener: the assistant speaking, the person talks louder
+    sp = FakeSpeaker()
+    sp.busy_until = time.monotonic() + 60
+    clock = Clock()
+    data = pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-8)))
+    t = talk.Talk(lambda text, lang: None, show=shown.append, mic=lambda target: FakeMic(data, clock),
+                  stt=FakeStt(), aec=FakeAec(), speaker=sp, clock=clock)
+    t.start()
+    t.thread.join(10)
+    check("talk-barge-in-cuts-the-voice", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
+    # the language: given once known; a short first utterance in the usual one; a long one detected
+    stt = FakeStt(lang="en")
+    t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
+    short, long = b"\0" * (2 * RATE * 2), b"\0" * (2 * RATE * 6)
+    r1 = t.transcribe(short)
+    r2 = t.transcribe(long)
+    r3 = t.transcribe(short)
+    check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "en", "en") and stt.asked == ["es", "auto", "en"],
+          (r1, r2, r3, stt.asked))
+    # the chat's /talk and Super+Alt+Space
+    made = []
+
+    class Mode(talk.Talk):
+        def __init__(self, deliver, show=print):
+            super().__init__(deliver, show=show, mic=lambda target: FakeMic(pcm(noise(60.0))), stt=FakeStt(),
+                             aec=FakeAec(), speaker=FakeSpeaker())
+            made.append(self)
+    real = talk.Talk
+    talk.Talk = Mode
+    try:
+        chat.TALK = None
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            chat.talk_toggle()
+        check("talk-command-turns-on", made and made[0].on and "conversation mode on" in out.getvalue(), out.getvalue())
+        check("talk-command-greets", [x[0] for x in made[0].speaker.said] == [talk.words("es", "on")], made[0].speaker.said)
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.talk_toggle(True)
+        check("talk-on-twice-is-one", len(made) == 1 and made[0].stt.started == 1)
+        chat.WAITING_INPUT = False
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            chat.on_talk_key(None, None)  # Super+Alt+Space while a turn runs: off at once
+        check("talk-key-turns-off-during-a-turn", not made[0].on and not chat.TOGGLE, out.getvalue())
+        chat.WAITING_INPUT = True
+        try:
+            chat.on_talk_key(None, None)
+            raised = False
+        except chat.TalkKey:
+            raised = True
+        chat.WAITING_INPUT = False
+        check("talk-key-at-the-prompt", raised)
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.talk_toggle(True)
+            chat.talk_toggle(False)
+        check("talk-command-off", not made[0].on and made[0].stt.stopped >= 2)
+        # what is heard waits in the chat's queue and wakes the prompt
+        import signal as sig
+        got = []
+        old = sig.signal(sig.SIGUSR1, lambda s, f: got.append(s))
+        chat.talk_heard("hola", "es")
+        time.sleep(0.1)
+        sig.signal(sig.SIGUSR1, old)
+        check("talk-heard-queued-and-wakes", chat.HEARD == [("hola", "es")] and got, (chat.HEARD, got))
+        chat.HEARD.clear()
+    finally:
+        talk.Talk = real
+        chat.TALK = None
+    # The microphone: raw samples through a pipe, never a file
+    argv = []
+    real_popen = talk.subprocess.Popen
+    talk.subprocess.Popen = lambda a, **kw: argv.append(a) or types.SimpleNamespace(stdout=None)
+    try:
+        talk.microphone()
+        talk.microphone(talk.AEC_SOURCE)
+    finally:
+        talk.subprocess.Popen = real_popen
+    check("talk-microphone-to-a-pipe", argv[0][0] == "pw-record" and argv[0][-1] == "-" and "--raw" in argv[0]
+          and argv[1][-3:] == ["--target", talk.AEC_SOURCE, "-"], argv)
+
+
+# --- whisper-server over a Unix socket ---------------------------------------------------
+
+def stt_cases():
+    sock = os.path.join(HOME, "w.sock")
+    got = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            got.append((self.path, self.headers["Content-Type"], body))
+            auto = b'name="language"\r\n\r\nauto\r\n' in body
+            res = {"text": " Hola, ¿qué tal? ", "language": "spanish"} if auto else {"text": " [BLANK_AUDIO] "}
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(res).encode())
+
+    class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+        def get_request(self):
+            req, _ = super().get_request()
+            return req, ("local", 0)
+
+    srv = S(sock, H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    s = talk.Stt(server="/nonexistent", model="/nonexistent")
+    s.sock = sock
+    pcm1 = pcm(speech(0.5))
+    text, lang = s.transcribe(pcm1, "auto")
+    check("stt-auto-detects", (text, lang) == ("Hola, ¿qué tal?", "es"), (text, lang))
+    path, ctype, body = got[-1]
+    check("stt-posts-a-wav", path == "/inference" and ctype.startswith("multipart/form-data") and b"RIFF" in body
+          and b'name="response_format"\r\n\r\nverbose_json' in body, body[:300])
+    with wave.open(io.BytesIO(body[body.index(b"RIFF"):])) as w:
+        check("stt-wav-16k-mono", (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (16000, 1, 2))
+    text, lang = s.transcribe(pcm1, "es")
+    check("stt-known-language-json", (text, lang) == ("", "es") and
+          b'name="response_format"\r\n\r\njson' in got[-1][2], (text, lang))
+    check("stt-not-available-without-binary", not s.available())
+    for raw, want in (("Subtítulos realizados por la comunidad de Amara.org", ""), ("(música)", ""),
+                      ("Thanks for watching!", ""), ("  hola  ", "hola"), ("...", "")):
+        check(f"stt-clean-{want or raw[:12]}", talk.clean_text(raw) == want, talk.clean_text(raw))
+    srv.shutdown()
+    srv.server_close()
+
+
+def main():
+    vad_cases()
+    sentence_cases()
+    speaker_cases()
+    stream_cases()
+    turn_cases()
+    mode_cases()
+    stt_cases()
+    print(f"{len(names) - len(failed)}/{len(names)} cases pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

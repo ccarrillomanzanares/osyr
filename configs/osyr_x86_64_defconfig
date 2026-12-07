@@ -154,6 +154,9 @@ BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y
 BR2_PACKAGE_ALSA_UCM_CONF=y
 BR2_PACKAGE_SOF_BIN=y
 BR2_PACKAGE_PIPEWIRE=y
+# Echo cancellation (webrtc) for the voice conversation: PipeWire's module-echo-cancel
+# gets its webrtc backend (aec/libspa-aec-webrtc) only with this library
+BR2_PACKAGE_WEBRTC_AUDIO_PROCESSING=y
 BR2_PACKAGE_LIBSNDFILE=y
 BR2_PACKAGE_LUA=y
 BR2_PACKAGE_LUA_5_4=y

@@ -890,6 +890,75 @@ print(g, a > 0, n(), voice.speaking())
 PYEOF
 [ "$(tail -1 /tmp/voices.out)" = "1 True 0 False" ] && pass voice-one-at-a-time || fail voice-one-at-a-time "$(tail -3 /tmp/voices.out | tr '\n' ' ')"
 
+# --- [talk] Hands-free conversation (osyr/talk.py): whisper kept loaded on a Unix socket, echo cancellation, the mode on and off (7 Dec) ---
+grep -q 'Mod1+space exec osyr-voice talk' /etc/sway/config && pass talk-key || fail talk-key "Super+Alt+Space not bound"
+[ -x /opt/whisper/bin/whisper-server ] && pass talk-whisper-server-installed || fail talk-whisper-server-installed "no whisper-server"
+[ -f /usr/lib/spa-0.2/aec/libspa-aec-webrtc.so ] && pass talk-aec-webrtc || fail talk-aec-webrtc "PipeWire built without webrtc-audio-processing"
+osyr-voice talk >/dev/null 2>&1; [ $? -eq 1 ] && pass talk-without-chat || fail talk-without-chat "osyr-voice talk with no chat open"
+# A Piper sentence, taken to 16 kHz, understood by the server kept loaded; the socket is the user's
+# alone, there is no TCP port and no /load
+timeout 300 /opt/sherpa-onnx/bin/sherpa-onnx-offline-tts --vits-model=/usr/share/osyr/models/piper/es/model.onnx \
+    --vits-tokens=/usr/share/osyr/models/piper/es/tokens.txt --vits-data-dir=/usr/share/osyr/models/piper/espeak-ng-data \
+    --num-threads=2 --output-filename=/tmp/talk-es.wav "Hola, buenos días. ¿Qué tiempo hace hoy en Madrid?" >/dev/null 2>&1
+timeout 900 python3 - > /tmp/talk-stt.out 2>&1 <<'PYEOF'
+import array, os, stat, subprocess, sys, time, wave
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import talk
+w = wave.open("/tmp/talk-es.wav")
+a = array.array("h", w.readframes(w.getnframes()))
+step = w.getframerate() / 16000
+pcm = array.array("h", (a[int(i * step)] for i in range(int(len(a) / step)))).tobytes()
+s = talk.Stt()
+t = time.time(); ok = s.start(); print("load", round(time.time() - t, 1), ok)
+print("mode", oct(stat.S_IMODE(os.stat(s.sock).st_mode)))
+tcp = subprocess.run(["ss", "-ltnpH"], capture_output=True, text=True).stdout
+print("tcp", "whisper" in tcp)
+t = time.time(); text, lang = s.transcribe(pcm, "es"); print("es", round(time.time() - t, 1), text)
+t = time.time(); text, lang = s.transcribe(pcm, "auto"); print("auto", round(time.time() - t, 1), lang, text)
+c = talk.UnixHTTP(s.sock); c.request("POST", "/load", b"x", {"Content-Type": "text/plain"}); r = c.getresponse(); r.read()
+print("load-endpoint", r.status)
+s.stop()
+print("after", os.path.exists(s.sock), subprocess.run(["pgrep", "-x", "whisper-server"], capture_output=True).returncode)
+PYEOF
+grep -q "^load .* True" /tmp/talk-stt.out && pass talk-stt-starts || fail talk-stt-starts "$(tail -3 /tmp/talk-stt.out | tr '\n' ' ')"
+grep -q "^mode 0o600" /tmp/talk-stt.out && grep -q "^tcp False" /tmp/talk-stt.out && pass talk-stt-socket-private || \
+    fail talk-stt-socket-private "$(grep -E '^(mode|tcp)' /tmp/talk-stt.out | tr '\n' ' ')"
+grep -qi "^es .*buenos d" /tmp/talk-stt.out && pass talk-stt-understands || fail talk-stt-understands "$(grep '^es' /tmp/talk-stt.out)"
+grep -q "^auto .* es " /tmp/talk-stt.out && pass talk-stt-detects || fail talk-stt-detects "$(grep '^auto' /tmp/talk-stt.out)"
+grep -q "^load-endpoint 404" /tmp/talk-stt.out && pass talk-stt-no-load || fail talk-stt-no-load "$(grep '^load-endpoint' /tmp/talk-stt.out)"
+grep -q "^after False 1" /tmp/talk-stt.out && pass talk-stt-stops || fail talk-stt-stops "$(grep '^after' /tmp/talk-stt.out)"
+echo "talk timings: $(grep -E '^(load|es|auto) ' /tmp/talk-stt.out | cut -c1-14 | tr '\n' ' ')"
+# The mode itself with the VM's microphone: on (echo canceller, recorder, server), the bar's file, off cleans up;
+# the voice to the canceller's sink, cut at once
+timeout 300 python3 - > /tmp/talk-mode.out 2>&1 <<'PYEOF'
+import os, subprocess, sys, time
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import talk
+def running(name):
+    return subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
+t = talk.Talk(lambda text, lang: print("heard", text), show=print)
+ok, how = t.start()
+print("on", ok, how)
+time.sleep(2)
+print("aec-nodes", talk.AEC_SOURCE in subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True).stdout)
+print("recording", running("pw-record .*--raw"), "state", os.path.exists(talk.state_file()))
+t.speaker.say("Esta es una frase bastante larga para comprobar que la voz se corta en el acto.", "es")
+t.speaker.say("Y esta no se debería oír.", "es")
+time.sleep(4)
+playing = running("pw-play")
+t0 = time.time(); t.barge_in(); time.sleep(0.3)
+print("cut", playing, running("pw-play"), round(time.time() - t0, 1))
+t.stop()
+time.sleep(1)
+print("off", t.on, running("pw-record .*--raw"), running("whisper-server"), running("talk-echo-cancel"),
+      os.path.exists(talk.state_file()))
+PYEOF
+grep -q "^on True with echo cancellation" /tmp/talk-mode.out && pass talk-on-with-aec || fail talk-on-with-aec "$(grep -m2 -E '^on|Error' /tmp/talk-mode.out)"
+grep -q "^aec-nodes True" /tmp/talk-mode.out && pass talk-aec-nodes || fail talk-aec-nodes "$(grep '^aec' /tmp/talk-mode.out)"
+grep -q "^recording True state True" /tmp/talk-mode.out && pass talk-recording || fail talk-recording "$(grep '^recording' /tmp/talk-mode.out)"
+grep -q "^cut True False" /tmp/talk-mode.out && pass talk-barge-in-cuts || fail talk-barge-in-cuts "$(grep '^cut' /tmp/talk-mode.out)"
+grep -q "^off False False False False False" /tmp/talk-mode.out && pass talk-off-closes-all || fail talk-off-closes-all "$(tail -2 /tmp/talk-mode.out | tr '\n' ' ')"
+
 # --- [shell] The agent's shell tool, with a real terminal and a real password --------------------
 # The chat's own function (osyr-chat, run_shell) in a new terminal, where sudo has no
 # password remembered: the "yes" and the password are typed as a person would.

@@ -19,6 +19,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | In the chat | What it does |
 |---|---|
 | `/voice` | speak instead of typing (same as holding Super+Space) |
+| `/talk`, `/talk off` | a spoken conversation, hands free (same as Super+Alt+Space) |
 | `/look [question]` | show the screen to the assistant |
 | `/speak on`, `/speak off` | spoken answers on or off |
 | `/history`, `/resume [n]` | earlier conversations, and continue one |
@@ -51,6 +52,10 @@ It remembers what you ask it to: "remember that my sister is called Ana", "remem
 **A second, larger model.** If you added an AI provider (`/pair`) but keep the model of this computer in use, the local model can hand a task that is beyond it to that provider: a fault that takes several steps to find, for example. It asks first, because the conversation then leaves this computer: yes, always for that provider, or no. The larger model goes on with the task and asks before each change as usual; your next message goes to the local model again. `osyr ai second` shows which provider that is, `osyr ai second <name>` chooses it among several and `osyr ai second off` turns it off.
 
 **Its voice.** Spanish has two speakers, English many, the other languages one. Ask "use another voice" or run `osyr audio voice` to see which one is in use and `osyr audio voice speaker 2` to change it (it says a sample; `--lang <code>` for the voice of another language). If understanding what you say is slow on this computer, `osyr audio voice listen fast` makes it about twice as fast but it makes more mistakes (it downloads 60 MB once); `osyr audio voice listen accurate` goes back.
+
+**A conversation by voice, hands free.** Press Super+Alt+Space (or type `/talk`) and just talk, as on a phone call: the assistant hears when you stop (a short pause, under a second), answers aloud sentence by sentence as it writes, and listens again. Speak over it to interrupt: its voice stops at once and it listens to you. The bar shows `● TALK` all the time the microphone is open. It stops listening when you press Super+Alt+Space again or type `/talk off`, after five minutes without anyone speaking, and when you close the chat; the microphone is never open otherwise. It works with every model: the one on this computer, your own server and an outside provider. While a tool takes a while it says "one moment". It answers in the language you speak. **A question that needs a yes is still answered with a key**: it reads the question aloud and tells you to type `y` (or `s`) and press Enter; a spoken "yes" does not count, and it does not listen until you answer. If the computer's sound has echo cancellation (the image includes it), you can interrupt at a normal voice; without it, you have to speak up to interrupt, so that it does not take its own voice for yours.
+
+**Your voice stays on this computer.** Listening (whisper) and speaking (Piper or eSpeak) always run on this computer, also when the model is an outside provider: only the text of what you said goes to the provider, the same as if you had typed it. What the microphone hears is kept in memory just long enough to be understood and is never saved.
 
 The first `/look` after a while takes a few more seconds: OSYR loads the part of the model that sees images only when it is needed, and frees that memory after 10 minutes without use.
 
@@ -321,6 +326,7 @@ OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftabl
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web |
 | Hold Super+Space | talk to the assistant |
+| Super+Alt+Space | a hands-free conversation with the assistant, on or off |
 | Hold Super+Ctrl+Space | dictate into the window you are using |
 | Super+Ctrl+L | lock the screen |
 | Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |

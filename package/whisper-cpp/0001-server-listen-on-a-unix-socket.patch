@@ -1,0 +1,92 @@
+From: OSYR <noreply@ccmai.org>
+Subject: [PATCH] server: --unix PATH listens on a Unix socket (mode 0600)
+
+OSYR keeps whisper loaded during a voice conversation. A TCP port on
+127.0.0.1 can be reached by every local user and by any web page (a
+form POST needs no preflight), and /load would let them swap the model
+for any file the user can read. With --unix the server listens on a
+socket only its owner can open, without /load and without static files.
+
+Upstream-Status: Inappropriate [OSYR-specific]
+Signed-off-by: OSYR <noreply@ccmai.org>
+---
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -21,6 +21,9 @@
+ #include <cstdlib>
+ #if defined (_WIN32)
+ #include <windows.h>
++#else
++#include <sys/stat.h>
++#include <unistd.h>
+ #endif
+ 
+ using namespace httplib;
+@@ -67,6 +70,7 @@
+     int32_t write_timeout = 600;
+ 
+     bool ffmpeg_converter = false;
++    std::string unix_path = "";  // listen on this Unix socket (mode 0600) instead of TCP
+ };
+ 
+ struct whisper_params {
+@@ -173,6 +177,7 @@
+     fprintf(stderr, "  --public PATH,                         [%-7s] Path to the public folder\n",                               sparams.public_path.c_str());
+     fprintf(stderr, "  --request-path PATH,                   [%-7s] Request path for all requests\n",                           sparams.request_path.c_str());
+     fprintf(stderr, "  --inference-path PATH,                 [%-7s] Inference path for all requests\n",                         sparams.inference_path.c_str());
++    fprintf(stderr, "  --unix PATH,                           [%-7s] Listen on a Unix socket (only its owner can connect; no /load, no static files)\n", sparams.unix_path.c_str());
+     fprintf(stderr, "  --convert,                             [%-7s] Convert audio to WAV, requires ffmpeg on the server\n",     sparams.ffmpeg_converter ? "true" : "false");
+     fprintf(stderr, "  --tmp-dir,                             [%-7s] Temporary directory for ffmpeg transcoded files\n",         sparams.tmp_dir.c_str());
+     fprintf(stderr, "  -sns,      --suppress-nst              [%-7s] suppress non-speech tokens\n",                              params.suppress_nst ? "true" : "false");
+@@ -254,6 +259,7 @@
+         else if (                   arg == "--request-path")    { sparams.request_path = argv[++i]; }
+         else if (                   arg == "--inference-path")  { sparams.inference_path = argv[++i]; }
+         else if (                   arg == "--convert")         { sparams.ffmpeg_converter     = true; }
++        else if (                   arg == "--unix")            { sparams.unix_path   = argv[++i]; }
+         else if (                   arg == "--tmp-dir")         { sparams.tmp_dir     = argv[++i]; }
+ 
+         // Voice Activity Detection (VAD)
+@@ -1172,7 +1178,8 @@
+                             "application/json");
+         }
+     });
+-    svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
++    // On a Unix socket the model cannot be swapped by whoever connects
++    if (sparams.unix_path.empty()) svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
+         std::lock_guard<std::mutex> lock(whisper_mutex);
+         state.store(SERVER_STATE_LOADING_MODEL);
+         if (!req.has_file("model"))
+@@ -1253,6 +1260,20 @@
+     svr->set_read_timeout(sparams.read_timeout);
+     svr->set_write_timeout(sparams.write_timeout);
+ 
++    if (!sparams.unix_path.empty()) {
++        // Only the owner may connect: the socket is created under a umask of 077
++        unlink(sparams.unix_path.c_str());
++        const mode_t old_umask = umask(077);
++        svr->set_address_family(AF_UNIX);
++        const bool bound = svr->bind_to_port(sparams.unix_path, 80);
++        umask(old_umask);
++        if (!bound) {
++            fprintf(stderr, "\ncouldn't bind to unix socket: %s\n\n", sparams.unix_path.c_str());
++            return 1;
++        }
++        chmod(sparams.unix_path.c_str(), 0600);
++        printf("\nwhisper server listening at unix:%s\n\n", sparams.unix_path.c_str());
++    } else
+     if (!svr->bind_to_port(sparams.hostname, sparams.port))
+     {
+         fprintf(stderr, "\ncouldn't bind to server socket: hostname=%s port=%d\n\n",
+@@ -1261,10 +1282,10 @@
+     }
+ 
+     // Set the base directory for serving static files
+-    svr->set_base_dir(sparams.public_path);
++    if (sparams.unix_path.empty()) svr->set_base_dir(sparams.public_path);
+ 
+     // to make it ctrl+clickable:
+-    printf("\nwhisper server listening at http://%s:%d\n\n", sparams.hostname.c_str(), sparams.port);
++    if (sparams.unix_path.empty()) printf("\nwhisper server listening at http://%s:%d\n\n", sparams.hostname.c_str(), sparams.port);
+ 
+     shutdown_handler = [&](int signal) {
+         printf("\nCaught signal %d, shutting down gracefully...\n", signal);

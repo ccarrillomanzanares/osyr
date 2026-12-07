@@ -7,7 +7,8 @@ command, classified first by osyr/shellguard.py), 'write' and 'edit' (text files
 with undo: osyr/edits.py), 'clipboard', 'remember' and
 'look' (look at the screen). Whatever changes the system asks for confirmation
 (yes, always or no); queries do not. Voice: Super+Space (osyr-voice) or /voice; answers to
-voice are read aloud. Conversations are saved and /resume picks them
+voice are read aloud. Hands-free conversation: /talk or Super+Alt+Space (osyr/talk.py).
+Conversations are saved and /resume picks them
 up again. Standard library only: the image does not ship requests.
 """
 import getpass
@@ -56,6 +57,7 @@ from osyr import factorypw  # noqa: E402  (the warning while the factory passwor
 from osyr import zones  # noqa: E402  (the places that are hidden, or read at every login)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
+from osyr import talk  # noqa: E402  (hands-free conversation: /talk, Super+Alt+Space)
 
 PORT = os.environ.get("OSYR_LLAMA_PORT", "8083")
 SLOT = 0  # local model slot for the chat; /look and diag use slot 1 (see osyr-llama)
@@ -966,6 +968,65 @@ class Context:
         return dropped
 
 
+# --- Conversation mode (talk.py) --------------------------------------------------------
+
+TALK = None  # the chat's talk.Talk while it exists (on or off); see main() and /talk
+
+
+def talking():
+    """The conversation mode, if it is on."""
+    return TALK if TALK is not None and TALK.on else None
+
+
+def spoken(piece):
+    """A piece of a streamed answer: on the screen, and to the voice in conversation mode
+    (talk.BargeIn if the person spoke over it)."""
+    sys.stdout.write(clean(piece))
+    sys.stdout.flush()
+    t = talking()
+    if t:
+        t.feed(clean(piece))
+
+
+class confirm_aloud:
+    """Around a question that needs a key: in conversation mode it is read aloud with how to
+    answer it, and listening pauses until it is answered (a yes is never taken by voice)."""
+
+    def __init__(self, question):
+        self.question = question
+        self.t = None
+
+    def __enter__(self):
+        self.t = talking()
+        if self.t:
+            self.t.ask_aloud(self.question)
+        return self
+
+    def __exit__(self, *exc):
+        if self.t:
+            self.t.speaker.cut()
+            self.t.resume()
+
+
+class cue_if_slow:
+    """A tool that takes long: "one moment" is said once (conversation mode only)."""
+
+    def __init__(self):
+        self.timer = None
+
+    def __enter__(self):
+        t = talking()
+        if t:
+            self.timer = threading.Timer(talk.CUE_AFTER, t.cue)
+            self.timer.daemon = True
+            self.timer.start()
+        return self
+
+    def __exit__(self, *exc):
+        if self.timer:
+            self.timer.cancel()
+
+
 # --- Model --------------------------------------------------------------------------
 
 class Session:
@@ -1104,14 +1165,27 @@ def complete_claude(messages, sess):
         dbg("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
         print(f"{DIM}[{p['name']} is busy ({err.type}); trying again in {wait:.0f} s]{RESET}")
 
+    shown = []
+
     def show(piece):
-        sys.stdout.write(clean(piece))
-        sys.stdout.flush()
+        shown.append(piece)
+        spoken(piece)
 
     t0 = time.monotonic()
-    with claude.post(p, b, on_wait=waiting) as r:
-        rep = claude.read_stream(r, on_text=show)
+    try:
+        with claude.post(p, b, on_wait=waiting) as r:
+            rep = claude.read_stream(r, on_text=show)
+    except talk.BargeIn:
+        # The person spoke over the answer: what was written stays, nothing else runs
+        sys.stdout.write(f"\n{DIM}[interrupted: you spoke]{RESET}\n")
+        sess.last = {"seconds": round(time.monotonic() - t0, 1), "tokens": 0, "chars": len("".join(shown)),
+                     "exact": False, "stop": "barge_in"}
+        sess.claude_blocks = None
+        return "".join(shown), []
     dt = time.monotonic() - t0
+    t = talking()
+    if t:
+        t.flush()
     if rep.text:
         sys.stdout.write("\n")
     c = claude.counts(rep.usage)
@@ -1157,31 +1231,40 @@ def complete(messages, sess):
     reply, calls = [], {}
     t0, ntok = time.monotonic(), 0
     usage = timings = None
+    barged = False
     with request(messages, sess) as r:
-        for raw in r:
-            line = raw.decode("utf-8", "replace").strip()
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if data == "[DONE]":
-                break
-            chunk = json.loads(data)
-            usage = chunk.get("usage") or usage
-            timings = chunk.get("timings") or timings
-            delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
-            piece = delta.get("content") or ""
-            if piece:
-                ntok += 1
-                reply.append(piece)
-                sys.stdout.write(clean(piece))
-                sys.stdout.flush()
-            for tc in delta.get("tool_calls") or []:  # they arrive in pieces
-                c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
-                c["id"] = tc.get("id") or c["id"]
-                fn = tc.get("function") or {}
-                c["name"] += fn.get("name") or ""
-                c["arguments"] += fn.get("arguments") or ""
+        try:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                chunk = json.loads(data)
+                usage = chunk.get("usage") or usage
+                timings = chunk.get("timings") or timings
+                delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+                piece = delta.get("content") or ""
+                if piece:
+                    ntok += 1
+                    reply.append(piece)
+                    spoken(piece)
+                for tc in delta.get("tool_calls") or []:  # they arrive in pieces
+                    c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    fn = tc.get("function") or {}
+                    c["name"] += fn.get("name") or ""
+                    c["arguments"] += fn.get("arguments") or ""
+        except talk.BargeIn:
+            # The person spoke over the answer: the connection is closed (the server stops writing),
+            # what was written stays and a half-written tool call does not run
+            barged, calls = True, {}
+            sys.stdout.write(f"\n{DIM}[interrupted: you spoke]{RESET}")
     dt = time.monotonic() - t0
+    t = talking()
+    if t and not barged:
+        t.flush()
     if reply:
         sys.stdout.write("\n")
     # Output tokens as the server counts them (what a provider bills; 'osyr ai usage' sums them).
@@ -1215,6 +1298,11 @@ def http_error_body(err):
 # --- Tools ----------------------------------------------------------------------------
 
 def ask_yes(question):
+    with confirm_aloud(question):
+        return _ask_yes(question)
+
+
+def _ask_yes(question):
     try:
         return input(f"{screen(question)} [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí")
     except (EOFError, KeyboardInterrupt):
@@ -1225,7 +1313,13 @@ def ask_yes(question):
 def ask(question, always=None):
     """Yes, always or no. Returns (answer, text): answer is "yes", "always" or "no";
     text is what the person typed instead of an answer (what to do instead), for the
-    model. 'always' is the saved-permission rule this question offers, or None."""
+    model. 'always' is the saved-permission rule this question offers, or None.
+    In conversation mode the question is also read aloud; the answer is still a key."""
+    with confirm_aloud(question):
+        return _ask(question, always)
+
+
+def _ask(question, always=None):
     if always:
         print(f"{DIM}  a = always: do not ask again for {oshell.describe(always)}{RESET}")
     try:
@@ -2190,7 +2284,8 @@ def run_tool(call, sess):
                                        "above). Do not look again: answer the user with what you have."})
         sess.looked = True
     try:
-        out = _run_tool(call, args, sess)
+        with cue_if_slow():
+            out = _run_tool(call, args, sess)
     finally:
         security.after_command()  # an administrator command is done: with "always" its password goes
     if refused is not None and '"code": "USER_DECLINED"' in out[:80]:
@@ -2327,9 +2422,14 @@ def turn(messages, sess, text, spoken_lang=None):
     sess.tainted = False  # outside content read in this turn (1.2): until the person's next message
     sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
     home = (sess.provider, sess.ctx, sess.tools)
+    t = talking()
+    if t:
+        t.begin_turn()
     try:
         _turn(messages, sess, spoken_lang)
     finally:
+        if t:
+            t.end_turn()
         report_changes(sess)
         security.turn_ended()  # the password typed for this task is forgotten (with "task" and "always")
         if sess.handover is not None:
@@ -2358,6 +2458,14 @@ def _turn(messages, sess, spoken_lang):
                 sess.open_apps.add(chosen)
     for _ in range(MAX_STEPS):
         sess.claude_blocks = None
+        t = talking()
+        if t and t.interrupted() and len(messages) > start + 1:
+            # The person spoke while the tools ran: what was done stays and the turn ends here;
+            # their new words are answered next, with the conversation as it is
+            messages.append({"role": "assistant", "content": "(The user spoke and interrupted me; the steps "
+                             "above were done.)", "provider": sess.provider["name"]})
+            print(f"{DIM}[interrupted: you spoke]{RESET}")
+            break
         try:
             sess.wait_warm()  # so they do not compete for the server's single slot
             content, calls = complete(messages, sess)
@@ -2440,8 +2548,8 @@ def _turn(messages, sess, spoken_lang):
     else:
         print(f"{DIM}[stopped after {MAX_STEPS} steps; say \"go on\" to continue]{RESET}")
         dbg("stopped", why="steps")
-    if answer and (spoken_lang or sess.speak_always):
-        voice.speak(answer, spoken_lang)
+    if answer and (spoken_lang or sess.speak_always) and not talking():
+        voice.speak(answer, spoken_lang)  # (in conversation mode it was said as it was written)
     save(messages)
 
 
@@ -2674,6 +2782,61 @@ def on_voice(signum, frame):
         raise VoiceInput
 
 
+def talk_heard(text, lang):
+    """talk.py heard an utterance: it waits in the chat's queue and the prompt is woken up."""
+    HEARD.append((text, lang))
+    try:
+        os.kill(os.getpid(), signal.SIGUSR1)
+    except OSError:
+        pass
+
+
+HEARD = []  # utterances heard in conversation mode, not yet answered
+
+
+def talk_toggle(on=None):
+    """/talk, /talk on|off, and Super+Alt+Space (SIGUSR2 from osyr-voice talk)."""
+    global TALK
+    if TALK is None:
+        TALK = talk.Talk(talk_heard, show=lambda line: print(f"\n{DIM}{line}{RESET}"))
+    if on is None:
+        on = not TALK.on
+    if not on:
+        if TALK.on:
+            TALK.stop()
+            print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
+        return
+    if TALK.on:
+        print(f"{DIM}[conversation mode is on: /talk off]{RESET}")
+        return
+    print(f"{DIM}[conversation mode: starting the listening...]{RESET}")
+    ok, how = TALK.start()
+    if not ok:
+        print(f"Conversation mode could not start: {how}.")
+        return
+    print(f"{DIM}[conversation mode on ({how}): speak when you like; the microphone stays open until "
+          f"/talk off, Super+Alt+Space, five minutes without speech or closing the chat]{RESET}")
+    TALK.say(talk.words(TALK.speech_lang(), "on"))
+
+
+TOGGLE = []  # a Super+Alt+Space that came while a turn was running, done at the prompt
+
+
+def on_talk_key(signum, frame):
+    if WAITING_INPUT:
+        raise TalkKey
+    TOGGLE.append(True)
+    # turning it off cannot wait: the microphone closes now, even in the middle of a turn
+    if TALK is not None and TALK.on:
+        TOGGLE.clear()
+        TALK.stop()
+        print(f"\n{DIM}[conversation mode off: the microphone is closed]{RESET}")
+
+
+class TalkKey(Exception):
+    """Super+Alt+Space while waiting for text."""
+
+
 def read_inbox():
     try:
         with open(voice.paths()["inbox"]) as f:
@@ -2728,7 +2891,8 @@ def permissions(words):
 
 
 HELP = ("Type a message. /voice to speak (or hold Super+Space), /look [question] to show "
-        "the screen,\n/speak on|off, /history, /resume [n], /clear starts over, /exit quits.\n"
+        "the screen,\n/talk for a hands-free conversation (or Super+Alt+Space; /talk off ends it),\n"
+        "/speak on|off, /history, /resume [n], /clear starts over, /exit quits.\n"
         "AI: /ai lists them, /ai <name> [model] switches, /pair adds one with its API key,\n"
         "    /ai advise measures this computer and says where the model should run.\n"
         "    /model lists the models on this computer; /model get|use|remove <id> changes them.\n"
@@ -2797,6 +2961,7 @@ def main():
     except OSError:
         pass
     signal.signal(signal.SIGUSR1, on_voice)
+    signal.signal(signal.SIGUSR2, on_talk_key)
 
     warning = factorypw.warning()  # (written at boot by osyr-factory-check)
     if warning:
@@ -2822,17 +2987,25 @@ def main():
     while True:
         lang, typed = None, True
         try:
-            if os.path.exists(voice.paths()["inbox"]):
-                raise VoiceInput  # dictated while the chat was busy
+            if TOGGLE:
+                TOGGLE.clear()
+                raise TalkKey  # Super+Alt+Space while a turn was running
+            if HEARD or os.path.exists(voice.paths()["inbox"]):
+                raise VoiceInput  # spoken while the chat was busy
             WAITING_INPUT = True
             text = input("> ").strip()
+        except TalkKey:
+            WAITING_INPUT = False
+            print()
+            talk_toggle()
+            continue
         except VoiceInput:
             typed = False
-            text, lang = read_inbox()
+            text, lang = HEARD.pop(0) if HEARD else read_inbox()
             if not text:
                 print()
                 continue
-            print(f"\n{DIM}[voice]{RESET} {text}")
+            print(f"\n{DIM}[{'heard' if talking() else 'voice'}]{RESET} {text}")
         except (EOFError, KeyboardInterrupt):
             print()
             break
@@ -2919,6 +3092,10 @@ def main():
             messages = resume(text[7:].strip(), messages)
             sess.applications, sess.withheld = set(), set()  # another conversation: asked again (F.6)
             continue
+        if text == "/talk" or text.startswith("/talk "):
+            arg = text[5:].strip()
+            talk_toggle(None if arg not in ("on", "off") else arg == "on")
+            continue
         if text.startswith("/speak"):
             sess.speak_always = text[6:].strip() != "off"
             if not sess.speak_always:
@@ -2954,6 +3131,8 @@ def main():
         turn(messages, sess, text, spoken_lang=lang)
         sess.follow_active()  # the agent may have switched providers
 
+    if TALK is not None:
+        TALK.stop("chat closed")  # the microphone closes with the chat
     try:
         os.unlink(pidfile)
     except OSError:
