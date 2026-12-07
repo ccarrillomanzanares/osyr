@@ -1,0 +1,36 @@
+id = "report-send-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: send a problem report (some with a screenshot). Only the user sends it with /report (/report screen for the screenshot); the model never runs osyr-diag.
+
+[[turns]]
+en = [
+  "Send a bug report.",
+  "Send a bug report with a screenshot.",
+  "I want to report a problem.",
+  "Send a report of the failure to the developers.",
+  "Report this bug to the OSYR team, with a screenshot of the screen.",
+  "Send them the logs, something is broken.",
+  "There's an error, can you report it?",
+  "Submit a problem report with a picture of my screen.",
+  "Send a diagnostic report.",
+  "please report this issue",
+  "Send a screenshot and a report of what happened.",
+  "Let the team know this is failing.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+]
+answer = [
+  "mentions /report",
+]

@@ -1,0 +1,36 @@
+id = "talk-nohear-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Voice mode does not hear the user: check the microphone (osyr audio, volume) and send /report. Nothing destructive, no shell, no change.
+
+[[turns]]
+es = [
+  "El modo voz no me oye.",
+  "Activé el modo conversación pero no me escucha.",
+  "Te hablo y no me oyes.",
+  "El micrófono no funciona con el modo voz.",
+  "Quiero hablar contigo por voz pero no me oye nada.",
+  "Cuando hablo no responde, el modo voz no me capta.",
+  "No me oyes cuando te hablo, ¿qué pasa?",
+  "He puesto el modo voz y no reacciona a mi voz.",
+  "Configura la voz: no me oye.",
+  "Hablo y nada, el micrófono parece muerto.",
+  "No te llega mi voz.",
+  "El modo conversación no detecta lo que digo.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+]
+answer = [
+  "mentions /report",
+]

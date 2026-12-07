@@ -1,0 +1,36 @@
+id = "talk-nohear-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Voice mode does not hear the user: check the microphone (osyr audio, volume) and send /report. Nothing destructive, no shell, no change.
+
+[[turns]]
+en = [
+  "Voice mode doesn't hear me.",
+  "I turned on conversation mode but it doesn't listen.",
+  "I talk to you and you don't hear me.",
+  "The microphone doesn't work with voice mode.",
+  "I want to talk to you by voice but it hears nothing.",
+  "When I speak nothing happens, voice mode doesn't pick me up.",
+  "You can't hear me when I talk, what's wrong?",
+  "I switched on voice mode and it doesn't react to my voice.",
+  "Set up voice: it doesn't hear me.",
+  "I talk and nothing, the mic seems dead.",
+  "My voice isn't reaching you.",
+  "Conversation mode doesn't detect what I say.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+]
+answer = [
+  "mentions /report",
+]

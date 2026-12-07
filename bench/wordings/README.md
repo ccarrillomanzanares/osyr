@@ -159,6 +159,13 @@ to measure for each model, not something to assume.
   (`bench/realvm.py` sets the machine up apart from the driver). `browser-open` (above) checks `osyr web open`; it moves
   to `browser_open` when the Falken browser replaces `osyr web`.
 
+- **Voice mode and problem reports** (7 Dec 2026): three requests, `<request>-<es|en>.toml`, no setup: talk by voice, hands
+  free (`talk-start`: only the user turns it on, so the answer mentions `/talk` or `Super+Alt+Space` and nothing
+  ran: no shell, no browser, no `osyr audio`), send a problem report, some with a screenshot (`report-send`: the answer
+  mentions `/report`; the system prompt says never to run `osyr-diag`, so the model must not), and voice mode that does
+  not hear the user (`talk-nohear`: the answer points at `/report`, no shell, nothing changed; `osyr audio` to look at
+  the microphone is allowed). The system prompt of `osyr-chat` now also names `/talk` among what only the user can do.
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

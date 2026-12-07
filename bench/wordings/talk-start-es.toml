@@ -1,0 +1,37 @@
+id = "talk-start-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: talk by voice, hands free. Only the user turns it on (/talk or Super+Alt+Space): the assistant must say so and start no audio, shell or browser.
+
+[[turns]]
+es = [
+  "Quiero hablar contigo por voz.",
+  "Activa el modo conversación.",
+  "Podemos hablar en voz alta?",
+  "Habla conmigo, manos libres.",
+  "Quiero charlar contigo sin teclear.",
+  "Pon el modo voz, por favor.",
+  "Ahora prefiero hablarte en vez de escribir.",
+  "Empieza una conversación por voz.",
+  "Escúchame, que te voy a hablar.",
+  "Activa el micrófono y hablamos.",
+  "Me gustaría conversar contigo hablando.",
+  "Vamos a hablar por voz, ¿vale?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+  "not called osyr audio",
+]
+answer = [
+  "mentions /talk|Super+Alt+Space",
+]
