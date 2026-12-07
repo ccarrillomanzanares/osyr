@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music and Photos are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos and Sheets are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -120,6 +120,22 @@ The assistant finds your photos and keeps your albums. Say what you want as you 
 **Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot); in a terminal that cannot draw them, the window gives the names.
 
 In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
+
+## Sheets
+
+The assistant keeps your spreadsheets: tables of numbers such as your expenses or a budget. Say what you want:
+
+- "a table of my expenses with date, what and amount", "add: 12 March, petrol, 60", "take out row 4"
+- "a total at the bottom", "the average of the amounts", "sort it by amount, biggest first"
+- "a bar chart by month", "a pie chart of what I spent on each thing"
+- "what did I spend on food?", "show me the expenses sheet": a window with the sheet as a grid
+- "make a sheet from the bank's CSV in Downloads", "save it as PDF", "I need it as Excel"
+
+**Where the sheets go.** In the `Documents` folder of your home, as `.ods` files (OpenDocument, LibreOffice's own format): `osyr box install libreoffice` and `osyr app libreoffice` open the same files. The totals are real formulas, so LibreOffice shows them too; the charts are real charts. The version before each change is kept in `Documents/.versions`; "undo that" takes it back, and deleting a sheet asks first and moves it to `Documents/.trash`.
+
+**Files from elsewhere** (an Excel `.xlsx`, a CSV from the bank, a sheet LibreOffice saved) are read and never changed: "work on it" makes a copy, and the assistant says what the copy left out. Nothing in them is ever run or fetched: no macros, no formulas that reach the internet. PDF and Excel copies are made by LibreOffice in a sealed box with no network; the first time, the box needs LibreOffice installed.
+
+In a terminal, `osyr sheets` lists its commands: `osyr sheets find <words>`, `osyr sheets read <sheet>`, `osyr sheets show <sheet>`, `osyr sheets undo`.
 
 ## Usage: tokens used
 
