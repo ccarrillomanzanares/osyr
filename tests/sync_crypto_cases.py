@@ -3,10 +3,11 @@
 
 Usage: tests/sync_crypto_cases.py     prints the cases that fail; exit code 1 if any.
 The primitives against published vectors (NIST GCM, RFC 7748, RFC 5869), then sealed items
-that must not open once anything about them changes, the check digits, pairing and key
+that must not open once anything about them changes, the check digits, commit-then-reveal pairing and key
 rotation between three devices (and a forgotten one that cannot follow), and keys.json's
 permissions. It works in a temporary folder; nothing outside it is written.
 """
+import hashlib
 import json
 import os
 import sys
@@ -157,6 +158,17 @@ def items():
     check("item-add-epoch-conflict", refused(sk.add_epoch, 2, crypto.random(32)))
 
 
+def pair(a, space, d):
+    """The pairing in the protocol's order, with an honest server. Returns B's keys."""
+    slots = {"b_commit": keys.commit(d.public)}           # 1. B: commitment first
+    slots["a_pub"] = a.public                              # 2. A: a_pub only after b_commit
+    slots["b_pub"] = d.public                              # 3. B: b_pub after reading a_pub
+    assert keys.check_commit(slots["b_commit"], slots["b_pub"])  # 4. A checks it
+    assert keys.check_digits(slots["a_pub"], d.public) == keys.check_digits(a.public, slots["b_pub"])
+    wrap = keys.wrap_for_pairing(space, a.private, a.public, slots["b_pub"])  # 5. after "yes" on A
+    return keys.unwrap_pairing(wrap, d.private, d.public, slots["a_pub"]), wrap
+
+
 def pairing_and_rotation():
     # A makes the space; B and C join; D joins and is later forgotten
     a = keys.Device.new("A")
@@ -165,12 +177,9 @@ def pairing_and_rotation():
     held = {"A": space}
     for x in ("B", "C", "D"):
         d = keys.Device.new(x)
-        digits_a = keys.check_digits(a.public, d.public)
-        digits_x = keys.check_digits(a.public, d.public)
-        check(f"digits-{x}-format", len(digits_a) == 6 and digits_a.isdigit(), digits_a)
-        check(f"digits-{x}-same", digits_a == digits_x)
-        wrap = keys.wrap_for_pairing(space, a.private, a.public, d.public)
-        got = keys.unwrap_pairing(wrap, d.private, d.public, a.public)
+        digits = keys.check_digits(a.public, d.public)
+        check(f"digits-{x}-format", len(digits) == 6 and digits.isdigit(), digits)
+        got, wrap = pair(a, space, d)
         check(f"pair-{x}", got.epochs == space.epochs and got.name_key == space.name_key)
         check(f"pair-{x}-wrong-aad", refused(keys.unwrap_pairing, wrap, d.private, d.public, keys.Device.new().public))
         flipped = bytearray(wrap)
@@ -184,42 +193,96 @@ def pairing_and_rotation():
     check("digits-order", keys.check_digits(a.public, b.public) != keys.check_digits(b.public, a.public))
     wrap = keys.wrap_for_pairing(space, a.private, a.public, mitm.public)
     check("pair-for-other-key", refused(keys.unwrap_pairing, wrap, b.private, b.public, a.public))
+    # commit-then-reveal: B committed before a_pub was shown. A server that picks its key after
+    # seeing a_pub (to make the digits match) cannot match B's commitment, nor its own earlier one
+    nb = keys.Device.new("N")
+    b_commit = keys.commit(nb.public)
+    check("commit-honest", keys.check_commit(b_commit, nb.public))
+    target = keys.check_digits(a.public, nb.public)  # what B's screen will show
+    found = None
+    for _ in range(3000):  # the server grinding for a key that gives the same digits on A's screen
+        m = keys.Device.new("M")
+        if keys.check_digits(a.public, m.public)[:2] == target[:2]:  # (a 1-in-100 match stands in for 1 in 10^6)
+            found = m
+            break
+    check("commit-grinding-found", found is not None, "no key with matching first digits in 3000 tries")
+    if found:
+        check("commit-refuses-chosen-key", not keys.check_commit(b_commit, found.public))
+        pre = keys.Device.new("P")  # the server's key committed before a_pub existed
+        check("commit-refuses-other-commitment", not keys.check_commit(keys.commit(pre.public), found.public))
+    check("commit-refuses-garbage", not keys.check_commit(b"short", nb.public)
+          and not keys.check_commit(bytes(32), nb.public))
+    check("commit-domain", keys.commit(nb.public) != hashlib.sha256(nb.public).digest())
 
     name = space.item_name("note", "n.md")
     old_blob = space.seal_item(name, b"before")
+    devname = space.item_name("devices", "all")
+    old_devices = space.seal_item(devname, b"[A,B,C,D]")
+    check("devices-current-opens", space.open_devices(old_devices) == b"[A,B,C,D]")
     # A forgets D: new K at epoch 2, wrapped for B and C only
     epoch, k2 = space.rotate()
     check("rotate-epoch", epoch == 2 and space.epoch == 2)
-    public = {x: d.public for x, d in devs.items() if x != "D"}
+    local = {x: d.public for x, d in devs.items() if x != "D"}  # each device's local devices list
     wraps = {x: keys.wrap_rotation(a.private, x, devs[x].public, "A", epoch, k2) for x in ("B", "C")}
+    check("rotate-clear-header", wraps["B"][:2] == b"\x00\x01" and wraps["B"][2:3] == b"A"
+          and wraps["B"][3:7] == (2).to_bytes(4, "big"))
     new_blob = space.seal_item(name, b"after")
+    new_devices = space.seal_item(devname, b"[A,B,C]")
     for x in ("B", "C"):
-        e, k, sender = keys.unwrap_rotation(wraps[x], devs[x].private, x, public, range(2, 12))
+        e, k, sender = keys.unwrap_rotation(wraps[x], devs[x].private, x, local, min_epoch=2)
         check(f"rotate-{x}-unwraps", (e, k, sender) == (2, k2, "A"))
         held[x].add_epoch(e, k)
         check(f"rotate-{x}-opens-new", held[x].open_item(name, new_blob) == b"after")
         check(f"rotate-{x}-opens-old", held[x].open_item(name, old_blob) == b"before")
-    # a wrap for B does not open as C's, nor with an epoch outside the range tried
-    check("rotate-wrap-for-other", refused(keys.unwrap_rotation, wraps["B"], devs["C"].private, "C", public, range(2, 12)))
-    check("rotate-wrap-device-renamed", refused(keys.unwrap_rotation, wraps["B"], devs["B"].private, "C", public, range(2, 12)))
-    check("rotate-wrap-epoch-not-tried", refused(keys.unwrap_rotation, wraps["B"], devs["B"].private, "B", public, range(3, 12)))
+        # the devices item: only at the epoch it knows now; the old one (D still has its K) is refused
+        check(f"devices-{x}-new", held[x].open_devices(new_devices) == b"[A,B,C]")
+        check(f"devices-{x}-old-refused", refused(held[x].open_devices, old_devices))
+    # forged by D with the old K: refused as the devices item
+    forged = held["D"].seal_item(devname, b"[A,B,C,D,EVIL]")
+    check("devices-forged-old-epoch", refused(held["B"].open_devices, forged))
+    # a wrap for B does not open as C's; header changed in any way: refused
+    check("rotate-wrap-for-other", refused(keys.unwrap_rotation, wraps["B"], devs["C"].private, "C", local))
+    check("rotate-wrap-device-renamed", refused(keys.unwrap_rotation, wraps["B"], devs["B"].private, "C", local))
+    w = bytearray(wraps["B"])
+    w[6] = 3  # epoch 2 -> 3 in the clear header
+    check("rotate-header-epoch-changed", refused(keys.unwrap_rotation, bytes(w), b.private, "B", local))
+    w = bytearray(wraps["B"])
+    w[2:3] = b"C"  # claims to come from C
+    check("rotate-header-sender-changed", refused(keys.unwrap_rotation, bytes(w), b.private, "B", local))
+    bad = [i for i in range(len(wraps["B"])) if not refused(
+        keys.unwrap_rotation, bytes(wraps["B"][:i]) + bytes([wraps["B"][i] ^ 1]) + wraps["B"][i + 1:],
+        b.private, "B", local)]
+    check("rotate-every-byte-flipped", not bad, bad[:10])
+    check("rotate-truncated-header", refused(keys.unwrap_rotation, wraps["B"][:5], b.private, "B", local))
+    check("rotate-min-epoch", refused(keys.unwrap_rotation, wraps["B"], b.private, "B", local, min_epoch=3))
+    check("rotate-sender-not-local", refused(keys.unwrap_rotation, wraps["B"], b.private, "B", {"C": devs["C"].public}))
     # D, forgotten: no wrap of its own opens, and the new epoch does not open with what it holds
     for x in ("B", "C"):
-        check(f"forgotten-no-wrap-{x}", refused(keys.unwrap_rotation, wraps[x], devs["D"].private, "D", public, range(2, 12)))
+        check(f"forgotten-no-wrap-{x}", refused(keys.unwrap_rotation, wraps[x], devs["D"].private, "D", local))
     check("forgotten-new-epoch", refused(held["D"].open_item, name, new_blob))
     check("forgotten-old-still", held["D"].open_item(name, old_blob) == b"before")
-    # a wrap made by D (it knows A's public key) is not accepted by B as A's: D is not a sender
+    # D is not in B's local list after the rotation: its wrap is refused, even claiming to be A
+    fake = keys.wrap_rotation(devs["D"].private, "B", b.public, "D", 2, crypto.random(32))
+    check("forgotten-cannot-rotate", refused(keys.unwrap_rotation, fake, b.private, "B", local))
     fake = keys.wrap_rotation(devs["D"].private, "B", b.public, "A", 2, crypto.random(32))
-    check("forgotten-cannot-rotate", refused(keys.unwrap_rotation, fake, b.private, "B", public, range(2, 12)))
-    # a wrap whose "from" is not the device whose key opened it
-    lie = keys.wrap_rotation(devs["C"].private, "B", b.public, "A", 2, k2)
-    check("rotate-from-mismatch", refused(keys.unwrap_rotation, lie, b.private, "B", public, range(2, 12)))
-    # B's next rotation (epoch 3) reaches C, who skipped nothing; a device that missed one rotation
-    # still opens the latest wrap because several epochs are tried
+    check("forgotten-cannot-pose-as-a", refused(keys.unwrap_rotation, fake, b.private, "B", local))
+    # B's next rotation (epoch 3) reaches C, who also skipped nothing
     e3, k3 = held["B"].rotate()
     w = keys.wrap_rotation(b.private, "C", devs["C"].public, "B", e3, k3)
-    check("rotate-second", keys.unwrap_rotation(w, devs["C"].private, "C", public, range(3, 13)) == (3, k3, "B"))
-    check("rotate-skipped-epoch", keys.unwrap_rotation(w, devs["C"].private, "C", public, range(2, 12))[0] == 3)
+    check("rotate-second", keys.unwrap_rotation(w, devs["C"].private, "C", local, min_epoch=3) == (3, k3, "B"))
+    check("rotate-own-wrap-refused", refused(keys.unwrap_rotation, w, devs["C"].private, "B", local))
+
+
+def android_lookup():
+    real = crypto.sys.platform
+    try:
+        crypto.sys.platform = "android"
+        names = crypto._candidates()
+    finally:
+        crypto.sys.platform = real
+    check("android-own-openssl-first", names[0] == "libcrypto_python.so" and names.count("libcrypto_python.so") == 1,
+          names)
+    check("linux-order", crypto._candidates()[-2:] == ["libcrypto.so.3", "libcrypto_python.so"], crypto._candidates())
 
 
 def keyfile():
@@ -267,7 +330,7 @@ def main():
     if not crypto.available():
         print("FAIL libcrypto: not found (crypto.Unavailable)")
         return 1
-    for part in (vectors, sealing, items, pairing_and_rotation, keyfile):
+    for part in (vectors, sealing, items, pairing_and_rotation, android_lookup, keyfile):
         try:
             part()
         except Exception as e:  # noqa: BLE001

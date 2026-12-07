@@ -18,6 +18,7 @@ import ctypes.util
 import hashlib
 import hmac
 import os
+import sys
 import threading
 
 NONCE = 12
@@ -70,7 +71,9 @@ _SIGNATURES = {
 
 
 def _candidates():
-    names = []
+    # On Android CPython's own OpenSSL comes first: find_library there gives the system's
+    # private BoringSSL (/system/lib64/libcrypto.so), which an app may not load.
+    names = ["libcrypto_python.so"] if sys.platform == "android" else []
     try:
         found = ctypes.util.find_library("crypto")
     except Exception:  # find_library runs helpers (ldconfig, gcc) that may be missing
@@ -78,13 +81,12 @@ def _candidates():
     if found:
         names.append(found)
     names += ["libcrypto.so.3", "libcrypto_python.so"]
-    return names
+    return list(dict.fromkeys(names))
 
 
 def _load():
-    """The first candidate that loads, has every function and is OpenSSL 3 or later.
-    (On Android find_library gives /system/lib64/libcrypto.so, the system's BoringSSL: an app
-    may not load it, and if it could, it is not OpenSSL 3; the next name is tried.)"""
+    """The first candidate that loads, has every function and is OpenSSL 3 or later (anything
+    else, such as a BoringSSL, is skipped and the next name tried)."""
     global _lib
     with _lock:
         if _lib is not None:

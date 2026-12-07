@@ -26,7 +26,10 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 ## 1. Crypto (`crypto.py`)
 
 - libcrypto found as: `ctypes.util.find_library("crypto")`, then `libcrypto.so.3`, then `libcrypto_python.so`
-  (the name in CPython's Android package). None found: `crypto.Unavailable`.
+  (the name in CPython's Android package). On Android (`sys.platform == "android"`) `libcrypto_python.so` is tried
+  first: there `find_library` gives the system's private BoringSSL (`/system/lib64/libcrypto.so`), which an app
+  may not load. A candidate that does not load, lacks a function or is older than OpenSSL 3 is skipped. None
+  found: `crypto.Unavailable`.
 - `seal(key32, plaintext, aad) -> bytes`: AES-256-GCM, 12-byte random nonce; returns `nonce || ciphertext || tag(16)`.
 - `open_sealed(key32, blob, aad) -> bytes`; any failure (short blob, wrong key, changed byte, wrong aad):
   `crypto.BadData`. Never returns unauthenticated bytes.
@@ -53,21 +56,39 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 - State on disk: `~/.local/share/osyr/sync/` (0700), `keys.json` (0600): `K` per known epoch, name key, own key
   pair, device id, token, server URL. Never under a synced folder; `zones.py` must list it as hidden (a key place).
 - **`devices` item** (kind `devices`, id `all`): `[{device, name, public (hex), added_by, at}]`; every device
-  checks it holds its own entry.
-- **Pairing** (adding device B; A is already in):
-  1. A: `POST /v1/invite` → code (8 letters, 10 minutes); A puts its public key in the pairing slot `a_pub`.
-     A shows the server URL and the code (text and QR).
-  2. B: `POST /v1/enroll` with the code → token; B makes its key pair, puts it in slot `b_pub`, reads `a_pub`.
-  3. Both show the **check digits**: 6 digits from `sha256(b"osyr-sync check" || a_pub || b_pub)` (first 4 bytes,
-     big endian, mod 10^6, zero-padded). The person sees they are the same on both screens and says yes on A. A
-     server that swapped a key gives different digits.
-  4. A puts in slot `wrap`: `seal(hkdf(x25519(a_priv, b_pub), b"osyr-sync wrap v1"), json{K by epoch, name key},
+  checks it holds its own entry. A device that knows epoch E accepts the `devices` item only sealed with an epoch
+  ≥ E (`SyncKeys.open_devices`): a forgotten device still holds the old `K`, and with the server's help could
+  otherwise plant a `devices` item naming a key of its own. Each device keeps its own **local copy** of the last
+  `devices` item it accepted; that copy, not one just fetched, is what rotation wraps are checked against.
+- **Pairing** (adding device B; A is already in). Commit, then reveal: each side's key is fixed before the
+  other side's is shown, so a server that swaps keys gets one chance in 10^6 that the digits match, instead of
+  trying keys until they do (6 digits alone fall to about a million tries, seconds of work).
+  1. A: `POST /v1/invite` → code (8 letters, 10 minutes). A shows the server URL and the code (text and QR).
+     A posts nothing yet.
+  2. B: `POST /v1/enroll` with the code → token; B makes its key pair and puts in slot `b_commit`
+     `commit(b_pub) = sha256(b"osyr-sync commit" || b_pub)` (32 bytes). Not `b_pub` yet.
+  3. A: reads `b_commit` (waits until it is there), keeps it, and only then puts its public key in slot `a_pub`.
+  4. B: reads `a_pub`, and only then puts `b_pub` in slot `b_pub`.
+  5. A: reads `b_pub`; if `sha256(b"osyr-sync commit" || b_pub)` is not the `b_commit` it kept
+     (`check_commit`), A stops the pairing and says the server changed a key. A slot that changes after it
+     was read (a second `b_commit`, `a_pub` or `b_pub`) also stops it.
+  6. Both show the **check digits**: 6 digits from `sha256(b"osyr-sync check" || a_pub || b_pub)` (first 4 bytes,
+     big endian, mod 10^6, zero-padded), each with the keys it has. The person sees they are the same on both
+     screens and says yes on A.
+  7. A puts in slot `wrap`: `seal(hkdf(x25519(a_priv, b_pub), b"osyr-sync wrap v1"), json{K by epoch, name key},
      aad = b"osyr-sync wrap" || a_pub || b_pub)`; A adds B to the `devices` item. B opens it.
 - **Forgetting a device** D (from device A): `DELETE /v1/devices/D` (the server refuses D at once); A makes a new
   `K'` with epoch+1, and for each other device X in `devices`: `PUT /v1/keys/X` =
-  `seal(hkdf(x25519(a_priv, X.public), b"osyr-sync rotate v1"), json{epoch, K', from: A}, aad = b"osyr-sync rotate" || X.device || epoch)`;
-  removes D from `devices`; then seals every item again with `K'`. Each device, at its next cycle, reads
-  `GET /v1/keys/<self>`, opens it with its private key and the sender's public key from `devices`.
+  `header || seal(hkdf(x25519(a_priv, X.public), b"osyr-sync rotate v1"), json{epoch, key: hex K', from: A}, aad)`,
+  with the clear `header = len(A) (2 bytes, big endian) || A (UTF-8) || epoch (4 bytes, big endian)` and
+  `aad = b"osyr-sync rotate" || len(X) (2 bytes) || X (UTF-8) || header`; the body must agree with the header.
+  A removes D from `devices` and seals the `devices` item again with `K'` first, then every other item.
+  Each device, at the start of its next cycle (before reading items), reads `GET /v1/keys/<self>`, takes the
+  sender from the header, looks up its public key in its **local** copy of `devices` (a sender not in it, or
+  itself, is refused), and opens the wrap with its private key; an epoch not above the one it knows is ignored.
+- **Known limit**: the name key does not rotate, so a forgotten device can still compute item names. That tells it
+  only which items exist (metadata, not content), and only if it could still see the server's list, which its
+  refused token stops; the server sees the same names anyway.
 
 ### keys.py API
 
@@ -84,18 +105,22 @@ class SyncKeys:
     .item_name(kind: str, id: str) -> str         # 32 hex; NUL in kind or id: ValueError
     .seal_item(name: str, plaintext: bytes) -> bytes             # current epoch
     .open_item(name: str, blob: bytes, min_epoch: int | None = None) -> bytes
+    .open_devices(blob) -> bytes                  # the devices item, only at epoch >= .epoch
     .rotate() -> (epoch, key)                     # new K at epoch+1, now the current one
     .add_epoch(epoch, key)                        # a K from unwrap_rotation; same epoch, other key: BadData
     .export() -> {"epochs": {"1": hex, ...}, "name_key": hex}
     SyncKeys.from_export(d) -> SyncKeys
 blob_epoch(blob) -> int                           # the epoch in an OSY1 header
+commit(b_pub) -> bytes                            # 32 bytes, slot b_commit
+check_commit(commitment, b_pub) -> bool           # A: False = stop the pairing
 check_digits(a_pub, b_pub) -> str                 # "042917"
 wrap_for_pairing(keys, a_private, a_pub, b_pub) -> bytes        # A -> slot `wrap`; body = keys.export()
 unwrap_pairing(blob, b_private, b_pub, a_pub) -> SyncKeys       # B
 wrap_rotation(a_private, to_device, to_public, from_device, epoch, key) -> bytes
-                                                  # body {"epoch", "key": hex, "from"}
-unwrap_rotation(blob, my_private, my_device, senders: dict[str, bytes], epochs: iterable[int])
-    -> (epoch, key, from_device)                  # tries every sender (device -> public) and epoch
+                                                  # header || sealed body {"epoch", "key": hex, "from"}
+unwrap_rotation(blob, my_private, my_device, devices: dict[str, bytes], min_epoch=1)
+    -> (epoch, key, from_device)                  # devices = the LOCAL copy (device -> public);
+                                                  # engine passes min_epoch = keys.epoch + 1
 @dataclass Device(device: str, private: bytes, public: bytes, token: str = "", server: str = "")
     Device.new(device="", token="", server="")    # makes the X25519 key pair
 save_state(keys: SyncKeys | None, device: Device, directory=None)   # keys.json: atomic, 0600, dir 0700
@@ -118,7 +143,7 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 |---|---|
 | `POST /v1/enroll` | `{code, name}` → `{space, device, token}`. The code is one-time: a setup code (from `add-space`, 16 letters, 7 days) or an invite (8 letters, 10 minutes). Wrong codes: 5 per minute per address, then 429 |
 | `POST /v1/invite` | → `{code, expires}` |
-| `PUT /v1/pairing/<slot>?code=` / `GET` | slots `a_pub`, `b_pub`, `wrap`; ≤ 4 KiB each; only the inviter's and the enrolled joiner's tokens; gone 30 minutes after the invite |
+| `PUT /v1/pairing/<slot>?code=` / `GET` | slots `b_commit`, `a_pub`, `b_pub`, `wrap`, each written once (the order in section 2); ≤ 4 KiB each; only the inviter's and the enrolled joiner's tokens; gone 30 minutes after the invite |
 | `GET /v1/devices` | → `[{device, name, created, last_seen}]` |
 | `DELETE /v1/devices/<device>` | its token refused from then on |
 | `GET /v1/changes?since=<seq>&limit=<n≤1000>` | → `{seq, more, items: [{name, seq, size, gone}]}` in seq order; `seq` grows by one per write in the space |
@@ -148,6 +173,8 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
   as `<name> (from <device name>).<ext>`, a new item, and the next turn of the assistant says so; agenda event →
   the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; memory notes →
   both kept; conversations are written by one device, and if they meet anyway both are kept.
+- **Old epochs**: after a rotation an item still sealed with an older epoch (not yet sealed again) is accepted
+  only if its `vv` is not newer than the one already known; anything newer must come at the current epoch.
 - **Deletions**: an item `deleted: true` (no data), kept 30 days, then `DELETE`d. A device that was away does not
   bring a deleted note back.
 - **Missing items**: each device keeps a `manifest` item (id = its device) listing `name → its own counter` of

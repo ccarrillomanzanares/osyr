@@ -12,19 +12,24 @@ API (the engine codes against this; the same list is in the protocol, section 2,
     .seal_item(name, plaintext) -> bytes            sealed with the current epoch
     .open_item(name, blob, min_epoch=None) -> bytes BadData if it does not open, its epoch is
                                        unknown or (given min_epoch) older than min_epoch
+    .open_devices(blob) -> bytes       the `devices` item; only at the current epoch or later
     .rotate() -> (epoch, key32)        a new K at epoch+1, which becomes the current one
     .add_epoch(epoch, key32)           a K received by rotation (unwrap_rotation)
     .export() -> dict / SyncKeys.from_export(dict)   {"epochs": {"1": hex}, "name_key": hex}
   blob_epoch(blob) -> int              the epoch in a blob's header (BadData if no header)
+  commit(b_pub) -> bytes32             B's commitment, slot `b_commit`, posted before A shows a_pub
+  check_commit(commitment, b_pub) -> bool   A: refuse the pairing when False
   check_digits(a_pub, b_pub) -> str    6 digits, the same on both screens
   wrap_for_pairing(keys, a_private, a_pub, b_pub) -> bytes      A, for slot `wrap`
   unwrap_pairing(blob, b_private, b_pub, a_pub) -> SyncKeys     B; BadData
   wrap_rotation(a_private, to_device, to_public, from_device, epoch, key32) -> bytes
                                        A, for PUT /v1/keys/<to_device>
-  unwrap_rotation(blob, my_private, my_device, senders, epochs) -> (epoch, key32, from_device)
-                                       senders: {device: public32} (the `devices` item);
-                                       epochs: the epochs to try (e.g. range(current+1, current+11));
-                                       BadData if none opens it or "from" is not the sender
+                                       blob = len(from) (2 bytes BE) || from (UTF-8) || epoch (4 BE)
+                                       || sealed part
+  unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1) -> (epoch, key32, from_device)
+                                       devices: {device: public32}, this device's LOCAL copy of the
+                                       `devices` item; BadData if the sender is not in it, is this
+                                       device, the epoch is below min_epoch, or it does not open
   Device(device, private, public, token="", server="")     this device; Device.new(device, token, server)
   save_state(keys_or_None, device, directory=None)          keys.json, atomic, 0600 in a 0700 folder
   load_state(directory=None) -> (SyncKeys or None, Device)  FileNotFoundError; InsecureFile if the
@@ -57,6 +62,7 @@ _ROTATE_INFO = b"osyr-sync rotate v1"
 _WRAP_AAD = b"osyr-sync wrap"
 _ROTATE_AAD = b"osyr-sync rotate"
 _CHECK = b"osyr-sync check"
+_COMMIT = b"osyr-sync commit"
 
 KEYS_FILE = "keys.json"
 
@@ -150,6 +156,11 @@ class SyncKeys:
             raise BadData(f"epoch {e} is older than {min_epoch}")
         return crypto.open_sealed(self._item_key(e), blob[HEADER:], self._aad(e, name))
 
+    def open_devices(self, blob):
+        """The `devices` item (kind `devices`, id `all`): accepted only when sealed with the
+        current epoch or a later known one, never with a K a forgotten device still holds."""
+        return self.open_item(self.item_name("devices", "all"), blob, min_epoch=self.epoch)
+
     def rotate(self):
         """A new random K at the next epoch, now the current one. Returns (epoch, K)."""
         e = self.epoch + 1
@@ -182,6 +193,19 @@ class SyncKeys:
 
 
 # --- pairing ---------------------------------------------------------------------------------
+
+def commit(b_pub):
+    """B's commitment to its public key: sha256("osyr-sync commit" || b_pub). B posts it before A
+    posts a_pub, so a server cannot pick a key for B's side after seeing A's."""
+    return hashlib.sha256(_COMMIT + _key32(b_pub, "public key")).digest()
+
+
+def check_commit(commitment, b_pub):
+    """True when b_pub is the key B committed to."""
+    if not isinstance(commitment, (bytes, bytearray)) or len(commitment) != 32:
+        return False
+    return hmac.compare_digest(bytes(commitment), commit(b_pub))
+
 
 def check_digits(a_pub, b_pub):
     """6 digits from sha256("osyr-sync check" || a_pub || b_pub): first 4 bytes, big endian,
@@ -216,48 +240,65 @@ def unwrap_pairing(blob, b_private, b_pub, a_pub):
 
 # --- rotation --------------------------------------------------------------------------------
 
-def _rotate_aad(device, epoch):
-    return _ROTATE_AAD + device.encode() + _epoch_bytes(epoch)
+def _len_prefixed(text):
+    raw = text.encode()
+    if not raw or len(raw) > 0xFFFF:
+        raise ValueError("a device id is 1 to 65535 bytes")
+    return struct.pack(">H", len(raw)) + raw
+
+
+def _rotation_header(from_device, epoch):
+    return _len_prefixed(from_device) + _epoch_bytes(epoch)
+
+
+def _rotate_aad(to_device, header):
+    return _ROTATE_AAD + _len_prefixed(to_device) + header
 
 
 def wrap_rotation(a_private, to_device, to_public, from_device, epoch, key):
-    """A, after forgetting a device: the new K for device `to_device` (PUT /v1/keys/<to_device>)."""
+    """A, after forgetting a device: the new K for device `to_device` (PUT /v1/keys/<to_device>).
+    Clear header (sender, epoch), then the sealed body; the header is in the aad."""
+    header = _rotation_header(from_device, epoch)
     k = _shared_key(a_private, to_public, _ROTATE_INFO)
     body = json.dumps({"epoch": epoch, "key": _key32(key).hex(), "from": from_device},
                       separators=(",", ":")).encode()
-    return crypto.seal(k, body, _rotate_aad(to_device, epoch))
+    return header + crypto.seal(k, body, _rotate_aad(to_device, header))
 
 
-def unwrap_rotation(blob, my_private, my_device, senders, epochs):
+def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1):
     """This device: (epoch, K, from_device) from GET /v1/keys/<self>.
 
-    The wrap does not say who made it or for which epoch (both are inside, or only in the aad),
-    so every sender in `senders` ({device: public32}, from the `devices` item, not counting
-    this device) and every epoch in `epochs` is tried. BadData if none opens it, or if the
-    "from" inside is not the device whose key opened it."""
+    The sender named in the header is looked up in `devices`, this device's LOCAL copy of the
+    `devices` item ({device: public32}; never one just fetched with a key it cannot check).
+    BadData if the header is malformed, the sender is unknown or is this device, the epoch is
+    below min_epoch, the wrap does not open, or the body disagrees with the header."""
     blob = bytes(blob)
-    epochs = list(epochs)
-    for device, public in senders.items():
-        if device == my_device:
-            continue
-        try:
-            k = _shared_key(my_private, public, _ROTATE_INFO)
-        except (BadData, ValueError):
-            continue
-        for e in epochs:
-            try:
-                body = crypto.open_sealed(k, blob, _rotate_aad(my_device, e))
-            except BadData:
-                continue
-            try:
-                d = json.loads(body)
-                key = bytes.fromhex(d["key"])
-                if d["epoch"] != e or d["from"] != device or len(key) != 32:
-                    raise ValueError("fields do not match")
-            except (ValueError, KeyError, TypeError) as err:
-                raise BadData(f"bad rotation wrap: {err}") from None
-            return e, key, device
-    raise BadData("the rotation wrap does not open with any known device and epoch")
+    try:
+        n = struct.unpack(">H", blob[:2])[0]
+        sender = blob[2:2 + n].decode()
+        if n == 0 or len(blob) < 2 + n + 4:
+            raise ValueError("short header")
+        epoch = struct.unpack(">I", blob[2 + n:6 + n])[0]
+    except (struct.error, ValueError) as e:
+        raise BadData(f"bad rotation header: {e}") from None
+    header, sealed = blob[:6 + n], blob[6 + n:]
+    if sender == my_device or sender not in devices:
+        raise BadData("the rotation wrap is not from a known other device")
+    if epoch < max(min_epoch, 1):
+        raise BadData(f"rotation to epoch {epoch}, older than {min_epoch}")
+    try:
+        k = _shared_key(my_private, devices[sender], _ROTATE_INFO)
+    except ValueError as e:
+        raise BadData(str(e)) from None
+    body = crypto.open_sealed(k, sealed, _rotate_aad(my_device, header))
+    try:
+        d = json.loads(body)
+        key = bytes.fromhex(d["key"])
+        if d["epoch"] != epoch or d["from"] != sender or len(key) != 32:
+            raise ValueError("the body does not match the header")
+    except (ValueError, KeyError, TypeError) as err:
+        raise BadData(f"bad rotation wrap: {err}") from None
+    return epoch, key, sender
 
 
 # --- this device and keys.json ---------------------------------------------------------------
