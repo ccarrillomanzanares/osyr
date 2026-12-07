@@ -1,0 +1,403 @@
+"""How the Falken applications work, for the problem report: never what they hold.
+
+Two halves:
+  - record(): osyr-chat writes one line in ~/.local/state/osyr/apps.log for every call the
+    assistant makes to an application: time, application, capability, result code, seconds
+    and, when the application crashed, where in its code (file names and lines, the kind of
+    error). Never the arguments, the text, what the application answered or the error's message:
+    a message can carry a note's title or a file name.
+  - collect(): what osyr-diag puts in apps/ of the report: Falken's version; per installed
+    application (found from the manifests, none named here), whether it starts and how many
+    capabilities it offers; counts of what it holds (notes, events, songs, photos, albums,
+    documents) and a few yes/no checks (a mail account configured, the browser's socket folder,
+    LibreOffice for the office applications). Never a name, a title, an address, a text, the
+    browser's history or a mail. The Falken host's own log (audit.jsonl) has arguments and the
+    person's words: only its fixed fields are read from it (time, application, capability,
+    event, code).
+"""
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+LOG_NAME = "apps.log"
+LOG_MAX = 256 * 1024
+WORD = re.compile(r"[a-z][a-z0-9_]{0,39}")       # an application's or a capability's name
+CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")       # a result code
+ERROR_TYPE = re.compile(r"[A-Za-z_][\w.]{0,79}")  # an exception's class (ValueError, json.JSONDecodeError)
+FRAME = re.compile(r'^\s*File "([^"]+)", line (\d+), in (\S+)')
+START_TIMEOUT = 20   # seconds an application has to start and list its capabilities
+WALK_MAX = 200_000   # files looked at when counting, at most (a huge disk does not stall the report)
+WALK_SECONDS = 20
+
+
+def state_dir():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr")
+
+
+def log_path():
+    return os.path.join(state_dir(), LOG_NAME)
+
+
+# --- what a crash leaves, without anything of the person's -------------------------------------
+
+def where(path):
+    """A file of a traceback, without the person's folders: only the file's own name (the
+    application's code is known by it; a file in the home is the person's and its folders too)."""
+    return os.path.basename(path) or "?"
+
+
+def trace(stderr):
+    """The last traceback in what an application wrote on stderr, as 'notes_app.py:120 add >
+    ... ; OSError': the frames (file name, line, function) and the error's class. Its message is
+    left out: it can hold a title, a file name or an address. '' when there is no traceback."""
+    if not stderr or "Traceback (most recent call last)" not in stderr:
+        return ""
+    last = stderr[stderr.rindex("Traceback (most recent call last)"):]
+    frames, kind = [], ""
+    for line in last.splitlines()[1:]:
+        m = FRAME.match(line)
+        if m:
+            func = m.group(3) if WORD.fullmatch(m.group(3).lower()) or m.group(3) == "<module>" else "?"
+            frames.append(f"{where(m.group(1))}:{m.group(2)} {func}")
+        elif line and not line[0].isspace():
+            name = line.split(":", 1)[0].strip()
+            kind = name if ERROR_TYPE.fullmatch(name) else "?"
+            break
+    return " > ".join(frames[-6:]) + f" ; {kind or '?'}"
+
+
+def record(app, capability, code, seconds, stderr="", known=None):
+    """One call of the assistant to an application, in apps.log. `known`: the capabilities the
+    application declares (a word the model wrote that is not one of them is kept as '?')."""
+    if not (isinstance(app, str) and WORD.fullmatch(app)):
+        return
+    if not (isinstance(capability, str) and WORD.fullmatch(capability)) or \
+            (known is not None and capability not in known):
+        capability = "?"
+    code = code if isinstance(code, str) and CODE.fullmatch(code) else "?"
+    entry = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "app": app, "capability": capability, "code": code,
+             "seconds": round(float(seconds), 2)}
+    t = trace(stderr)
+    if t:
+        entry["trace"] = t
+    path = log_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) > LOG_MAX:
+            os.replace(path, path + ".old")
+        with open(path, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError:
+        pass
+
+
+# --- counting, never naming ----------------------------------------------------------------------
+
+def home():
+    return os.path.expanduser("~")
+
+
+def count_files(root, exts, recursive=True, skip=()):
+    """How many regular files with these extensions are under root (hidden folders, links and
+    `skip` left out). None when the folder is not there."""
+    if not os.path.isdir(root) or os.path.islink(root):
+        return None
+    n, seen, end = 0, 0, time.monotonic() + WALK_SECONDS
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in skip
+                   and not os.path.islink(os.path.join(folder, d))] if recursive else []
+        for f in files:
+            seen += 1
+            if f.startswith(".") or os.path.splitext(f)[1].lower() not in exts:
+                continue
+            try:
+                if stat.S_ISREG(os.lstat(os.path.join(folder, f)).st_mode):
+                    n += 1
+            except OSError:
+                pass
+        if seen > WALK_MAX or time.monotonic() > end:
+            return f"{n}+"   # stopped early: at least this many
+    return n
+
+
+def count_in_file(path, marker):
+    try:
+        with open(path, "rb") as f:
+            return f.read().count(marker)
+    except OSError:
+        return None
+
+
+def is_file(path):
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+AUDIO = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wv"}
+PICTURES = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
+PLAYLISTS = {".m3u8", ".m3u"}
+DOCUMENTS = {".odt", ".docx", ".docm", ".doc", ".rtf", ".pdf"}
+SHEETS = {".ods", ".xlsx", ".xlsm", ".xls", ".csv", ".tsv"}
+SLIDES = {".odp", ".pptx", ".pptm", ".ppt"}
+
+
+def documents_dir(var=None):
+    return (var and os.environ.get(var)) or os.environ.get("DOCUMENTS_DIR") or os.path.join(home(), "Documents")
+
+
+def converter():
+    """LibreOffice for the office applications: whether this osyr has `osyr box convert`, and
+    whether its image is installed (nothing is converted)."""
+    out = {}
+    osyr = shutil.which("osyr")
+    try:
+        out["convert_command"] = "yes" if osyr and subprocess.run(
+            [osyr, "box", "convert", "--help"], capture_output=True, timeout=30).returncode == 0 else "no"
+    except (OSError, subprocess.TimeoutExpired):
+        out["convert_command"] = "no"
+    podman = shutil.which(os.environ.get("OSYR_PODMAN", "podman"))
+    if not podman:
+        out["converter_image"] = "unknown (no podman)"
+    else:
+        try:
+            r = subprocess.run([podman, "image", "exists", os.environ.get("OSYR_CONVERT_IMAGE", "localhost/osyr-convert")],
+                               capture_output=True, timeout=60)
+            out["converter_image"] = "installed" if r.returncode == 0 else "not installed"
+        except (OSError, subprocess.TimeoutExpired):
+            out["converter_image"] = "unknown (podman did not answer)"
+    return out
+
+
+def checks(app):
+    """What can be counted or checked of an application, by its name. One not known here gets
+    only the general checks."""
+    h = home()
+    if app == "notes":
+        d = os.environ.get("NOTES_DIR") or os.path.join(h, "Notes")
+        return {"notes": count_files(d, {".md"}, recursive=False),
+                "in_trash": count_files(os.path.join(d, ".trash"), {".md"}, recursive=False)}
+    if app == "agenda":
+        d = os.environ.get("AGENDA_DIR") or os.path.join(h, "Calendar")
+        return {"events": count_in_file(os.path.join(d, "agenda.ics"), b"BEGIN:VEVENT")}
+    if app == "music":
+        d = os.environ.get("MUSIC_DIR") or os.path.join(h, "Music")
+        return {"songs": count_files(d, AUDIO), "playlists": count_files(os.path.join(d, "Playlists"), PLAYLISTS, False)}
+    if app == "photos":
+        d = os.path.abspath(os.environ.get("PHOTOS_DIR") or os.path.join(h, "Pictures"))
+        albums = os.path.join(d, "Albums")
+        return {"photos": count_files(d, PICTURES, skip=("Albums",)),
+                "albums": count_files(albums, PLAYLISTS, False)}
+    if app == "mail":
+        account = os.environ.get("MAIL_ACCOUNT") or os.path.join(h, ".config", "osyr", "mail", "account.json")
+        return {"account_configured": "yes" if is_file(account) else "no"}
+    if app == "browser":
+        run = os.environ.get("XDG_RUNTIME_DIR")
+        sock = os.path.join(run, "falken", "browser") if run else None
+        present = bool(sock) and os.path.isdir(sock) and not os.path.islink(sock)
+        out = {"extension_socket_folder": "present" if present else "missing"}
+        if present:
+            try:
+                out["open_pages"] = sum(1 for e in os.scandir(sock) if e.is_socket())
+            except OSError:
+                pass
+        return out
+    if app == "documents":
+        return {"document_files": count_files(documents_dir(), DOCUMENTS)}
+    if app == "sheets":
+        return {"sheet_files": count_files(documents_dir("SHEETS_DIR"), SHEETS)}
+    if app == "slides":
+        return {"slide_files": count_files(documents_dir(), SLIDES)}
+    return {}
+
+
+OFFICE = {"documents", "sheets", "slides"}
+
+
+# --- starting each application ----------------------------------------------------------------
+
+def falken_lib():
+    return os.environ.get("OSYR_FALKEN") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "falken")
+
+
+def falken_host():
+    lib = falken_lib()
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    from falken import host
+    return host
+
+
+def describe(app):
+    """Run in a process of its own (`osyr-diag-apps --describe APP`): starts the application
+    and lists its capabilities. Prints {ok, capabilities, version} or {ok: false, error}."""
+    try:
+        info = falken_host().connect(falken_host().load_manifests()[app])
+        try:
+            n = len(info.list_tools())
+            version = str(info.server_info.get("version") or "?")
+        finally:
+            info.close()
+        print(json.dumps({"ok": True, "capabilities": n,
+                          "version": version if re.fullmatch(r"[\w.+-]{1,40}", version) else "?"}))
+    except Exception as e:  # what kind of failure, not its message
+        print(json.dumps({"ok": False, "error": type(e).__name__}))
+    return 0
+
+
+def start_check(app, helper):
+    try:
+        p = subprocess.run([sys.executable, "-I", helper, "--describe", app], capture_output=True, text=True,
+                           timeout=START_TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"no answer in {START_TIMEOUT} s"}, ""
+    try:
+        res = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        res = {"ok": False, "error": f"exit {p.returncode}"}
+    if res.get("error") and not re.fullmatch(r"[\w .]{1,60}", str(res["error"])):
+        res["error"] = "?"
+    return res, trace(p.stderr)
+
+
+# --- the logs ------------------------------------------------------------------------------------
+
+def actions(days=14):
+    """apps.log of the last days: per application and capability, how many calls, how many
+    failed (and with which codes), and the slowest."""
+    lines = []
+    for name in (LOG_NAME + ".old", LOG_NAME):
+        try:
+            with open(os.path.join(state_dir(), name)) as f:
+                lines += f.readlines()
+        except OSError:
+            pass
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - days * 86400))
+    stats, crashes = {}, []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or str(e.get("t", "")) < since:
+            continue
+        key = (str(e.get("app")), str(e.get("capability")))
+        s = stats.setdefault(key, {"calls": 0, "codes": {}, "max_s": 0.0})
+        s["calls"] += 1
+        if e.get("code") not in ("OK", None):
+            s["codes"][str(e.get("code"))] = s["codes"].get(str(e.get("code")), 0) + 1
+        try:
+            s["max_s"] = max(s["max_s"], float(e.get("seconds") or 0))
+        except (TypeError, ValueError):
+            pass
+        if e.get("trace"):
+            crashes.append(f"{e.get('t')}  {key[0]}.{key[1]}  {e.get('code')}  {e['trace']}")
+    return stats, crashes
+
+
+def audit_summary(last=200):
+    """The Falken host's log, only its fixed fields: never args, request or session."""
+    path = os.environ.get("FALKEN_AUDIT") or os.path.join(
+        os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "falken", "audit.jsonl")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()[-last:]
+    except OSError:
+        return None
+    out = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        ts = str(e.get("ts", ""))[:19]
+        ts = ts if re.fullmatch(r"[\dT:-]{10,19}", ts) else "?"
+        app = e.get("app") if isinstance(e.get("app"), str) and WORD.fullmatch(e["app"]) else "?"
+        cap = e.get("capability") if isinstance(e.get("capability"), str) and WORD.fullmatch(e["capability"]) else "?"
+        event = e.get("event") if e.get("event") in ("call", "confirmation_requested", "confirmation_rejected") else "?"
+        res = e.get("result") if isinstance(e.get("result"), dict) else {}
+        code = res.get("code") if isinstance(res.get("code"), str) and CODE.fullmatch(res["code"]) else (
+            "OK" if res.get("ok") is True else "-")
+        extra = [w for w, on in (("confirmed", e.get("confirmed") is True), ("undo", bool(e.get("undoes"))),
+                                 ("verify-failed", e.get("verified") is False)) if on]
+        out.append(f"{ts}  {app}.{cap}  {event}  {code}" + (f"  ({', '.join(extra)})" if extra else ""))
+    return out
+
+
+# --- the section of the report ---------------------------------------------------------------------
+
+def collect(outdir, helper):
+    os.makedirs(outdir, exist_ok=True)
+    lib = falken_lib()
+    lines = []
+    try:
+        with open(os.path.join(lib, "VERSION")) as f:
+            lines.append("falken: " + f.readline().strip()[:120])
+    except OSError:
+        lines.append("falken: not installed")
+    try:
+        manifests = falken_host().load_manifests()
+    except Exception as e:
+        manifests = {}
+        lines.append(f"manifests: not read ({type(e).__name__})")
+    stats, crashes = actions()
+    errors = []
+    office_done = False
+    for app in sorted(manifests):
+        if not WORD.fullmatch(app):
+            continue
+        m = manifests[app]
+        cmd = m.get("command") or []
+        place = "system" if any(str(c).startswith(("/usr/", lib)) for c in cmd) else "user"
+        res, tb = start_check(app, helper)
+        lines.append("")
+        lines.append(f"[{app}] ({place})")
+        if res.get("ok"):
+            lines.append(f"  starts: yes, {res.get('capabilities')} capabilities, version {res.get('version')}")
+        else:
+            lines.append(f"  starts: NO ({res.get('error')})")
+        if tb:
+            errors.append(f"{app} at start: {tb}")
+        for k, v in checks(app).items():
+            lines.append(f"  {k}: {'not there' if v is None else v}")
+        if app in OFFICE and not office_done:
+            office_done = True
+            for k, v in converter().items():
+                lines.append(f"  {k}: {v}  (LibreOffice for documents, sheets and slides)")
+        mine = {cap: s for (a, cap), s in stats.items() if a == app}
+        if mine:
+            calls = sum(s["calls"] for s in mine.values())
+            failed = sum(sum(s["codes"].values()) for s in mine.values())
+            lines.append(f"  assistant calls (14 days): {calls}, not OK: {failed}")
+            for cap, s in sorted(mine.items()):
+                codes = ", ".join(f"{c} x{n}" for c, n in sorted(s["codes"].items()))
+                lines.append(f"    {cap}: {s['calls']} call(s), slowest {s['max_s']:.1f} s" + (f"; {codes}" if codes else ""))
+    with open(os.path.join(outdir, "errors.txt"), "w") as f:
+        f.write("Application errors: where in the code (file:line function) and the kind of error; never its message.\n")
+        f.write("\n".join(errors + crashes) + "\n" if errors or crashes else "none\n")
+    audit = audit_summary()
+    if audit is not None:
+        with open(os.path.join(outdir, "host-log.txt"), "w") as f:
+            f.write("The Falken host's log (last 200 events), fixed fields only: time, application.capability, "
+                    "event, result code.\n")
+            f.write("\n".join(audit) + "\n")
+    print("\n".join(lines))
+    return 0
+
+
+def main(argv, helper):
+    if argv[:1] == ["--describe"] and len(argv) == 2:
+        return describe(argv[1])
+    if len(argv) == 1:
+        return collect(argv[0], helper)
+    print("usage: osyr-diag-apps OUTDIR | --describe APP", file=sys.stderr)
+    return 2

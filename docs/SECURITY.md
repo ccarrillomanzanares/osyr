@@ -287,6 +287,23 @@ closed list of files, without the log of the assistant's commands; the list is s
 anything is uploaded, and the bundle is deleted afterwards. It includes the system's log, and what is shown is the
 list of files, not their content. Screenshots and conversations go only if the person says yes.
 
+What the report sends and never sends about the Falken applications and the screen (from 7 Dec 2026):
+
+- **Sends**, in `apps/`: Falken's version; for each installed application (found from its manifest), whether it
+  starts and how many capabilities it offers (each one started on its own, with a time limit); counts only (notes,
+  events, songs, playlists, photos, albums, document, sheet and slide files); yes/no checks (a mail account is
+  configured, the browser's socket folder is there, LibreOffice for the office applications is installed). The
+  assistant's calls to applications, in `apps.log` (written by the chat): time, application, capability, result
+  code and seconds. Where an application crashed: file names, line numbers and functions of its code, and the
+  kind of error. From the Falken host's own log only its fixed fields (time, application, capability, event, code).
+- **Never sends**: the text of a note, an event, a document, a mail or its addresses and headers, the browser's
+  history, bookmarks or cookies, passwords, names or titles of anything, file names of the person's files, the
+  arguments of a call, what the person asked for, or the message of an error (it can hold any of these). Paths in
+  a traceback are cut to the file's own name. A capability name the assistant made up is kept as `?`.
+- **Screen**: a picture of the screen goes only when the person says yes to "Take a screenshot of the screen now?"
+  or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
+  by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
+
 ### 12. OSYR's own servers
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no

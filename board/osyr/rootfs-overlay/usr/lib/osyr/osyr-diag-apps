@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""OSYR — the apps/ section of the problem report (osyr-diag): how the Falken applications
+work, never what they hold. The code is in osyr/appsdiag.py.
+    osyr-diag-apps OUTDIR          writes errors.txt and host-log.txt there; the summary on stdout
+    osyr-diag-apps --describe APP  starts one application and lists its capabilities (run apart,
+                                   with a time limit, by the line above)
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)   # /usr/lib/osyr, or the same folder in the tree
+from osyr import appsdiag  # noqa: E402
+
+sys.exit(appsdiag.main(sys.argv[1:], os.path.abspath(__file__)))

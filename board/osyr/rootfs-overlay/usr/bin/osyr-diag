@@ -2,16 +2,20 @@
 # OSYR — collects logs and machine data into a .tar.gz and uploads it to the
 # diagnostics receiver (/etc/osyr/diag.conf). Works from the tty1 shell even
 # if sway has not started.
-#   osyr-diag                   collect and upload; asks before including the
-#                               last 3 screenshots (without a terminal, leaves them out),
-#                               then shows the files it will send and asks before
-#                               uploading (without a terminal it does not upload)
+#   osyr-diag                   collect and upload; in the graphical session asks whether to
+#                               take a picture of the screen now, and asks which of the last 3
+#                               screenshots to include (without a terminal, none), then shows
+#                               the files it will send and asks before uploading (without a
+#                               terminal it does not upload)
 #   osyr-diag --local           collect only (leaves the .tar.gz in /tmp)
 #   osyr-diag --yes             upload without asking: for a program that runs it with
 #                               nobody in front of it (the person started that program
 #                               knowing it sends a report)
-#   osyr-diag --screenshots     include the screenshots without asking
-#   osyr-diag --no-screenshots  no screenshots, without asking
+#   osyr-diag --screenshots     include the last 3 screenshots without asking
+#   osyr-diag --no-screenshots  no screenshots and no picture of the screen, without asking
+#   osyr-diag --shot-now        take a picture of the screen now and include it, without asking
+#                               (the chat's '/report screen': the person typed it); this
+#                               terminal steps aside for it when it is a sway window
 #   osyr-diag --quick           no self-test or model measurement (osyr-hwtest
 #                               has just done them, and calls it this way)
 #   osyr-diag --message TEXT    the problem description, without asking for it
@@ -21,7 +25,10 @@
 # With a terminal (and without --quick or --message) it first asks what happened:
 # what the person writes goes into description.txt, the first thing to read.
 # It never collects AI provider keys, wifi passwords, the text of reminders (only how
-# many there are) or shell.log (every command the assistant ran). Conversations only if
+# many there are) or shell.log (every command the assistant ran). Of the Falken applications
+# (apps/) only how they work: whether each starts, counts, yes/no checks, which capability the
+# assistant called with what result code and how long it took, where in their code they crashed;
+# never a note, an event, a mail, an address, the browser's history, a name or a title. Conversations only if
 # the person says yes. The bundle is deleted after the upload, or when the person says
 # no; it stays in /tmp (private to the user) only with --local, with no upload configured,
 # or when the upload fails, because the person may then copy it by hand.
@@ -40,6 +47,7 @@ fi
 upload=yes
 yes=no
 shots=ask
+shotnow=ask
 quick=no
 message=
 asked=no
@@ -49,15 +57,17 @@ while [ $# -gt 0 ]; do
         --yes) yes=yes ;;
         --screenshots) shots=yes ;;
         --no-screenshots) shots=no ;;
+        --shot-now) shotnow=yes ;;
         --quick) quick=yes ;;
         --chats) SEND_CHATS=yes ;;
         --no-chats) SEND_CHATS=no ;;
         --message) [ $# -ge 2 ] || { echo "osyr-diag: --message needs a text" >&2; exit 2; }
                    message=$2; asked=yes; shift ;;
-        *) echo "usage: osyr-diag [--local] [--yes] [--quick] [--message TEXT] [--chats|--no-chats] [--screenshots|--no-screenshots]" >&2; exit 2 ;;
+        *) echo "usage: osyr-diag [--local] [--yes] [--quick] [--message TEXT] [--chats|--no-chats] [--screenshots|--no-screenshots] [--shot-now]" >&2; exit 2 ;;
     esac
     shift
 done
+[ "$shots" = no ] && [ "$shotnow" = ask ] && shotnow=no
 
 host=$(hostname 2>/dev/null || echo osyr)
 name="osyr-diag-$host-$(date +%Y%m%d-%H%M%S)"
@@ -99,6 +109,77 @@ if [ -n "$message" ]; then
     echo "OSYR diag: your description is included."
 fi
 
+# --- A picture of the screen now: what the person sees ---------------------------
+# Asked (default no) in the graphical session; --shot-now takes it without asking. This
+# terminal would cover what the person wants to show: when it is a sway window it steps aside
+# (to the scratchpad) for a moment and comes back; otherwise there is a 3-second countdown,
+# time to bring the window with the problem to the front.
+graphical() {
+    command -v grim >/dev/null 2>&1 || return 1
+    [ -n "$WAYLAND_DISPLAY" ] || [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u 2>/dev/null)}/wayland-1" ]
+}
+own_window() { # "<id> <tiled|floating>" of the sway window this program runs in, or nothing
+    [ -n "$SWAYSOCK" ] && command -v swaymsg >/dev/null 2>&1 || return 0
+    swaymsg -t get_tree 2>/dev/null | python3 -I -c '
+import json, os, sys
+mine, p = set(), os.getppid()
+while p > 1 and p not in mine:
+    mine.add(p)
+    try:
+        p = int(next(l.split()[1] for l in open(f"/proc/{p}/status") if l.startswith("PPid:")))
+    except (OSError, StopIteration, ValueError):
+        break
+def walk(n, floating=False):
+    yield n, floating
+    for c in n.get("nodes", []):
+        yield from walk(c, floating)
+    for c in n.get("floating_nodes", []):
+        yield from walk(c, True)
+try:
+    tree = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+for n, floating in walk(tree):
+    if n.get("pid") in mine and n.get("type") in ("con", "floating_con"):
+        print(n["id"], "floating" if floating else "tiled")
+        break' 2>/dev/null
+}
+if [ "$shotnow" = ask ]; then
+    shotnow=no
+    if [ -t 0 ] && graphical; then
+        printf "Take a screenshot of the screen now? It goes in the report (it may show private things). [y/N] "
+        read -r ans
+        case "$ans" in y|Y|yes|s|S|si|sí) shotnow=yes ;; esac
+    fi
+fi
+if [ "$shotnow" = yes ]; then
+    mkdir -p "$dir/screenshots"
+    now="$dir/screenshots/screen-now.png"
+    [ -n "$WAYLAND_DISPLAY" ] || export WAYLAND_DISPLAY=wayland-1
+    [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    win=$(own_window)
+    if [ -n "$win" ]; then
+        echo "OSYR diag: this window steps aside for the picture and comes back in a moment."
+        swaymsg "[con_id=${win% *}] move scratchpad" >/dev/null 2>&1
+        sleep 1
+    else
+        printf "OSYR diag: the picture is taken in 3 s: bring the window with the problem to the front."
+        for n in 3 2 1; do printf " %s" "$n"; sleep 1; done
+        echo
+    fi
+    grim "$now" 2>/dev/null; got=$?
+    if [ -n "$win" ]; then
+        swaymsg "[con_id=${win% *}] scratchpad show" >/dev/null 2>&1
+        [ "${win#* }" = tiled ] && swaymsg "[con_id=${win% *}] floating disable" >/dev/null 2>&1
+    fi
+    if [ $got -eq 0 ] && [ -s "$now" ] && [ "$(stat -c %s "$now")" -le 4194304 ]; then
+        echo "OSYR diag: the picture of the screen is included."
+    else
+        rm -f "$now"
+        echo "OSYR diag: could not take the picture of the screen (is the graphical session running?)."
+    fi
+fi
+
 echo "OSYR diag: collecting..."
 
 # --- System and hardware -----------------------------------------------------
@@ -137,12 +218,21 @@ run gpu-probe.txt sh -c 'EGL_LOG_LEVEL=debug osyr-gpu-probe'
 # command the assistant ran, with whatever the commands held (the text of reminders,
 # file names), and stays on the computer. tests/diag_cases.py fails when the tree writes
 # a log that is in neither list.
-SENT_LOGS="chat.log chat.log.old gpu.log sway.log sway.log.old sway-nogpu.log sway-egl.log"
+SENT_LOGS="chat.log chat.log.old apps.log apps.log.old gpu.log sway.log sway.log.old sway-nogpu.log sway-egl.log"
 NEVER_SENT_LOGS="shell.log shell.log.old"
 statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
 for f in $SENT_LOGS; do
     copy "$statedir/$f" "$f"
 done
+
+# --- Falken applications: how they work, never what they hold ------------------
+# (osyr/appsdiag.py: each one started apart with a time limit; counts and yes/no only)
+apps_helper="${0%/*}/../lib/osyr/osyr-diag-apps"
+[ -f "$apps_helper" ] || apps_helper=/usr/lib/osyr/osyr-diag-apps
+mkdir -p "$dir/apps"
+RUN_TIMEOUT=300
+run apps/summary.txt python3 -I "$apps_helper" "$dir/apps"
+RUN_TIMEOUT=20
 
 # --- Hardware self-test (a beep is heard: speaker -> microphone) -------------
 if [ "$quick" = no ]; then
@@ -171,28 +261,47 @@ run audio-alsa.txt sh -c 'for c in /proc/asound/card[0-9]*; do n=${c##*card}; ec
     echo; systemctl list-units --no-pager "pipewire*" "wireplumber*"'
 
 # --- Latest screenshots (Print Screen key): what the user saw ----------------
-# They may show conversations or other private things: ask first (default
-# no) and, without a terminal to ask, leave them out.
+# They may show conversations or other private things: the person picks which ones by
+# number (default none) and, without a terminal to ask, none go. Up to 4 MB each and
+# 12 MB in all (the picture taken now included).
 # (one per line: names may contain spaces)
 shotlist=$(ls -1t "$HOME"/Pictures/Screenshots/*.png 2>/dev/null | head -n 3)
+picked=
 if [ -n "$shotlist" ] && [ "$shots" = ask ]; then
-    shots=no
     if [ -t 0 ]; then
         echo "OSYR diag: your last screenshot(s):"
-        printf '%s\n' "$shotlist" | while IFS= read -r f; do echo "  $(date -r "$f" '+%Y-%m-%d %H:%M')  ${f##*/}"; done
-        printf "Include them? They may show your conversations or other private things. [y/N] "
+        i=0
+        printf '%s\n' "$shotlist" | while IFS= read -r f; do
+            i=$((i + 1)); echo "  $i) $(date -r "$f" '+%Y-%m-%d %H:%M')  ${f##*/}"; done
+        echo "Which ones go in the report? They may show your conversations or other private things."
+        printf "Their numbers (like 1 3), a for all, Enter for none: "
         read -r ans
-        case "$ans" in y|Y|yes|s|S|si|sí) shots=yes ;; esac
+        case "$ans" in
+            a|A|all|y|Y|yes|s|S|si|sí|todas) picked="1 2 3" ;;
+            *) picked=$(printf '%s' "$ans" | tr ',' ' ') ;;
+        esac
     fi
+elif [ -n "$shotlist" ] && [ "$shots" = yes ]; then
+    picked="1 2 3"
 fi
-if [ -n "$shotlist" ] && [ "$shots" = yes ]; then
+if [ -n "$shotlist" ] && [ -n "$picked" ]; then
     mkdir -p "$dir/screenshots"
+    i=0
     printf '%s\n' "$shotlist" | while IFS= read -r f; do
-        # up to 4 MB per screenshot, so the bundle does not get huge
-        [ "$(stat -c %s "$f")" -le 4194304 ] && cp "$f" "$dir/screenshots/"
+        i=$((i + 1))
+        case " $picked " in *" $i "*) ;; *) continue ;; esac
+        size=$(stat -c %s "$f")
+        total=$(cat "$dir/screenshots"/* 2>/dev/null | wc -c)
+        if [ "$size" -gt 4194304 ]; then
+            echo "OSYR diag: screenshot $i left out: larger than 4 MB"
+        elif [ $((total + size)) -gt 12582912 ]; then
+            echo "OSYR diag: screenshot $i left out: the screenshots would pass 12 MB"
+        else
+            cp "$f" "$dir/screenshots/"
+        fi
     done
-    echo "OSYR diag: including $(ls "$dir/screenshots" | wc -l) screenshot(s)"
 fi
+[ -d "$dir/screenshots" ] && echo "OSYR diag: including $(ls "$dir/screenshots" | wc -l) screenshot(s)"
 
 # --- Conversations with the assistant ----------------------------------------------
 # The last 5 from the last 7 days help to see what went wrong, but they are the
