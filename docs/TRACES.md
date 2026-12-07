@@ -21,7 +21,7 @@
 
 `tools.log` gives a timeline of which commands were used and when. That is metadata, accepted by design (the owner's rule: every tool leaves a trace); it holds no arguments, texts or values.
 
-The brightness and volume keys in sway use `bindsym --no-repeat` (sway supports it), so holding a key writes one line, not one per repeat; a held key now changes the level once. Reading and writing the log is also safe against a FIFO or special file put in its place (and in the `.err` files of Falken): they are opened non-blocking and skipped unless they are regular files.
+The brightness and volume keys keep repeating while held (holding a key still moves the level); each repeat writes a line, which the 256 KB cap of tools.log absorbs. Reading and writing the log is also safe against a FIFO or special file put in its place (and in the `.err` files of Falken): they are opened non-blocking and skipped unless they are regular files.
 
 `osyr/trace.py` checks what it writes whoever calls it: a tool or a code that is not a plain word becomes `?`; the detail loses any web address (`<url>`), mail address (`<address>`) and folder (a path keeps its file name only), is one line and at most 200 characters. The log moves to `.old` past 256 KB, so the two stay under 512 KB. It is opened without following a link, mode 0600, and a write that fails is skipped (a trace never costs the tool its work). **Run as root it writes nothing**: root's home is not the person's, and root must not write into a folder the person owns; the chat logs the slash commands that run as administrator, and services are in the journal. Shell scripts call it through `/usr/lib/osyr/osyr-trace TOOL EVENT [CODE] [SECONDS] [DETAIL]`, which always exits 0.
 
