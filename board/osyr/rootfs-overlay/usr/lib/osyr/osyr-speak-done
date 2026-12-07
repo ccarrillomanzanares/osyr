@@ -1,0 +1,80 @@
+#!/usr/bin/python3 -I
+"""OSYR — how a spoken voice ended (started by voice.speak() when the voice's own process ends):
+one line in tools.log (osyr/trace.py) with the engine, language, time, exit code and, when it
+failed, the tail of its errors; never the text. A failure also leaves the word for
+voice.take_failure(), which tells the person once. Exit code of the voice: argument 1. The rest
+comes in OSYR_SPEAK_* (engine, language, start time, error file, failure file) and OSYR_SPOKEN
+(the text, used only to take its own words out of the errors). Never fails: it exits 0."""
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ERR_MAX = 110
+CUT = (130, 137, 141, 143)
+
+
+def words(text):
+    return re.findall(r"\w+", text.lower())
+
+
+def clean(err, spoken):
+    """The error lines that do not hold two of the spoken words in a row, as one short line."""
+    pairs = set()
+    w = words(spoken)
+    for i in range(len(w) - 1):
+        pairs.add((w[i], w[i + 1]))
+    keep = []
+    for line in err.splitlines():
+        lw = words(line)
+        if any((lw[i], lw[i + 1]) in pairs for i in range(len(lw) - 1)):
+            continue
+        keep.append(line.strip())
+    text = " ".join(x for x in keep if x)
+    return text[-ERR_MAX:]
+
+
+try:
+    from osyr import trace  # noqa: E402
+    env = os.environ
+    try:
+        rc = int(sys.argv[1])
+    except (IndexError, ValueError):
+        rc = 1
+    err = ""
+    path = env.get("OSYR_SPEAK_ERR", "")
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 600))
+            err = f.read().decode("utf-8", "replace")
+    except OSError:
+        pass
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    try:
+        seconds = time.time() - float(env.get("OSYR_SPEAK_T0", ""))
+    except ValueError:
+        seconds = None
+    engine = re.sub(r"[^a-z]", "", env.get("OSYR_SPEAK_ENGINE", ""))[:10] or "?"
+    lang = re.sub(r"[^a-z0-9-]", "", env.get("OSYR_SPEAK_LANG", ""))[:10] or "?"
+    ms = f"ms={int(seconds * 1000)}" if seconds is not None else ""
+    head = f"engine={engine} lang={lang} {ms} exit={rc}"
+    if rc == 0:
+        trace.record("voice speak", "ok", "OK", seconds, head)
+    elif rc in CUT:
+        trace.record("voice speak", "ok", "CUT", seconds, head)
+    else:
+        tail = clean(err, env.get("OSYR_SPOKEN", ""))
+        trace.record("voice speak", "fail", f"EXIT_{rc}", seconds, f"{head} err={tail}" if tail else head)
+        try:
+            with open(env.get("OSYR_SPEAK_FAILURE", ""), "w") as f:
+                f.write(f"EXIT_{rc}")
+        except OSError:
+            pass
+except Exception:
+    pass
+sys.exit(0)

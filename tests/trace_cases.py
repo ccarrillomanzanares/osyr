@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
@@ -21,7 +22,7 @@ TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-trace-"))
 STATE = os.path.join(TMP, "state")
 os.environ.update(HOME=os.path.join(TMP, "home"), XDG_STATE_HOME=STATE)
 sys.path.insert(0, LIB)
-from osyr import cli, trace  # noqa: E402
+from osyr import cli, trace, voice  # noqa: E402
 
 PRIVATE = "Hidden-Words-7c1d"
 bad = []
@@ -219,7 +220,99 @@ def voice_cases():
     # The hands-free conversation keeps its own trace: none here
     n = len(log())
     subprocess.run([sys.executable, "-I", voice, "talk"], env=dict(env, PATH=fake), capture_output=True)
-    check("voice-talk-not-here", len(log()) == n, log()[n:])
+    check("voice-talk-not-here", all(x["tool"] == "voice speak" for x in log()[n:]), log()[n:])
+
+
+def speak_cases():
+    """Speaking aloud (voice.speak): how it ended is traced; the text never is; the person is told once."""
+    reset()
+    canary = "zebra violeta canario secreto"
+    run = os.path.join(TMP, "runspeak")
+    os.makedirs(run, exist_ok=True)
+    fake = os.path.join(TMP, "speakbin")
+    os.makedirs(fake, exist_ok=True)
+
+    def tool(name, body):
+        with open(os.path.join(fake, name), "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(fake, name), 0o755)
+
+    keep = (os.environ.get("PATH"), os.environ.get("XDG_RUNTIME_DIR"))
+    os.environ["XDG_RUNTIME_DIR"] = run
+
+    def spoken_lines(n, wait=10.0):
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            got = [x for x in log() if x["tool"] == "voice speak"]
+            if len(got) >= n:
+                return got
+            time.sleep(0.05)
+        return [x for x in log() if x["tool"] == "voice speak"]
+
+    try:
+        os.environ["PATH"] = fake + os.pathsep + keep[0]
+        voice._told = False
+        # it sounded
+        tool("espeak", "cat > /dev/null")
+        tool("pw-play", "cat > /dev/null")
+        r = voice.speak(f"Hola, {canary}.", "xx")
+        got = spoken_lines(1)
+        check("speak-ok-traced", r is None and got and got[-1]["event"] == "ok" and got[-1]["code"] == "OK"
+              and "engine=espeak" in got[-1]["detail"] and "lang=xx" in got[-1]["detail"] and "ms=" in got[-1]["detail"], got)
+        check("speak-ok-not-told", voice.take_failure() is None)
+        # the player failed, and its errors name the spoken words: only the rest is kept
+        tool("pw-play", f'cat > /dev/null; echo "pw-play: broken device" >&2; echo "reading {canary} now" >&2; exit 3')
+        voice.speak(f"Adios, {canary}.", "xx")
+        got = spoken_lines(2)
+        last = got[-1] if got else {}
+        check("speak-fail-traced", last.get("event") == "fail" and last.get("code") == "EXIT_3"
+              and "broken device" in last.get("detail", "") and "exit=3" in last.get("detail", ""), got)
+        check("speak-fail-errors-without-the-text", "zebra" not in last.get("detail", "") and "canario" not in last.get("detail", ""), last)
+        check("speak-fail-told-once", voice.take_failure() == "The voice (piper/espeak) could not speak"
+              and voice.take_failure() is None)
+        voice.speak(f"Otra vez, {canary}.", "xx")
+        spoken_lines(3)
+        check("speak-fail-not-told-twice", voice.take_failure() is None)
+        check("speak-error-file-removed", [x for x in os.listdir(os.path.join(run, "osyr")) if x.startswith("say-err")] == [],
+              os.listdir(os.path.join(run, "osyr")))
+        # cut off by a new voice: not a failure
+        tool("pw-play", "exit 143")
+        voice.speak("Corta.", "xx")
+        got = spoken_lines(4)
+        check("speak-cut-is-not-a-failure", got[-1]["event"] == "ok" and got[-1]["code"] == "CUT", got[-1])
+        voice._told = False
+        # no engine: nothing is started, it is traced and told
+        os.unlink(os.path.join(fake, "espeak"))
+        bare = os.path.join(TMP, "barebin")
+        os.makedirs(bare, exist_ok=True)
+        os.symlink(os.path.join(fake, "pw-play"), os.path.join(bare, "pw-play"))
+        os.environ["PATH"] = bare
+        r = voice.speak(f"{canary}", "xx")
+        got = [x for x in log() if x["tool"] == "voice speak"]
+        check("speak-no-engine", r == "VOICE_NO_ENGINE" and got[-1]["event"] == "fail" and got[-1]["code"] == "VOICE_NO_ENGINE", (r, got[-1]))
+        check("speak-no-engine-told", voice.take_failure() == voice.SPEAK_FAIL_NOTICE)
+        os.unlink(os.path.join(bare, "pw-play"))
+        r = voice.speak("Hola.", "xx")
+        got = [x for x in log() if x["tool"] == "voice speak"]
+        check("speak-no-player", r == "VOICE_NO_PLAYER" and got[-1]["code"] == "VOICE_NO_PLAYER", (r, got[-1]))
+        # whatever happened, the spoken words are in no file of the state or runtime folders
+        leaked = []
+        for root in (STATE, run):
+            for dirpath, _, names in os.walk(root):
+                for n in names:
+                    try:
+                        data = open(os.path.join(dirpath, n), errors="replace").read()
+                    except OSError:
+                        continue
+                    if "zebra" in data or "canario" in data:
+                        leaked.append(n)
+        check("speak-canary-in-no-log", not leaked, (leaked, open(trace.log_path()).read()))
+    finally:
+        os.environ["PATH"] = keep[0]
+        if keep[1] is None:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = keep[1]
 
 
 def main():
@@ -228,6 +321,7 @@ def main():
         cli_cases()
         script_cases()
         voice_cases()
+        speak_cases()
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     print(f"trace cases: {'%d failed' % len(bad) if bad else 'all passed'}")

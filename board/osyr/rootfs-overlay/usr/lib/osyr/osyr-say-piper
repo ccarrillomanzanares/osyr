@@ -34,14 +34,20 @@ played() {
 
 player=
 i=0
+fails=0
 while IFS= read -r line; do
     [ -n "$line" ] || continue
     f="$tmp/$i.wav"
     "$TTS" --vits-model="$dir/model.onnx" --vits-tokens="$dir/tokens.txt" --vits-data-dir="$DATA" \
-        --num-threads=2 --sid="$sid" --output-filename="$f" "$line" >/dev/null 2>&1 || continue
+        --num-threads=2 --sid="$sid" --output-filename="$f" "$line" >/dev/null 2>"$tmp/err" || { fails=$((fails + 1)); continue; }
     played
     play "$f" &
     player=$!
     i=$((i + 1))
 done < "$list"
 played
+# Nothing could be made into sound: say why (voice.speak() traces what is written here)
+if [ "$i" -eq 0 ] && [ "$fails" -gt 0 ]; then
+    tail -c 300 "$tmp/err" >&2
+    exit 1
+fi

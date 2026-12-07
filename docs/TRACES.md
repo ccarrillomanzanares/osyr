@@ -59,7 +59,8 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | `/pair`, `/ai ...`, `/gpu` (status), `/model` (list) | chat.log only when switching provider | chat.log `slash` (`/pair`, `/ai advise`); the `osyr` commands in tools.log | yes |
 | `/voice` (record until Enter) | **none**; a recorder that could not start crashed the chat; a dead recorder was "too short" | chat.log `voice`: code (OK, SHORT, RECORDER_DIED, RECORDER_FAILED, TRANSCRIBE_FAILED, NOTHING_HEARD), seconds of audio, language, never the words | yes, and says which |
 | `/look` | chat.log (`look`) | unchanged | yes |
-| `/talk`, `/speak`, conversation mode | — | **not in this work**: branch `talk-diag` traces it | — |
+| `/talk`, conversation mode | — | chat.log `talk` events (branch `talk-diag`) | — |
+| spoken replies and notices (`voice.speak`) | /dev/null | tools.log `voice speak` | — |
 | `/clear`, `/help`, `/history`, `/resume`, `/permissions`, `/exit` | none | unchanged: local, cannot fail in a way worth a trace | — |
 
 ### Keys and programs of the session
@@ -102,6 +103,6 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 
 ## Left as they are, and why
 
-- **Speaking aloud** (`voice.speak`, piper/espeak): its output goes to /dev/null and a voice that does not sound leaves no trace. It is shared with the conversation mode that branch `talk-diag` is changing; it belongs there.
+- **Speaking aloud** (`voice.speak`, piper/espeak): now traced as `voice speak` in tools.log (engine, language, ms, exit code, the tail of its errors when it fails, never the text: error lines holding two spoken words in a row are dropped). `osyr-speak-done` writes it when the voice's process ends; no player or engine is traced at once (`VOICE_NO_PLAYER`, `VOICE_NO_ENGINE`, `VOICE_PIPER_INCOMPLETE` when it falls back to espeak because the model is damaged). The chat tells the person once: "The voice (piper/espeak) could not speak". Talk mode keeps its own `talk` tts/play records (it does not go through `voice.speak`).
 - **The bar's sources** (`osyr-status` swallows a missing battery or network reading on purpose: it shows "?"), the brightness and volume keys' feedback beyond tools.log.
 - **chat.log's `error` field** keeps up to 300 characters of a failed tool's `data.error`, which can name a file; it was there before this work and is worth a look of its own.

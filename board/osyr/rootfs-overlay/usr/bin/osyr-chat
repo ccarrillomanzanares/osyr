@@ -789,6 +789,9 @@ class Chat(agent.Agent):
     def answered(self, answer, spoken_lang, sess):
         if answer and (spoken_lang or sess.speak_always) and not talking():
             voice.speak(answer, spoken_lang)  # (in conversation mode it was said as it was written)
+        told = voice.take_failure()  # (the voice that did not sound: said once, in short words)
+        if told:
+            print(f"[{told}]")
 
     def save(self, messages):
         save(messages)
@@ -2221,6 +2224,9 @@ def main():
                              {"role": "assistant", "content": answer, "provider": sess.provider["name"]}]
                 if sess.speak_always:
                     voice.speak(answer)
+                told = voice.take_failure()
+                if told:
+                    print(f"[{told}]")
                 save(messages)
             else:
                 print(f"Could not look at the screen: {res.get('data', {}).get('error')}")

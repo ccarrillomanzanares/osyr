@@ -9,6 +9,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
@@ -371,17 +372,80 @@ def sentences(text):
     return [x for x in out if re.search(r"\w", x)]
 
 
+SPEAK_FAIL_NOTICE = "The voice (piper/espeak) could not speak"
+SPEAK_DONE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "osyr-speak-done")
+CUT_CODES = (130, 137, 141, 143)  # a new voice, Ctrl+C or a closed pipe: cut off, not a failure
+_told = False
+
+
+def failure_file():
+    return os.path.join(runtime_dir(), "osyr", "speak-failed")
+
+
+def mark_failure(code):
+    """Leaves the word that says why the voice did not sound (the next take_failure tells it)."""
+    try:
+        f = failure_file()
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "w") as out:
+            out.write(code)
+    except OSError:
+        pass
+
+
+def take_failure():
+    """The short line to tell the person when the last voice did not sound, once per process
+    (None when it sounded, or when it was already told). Never says what was being read."""
+    global _told
+    f = failure_file()
+    if not os.path.exists(f):
+        return None
+    try:
+        os.unlink(f)
+    except OSError:
+        pass
+    if _told:
+        return None
+    _told = True
+    return SPEAK_FAIL_NOTICE
+
+
+def _piper_incomplete(lang):
+    d = os.path.join(PIPER_DIR, lang)
+    return os.path.isdir(d) and piper_voice(lang) is None
+
+
+def _trace_speak(event, code, engine, lang, detail):
+    try:
+        from osyr import trace
+        trace.record("voice speak", event, code, None, f"engine={engine} lang={lang} {detail}".strip())
+    except Exception:  # noqa: BLE001 (a trace never costs the voice)
+        pass
+
+
 def speak(text, lang=None, wait=False):
     """Reads the text aloud without blocking. By default it cuts off whatever was being
     said (a new answer from the chat). wait=True (notices): waits for it to finish,
-    up to WAIT_MAX s, inside the voice's own process, without blocking the caller."""
+    up to WAIT_MAX s, inside the voice's own process, without blocking the caller.
+    Returns None, or the code of why it could not start (VOICE_NO_ENGINE, VOICE_NO_PLAYER):
+    traced in tools.log and left for take_failure(). How the voice itself ended (its exit
+    code, the tail of its errors) is traced by osyr-speak-done when it finishes; never the text."""
     voice = lang_code(lang)
     text = re.sub(r"[*_`#>|]", " ", text)[:2000]  # without markdown marks
     piper = piper_voice(voice)
+    engine = "piper" if piper else "espeak"
+    if not piper and _piper_incomplete(voice):
+        _trace_speak("fallback", "VOICE_PIPER_INCOMPLETE", "espeak", voice, "the voice model is incomplete")
+    if not shutil.which("pw-play") or not (piper or shutil.which("espeak")):
+        code = "VOICE_NO_PLAYER" if not shutil.which("pw-play") else "VOICE_NO_ENGINE"
+        _trace_speak("fail", code, engine, voice, "no player (pw-play)" if code == "VOICE_NO_PLAYER" else
+                     "no voice model and no espeak")
+        mark_failure(code)
+        return code
     if piper:
         lines = sentences(text)
         if not lines:
-            return
+            return None
         d = os.path.join(runtime_dir(), "osyr")
         os.makedirs(d, exist_ok=True)
         lst = os.path.join(d, f"say-{os.getpid()}-{time.monotonic_ns()}.txt")
@@ -390,22 +454,35 @@ def speak(text, lang=None, wait=False):
         cmd, args = f'{SAY_PIPER} "$1" "$2" "$3"', [piper, lst, str(speaker(voice))]
     else:
         cmd, args = f'printf "%s" "$1" | espeak -v {voice} -s 165 --stdout | pw-play -', [text]
+    d = os.path.join(runtime_dir(), "osyr")
+    os.makedirs(d, exist_ok=True)
+    err = os.path.join(d, f"say-err-{os.getpid()}-{time.monotonic_ns()}.txt")
+    prefix = ""
     if wait:
         before = _voices()
         if before:
             groups = " ".join(map(str, before))
-            cmd = (f"i=0; for g in {groups}; do while [ $i -lt {WAIT_MAX * 5} ] && "
-                   f"kill -0 -- -$g 2>/dev/null; do sleep 0.2; i=$((i + 1)); done; done; {cmd}")
+            prefix = (f"i=0; for g in {groups}; do while [ $i -lt {WAIT_MAX * 5} ] && "
+                      f"kill -0 -- -$g 2>/dev/null; do sleep 0.2; i=$((i + 1)); done; done; ")
     else:
         stop_speaking()
+    # The voice's errors go to a private file, not to /dev/null; when it ends, osyr-speak-done
+    # traces how it went (and removes the file).
+    cmd = f'{prefix}{{ {cmd}; }} 2>"$OSYR_SPEAK_ERR"; rc=$?; "$OSYR_SPEAK_DONE" "$rc" 2>/dev/null'
+    env = dict(os.environ, OSYR_SPEAK_ERR=err, OSYR_SPEAK_DONE=SPEAK_DONE, OSYR_SPEAK_ENGINE=engine,
+               OSYR_SPEAK_LANG=voice, OSYR_SPEAK_T0=repr(time.time()), OSYR_SPOKEN=text,
+               OSYR_SPEAK_FAILURE=failure_file())
     # The outer sh leaves the voice in the background and exits at once: it is reaped here
     # and the rest of the group is reaped by the system (otherwise the zombies of an open
     # chat would look like live voices). The group keeps its pid as its id.
     try:
         p = subprocess.Popen(["sh", "-c", f"{{ {cmd}; }} </dev/null >/dev/null 2>&1 &", "osyr-voice", *args],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         p.wait(timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return
+    except (OSError, subprocess.TimeoutExpired) as e:
+        _trace_speak("fail", "VOICE_NO_START", engine, voice, type(e).__name__)
+        mark_failure("VOICE_NO_START")
+        return "VOICE_NO_START"
     _save(_voices() + [p.pid])
+    return None

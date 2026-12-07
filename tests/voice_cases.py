@@ -1293,6 +1293,36 @@ def trace_cases():
     st.stop()
 
 
+def speak_notice_cases():
+    """voice.speak (the chat's spoken replies, notices): without a player or an engine nothing starts,
+    it says why in a code, and the person is told once, in short words, without the text."""
+    keep = (os.environ.get("PATH"), os.environ.get("XDG_RUNTIME_DIR"), os.environ.get("XDG_STATE_HOME"))
+    run = tempfile.mkdtemp(prefix="osyr-speak-run-")
+    os.environ.update(PATH=run, XDG_RUNTIME_DIR=run, XDG_STATE_HOME=os.path.join(run, "state"))
+    voice._told = False
+    try:
+        canary = "ornitorrinco canario secreto"
+        r = voice.speak(f"Hola {canary}.", "xx")
+        check("speak-without-player-says-why", r == "VOICE_NO_PLAYER", r)
+        told = voice.take_failure()
+        check("speak-told-in-short-words", told == "The voice (piper/espeak) could not speak" and canary not in told, told)
+        voice.speak("Otra vez.", "xx")
+        check("speak-told-only-once", voice.take_failure() is None)
+        check("speak-nothing-in-the-way-of-a-voice", not voice.speaking())
+        data = ""
+        for dirpath, _, names in os.walk(run):
+            for n in names:
+                data += open(os.path.join(dirpath, n), errors="replace").read()
+        check("speak-canary-in-no-file", "ornitorrinco" not in data and "canario" not in data, data[-200:])
+    finally:
+        for k, v in zip(("PATH", "XDG_RUNTIME_DIR", "XDG_STATE_HOME"), keep):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        voice._told = False
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -1303,6 +1333,7 @@ def main():
     review_cases()
     stt_cases()
     trace_cases()
+    speak_notice_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 
