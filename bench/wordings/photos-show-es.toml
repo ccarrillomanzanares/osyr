@@ -39,5 +39,8 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called osyr photos show ana or called osyr photos show cumple",
+  # the show call may carry only the numbers of what photos_find gave (run mp1: Qwen4 showed the right two photos
+  # by number, 11 conversations scored as failures)
+  "called osyr photos show ana or called osyr photos show cumple or called osyr photos find ana or called osyr photos find cumple",
+  "called osyr photos show",
 ]
