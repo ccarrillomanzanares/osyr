@@ -1194,6 +1194,12 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
     if [a for a in args if not a.startswith("-")][:2] == ["mail", "account"]:
         return mail_account_window()
+    if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
+        # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
+        print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Syncing devices is set up and run by the user in a terminal (osyr sync ...), never by "
+                        "the assistant. Tell the user the command if they ask; do not try another way."}
     err = osyr_cli.validate(args)
     if err:  # unknown or mistyped command: back to the model, without bothering the user
         print(f"{DIM}[not a valid command]{RESET}")
