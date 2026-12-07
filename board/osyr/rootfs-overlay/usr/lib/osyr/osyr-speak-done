@@ -11,6 +11,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-speak-done")
+except Exception:
+    pass
 ERR_MAX = 110
 CUT = (130, 137, 141, 143)
 
