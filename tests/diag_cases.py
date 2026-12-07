@@ -43,6 +43,9 @@ RECEIVED = os.path.join(TMP, "received")
 STATE = os.path.join(HOME, ".local", "state", "osyr")
 TOKEN = "t" * 32
 CANARY = "CANARY-PRIVATE-9f3a"
+# what a failed tool's error can hold: a folder, an address, a mail address (none may reach the report)
+CHATLOG_ERROR = ("cannot open /home/carol/CANARYDIR-5b2/taxes.txt: see https://canary-host-5b2.example/x?t=1 "
+                 "or write to carol.canary5b2@example.org (EXIT_2)")
 # Programs the collection needs on its PATH; the system's own tools are left out on purpose
 BASIC = "sh hostname date mktemp mkdir timeout cp rm ls head find sort stat tar gzip du cut grep sed wc cat tail env uname curl python3 tr sleep id"
 bad = []
@@ -135,6 +138,14 @@ def make_world():
         f.write(CANARY + "\n")
     with open(os.path.join(STATE, "chat.log"), "a") as f:   # (a talk event, as osyr-chat writes it)
         f.write('{"t": "2026-12-07T10:00:00", "event": "talk", "step": "whisper", "ok": false, "error": "TALK-MARK"}\n')
+    # a failed tool's error, written by the real osyr-chat dbg, with a path, a URL and a mail address in it
+    code = ("import importlib.machinery as m, importlib.util as u, sys\n"
+            f"sys.path.insert(0, {os.path.join(OVERLAY, 'usr', 'lib', 'osyr')!r})\n"
+            f"l = m.SourceFileLoader('c', {os.path.join(OVERLAY, 'usr', 'bin', 'osyr-chat')!r})\n"
+            "c = u.module_from_spec(u.spec_from_loader('c', l)); l.exec_module(c)\n"
+            f"c.dbg('tool', tool='osyr', ok=False, code='FILE_NOT_FOUND', error={CHATLOG_ERROR!r})\n")
+    subprocess.run([sys.executable, "-I", "-c", code], env=dict(os.environ, XDG_STATE_HOME=os.path.dirname(STATE), HOME=HOME),
+                   capture_output=True)
     with open(os.path.join(TMP, "token"), "w") as f:
         f.write(TOKEN + "\n")
     plant_apps()
@@ -587,6 +598,11 @@ def run_cases():
         check("local-no-shell-log", not any(n.startswith("shell.log") for n in names), names)
         check("local-no-unlisted-file", not any(n in ("unknown.log", "unknown.log.old", "notes.txt") for n in names), names)
         check("local-no-canary", CANARY.encode() not in whole_text(path), "private text reached the bundle")
+        whole = whole_text(path)
+        check("local-chatlog-error-scrubbed", all(w.encode() not in whole for w in
+              ("CANARYDIR-5b2", "/home/carol", "canary-host-5b2", "canary5b2@")), "path, URL or mail address in the report")
+        check("local-chatlog-error-kept-words", b"FILE_NOT_FOUND" in whole and b"taxes.txt" in whole and b"EXIT_2" in whole,
+              "the code words are gone")
         check("local-description-in", "description.txt" in names, names)
         check("local-voice-section", "voice.txt" in names, names)
         voice_txt = next((t.extractfile(m).read().decode() for t in [tarfile.open(path)] for m in t.getmembers()

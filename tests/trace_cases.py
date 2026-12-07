@@ -222,9 +222,50 @@ def voice_cases():
     check("voice-talk-not-here", len(log()) == n, log()[n:])
 
 
+def schemeless_cases():
+    for text, gone in (("see site.example/x now", "site.example"), ("go www.canary-host-5b2.com", "canary-host-5b2"),
+                       ("at canary-host-5b2.org:8080/a/b?q=1", "canary-host-5b2"), ("x api.canary5b2.io", "canary5b2")):
+        out = trace.scrub(text)
+        check(f"schemeless-{gone}", gone not in out and "<url>" in out, out)
+    kept = trace.scrub("cannot open /home/carol/notes.org and taxes.txt (EXIT_2, 404, v1.2.3)")
+    check("schemeless-keeps-files-and-numbers", "notes.org" in kept and "taxes.txt" in kept and "EXIT_2" in kept
+          and "404" in kept and "v1.2.3" in kept and "carol" not in kept, kept)
+
+
+def chatlog_cases():
+    """chat.log's free text (error, body, hint...) loses folders, addresses and mail addresses, written by osyr-chat's dbg
+    or through the agent's trace; code words and numbers stay."""
+    import importlib.machinery
+    import importlib.util
+    reset()
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_trace", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_trace", loader))
+    loader.exec_module(chat)
+    chat.LOG = os.path.join(STATE, "osyr", "chat.log")
+    nasty = ("open /home/carol/CANARYDIR-5b2/taxes.txt failed: https://canary-host-5b2.example/x?t=1 "
+             "mail carol.canary5b2@example.org also canary-host-5b2.net/y (EXIT_2, 404)")
+    chat.dbg("tool", tool="osyr", ok=False, code="FILE_NOT_FOUND", seconds=1.5, error=nasty)
+    chat.dbg("error", http=404, body=nasty * 3, hint=nasty, line=nasty, device="/dev/snd/pcm0")
+    from osyr.agent import core
+    agent = core.Agent.__new__(core.Agent)
+    check("agent-trace-is-ui-hook", hasattr(agent, "trace"))
+    chat.dbg("unreachable", name="x", error=nasty[:300])
+    with open(chat.LOG) as f:
+        raw = f.read()
+    for w in ("CANARYDIR-5b2", "/home/carol", "canary-host-5b2", "canary5b2@", "carol.canary5b2"):
+        check(f"chatlog-no-{w}", w not in raw, raw[-400:])
+    rec = [json.loads(ln) for ln in raw.splitlines()]
+    check("chatlog-code-words-kept", rec[0]["code"] == "FILE_NOT_FOUND" and rec[0]["seconds"] == 1.5 and
+          rec[0]["tool"] == "osyr" and rec[0]["ok"] is False and rec[1]["http"] == 404, rec[:2])
+    check("chatlog-file-name-kept", "taxes.txt" in rec[0]["error"] and "EXIT_2" in rec[0]["error"], rec[0])
+    check("chatlog-capped", all(len(r.get("body", "")) <= 300 for r in rec), [len(r.get("body", "")) for r in rec])
+
+
 def main():
     try:
         helper_cases()
+        schemeless_cases()
+        chatlog_cases()
         cli_cases()
         script_cases()
         voice_cases()

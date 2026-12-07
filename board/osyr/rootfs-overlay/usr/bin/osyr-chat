@@ -47,6 +47,7 @@ from osyr import agent  # noqa: E402  (the agent's rules, the same on the phone:
 from osyr.agent import rules  # noqa: E402
 from osyr import look as looker  # noqa: E402
 from osyr import thermal  # noqa: E402  (how hot the CPU is, for the log)
+from osyr import trace as tracelog  # noqa: E402  (the scrubber of the log's free text)
 from osyr import usage as usage_sum  # noqa: E402  (the daily summary of the tokens used)
 from osyr import memory  # noqa: E402  (what the person asked to remember)
 from osyr import net as osyrnet  # noqa: E402  (exact name of the wifi network)
@@ -78,7 +79,8 @@ TOOL_OUTPUT = agent.core.TOOL_OUTPUT  # characters of tool output the model sees
 CHATS = memory.CHATS  # the saved conversations; 'osyr memory chats' reads them too
 # Technical chat log (collected by osyr-diag): provider, timings, errors with the
 # server's reason and tools used. Never the conversation text or the command
-# arguments (only their first two words: "net status").
+# arguments (only their first two words: "net status"). The free text of a record (error,
+# body, hint, line...) goes through osyr.trace.clean_fields: no address, mail address or folder.
 LOG = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                    "osyr", "chat.log")
 LOG_MAX = 512 * 1024
@@ -89,7 +91,7 @@ def dbg(event, **kw):
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
         if os.path.exists(LOG) and os.path.getsize(LOG) > LOG_MAX:
             os.replace(LOG, LOG + ".old")
-        e = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **kw}
+        e = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **tracelog.clean_fields(kw)}
         with open(LOG, "a") as f:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
     except OSError:

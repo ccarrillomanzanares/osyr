@@ -39,6 +39,13 @@ CODE = re.compile(r"[A-Z][A-Z0-9_]{0,39}")
 ERROR_TYPE = re.compile(r"[A-Za-z_][\w.]{0,79}")
 URL = re.compile(r"\b[a-z][a-z0-9+.-]{1,15}://\S+", re.I)
 MAIL = re.compile(r"[^\s@<>\"']+@[^\s@<>\"']+")
+# A web address without its scheme: "site.example/x" (a dot name followed by a slash), or a dot name
+# ending in a well-known domain ("www.site.com", "site.org:8080"). Not inside a path (so a file
+# called notes.org keeps its name) and not a file name like taxes.txt.
+TLDS = ("com|org|net|edu|gov|int|info|biz|io|ai|app|dev|xyz|online|site|cloud|me|tv|co|us|uk|de|fr|es|it|nl|"
+        "eu|ch|at|be|pt|se|no|dk|fi|pl|cz|ru|cn|jp|kr|in|br|mx|ar|cl|au|nz|ca|za|example|test|local|lan|onion")
+HOST = re.compile(rf"(?<![\w/.@~-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{{2,24}}(?=/)|(?:{TLDS})\b)"
+                  r"(?::\d+)?(?:/\S*)?", re.I)
 PATH = re.compile(r"(?:~|\.{1,2})?/[^\s:;,'\"()\[\]]*")
 
 
@@ -50,17 +57,34 @@ def log_path():
     return os.path.join(state_dir(), LOG_NAME)
 
 
-def scrub(detail):
+def scrub(detail, limit=DETAIL_MAX):
     """The detail as it may be written: no address, mail address or folder; one line; short."""
     if detail is None:
         return None
     text = str(detail)
     text = URL.sub("<url>", text)
     text = MAIL.sub("<address>", text)
+    text = HOST.sub("<url>", text)
     text = PATH.sub(lambda m: os.path.basename(m.group(0).rstrip("/")) or "/", text)
     text = " ".join(text.split())  # (line ends and control characters out)
     text = "".join(c for c in text if c.isprintable())
-    return text[:DETAIL_MAX] or None
+    return text[:limit] or None
+
+
+# The free-text fields of chat.log's records (osyr-chat's dbg writes them, whoever builds the
+# record): what a failed tool, a server or a helper program said, which can hold a file name, a
+# path, an address or a mail address. Every other field is a code word, a number or a flag.
+FREE_TEXT = ("error", "body", "hint", "line", "message", "detail", "device", "source", "target")
+FREE_TEXT_MAX = 300
+
+
+def clean_fields(fields):
+    """The record's fields with the free text scrubbed (same rules as the detail, up to 300 characters)."""
+    out = dict(fields)
+    for k in FREE_TEXT:
+        if isinstance(out.get(k), str):
+            out[k] = scrub(out[k], FREE_TEXT_MAX) or ""
+    return out
 
 
 def crash(exc):
