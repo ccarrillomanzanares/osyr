@@ -971,7 +971,28 @@ The first release of a review of the whole tree, file by file (404 tracked files
   `slides`): presentations as `.odp` in `~/Documents`, written with the standard library and opened by real
   LibreOffice (PDF and PPTX) in a container; title slide, title and points on two levels, notes, a photo from
   `~/Pictures`, three looks; text that does not fit is refused with how much to cut; `.pptx` and foreign `.odp` read
-  cleaned, never changed (`new` with `from` copies). PDF and PowerPoint through `osyr box convert` (not built yet:
-  the Documents branch adds it; the benchmark uses a stand-in). Tests: 30 in Falken, `tests/slides_cases.py` (15),
+  cleaned, never changed (`new` with `from` copies). PDF and PowerPoint through `osyr box convert` (from the
+  Documents branch since the integration below). Tests: 30 in Falken, `tests/slides_cases.py` (15),
   `tests/bench_cases.py` (the `slides`/`slide` checks), and three wordings families in es and en (72
   conversations). Not yet measured with a model.
+- **Review fixes** (7 Dec, branch `worktree-agent-a18e2781302dd10b2`): `look` never connects to the vision socket;
+  an agenda appointment's reminder (`notice`) is asked about after outside content; `osyr net firewall` reads
+  verdicts past comments and jumps; a refused request after tool results is kept and saved. Merged.
+- **Mail** (7 Dec, [MAIL-PLAN.md](MAIL-PLAN.md); Falken branch `mail`): one IMAP/SMTP account set up by the person
+  (`osyr mail account`), a Maildir copy, cleaned text, sending only to known addresses and always asked; the chat
+  gives the applications the person's own words (`FALKEN_TYPED`); `setup.mail` and six Mail and eight injection
+  families in the benchmark; `tests/mail_cases.py`. Merged; not yet measured with a model.
+- **Documents** (7 Dec, [OFFICE-PLAN.md](OFFICE-PLAN.md); Falken branch `documents`): letters and reports as
+  `.odt`, versions and undo, foreign `.docx/.odt/.pdf/.doc` read clean; `osyr box convert FILE --to FMT [--out
+  PATH] [--json]` (LibreOffice in a one-off container: no network, a copy of the file, macros off; `--install`
+  once, about 300 MB); `setup.documents`, eight wordings families; `tests/documents_cases.py`. Merged; not yet
+  measured with a model.
+- **Sheets** (7 Dec, OFFICE-PLAN; Falken branch `sheets`): `.ods` written and read with the standard library,
+  formulas computed, real ODF charts, CSV here and PDF/Excel through the box; `setup.sheets`, seven wordings
+  families; `tests/sheets_cases.py`. Merged; not yet measured with a model.
+- **Office integration** (7 Dec): the four branches merged in OSYR and Falken (`integrate` in both). One converter
+  interface: Documents, Sheets and Slides all call `$FALKEN_CONVERT` (a JSON command; default `osyr box convert`),
+  which accepts pdf, odt, ods, odp, docx, xlsx, pptx, csv and txt (Slides reads `.ppt` through `--to odp`). The
+  benchmark photographs office files once (`OFFICE`, base64, up to 4 MB) and `bench/verify.py` has one ODF reader
+  (`odf_read`) for the document, sheet and slide checks; `tests/bench_cases.py` now also runs the `documents`
+  checks, which no branch called.

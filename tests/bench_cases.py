@@ -1428,7 +1428,8 @@ def documents(tmp):
             os.makedirs(h)
             driver.HOME = h
             driver.setup({"setup": {"documents": v["setup"]["documents"]}})   # (a note's path is the real home's)
-            r = run_of(driver.tree(h))
+            start = driver.tree(h)
+            r = run_of(start, start)   # (the family's own start, not the photo above)
             for line in v["expect"].get("state", []):
                 try:
                     verify.either(verify.state, r, line)

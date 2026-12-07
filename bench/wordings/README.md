@@ -87,8 +87,8 @@ to measure for each model, not something to assume.
   `subtitle`, `slides` in Markdown, `age_days`); its slide 3 has about 52 words (the check is under 40). The driver photographs office files whole
   (`b64`, up to 4 MB), and the checks open the `.odp` with `zipfile` and `xml.etree` alone, not the office's code:
   `slides <name> count <n>[-<m>]`, `slide <name> <n> has <words>`, `slide <name> <n> words <op> <k>`, `no slides
-  <name>`. `osyr box convert` is a stand-in there that writes a small valid PDF (`SLIDES_CONVERT_CMD`, set by
-  `setup.slides`), so `export` checks the call and that a PDF is in `~/Documents`. Written by the model that built
+  <name>`. `osyr box convert` runs there against the podman double (`tests/doubles/box.py`), which writes a small
+  valid PDF, so `export` checks the call and that a PDF is in `~/Documents`. Written by the model that built
   Slides (not one blind to its tools, as the others were): the first measurement should read their failures with
   that in mind.
 

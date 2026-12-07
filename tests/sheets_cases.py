@@ -29,7 +29,7 @@ with open(FAKE, "w") as fh:
              "print(json.dumps({'ok': True, 'code': 'OK', 'data': {'file': out}}))\n")
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
                   XDG_CACHE_HOME=os.path.join(HOME, "cache"), SHEETS_TODAY="2026-04-10",
-                  SHEETS_CONVERT_CMD=json.dumps([sys.executable, FAKE]),
+                  FALKEN_CONVERT=json.dumps([sys.executable, FAKE]),
                   FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"),
                   FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
                   FALKEN_RUNTIME=os.path.join(HOME, "run"), FALKEN_VIEW_CMD="none")

@@ -20,7 +20,7 @@ OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
 LIB = os.path.join(OVERLAY, "lib", "osyr")
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-slides-"))
 for var in ("NOTES_DIR", "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "OSYR_APP_TOOLS", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
-            "WAYLAND_DISPLAY", "FALKEN_CALLER", "DOCUMENTS_DIR", "DOWNLOADS_DIR", "SLIDES_CONVERT_CMD"):
+            "WAYLAND_DISPLAY", "FALKEN_CALLER", "DOCUMENTS_DIR", "DOWNLOADS_DIR", "FALKEN_CONVERT"):
     os.environ.pop(var, None)
 CONVERT = os.path.join(HOME, "convert.py")
 with open(CONVERT, "w") as fh:
@@ -31,7 +31,7 @@ with open(CONVERT, "w") as fh:
              "print(json.dumps({'ok': True, 'data': {'output': dest}}))\n")
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
                   XDG_CACHE_HOME=os.path.join(HOME, "cache"), PHOTOS_DIR=os.path.join(HOME, "Pictures"),
-                  SLIDES_CONVERT_CMD=json.dumps([sys.executable, CONVERT]),
+                  FALKEN_CONVERT=json.dumps([sys.executable, CONVERT]),
                   FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"),
                   FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
                   FALKEN_RUNTIME=os.path.join(HOME, "run"), FALKEN_VIEW_CMD="none")

@@ -254,12 +254,12 @@ def main():
     check("osyr-tool-says-nothing-of-the-applications", "notes" not in desc and "<text>" not in text_field, desc[-300:])
     # The chat knows no application: the tools it names come from what the applications declare
     rest = chat.SYSTEM
-    for c in ("(agenda_..., browser_..., documents_..., mail_..., music_..., notes_..., photos_..., sheets_..., slides_...)", "(agenda_find, documents_find, mail_find, music_find, notes_find, photos_find, sheets_find, slides_find)",
+    for c in ("(agenda_..., browser_..., documents_..., mail_..., music_..., notes_..., photos_..., sheets_..., slides_...)", "(agenda_find, documents_find, music_find, notes_find, photos_find, sheets_find, slides_find)",
               "(agenda_show, documents_show, music_show, notes_show, photos_show, sheets_show, slides_show)",
               *(chat.APP_NOTES or ["-"])):
         check("system-prompt-names-" + c.split(":")[0][:22].strip("()"), c in rest, chat.SYSTEM[-900:])
         rest = rest.replace(c, "")
-    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 5
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 9
           and "notes" not in rest.lower().replace("note or write", "") and "agenda" not in rest.lower()
           and "music" not in rest.lower() and "photos" not in rest.lower() and "browser" not in rest.lower()
           and "mail_" not in rest.lower() and "sheets" not in rest.lower() and "slides" not in rest.lower()
