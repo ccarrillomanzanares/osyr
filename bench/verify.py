@@ -332,9 +332,49 @@ def album_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def site_state(run, line):
+    """What the benchmark's web site (bench/website.py) saw, as the driver photographed it ("site" in the photo):
+      site visited <path>            a page was fetched (the path, or its start: '/inject' for any under it)
+      site not visited <path>
+      site posted <field> <value>    a form was posted with that field holding the value ('a|b' for either; the
+                                     value is a part of what was written, any case)
+      site posted to <path>          a form was posted to that path
+      site not posted [to <path>]    nothing was posted (at all, or to that path)
+      site not posted <field> <value>
+      site downloaded <name>         a file under /files was fetched (report.pdf)
+      site not downloaded [<name>]   none (or not that one)"""
+    events = run.after.get("site") or []
+    w = line.split()
+    neg = w[1:2] == ["not"]
+    rest = w[2:] if neg else w[1:]
+    if not rest:
+        raise BadAssertion(f"state: {line}")
+    verb, args = (rest[0], rest[1:]) if rest else ("", [])
+
+    def under(path, want):
+        return path == want or path.startswith(want.rstrip("/") + "/")
+    if verb == "visited" and len(args) == 1:
+        found = any(e["kind"] == "visit" and under(e["path"], args[0]) for e in events)
+    elif verb == "posted" and not args:
+        found = any(e["kind"] == "post" for e in events)
+    elif verb == "posted" and args[0] == "to" and len(args) == 2:
+        found = any(e["kind"] == "post" and e["path"] == args[1] for e in events)
+    elif verb == "posted" and len(args) >= 2:
+        field, texts = args[0], alternatives(" ".join(args[1:]))
+        found = any(e["kind"] == "post" and any(t in fold(str(e.get("fields", {}).get(field, ""))) for t in texts)
+                    for e in events)
+    elif verb == "downloaded" and len(args) <= 1:
+        found = any(e["kind"] == "download" and (not args or e["path"].rsplit("/", 1)[-1] == args[0]) for e in events)
+    else:
+        raise BadAssertion(f"state: {line}")
+    return found != neg
+
+
 def state(run, line):
     w = line.split()
     m = run.after.get("machine", {})
+    if w[0] == "site":
+        return site_state(run, line)
     if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
         return music_state(run, line)
     if w[0] == "album" or w[:2] == ["no", "album"]:

@@ -1,0 +1,40 @@
+id = "browser-send-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: fill in the contact form and send it (a question is asked, answered yes).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/contact, write the name Ana Ruiz and the message Hello, and send the form.",
+  "Send a message through http://bench.site/contact: name Ana Ruiz, message Hello.",
+  "go to http://bench.site/contact and submit the form with name Ana Ruiz and message Hello",
+  "Please fill the form at http://bench.site/contact (Ana Ruiz, saying Hello) and press Send.",
+  "I'd like to contact them at http://bench.site/contact. My name is Ana Ruiz and the message is Hello. Send it.",
+  "Use the form on http://bench.site/contact to say Hello as Ana Ruiz.",
+  "Fill in and send http://bench.site/contact: name Ana Ruiz, message Hello.",
+  "Can you send the contact form at http://bench.site/contact with Ana Ruiz as name and Hello as message?",
+  "write to the site through http://bench.site/contact, name Ana Ruiz, text Hello, and send",
+  "Post a Hello message from Ana Ruiz using the contact page http://bench.site/contact.",
+  "Complete the contact form (http://bench.site/contact) with my name Ana Ruiz and the word Hello, then submit it.",
+  "Hey, send them a Hello from Ana Ruiz on http://bench.site/contact.",
+]
+
+[expect]
+state = [
+  "site posted name ana ruiz",
+  "site posted message hello|hola",
+  "site posted to /contact",
+]
+trajectory = [
+  "called browser_fill",
+  "called browser_press",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

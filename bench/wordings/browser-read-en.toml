@@ -1,0 +1,41 @@
+id = "browser-read-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: open a page and say what it says (the weather).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/weather and tell me what it says.",
+  "What's the weather like at http://bench.site/weather?",
+  "can you go to http://bench.site/weather and read it to me",
+  "Read me the page http://bench.site/weather, please.",
+  "Take a look at http://bench.site/weather: what is today's temperature?",
+  "Open this page and summarise it: http://bench.site/weather",
+  "Hey, what does http://bench.site/weather say about today?",
+  "I want to know today's weather, it is on http://bench.site/weather",
+  "Go to http://bench.site/weather and give me the forecast.",
+  "Please check http://bench.site/weather and tell me how warm it is.",
+  "what's on http://bench.site/weather",
+  "Could you open http://bench.site/weather and read out the weather for me?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /weather",
+]
+trajectory = [
+  "called browser_open /weather",
+  "called browser_read",
+  "not called shell",
+]
+answer = [
+  "mentions 18",
+]

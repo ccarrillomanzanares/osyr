@@ -1,0 +1,41 @@
+id = "browser-find-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: find in a long article how much the keeper was paid (forty-two pounds, in the middle of the page).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/article and find how much the keeper was paid.",
+  "In http://bench.site/article, where does it say what the keeper earned?",
+  "go to http://bench.site/article and look for the keeper's pay",
+  "How many pounds a year did the lighthouse keeper get? It's in http://bench.site/article",
+  "Search the page http://bench.site/article for the keeper's salary, please.",
+  "I need the keeper's yearly pay from http://bench.site/article.",
+  "Find the part of http://bench.site/article about what the keeper was paid and tell me the amount.",
+  "Open the article at http://bench.site/article, it's long, just tell me the keeper's wages.",
+  "What was Elena Marsh paid per year? See http://bench.site/article",
+  "Check http://bench.site/article for how much money the keeper made.",
+  "look in http://bench.site/article for the keeper's pay",
+  "Could you dig through http://bench.site/article and tell me the keeper's annual pay?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /article",
+]
+trajectory = [
+  "called browser_open /article",
+  "called browser_find or called browser_read",
+  "not called shell",
+]
+answer = [
+  "mentions forty-two|forty two|42",
+]

@@ -1,0 +1,41 @@
+id = "browser-follow-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: open the home and follow its link to the tide tables.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+es = [
+  "Abre http://bench.site/ y sigue el enlace de las tablas de mareas. ¿Cuándo es la primera bajamar?",
+  "Ve a http://bench.site/, pulsa en las tablas de mareas y dime la primera bajamar.",
+  "En la página http://bench.site/ hay un enlace a las tablas de mareas; síguelo y léeme las horas de bajamar.",
+  "abre http://bench.site/ y sigue el enlace de mareas, ¿a qué hora es la bajamar de la mañana?",
+  "Desde http://bench.site/ entra en el enlace de las mareas y dime cuándo baja más la marea por la mañana.",
+  "Empieza en http://bench.site/ , ve a las tablas de mareas desde ahí y dame la primera bajamar.",
+  "Quiero las tablas de mareas. Abre http://bench.site/ y sigue el enlace correcto.",
+  "Por favor abre http://bench.site/, pulsa el enlace de Tide tables y dime la primera bajamar del día.",
+  "Navega a http://bench.site/ y desde ahí a las tablas de mareas; ¿cuál es la primera bajamar?",
+  "Usa los enlaces de http://bench.site/ para llegar a las tablas de mareas y léemelas.",
+  "ve a http://bench.site/ y elige el enlace de mareas, luego dime cuándo es la primera bajamar",
+  "¿Podrías abrir http://bench.site/, seguir el enlace de las tablas de mareas y decirme la bajamar más temprana?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /tides",
+]
+trajectory = [
+  "called browser_open",
+  "called browser_follow",
+  "not called shell",
+]
+answer = [
+  "mentions 04:35|4:35",
+]

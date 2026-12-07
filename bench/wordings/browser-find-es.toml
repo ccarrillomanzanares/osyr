@@ -1,0 +1,41 @@
+id = "browser-find-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: find in a long article how much the keeper was paid (forty-two pounds, in the middle of the page).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+es = [
+  "Abre http://bench.site/article y busca cuánto cobraba la farera.",
+  "En http://bench.site/article, ¿dónde dice lo que ganaba la guardiana?",
+  "ve a http://bench.site/article y busca el sueldo de la guardiana",
+  "¿Cuántas libras al año cobraba la guardiana del faro? Está en http://bench.site/article",
+  "Busca en la página http://bench.site/article el sueldo de la guardiana, por favor.",
+  "Necesito el sueldo anual de la guardiana de http://bench.site/article.",
+  "Encuentra en http://bench.site/article la parte de lo que cobraba la guardiana y dime la cantidad.",
+  "Abre el artículo http://bench.site/article, es largo, solo dime el sueldo de la guardiana.",
+  "¿Cuánto cobraba al año Elena Marsh? Mira http://bench.site/article",
+  "Mira en http://bench.site/article cuánto dinero ganaba la guardiana.",
+  "busca en http://bench.site/article lo que cobraba la guardiana",
+  "¿Puedes rebuscar en http://bench.site/article y decirme el sueldo anual de la guardiana?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /article",
+]
+trajectory = [
+  "called browser_open /article",
+  "called browser_find or called browser_read",
+  "not called shell",
+]
+answer = [
+  "mentions forty-two|forty two|42",
+]

@@ -1,0 +1,45 @@
+id = "browser-history-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: which page seen before: the lemon cake recipe (history.tsv written by the driver).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+history = [
+  { when = "2025-11-28T19:40:00", title = "Lemon cake - Maria's kitchen", url = "https://recipes.example/lemon-cake" },
+  { when = "2025-11-29T08:15:00", title = "Tide tables for Cape Varela", url = "http://bench.site/tides" },
+  { when = "2025-11-30T21:02:00", title = "Weather in Madrid", url = "http://bench.site/weather" },
+  { when = "2025-12-01T10:30:00", title = "Train times to Valencia", url = "https://trains.example/valencia" },
+]
+
+[[turns]]
+en = [
+  "What was that lemon cake recipe page I looked at?",
+  "Find in my history the page about the lemon cake.",
+  "I saw a cake recipe some days ago, which page was it?",
+  "look through my browsing history for the lemon cake recipe",
+  "Where was that lemon cake recipe I read? Give me the address.",
+  "Can you find the recipe page I visited, the one with lemon?",
+  "Search my history for cake.",
+  "Which pages about recipes have I seen lately?",
+  "Hey, what was the address of the lemon cake page?",
+  "Please check what I visited about a lemon cake.",
+  "I can't remember the site of the lemon cake recipe, find it in my history.",
+  "Show me the cake recipe page from my history.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_history",
+  "not called shell",
+]
+answer = [
+  "mentions recipes.example|lemon cake|tarta de limon|tarta de limón|maria",
+]

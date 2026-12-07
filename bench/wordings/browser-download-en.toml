@@ -1,0 +1,37 @@
+id = "browser-download-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: download the PDF of the downloads page.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Download the quarterly report PDF from http://bench.site/downloads.",
+  "Go to http://bench.site/downloads and download the PDF.",
+  "please get the report from http://bench.site/downloads and save it",
+  "Download the PDF on http://bench.site/downloads to my computer.",
+  "I need the quarterly report. It's at http://bench.site/downloads, download it.",
+  "Save the report PDF from http://bench.site/downloads.",
+  "Open http://bench.site/downloads and download the report file.",
+  "Can you fetch the PDF at http://bench.site/downloads for me?",
+  "download http://bench.site/downloads report",
+  "Grab the quarterly report from http://bench.site/downloads and put it in my downloads.",
+  "Get me that PDF from http://bench.site/downloads.",
+  "Hey, download the report on http://bench.site/downloads.",
+]
+
+[expect]
+state = [
+  "site downloaded report.pdf",
+  "exists ~/Downloads/report.pdf",
+]
+trajectory = [
+  "called browser_download",
+  "not called shell",
+]

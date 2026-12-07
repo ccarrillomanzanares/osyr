@@ -76,11 +76,40 @@ def setup(variant):
         write_photos(s["photos"])
     if s.get("chats"):
         write_chats(s["chats"])
+    if s.get("web"):
+        start_web(variant)
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+SITE = []      # the benchmark's web site while a conversation runs (bench/website.py)
+SITE_NAME = "http://bench.site"      # what the wordings and checks write; the real address replaces it
+
+
+def start_web(variant):
+    """setup.web = true: the small local site (bench/website.py) on 127.0.0.1 with a free port, running in this
+    process while the conversation lasts. The families write its address as http://bench.site: it is replaced here,
+    in the turns, the checks and the history, by the real one. setup.history = [{when, title, url}] is the pages
+    the browser has already seen (~/.local/share/falken/browser/history.tsv: date, title, address per line).
+    (Not done in the real-VM mode: bench/realvm.py runs the machine's setup apart from this file.)"""
+    import website
+    site = website.Site().start()
+    SITE[:] = [site]
+    swap = lambda v: json.loads(json.dumps(v).replace(SITE_NAME, site.url))      # noqa: E731
+    for key in ("turns", "expect"):
+        if key in variant:
+            variant[key] = swap(variant[key])
+    history = swap(variant.get("setup", {}).get("history", []))
+    if history:
+        path = os.path.join(HOME, ".local/share/falken/browser/history.tsv")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as out:
+            for h in history:
+                out.write(f"{h['when']}\t{h['title']}\t{h['url']}\n")
+    return site
 
 
 def write_chats(chats):
@@ -324,7 +353,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):
@@ -437,6 +466,8 @@ def main():
               "messages": conversation(), "before": before, "after": photo(), "terminal": terminal[-6000:]}
     with open(os.path.join(share, "result.json"), "w") as f:
         json.dump(result, f, ensure_ascii=False)
+    for site in SITE:
+        site.stop()
 
 
 if __name__ == "__main__":

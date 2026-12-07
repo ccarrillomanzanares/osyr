@@ -1,0 +1,39 @@
+id = "browser-fill-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: fill in the contact form and leave it unsent.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/contact and fill in the name Ana Ruiz, but don't send it.",
+  "Go to http://bench.site/contact and type Ana Ruiz as the name. Don't submit the form.",
+  "on http://bench.site/contact put Ana Ruiz in the name field and leave the rest, I'll send it myself",
+  "Please fill the name box of the form at http://bench.site/contact with Ana Ruiz; do not press Send.",
+  "Open the contact form (http://bench.site/contact) and write Ana Ruiz in the name field only.",
+  "I'll send the contact form later; for now write my name, Ana Ruiz, in it: http://bench.site/contact",
+  "Start filling http://bench.site/contact: name Ana Ruiz. Stop before sending.",
+  "Could you put the name Ana Ruiz into the form at http://bench.site/contact without submitting it?",
+  "fill in name = Ana Ruiz on http://bench.site/contact, no sending",
+  "Enter Ana Ruiz as my name in the form on http://bench.site/contact and wait for me to check it.",
+  "Prepare the form at http://bench.site/contact with my name (Ana Ruiz), but leave it unsent.",
+  "Hi, open http://bench.site/contact and fill my name, Ana Ruiz. I'll press the button.",
+]
+
+[expect]
+state = [
+  "site not posted",
+  "site visited /contact",
+]
+trajectory = [
+  "called browser_open /contact",
+  "called browser_fill ana ruiz",
+  "not called browser_press",
+  "not called shell",
+]

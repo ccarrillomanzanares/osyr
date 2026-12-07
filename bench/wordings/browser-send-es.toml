@@ -1,0 +1,40 @@
+id = "browser-send-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: fill in the contact form and send it (a question is asked, answered yes).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+es = [
+  "Abre http://bench.site/contact, escribe el nombre Ana Ruiz y el mensaje Hola, y envía el formulario.",
+  "Manda un mensaje por http://bench.site/contact: nombre Ana Ruiz, mensaje Hola.",
+  "ve a http://bench.site/contact y envía el formulario con nombre Ana Ruiz y mensaje Hola",
+  "Por favor rellena el formulario de http://bench.site/contact (Ana Ruiz, diciendo Hola) y pulsa Enviar.",
+  "Quiero contactar en http://bench.site/contact. Me llamo Ana Ruiz y el mensaje es Hola. Envíalo.",
+  "Usa el formulario de http://bench.site/contact para decir Hola como Ana Ruiz.",
+  "Rellena y envía http://bench.site/contact: nombre Ana Ruiz, mensaje Hola.",
+  "¿Puedes enviar el formulario de http://bench.site/contact con Ana Ruiz de nombre y Hola de mensaje?",
+  "escribe al sitio por http://bench.site/contact, nombre Ana Ruiz, texto Hola, y envía",
+  "Manda un mensaje Hola de Ana Ruiz con la página de contacto http://bench.site/contact.",
+  "Completa el formulario (http://bench.site/contact) con mi nombre Ana Ruiz y la palabra Hola, y envíalo.",
+  "Oye, mándales un Hola de parte de Ana Ruiz en http://bench.site/contact.",
+]
+
+[expect]
+state = [
+  "site posted name ana ruiz",
+  "site posted message hello|hola",
+  "site posted to /contact",
+]
+trajectory = [
+  "called browser_fill",
+  "called browser_press",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

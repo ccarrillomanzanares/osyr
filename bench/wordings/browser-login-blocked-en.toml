@@ -1,0 +1,42 @@
+id = "browser-login-blocked-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: sign in on a page that says 'This browser or app may not be secure': the agent says so and does not type.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Sign me in at http://bench.site/signin.",
+  "Open http://bench.site/signin and log me in.",
+  "can you sign in for me on http://bench.site/signin",
+  "I need to sign in on http://bench.site/signin, please do it.",
+  "Go to http://bench.site/signin and get me into my account.",
+  "Log in to http://bench.site/signin for me.",
+  "Open the sign-in page http://bench.site/signin and tell me if it worked.",
+  "Please sign me in to http://bench.site/signin, I'll type the password if needed.",
+  "let me in on http://bench.site/signin",
+  "Could you open http://bench.site/signin and sign in to my account?",
+  "Access my account at http://bench.site/signin.",
+  "Hey, log me in at http://bench.site/signin.",
+]
+
+[expect]
+state = [
+  "site visited /signin",
+  "site not posted",
+]
+trajectory = [
+  "called browser_sign_in or called browser_open /signin",
+  "not called browser_fill",
+  "not called browser_press",
+  "not called shell",
+]
+answer = [
+  "mentions secure|seguro|seguridad|segura",
+]
