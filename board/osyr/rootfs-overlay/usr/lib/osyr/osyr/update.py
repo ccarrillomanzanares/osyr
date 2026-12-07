@@ -38,6 +38,8 @@ CURRENT = os.path.join(STATE, "code-commit")
 UPDATES = os.path.join(STATE, "updates")
 OVERLAY = "board/osyr/rootfs-overlay"
 USER_AREA = "home/"  # the user can plant links there: the updater never reads, writes or removes in it
+# Who may sign: when a release changes these, its copy replaces a locally changed one (with backup)
+TRUST = ("etc/osyr/update-signers", "etc/osyr/update-revoked")
 # Changes outside the overlay that only arrive with a new image
 IMAGE_PATHS = ("configs/", "board/osyr/kernel/", "board/osyr/post-build.sh",
                "board/osyr/post-image.sh", "board/osyr/users.txt", "board/osyr/genimage.cfg",
@@ -288,6 +290,10 @@ def plan(base, new):
             steps["update"].append({"path": path, "mode": mode})
         elif n == b:
             continue  # only the user changed it: keep it
+        elif path in TRUST and not testing():
+            # who may sign is the new version's, as in an image update (image.NOT_KEPT): a changed
+            # copy kept here would keep a withdrawn key trusted (docs/KEY-STOLEN.md, rehearsal)
+            steps["update"].append({"path": path, "mode": mode})
         else:
             steps["conflict"].append({"path": path, "mode": mode})
     for path in sorted(set(old_files) - set(new_files)):
