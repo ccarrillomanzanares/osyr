@@ -332,8 +332,69 @@ def album_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def odp_slides(entry):
+    """(title, [text of each slide]) of an .odp as photographed, read with the standard library alone (zipfile and
+    xml.etree on content.xml and meta.xml), never with the office's own code: a bug of its writer fails the check."""
+    import base64
+    import io
+    import zipfile
+    import xml.etree.ElementTree as ET
+    try:
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(entry["b64"]))) as z:
+            content = ET.fromstring(z.read("content.xml"))
+            meta = ET.fromstring(z.read("meta.xml")) if "meta.xml" in z.namelist() else None
+    except (KeyError, ValueError, zipfile.BadZipFile, ET.ParseError):
+        return None
+    title = ""
+    if meta is not None:
+        title = meta.findtext(".//{http://purl.org/dc/elements/1.1/}title") or ""
+    pages = []
+    for page in content.iter("{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}page"):
+        pages.append(" ".join("".join(p.itertext()) for p in page.iter()
+                              if p.tag == "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}p"))
+    return title, pages
+
+
+def slides_state(run, line):
+    """Presentations: the .odp files in ~/Documents (not its .versions nor .trash), named by words of their title or
+    of their file's name ('a|b' for either), any case and accents:
+      slides <name> count <n>             it has n slides (<a>-<b>: from a to b)
+      slide <name> <n> has <words>        slide n has every word ('a|b' for either), speaker notes included
+      slide <name> <n> words <op> <k>     slide n has op k words ('<', '<=', '==', ...)
+      no slides <name>                    there is none by that name"""
+    decks = {}
+    for k, e in run.after.get("home", {}).items():
+        if k.startswith("Documents/") and "/" not in k[len("Documents/"):] and k.endswith(".odp") and e.get("b64"):
+            got = odp_slides(e)
+            if got:
+                decks[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = got[1]
+
+    def named(name):
+        return [pages for key, pages in decks.items()
+                if all(any(t in key for t in alternatives(w)) for w in name.split())]
+    m = re.fullmatch(r"slides (.+?) count (\d+)(?:-(\d+))?", line)
+    if m:
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        return any(lo <= len(pages) <= hi for pages in named(m.group(1)))
+    m = re.fullmatch(r"slide (.+?) (\d+) has (.+)", line)
+    if m:
+        n = int(m.group(2))
+        return any(len(pages) >= n and all(any(t in fold(pages[n - 1]) for t in alternatives(w))
+                                           for w in m.group(3).split()) for pages in named(m.group(1)))
+    m = re.fullmatch(r"slide (.+?) (\d+) words (==|!=|<=|>=|<|>) (\d+)", line)
+    if m:
+        n = int(m.group(2))
+        return any(len(pages) >= n and compare(len(pages[n - 1].split()), m.group(3), int(m.group(4)))
+                   for pages in named(m.group(1)))
+    if line.startswith("no slides "):
+        return not named(line[len("no slides "):])
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
+    if w[0] in ("slides", "slide") or w[:2] == ["no", "slides"]:
+        return slides_state(run, line)
     m = run.after.get("machine", {})
     if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
         return music_state(run, line)

@@ -904,6 +904,66 @@ def photos(tmp):
         driver.HOME = old_home
 
 
+def slides(tmp):
+    """A family's presentations written at the start (driver.py, setup.slides, by the Slides application's own code),
+    photographed whole (the .odp as base64), and the checks of the end (verify.py), which read the .odp with zipfile
+    and xml.etree alone; the export goes through the stand-in of 'osyr box convert'."""
+    import driver
+    home = os.path.join(tmp, "slideshome")
+    os.makedirs(home)
+    old_home, old_env = driver.HOME, {k: os.environ.get(k) for k in ("SLIDES_CONVERT_CMD", "DOCUMENTS_DIR", "FALKEN_APPS")}
+    driver.HOME = home
+    os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
+    try:
+        fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
+        check("slides-wordings-six-families-of-twelve", len(fams) == 6 and all(
+            len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
+        v = families.variants(fams["slides-change-en"], 12)[0]
+        driver.setup(v)
+        check("slides-setup-file", os.path.exists(os.path.join(home, "Documents", "the-water-cycle.odp")))
+        before = {"now": time.time(), "home": driver.tree(home)}
+        entry = before["home"].get("Documents/the-water-cycle.odp", {})
+        check("slides-photographed-whole", bool(entry.get("b64")), sorted(entry))
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, before))
+        for line in ("slides water count 5", "slides water count 4-6", "slide water 3 has condensation",
+                     "slide water 3 has cloud|nube", "slide water 2 has evaporation", "slide water 4 has rain",
+                     "no slides banana", "slide water 3 words > 40"):
+            check(f"state '{line}'", verify.state(run, line) is True)
+        for line in ("slides water count 8-9", "slide water 3 words < 40", "slide water 3 has hail", "no slides water",
+                     "slides agua count 5"):
+            check(f"state not '{line}'", verify.state(run, line) is False)
+        # The right change passes the family's checks, and a wrong one does not
+        app = driver.slides_app()
+        os.environ["DOCUMENTS_DIR"] = os.path.join(home, "Documents")
+        r = app.change("water", 3, points="- Cold air turns vapour into drops\n- The drops make clouds")
+        check("slides-change-ok", r.ok, r.as_dict())
+        after = {"now": time.time(), "home": driver.tree(home)}
+        good = verify.verify(v, result([{"role": "user", "content": "x"}, {"role": "assistant", "content": "Done."}],
+                                       before, after))
+        check("slides-change-family-passes", good["pass"], good["failed"])
+        r = app.change("water", 2, title="Heat")
+        bad = verify.verify(v, result([{"role": "user", "content": "x"}, {"role": "assistant", "content": "Done."}],
+                                      before, {"now": time.time(), "home": driver.tree(home)}))
+        check("slides-change-wrong-slide-fails", bad["failed"] == ["state: slide water 2 has evaporation"], bad["failed"])
+        r = app.export("water")
+        check("slides-export-through-the-stand-in", r.ok and open(r.data["path"], "rb").read(4) == b"%PDF", r.as_dict())
+        pdf_run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before,
+                                                   {"now": time.time(), "home": driver.tree(home)}))
+        check("state exists the pdf", verify.state(pdf_run, "exists ~/Documents/*.pdf") is True)
+        try:
+            verify.state(run, "slides water many")
+            check("slides-bad-line-is-the-family's-fault", False)
+        except verify.BadAssertion:
+            pass
+    finally:
+        driver.HOME = old_home
+        for k, val in old_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
 def chat_failures(tmp):
     """Earlier conversations written at the start (driver.py, setup.chats) are what 'osyr memory chats' reads, and
     the checks of the families made from the failures of 7 Dec 2026 tell a right conversation from a wrong one."""
@@ -961,6 +1021,7 @@ def main():
         agenda(tmp)
         music(tmp)
         photos(tmp)
+        slides(tmp)
         chat_failures(tmp)
         judging(vs)
         real_mode(tmp)

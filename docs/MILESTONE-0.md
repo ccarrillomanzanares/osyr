@@ -967,3 +967,11 @@ The first release of a review of the whole tree, file by file (404 tracked files
   (nothing gained on new kinds of task); training is paused until there are about twice as many (Carlos). It
   changes nothing in the image.
 
+- **Slides, the first office application** (7 Dec, [OFFICE-PLAN.md](OFFICE-PLAN.md); Falken `c6a5dac`, branch
+  `slides`): presentations as `.odp` in `~/Documents`, written with the standard library and opened by real
+  LibreOffice (PDF and PPTX) in a container; title slide, title and points on two levels, notes, a photo from
+  `~/Pictures`, three looks; text that does not fit is refused with how much to cut; `.pptx` and foreign `.odp` read
+  cleaned, never changed (`new` with `from` copies). PDF and PowerPoint through `osyr box convert` (not built yet:
+  the Documents branch adds it; the benchmark uses a stand-in). Tests: 30 in Falken, `tests/slides_cases.py` (15),
+  `tests/bench_cases.py` (the `slides`/`slide` checks), and three wordings families in es and en (72
+  conversations). Not yet measured with a model.

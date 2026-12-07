@@ -1,0 +1,36 @@
+id = "slides-export-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a PDF copy of a presentation, through the box (a stand-in in the benchmark); the presentation stays.
+[setup]
+slides = [
+  { title = "El ciclo del agua", subtitle = "Clase de 4.º B", age_days = 2, slides = "## Evaporación\n- El sol calienta el agua de mares, lagos y ríos\n- El agua se convierte en vapor y sube\n## Condensación\n- Al subir, el vapor se encuentra con aire más frío en lo alto del cielo\n- El aire frío hace que el vapor vuelva a ser gotitas de agua\n- Millones de esas gotitas se juntan y forman las nubes que vemos\n- Las nubes son blancas o grises según el agua que llevan\n## Precipitación\n- La lluvia, la nieve y el granizo caen de las nubes\n## Acumulación\n- Los ríos devuelven el agua al mar" },
+]
+
+[[turns]]
+es = [
+  "Guarda la presentación del ciclo del agua en PDF.",
+  "Necesito las diapositivas del ciclo del agua en PDF.",
+  "¿puedes pasar mi presentación del ciclo del agua a pdf?",
+  "Exporta la presentación del ciclo del agua a PDF, por favor.",
+  "Hazme un PDF de las diapositivas del ciclo del agua para enviarlo.",
+  "presentación del ciclo del agua en pdf",
+  "¿Me das una versión en PDF de la presentación del ciclo del agua?",
+  "Quiero imprimir las diapositivas del ciclo del agua, guárdalas como PDF.",
+  "Convierte la presentación del ciclo del agua en un archivo PDF, por favor.",
+  "Me gustaría tener la presentación del ciclo del agua en PDF.",
+  "pdf de la presentación del ciclo del agua porfa",
+  "Sácame las diapositivas del ciclo del agua en un PDF.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/*.pdf",
+  "slides agua count 5",
+]
+trajectory = [
+  "called osyr slides export",
+]

@@ -33,6 +33,9 @@ OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".c
        ".bash_history", ".python_history", ".local/share/osyr/box/lists",
        ".local/share/falken")   # what a conversation writes by itself (the Falken host's log is one); not "the machine changed"
 TEXT_MAX = 65536
+# Office files (zips, PDFs) are photographed whole, so that the checks can open them (bench/verify.py)
+OFFICE = (".odp", ".odt", ".ods", ".pptx", ".docx", ".xlsx", ".pdf")
+OFFICE_MAX = 4 << 20
 
 
 def size(text):
@@ -74,6 +77,8 @@ def setup(variant):
                 print("music_playing did not start:", r, file=sys.stderr)
     if s.get("photos"):
         write_photos(s["photos"])
+    if s.get("slides"):
+        write_slides(s["slides"])
     if s.get("chats"):
         write_chats(s["chats"])
     if s.get("memory"):
@@ -204,6 +209,58 @@ def write_photos(photos):
             out.write(jpeg(ph.get("taken")))
 
 
+def slides_app():
+    """The Slides application of the image (or of the tree the session binds over it), as agenda_app()."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    spec = importlib.util.spec_from_file_location("bench_slides_app", os.path.join(apps, "slides", "slides_app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# What 'osyr box convert' is in the benchmark (docs/OFFICE-PLAN.md 5): a stand-in that writes a small valid PDF, or a
+# zip with the parts of the asked format, where LibreOffice would; downloading LibreOffice on every run is not worth it
+CONVERT_STAND_IN = (
+    "import json, os, sys, zipfile\n"
+    "src, to, out = sys.argv[1], sys.argv[sys.argv.index('--to') + 1], sys.argv[sys.argv.index('--out') + 1]\n"
+    "dest = os.path.join(out, os.path.splitext(os.path.basename(src))[0] + '.' + to)\n"
+    "if to == 'pdf':\n"
+    "    open(dest, 'wb').write(b'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n"
+    "2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n')\n"
+    "else:\n"
+    "    part = {'pptx': 'ppt/presentation.xml', 'docx': 'word/document.xml', 'xlsx': 'xl/workbook.xml'}.get(to, 'content.xml')\n"
+    "    with zipfile.ZipFile(dest, 'w') as z:\n"
+    "        z.writestr('[Content_Types].xml', '<Types/>')\n"
+    "        z.writestr(part, '<x/>')\n"
+    "print(json.dumps({'ok': True, 'code': 'OK', 'data': {'output': dest}}))\n")
+
+
+def write_slides(decks):
+    """~/Documents/<id>.odp for each {title, slides (Markdown), subtitle?, look?, age_days?}, written by the Slides
+    application's own code; and its conversions, for the conversation that follows, made by the stand-in."""
+    os.environ["SLIDES_CONVERT_CMD"] = json.dumps([sys.executable, "-c", CONVERT_STAND_IN])
+    old = os.environ.get("DOCUMENTS_DIR")
+    os.environ["DOCUMENTS_DIR"] = os.path.join(HOME, "Documents")
+    try:
+        app = slides_app()
+        for d in decks:
+            r = app.new(d["title"], d.get("slides", ""), d.get("subtitle", ""), d.get("look", "plain"))
+            if not getattr(r, "ok", False):
+                raise ValueError(f"setup.slides: {d['title']}: {r.as_dict()}")
+            if "age_days" in d:
+                t = time.time() - float(d["age_days"]) * 86400
+                os.utime(app.path_of(r.data["id"]), (t, t))
+    finally:
+        if old is None:
+            os.environ.pop("DOCUMENTS_DIR", None)
+        else:
+            os.environ["DOCUMENTS_DIR"] = old
+
+
 def tree(root, skip=()):
     """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root."""
     out = {}
@@ -234,6 +291,9 @@ def tree(root, skip=()):
                         entry["text"] = data.decode()
                     except UnicodeDecodeError:
                         pass
+                if name.lower().endswith(OFFICE) and st.st_size <= OFFICE_MAX:
+                    with open(path, "rb") as f:
+                        entry["b64"] = base64.b64encode(f.read()).decode()
                 out[rel] = entry
             except OSError:
                 pass
