@@ -18,6 +18,7 @@ The functions below (on, add, join, now, devices, forget, off) take where to wri
 as arguments, so the tests drive them; register() wires them into `osyr`.
 """
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -104,6 +105,39 @@ class Account:
         return socket.gethostname()
 
 
+def ids_seen(st):
+    """Every device id this device has ever met: listed, forgotten, or in any item's version vector. A new
+    device may have none of them (an old id would make its changes look already known)."""
+    seen = {d.get("device") for d in st.devices} | set(st.forgotten) | {st.device}
+    for s in st.items.values():
+        seen |= set((s.get("vv") or {}).keys())
+        seen.add(s.get("by"))
+    return {x for x in seen if x}
+
+
+def not_behind(acc, st, c):
+    """add and forget change who is in: not while another device's newer key waits to be taken here."""
+    eng = acc.engine(st, c)
+    eng.take_rotation()
+    if st.behind > acc.keys.epoch:
+        raise Stop("SYNC_BEHIND", "Another device changed the keys and this one has not taken the new key yet: "
+                                  "run osyr sync now first.")
+    return eng
+
+
+def new_device_id():
+    return secrets.token_hex(8)
+
+
+def enroll_own_id(client, code, name):
+    """Enrols with an id made here (the server only stores it); a taken one: another id, once."""
+    from .client import Conflict
+    try:
+        return client.enroll(code, name, new_device_id())
+    except Conflict:
+        return client.enroll(code, name, new_device_id())
+
+
 def S_clean(name):
     from .engine import clean_name
     return clean_name(name)
@@ -159,7 +193,7 @@ def on(server, code, name=None, acc=None, out=print):
     if acc.exists():
         raise Stop("SYNC_ALREADY_ON", "Sync is already on for this device (osyr sync off first).")
     name = name or socket.gethostname()
-    c = Client(server).enroll(code, name)
+    c = enroll_own_id(Client(server, retries_429=3), code, name)
     acc.me = keys.Device.new(c.device, c.token, server.rstrip("/"))
     acc.keys = keys.SyncKeys.new()
     acc.save_keys()
@@ -182,9 +216,11 @@ def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=Tru
     device that enrolled with the code is forgotten by the server: it was never given the keys."""
     from . import crypto, keys
     from .client import NotFound, SyncError
+    from .sources import Refused
     acc = (acc or Account()).load()
     c = acc.client()
     st = acc.state()
+    not_behind(acc, st, c)
     code, _ = c.invite()
     line = f"osyr sync join {acc.me.server} {code}"
     out(f"On the other device, run:\n\n    {line}\n\n(the code works for 10 minutes)")
@@ -200,7 +236,7 @@ def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=Tru
             b_pub, b_id = keys.read_pairing_slot(poll(c, "b_pub", code, wait, sleep, NotFound))
         except keys.BadData:
             raise Stop("SYNC_PAIR_TAMPERED", "The other side sent something that is not a key: stopped.") from None
-        known = {d.get("device") for d in st.devices} | {acc.me.device}
+        known = ids_seen(st) | {acc.me.device}
         listed = {d["device"]: d for d in c.devices()}
         if (poll(c, "b_commit", code, 0, sleep, NotFound) != b_commit
                 or not keys.check_commit(b_commit, b_pub, b_id) or b_id in known or b_id not in listed):
@@ -213,12 +249,19 @@ def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=Tru
         if answer not in YES:
             raise Stop("SYNC_PAIR_DECLINED", "Not the same digits: stopped, nothing was handed over.")
         c.pairing_put("wrap", code, keys.wrap_for_pairing(acc.keys, a_private, a_public, b_pub))
-        c.confirm(b_id)
-        eng = acc.engine(st, c)
-        eng.write_devices(lambda entries: [e for e in entries if e["device"] != b_id]
-                          + [{"device": b_id, "name": b_name, "public": b_pub.hex(),
-                              "added_by": acc.me.device, "at": int(acc.clock())}])
-        done = True
+        done = True  # (from here B holds the keys: forgetting it on the server alone would not take them back)
+        try:
+            c.confirm(b_id)
+            eng = acc.engine(st, c)
+            eng.write_devices(lambda entries: [e for e in entries if e["device"] != b_id]
+                              + [{"device": b_id, "name": b_name, "public": b_pub.hex(),
+                                  "added_by": acc.me.device, "at": int(acc.clock())}])
+        except (SyncError, Refused, RuntimeError, OSError) as e:
+            raise Stop("SYNC_ADD_UNFINISHED",
+                       f"'{b_name}' was given the keys, but it could not be added to the list of devices ({e}). It "
+                       f"will not sync until it is. If you do not want it in, run: osyr sync forget '{b_name}' "
+                       "(the other devices then change keys); otherwise run osyr sync forget and add it again.") \
+                from None
     finally:
         if not done:
             # The device that enrolled with this code (if it said who it is) is refused from now on; one that
@@ -240,7 +283,7 @@ def join(server, code, name=None, acc=None, out=print, sleep=time.sleep, wait=WA
     if acc.exists():
         raise Stop("SYNC_ALREADY_ON", "Sync is already on for this device (osyr sync off first).")
     name = name or socket.gethostname()
-    c = Client(server, retries_429=3).enroll(code, name)
+    c = enroll_own_id(Client(server, retries_429=3), code, name)
     acc.me = keys.Device.new(c.device, c.token, server.rstrip("/"))
     keys.save_state(None, acc.me, acc.dir)
     c.pairing_put("b_commit", code, keys.commit(acc.me.public, acc.me.device))  # this key and this id, fixed now
@@ -344,6 +387,7 @@ def forget(said, acc=None, out=print, ask=input):
     acc = (acc or Account()).load()
     st = acc.state()
     c = acc.client()
+    not_behind(acc, st, c)
     d = find_device(st, acc.me.device, said, c.devices())
     answer = ask(f"Forget '{S_clean(d.get('name'))}'? It will no longer sync, and the other devices change keys. [y/N] ")
     if answer.strip().lower() not in YES:

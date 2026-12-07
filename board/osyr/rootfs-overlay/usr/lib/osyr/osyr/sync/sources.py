@@ -818,6 +818,32 @@ class MemorySource:
     def trash_path(self):
         return os.path.join(os.path.dirname(self.path), "memory-trash.json")
 
+    TRASH_MAX = 4 * 1024 * 1024
+
+    def _to_trash(self, notes):
+        """Adds the notes to memory-trash.json, dropping the oldest to stay under 4 MiB. A trash that cannot be
+        read as a list is never overwritten: it is moved aside (memory-trash.json.old-<time>) first."""
+        path = self.trash_path()
+        kept = []
+        if os.path.lexists(path):
+            if not is_file(path):
+                raise Refused("memory-trash.json is not a file of its own (a link?)")
+            try:
+                got = read_bytes(path, 4 * self.TRASH_MAX)
+                kept = json.loads(got[0].decode("utf-8")) if got else None
+            except (OSError, ValueError, RecursionError):
+                kept = None
+            if not isinstance(kept, list):
+                os.replace(path, f"{path}.old-{int(time.time())}")
+                kept = []
+        kept = kept + notes
+        while True:
+            data = json.dumps(kept, ensure_ascii=False, indent=1).encode("utf-8")
+            if len(data) <= self.TRASH_MAX or len(kept) <= len(notes):
+                break
+            kept = kept[min(max(1, len(kept) // 10), len(kept) - len(notes)):]  # (the oldest; never the new ones)
+        write_atomic(path, data, 0o600)
+
     def _save(self, items):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
         if os.path.lexists(self.path) and not is_file(self.path):
@@ -858,14 +884,7 @@ class MemorySource:
         if len(left) != len(items):
             # The note goes to memory-trash.json (kept, never read by the assistant), then out of the list
             gone = [i for i in items if i not in left]
-            try:
-                got = read_bytes(self.trash_path(), 4 * 1024 * 1024)
-                kept = json.loads(got[0].decode("utf-8")) if got else []
-            except (OSError, ValueError, RecursionError):
-                kept = []
-            kept = (kept if isinstance(kept, list) else []) + [{**g, "deleted": int(time.time())} for g in gone]
-            write_atomic(self.trash_path(), json.dumps(kept[-500:], ensure_ascii=False, indent=1).encode("utf-8"),
-                         0o600)
+            self._to_trash([{**g, "deleted": int(time.time())} for g in gone])
             self._save(left)
 
     def conflict_copy(self, iid, content, from_name):

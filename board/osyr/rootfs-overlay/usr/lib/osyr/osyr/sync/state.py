@@ -22,7 +22,8 @@ What it holds:
   reseal    {"epoch", "left": [names]}: items still to seal again with a new key (after a rotation)
   forgotten device ids forgotten (by this device, or named in a key change it accepted): never a sender
   declined  hashes of key changes the person said no to
-  behind    the highest epoch seen on the server; while it is above this device's own, nothing is sent
+  behind    the epoch of a newer key another listed device sent (an opened wrap) and this one has not
+            taken; recomputed every cycle; while it is above this device's own, nothing is sent
 """
 import json
 import os

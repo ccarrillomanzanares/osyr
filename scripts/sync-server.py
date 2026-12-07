@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS pairing(code_hash TEXT NOT NULL, slot TEXT NOT NULL, 
     PRIMARY KEY(code_hash, slot));
 CREATE TABLE IF NOT EXISTS keys(space TEXT NOT NULL, device TEXT NOT NULL, data BLOB NOT NULL,
     PRIMARY KEY(space, device));
+CREATE TABLE IF NOT EXISTS retired(id TEXT PRIMARY KEY);
 """
 
 
@@ -248,15 +249,20 @@ class App:
                     del self.wrong[k]
 
     # -- enroll, devices, invites ----------------------------------------------------------
-    def enroll(self, code, name):
-        """The new device as {space, device, token}, or None when the code is wrong, used or expired."""
+    def enroll(self, code, name, device=None):
+        """The new device as {space, device, token}, or None when the code is wrong, used or expired, or False
+        when the id the device chose is taken. The device makes its id itself (16 hex) and commits to it in the
+        pairing: the server only stores it (an old client without one gets one made here)."""
         h, now = sha(code), self.now()
         with self.tx() as db:
             row = db.execute("SELECT hash, space, kind, expires, used FROM codes WHERE hash=?", (h,)).fetchone()
             if row is None or not hmac.compare_digest(row[0], h) or row[4] or row[3] <= now:
                 return None
+            if device is not None and (db.execute("SELECT 1 FROM devices WHERE id=?", (device,)).fetchone()
+                                       or db.execute("SELECT 1 FROM retired WHERE id=?", (device,)).fetchone()):
+                return False  # (the code is not used up: the device makes another id and tries again)
             db.execute("UPDATE codes SET used=1 WHERE hash=?", (h,))
-            token, device = secrets.token_urlsafe(32), secrets.token_hex(8)
+            token, device = secrets.token_urlsafe(32), device or secrets.token_hex(8)
             # A device that enrols with an invite may only pair until its inviter confirms it (confirm())
             db.execute("INSERT INTO devices(id, space, name, token_hash, created, last_seen, code_hash, confirmed) "
                        "VALUES(?,?,?,?,?,?,?,?)",
@@ -340,6 +346,7 @@ class App:
             if db.execute("DELETE FROM devices WHERE id=? AND space=?", (device, space)).rowcount == 0:
                 return False
             db.execute("DELETE FROM keys WHERE space=? AND device=?", (space, device))
+            db.execute("INSERT OR IGNORE INTO retired(id) VALUES(?)", (device,))  # (never given again)
         return True
 
     def device_in(self, space, device):
@@ -594,7 +601,12 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(d, dict) or not isinstance(d.get("code"), str) or not good_text(d.get("name"), 64):
             return self.error(400, "code and name required")
         code = norm_code(d["code"])
-        res = self.app.enroll(code, d["name"]) if len(code) in (SETUP_LEN, INVITE_LEN) else None
+        device = d.get("device")
+        if device is not None and not (isinstance(device, str) and re.fullmatch(r"[0-9a-f]{16}", device)):
+            return self.error(400, "a device id is 16 hex characters")
+        res = self.app.enroll(code, d["name"], device) if len(code) in (SETUP_LEN, INVITE_LEN) else None
+        if res is False:
+            return self.error(409, "that device id is taken")
         if res is None:
             self.app.note_wrong(who)
             return self.error(403, "wrong or expired code")

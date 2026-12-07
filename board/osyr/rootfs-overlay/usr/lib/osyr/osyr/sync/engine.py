@@ -313,13 +313,18 @@ class Engine:
             item = self.parse(name, plaintext)
         except Exception:  # (BadData, bad JSON, a RecursionError from deep nesting...: this item only)
             if self.blob_epoch(blob) > self.epoch:  # sealed with a key not given yet: fetched again once it is
-                self.state.behind = max(self.state.behind, self.blob_epoch(blob))
+                # (the epoch in a header is not authenticated: it never stops this device from sending)
                 if name not in self.state.pending:
                     self.state.pending.append(name)
                 self.state.touch()
             self.warn("an item from the server could not be opened: left out")
             return None, seq
         item.old = self.blob_epoch(blob) < self.epoch
+        mine = item.vv.get(self.device, 0)
+        if isinstance(mine, int) and mine > self.state.counter:
+            # (a counter of this id already used, e.g. state restored from a backup: never reused)
+            self.state.counter = mine
+            self.state.touch()
         return item, seq
 
     def devices_name(self):
@@ -599,6 +604,9 @@ class Engine:
         """Writes the `devices` item as change(entries) makes it, sealed with the current epoch, over the
         server's (a 409: read it again and change that). The local copy follows."""
         name = self.devices_name()
+        if self.state.behind > self.epoch:
+            raise Refused("another device changed the keys and this one has not taken the new key yet "
+                          "(osyr sync now, in a terminal)")
         for _ in range(MAX_ATTEMPTS):
             s = self.state.item(name) or {}
             entries, seq, vv = list(self.state.devices), s.get("seq", 0), dict(s.get("vv") or {})
@@ -639,7 +647,10 @@ class Engine:
         try:
             blob = self.client.keys_get(self.device)
         except self.NotFound:
-            return
+            blob = b""
+        if self.state.behind:  # recomputed now, from authenticated evidence only (an opened wrap)
+            self.state.behind = 0
+            self.state.touch()
         if len(blob) < 6:
             return
         n = int.from_bytes(blob[:2], "big")
@@ -647,9 +658,6 @@ class Engine:
         sender = blob[2:2 + n].decode("utf-8", "replace")
         if said < self.epoch:
             return  # (an old one, taken before)
-        if said > self.epoch:
-            self.state.behind = max(self.state.behind, said)
-            self.state.touch()
         if sender in self.state.forgotten:
             return self.warn(f"a key change from a forgotten device ({self.who(sender)}) was refused")
         devices = {}
@@ -672,26 +680,34 @@ class Engine:
                           "the sync. Nothing was changed; check which devices are in (osyr sync devices).")
             return
         forgot = [f for f in got["forgot"] if f]
-        if not forgot or self.device in forgot:
-            return self.warn("a key change that forgets no other device was refused")
+        if not forgot or self.device in forgot or got["from"] in forgot:
+            return self.warn("a key change that forgets no other device (or forgets this one, or its own "
+                             "sender) was refused")
+        if got["epoch"] > self.epoch:
+            # Authenticated: a device in this device's list sends a newer key. Until it is taken, nothing is sent
+            # (it would be sealed with the key the forgotten device still has)
+            self.state.behind = got["epoch"]
+            self.state.touch()
         mark = hashlib.sha256(blob).hexdigest()
-        if mark in self.state.declined:
-            return self.warn("a key change you said no to is still waiting on the server")
         question = (f"'{self.who(got['from'])}' forgot {', '.join(repr(self.who(f)) for f in forgot)} and sends "
                     "a new key. Accept it?")
         answer = self.approve(question) if self.approve else None
         if answer is None:
-            return self.warn(question + " Run osyr sync now in a terminal to answer; until then this device "
-                                        "sends nothing.")
+            said_no = " (you said no to it before)" if mark in self.state.declined else ""
+            return self.warn(question + said_no + " Run osyr sync now in a terminal to answer; until then this "
+                                                  "device sends nothing.")
         if not answer:
-            self.state.declined.append(mark)
+            if mark not in self.state.declined:  # (only for the timer's notice: the terminal asks again)
+                self.state.declined = (self.state.declined + [mark])[-20:]
             self.state.save()
-            return self.warn("the key change was refused: this device sends nothing while the others use the new key")
+            return self.warn("the key change was refused: this device sends nothing while the others use the new "
+                             "key (osyr sync now asks again)")
         try:
             self.sealer.add_epoch(got["epoch"], got["key"])
         except (self.BadData, ValueError) as e:
             return self.warn(f"ALARM: the new key could not be taken ({e})")
         self.save_keys()
+        self.state.behind = 0
         self.state.forgotten = sorted(set(self.state.forgotten) | set(forgot))
         # What this device sent with the old key, and that nobody sealed again yet, is sealed with the new one
         self.state.reseal = {"epoch": got["epoch"], "left": sorted(n for n, s in self.state.items.items()

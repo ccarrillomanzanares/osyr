@@ -1636,7 +1636,10 @@ def resolvectl(args, said):
 # person, may give it.
 # The person's sync (osyr sync, its code run some other way, its timer and service)
 SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|from\s+osyr\s+import\s+sync\b"
-                      r"|(?<![\w./-])osyr-sync(\.(timer|service))?(?![\w./-])")
+                      r"|(?<![\w./-])osyr-sync(\.(timer|service))?(?![\w./-])"
+                      # a glob that may name the unit (osyr-sync*, osyr-sync.t*), and the unit by its systemd path
+                      r"|(?<![\w./-])osyr-sync[\w.-]*[*?\[]"
+                      r"|\bsystemd/[^\s'\"]*?(?<![\w.-])osyr-sync")
 FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
 
 

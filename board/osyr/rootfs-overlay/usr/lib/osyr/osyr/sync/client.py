@@ -173,9 +173,16 @@ class Client:
             raise ServerError("unreadable answer", 200) from None
 
     # -- calls -----------------------------------------------------------------------------
-    def enroll(self, code, name):
-        """Use a setup code or an invite code; returns a NEW Client holding the token (with .space, .device)."""
-        d = self._json("POST", "/v1/enroll", {"code": code, "name": name}, auth=False, shape=_enrolled)
+    def enroll(self, code, name, device=None):
+        """Use a setup code or an invite code; returns a NEW Client holding the token (with .space, .device).
+        device: the id this device made for itself (16 hex); the server refuses one that is taken (Conflict)
+        and must give back the same."""
+        body = {"code": code, "name": name}
+        if device is not None:
+            body["device"] = device
+        d = self._json("POST", "/v1/enroll", body, auth=False, shape=_enrolled)
+        if device is not None and d["device"] != device:
+            raise ServerError("the server gave another device id than the one this device chose", 200)
         c = Client(self.base_url, d["token"], self.timeout, self.sleep, self.retries_429)
         c.space, c.device = d["space"], d["device"]
         return c

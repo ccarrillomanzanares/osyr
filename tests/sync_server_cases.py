@@ -115,6 +115,21 @@ def run_cases(app, srv, url):
     a.confirm(b.device)
     check("confirmed: a full member", b.changes()["items"] == [] and isinstance(b.devices(), list))
     check("confirm: only once (404 after)", isinstance(raises(C.NotFound, a.confirm, b.device), C.NotFound))
+    # The device makes its own id (re-review A): stored as given; taken, ever forgotten or malformed refused
+    inv_id, _ = a.invite()
+    mine = C.Client(url).enroll(inv_id, "own-id", "ab" * 8)
+    check("enroll: the device's own id kept", mine.device == "ab" * 8)
+    inv_id2, _ = a.invite()
+    check("enroll: a taken id is 409 (the code stays usable)",
+          isinstance(raises(C.Conflict, C.Client(url).enroll, inv_id2, "dup", "ab" * 8), C.Conflict)
+          and C.Client(url).enroll(inv_id2, "dup2", "cd" * 8).device == "cd" * 8)
+    a.forget("ab" * 8)
+    inv_id3, _ = a.invite()
+    check("enroll: a forgotten id is never given again",
+          isinstance(raises(C.Conflict, C.Client(url).enroll, inv_id3, "again", "ab" * 8), C.Conflict))
+    check("enroll: a malformed id is 400",
+          isinstance(raises(C.BadRequest, C.Client(url).enroll, inv_id3, "bad", "../x"), C.BadRequest))
+    a.forget("cd" * 8)
     inv_x, _ = a.invite()
     stray = anon.enroll(inv_x, "never-confirmed")
     T[0] += 1801

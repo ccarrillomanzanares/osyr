@@ -246,9 +246,12 @@ def attack_cases():
     rb = b.now(answer=lambda q: "n" if f"'{c.label}' forgot" in q else "y")
     check("forged-rotation-asked-and-refused", K.load_state(b.dir)[0].epochs.get(2) != evil
           and b.asked and f"'{c.label}' forgot 'laptop'" in b.asked[0], (b.asked, rb))
-    rb = b.now()
-    check("forged-rotation-not-asked-again", K.load_state(b.dir)[0].epochs.get(2) != evil and not b.asked
-          and any("said no" in w for w in rb["warnings"]), (b.asked, rb))
+    rb = b.now(answer=None)  # the timer: does not ask, says it was refused before, sends nothing
+    check("forged-rotation-timer-remembers-no", K.load_state(b.dir)[0].epochs.get(2) != evil
+          and any("you said no to it before" in w for w in rb["warnings"]), rb)
+    rb = b.now(answer="n")  # a terminal asks again (a no is never final: review C)
+    check("forged-rotation-terminal-asks-again", K.load_state(b.dir)[0].epochs.get(2) != evil
+          and len(b.asked) == 1 and f"'{c.label}' forgot" in b.asked[0], (b.asked, rb))
     srv.shutdown()
 
     # 3. The forgotten device plants a 'devices' item under another id, with the old key: refused, the local
@@ -357,9 +360,117 @@ def attack_cases():
     srv.shutdown()
 
 
+def attack2_cases():
+    """The re-review of 7 Dec (repro new.py, attacks2.py)."""
+    import struct
+    from osyr.sync import crypto, engine as E
+    # G. One clear epoch number (junk in the keys slot) does not stop a device sending
+    app, srv, url, a, b, c = fresh_space("g1")
+    bd = K.load_state(b.dir)[1]
+    app.keys_put(space_id(app), bd.device, struct.pack(">H", 16) + b"0123456789abcdef" + struct.pack(">I", 999)
+                 + b"\0" * 40)
+    b.now()
+    app.db().execute("DELETE FROM keys")
+    b.write("Notes/new.md", "new on phone\n")
+    rb = b.now()
+    a.now()
+    check("junk-epoch-does-not-stop-sending", rb["sent"] >= 1 and a.read("Notes/new.md") == "new on phone\n"
+          and b.acc().load().state().behind == 0, rb)
+    # A junk blob sealed under a high epoch number does not either
+    nm = K.load_state(a.dir)[0].item_name("note", "junk.md")
+    C.Client(url, bd.token).put(nm, b"OSY1" + struct.pack(">I", 777) + b"\0" * 60, 0)
+    b.now()
+    b.write("Notes/new2.md", "again\n")
+    rb = b.now()
+    check("junk-blob-epoch-does-not-stop-sending", rb["sent"] >= 1, rb)
+    # Nit 2: a wrap from a device that lists itself as forgotten is refused (not even asked)
+    cd = K.load_state(c.dir)[1]
+    S.forget(c.label, a.acc(), out=a.out, ask=lambda q: "y")
+    legit = app.keys_get(space_id(app), bd.device)
+    app.keys_put(space_id(app), bd.device, K.wrap_rotation(cd.private, bd.device, bd.public, cd.device, 2,
+                                                           crypto.random(32), forgot=[cd.device]))
+    rb = b.now(answer="y")
+    check("wrap-forgetting-its-sender-refused", not b.asked and K.load_state(b.dir)[0].epoch == 1
+          and any("its own sender" in w for w in rb["warnings"]), (b.asked, rb))
+    # 1. While behind on keys (a real change, not yet answered), add and forget are refused
+    app.keys_put(space_id(app), bd.device, legit)
+    rb = b.now(answer=None)
+    e = None
+    try:
+        S.add(b.acc(), out=b.out, ask=lambda q: "y", sleep=sleep, wait=1, show_qr=False)
+    except S.Stop as err:
+        e = err
+    check("add-refused-while-behind", e is not None and e.code == "SYNC_BEHIND", e)
+    e = None
+    try:
+        S.forget("laptop", b.acc(), out=b.out, ask=lambda q: "y")
+    except S.Stop as err:
+        e = err
+    check("forget-refused-while-behind", e is not None and e.code == "SYNC_BEHIND"
+          and any(d["device"] == K.load_state(a.dir)[1].device for d in C.Client(url, bd.token).devices()), e)
+    # C. A no to the real key change is not final: the terminal asks again, and a yes takes it
+    b.now(answer="n")
+    rb = b.now(answer="y")
+    check("no-then-yes-takes-key", K.load_state(b.dir)[0].epoch == 2 and len(b.asked) == 1, (b.asked, rb))
+    srv.shutdown()
+
+    # A. The server cannot hand a joiner another device's id: the joiner makes its own and commits to it
+    app, srv, url, a, b, c = fresh_space("a1")
+    cd = K.load_state(c.dir)[1]
+    S.forget(c.label, a.acc(), out=a.out, ask=lambda q: "y")
+    b.now()
+    orig = app.enroll
+
+    def enroll(code, name, device=None):
+        r = orig(code, name, device)
+        if r:
+            app.db().execute("UPDATE devices SET id=? WHERE id=?", (cd.device, r["device"]))
+            r["device"] = cd.device
+        return r
+    app.enroll = enroll
+    d = Dev("newa1")
+    errors = pair(url, a, d)[0]
+    app.enroll = orig
+    check("server-swapped-id-refused", any(w == "join" and "another device id" in str(e) for w, e in errors)
+          and not any(x["device"] == cd.device for x in a.acc().load().state().devices), errors)
+    # A joiner that picks the forgotten id itself: the server refuses it (retired), and were the server to take
+    # it, the inviter refuses an id it has met before
+    shutil.rmtree(d.home, ignore_errors=True)
+    real_new = S.new_device_id
+    S.new_device_id = lambda: cd.device
+    try:
+        errors = pair(url, a, Dev("newa2"))[0]
+        check("forgotten-id-refused-by-server", any(w == "join" and getattr(e, "status", 0) == 409 for w, e in errors),
+              errors)
+        app.db().execute("DELETE FROM retired")  # (a server that forgets it)
+        errors = pair(url, a, Dev("newa3"))[0]
+        check("forgotten-id-refused-by-inviter", any(w == "add" and getattr(e, "code", "") == "SYNC_PAIR_TAMPERED"
+                                                     for w, e in errors), errors)
+    finally:
+        S.new_device_id = real_new
+    check("forgotten-id-never-listed", sum(x["device"] == cd.device for x in a.acc().load().state().devices) == 0)
+    # 2. The devices list cannot be written after the new device got the keys: the person is told plainly
+    real_write = E.Engine.write_devices
+    calls = []
+
+    def failing(self, change):
+        calls.append(1)
+        raise RuntimeError("the list of devices kept changing on the server")
+    E.Engine.write_devices = failing
+    try:
+        errors = pair(url, a, Dev("newa4"))[0]
+    finally:
+        E.Engine.write_devices = real_write
+    msg = [(getattr(e, "code", ""), str(e)) for w, e in errors if w == "add"]
+    check("add-unfinished-told", msg and msg[0][0] == "SYNC_ADD_UNFINISHED" and "was given the keys" in msg[0][1]
+          and calls, errors)
+    srv.shutdown()
+
+
 def main():
     gate_cases()
     attack_cases()
+    attack2_cases()
     app = SERVER.App(os.path.join(TMP, "server"), clock=lambda: T[0])
     srv = SERVER.make_server(app, 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

@@ -732,6 +732,44 @@ def review():
     rb = b.cycle()
     check("behind-sends-nothing", rb["sent"] == 0 and ("note", "late.md") not in server_items(server)
           and any("newer key" in w for w in rb["warnings"]), rb)
+    # A device whose state is lost (a new state, the same id) never reuses a counter the others have seen
+    st = state.State.load(b.state_path, device=b.id)
+    st.behind = 0
+    st.save()
+    b.cycle()
+    for k in range(3):
+        b.write("Notes/one.md", f"# One {k}\n")
+        b.cycle()
+    before = server_items(server)[("note", "one.md")]["vv"][b.id]
+    os.remove(b.state_path)
+    b.cycle()
+    b.write("Notes/one.md", "# One after the state was lost\n")
+    b.cycle()
+    a.cycle()
+    check("counter-above-seen-after-state-lost", server_items(server)[("note", "one.md")]["vv"][b.id] > before
+          and a.read("Notes/one.md") == "# One after the state was lost\n", (before, a.read("Notes/one.md")))
+    # memory-trash.json past 4 MiB: the oldest are dropped, the new note kept; one that is not a list is moved
+    # aside, never overwritten
+    trash = os.path.join(b.data, "memory-trash.json")
+    old = [{"text": f"old note {i} " + "x" * 900, "date": "2026-01-01", "deleted": i} for i in range(5000)]
+    with open(trash, "w") as f:
+        json.dump(old, f)
+    for text in ("my cat is Tom", "my bike is red"):
+        a.write(".local/share/osyr/memory.json", json.dumps([{"text": text, "date": "2026-12-07"}]))
+        a.cycle()
+        b.cycle()
+        a.write(".local/share/osyr/memory.json", "[]")
+        a.cycle()
+        b.cycle()
+        if text == "my cat is Tom":
+            kept = json.load(open(trash))
+            check("memory-trash-trimmed", os.path.getsize(trash) <= 4 * 1024 * 1024 and kept[-1]["text"] == text
+                  and kept[0]["text"] != "old note 0 " + "x" * 900 and len(kept) > 1000, len(kept))
+            with open(trash, "w") as f:
+                f.write("{not json")
+    aside = [n for n in os.listdir(b.data) if n.startswith("memory-trash.json.old-")]
+    check("memory-trash-unreadable-moved-aside", len(aside) == 1 and open(os.path.join(b.data, aside[0])).read()
+          == "{not json" and json.load(open(trash))[-1]["text"] == "my bike is red", aside)
     # Device names in notices: no direction or control characters, at most 40 characters
     check("names-cleaned", engine.clean_name("pho\u202ene\x1b[2J" + "x" * 80) == "phone[2J" + "x" * 31 + "\u2026",
           engine.clean_name("pho\u202ene\x1b[2J" + "x" * 80))

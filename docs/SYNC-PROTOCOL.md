@@ -66,7 +66,9 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
   trying keys until they do (6 digits alone fall to about a million tries, seconds of work).
   1. A: `POST /v1/invite` → code (8 letters, 10 minutes). A shows the server URL and the code (text and QR).
      A posts nothing yet.
-  2. B: `POST /v1/enroll` with the code → token and device id B; B makes its key pair and puts in slot `b_commit`
+  2. B makes its device id B itself (16 random hex) and its key pair; `POST /v1/enroll` with the code and B
+     (the server only stores the id: one already in use, or ever forgotten, is 409; an answer with another id
+     stops B) → token; B puts in slot `b_commit`
      `commit(b_pub, B) = sha256(b"osyr-sync commit v2" || len(B) (2 bytes) || B || b_pub)` (32 bytes): its key
      and its id are fixed now. Not `b_pub` yet.
   3. A: reads `b_commit` (waits until it is there), keeps it, makes a key pair **for this pairing only** and
@@ -74,8 +76,8 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
      showed that one to the server, which could then grind a `b_pub` whose digits match, about 10^6 tries.)
   4. B: reads `a_pub` and A's id, and only then puts `b_pub || B` in slot `b_pub`.
   5. A: reads `b_pub` and B; it stops the pairing (the server changed a key or a device) if `check_commit`
-     fails, if `b_commit` changed, if B is a device it already knows (itself or one in its `devices`), or if B
-     is not in the server's device list.
+     fails, if `b_commit` changed, if B is an id it has met before (itself, one in its `devices`, one forgotten,
+     or any id in a stored version vector), or if B is not in the server's device list.
   6. Both show the **check digits**: 6 digits from
      `sha256(b"osyr-sync check v2" || len(A) || A || a_pub || len(B) || B || b_pub)` (first 4 bytes, big endian,
      mod 10^6, zero-padded), each with the keys and ids it has. The person sees they are the same on both
@@ -85,7 +87,9 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
      (`POST /v1/devices/B/confirm`) and adds B, with `b_pub`, to the `devices` item. B opens the wrap.
   8. B syncs nothing until the `devices` item lists B with its own public key (until then the server could have
      handed it into someone else's space).
-  Stopped any other way (a no, a timeout, Ctrl+C), A forgets B on the server; a joiner that never said who it is
+  If the `devices` item cannot be written after the wrap, A says plainly that B holds the keys and is not
+  listed (forget it, or forget and add it again). Stopped any other way before the wrap (a no, a timeout,
+  Ctrl+C), A forgets B on the server; a joiner that never said who it is
   stays unconfirmed (pairing rights only) and the server drops it 30 minutes after the invite.
 - **Forgetting a device** D (from device A): `DELETE /v1/devices/D` (the server refuses D at once); A makes a new
   `K'` with epoch+1, and for each other device X in `devices`: `PUT /v1/keys/X` =
@@ -99,12 +103,17 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
   itself, or one it knows as forgotten is refused), and opens the wrap with its private key; an epoch below the
   one it knows is ignored. A wrap that names no forgotten device, or names this one, is refused. Then the
   **person's yes**: "'A' forgot 'D' and sends a new key. Accept it?" — asked by `osyr sync now` in a terminal;
-  the timer cannot ask, so it only warns and waits (and sends nothing meanwhile). A no is remembered for that
-  wrap. The devices named in `forgot` are kept as forgotten: never a sender again. Two different keys for one
+  the timer cannot ask, so it only warns and waits (and sends nothing meanwhile). A no is remembered only for
+  the timer's notice: the next `osyr sync now` in a terminal asks again. A wrap whose sender is in its own
+  `forgot` list is refused. The devices named in `forgot` are kept as forgotten: never a sender again. Two different keys for one
   epoch raise an alarm and change nothing. (A forgotten device still holds the old `K` and, with the server's
   help, could put a wrap of its own; the yes, with its name in the question, is the guard.)
-- **A device behind**: a device that sees a wrap or a blob with an epoch above its own sends nothing (its changes
-  wait) until it has that key: it would otherwise keep sealing with the key the forgotten device has.
+- **A device behind**: a device holding an opened (authenticated) wrap from a listed device with an epoch above
+  its own sends nothing (its changes wait), and refuses `add` and `forget`, until it takes that key: it would
+  otherwise keep sealing with the key the forgotten device has. Recomputed every cycle; a clear epoch number
+  (a keys slot's header, a blob's header) never counts.
+- **Counters**: a device's counter is raised above any value of its own id seen in an item, so a device whose
+  state was lost never reuses a counter.
 - **Known limit**: the name key does not rotate, so a forgotten device can still compute item names. That tells it
   only which items exist (metadata, not content), and only if it could still see the server's list, which its
   refused token stops; the server sees the same names anyway.
@@ -160,7 +169,7 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 
 | Call | Body / answer |
 |---|---|
-| `POST /v1/enroll` | `{code, name}` → `{space, device, token}`. The code is one-time: a setup code (from `add-space`, 16 letters, 7 days) or an invite (8 letters, 10 minutes). Wrong codes: 5 per minute per address, then 429 |
+| `POST /v1/enroll` | `{code, name, device}` → `{space, device, token}`; `device` is the 16-hex id the device made (optional for old clients: then the server makes one); taken now or ever forgotten: 409. The code is one-time: a setup code (from `add-space`, 16 letters, 7 days) or an invite (8 letters, 10 minutes). Wrong codes: 5 per minute per address, then 429 |
 | `POST /v1/invite` | → `{code, expires}` |
 | `PUT /v1/pairing/<slot>` / `GET`, header `X-Pair-Code: <invite code>` | slots `a_pub`, `b_pub`, `wrap` (≤ 4 KiB each) and `b_commit` (≤ 64 bytes; the server only stores it); only the inviter's and the enrolled joiner's tokens, both may read all, only the inviter writes `a_pub` and `wrap`, only the joiner writes `b_pub` and `b_commit` (403 otherwise); in the order of section 2; **write-once**: a second PUT to a filled slot is 409; gone 30 minutes after the invite |
 | `GET /v1/devices` | → `[{device, name, created, last_seen}]` |
@@ -275,7 +284,7 @@ The invite code travels in a header, so Apache's access log does not hold it. An
   server's word alone: it never deletes local data; the device sends the item again. A copy changed meanwhile is
   sent again (an edit beats a deletion). What a deletion takes away is kept: notes and documents in their
   `.trash`, conversations in `chats/.trash/`, memory notes in `memory-trash.json` (0600, never read by the
-  assistant).
+  assistant; over 4 MiB the oldest are dropped; one that is not a list is moved aside, never overwritten).
 - **Never a deletion**: a file that is there but not read (over 47 MiB, unreadable, not a regular file) is
   skipped with a warning and never taken as deleted on the other devices.
 - **Missing items**: each device keeps a `manifest` item (id = its device) listing `name → its own counter` of
