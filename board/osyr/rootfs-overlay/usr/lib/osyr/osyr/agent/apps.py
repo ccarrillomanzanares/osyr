@@ -136,11 +136,14 @@ class Applications:
         found = [self.spelled(v[0], v[1]) for n, v in self.tools.items() if v[1] == name and n not in self.open_world]
         return " (" + ", ".join(found) + ")" if found else ""
 
-    def prompt_text(self):
+    def prompt_text(self, phone=False):
         """The system prompt's paragraph about the applications ('' without any). Its wording is the
-        laptop's: it names the files tools, write, the shell and look, which the laptop's chat has."""
+        laptop's: it names the files tools, write, the shell, look and OSYR's help, which the laptop's chat
+        has. phone=True leaves those sentences out (the phone has none of them) and keeps the rest word for
+        word."""
         if not self:
             return ""
+        laptop = not phone
         # (The order of these sentences is measured, 4 Dec 2026: with the one about files moved to the end, the 4B
         # read a note out when asked to show it and the 35B looked in the notes for a list kept in a file.)
         return (
@@ -151,20 +154,25 @@ class Applications:
              if not self.one else
              " Each of the user's applications has a tool named after it (" + ", ".join(sorted(self.one))
              + "): give it the action and that action's values.") + " The user never opens an "
-            "application: they dictate and you do the work with its tools, like a secretary. What an application "
-            "keeps is never read or changed with the files commands, write, the shell or look. But a file or a "
-            "folder the user names (Documents/list.txt, 'the file ...', 'a document', 'somewhere in my files') is "
-            "not an application's: work on it with the files tools (files_find, files_list, files_read), write, edit and the shell, as always, and "
-            "do not look for it in the applications. For what the user asks you to note or write down, or to put "
+            "application: they dictate and you do the work with its tools, like a secretary."
+            + (" What an application "
+               "keeps is never read or changed with the files commands, write, the shell or look. But a file or a "
+               "folder the user names (Documents/list.txt, 'the file ...', 'a document', 'somewhere in my files') is "
+               "not an application's: work on it with the files tools (files_find, files_list, files_read), write, edit and the shell, as always, and "
+               "do not look for it in the applications." if laptop else "")
+            + " For what the user asks you to note or write down, or to put "
             "on a list, when they name no file, use the application that keeps it, in their own words; the "
             "remember tool is only for 'remember that ...'. For something of the user's that you do not know (a "
             "number, a code, a date, an appointment, anything they may have written down), when they name no "
-            "file, search the applications first" + self.tools_for("find") + ": never the shell or look, and do not "
+            "file, search the applications first" + self.tools_for("find") + (": never the shell or look," if laptop else ",")
+            + " and do not "
             "say you do not know before searching. When they ask to see something of an application, or that you "
             "show it or open it, put it on their screen" + self.tools_for("show") + ": telling it is not showing it. "
-            "When they ask what it says, tell it in words. When they ask about the applications themselves "
-            "(what they are, what Falken is, what you can do with them), that is OSYR's help, not something of "
-            "theirs to search for: osyr doc falken." + "".join(" " + n for n in self.notes))
+            "When they ask what it says, tell it in words."
+            + (" When they ask about the applications themselves "
+               "(what they are, what Falken is, what you can do with them), that is OSYR's help, not something of "
+               "theirs to search for: osyr doc falken." if laptop else "")
+            + "".join(" " + n for n in self.notes))
 
     def apps_named(self, text):
         """The applications whose name the user wrote ('the agenda', 'my notes')."""

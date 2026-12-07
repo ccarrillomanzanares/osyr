@@ -115,6 +115,9 @@ class Session:
         self.applications = set()  # (application, provider) a remote provider may read in this conversation (F.6)
         self.withheld = set()      # and those the person said no to
         self.warm = None        # thread that prepares the fixed prompt in the model
+        # the conversation's name, for the applications' log ("undo" takes back only what it did); the
+        # laptop's chat names it itself (OSYR_CHAT_SESSION, its saved file)
+        self.name = time.strftime("%Y%m%d-%H%M%S") + ".json"
         self.start_warm()
 
     def start_warm(self):
@@ -134,6 +137,7 @@ class Session:
     def clear(self):
         """A new conversation: no application open, nothing read from outside, and the remote
         provider asked again (F.6)."""
+        self.name = time.strftime("%Y%m%d-%H%M%S") + ".json"
         self.open_apps.clear()
         self.tainted = False
         self.applications, self.withheld = set(), set()
@@ -143,6 +147,11 @@ class Session:
 
 class Agent:
     """One agent: its applications, its tools, its system prompt and the UI it asks through.
+
+    One process serves one conversation at a time: an application's call is given the person's words
+    and the conversation's name through this process's environment (FALKEN_REQUEST, FALKEN_TYPED,
+    OSYR_CHAT_SESSION, OSYR_CHAT_REMOTE), as osyr-chat has always done. Two conversations at once need
+    two processes.
 
     ui        the UI (ui.py) every line and question goes through
     apps      the applications as tools (apps.Applications)
@@ -161,6 +170,7 @@ class Agent:
         self.system = system
         self.tools = tools if tools is not None else list(self.apps.definitions)
         self.handlers = {"remember": self.remember, **(handlers or {})}
+        self.uncut = set()  # handlers whose text is not cut to tool_output (they cut it themselves)
         self.max_reply, self.history_share = max_reply, history_share
         self.max_steps, self.max_repeats, self.tool_output = max_steps, max_repeats, tool_output
         # The benchmark fixes the sampling (temperature 0 and a seed); nobody else sets these
@@ -753,7 +763,10 @@ class Agent:
         (the application did not answer). Here the Falken host is called in this same process, with
         what application_env gives it; the laptop runs the osyr command instead (osyr-chat)."""
         env = self.application_env(sess) if sess is not None else dict(os.environ)
-        keys = ("FALKEN_REQUEST", "FALKEN_TYPED")
+        # (the conversation: "undo" takes back only what it did, as on the laptop, whose chat names it)
+        if getattr(sess, "name", None):
+            env[memory.SESSION_ENV] = os.path.basename(sess.name)
+        keys = ("FALKEN_REQUEST", "FALKEN_TYPED", memory.SESSION_ENV)
         saved = {k: os.environ.get(k) for k in keys}
         try:
             for k in keys:
@@ -789,7 +802,8 @@ class Agent:
     def remember(self, args, sess):
         """The remember tool where there is no osyr command (the laptop runs 'osyr memory add'): the
         same checks, in this process. In a tainted turn it is asked first (1.3), and with a remote
-        provider the note itself asks (memory.add)."""
+        provider the note itself asks (memory.add). Otherwise nothing is asked, as on the laptop, where
+        'memory add' is among the commands that run without a question (osyr-chat, READ_ONLY)."""
         import argparse
         text = str((args or {}).get("text") or "").strip()
         if not text:
@@ -831,6 +845,22 @@ class Agent:
             return out
         tail = ' … "note": ' + json.dumps(OUTSIDE_NOTE) + "}"
         return json.dumps(res, ensure_ascii=False)[:limit - len(tail)] + tail
+
+    def handed(self, name, text, sess):
+        """A handler's own text for the model, through the same door as every result: sealed (a
+        confirmation's token never goes), marked and tainting when an application answered, and cut to
+        tool_output (unless the handler is in self.uncut: it cut its result itself, as the clipboard)."""
+        try:
+            res = json.loads(text)
+        except ValueError:
+            res = None
+        came = getattr(sess, "from_app", None)
+        if isinstance(res, dict) and (sealed(res) is not res or (came and falken_outside(*came) and "note" not in res)):
+            return self.to_model(res, sess, None if name in self.uncut else ...)
+        # (cut JSON: a quote inside one of its texts is escaped, so these are its own keys, never a text's)
+        if res is None and ('"code": "CONFIRM_REQUIRED"' in text or '"confirm": "' in text):
+            return self.to_model({"code": "CONFIRM_REQUIRED"}, sess)
+        return text if name in self.uncut else text[:self.tool_output]
 
     def run_tool(self, call, sess):
         """One tool call. A "no" is final for the rest of the turn: the same call is not
@@ -879,8 +909,8 @@ class Agent:
         handler = self.handlers.get(name)
         if handler is not None:
             res = handler(args, sess)
-            if isinstance(res, str):  # (the handler made the model's text itself)
-                return res
+            if isinstance(res, str):  # (the handler made the model's text itself: it goes through the same door)
+                return self.handed(name, res, sess)
         elif name in self.apps.stubs:
             app = self.apps.stubs[name]
             sess.open_apps.add(app)

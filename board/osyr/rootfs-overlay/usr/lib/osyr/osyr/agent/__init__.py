@@ -23,4 +23,4 @@ the phone's included. Paths come from HOME and the XDG variables, as the rest of
 from .apps import Applications, one_tool  # noqa: F401
 from .core import Agent, Context, Session, remember_tool  # noqa: F401
 from .rules import OUTSIDE_NOTE, declined, falken_outside, sealed  # noqa: F401
-from .ui import UI  # noqa: F401
+from .ui import UI, clean  # noqa: F401

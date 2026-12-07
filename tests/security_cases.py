@@ -312,7 +312,7 @@ def sudoers_cases():
     # Python programs use security.SUDO, shell scripts /usr/bin/sudo. Sentences shown to the
     # person ("Run: sudo osyr ...") and the commands the model types are not calls.
     bare = []
-    for sub in ("usr/bin", "usr/lib/osyr", "usr/lib/osyr/osyr"):
+    for sub in ("usr/bin", "usr/lib/osyr", "usr/lib/osyr/osyr", "usr/lib/osyr/osyr/agent"):
         for name in sorted(os.listdir(os.path.join(OVERLAY, sub))):
             path = os.path.join(OVERLAY, sub, name)
             if not os.path.isfile(path) or name == "shellguard.py":  # (the classifier reads words, it starts nothing)

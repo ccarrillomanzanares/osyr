@@ -186,7 +186,10 @@ about them; `rules.py` holds what needs nobody to ask (outside content, a capabi
 `core.py` has `Agent` (a turn, the provider requests, an application's call with who is asked, the remote
 provider's consent, the digest), `Session` and `Context`; `ui.py` is the one interface through which the core
 says a line or asks a question (`say`, `text`, `ask`, `ask_yes`, `event`): it never prints nor reads a key, and
-it imports without a terminal. `osyr-chat` uses it with its terminal as the UI (the same texts and prompts as
+it imports without a terminal. Every string it hands the UI may carry model or outside text, so a UI
+`clean()`s it (the same function `osyr-chat` uses). One process serves one conversation at a time (the
+applications get its name and the person's words through the environment); `prompt_text(phone=True)` is the
+applications' paragraph without the laptop's files tools, shell, look and help. `osyr-chat` uses it with its terminal as the UI (the same texts and prompts as
 before) and adds what only the laptop has as the agent's handlers and hooks: the osyr command, the shell, write
 and edit, the files tools, the clipboard, look, `ask_server`, sudo, its log, voice and saved conversations. The
 phone's app (osyr-mobile, decision D1) uses the same core with its own UI, the applications' tools, `remember`

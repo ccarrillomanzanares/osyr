@@ -20,7 +20,6 @@ import re
 # "n" included: the image's own file is the only one read (it must come before the import)
 os.environ["INPUTRC"] = "/etc/osyr/inputrc"
 import builtins
-import unicodedata
 import readline  # noqa: F401  (history and line editing in input())
 import shlex
 import shutil
@@ -474,23 +473,9 @@ DIM, RESET = "\033[2m", "\033[0m"
 # name of a wifi network or a window): the characters that move the cursor, erase lines or turn the
 # writing direction would let it show one command and run another. None of them reaches the
 # terminal; each is shown as a mark. A line break and a tab stay.
-MARK = "\ufffd"
+MARK = agent.ui.MARK
 _OWN = re.compile("(" + re.escape(DIM) + "|" + re.escape(RESET) + ")")
-
-
-def clean(text):
-    """The text without characters that drive the terminal (control, direction, invisible)."""
-    out = []
-    for c in str(text):
-        if c in "\n\t":
-            out.append(c)
-            continue
-        kind = unicodedata.category(c)
-        if kind in ("Cc", "Zl", "Zp") or (kind == "Cf" and c != "\u200d"):  # (U+200D joins emoji)
-            out.append(MARK if kind != "Cf" else "")
-        else:
-            out.append(c)
-    return "".join(out)
+clean = agent.ui.clean  # the text without characters that drive the terminal (one copy, the phone's too)
 
 
 def screen(text):
@@ -1450,6 +1435,7 @@ def tool_ask_server(args, sess):
 
 AGENT.handlers.update({"osyr": tool_osyr, "clipboard": tool_clipboard, "remember": tool_remember,
                        "look": tool_look, "ask_server": tool_ask_server})
+AGENT.uncut.add("clipboard")  # (its text is cut to CLIP_MAX by run_clipboard, not to TOOL_OUTPUT)
 if SHELL:
     AGENT.handlers["shell"] = tool_shell
 if WRITE:

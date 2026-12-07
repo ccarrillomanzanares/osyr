@@ -160,6 +160,32 @@ def core_cases(check):
     sess.seen, sess.repeats, sess.refused = {}, 0, set()
     check("core-handler", json.loads(me.run_tool({"name": "clock", "arguments": "{}"}, sess))["data"] == {"time": "12:00"})
     check("core-unknown-tool", json.loads(me.run_tool({"name": "shell", "arguments": "{}"}, sess))["code"] == "UNKNOWN_TOOL")
+    # A handler's own text goes through the same door: sealed, and cut unless it says it cut it itself
+    me.handlers["token"] = lambda args, sess: json.dumps({"ok": False, "code": "CONFIRM_REQUIRED", "confirm": "abc123"})
+    out = me.run_tool({"name": "token", "arguments": "{}"}, sess)
+    check("core-handler-text-sealed", "abc123" not in out and json.loads(out)["code"] == "CONFIRM_FAILED", out)
+    me.handlers["long"] = lambda args, sess: json.dumps({"ok": True, "data": {"text": "x" * 9000}})
+    check("core-handler-text-cut", len(me.run_tool({"name": "long", "arguments": "{}"}, sess)) == me.tool_output)
+    me.uncut.add("long")
+    check("core-handler-text-uncut", len(me.run_tool({"name": "long", "arguments": '{"again": 1}'}, sess)) > 9000)
+    # What the UI is given can carry outside text: clean() takes out what drives a terminal or hides text
+    check("core-clean", agent.clean("a\x1b[2Jb\u202ec\nd\u200dé") == "a\ufffd[2Jbc\nd\u200dé", agent.clean("a\x1b[2Jb"))
+    # The phone's wording leaves out the laptop's tools and keeps the rest
+    named = agent.Applications("named")
+    phone, laptop = named.prompt_text(phone=True), named.prompt_text()
+    check("core-phone-wording", not any(w in phone for w in ("shell", "look", "files_find", "osyr doc", "write,"))
+          and "like a secretary." in phone and "do not say you do not know before searching" in phone
+          and len(phone) < len(laptop) and phone.endswith(laptop[-200:]), phone[:400])
+    # Each conversation has its name: "undo" in another one does not take back this one's change
+    first = play([("", [tool("notes_create", title="trip", text="- passport")]), ("Done.", [])])[3]
+    other = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+    other.name = "other-" + other.name
+    results, ui, _, _ = play([("", [tool("notes_undo")]), ("Ok.", [])], sess=other)
+    check("core-undo-is-this-conversations", first.name != other.name and not results[0].get("ok")
+          and os.path.exists(os.path.join(home, "Notes", "trip.md")), results)
+    results, ui, _, _ = play([("", [tool("notes_undo")]), ("Ok.", [])], answers=["yes"], sess=first)
+    check("core-undo-in-its-conversation", results[0].get("ok") and not os.path.exists(os.path.join(home, "Notes", "trip.md")),
+          results)
 
 
 # --- The same as before (AGENT_BASELINE) ---------------------------------------------------------

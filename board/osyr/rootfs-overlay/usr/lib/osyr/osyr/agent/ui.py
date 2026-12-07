@@ -1,7 +1,34 @@
 """What the agent's core needs from whoever shows the chat: the terminal of the laptop (osyr-chat) or
 the phone's screen. The core never prints and never reads a key itself; every line it says and every
 question it asks goes through one of these.
+
+Every string the core gives to say, text, ask and ask_yes can carry text the model wrote or that came
+from outside (a note's title, a mail's subject, a web page, the name of a wifi network): clean() it before
+it is drawn. On a terminal a control character can move the cursor or erase a line, and a direction mark
+can show one command and run another; on a screen, an invisible or reversed text can mislead the same way.
 """
+import unicodedata
+
+# What is shown comes in part from outside: the characters that move the cursor, erase lines or turn the
+# writing direction would let it show one command and run another. None of them is shown; each is a mark.
+# A line break and a tab stay.
+MARK = "\ufffd"
+
+
+def clean(text):
+    """The text without characters that drive a terminal or hide what is written (control, direction,
+    invisible). osyr-chat cleans everything it writes with it; a UI on another screen does the same."""
+    out = []
+    for c in str(text):
+        if c in "\n\t":
+            out.append(c)
+            continue
+        kind = unicodedata.category(c)
+        if kind in ("Cc", "Zl", "Zp") or (kind == "Cf" and c != "\u200d"):  # (U+200D joins emoji)
+            out.append(MARK if kind != "Cf" else "")
+        else:
+            out.append(c)
+    return "".join(out)
 
 
 class UI:
