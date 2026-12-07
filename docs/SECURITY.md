@@ -321,14 +321,16 @@ the assistant's own echo) cannot say yes.
 
 What is heard in conversation mode is not taken for the person's own words (review of 7 Dec 2026): the microphone
 hears a video, music, a podcast, another person in the room, or OSYR's own voice reading a hostile mail. A heard
-utterance is answered like a question, but (`turn(heard=True)` in `osyr-chat`) it does not clear the taint of outside
-content left by the previous turn (1.2, F.5), and its words are not added to what the person said or typed: an
+utterance is answered like a question, but (`turn(heard=True)` in `osyr-chat`) the turn starts tainted, as if it
+had read outside content (1.2, F.5: what would then ask asks), no saved "always" counts in it (`saved_rules()`:
+shell, files, osyr commands, an application's data to a remote provider, the handover), heard text is never a
+chat command (a leading `/` is dropped and the words go to the model), and its words are not added to what the
+person said or typed: an
 address only heard is not one Mail sends to (`FALKEN_TYPED`; a known one still is), a site or name heard is asked about before
 it is opened or looked up (as `/look` heard asks before the screen goes to a remote provider). Without a key,
 voice can ask, chat, and run what runs without a question; it cannot confirm anything, and it does not count as
 having typed an address or a site. What its own speaker said in the last 6 seconds and comes back through the
-microphone (most of the words, in order) is dropped as an echo. Residual: a heard turn that follows an untainted
-one starts untainted, so a saved "always" still counts in it (it does for anything typed too).
+microphone (most of the words, in order) is dropped as an echo.
 
 The voice's text never reaches eSpeak or Piper as an option: eSpeak reads it from stdin, Piper (sherpa-onnx) gets
 it as the last argument, and no piece starts with a dash (a sentence cut at a comma could start with

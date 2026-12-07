@@ -1310,6 +1310,15 @@ def _ask_yes(question):
         return False
 
 
+HEARD_TURN = False  # the turn running came from the microphone in conversation mode (see turn())
+
+
+def saved_rules():
+    """The saved "always" permissions that count now: none in a heard turn (the microphone hears the
+    room, not only the person: whatever it heard asks, as for the first time)."""
+    return [] if HEARD_TURN else oshell.load()
+
+
 def ask(question, always=None):
     """Yes, always or no. Returns (answer, text): answer is "yes", "always" or "no";
     text is what the person typed instead of an answer (what to do instead), for the
@@ -1366,7 +1375,7 @@ def run_shell(command, sess, timeout=None):
                 "USER_ONLY": "Do not run it and do not try another way. If the problem is worth "
                              "reporting, tell the user to type /report in this chat."}.get(code)
         return {"ok": False, "code": code, "data": {"reason": g["reason"]}, "hint": hint}
-    rules = oshell.load()
+    rules = saved_rules()
     # A file's content going to a remote provider: ask first, as with osyr files read
     if not sess.provider["local"]:
         for path in g["reads"]:
@@ -1438,7 +1447,7 @@ def run_write(kind, args, sess):
         print(f"{DIM}  {line[:160]}{RESET}")
     where = edits.short(plan["path"])
     answer = "rule"
-    if not edits.allowed_by(oshell.load(), plan):
+    if not edits.allowed_by(saved_rules(), plan):
         if plan["root"]:
             print(f"{DIM}  as administrator: your password may be asked{RESET}")
         verb = "Change" if plan["exists"] else "Create"
@@ -1749,7 +1758,7 @@ def application_allowed(application, sess):
     rule = {"falken": application, "provider": who}
     allowed = sess.__dict__.setdefault("applications", set())
     withheld = sess.__dict__.setdefault("withheld", set())
-    if (application, who) in allowed or rule in oshell.load():
+    if (application, who) in allowed or rule in saved_rules():
         return True
     if (application, who) in withheld:
         return False
@@ -2016,7 +2025,7 @@ def _run_osyr_args(args, sess=None, text=None):
             answer, said = ask(f"Run 'osyr {shown}'?")
             if answer == "no":
                 return declined("this command", said)
-        elif not any(r.get("osyr") == key for r in oshell.load()):
+        elif not any(r.get("osyr") == key for r in saved_rules()):
             answer, said = ask(f"Run 'osyr {shown}'?", {"osyr": key} if key else None)
             if answer == "no":
                 return declined("this command", said)
@@ -2253,7 +2262,7 @@ def run_ask_server(task, sess):
     host = urllib.parse.urlparse(p.get("url") or "").netloc
     rule = {"handover": p["name"]}
     print(f"{DIM}[ask_server: {task[:200]}]{RESET}")
-    if rule not in oshell.load():
+    if rule not in saved_rules():
         answer, said = ask(f"Hand this task to {p['name']} ({host})? The conversation leaves this computer.",
                            always=rule)
         if answer == "no":
@@ -2420,8 +2429,8 @@ def turn(messages, sess, text, spoken_lang=None, heard=False):
 
     heard=True: the words came from the microphone in conversation mode, which hears whatever
     sounds in the room (a video, a podcast, another person, OSYR's own voice reading a mail). They
-    are answered, but they are not the person's typed words: the turn does not clear the taint of
-    outside content, and they are not added to what the person said (sess.said: the names and sites
+    are answered, but they are not the person's typed words: the turn is tainted from its start (as
+    if it had read outside content), no saved "always" counts in it, and they are not added to what the person said (sess.said: the names and sites
     looked up or opened without asking) nor typed (FALKEN_TYPED: the addresses Mail sends to)."""
     messages.append({"role": "user", "content": text})
     # The conversation's name from its first question, before any tool runs: a change made in the
@@ -2438,16 +2447,21 @@ def turn(messages, sess, text, spoken_lang=None, heard=False):
     sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
     sess.looked = False  # the screen is looked at once per turn
     sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
-    if not heard:
-        sess.tainted = False  # outside content read in this turn (1.2): until the person's next message
+    # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
+    # starts tainted, as if it had read outside content: what would then ask asks, and no saved
+    # "always" counts in it, see saved_rules)
+    sess.tainted = bool(heard)
     sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
     home = (sess.provider, sess.ctx, sess.tools)
+    global HEARD_TURN
+    HEARD_TURN = bool(heard)
     t = talking()
     if t:
         t.begin_turn()
     try:
         _turn(messages, sess, spoken_lang)
     finally:
+        HEARD_TURN = False
         if t:
             t.end_turn()
         report_changes(sess)
@@ -2874,6 +2888,16 @@ def talk_pending():
     return True
 
 
+def heard_words(text):
+    """Heard text is never a chat command (/permissions, /clear, /ai...): a leading slash is dropped
+    and the words go to the model as words."""
+    slashes = r"^[\s/\\\uff0f\u2044\u2215]+"
+    words = re.sub(slashes, "", text or "")
+    if re.match(r"\s*[/\\\uff0f\u2044\u2215]", text or ""):
+        print(f"\n{DIM}[heard words starting with '/': taken as words, not as a command]{RESET}", end="")
+    return words.strip()
+
+
 def read_message():
     """The next message: (text, lang, how), how being "typed", "voice" (Super+Space, /voice) or
     "heard" (conversation mode). Raises TalkKey, EOFError, KeyboardInterrupt."""
@@ -2892,7 +2916,7 @@ def read_message():
         WAITING_INPUT = False
         if HEARD:
             text, lang = HEARD.pop(0)
-            return text, lang, "heard"
+            return heard_words(text), lang, "heard"
         text, lang = read_inbox()
         return text, lang, "voice"
     finally:

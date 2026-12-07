@@ -998,6 +998,14 @@ def review_cases():
     chat.HEARD[:] = [("abre evil.example", "es")]
     got = chat.read_message()
     check("chat-heard-is-marked", got == ("abre evil.example", "es", "heard"), got)
+    # heard text is never a chat command: the slash goes, the words stay
+    for heard_text, want in (("/permissions remove all", "permissions remove all"), (" /clear", "clear"),
+                             ("／exit", "exit"), ("/", ""), ("hola /tmp", "hola /tmp")):
+        chat.HEARD[:] = [(heard_text, "es")]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            got = chat.read_message()
+        check(f"chat-heard-not-a-command-{want or 'slash'}", got == (want, "es", "heard") and
+              (("taken as words" in out.getvalue()) == (heard_text != "hola /tmp")), (got, out.getvalue()))
     # ...and one queued just before the prompt wakes it (the flag is set before the queue is looked at)
     real_input = getattr(chat, "input", None)
 
