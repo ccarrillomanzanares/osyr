@@ -17,6 +17,9 @@ MAX_ANSWER = MAX_ITEM + 64 * 1024   # bytes read of any answer: an item, or a pa
 MAX_WAIT_429 = 120                  # seconds: a longer Retry-After is not waited out
 
 
+USER_AGENT = "osyr-sync/1"
+
+
 class SyncError(Exception):
     status = 0
 
@@ -111,6 +114,8 @@ class Client:
 
     def _call_once(self, method, path, body=None, headers=None, ctype=None, auth=True):
         h = dict(headers or {})
+        # A name of its own: Cloudflare in front of ccmai.org refuses urllib's default agent (error 1010)
+        h["User-Agent"] = USER_AGENT
         if auth:
             if not self.token:
                 raise Refused("no token: enroll first")
