@@ -531,6 +531,9 @@ CONVERT_PACKAGES = ("libreoffice-nogui", "fonts-liberation", "fonts-dejavu-core"
 CONVERT_TIMEOUT = int(os.environ.get("OSYR_CONVERT_TIMEOUT", "60"))   # seconds for one conversion
 CONVERT_MAX_IN = 100 * 1024 * 1024    # bytes of the file to convert
 CONVERT_MAX_OUT = 200 * 1024 * 1024   # bytes of what comes out
+CONVERT_MEMORY = "2g"                 # memory one conversion may use
+CONVERT_PIDS = 256                    # processes and threads in it
+CONVERT_OUT_TMPFS = "200m"            # the memory folder LibreOffice writes the result into
 CONVERT_MIN_FREE_MB = 1200            # free space asked before LibreOffice is installed
 # What can be asked for: LibreOffice's name of each format (its export filter)
 CONVERT_TO = {"pdf": "pdf", "odt": "odt", "ods": "ods", "odp": "odp", "docx": "docx:MS Word 2007 XML",
@@ -589,12 +592,16 @@ def convert_install():
 
 
 def convert_path(path, what):
-    """An absolute path inside the home and outside the hidden places, or BoxError."""
+    """An absolute path inside the home and outside the hidden places, the places read at login and the
+    system's, judged on where it really is (its folder's links followed; the last part itself is kept as
+    given, so that a link there is still seen as one), or BoxError."""
     full = os.path.abspath(os.path.expanduser(path))
-    h = home()
-    if not (full.startswith(h.rstrip("/") + "/")) or zones.hidden(full):
-        raise BoxError("CONVERT_NOT_ALLOWED", f"The {what} must be in your home folder, and not in a private place.",
-                       {what: path})
+    full = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
+    h = os.path.realpath(home())
+    if (not full.startswith(h.rstrip("/") + "/") or zones.hidden(full) or zones.login(full, h)
+            or zones.system(full)):
+        raise BoxError("CONVERT_NOT_ALLOWED", f"The {what} must be in your home folder, and not in a private place "
+                       "or one that is read when you log in.", {what: path})
     return full
 
 
@@ -624,9 +631,11 @@ def convert(args):
     if args.out:
         out = convert_path(args.out, "out")
         if os.path.isdir(out) and not os.path.islink(out):
-            out = os.path.join(out, os.path.splitext(os.path.basename(src))[0] + "." + fmt)
+            out = convert_path(os.path.join(out, os.path.splitext(os.path.basename(src))[0] + "." + fmt), "out")
     else:
         out = os.path.splitext(src)[0] + "." + fmt
+    if os.path.splitext(out)[1].lower() != "." + fmt:
+        raise BoxError("CONVERT_BAD_OUT", f"The result of --to {fmt} is a .{fmt} file: name it so.", {"out": args.out})
     if os.path.lexists(out):
         raise BoxError("CONVERT_EXISTS", "There is already a file with that name; nothing was overwritten.",
                        {"out": out})
@@ -655,11 +664,16 @@ def convert(args):
         cname = f"osyr-convert-{os.getpid()}-{int(time.time() * 1000) % 100000}"
         cmd = ["run", "--rm", "--name", cname, "--network=none", "--userns=keep-id", "--security-opt", "label=disable",
                "--security-opt", "no-new-privileges", "--cap-drop=all", "--read-only",
-               "--tmpfs", "/tmp:rw,size=256m,mode=1777", "-e", "HOME=/work/profile", "-e", "LC_ALL=C.UTF-8",
+               f"--memory={CONVERT_MEMORY}", f"--pids-limit={CONVERT_PIDS}",
+               "--tmpfs", "/tmp:rw,size=256m,mode=1777", "--tmpfs", f"/work/made:rw,size={CONVERT_OUT_TMPFS},mode=1777",
+               "-e", "HOME=/work/profile", "-e", "LC_ALL=C.UTF-8",
                "-v", f"{work}/in:/work/in:ro", "-v", f"{work}/out:/work/out", "-v", f"{work}/profile:/work/profile",
                "--workdir", "/work", CONVERT_IMAGE,
+               # LibreOffice writes into a small memory folder (what it makes cannot fill the disk); only
+               # the file it made is then copied out ($0 is soffice, the rest its words)
+               "sh", "-c", f'"$0" "$@" && cp /work/made/input.{fmt} /work/out/',
                "soffice", "-env:UserInstallation=file:///work/profile", "--headless", "--norestore", "--nolockcheck",
-               "--nodefault", "--nologo", "--convert-to", CONVERT_TO[fmt], "--outdir", "/work/out", f"/work/in/{name}"]
+               "--nodefault", "--nologo", "--convert-to", CONVERT_TO[fmt], "--outdir", "/work/made", f"/work/in/{name}"]
         t0 = time.monotonic()
         try:
             p = pm(*cmd, timeout=CONVERT_TIMEOUT)

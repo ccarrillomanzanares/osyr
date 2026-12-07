@@ -58,6 +58,17 @@ if ARGS[0] == "run" and "soffice" in ARGS:
     if os.path.exists(os.path.join(STATE, "convert-fail")):
         print("Error: source file could not be loaded", file=sys.stderr)
         sys.exit(1)
+    for flag in ("--memory=", "--pids-limit="):   # podman 5's spelling, as the image's podman takes them
+        if any(a.startswith(flag) for a in ARGS) and not any(
+                a.startswith(flag) and a[len(flag):].rstrip("kmg").isdigit() for a in ARGS):
+            print(f"Error: invalid {flag}", file=sys.stderr)
+            sys.exit(125)
+    outdir = ARGS[ARGS.index("--outdir") + 1]
+    if outdir != "/work/out":   # a memory folder: the command must copy the result out of it
+        tmpfs = [ARGS[i + 1].split(":")[0] for i, a in enumerate(ARGS[:-1]) if a == "--tmpfs"]
+        if outdir not in tmpfs or not any(f"cp {outdir}/" in a for a in ARGS):
+            print("Error: the result would be lost", file=sys.stderr)
+            sys.exit(1)
     fmt = ARGS[ARGS.index("--convert-to") + 1].split(":")[0]
     src = os.path.join(mounts["/work/in"], os.path.basename(ARGS[-1]))
     out = os.path.join(mounts["/work/out"], "input." + fmt)

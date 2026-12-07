@@ -90,14 +90,21 @@ it cannot and keeps the ODF.
 
 Built (7 Dec 2026), `osyr/box.py`: `osyr box convert FILE --to pdf|odt|ods|odp|docx|xlsx|pptx|csv|txt [--out PATH]
 [--json]` writes the result to `--out` (a file that must not exist, or a folder: `<name>.<format>` in it; default
-beside the file) and answers `data.output`; FILE and the result must be in the home and outside the hidden places,
+beside the file) and answers `data.output`; FILE and the result must be in the home and outside the hidden, login and system places,
 and FILE a regular file of an office kind, at most 100 MB. Failures: `CONVERT_NOT_INSTALLED` (hint: ask, then
 `osyr box convert --install`), `CONVERT_FAILED`, `CONVERT_TIMEOUT`, `CONVERT_EXISTS`, `CONVERT_NOT_ALLOWED`,
-`CONVERT_BAD_FORMAT`, `CONVERT_NO_FILE`, `CONVERT_TOO_BIG`, `BOX_NO_ENGINE`. `--install` makes the image
+`CONVERT_BAD_FORMAT`, `CONVERT_BAD_OUT`, `CONVERT_NO_FILE`, `CONVERT_TOO_BIG`, `BOX_NO_ENGINE`. `--install` makes the image
 `localhost/osyr-convert` once from the box's Debian (`libreoffice-nogui`, Liberation and DejaVu fonts,
 `--no-install-recommends`). Each conversion is `podman run --rm --network=none --userns=keep-id --cap-drop=all
---security-opt no-new-privileges --read-only` with only a copy of the file (`/work/in`, read-only), an empty
-`/work/out` and a fresh profile with macros off mounted. Checked on the VPS with docker in place of podman: an
+--security-opt no-new-privileges --read-only --memory=2g --pids-limit=256` with only a copy of the file
+(`/work/in`, read-only), an empty `/work/out` and a fresh profile with macros off mounted; LibreOffice writes into a
+200 MB memory folder (`/work/made`) and only the file it made is copied to `/work/out`. Fixes of 7 Dec 2026 (review):
+both paths are judged where they really are (folder links followed), the result may not go to a place read at
+login (`zones.login`: `~/.config/autostart`, `~/.bashrc`...) nor a system one, and its extension must be the
+format asked for (`CONVERT_BAD_OUT`). In Falken, export never writes over a file (a free name, `Letter (2).pdf`),
+undo of an export moves it to the trash only if it is a copy the application made and nobody changed (a hash
+of each one is kept in `~/Documents/.versions`), and no application changes a file while LibreOffice's lock
+file (`.~lock.<name>#`) is beside it; XML that is not UTF-8 is refused (a DOCTYPE in UTF-16 would pass the check). Checked on the VPS with docker in place of podman: an
 `.odt` becomes a PDF in about 1.5 s. The Falken applications call it through `$FALKEN_CONVERT` (default `osyr box
 convert`).
 

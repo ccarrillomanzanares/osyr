@@ -113,8 +113,11 @@ def commands():
     run = [c for c in calls if c[0] == "run" and "soffice" in c][-1]
     check("the conversion has no network and sees only a copy", "--network=none" in run
           and not any(a.startswith(DOCS) for a in run), run)
-    r = osyr("documents", "undo")
-    check("undo takes the PDF away", r.get("ok") and not os.path.exists(pdf), r)
+    r = osyr("documents", "undo")   # it moves the copy to the trash: asked first, as every delete
+    asked = r.get("code") == "CONFIRM_REQUIRED" and os.path.exists(pdf)
+    r = osyr("documents", "undo", "--confirm", r.get("confirm") or "")
+    check("undo takes the PDF away", asked and r.get("ok") and not os.path.exists(pdf)
+          and os.path.exists(os.path.join(DOCS, ".trash", "Carta al casero.pdf")), r)
     r = osyr("documents", "export", "carta", "docx")
     check("osyr documents export docx", r.get("ok") and "[Content_Types].xml" in
           zipfile.ZipFile(os.path.join(DOCS, "Carta al casero.docx")).namelist(), r)
