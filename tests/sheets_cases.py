@@ -25,9 +25,8 @@ FAKE = os.path.join(HOME, "fake-convert.py")
 with open(FAKE, "w") as fh:
     fh.write("import json, os, sys\n"
              "src, fmt, out = sys.argv[1], sys.argv[3], sys.argv[5]\n"
-             "name = os.path.splitext(os.path.basename(src))[0] + '.' + fmt\n"
-             "open(os.path.join(out, name), 'wb').write(b'%PDF-1.4\\n%%EOF\\n')\n"
-             "print(json.dumps({'ok': True, 'code': 'OK', 'data': {'file': name}}))\n")
+             "open(out, 'xb').write(b'%PDF-1.4\\n%%EOF\\n')\n"
+             "print(json.dumps({'ok': True, 'code': 'OK', 'data': {'file': out}}))\n")
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
                   XDG_CACHE_HOME=os.path.join(HOME, "cache"), SHEETS_TODAY="2026-04-10",
                   SHEETS_CONVERT_CMD=json.dumps([sys.executable, FAKE]),
