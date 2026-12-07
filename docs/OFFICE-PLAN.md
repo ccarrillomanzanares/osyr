@@ -251,3 +251,8 @@ the other, not built at the same time in the same tree.
 5. **PDF without the box.** (a) LibreOffice in the box, installed the first time with a question (about 300 MB);
    (b) also an own PDF writer on the host for documents, so PDF works offline and without the box (about 8 hours
    more); (c) LibreOffice preinstalled in a box at first start.
+
+**Decided by Carlos (7 Dec 2026):** the documents are kept in LibreOffice's format (ODF: .odt, .ods, .odp) and
+exported to PDF (Word, Excel and PowerPoint files are read, and written only as copies to send); three
+applications (documents, sheets, slides); the three are built at the same time. Python's `xml` module
+(`BR2_PACKAGE_PYTHON3_PYEXPAT`) is turned on in the image for them.
