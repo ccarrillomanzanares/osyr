@@ -109,7 +109,7 @@ def turn(model, answers=(), provider=None, sess=None, text="the user's own words
         asked.append((question, None))
         return (answers.pop(0) if answers else "no") in ("yes", "always")
 
-    chat.complete, chat.ask, chat.ask_yes = complete, ask, ask_yes
+    chat.AGENT.complete, chat.ask, chat.ask_yes = complete, ask, ask_yes
     if sess is None:
         sess = types.SimpleNamespace(
             cwd=HOME, provider=provider or {"local": True, "name": "local"}, tools=True, speak_always=False,
@@ -457,7 +457,7 @@ def main():
         host_now.read_log = read_log
     # one that cannot be undone asks, showing its text, and never "always" (a saved one does not count)
     learnt = chat.undoable
-    chat.undoable = lambda app, capability: False
+    chat.AGENT.undoable = lambda app, capability: False
     try:
         chat.oshell.add({"osyr": "notes add inbox"})
         tools, asked, _ = turn([("", [call("notes get inbox"), call("notes add inbox", "bread")]), ("Done.", [])],
@@ -470,7 +470,7 @@ def main():
         check("taint-not-undoable-runs-after-yes", tools[1].get("ok") and "bread" in note("inbox")
               and "assistant changed" not in SHOWN[0], (tools, asked))
     finally:
-        chat.undoable = learnt
+        chat.AGENT.undoable = learnt
     tools, asked, _ = turn([("", [call("notes get inbox"), call("notes undo")]), ("Done.", [])], answers=["no"])
     check("taint-undo-asks", len(asked) == 1 and tools[1].get("code") == "USER_DECLINED" and "bread" in note("inbox"),
           (tools, asked))

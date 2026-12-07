@@ -153,7 +153,7 @@ def chat_cases(srv):
     check("and nothing else's", "FALKEN_TYPED" not in env, env.get("FALKEN_TYPED"))
     os.environ.pop("FALKEN_TYPED")
     # turn() keeps them
-    src = open(os.path.join(OVERLAY, "bin", "osyr-chat")).read()
+    src = open(os.path.join(OVERLAY, "lib", "osyr", "osyr", "agent", "core.py")).read()  # (the agent's turn)
     check("turn() keeps the person's words for the applications", "sess.typed = (getattr(sess, \"typed\", \"\")" in src)
     # osyr mail account from the chat: never run for the model; a window when there is a screen, else a hint
     out = chat._run_osyr_args(["mail", "account"], None)

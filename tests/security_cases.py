@@ -273,7 +273,7 @@ def chat_cases():
     # The turn's end forgets what was typed for it (with "task")
     set_conf("task")
     security._state["typed"] = True
-    chat.complete = lambda messages, s: ("done", [])
+    chat.AGENT.complete = lambda messages, s: ("done", [])
     sess = types.SimpleNamespace(
         cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
         ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None, open_apps=set())
