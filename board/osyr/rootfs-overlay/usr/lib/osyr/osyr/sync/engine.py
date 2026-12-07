@@ -1,0 +1,463 @@
+"""osyr sync — one sync cycle (docs/SYNC-PROTOCOL.md, section 4).
+
+    Engine(state, sources, sealer, client, device_name, devices_names_lookup, clock).cycle() -> report
+
+Up: every source is scanned; an item whose content differs from the last synced one (or is gone: a deletion
+mark) is sent with the next counter of this device in its version vector, with If-Seq. A 409: the server's is
+read; if this version already contains it, sent again over it; else merged as below and sent.
+Down: the server's changes since the last seen seq; each item is opened; its vector older or equal to the known
+one: ignored (a replay); newer and the local one unchanged since the last sync: written locally; else a conflict.
+Conflicts (Carlos: nothing lost): note, document, conversation -> the local one stays and the other is written
+beside it as "<name> (from <device>).<ext>", a new item, and a notice is kept for the assistant's next turn;
+agenda event -> the later `at` wins (equal: the higher device id), the other goes to the Agenda's .versions;
+memory notes -> both kept. An edit always beats a deletion.
+Deletion marks are kept 30 days, then DELETEd on the server; a `gone` entry deletes the local copy if it was not
+changed since (else it is sent again as new): a device that was away does not bring a deleted note back.
+Each device keeps a `manifest` item (id = its device id): {name: its own counter} of every item it wrote; a
+reader that has something older says "the server is holding back items".
+The state is saved after every item: a cycle cut halfway is taken up by the next one.
+
+--- What the engine assumes of keys.py and client.py (check these names at the merge) ------------------------
+  sealer.item_name(kind, id) -> str              32 hex
+  sealer.seal_item(name, plaintext: bytes) -> bytes
+  sealer.open_item(name, blob: bytes) -> bytes   raises sealer.BadData (or BadData of the sealer's module)
+  client.changes(since: int, limit: int) -> {"seq": int, "more": bool, "items": [{name, seq, size, gone}]}
+  client.get(name) -> (bytes, seq)               404: raises client.NotFound (or returns None)
+  client.put(name, data: bytes, if_seq: int) -> seq   409: raises client.Conflict with .seq
+  client.delete(name, if_seq: int)               409: Conflict; 404: NotFound
+  Any other error of the client with .status 413 or 507 skips that item with a warning; any other exception
+  stops the cycle (the state stays as after the last item done).
+  The exception classes are looked up as attributes of the sealer/client object, then of its module.
+  devices_names_lookup(device_id) -> name or None; clock() -> unix seconds.
+"""
+import base64
+import hashlib
+import json
+import sys
+
+from .sources import Busy, Refused, MAX_CONTENT
+
+KEEP_DELETED = 30 * 86400        # seconds a deletion mark is kept on the server
+MAX_BLOB = 64 * 1024 * 1024      # the server's limit of one item
+MAX_ATTEMPTS = 4                 # 409 -> merge -> send again, at most this many times per item
+PAGE = 1000
+OWN_KINDS = ("manifest",)        # items of the engine itself
+FOREIGN_KINDS = ("devices",)     # items of keys.py: kept track of, never written by the engine
+
+
+class _Never(Exception):
+    pass
+
+
+def _exc(obj, name, default):
+    for place in (obj, sys.modules.get(type(obj).__module__)):
+        c = getattr(place, name, None)
+        if isinstance(c, type) and issubclass(c, BaseException):
+            return c
+    return default
+
+
+def sha(data):
+    return None if data is None else hashlib.sha256(data).hexdigest()
+
+
+def compare(a, b):
+    """'equal', 'older' (a before b), 'newer' (a after b) or 'concurrent', of two version vectors."""
+    le = all(v <= b.get(k, 0) for k, v in a.items())
+    ge = all(v <= a.get(k, 0) for k, v in b.items())
+    return "equal" if le and ge else "older" if le else "newer" if ge else "concurrent"
+
+
+def vmax(a, b):
+    return {k: max(a.get(k, 0), b.get(k, 0)) for k in set(a) | set(b)}
+
+
+class Item:
+    """An item as opened from the server."""
+    __slots__ = ("kind", "id", "vv", "deleted", "at", "by", "meta", "data")
+
+
+class Engine:
+    def __init__(self, state, sources, sealer, client, device_name=None, devices_names_lookup=None, clock=None):
+        import time
+        self.state = state
+        self.sources = sources
+        self.sealer = sealer
+        self.client = client
+        self.device = state.device
+        self.device_name = device_name or state.device
+        self.names = devices_names_lookup or (lambda d: None)
+        self.clock = clock or time.time
+        self.Conflict = _exc(client, "Conflict", _Never)
+        self.NotFound = _exc(client, "NotFound", _Never)
+        self.BadData = _exc(sealer, "BadData", ValueError)
+        self.report = None
+
+    # --- The cycle ----------------------------------------------------------------------------
+
+    def cycle(self):
+        self.report = {"sent": 0, "received": 0, "conflicts": [], "deleted": 0, "warnings": []}
+        self.up()
+        for name in list(self.state.pending):  # what could not be written last time
+            self.state.pending.remove(name)
+            self.state.save()
+            self.down_one(name, None, False)
+        self.down()
+        self.expire()
+        self.send_manifest()
+        self.check_manifests()
+        return self.report
+
+    def warn(self, text):
+        if text not in self.report["warnings"]:
+            self.report["warnings"].append(text)
+
+    def who(self, device):
+        return self.names(device) or str(device)[:8]
+
+    # --- Up -----------------------------------------------------------------------------------
+
+    def up(self):
+        for kind, src in self.sources.items():
+            try:
+                listing = src.list()
+            except (Refused, Busy, OSError) as e:
+                self.warn(f"{kind}: not synced this time ({e})")
+                continue
+            for iid, entry in (listing or {}).items():
+                if not src.valid_id(iid):
+                    continue
+                name = self.sealer.item_name(kind, iid)
+                s = self.state.item(name)
+                if s and s.get("skipped"):
+                    continue
+                if s is None or s.get("deleted") or s.get("dirty") or s.get("hash") != sha(entry.content):
+                    self.push_safe(name, kind, iid)
+            if listing is None:
+                continue  # no folder: nothing is taken as deleted
+            for name, s in list(self.state.of_kind(kind).items()):
+                if not s.get("deleted") and s.get("id") not in listing:
+                    self.push_safe(name, kind, s["id"])
+
+    def push_safe(self, name, kind, iid):
+        try:
+            self.push(name, kind, iid)
+        except (Refused, Busy, OSError) as e:
+            self.warn(f"{kind} {iid}: not sent ({e})")
+
+    def push(self, name, kind, iid, attempt=0, base_vv=None, if_seq=None):
+        """Sends the local version (or a deletion mark, when it is not there) over what the server has."""
+        s = self.state.item(name) or {}
+        entry = self.sources[kind].read(iid)
+        vv = dict(s.get("vv") or {}) if base_vv is None else dict(base_vv)
+        if_seq = s.get("seq", 0) if if_seq is None else if_seq
+        vv[self.device] = self.state.next_counter()
+        now = self.clock()
+        at = now
+        if entry is not None and entry.meta.get("mtime"):
+            at = min(entry.meta["mtime"], now)
+        item = {"v": 1, "kind": kind, "id": iid, "vv": vv, "deleted": entry is None, "at": int(at),
+                "by": self.device, "meta": {}}
+        if entry is not None:
+            item["data"] = base64.b64encode(entry.content).decode("ascii")
+        blob = self.sealer.seal_item(name, json.dumps(item, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+        if len(blob) > MAX_BLOB:
+            self.warn(f"{kind} {iid}: too big to sync")
+            return
+        try:
+            seq = self.client.put(name, blob, if_seq)
+        except self.Conflict:
+            if attempt >= MAX_ATTEMPTS:
+                self.mark_dirty(name, kind, iid, vv)
+                self.warn(f"{kind} {iid}: kept changing on the server; tried again next time")
+                return
+            got = self.fetch(name)
+            if got is None:  # gone meanwhile: sent as new
+                return self.push(name, kind, iid, attempt + 1, vv, 0)
+            remote, rseq = got
+            if remote is None:
+                self.mark_dirty(name, kind, iid, vv)
+                return
+            if compare(remote.vv, vv) in ("older", "equal"):  # ours already has it (a send cut by a crash)
+                return self.push(name, kind, iid, attempt + 1, vv, rseq)
+            return self.merge(name, remote, rseq, attempt + 1)
+        except Exception as e:
+            if getattr(e, "status", None) in (413, 507):
+                self.warn(f"{kind} {iid}: refused by the server ({'too big' if e.status == 413 else 'space full'})")
+                return
+            raise
+        self.state.put_item(name, kind=kind, id=iid, vv=vv, hash=sha(entry.content) if entry else None, seq=seq,
+                            at=int(at), by=self.device, deleted=entry is None)
+        self.report["sent"] += 1
+
+    def mark_dirty(self, name, kind, iid, vv):
+        s = dict(self.state.item(name) or {"kind": kind, "id": iid, "seq": 0})
+        s.update(vv=vmax(s.get("vv") or {}, vv), dirty=True)
+        self.state.put_item(name, **s)
+
+    # --- Opening what the server has ------------------------------------------------------------
+
+    def fetch(self, name):
+        """(Item or None when it cannot be opened, seq), or None when the server has no such item."""
+        try:
+            got = self.client.get(name)
+        except self.NotFound:
+            return None
+        if got is None:
+            return None
+        blob, seq = got
+        try:
+            item = self.parse(name, self.sealer.open_item(name, blob))
+        except (self.BadData, ValueError, KeyError, TypeError):
+            self.warn("an item from the server could not be opened: left out")
+            return None, seq
+        return item, seq
+
+    def parse(self, name, plaintext):
+        d = json.loads(plaintext.decode("utf-8"))
+        it = Item()
+        it.kind, it.id, it.vv = d["kind"], d["id"], d["vv"]
+        it.deleted, it.at, it.by, it.meta = d.get("deleted"), d.get("at"), d.get("by"), d.get("meta") or {}
+        if d.get("v") != 1 or not isinstance(it.kind, str) or not isinstance(it.id, str) \
+                or not isinstance(it.deleted, bool) or not isinstance(it.by, str) \
+                or isinstance(it.at, bool) or not isinstance(it.at, (int, float)) or not isinstance(it.vv, dict) \
+                or not all(isinstance(k, str) and type(v) is int and v >= 0 for k, v in it.vv.items()):
+            raise ValueError("not an item")
+        if self.sealer.item_name(it.kind, it.id) != name:
+            raise ValueError("an item under another item's name")
+        it.data = None
+        if not it.deleted:
+            it.data = base64.b64decode(d["data"], validate=True)
+            if len(it.data) > MAX_CONTENT:
+                raise ValueError("too big")
+        return it
+
+    # --- Down ---------------------------------------------------------------------------------
+
+    def down(self):
+        while True:
+            page = self.client.changes(self.state.seq, PAGE)
+            entries = page.get("items") or []
+            last = {}
+            for e in entries:
+                last[e["name"]] = e
+            for e in sorted(last.values(), key=lambda e: e["seq"]):
+                self.down_one(e["name"], e["seq"], bool(e.get("gone")))
+                if e["seq"] > self.state.seq:
+                    self.state.seq = e["seq"]
+                    self.state.save()
+            if not page.get("more") or not entries:
+                if not page.get("more") and page.get("seq", 0) > self.state.seq:
+                    self.state.seq = page["seq"]
+                    self.state.save()
+                break
+
+    def down_one(self, name, seq, gone):
+        if gone:
+            return self.gone(name, seq)
+        s = self.state.item(name)
+        if s and seq is not None and s.get("seq") == seq:
+            return  # what this device sent, or already known
+        got = self.fetch(name)
+        if got is None:
+            return  # (gone since: its gone entry follows)
+        remote, rseq = got
+        if remote is None:
+            return
+        try:
+            if remote.kind == "manifest":
+                return self.take_manifest(name, remote, rseq)
+            self.merge(name, remote, rseq)
+        except (Refused, Busy, OSError) as e:
+            self.warn(f"{remote.kind} {remote.id}: not written here ({e}); tried again next time")
+            if name not in self.state.pending:
+                self.state.pending.append(name)
+                self.state.save()
+
+    def record_skipped(self, name, remote, rseq):
+        self.state.put_item(name, kind=remote.kind, id=remote.id, vv=remote.vv, seq=rseq, at=remote.at,
+                            by=remote.by, deleted=remote.deleted, skipped=True)
+
+    def merge(self, name, remote, rseq, attempt=0):
+        kind, iid = remote.kind, remote.id
+        src = self.sources.get(kind)
+        if src is None:
+            if kind not in FOREIGN_KINDS + OWN_KINDS:
+                self.warn(f"an item of an unknown kind ({kind[:20]}) was left out")
+            return self.record_skipped(name, remote, rseq)
+        if not src.valid_id(iid):
+            self.warn(f"a {kind} with an unsafe name was refused")
+            return self.record_skipped(name, remote, rseq)
+        s = self.state.item(name)
+        base = (s or {}).get("vv") or {}
+        rel = compare(remote.vv, base)
+        if s and not s.get("skipped") and rel in ("older", "equal"):
+            if rseq > s.get("seq", 0):
+                if rel == "older":
+                    self.warn("the server gave back an older version of an item: ignored")
+                self.state.put_item(name, **{**s, "seq": rseq, "dirty": s.get("dirty") or rel == "older"})
+            return
+        local = src.read(iid)
+        h_local, h_remote = sha(local.content if local else None), sha(remote.data)
+        if s is None or s.get("skipped") or s.get("deleted"):
+            changed = local is not None
+        else:
+            changed = bool(s.get("dirty")) or h_local != s.get("hash")
+        merged = vmax(base, remote.vv)
+        if h_local == h_remote:  # the same content (or deleted on both)
+            self.state.put_item(name, kind=kind, id=iid, vv=merged, hash=h_local, seq=rseq, at=remote.at,
+                                by=remote.by, deleted=remote.deleted, dirty=merged != remote.vv)
+            return
+        if rel == "newer" and not changed:
+            self.apply(src, iid, remote)
+            now = src.read(iid)
+            self.state.put_item(name, kind=kind, id=iid, vv=remote.vv, hash=sha(now.content if now else None),
+                                seq=rseq, at=remote.at, by=remote.by, deleted=remote.deleted)
+            return
+        self.resolve(src, iid, local, remote, s)
+        self.push(name, kind, iid, attempt, merged, rseq)
+
+    def apply(self, src, iid, remote):
+        if remote.deleted:
+            src.delete(iid)
+            self.report["deleted"] += 1
+        else:
+            src.write(iid, remote.data, remote.meta)
+            self.report["received"] += 1
+
+    def resolve(self, src, iid, local, remote, s):
+        """A conflict: what each kind keeps (nothing is lost)."""
+        kind, who = src.kind, self.who(remote.by)
+        if src.conflict == "later_wins":
+            local_at = local.meta.get("mtime") if local and local.meta.get("mtime") else self.clock()
+            local_at = min(local_at, self.clock())
+            remote_wins = (remote.at, remote.by) > (int(local_at), self.device)
+            if remote_wins:
+                self.apply(src, iid, remote)  # (the Agenda keeps the one it replaces in .versions)
+            elif not remote.deleted:
+                src.keep_aside(iid, remote.data)
+            self.conflict(kind, iid, None, who, "kept the later change; the other is in the agenda's versions")
+            return
+        if remote.deleted:
+            return  # changed here, deleted there: the change stays
+        if local is None:
+            self.apply(src, iid, remote)  # deleted here, changed there: the change comes back
+            return
+        copy = src.conflict_copy(iid, remote.data, who)
+        if copy == iid:
+            return  # (memory: the same note)
+        self.conflict(kind, iid, copy, who, f"both kept: the other as {copy}")
+        cname = self.sealer.item_name(kind, copy)
+        cs = self.state.item(cname)
+        entry = src.read(copy)
+        if entry is not None and (cs is None or cs.get("hash") != sha(entry.content)):
+            self.push(cname, kind, copy)
+
+    def conflict(self, kind, iid, copy, who, what):
+        c = {"kind": kind, "id": iid, "copy": copy, "from": who, "what": what}
+        self.report["conflicts"].append(c)
+        self.state.notices.append({**c, "at": int(self.clock())})
+        self.state.save()
+
+    # --- Deletions ----------------------------------------------------------------------------
+
+    def gone(self, name, seq):
+        self.state.gone[name] = seq
+        self.state.save()
+        s = self.state.item(name)
+        if s is None or s.get("skipped") or s.get("deleted") or s.get("kind") not in self.sources:
+            return self.state.drop_item(name)
+        src = self.sources[s["kind"]]
+        try:
+            local = src.read(s["id"])
+            if local is None:
+                return self.state.drop_item(name)
+            if sha(local.content) == s.get("hash") and not s.get("dirty"):
+                src.delete(s["id"])
+                self.report["deleted"] += 1
+                return self.state.drop_item(name)
+        except (Refused, Busy, OSError) as e:
+            self.warn(f"{s['kind']} {s['id']}: not deleted here ({e})")
+            return
+        self.state.put_item(name, **{**s, "seq": 0, "dirty": True})  # changed here since: sent again as new
+
+    def expire(self):
+        now = self.clock()
+        for name, s in list(self.state.items.items()):
+            if not s.get("deleted") or s.get("skipped") or now - (s.get("at") or 0) < KEEP_DELETED:
+                continue
+            try:
+                self.client.delete(name, s.get("seq", 0))
+            except self.Conflict:
+                continue  # written again meanwhile: the down phase brings it
+            except self.NotFound:
+                pass
+            self.state.gone[name] = s.get("seq", 0)
+            self.state.drop_item(name)
+
+    # --- Manifests ----------------------------------------------------------------------------
+
+    def manifest_entries(self):
+        return {n: s["vv"][self.device] for n, s in self.state.items.items()
+                if not s.get("skipped") and self.device in (s.get("vv") or {})}
+
+    def send_manifest(self):
+        name = self.sealer.item_name("manifest", self.device)
+        entries = self.manifest_entries()
+        data = json.dumps(entries, sort_keys=True).encode("utf-8")
+        s = self.state.item(name) or {}
+        if s.get("hash") == sha(data):
+            return
+        if_seq = s.get("seq", 0)
+        for _ in range(MAX_ATTEMPTS):
+            vv = dict(s.get("vv") or {})
+            vv[self.device] = self.state.next_counter()
+            item = {"v": 1, "kind": "manifest", "id": self.device, "vv": vv, "deleted": False,
+                    "at": int(self.clock()), "by": self.device, "meta": {},
+                    "data": base64.b64encode(data).decode("ascii")}
+            blob = self.sealer.seal_item(name, json.dumps(item, sort_keys=True).encode("utf-8"))
+            try:
+                seq = self.client.put(name, blob, if_seq)
+            except self.Conflict as e:  # only this device writes it: the server's is an old one
+                if_seq = getattr(e, "seq", None)
+                if if_seq is None:
+                    got = self.fetch(name)
+                    if_seq = got[1] if got else 0
+                continue
+            self.state.put_item(name, kind="manifest", id=self.device, vv=vv, hash=sha(data), seq=seq,
+                                at=item["at"], by=self.device, skipped=True)
+            return
+        self.warn("this device's list of items could not be sent")
+
+    def take_manifest(self, name, remote, rseq):
+        self.record_skipped(name, remote, rseq)
+        if remote.id == self.device or remote.by != remote.id:
+            return
+        try:
+            entries = json.loads(remote.data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return
+        if isinstance(entries, dict):
+            self.state.manifests[remote.id] = {n: c for n, c in entries.items()
+                                               if isinstance(n, str) and type(c) is int}
+            self.state.save()
+
+    def check_manifests(self):
+        def held(device, name, counter):
+            s = self.state.item(name)
+            return not (s and (s.get("vv") or {}).get(device, 0) >= counter) and name not in self.state.gone \
+                and name not in self.state.pending  # (pending: the server gave it, this device could not write it)
+
+        missing, tried = {}, set()
+        for device, entries in list(self.state.manifests.items()):
+            for name, counter in entries.items():
+                if not held(device, name, counter):
+                    continue
+                if name not in tried:  # asked for by name: one left out of the changes, then given back, is taken
+                    tried.add(name)
+                    self.down_one(name, None, False)
+                if held(device, name, counter):
+                    missing[device] = missing.get(device, 0) + 1
+        if missing:
+            said = ", ".join(f"{n} from {self.who(d)}" for d, n in sorted(missing.items()))
+            self.warn(f"the server is holding back items ({said})")
