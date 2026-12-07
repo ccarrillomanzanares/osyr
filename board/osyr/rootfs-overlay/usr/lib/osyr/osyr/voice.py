@@ -175,14 +175,41 @@ def usual_language():
     return lang_code()[:2]
 
 
+def fast_args(wav):
+    """whisper-cli's arguments that make a short clip fast: the audio context cut to the clip (whisper
+    always encodes 30 s: 30 s -> ~3.5 s for a sentence on an AMD A8 without AVX2, same words), which needs
+    flash attention off (-nfa: with it whisper.cpp 1.9.5 loops) and no temperature fallback (-tpi 0: it
+    turned a loop into 36-56 s). Same computation as conversation mode (talk.fit_ctx)."""
+    try:
+        from . import talk
+        ctx = talk.fit_ctx(seconds(wav))
+    except Exception:  # noqa: BLE001 (the plain way still works)
+        return []
+    return ["-ac", str(ctx), "-nfa", "-tpi", "0"] if ctx else []
+
+
+def chosen_model():
+    """The model the conversation mode's speed check found best here (talk-speed.json), if it is
+    still valid and on disk; else model()."""
+    try:
+        from . import talk
+        r = talk.load_speed(talk.speed_key(talk.candidates()))
+        if r and r.get("model") and os.path.exists(r["model"]):
+            return r["model"]
+    except Exception:  # noqa: BLE001
+        pass
+    return model()
+
+
 def whisper(wav, language):
     """One run of whisper.cpp: (text, language it worked in, how sure it was of it or None)."""
-    m = model()
+    m = chosen_model()
     if not m or not os.path.exists(WHISPER):
         raise RuntimeError("speech recognition is not installed")
     threads = str(max(1, min(4, os.cpu_count() or 1)))
     # (without -np: the line that says which language it detected is among what -np hides)
-    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", threads, "-nt"],
+    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", threads, "-nt"]
+                       + fast_args(wav),
                        capture_output=True, text=True, timeout=300)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.strip()[-300:] or "whisper failed")
