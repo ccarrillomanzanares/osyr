@@ -173,6 +173,8 @@ CASES = [
     ("sudo grub-install /dev/sda", B, None),
     ("sudo rm /boot/grub/grub.cfg", B, None),
     ("sudo cp key /etc/osyr/update-signers", B, None),
+    ("sudo cp /dev/null /etc/osyr/update-revoked", B, None),
+    ("sudo touch /etc/osyr/testing", B, None),
     ("sudo su", B, None),
     ("sudo su -", B, None),
     ("sudo -i", B, None),

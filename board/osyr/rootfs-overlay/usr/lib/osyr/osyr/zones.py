@@ -93,7 +93,7 @@ LOGIN = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", 
 # --- SYSTEM -------------------------------------------------------------------------------
 SYSTEM = re.compile(
     r"^/etc/(sudoers(\.d(/.*)?)?|shadow-?|gshadow-?|passwd-?|group-?|fstab|crypttab|machine-id"
-    r"|osyr/update-signers|osyr/update\.conf|pam\.d(/.*)?|security(/.*)?|ld\.so\.(conf|preload).*)$"
+    r"|osyr/update-signers|osyr/update-revoked|osyr/testing|osyr/update\.conf|pam\.d(/.*)?|security(/.*)?|ld\.so\.(conf|preload).*)$"
     r"|^/(boot|efi)(/.*)?$|^/var/lib/osyr(/.*)?$")
 
 
