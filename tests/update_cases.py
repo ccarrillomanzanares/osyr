@@ -215,6 +215,119 @@ def release_cases(check):
     shutil.rmtree(update.STATE, ignore_errors=True)
 
 
+def withdrawal_cases(check):
+    """docs/KEY-STOLEN.md, as rehearsed on 7 Dec 2026: a main key and a spare; the spare signs the
+    release that withdraws the main key; after it, what the stolen key signs is passed over."""
+    keys = {}
+    for k in ("main", "spare", "spare2"):
+        path = os.path.join(TMP, f"wd-{k}")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path], check=True)
+        keys[k] = (path, " ".join(open(path + ".pub").read().split()[:2]))
+
+    def signers(*names):
+        return "".join(f'{n}@test namespaces="git,osyr-image" {keys[n][1]}\n' for n in names).encode()
+
+    def trust(sig, rev):
+        os.makedirs(os.path.dirname(update.SIGNERS), exist_ok=True)
+        open(update.SIGNERS, "wb").write(sig)
+        if rev is None:
+            if os.path.exists(update.REVOKED):
+                os.unlink(update.REVOKED)
+        else:
+            open(update.REVOKED, "wb").write(rev)
+
+    def tag(name, commit, key, when):
+        env = dict(os.environ, GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@test",
+                   GIT_COMMITTER_DATE=f"{when} +0000")
+        subprocess.run(["git", "-C", SRC, "-c", "gpg.format=ssh", "-c", f"user.signingkey={keys[key][0]}", "tag",
+                        "-s", "-m", f"OSYR {name}", name, commit], check=True, capture_output=True, env=env)
+
+    def offered():
+        try:
+            return update.verified_tag()
+        except update.NoRelease as e:
+            return f"refused: {e}"
+
+    for t in git("tag", "-l", "v*").split():
+        git("tag", "-d", t)
+    shutil.rmtree(update.STATE, ignore_errors=True)
+    head = git("rev-parse", "HEAD")
+    revoked_main = f"# main, withdrawn\n{keys['main'][1]}\n".encode()
+    trust(signers("main", "spare"), b"# none\n")
+    tag("v2.0.0", head, "main", 1700010000)
+    check("withdraw-main-signs-before", offered() == "v2.0.0", offered())
+    # the withdrawing release, signed by the spare: taken with the trust the laptop already has
+    tag("v2.0.1", head, "spare", 1700020000)
+    check("withdraw-spare-release-taken", offered() == "v2.0.1", offered())
+    # once it is applied (new update-signers and update-revoked), a higher tag signed by the stolen key
+    # is passed over: the laptop stays on the withdrawing release and says it is up to date; it does not
+    # print "none of ... is signed" (the doc said so before the rehearsal)
+    trust(signers("spare", "spare2"), revoked_main)
+    tag("v2.0.2", head, "main", 1700030000)
+    check("withdraw-stolen-higher-tag-passed-over", offered() == "v2.0.1", offered())
+    # ... even while update-signers still names it: update-revoked is enough
+    trust(signers("main", "spare", "spare2"), revoked_main)
+    check("withdraw-revoked-wins-over-signers", offered() == "v2.0.1", offered())
+    # a laptop that took a false release which dropped the spare: the genuine withdrawal is not taken
+    # (section 4: only a reinstall helps)
+    trust(signers("main"), b"# none\n")
+    tag("v2.0.3", head, "spare", 1700040000)
+    check("withdraw-false-release-dropped-spare", offered() == "v2.0.2", offered())
+    # update-revoked must hold the bare key ("ssh-ed25519 AAAA..."): a line copied whole from
+    # update-signers (name, namespaces=) makes ssh-keygen refuse EVERY signature, the spare's too
+    trust(signers("spare", "spare2"), f"# main\nmain@test namespaces=\"git,osyr-image\" {keys['main'][1]}\n".encode())
+    check("withdraw-malformed-revoked-refuses-all", offered().startswith("refused: none of"), offered())
+    # one wrong character in the key: it parses, it is another key, and the stolen one is NOT withdrawn
+    # (the runbook checks the fingerprint with ssh-keygen -lf)
+    typo = keys["main"][1][:-1] + ("A" if keys["main"][1][-1] != "A" else "B")
+    trust(signers("main", "spare"), f"{typo}\n".encode())
+    check("withdraw-typo-withdraws-nothing", offered() == "v2.0.3", offered())
+    for t in git("tag", "-l", "v*").split():
+        git("tag", "-d", t)
+    trust(b"", None)
+    os.unlink(update.SIGNERS)
+    shutil.rmtree(update.STATE, ignore_errors=True)
+
+    # --- a code update that changes who may sign replaces a locally changed copy ------------
+    t1 = commit("trust 1", {"etc/osyr/update-signers": signers("main", "spare"),
+                            "etc/osyr/update-revoked": b"# none\n"})
+    t2 = commit("trust 2: main withdrawn", {"etc/osyr/update-signers": signers("spare", "spare2"),
+                                            "etc/osyr/update-revoked": b"# none\n" + revoked_main})
+    for testing in (False, True):
+        reset()
+        if testing:
+            put("etc/osyr/testing", b"")
+        local = signers("main", "spare") + b"# a key added here\n"
+        put("etc/osyr/update-signers", local)
+        put("etc/osyr/update-revoked", b"# none\n# a note added here\n")
+        r = apply(t1, t2)
+        got_s, got_r = read("etc/osyr/update-signers"), read("etc/osyr/update-revoked")
+        if not testing:
+            check("trust-files-replaced-by-code-update", r.ok and got_s == signers("spare", "spare2")
+                  and got_r.endswith(revoked_main)
+                  and not os.path.exists(os.path.join(SYS, "etc/osyr/update-signers.osyr-new")), r.text)
+            saved = os.path.join(r.data["backup"], "files/etc/osyr/update-signers")
+            check("trust-files-replaced-backed-up", os.path.isfile(saved) and open(saved, "rb").read() == local)
+        else:
+            # a test system keeps its own (as image.NOT_KEPT does): the tests plant their keys there
+            check("trust-files-test-system-kept", r.ok and got_s == local
+                  and os.path.exists(os.path.join(SYS, "etc/osyr/update-signers.osyr-new")), r.text)
+    reset()
+
+
+def shipped_trust_cases(check):
+    """The shipped update-revoked: bare keys only (see withdraw-malformed-revoked-refuses-all), none of
+    them still in update-signers, and every line one ssh-keygen reads."""
+    etc = os.path.join(ROOT, OV, "etc/osyr")
+    rev = [ln.split() for ln in open(os.path.join(etc, "update-revoked")) if ln.strip() and not ln.startswith("#")]
+    check("shipped-revoked-bare-keys", all(len(f) == 2 and f[0].startswith(("ssh-", "ecdsa-", "sk-")) for f in rev),
+          str(rev))
+    p = subprocess.run(["ssh-keygen", "-lf", os.path.join(etc, "update-revoked")], capture_output=True, text=True)
+    check("shipped-revoked-readable", p.returncode == 0 and len(p.stdout.splitlines()) == len(rev), p.stdout + p.stderr)
+    signing = open(os.path.join(etc, "update-signers")).read()
+    check("shipped-revoked-not-signing", not any(f[1] in signing for f in rev if len(f) == 2))
+
+
 OLD_TAG = "v0.36.0"  # the last release: the updater installed systems run when they take this change
 OLD_RUN = """
 import os, sys, types
@@ -575,6 +688,8 @@ def main():
 
     old_updater_case(check)
     release_cases(check)
+    withdrawal_cases(check)
+    shipped_trust_cases(check)
 
     # the question before applying says where the code comes from, and that nothing is signed
     reset()

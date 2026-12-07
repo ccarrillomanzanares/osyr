@@ -698,7 +698,11 @@ The widest damage: one false signed update reaches every installed OSYR. Nothing
 
 Write it now, one page: how installed systems are told, which release withdraws the key, how the second key signs it, what a person must do by hand if their system already took a false update. Rehearse once in QEMU.
 
-Written: `docs/KEY-STOLEN.md`, 6 Dec 2026; rehearsal pending.
+Written: `docs/KEY-STOLEN.md`, 6 Dec 2026. Rehearsed in QEMU with throwaway keys on 7 Dec 2026 (its section 6): the
+withdrawal works; it found that a code update kept a locally changed `update-signers` (fixed in `update.py`, as
+appendix C asked), that a malformed `update-revoked` blocks every update and a typo withdraws nothing (fingerprint
+check added to the runbook, shipped file checked by `tests/update_cases.py`), and that undoing the withdrawing update
+brings the stolen key back (written down).
 
 ### 2.4 Publishing and GitHub · S · [A, checked]
 

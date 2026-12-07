@@ -384,7 +384,9 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 
 - **Confining the assistant.** Every command of the assistant runs in a box of its own, so that a mistake of the
   classifier costs nothing; what is read is data.
-- **Signing.** What to do if a key is stolen is written (`docs/KEY-STOLEN.md`); the rehearsal in QEMU is still to do.
+- **Signing.** What to do if a key is stolen is written (`docs/KEY-STOLEN.md`) and was rehearsed in QEMU with
+  throwaway keys on 7 Dec 2026 (its section 6). Still not tried: the spare typed back from paper, and a real
+  image update that withdraws a key.
 - **A stolen laptop and verified boot.** Everything personal on the encrypted part; a system that is checked when
   it starts.
 - **The rest, before 1.0.** The program box, the locked screen, backups, the running system.

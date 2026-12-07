@@ -1,7 +1,8 @@
 # If the release key may be stolen
 
 A runbook for the maintainer (Carlos). Written 6 Dec 2026 from the real scripts (`scripts/sign-release.sh`,
-`scripts/publish.sh`, `update.py`, `image.py`). **Not rehearsed yet** (see section 6).
+`scripts/publish.sh`, `update.py`, `image.py`). Rehearsed in QEMU with throwaway keys on 7 Dec 2026 and
+corrected where the rehearsal showed it was wrong (section 6).
 
 Read this first. A stolen key is not an emergency until someone can also deliver a file to laptops. A thief
 needs the key **and** a way to put a file where laptops look: GitHub (code updates) or the server
@@ -55,6 +56,19 @@ Steps on a trusted computer, in a clean clone of the repository.
    name and `namespaces=` in `update-signers`; no name). For `osyr-release-2026` that is the line
    `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAPB5rs3UJGOmzNJu/rgqT4v6KEdKGPE1uDb5eYp/wOG`. Add a comment line
    above it with the date and why.
+   **Check it**: `ssh-keygen -lf board/osyr/rootfs-overlay/etc/osyr/update-revoked` must print one line per
+   withdrawn key, and one of them must be the stolen key's fingerprint from the table above
+   (`SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` for `osyr-release-2026`). Two mistakes the rehearsal
+   found:
+   - **A wrong character in the key** still reads as a key, another one: the stolen key is *not* withdrawn and
+     nothing complains. Only the fingerprint check catches it.
+   - **Anything but the bare key** on a line (the whole `update-signers` line with its name and `namespaces=`,
+     the name in front, the base64 alone, a Windows editor's byte-order mark) makes `ssh-keygen` refuse
+     **every** signature, the spare's too. `sign-release.sh` then stops with "the tag's signature does not
+     verify against that commit's update-signers: is ... the release key?" (it is the file, not the key);
+     nothing is published. If such a file were ever published, every laptop that took it could never
+     update again. `ssh-keygen -lf` says "is not a public key file". `tests/update_cases.py` checks the
+     shipped file (`shipped-revoked-*`): run it before committing.
 3. **Make a new spare.** The spare is about to become the main key, so it is no longer offline. On a
    computer you trust: `ssh-keygen -t ed25519 -a 100 -C "OSYR release spare 2026-12"`, a passphrase of five
    or six random words. Put its public line in `update-signers` (namespaces `git,osyr-image`, as the others).
@@ -73,6 +87,9 @@ Steps on a trusted computer, in a clean clone of the repository.
      It checks the tag and the manifest against the `update-signers` and `update-revoked` **of that commit**
      (the new ones), so the spare passes and the stolen key would fail. It asks for the passphrase twice.
      Use the script from GitHub `main` or from your own copy, not one the thief could have changed.
+     (Rehearsed: with the stolen key it stops before sending anything, "the tag's signature does not verify
+     against that commit's update-signers"; with the spare it signs both and sends them. If it says "The
+     signature was sent but the tag was not", run the same command again; it replaces the earlier try.)
    - On the server: `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z`, then `scripts/publish.sh vbox`.
      `publish.sh` checks both signatures again with the same files (`verify_signature`).
 7. Delete the old private key everywhere you can, and the spare's file from any machine in daily use once
@@ -80,9 +97,21 @@ Steps on a trusted computer, in a clean clone of the repository.
 
 **What the laptops do.** A laptop verifies the new release with the `update-signers` it already has, which
 contains the spare, so it accepts the release. It then installs the new `update-signers` and
-`update-revoked` (both are replaced by every update: `NOT_KEPT` in `image.py`, so a locally edited copy
-cannot keep the stolen key alive). From then on both updaters refuse anything the stolen key signed: tags
+`update-revoked`. An image update always takes the new version's (`NOT_KEPT` in `image.py`). A code update
+took them only if nobody had changed them on that laptop: a locally edited copy was kept and the new one
+left beside it as `.osyr-new`, so the stolen key stayed trusted (found in the rehearsal). Since the change
+of 7 Dec 2026 (`TRUST` in `update.py`) a code update replaces them too, with a backup; laptops still on an
+older updater keep the old behaviour for the withdrawing release itself, which matters only where root
+edited those files by hand. From then on both updaters refuse anything the stolen key signed: tags
 (`gpg.ssh.revocationFile` in `update.py`) and image manifests (`ssh-keygen -Y verify -r` in `image.py`).
+What the person sees afterwards when a false release is offered: **nothing**. A tag signed by the stolen
+key is passed over without a word (`osyr update code check` says "OSYR code is up to date.", the laptop
+stays on the withdrawing release); a manifest signed by it is refused with "Could not check for a new OSYR
+version: the image manifest is not signed by an OSYR release key".
+
+**Do not undo it.** `/update undo` (or `osyr update code rollback`) after the withdrawing code update puts
+the old `update-signers` and `update-revoked` back, and with them the trust in the stolen key, until the
+next update. Say so in the changelog entry.
 
 **Afterwards.** Do the bridge-release idea of Appendix C again when you can: a new main key made on a
 trusted computer, the spare back to offline. Renew the published manifest only with a good key
@@ -91,9 +120,12 @@ trusted computer, the spare back to offline. Renew the published manifest only w
 ## 3. How installed systems are told
 
 What exists today, checked in the code:
-- **The daily update check** (`osyr-update-check`, `AUTO_CHECK=yes` by default) shows a desktop notice
-  "New OSYR version available: type /update in the OSYR chat". It is the **same notice as for any
-  release**. It does not say a key was withdrawn.
+- **The daily update check** (`osyr-update-check`, `AUTO_CHECK=yes` by default) shows a desktop notice,
+  once per version: on an installed OSYR with a new image, "New OSYR version available" / "OSYR vX.Y.Z:
+  type /update in the OSYR chat. Help: Super+F1"; for a code update, "OSYR update available" / "N file(s)
+  to update. Type /update in the OSYR chat. Help: Super+F1" (rehearsed: the withdrawing release is
+  announced like this). It is the **same notice as for any release**. It does not say a key was
+  withdrawn.
 - **The changelog** on `https://ccmai.org/osyr/changelog.html` and the download page. This is where the
   security entry from step 4 is read. A person sees it only if they look.
 
@@ -134,7 +166,12 @@ published before the theft, or wait for the withdrawing release.
 
 - **The notice is generic** (section 3). There is no way to push a "key withdrawn, act now" message.
 - **A laptop that took a false release cannot be saved by an update**, because the false release can
-  rewrite its own `update-signers`. Only a reinstall works.
+  rewrite its own `update-signers`. Only a reinstall works. (Rehearsed: after a false v9.0.2 that dropped
+  the spare, the genuine withdrawing v9.0.3 is passed over in silence; the laptop says it is up to date.)
+- **Undoing the withdrawing update** brings the stolen key back (section 2, "Do not undo it"). Nothing
+  stops it.
+- **A mistake in `update-revoked`** either withdraws nothing (a wrong character) or blocks every update
+  (a malformed line); see section 2 step 2.
 - **Highest number wins.** Until a laptop has the withdrawing release, a false tag with a higher number
   beats it. The withdrawing release must be numbered above every false tag; there is no script check
   for that, you must look.
@@ -152,24 +189,73 @@ published before the theft, or wait for the withdrawing release.
   `EXPIRES` stays good until a release puts the stolen key in `update-revoked`.
 - `sign-release.sh` finds the commit in the last 200 commits of `main` on GitHub. The withdrawing release
   must be on `main` there.
-- The spare "on paper" must be typed or scanned back into a file. That step has not been tried (section 6).
+- The spare "on paper" must be typed or scanned back into a file. Typing about 400 characters of base64 by
+  hand has not been tried; the check after it has (`ssh-keygen -lf` prints the fingerprint of a private
+  key file, with or without a passphrase, without asking for it).
 - `sign-release.sh renew` and `renew-manifest.sh` exist for the manifest only; they are not needed here.
 
-## 6. Rehearsal (not rehearsed yet)
 
-**Not rehearsed yet.** Do it once, in QEMU, with throwaway keys. Nothing here touches the real keys, the
-real server or GitHub.
+## 6. Rehearsal, 7 Dec 2026
 
-1. Make two test keys (`ssh-keygen -t ed25519 -N "" -f test-main`, same for `test-spare`).
-2. A scratch clone of the repository whose `update-signers` lists both test keys, and an image built from
-   it (as for the QEMU boot test before publishing). Put `test-main` as the signer of a tag `v9.0.0` and
-   of a manifest, served from a local test server (`update.conf` pointing at it; `testing()` allows http).
-3. Boot the image in QEMU. Check that it takes `v9.0.0`.
-4. Pretend `test-main` is stolen: make `v9.0.1` with `test-main` removed from `update-signers` and put
-   in `update-revoked`, a new `test-spare2` added, and sign tag and manifest with `test-spare`
-   (`OSYR_KEY=test-spare`, `OSYR_HOST` and `OSYR_REPO` pointing at the local test server and repo).
-5. In the QEMU machine: `osyr update` takes `v9.0.1`. Then serve a `v9.0.2` signed by `test-main`: the
-   machine must refuse it ("none of ... tag(s) is signed by a key in ...").
-6. Also try a machine that took a false release signed by `test-main` before `v9.0.1`, to see section 4
-   and section 5 happen for real.
-7. Write the result at the end of this page, with the date, and fix what failed.
+Done once, entirely on the build server, with throwaway keys (`test-main` as the key that signs,
+`test-spare` as the spare, `test-spare2` as the new spare). Nothing touched the real keys, the website,
+`build/output` or GitHub: a scratch bare repository served by `python3 -m http.server` on localhost stood in
+for GitHub, a scratch folder for the build server, and a copy of `osyr.img` (commit `8ae5de1`) booted in QEMU
+with `snapshot=on` (no KVM on the server; it reached the login in about 40 s).
+
+**How it differs from the plan the page had.** No image was built from a scratch clone (a build takes hours
+and `build/output` is shared). Instead the booted image was given the test trust as a test system is
+(`tests/run.py` does the same for its image-update test): `/etc/osyr/update-signers` with the two test keys,
+`/etc/osyr/testing` (allows http), and `update.conf` pointing at the local server. The release `v9.0.0`
+carried that same `update-signers`, so after taking it the laptop was exactly one built from `v9.0.0`.
+`sign-release.sh` ran unchanged, with `OSYR_KEY`, `OSYR_REPO=file://...` and `OSYR_HOST` pointing at a fake
+server (small `ssh` and `scp` stand-ins that map `HOST:path` to the scratch folder). `publish.sh` was not run
+(it writes to the website): its two checks, `verify-tag` and `verify_signature`, were run with its own code
+on the scratch server. The image manifests were checked in the VM with `image.latest()`, the same check
+`osyr update image check` makes; `image apply` was not run (the booted USB image has no A/B slots; the
+replacement of the trust files by an image update is covered by `tests/image_cases.py`,
+`signers-not-carried-over`). The scripts and transcripts are in the session's scratch folder, not kept.
+
+**What was tried, and what happened.**
+
+| Step | Expected (this page) | Seen |
+|---|---|---|
+| Fingerprints of the real keys in the table | as `update-signers` | the same |
+| Laptop trusting `test-main` + `test-spare`: tag `v9.0.0` and its manifest signed by `test-main` | taken | taken: "Source: v9.0.0 (signed)", manifest accepted |
+| Section 2 steps 1-3 on a clone: `v9.0.1` drops `test-main`, revokes it, adds `test-spare2` | `ssh-keygen -lf update-revoked` shows it | it shows the stolen key's fingerprint |
+| `sign-release.sh v9.0.1` with `OSYR_KEY=test-main` (the stolen key) | stops | stops, nothing sent: "the tag's signature does not verify against that commit's update-signers" |
+| The same with `OSYR_KEY=test-spare` | signs and sends | signs tag and manifest, sends both ("Manifest signed by test-spare@...") |
+| `publish.sh`'s checks on the server | pass | tag OK, name inside OK, manifest signature OK |
+| Daily check on the laptop | the generic notice | "OSYR update available", notified once; nothing about a key |
+| Laptop takes `v9.0.1` | takes it, new trust files | "Updated to d7d8d33e6c: 3 files." `update-signers` = spare + new spare, `update-revoked` has `test-main` |
+| A false `v9.0.2` tag and manifest signed by `test-main` | refused with "none of ... tag(s) is signed" | tag: **passed over in silence**, "OSYR code is up to date." (the page was wrong; corrected in section 2). Manifest: "the image manifest is not signed by an OSYR release key" |
+| The genuine `v9.0.0` manifest, signed by `test-main` before the theft | refused now | refused, the same message |
+| Second laptop: takes `v9.0.0`, then the false `v9.0.2` that drops the spare from `update-signers` | it is lost (section 4) | it takes it ("Source: v9.0.2 (signed)", "[update] /etc/osyr/update-signers"), and then passes over the genuine withdrawing `v9.0.3`, signed by the spare, in silence ("up to date"); its manifest is refused. Only a reinstall helps, as section 4 says |
+
+**What failed or was missing, and what was done.**
+1. **A code update kept a locally changed `update-signers` / `update-revoked`** (three-way merge: local kept, the
+   new one left as `.osyr-new`), so on a laptop where root had edited them the withdrawal did not happen, against
+   what section 2 said. Appendix C of `docs/SECURITY-PLAN.md` asked for this ("a locally changed
+   `update-signers` must not block the new one"); 2.2 did it for image updates only. **Changed:** `update.py`
+   `plan()` now updates the two files when the release changed them, as `image.NOT_KEPT` does (with backup;
+   a test system with `/etc/osyr/testing` keeps its own, as for image updates). Why it touches a signing path:
+   it is the only way a withdrawal reaches such a laptop by a code update. The verification itself is
+   unchanged. Laptops get it with the next release; until then the old behaviour applies. Tests:
+   `trust-files-*` in `tests/update_cases.py`.
+2. **`update-revoked` is fragile** (section 2 step 2): a malformed line blocks every update, a typo withdraws
+   nothing. The page now asks for the fingerprint check; `tests/update_cases.py` checks the shipped file
+   (`shipped-revoked-*`) and the behaviour (`withdraw-malformed-revoked-refuses-all`,
+   `withdraw-typo-withdraws-nothing`).
+3. **The expected message for a false tag after the withdrawal was wrong**: it is skipped silently, not
+   reported. Corrected in section 2; test `withdraw-stolen-higher-tag-passed-over`.
+4. **Undoing the withdrawing code update restores trust in the stolen key.** Written in section 2 and 5; not
+   changed in the code.
+5. **The notice texts** in section 3 were not the real ones; corrected.
+6. `sign-release.sh` pushes the tag to the server's own clone, which must already have the commit (it does
+   on the real server, which built it; the fake one at first did not: "shallow update not allowed", then
+   "run this command again" worked). Nothing to change.
+
+**Not rehearsed.** Typing the spare back from paper; a real image built from the withdrawing commit and
+installed with `osyr update image apply`; the real GitHub and website steps (sections 1 and 2, step 6:
+pushing, publishing, the changelog check of `publish.sh`). Rehearse again after any change to
+`sign-release.sh`, `publish.sh`, `update.py` `verified_tag` or `image.py` `verify`.
