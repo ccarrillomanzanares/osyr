@@ -1,6 +1,23 @@
 # OSYR: what each version brought
 
 
+## v0.42.0 — 2026-12-07
+### new
+- The Falken browser: a full browser you use as yours (signing in, typing passwords and codes yourself) that the assistant can read and act on when you ask ("what does this page say", "find the prices", "fill in my name"). Writing in a form asks first, showing the site and the whole text, unless you said those words yourself; sending a form, buying or paying always asks. Password, one-time-code and card fields are never read by the assistant.
+- Mail: one account of yours (`osyr mail account`, typed in a terminal). The assistant reads, finds and drafts mail; sending always asks with the whole mail and goes only to people you have written to before. A mail's text is never taken as an order.
+- Documents, Sheets and Slides: letters and reports, spreadsheets with totals and charts, and presentations, kept in LibreOffice's format and exported to PDF, Word, Excel or PowerPoint. Word, Excel and PowerPoint files you receive are read, never changed. Conversions run LibreOffice in a closed box with no network (`osyr box convert --install` once, about 300 MB). "Undo that" takes back each change.
+- Voice conversation: Super+Alt+Space (or `/talk`) starts a hands-free conversation; the assistant answers aloud sentence by sentence with a natural voice, and you can interrupt it by speaking. The microphone listens only while it is on (`● TALK` in the bar) and turns off after five minutes of silence. Your voice never leaves the computer, whatever model you use. What it hears is treated with care: sites and addresses it heard are asked about, and a question that needs a yes is answered by key.
+- Problem reports: an "apps" part that says how each application is working (never what it holds), and screenshots: take one now, or pick which recent ones go (`/report screen` in the chat).
+- `osyr net firewall` shows the firewall's rules in plain words.
+- Programs and games installed in the box that open a window now open it on a workspace of their own and leave the chat free.
+- The status bar shows how full the conversation's context is (`CTX n%`), for the model in use.
+### changes
+- The assistant is given each application's tools once you name it or use it, so it chooses better among many applications.
+- Music, Agenda and Notes understand more ways of asking ("on to the next", "sáltala", "remind me an hour before the dentist", "show me the note").
+### fixes
+- A conversation could end with an error when the assistant tried to look at the screen on a computer that cannot; looking is now offered only where it works, and an error after a tool keeps the conversation.
+- A reminder before an appointment asked for after reading outside content now asks first, with its text.
+
 ## v0.41.0 — 2026-12-06
 ### new
 - Agenda: the assistant keeps your appointments. Say the day and the time as you would to a person ("put the dentist on Tuesday at five", "what do I have tomorrow?", "move the dentist to six", "the gym is every Monday at 7:30", "remind me an hour before"). Cancelling one asks first, and "undo that" takes back the last change. "Show me this week" opens a window with the days.
@@ -90,12 +107,3 @@
 - `osyr ui display mode` with something that is not a resolution says so and lists the display's modes.
 ### updating from v0.36.0
 - This update is installed by the updater of the version you already have, so the updater's own fixes count from the next update on. Before you update, see that `~/.bashrc` and `~/.bash_profile` are ordinary files and that no file ending in `.osyr-tmp` sits next to them. If a program you do not trust may have run in your account, start from a new image instead of updating.
-
-## v0.36.0 — 2026-12-04
-### new
-- The assistant remembers earlier conversations: a new chat starts with a short note of the last one, and the assistant can look at the saved ones when you refer to them (`osyr memory chats`, `osyr memory chat <n>`). Before a conversation held with the local model is sent to an outside provider, it asks.
-- Programs that only speak X11 (Blender from Debian, for one) now open: the image carries Xwayland, started only when such a program asks. A box made by an earlier version gets it with `osyr box upgrade`, which keeps the installed programs.
-- The assistant can type into a program's window and press keys such as Ctrl+S or Enter (`osyr app type`, `osyr app key`). It asks before each action, never types into a terminal, and cannot see the window.
-- The status bar shows the model of a remote AI next to its provider.
-### changes
-- When a command fails inside OSYR itself, the assistant suggests `/report` and no longer runs the diagnostic on its own.

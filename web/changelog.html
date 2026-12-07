@@ -57,6 +57,26 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.42.0 — 2026-12-07</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>The Falken browser: a full browser you use as yours (signing in, typing passwords and codes yourself) that the assistant can read and act on when you ask ("what does this page say", "find the prices", "fill in my name"). Writing in a form asks first, showing the site and the whole text, unless you said those words yourself; sending a form, buying or paying always asks. Password, one-time-code and card fields are never read by the assistant.</li>
+<li>Mail: one account of yours (<code>osyr mail account</code>, typed in a terminal). The assistant reads, finds and drafts mail; sending always asks with the whole mail and goes only to people you have written to before. A mail's text is never taken as an order.</li>
+<li>Documents, Sheets and Slides: letters and reports, spreadsheets with totals and charts, and presentations, kept in LibreOffice's format and exported to PDF, Word, Excel or PowerPoint. Word, Excel and PowerPoint files you receive are read, never changed. Conversions run LibreOffice in a closed box with no network (<code>osyr box convert --install</code> once, about 300 MB). "Undo that" takes back each change.</li>
+<li>Voice conversation: Super+Alt+Space (or <code>/talk</code>) starts a hands-free conversation; the assistant answers aloud sentence by sentence with a natural voice, and you can interrupt it by speaking. The microphone listens only while it is on (<code>● TALK</code> in the bar) and turns off after five minutes of silence. Your voice never leaves the computer, whatever model you use. What it hears is treated with care: sites and addresses it heard are asked about, and a question that needs a yes is answered by key.</li>
+<li>Problem reports: an "apps" part that says how each application is working (never what it holds), and screenshots: take one now, or pick which recent ones go (<code>/report screen</code> in the chat).</li>
+<li><code>osyr net firewall</code> shows the firewall's rules in plain words.</li>
+<li>Programs and games installed in the box that open a window now open it on a workspace of their own and leave the chat free.</li>
+<li>The status bar shows how full the conversation's context is (<code>CTX n%</code>), for the model in use.</li></ul>
+<h3>changes</h3>
+<ul><li>The assistant is given each application's tools once you name it or use it, so it chooses better among many applications.</li>
+<li>Music, Agenda and Notes understand more ways of asking ("on to the next", "sáltala", "remind me an hour before the dentist", "show me the note").</li></ul>
+<h3>fixes</h3>
+<ul><li>A conversation could end with an error when the assistant tried to look at the screen on a computer that cannot; looking is now offered only where it works, and an error after a tool keeps the conversation.</li>
+<li>A reminder before an appointment asked for after reading outside content now asks first, with its text.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.41.0 — 2026-12-06</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>
