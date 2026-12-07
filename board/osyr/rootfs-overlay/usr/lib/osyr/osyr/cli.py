@@ -1,7 +1,10 @@
 """Entry point of `osyr`: dispatches to the spaces (net, ui...)."""
 import argparse
+import re
 import sys
+import time
 
+from . import trace
 from . import ai, app, audio, backup, box, bt, disk, doc, falkencli, files, memory, net, remind, sys as osyr_sys, ui, update, web
 from .result import REPORT, fail
 from .sync import cli as sync_cli
@@ -58,16 +61,44 @@ def validate(argv):
         return "help requested"
 
 
+def command_words(p, words):
+    """The command's own words ("box install"), read from the parser: only names of its
+    subcommands, never an argument (a program's name, a text, an address)."""
+    out = []
+    for w in words:
+        if w.startswith("-"):
+            continue
+        subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
+        if not subs or w not in subs[0].choices or len(out) == 4:
+            break
+        out.append(w)
+        p = subs[0].choices[w]
+    return " ".join(out) or "?"
+
+
+def traced_tool(p, words, application, result):
+    """The tool's name in tools.log: osyr's command words, or an application and its capability
+    (the capability only when the application knew it: an unknown word may be the person's)."""
+    if not application:
+        return command_words(p, words)
+    cap = words[1] if len(words) > 1 else "help"
+    known = result is not None and result.code != "USAGE" and re.fullmatch(trace.WORD, cap)
+    return f"{application} {cap}" if known else application
+
+
 def main(argv=None):
     p = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
     as_json = "--json" in argv  # valid in any position: osyr net status --json
     words = [a for a in argv if a != "--json"]
+    start = time.monotonic()
     try:
         application = falken_app(p, words)
         args = None if application else p.parse_args(words)
     except UsageError as e:
+        trace.record(command_words(p, words), "fail", "USAGE", time.monotonic() - start)
         return fail("USAGE", "Run: osyr --help", {"error": str(e)}, text=str(e)).emit(as_json)
+    crashed = None
     try:
         if application:
             result = falkencli.run(application, words[1:], as_json)
@@ -75,11 +106,18 @@ def main(argv=None):
             args.json = as_json
             result = args.func(args)
     except KeyboardInterrupt:
+        trace.record(traced_tool(p, words, application, None), "interrupted", None, time.monotonic() - start)
         print()
         return 130
     except Exception as e:  # the JSON contract holds even if something fails
+        crashed = trace.crash(e)
         result = fail("INTERNAL_ERROR", "A fault in OSYR itself, not something to try again. " + REPORT,
                       {"error": f"{type(e).__name__}: {e}"})
+    # Every command leaves a trace (tools.log, sent by osyr-diag): its words, its result code,
+    # how long it took and, when it crashed, where (never its arguments or what it answered)
+    trace.record(traced_tool(p, words, application, result),
+                 "crash" if crashed else "ok" if result.ok else "fail", result.code,
+                 time.monotonic() - start, crashed)
     return result.emit(as_json)
 
 

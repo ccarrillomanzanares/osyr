@@ -278,6 +278,98 @@ def apps_cases():
     clean_bundles()
 
 
+RUN_CLI = """import sys
+sys.path.insert(0, sys.argv[1])
+from osyr import cli, doc
+if sys.argv[2] == "crash":
+    def boom(args):
+        open("/home/someone/" + sys.argv[3] + "/x.md")
+    doc.doc = boom
+sys.exit(cli.main(["doc", sys.argv[3], "--json"]))
+"""
+
+
+def traces_cases():
+    """Every tool leaves a trace (osyr/trace.py): an osyr command that fails and one that crashes, run the way the
+    image runs them, reach the report in tools.log with their words, code and where they crashed, and none of what
+    they were given; the errors Falken's windows, link and engine wrote reach it only as the shape of a traceback."""
+    clean_bundles()
+    lib = os.path.join(OVERLAY, "usr", "lib", "osyr")
+    env = dict(env_for("none.conf"), XDG_STATE_HOME=os.path.join(HOME, ".local", "state"), PATH=os.environ["PATH"])
+    os.remove(os.path.join(STATE, "tools.log"))
+    # A command that fails: no help page about the canary
+    subprocess.run([sys.executable, "-I", "-c", RUN_CLI, lib, "fail", CANARY], env=env, capture_output=True, timeout=60)
+    sys.path.insert(0, lib)
+    from osyr import trace
+    keep = os.environ.get("XDG_STATE_HOME")
+    os.environ["XDG_STATE_HOME"] = os.path.join(HOME, ".local", "state")
+    try:
+        try:
+            open(f"/nonexistent/{CANARY}/notes.md")
+        except OSError as e:
+            trace.record("box install", "crash", "INTERNAL_ERROR", 2.5, trace.crash(e))
+        trace.record("voice stop", "fail", "RECORDER_DIED", 0.4,
+                     f"heard https://{CANARY}.example/ and {CANARY}@mail.example in /home/someone/{CANARY}/secret.txt")
+        trace.record(f"web open https://{CANARY}.example/", "fail", CANARY, 0.1)
+    finally:
+        if keep is None:
+            os.environ.pop("XDG_STATE_HOME")
+        else:
+            os.environ["XDG_STATE_HOME"] = keep
+    # What Falken's programs wrote on stderr, and its browser link's events
+    fstate = os.path.join(HOME, ".local", "state", "falken")
+    write(os.path.join(fstate, "views.err"),
+          "2026-12-07T10:00:00 falken.view crashed\nTraceback (most recent call last):\n"
+          f'  File "/home/someone/{CANARY}/view.py", line 77, in draw\n    show({CANARY!r})\n'
+          f"ValueError: {CANARY}\n")
+    write(os.path.join(fstate, "browser-engine.err"), f"WebKit: could not load https://{CANARY}.example/\n")
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    write(os.path.join(fstate, "browser-link.log"),
+          json.dumps({"t": now, "event": "page_refused", "why": "no_hello"}) + "\n" +
+          json.dumps({"t": now, "event": "page_linked"}) + "\n" +
+          json.dumps({"t": now, "event": CANARY, "why": CANARY}) + "\n")
+    rc, out = run(["--local", "--message", "traces"], conf("none.conf", ""))
+    tars = [f for f in leftovers() if f.endswith(".tar.gz")]
+    check("traces-run", rc == 0 and len(tars) == 1, f"{rc} {out[-300:]}")
+    if not tars:
+        return
+    path = os.path.join(BUNDLES, tars[0])
+    check("traces-no-canary", CANARY.encode() not in whole_text(path), "something given to a tool reached the bundle")
+    with tarfile.open(path) as t:
+        text = {m.name.split("/", 1)[1]: t.extractfile(m).read().decode() for m in t.getmembers() if m.isfile()}
+    log = [json.loads(ln) for ln in text.get("tools.log", "").splitlines() if ln.startswith("{")]
+    check("traces-fields", log and all(set(e) <= {"t", "tool", "event", "code", "seconds", "detail"} for e in log), log)
+    failed = [e for e in log if e.get("tool") == "doc"]
+    check("traces-failing-command", failed and failed[0]["event"] == "fail" and failed[0]["code"] == "DOC_MISSING", log)
+    crashed = [e for e in log if e.get("tool") == "box install"]
+    check("traces-crash-where", crashed and crashed[0]["event"] == "crash"
+          and re.fullmatch(r"diag_cases\.py:\d+ traces_cases ; FileNotFoundError", crashed[0].get("detail", "")), crashed)
+    voice = [e for e in log if e.get("tool") == "voice stop"]
+    check("traces-detail-scrubbed", voice and voice[0]["code"] == "RECORDER_DIED"
+          and "<url>" in voice[0]["detail"] and "<address>" in voice[0]["detail"]
+          and "secret.txt" in voice[0]["detail"] and "/home" not in voice[0]["detail"], voice)
+    check("traces-bad-words-out", any(e["tool"] == "?" and e["code"] == "?" for e in log), log)
+    errors = text.get("apps/errors.txt", "")
+    check("traces-falken-view", "views: view.py:77 draw ; ValueError" in errors, errors)
+    check("traces-falken-engine", "browser-engine: 1 line(s) of error output" in errors, errors)
+    link = text.get("apps/browser-link.txt", "")
+    check("traces-browser-link", "page_refused (no_hello): 1" in link and "page_linked: 1" in link, link)
+    clean_bundles()
+    # A crash inside a command: the CLI's own trace says where (the frames), never the message
+    os.remove(os.path.join(STATE, "tools.log"))
+    p = subprocess.run([sys.executable, "-I", "-c", RUN_CLI, lib, "crash", CANARY], env=env, capture_output=True,
+                       text=True, timeout=60)
+    try:
+        with open(os.path.join(STATE, "tools.log")) as f:
+            log = [json.loads(ln) for ln in f]
+    except OSError:
+        log = []
+    check("traces-cli-crash", log and log[-1]["tool"] == "doc" and log[-1]["event"] == "crash"
+          and log[-1]["code"] == "INTERNAL_ERROR" and "cli.py:" in log[-1]["detail"]
+          and log[-1]["detail"].endswith("; FileNotFoundError") and CANARY not in json.dumps(log)
+          and '"INTERNAL_ERROR"' in p.stdout, (log, p.stdout[-300:], p.stderr[-300:]))
+
+
 def shots_cases():
     """A picture of the screen now (a fake grim), and the recent screenshots picked by number."""
     grim = os.path.join(TMP, "bin", "grim")
@@ -566,6 +658,7 @@ def run_cases():
     check("unknown-option", rc == 2 and "usage:" in out, f"{rc} {out[-200:]}")
 
     apps_cases()
+    traces_cases()
     shots_cases()
     check("nothing-left-at-the-end", leftovers() == [], leftovers())
 

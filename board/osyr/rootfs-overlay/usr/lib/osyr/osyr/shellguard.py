@@ -68,7 +68,7 @@ WRITES_HIDDEN = {"keys": "it touches a file that holds passwords or keys",
                         "use the application's tools for those"}
 SAFE_ENV = re.compile(r"^(LC_[A-Z]+|LANG|LANGUAGE|TZ|COLUMNS|LINES|NO_COLOR|TERM)=")
 # The agent's own guard rails and audit trail
-OWN = re.compile(r"\.local/state/osyr/(chat|shell)\.log|/usr/(bin/osyr[^/\s]*|lib/osyr)\b|osyr/shellguard")
+OWN = re.compile(r"\.local/state/osyr/(chat|shell|apps|tools)\.log|/usr/(bin/osyr[^/\s]*|lib/osyr)\b|osyr/shellguard")
 DISK_DEV = re.compile(r"^/dev/(sd|hd|vd|xvd|nvme|mmcblk|dm-|md|loop|sr|mapper/|disk/|zram)")
 HARMLESS_DEV = ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/zero", "/dev/urandom", "/dev/random")
 

@@ -217,9 +217,11 @@ run gpu-probe.txt sh -c 'EGL_LOG_LEVEL=debug osyr-gpu-probe'
 # pattern: a new log is not sent until someone decides it should be. shell.log is every
 # command the assistant ran, with whatever the commands held (the text of reminders,
 # file names), and stays on the computer. tests/diag_cases.py fails when the tree writes
-# a log that is in neither list.
-SENT_LOGS="chat.log chat.log.old apps.log apps.log.old gpu.log sway.log sway.log.old sway-nogpu.log sway-egl.log"
-NEVER_SENT_LOGS="shell.log shell.log.old"
+# a log that is in neither list. tools.log is one line per run of every tool (osyr/trace.py:
+# the command's words, its code, seconds, where it crashed; never its arguments).
+SENT_LOGS="chat.log chat.log.old apps.log apps.log.old tools.log tools.log.old gpu.log sway.log sway.log.old sway-nogpu.log sway-egl.log"
+# browser-link.log is Falken's (~/.local/state/falken): apps/browser-link.txt has its counts, never the file.
+NEVER_SENT_LOGS="shell.log shell.log.old browser-link.log browser-link.log.old"
 statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
 for f in $SENT_LOGS; do
     copy "$statedir/$f" "$f"
@@ -446,9 +448,15 @@ resp=$(curl -sS -m 120 --fail-with-body \
     --data-binary "@$tarball" "$URL" 2>&1)
 rc=$?
 rm -f "$hdr"
+# This report's own outcome goes in the next one (only the curl code: never the receiver's answer)
+trace=${0%/*}/../lib/osyr/osyr-trace
+[ -x "$trace" ] || trace=/usr/lib/osyr/osyr-trace
+[ -x "$trace" ] || trace=true
 if [ $rc -eq 0 ]; then
+    "$trace" report ok OK
     echo "OSYR diag: uploaded as $resp"
 else
+    "$trace" report fail "CURL_$rc"
     echo "OSYR diag: upload failed: $resp" >&2
     keep=yes
     echo "OSYR diag: check the network ('ip addr', 'iwctl') and retry, or copy $tarball by hand (delete it afterwards)." >&2

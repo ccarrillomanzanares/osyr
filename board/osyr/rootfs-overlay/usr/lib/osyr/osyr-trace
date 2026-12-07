@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+"""OSYR — one line in ~/.local/state/osyr/tools.log from a shell script (osyr/trace.py).
+    osyr-trace TOOL EVENT [CODE] [SECONDS] [DETAIL]
+Never fails the script that calls it: it always exits 0."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+try:
+    from osyr import trace  # noqa: E402
+    a = sys.argv[1:] + [None] * 5
+    try:
+        seconds = float(a[3]) if a[3] not in (None, "") else None
+    except ValueError:
+        seconds = None
+    trace.record(a[0], a[1], a[2] or None, seconds, a[4])
+except Exception:
+    pass
+sys.exit(0)

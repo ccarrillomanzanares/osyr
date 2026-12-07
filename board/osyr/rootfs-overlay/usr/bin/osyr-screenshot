@@ -7,9 +7,17 @@ mkdir -p "$DIR"
 [ -n "$WAYLAND_DISPLAY" ] || export WAYLAND_DISPLAY=wayland-1
 [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 f="$DIR/osyr-$(date +%Y%m%d-%H%M%S).png"
-if ! grim "$f"; then
-    echo "osyr-screenshot: grim failed (is sway running?)" >&2
+TRACE=/usr/lib/osyr/osyr-trace
+[ -x "$TRACE" ] || TRACE=true
+err=$(grim "$f" 2>&1); rc=$?
+if [ $rc -ne 0 ]; then
+    echo "osyr-screenshot: grim failed (is sway running?) $err" >&2
+    # Pressed from a key, nobody sees stderr: a notice, and the trace for the report
+    "$TRACE" screenshot fail "EXIT_$rc"
+    python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import notify
+notify.send("Screenshot", "The screenshot could not be taken. /report sends the details.")' 2>/dev/null
     exit 1
 fi
+"$TRACE" screenshot ok OK
 ls -1t "$DIR"/osyr-*.png 2>/dev/null | tail -n +51 | while read -r old; do rm -f "$old"; done
 echo "$f"

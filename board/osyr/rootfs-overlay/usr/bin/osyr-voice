@@ -18,24 +18,56 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-voice")
-from osyr import notify, voice  # noqa: E402
+from osyr import notify, trace, voice  # noqa: E402
+
+# What tools.log gets of a press (osyr/trace.py): a code, the seconds of audio and the language,
+# never the words heard
+OUTCOME = {"code": "OK", "detail": None}
+
+
+def outcome(code, detail=None):
+    OUTCOME["code"], OUTCOME["detail"] = code, detail
+
+
+def stopped():
+    """voice.stop(), and why there is no recording when there is none: the press was too short,
+    or the recorder had already ended (no microphone, PipeWire down): that one is told."""
+    had = os.path.exists(voice.paths()["pid"])
+    running = voice.recording()
+    wav = voice.stop()
+    if wav:
+        outcome("OK", f"{voice.seconds(wav):.1f} s of audio")
+    elif had and not running:
+        outcome("RECORDER_DIED")
+        try:
+            os.unlink(voice.paths()["pid"])  # (told once, not again at the next release)
+        except OSError:
+            pass
+        notify.send("Voice", "Nothing was recorded: the microphone could not be used. "
+                    "'osyr audio status' says why; /report sends the details.")
+    else:
+        outcome("SHORT" if running else "NOT_RECORDING")
+    return wav
 
 
 def dictate():
     """Types the dictated text into the focused window (wtype)."""
-    wav = voice.stop()
+    wav = stopped()
     if not wav:
         return 0
     notify.send("Dictation", "Transcribing...", "low", timeout_ms=3000)
     try:
         text, _ = voice.transcribe(wav)
     except (RuntimeError, OSError) as e:
+        outcome("TRANSCRIBE_FAILED", trace.crash(e))
         notify.send("Dictation failed", str(e))
         return 1
     if not text:
+        outcome("NOTHING_HEARD")
         return 0
     p = subprocess.run(["wtype", "--", text + " "], capture_output=True, text=True, timeout=60)
     if p.returncode != 0:
+        outcome("TYPING_FAILED", f"wtype exit {p.returncode}")
         notify.send("Dictation failed", p.stderr.strip() or "wtype failed")
         return 1
     return 0
@@ -44,7 +76,12 @@ def dictate():
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "start":
-        voice.start()
+        try:
+            voice.start()
+        except OSError as e:
+            outcome("RECORDER_FAILED", trace.crash(e))
+            notify.send("Voice", "The microphone could not be started (pw-record). /report sends the details.")
+            return 1
         return 0
     if cmd == "dictate":
         return dictate()
@@ -58,18 +95,26 @@ def main():
         os.kill(pid, signal.SIGUSR2)
         return 0
     if cmd in ("stop", "transcribe"):
-        wav = voice.stop() if cmd == "stop" else (sys.argv[2] if len(sys.argv) > 2 else None)
+        wav = stopped() if cmd == "stop" else (sys.argv[2] if len(sys.argv) > 2 else None)
         if not wav:
             return 0  # press too short: nothing to do
         try:
             text, lang = voice.transcribe(wav)
         except (RuntimeError, OSError) as e:
+            outcome("TRANSCRIBE_FAILED", trace.crash(e))
             print(f"osyr-voice: {e}", file=sys.stderr)
+            notify.send("Voice", "What you said could not be understood: speech recognition failed. "
+                        "/report sends the details.")
             return 1
         if cmd == "transcribe":
             print(f"[{lang}] {text}")
             return 0
+        if not text:
+            outcome("NOTHING_HEARD", OUTCOME["detail"])
+        else:
+            outcome("OK", f"{OUTCOME['detail'] or ''} {lang or '?'}".strip())
         if text and not voice.deliver(text, lang):
+            outcome("NO_CHAT")
             voice.speak("No chat window is open." if lang != "es" else "No hay ninguna ventana de chat abierta.", lang)
             return 1
         return 0
@@ -77,5 +122,17 @@ def main():
     return 2
 
 
+def traced():
+    """main(), with one line in tools.log for push to talk and dictation (the hands-free
+    conversation, 'talk', keeps its own trace)."""
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd not in ("start", "stop", "dictate"):
+        return main()
+    with trace.timed("voice " + cmd) as t:
+        rc = main()
+        t.ok, t.code, t.detail = OUTCOME["code"] in ("OK", "SHORT", "NOTHING_HEARD", "NOT_RECORDING"), OUTCOME["code"], OUTCOME["detail"]
+    return rc
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(traced())

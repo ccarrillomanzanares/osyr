@@ -6,7 +6,9 @@ mkdir -p "$LOG_DIR"
 
 # ~/.bashrc and ~/.bash_profile: the shipped ones are copied here, as the user, when they
 # change (root does not write in /home). Takes effect at the next login. Never blocks the session.
-/usr/lib/osyr/osyr-skel-sync || true
+TRACE=/usr/lib/osyr/osyr-trace
+[ -x "$TRACE" ] || TRACE=true
+/usr/lib/osyr/osyr-skel-sync || "$TRACE" skel-sync fail "EXIT_$?"
 
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway
@@ -60,6 +62,9 @@ if [ $rc -ne 0 ] && [ -z "$WLR_RENDERER" ] &&
     sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
     rc=$?
 fi
+
+# How the session ended, for the report (sway.log has the why)
+if [ $rc -eq 0 ]; then "$TRACE" session ok OK; else "$TRACE" session fail "EXIT_$rc" "" "renderer ${WLR_RENDERER:-auto}"; fi
 
 # If sway does not start, leave a shell on tty1 instead of an autologin loop.
 echo ""
