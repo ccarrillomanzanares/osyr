@@ -283,6 +283,10 @@ def image():
     ext = open(os.path.join(EXT, "src", "extension.c")).read()
     check("the extension listens on nothing: it connects to the link", "g_socket_service_new" not in ext
           and "g_socket_listener_add_address" not in ext and "g_socket_client_connect" in ext and "link.sock" in ext)
+    # (WebKit's sandbox has a PID namespace of its own: seen from it the link's pid is 0, and GLib's
+    # g_credentials_get_unix_user refuses such credentials, so no page ever linked; found in QEMU, 7 Dec)
+    check("the extension checks the link's user from SO_PEERCRED itself, not through GCredentials",
+          "g_credentials_get_unix_user" not in ext and "falken_link_peer_ok(g_socket_get_fd(" in ext)
     js = open(os.path.join(EXT, "src", "reader.js")).read()
     check("the reader never takes an input's value for a label (but a button's)", "l = e.value" not in js
           and "BUTTON_INPUTS.includes" in js)

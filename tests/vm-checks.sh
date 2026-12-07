@@ -806,12 +806,15 @@ ls /run/user/1000/falken/browser/*.*.sock >/dev/null 2>&1 && fail fbrowser-no-pa
 pgrep -x WPEWebDriver >/dev/null && fail fbrowser-no-webdriver "WPEWebDriver runs" || pass fbrowser-no-webdriver
 pgrep -af 'cog .*--automation' >/dev/null && fail fbrowser-no-automation "$(pgrep -af cog | head -c 200)" || pass fbrowser-no-automation
 pgrep -af 'bwrap.*WPEWebProcess' >/dev/null && pass fbrowser-web-process-sandboxed || echo "INFO fbrowser web process: $(pgrep -af WPEWebProcess | head -c 200)"
-sleep 2; swaymsg -t get_tree | python3 -c 'import json,sys
+fbws() { swaymsg -t get_tree | python3 -c 'import json,sys
 def walk(n, ws=None):
     if n.get("type") == "workspace": ws = n.get("name")
     if str(n.get("app_id") or "").startswith("falken-browser."): print(ws)
     for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
-walk(json.load(sys.stdin))' | grep -qx 2 && pass fbrowser-on-workspace-2 || fail fbrowser-on-workspace-2 "$(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
+walk(json.load(sys.stdin))'; }
+# (without KVM cog's window can come seconds after its page: up to 30 s)
+i=0; while [ $i -lt 30 ] && ! fbws | grep -qx 2; do sleep 1; i=$((i+1)); done
+fbws | grep -qx 2 && pass fbrowser-on-workspace-2 || fail fbrowser-on-workspace-2 "$(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
 [ "$(osyr browser find cafe --json | wj 'd["data"]["total"]')" = 1 ] && pass fbrowser-find || fail fbrowser-find "?"
 r=$(osyr browser press 2 --json 2>&1)
 [ "$(echo "$r" | jcode)" = OK ] && [ "$(osyr browser read --json | wj 'd["data"]["title"]')" = pressed ] && pass fbrowser-press-button || fail fbrowser-press-button "$(echo "$r" | tail -c 200)"
@@ -824,7 +827,11 @@ r=$(osyr browser follow 1 --json 2>&1)
 r=$(osyr browser press 3 --json 2>&1)
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && echo "$r" | grep -q "••••••" && ! echo "$r" | grep -q hunter2-vm \
     && pass fbrowser-form-asks-with-dots || fail fbrowser-form-asks-with-dots "$(echo "$r" | tail -c 300)"
-grep -rq hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null && fail fbrowser-password-never-kept "found" || pass fbrowser-password-never-kept
+# (not in WebKit's HTTP cache, browser/cache: it keeps what the site sent, and this test page has the password in
+# its own source, value="hunter2-vm"; whether it is written there in time is chance)
+grep -rlq --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null \
+    && fail fbrowser-password-never-kept "$(grep -rl --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null | head -3 | tr '\n' ' ')" \
+    || pass fbrowser-password-never-kept
 r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
 [ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
 osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1

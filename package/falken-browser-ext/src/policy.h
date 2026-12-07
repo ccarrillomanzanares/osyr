@@ -22,6 +22,13 @@ int falken_card(const char *type, const char *autocomplete, const char *name, co
 /* A tab's name as the application gives it (FALKEN_BROWSER_TAB): letters, digits, '_' and '-', 1 to 32. */
 int falken_tab_name_ok(const char *tab);
 
+/* The link's end of a connected Unix socket is this user's (SO_PEERCRED; 1 yes, 0 no). Only the user is
+ * compared: in WebKit's sandbox the web process has a PID namespace of its own (bwrap --unshare-pid), so the
+ * kernel gives the link's pid as 0, which GLib's g_credentials_get_unix_user() takes for invalid data (it returns
+ * -1): with it no page ever linked (7 Dec 2026, found in QEMU). */
+int falken_link_peer_ok(int fd);
+int falken_peer_uid_ok(long pid, long uid, long me);
+
 /* Only http: and https: addresses are opened from the socket. */
 int falken_web_address(const char *url);
 

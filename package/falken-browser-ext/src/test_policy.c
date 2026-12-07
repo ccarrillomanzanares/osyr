@@ -1,16 +1,83 @@
 /* Tests of policy.c on the build machine: cc -o test_policy test_policy.c policy.c && ./test_policy */
 #include "policy.h"
 
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int failed, total;
 
 #define CHECK(cond, what) do { total++; if (!(cond)) { failed++; printf("FAIL %s\n", what); } } while (0)
 
-int main(void)
+/* The web process in WebKit's sandbox: bubblewrap with a PID namespace of its own (--unshare-pid, as WebKit runs
+ * it), from where this program (main's --peer) connects to a listener outside, as the extension does to the link.
+ * 1 the check took the link as this user's, 0 it did not, -1 no bubblewrap here (the case is skipped). */
+static int peer_from_own_pid_namespace(void)
 {
+    char path[] = "/tmp/falken-peer-XXXXXX";
+    if (!mkdtemp(path))
+        return -1;
+    struct sockaddr_un addr = {.sun_family = AF_UNIX};
+    snprintf(addr.sun_path, sizeof addr.sun_path, "%s/link.sock", path);
+    int ls = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (ls < 0 || bind(ls, (struct sockaddr *) &addr, sizeof addr) || listen(ls, 1)) {
+        rmdir(path);
+        return -1;
+    }
+    char self[4096];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    pid_t child = n > 0 ? fork() : -1;
+    if (child == 0) {
+        self[n] = 0;
+        int null = open("/dev/null", O_WRONLY);
+        if (null >= 0)
+            dup2(null, 2);
+        execlp("bwrap", "bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--", self, "--peer", addr.sun_path,
+               (char *) NULL);
+        _exit(3);
+    }
+    /* (the connection waits in the backlog: accepted after, so a child that failed cannot block the test) */
+    int st = 0;
+    if (child > 0)
+        waitpid(child, &st, 0);
+    fcntl(ls, F_SETFL, O_NONBLOCK);
+    int c = accept(ls, NULL, NULL);
+    if (c >= 0)
+        close(c);
+    close(ls);
+    unlink(addr.sun_path);
+    rmdir(path);
+    if (child < 0 || !WIFEXITED(st) || WEXITSTATUS(st) >= 2)
+        return -1;
+    return WEXITSTATUS(st) == 0;
+}
+
+/* --peer PATH, inside bubblewrap: 0 the link at PATH is this user's, 1 it is not, 2 the pid namespace is not
+ * there (or no connection) */
+static int peer(const char *path)
+{
+    struct sockaddr_un addr = {.sun_family = AF_UNIX};
+    snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
+    struct ucred cred;
+    socklen_t len = sizeof cred;
+    int c = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (c < 0 || connect(c, (struct sockaddr *) &addr, sizeof addr)
+        || getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &len) || cred.pid != 0)
+        return 2; /* (seen from a namespace of its own, the listener's pid is 0: otherwise this tests nothing) */
+    return falken_link_peer_ok(c) ? 0 : 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 3 && !strcmp(argv[1], "--peer"))
+        return peer(argv[2]);
     /* Refused: what only the person types */
     CHECK(falken_sensitive("password", NULL, "x", NULL, NULL, NULL, NULL, NULL), "type password");
     CHECK(falken_sensitive("PASSWORD", NULL, NULL, NULL, NULL, NULL, NULL, NULL), "type in capitals");
@@ -217,6 +284,23 @@ int main(void)
     CHECK(!falken_web_address("file:///etc/passwd"), "file");
     CHECK(!falken_web_address("javascript:alert(1)"), "javascript");
     CHECK(!falken_web_address(NULL), "null address");
+    /* The link's end: only the user counts (seen from the sandbox, its pid is 0) */
+    CHECK(falken_peer_uid_ok(0, 1000, 1000), "peer outside the PID namespace (pid 0), this user");
+    CHECK(falken_peer_uid_ok(42, 1000, 1000), "peer pid 42, this user");
+    CHECK(!falken_peer_uid_ok(42, 1001, 1000), "another user");
+    CHECK(!falken_peer_uid_ok(0, 0, 1000), "root");
+    CHECK(!falken_peer_uid_ok(0, (long) (uid_t) -1, 1000), "unmapped user (-1)");
+    CHECK(!falken_peer_uid_ok(0, -1, 1000), "uid -1");
+    CHECK(!falken_link_peer_ok(-1), "no socket");
+    {
+        int sv[2];
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0 && falken_link_peer_ok(sv[0]), "a socket of this user's");
+        int r = peer_from_own_pid_namespace();
+        if (r < 0)
+            printf("(no bubblewrap here: the sandbox's case is not tested)\n");
+        else
+            CHECK(r == 1, "the link seen from a PID namespace of its own (WebKit's sandbox)");
+    }
     printf("%d/%d passed\n", total - failed, total);
     return failed != 0;
 }

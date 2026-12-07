@@ -230,8 +230,9 @@ static gboolean link_now(PageSocket *ps)
     if (!connection)
         return FALSE;
     /* The link is this user's (the folder is already this user's alone: this is the second lock) */
-    g_autoptr(GCredentials) cred = g_socket_get_credentials(g_socket_connection_get_socket(connection), NULL);
-    if (!cred || g_credentials_get_unix_user(cred, NULL) != getuid())
+    /* (not through GCredentials: in the sandbox's PID namespace the link's pid is 0, and GLib then refuses
+     * the whole credentials; see falken_link_peer_ok) */
+    if (!falken_link_peer_ok(g_socket_get_fd(g_socket_connection_get_socket(connection))))
         return FALSE;
     g_autofree char *hello = g_strdup_printf("{\"page\":%" G_GUINT64_FORMAT "}\n", ps->id);
     GOutputStream *os = g_io_stream_get_output_stream(G_IO_STREAM(connection));

@@ -148,7 +148,10 @@ history, downloads, saved passwords and `sign_in` are next). `osyr web` is not r
   access to its mount). Before 7 Dec it was `--sandbox-path`, read-write, on the folder of every page's socket and
   `tabs.json`: a hijacked page process could reach the other tabs' pages, plant a socket and rewrite the tabs. cog
   must be rebuilt for it (`make cog-dirclean` before the image; an old cog refuses the new option, so it fails
-  loudly).
+  loudly). The extension checks that the link is this user's from `SO_PEERCRED` itself (`falken_link_peer_ok`,
+  `policy.c`): the sandbox has a PID namespace of its own, the link's pid is 0 there and GLib's
+  `g_credentials_get_unix_user` refuses such credentials, so until 7 Dec no page ever linked in the image (found in
+  QEMU; `make test` repeats it under bubblewrap with `--unshare-pid`).
 - **The application**, `apps/browser` in Falken: the table's names; `press` declares `falken/risk_by_preview` (the
   host asks for the preview first and takes its risk: modify, delete, send or spend), `open` and `follow` declare
   `falken/address` (their preview gives the address; `osyr-chat` applies 0.6 to it, a link on the same site is not

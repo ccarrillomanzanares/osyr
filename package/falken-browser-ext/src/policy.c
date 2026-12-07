@@ -1,9 +1,13 @@
 /* What the extension refuses: see policy.h. Plain C, no WebKit, no GLib. */
+#define _GNU_SOURCE /* struct ucred */
 #include "policy.h"
 
 #include <ctype.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #define NORM_MAX 8192   /* the squeezed text is looked at in windows of this size */
 #define PART_MAX 64     /* no part below is longer than this: windows overlap by this much */
@@ -287,6 +291,21 @@ int falken_tab_name_ok(const char *tab)
         if (!isalnum((unsigned char) tab[i]) && tab[i] != '_' && tab[i] != '-')
             return 0;
     return 1;
+}
+
+int falken_peer_uid_ok(long pid, long uid, long me)
+{
+    (void) pid; /* 0 when the peer is outside this process's PID namespace: the link always is, seen from the sandbox */
+    return uid >= 0 && uid != (long) (uid_t) -1 && uid == me;
+}
+
+int falken_link_peer_ok(int fd)
+{
+    struct ucred cred;
+    socklen_t len = sizeof cred;
+    if (fd < 0 || getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || len != sizeof cred)
+        return 0;
+    return falken_peer_uid_ok((long) cred.pid, (long) cred.uid, (long) getuid());
 }
 
 int falken_web_address(const char *url)
