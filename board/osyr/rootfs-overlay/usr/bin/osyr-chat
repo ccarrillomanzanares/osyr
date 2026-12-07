@@ -1522,15 +1522,24 @@ def address_asked(app, capability, args, sess):
     return ask_address(url, why) if why else None
 
 
-def risk_now(app, capability, args, meta):
+def typed_env(sess):
+    """What an application's preview is given of the person's words: the same FALKEN_TYPED as its command
+    (application_env), so that the preview and the command decide the same risk."""
+    return {"FALKEN_TYPED": application_env(sess).get("FALKEN_TYPED", "")}
+
+
+def risk_now(app, capability, args, meta, sess=None, said=None):
     """The risk of this call: the declared one, or for a capability whose risk its preview gives
-    (falken/risk_by_preview: the browser's press, a plain button or a form that sends) the preview's.
-    None when the preview cannot be had (the host will answer the same failure)."""
+    (falken/risk_by_preview: the browser's press, a plain button or a form that sends; its fill, words
+    the person did not type) the preview's. None when the preview cannot be had (the host will answer
+    the same failure). `said`, a list, gets the preview's own words (what it will do) when there are."""
     if not meta.get("falken/risk_by_preview"):
         return meta.get(RISK, "unknown")
-    data, failure = falkencli.preview(app, app_words(app, args))
+    data, failure = falkencli.preview(app, app_words(app, args), typed_env(sess))
     if failure is not None or not data:
         return None
+    if said is not None and data.get("will"):
+        said.append(" ".join(str(data["will"]).split()))
     return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend") else "unknown"
 
 
@@ -1555,7 +1564,7 @@ def kept_for_later_by(app, capability, args):
             if k in LATER and v is not None and str(v).strip().lower() not in ("", "none")}
 
 
-def after_outside(app, capability, shown, text, args=()):
+def after_outside(app, capability, shown, text, args=(), sess=None):
     """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
     it at the end of the turn).
     - read, and hide: nothing changes, nothing is asked.
@@ -1568,12 +1577,13 @@ def after_outside(app, capability, shown, text, args=()):
       or not: asked here as 'remind add' is (1.3), with the command and its text, never "always"."""
     if capability == "hide":
         return None, False
+    will = []  # what the call's own preview says it will do (a press: the button and the page)
     if capability != "undo":
         meta = capability_meta(app, capability)
         if meta == {}:
             return None, False  # not a capability: the application answers how to write it
-        if meta and meta.get("falken/risk_by_preview") and risk_now(app, capability, args or [], meta) not in (
-                "read", "create", "modify"):
+        if meta and meta.get("falken/risk_by_preview") and risk_now(app, capability, args or [], meta, sess,
+                                                                     will) not in ("read", "create", "modify"):
             return None, False  # (this call deletes, sends or spends: the host asks, with its preview)
         if meta is not None and (meta.get(RISK, "unknown") not in ("create", "modify") or meta.get(ASKS) is True):
             return None, False
@@ -1590,7 +1600,9 @@ def after_outside(app, capability, shown, text, args=()):
     print(f"{DIM}  {TAINTED_SAID} This change cannot be taken back with undo.{RESET}")
     if text:
         print(f"{DIM}  Its text:{RESET} {text}")
-    if not ask_yes(f"Run 'osyr {shown}'?"):
+    if will:
+        print(f"{DIM}  What it does:{RESET} {will[0]}")
+    if not ask_yes(f"Run 'osyr {shown}'?" + (f" ({will[0]})" if will else "")):
         return declined("this change", ""), False
     return None, False
 
@@ -1861,7 +1873,7 @@ def _run_osyr_args(args, sess=None, text=None):
             return refusal
     report = False  # told to the person at the end of the turn (F.5)
     if application and sess and getattr(sess, "tainted", False):
-        refusal, report = after_outside(application, capability, shown, text, args)
+        refusal, report = after_outside(application, capability, shown, text, args, sess)
         if refusal:
             return refusal
     if (parsed and sess and getattr(sess, "tainted", False)

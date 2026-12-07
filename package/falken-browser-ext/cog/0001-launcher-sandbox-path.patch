@@ -1,11 +1,14 @@
 From: OSYR <osyr@ccmai.org>
-Subject: [PATCH] launcher: --sandbox-path, a folder the web process may use
+Subject: [PATCH] launcher: --sandbox-ro-path, a folder the web process may read
 
 With the WPE WebKit 2.0 API the web process always runs in a bubblewrap
 sandbox, where $XDG_RUNTIME_DIR is an empty folder. The Falken browser's
-web extension listens on a socket in $XDG_RUNTIME_DIR/falken/browser: this
-option binds that folder into the sandbox (read-write) with
-webkit_web_context_add_path_to_sandbox(), keeping the sandbox on.
+web extension connects to the browser's link, the one socket in
+$XDG_RUNTIME_DIR/falken/browser-link: this option binds that folder into
+the sandbox read-only with webkit_web_context_add_path_to_sandbox(),
+keeping the sandbox on. (Connecting to a socket needs no write access to
+its mount: the page can reach the link and can neither add nor change
+anything there.)
 
 Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 ---
@@ -23,11 +26,11 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
      if (s_options.web_extensions_dir)
          webkit_web_context_set_web_process_extensions_directory(cog_shell_get_web_context(self->shell),
                                                                  s_options.web_extensions_dir);
-+    /* Folders the web process may use inside its sandbox (read-write), such as the one where a web
-+     * extension listens: they must exist before the first web process starts. */
++    /* Folders the web process may read inside its sandbox (read-only), such as the one of the socket a
++     * web extension connects to: they must exist before the first web process starts. */
 +    for (size_t i = 0; s_options.sandbox_paths && s_options.sandbox_paths[i]; i++)
 +        webkit_web_context_add_path_to_sandbox(cog_shell_get_web_context(self->shell), s_options.sandbox_paths[i],
-+                                               FALSE);
++                                               TRUE);
 +    g_clear_pointer(&s_options.sandbox_paths, g_strfreev);
  #else
      if (s_options.web_extensions_dir)
@@ -36,8 +39,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
       "Comma separated list of platform parameters.", "PARAMS"},
      {"web-extensions-dir", '\0', 0, G_OPTION_ARG_STRING, &s_options.web_extensions_dir,
       "Load Web Extensions from given directory.", "PATH"},
-+    {"sandbox-path", '\0', 0, G_OPTION_ARG_FILENAME_ARRAY, &s_options.sandbox_paths,
-+     "Let the web process use this folder (read-write) inside its sandbox. May be repeated.", "PATH"},
++    {"sandbox-ro-path", '\0', 0, G_OPTION_ARG_FILENAME_ARRAY, &s_options.sandbox_paths,
++     "Let the web process read this folder (read-only) inside its sandbox. May be repeated.", "PATH"},
      {"ignore-tls-errors", '\0', 0, G_OPTION_ARG_NONE, &s_options.ignore_tls_errors,
       "Ignore TLS errors (default: disabled).", NULL},
      {"content-filter", 'F', 0, G_OPTION_ARG_FILENAME, &s_options.filter_path,

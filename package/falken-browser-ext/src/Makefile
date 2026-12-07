@@ -26,6 +26,8 @@ $(LIB): extension.o policy.o
 
 test: test_policy.c policy.c policy.h
 	cc -Wall -Wextra -O2 -o test_policy test_policy.c policy.c && ./test_policy
+	cc -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer \
+		-o test_policy test_policy.c policy.c && UBSAN_OPTIONS=halt_on_error=1 ./test_policy
 
 clean:
 	rm -f *.o $(LIB) reader.h test_policy

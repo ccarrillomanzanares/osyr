@@ -5,15 +5,19 @@
 
 #include <stddef.h>
 
-/* A field whose value only the person types and nobody reads: a password, a one-time code, a card's number or
- * code. Any argument may be NULL. Decided from what the page declares (type, autocomplete) and from its words
- * (name, id, placeholder, label), in English, Spanish, French and German. */
+/* A field whose value only the person types and nobody reads: a password, a one-time code (also a short numeric
+ * "code" or "token" field, and the boxes of a code split in digits), a card's number or code. The cardholder's
+ * name and the expiry are card fields but not sensitive. Postal, promo and country codes are not sensitive.
+ * Any argument may be NULL. Decided from what the page declares (type, autocomplete, inputmode, maxlength: the
+ * attribute as a string) and from its words (name, id, placeholder, label, of any length), in English, Spanish,
+ * French, Italian and German. */
 int falken_sensitive(const char *type, const char *autocomplete, const char *name, const char *id,
-                     const char *placeholder, const char *label);
+                     const char *placeholder, const char *label, const char *inputmode, const char *maxlength);
 
-/* A field that belongs to a payment: a card (autocomplete cc-*, its words) or a bank account (IBAN). */
+/* A field that belongs to a payment: a card (autocomplete cc-*, its words, the holder and the expiry too) or a
+ * bank account (IBAN). Same arguments as falken_sensitive. */
 int falken_card(const char *type, const char *autocomplete, const char *name, const char *id,
-                const char *placeholder, const char *label);
+                const char *placeholder, const char *label, const char *inputmode, const char *maxlength);
 
 /* A tab's name as the application gives it (FALKEN_BROWSER_TAB): letters, digits, '_' and '-', 1 to 32. */
 int falken_tab_name_ok(const char *tab);
