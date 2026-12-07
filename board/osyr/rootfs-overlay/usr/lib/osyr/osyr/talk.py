@@ -28,6 +28,7 @@ import difflib
 import hashlib
 import http.client
 import io
+import itertools
 import json
 import math
 import os
@@ -758,6 +759,9 @@ def unloop(text, seconds):
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0]
 
 
+_SOCKS = itertools.count(1)  # (each server its own socket: the speed measure may keep one running)
+
+
 class Stt:
     """whisper-server with the model loaded once for the whole conversation, on a Unix socket
     in the user's runtime folder (mode 0600: no other user, and no web page, can reach it)."""
@@ -767,12 +771,18 @@ class Stt:
         self.model = model or voice.model()
         self.fit = fit     # whisper's audio context cut to the utterance (audio_ctx): see fit_ctx()
         self.threads = threads or max(1, min(4, os.cpu_count() or 1))
-        self.sock = os.path.join(voice.runtime_dir(), "osyr", f"whisper-{os.getpid()}.sock")
+        self.sock = os.path.join(voice.runtime_dir(), "osyr", f"whisper-{os.getpid()}-{next(_SOCKS)}.sock")
         self.proc = None
         self.why = ""      # why start() failed, for the person and the log
 
     def available(self):
         return bool(self.model) and os.path.exists(self.model) and os.access(self.server, os.X_OK)
+
+    def adopt(self, other):
+        """Takes over another Stt's running server (the one the speed measure started)."""
+        self.stop()
+        self.model, self.proc, self.sock, self.fit = other.model, other.proc, other.sock, other.fit
+        other.proc = None
 
     def argv(self):
         # (-nfa with a cut context: with flash attention whisper.cpp 1.9.5 read part of the utterance before
@@ -900,6 +910,8 @@ SPEED_VERSION = 1   # (a new way of measuring: everything is measured again)
 FAST_ENOUGH = 3.5   # seconds for the test sentence: with this, no other model is tried
 TOO_SLOW = 6.0      # seconds: slower than this with every model it has, the mode is not offered
 SLOW_NOTE = 10.0    # an utterance that takes (or will take) longer than this is told, once
+RECHECK_REFUSAL = 86400        # a refusal older than a day is measured again at the next /talk
+REFUSAL_KEEP = 7 * 86400       # ...and after a week the chat no longer tells the model the mode is not here
 PROBE = {"es": "Hola, ¿qué tiempo hace hoy en Madrid?", "en": "Hello, what is the weather like in Madrid today?"}
 
 
@@ -952,24 +964,32 @@ def speed_key(models, server=WHISPER_SERVER):
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:20]
 
 
-def load_speed(key):
-    """The decision measured before for this key, or None."""
+def load_speed(key, models=(), now=None):
+    """(the decision measured before for this key, how many seconds ago), or (None, None). The file keeps
+    only the models' file names (a path in the home folder carries the user's name): `models` gives them
+    back their folder."""
     try:
         with open(speed_file()) as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return None
+        return None, None
     if not isinstance(data, dict) or data.get("key") != key or not isinstance(data.get("result"), dict):
-        return None
-    return data["result"]
+        return None, None
+    result = dict(data["result"])
+    name = result.get("model")
+    result["model"] = next((m for m in models if os.path.basename(m) == name), None) if name else None
+    when = data.get("when")
+    age = ((time.time() if now is None else now) - when) if isinstance(when, (int, float)) else float("inf")
+    return result, max(0.0, age)
 
 
-def save_speed(key, result):
+def save_speed(key, result, now=None):
     path = speed_file()
+    result = dict(result, model=os.path.basename(result["model"]) if result.get("model") else None)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".tmp", "w") as f:
-            json.dump({"key": key, "when": int(time.time()), "result": result}, f, indent=1)
+            json.dump({"key": key, "when": int(time.time() if now is None else now), "result": result}, f, indent=1)
         os.replace(path + ".tmp", path)
     except OSError:
         pass
@@ -979,15 +999,16 @@ def forget_speed():
     _unlink(speed_file())
 
 
-def capable():
-    """For the chat's words to the model and the help: False only when it was measured (for this
-    computer as it is now) that conversation mode is too slow here; True otherwise (also when not
-    measured yet)."""
+def capable(now=None):
+    """For the chat's words to the model: False only when it was measured (for this computer as it is
+    now, in the last REFUSAL_KEEP seconds) that conversation mode is too slow here; True otherwise
+    (also when not measured yet)."""
     try:
-        r = load_speed(speed_key(candidates()))
+        models = candidates()
+        r, age = load_speed(speed_key(models), models, now)
     except Exception:  # noqa: BLE001 (never stops the chat)
         return True
-    return not (r and r.get("ok") is False)
+    return not (r and r.get("ok") is False and age < REFUSAL_KEEP)
 
 
 def probe_pcm(lang):
@@ -1013,13 +1034,17 @@ def probe_pcm(lang):
     return pcm, len(pcm) / (2 * RATE)
 
 
-def measure(model, lang, limit=TOO_SLOW * 3):
+def measure(model, lang, limit=TOO_SLOW * 3, servers=None):
     """Seconds to transcribe the test sentence with this model (after loading it), None if it could
-    not be measured (no espeak, whisper-server did not start), float('inf') past `limit`."""
+    not be measured (no espeak, whisper-server did not start), float('inf') past `limit`. With a list
+    in `servers`, the server is left running and added to it (the conversation can keep it: the model
+    is not loaded twice); the caller stops it."""
     pcm, _ = probe_pcm(lang)
     if pcm is None:
         return None
     stt = Stt(model=model)
+    if servers is not None:
+        servers.append(stt)
     try:
         if not stt.start():
             return None
@@ -1032,43 +1057,64 @@ def measure(model, lang, limit=TOO_SLOW * 3):
             return None
         return time.monotonic() - t0
     finally:
-        stt.stop()
+        if servers is None:
+            stt.stop()
 
 
-def speed_check(lang, show=None, measure_fn=None, models=None):
+def speed_check(lang, show=None, measure_fn=None, models=None, force=False, now=None):
     """Which model talk mode uses here, and whether it is offered at all.
     {"ok": True/False/None (None: could not be measured, the mode tries anyway), "model": path,
      "seconds": the test sentence with it, "probe_s": the sentence's length, "tried": {model: seconds},
-     "fast_missing": the fast model was not downloaded, "measured": measured now (not from the file)}"""
+     "fast_missing": the fast model was not downloaded, "measured": measured now (not from the file),
+     "server": (measured now, default measure only) the chosen model's whisper-server, still running}
+    A kept "yes" is used until something changes (speed_key). A kept refusal is measured again when it
+    is older than RECHECK_REFUSAL (a busy computer the first time must not lock the mode out), and
+    with force (/talk check). A refusal needs two measures of every model over TOO_SLOW."""
     models = candidates() if models is None else models
     key = speed_key(models)
-    known = load_speed(key)
-    if known is not None:
+    known, age = load_speed(key, models, now)
+    if known is not None and not force and (known.get("ok") is not False or age < RECHECK_REFUSAL):
         return dict(known, measured=False)
     if show:
-        show("[Talk: measuring once how fast this computer understands speech...]")
-    measure_fn = measure_fn or measure
-    tried, best, best_s = {}, None, None
-    for m in models:
-        secs = measure_fn(m, lang)
-        if secs is not None and TOO_SLOW < secs < TOO_SLOW * 1.5:
-            again = measure_fn(m, lang)  # (once more when it is close: the first run may be unlucky)
-            secs = min(secs, again) if again is not None else secs
-        tried[os.path.basename(m)] = None if secs is None else (-1 if secs == float("inf") else round(secs, 2))
-        if secs is None:
-            continue
-        if best_s is None or secs < best_s:
-            best, best_s = m, secs
-        if secs <= FAST_ENOUGH:
-            break
-    probe_s = round(len(probe_pcm(lang)[0] or b"") / (2 * RATE), 2) if best_s is not None else 0
+        show("[Talk: measuring how fast this computer understands speech (a few seconds; Ctrl+C cancels)...]")
+    servers = None
+    if measure_fn is None:
+        servers = []
+        measure_fn = lambda m, lg: measure(m, lg, servers=servers)  # noqa: E731
+    tried, best, best_s, keep = {}, None, None, None
+    try:
+        for m in models:
+            n_before = len(servers) if servers is not None else 0
+            secs = measure_fn(m, lang)
+            if secs is not None and secs > TOO_SLOW:
+                # (never refused on one measure: the first may have met a busy computer)
+                if servers is not None:
+                    for s in servers[n_before:]:
+                        s.stop()
+                again = measure_fn(m, lang)
+                secs = min(secs, again) if again is not None else secs
+            tried[os.path.basename(m)] = None if secs is None else (-1 if secs == float("inf") else round(secs, 2))
+            mine = servers[-1] if servers and len(servers) > n_before else None
+            if secs is not None and (best_s is None or secs < best_s):
+                best, best_s, keep = m, secs, mine
+            if secs is not None and secs <= FAST_ENOUGH:
+                break
+    finally:
+        # (also on Ctrl+C: no server measured is left running)
+        for s in servers or []:
+            if s is not keep or best_s is None or best_s > TOO_SLOW:
+                s.stop()
     if best_s is None:
         return {"ok": None, "model": models[0] if models else None, "seconds": None, "tried": tried,
                 "probe_s": 0, "fast_missing": fast_model() is None, "measured": True}
+    probe_s = round(len(probe_pcm(lang)[0] or b"") / (2 * RATE), 2)
     result = {"ok": best_s <= TOO_SLOW, "model": best, "seconds": round(best_s, 2) if best_s != float("inf") else -1,
               "tried": tried, "probe_s": probe_s, "fast_missing": fast_model() is None}
-    save_speed(key, result)
-    return dict(result, measured=True)
+    save_speed(key, result, now)
+    out = dict(result, measured=True)
+    if keep is not None and result["ok"] and keep.proc and keep.proc.poll() is None:
+        out["server"] = keep
+    return out
 
 
 def too_slow_line(result):
@@ -1078,6 +1124,7 @@ def too_slow_line(result):
             f"it needs under {TOO_SLOW:.0f}). Hold Super+Space while you speak instead (push to talk).")
     if result.get("fast_missing"):
         line += " Or try 'osyr audio voice listen fast' (a faster model, 60 MB) and /talk again."
+    line += " (/talk check measures again.)"
     return line
 
 
@@ -1262,6 +1309,7 @@ class Talk:
         self.empties = 0          # transcriptions in a row without words
         self.mic_name = None
         self.mic_factory = mic
+        self.own_stt = stt is None    # (the real recogniser: its model is chosen again at each start)
         self.stt = stt if stt is not None else Stt()
         self.aec = aec if aec is not None else EchoCancel()
         self.speaker = speaker
@@ -1310,18 +1358,39 @@ class Talk:
         return False, line
 
     # on and off
-    def start(self, by="?"):
-        """Turns it on. (ok, message). by: what asked (key, /talk)."""
+    def start(self, by="?", check=False):
+        """Turns it on. (ok, message). by: what asked (key, /talk); check: measure this computer's speed
+        again (/talk check). Ctrl+C while it starts (the first measure takes a few seconds) leaves
+        nothing running and is raised again for the chat to say so."""
+        try:
+            return self._start(by, check)
+        except KeyboardInterrupt:
+            self.trace(step="on", cancelled=True)
+            with self.lock:
+                self.on = False
+            end_mic(self.mic)
+            for part in (self.stt, self.aec):
+                try:
+                    part.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._mark(False)
+            raise
+
+    def _start(self, by, check):
         if self.on:
             return True, "already on"
         self.noted = set()
         self.empties = 0
-        self.trace(step="on", by=by, language=self.lang or voice.usual_language())
+        self._clear_phase()
+        self.trace(step="on", by=by, language=self.lang or voice.usual_language(), **({"check": True} if check else {}))
         for part in (self.stt, self.aec):
             try:
                 part.tracer = self.trace
             except AttributeError:
                 pass
+        if self.own_stt:
+            self.stt.model = voice.model()  # (the one picked last time may be gone: the fast one deleted)
         if not self.stt.available():
             model = getattr(self.stt, "model", None)
             have = {"model": bool(model and os.path.exists(model)),
@@ -1331,12 +1400,14 @@ class Talk:
                                        **have)
             return self.fail_start("whisper", "Talk: speech recognition is not installed (no model or no server)", **have)
         self.too_slow = False
+        server = None
         if self.speed is not None:
             lang = (self.lang or voice.usual_language())[:2]
             try:
-                d = self.speed(lang, self.show)
+                d = self.speed(lang, self.show, **({"force": True} if check else {}))
             except Exception as e:  # noqa: BLE001 (a failed measure never stops the mode: it tries)
                 d = {"ok": None, "error": f"{type(e).__name__}: {e}"[:200]}
+            server = d.pop("server", None)
             self.decision = d
             self.trace(step="speed", ok=d.get("ok"), measured=d.get("measured"), seconds=d.get("seconds"),
                        probe_s=d.get("probe_s"), tried=d.get("tried"), error=d.get("error"),
@@ -1348,7 +1419,14 @@ class Talk:
                 self.stt.model = d["model"]  # (the fast one: the image's is too slow here)
         self.slow_told = False
         t0 = time.monotonic()
-        if not self.stt.start():
+        if server is not None and self.own_stt and server.model == self.stt.model:
+            self.stt.adopt(server)  # (the server just measured: the model is not loaded twice)
+            started = True
+        else:
+            if server is not None:
+                server.stop()
+            started = self.stt.start()
+        if not started:
             why = getattr(self.stt, "why", "")
             self.stt.stop()
             return self.fail_start("whisper", "Talk: speech recognition did not start", error=why)
@@ -1445,20 +1523,27 @@ class Talk:
                 os.unlink(f)
         except OSError:
             pass
+        if not on:
+            self._clear_phase()
         voice.refresh_bar()
+
+    @staticmethod
+    def _clear_phase():
+        _unlink(phase_file())
 
     def _phase(self, what):
         """What the bar shows next to ● TALK: "hearing" (someone is speaking), "understanding" (whisper is
-        working on it) or nothing (listening)."""
-        f = phase_file()
-        try:
-            if what and self.on:
-                with open(f, "w") as out:
-                    out.write(what)
-            else:
-                os.unlink(f)
-        except OSError:
-            pass
+        working on it) or nothing (listening). Under the mode's lock: stop() (which takes it to turn the
+        mode off) cannot come between the check and the write and leave a "hearing" behind."""
+        with self.lock:
+            try:
+                if what and self.on:
+                    with open(phase_file(), "w") as out:
+                        out.write(what)
+                else:
+                    self._clear_phase()
+            except OSError:
+                pass
         voice.refresh_bar()
 
     def slow_here(self):

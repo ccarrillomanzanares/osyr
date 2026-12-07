@@ -11,7 +11,7 @@
 - Voice conversation listens to a real microphone even when the system's default input is something else, works with quieter built-in microphones, and says so on screen when the microphone gives no sound, speech recognition does not start or the voice cannot speak.
 ### fixes
 - Voice conversation could show `● TALK` and hear nothing, because it listened to the speakers' output instead of the microphone.
-- Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead. The bar shows when it heard you and while it is understanding.
+- Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (`/talk check` measures again). The bar shows when it heard you and while it is understanding.
 - After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
 - The apps part of the problem report was lost on a computer with the browser open.
 - The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.

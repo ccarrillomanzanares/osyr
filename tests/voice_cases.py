@@ -1326,6 +1326,9 @@ def speak_notice_cases():
 # --- Speed on slow computers, feedback, and the microphone that would not end (bench laptop, 7 Dec) -----
 
 def speed_cases():
+    # (the decision file in the test's own folder: never a real talk-speed.json)
+    os.environ["XDG_STATE_HOME"] = os.path.join(HOME, "state")
+    check("speed-file-in-test-folder", talk.speed_file().startswith(HOME + os.sep), talk.speed_file())
     models = os.path.join(HOME, "models")
     os.makedirs(models, exist_ok=True)
     small, base = os.path.join(models, "ggml-small-q5_1.bin"), os.path.join(models, "ggml-base-q5_1.bin")
@@ -1355,7 +1358,7 @@ def speed_cases():
     shown = []
     d = talk.speed_check("es", show=shown.append, measure_fn=measure, models=[small, base])
     check("speed-fast-enough-keeps-accurate", d["ok"] is True and d["model"] == small and calls == ["ggml-small-q5_1.bin"]
-          and d["measured"] and any("measuring once" in x for x in shown), (d, calls, shown))
+          and d["measured"] and any("measuring how fast" in x for x in shown), (d, calls, shown))
     calls.clear()
     d = talk.speed_check("es", measure_fn=measure, models=[small, base])
     check("speed-cached", d["ok"] is True and not d["measured"] and calls == [], (d, calls))
@@ -1370,13 +1373,53 @@ def speed_cases():
     d = talk.speed_check("es", measure_fn=measure, models=[small, base])
     check("speed-slow-picks-fast", d["ok"] is True and d["model"] == base and calls == ["ggml-small-q5_1.bin",
                                                                                          "ggml-base-q5_1.bin"], (d, calls))
-    # too slow with everything: not offered; close to the limit it is measured once more
+    # too slow with everything: not offered, and never on a single measure (each model measured twice)
     fresh()
     times.update({"ggml-small-q5_1.bin": 30.0, "ggml-base-q5_1.bin": 7.0})
     d = talk.speed_check("es", measure_fn=measure, models=[small, base])
     check("speed-too-slow", d["ok"] is False and d["seconds"] == 7.0, d)
-    check("speed-close-measured-twice", calls == ["ggml-small-q5_1.bin", "ggml-base-q5_1.bin", "ggml-base-q5_1.bin"],
-          calls)
+    check("speed-refusal-measured-twice", calls == ["ggml-small-q5_1.bin"] * 2 + ["ggml-base-q5_1.bin"] * 2, calls)
+    # a busy computer the first time: the second measure saves it
+    fresh()
+    seq = [9.0, 3.0]
+    d = talk.speed_check("es", measure_fn=lambda m, lg: seq.pop(0), models=[small])
+    check("speed-busy-first-measure-not-refused", d["ok"] is True and d["seconds"] == 3.0, d)
+    # a refusal is not kept for good: within a day it stands; after a day /talk measures again;
+    # /talk check (force) always; after a week the chat no longer tells the model the mode is not here
+    keep = (voice.MODEL_DIR, voice.USER_MODELS)
+    voice.MODEL_DIR, voice.USER_MODELS = models, os.path.join(HOME, "nomodels")
+    try:
+        fresh()
+        times.clear()
+        times["ggml-small-q5_1.bin"] = 20.0
+        now = time.time()
+        talk.speed_check("es", measure_fn=measure, models=[small], now=now)
+        calls.clear()
+        d = talk.speed_check("es", measure_fn=measure, models=[small], now=now + 3600)
+        check("speed-refusal-kept-a-while", d["ok"] is False and not d["measured"] and calls == [], (d, calls))
+        times["ggml-small-q5_1.bin"] = 2.0
+        d = talk.speed_check("es", measure_fn=measure, models=[small], now=now + 3600, force=True)
+        check("speed-talk-check-measures-again", d["ok"] is True and d["measured"], d)
+        times["ggml-small-q5_1.bin"] = 20.0
+        talk.speed_check("es", measure_fn=measure, models=[small], now=now, force=True)
+        times["ggml-small-q5_1.bin"] = 2.0
+        d = talk.speed_check("es", measure_fn=measure, models=[small], now=now + talk.RECHECK_REFUSAL + 10)
+        check("speed-refusal-rechecked-after-a-day", d["ok"] is True and d["measured"], d)
+        cand = talk.candidates()  # (what capable() looks at: the image's model folder of the test)
+        times[os.path.basename(cand[0])] = 20.0
+        talk.speed_check("es", measure_fn=measure, models=cand, now=now, force=True)
+        check("speed-refusal-told-to-model-for-a-week", not talk.capable(now=now + 3 * 86400)
+              and talk.capable(now=now + talk.REFUSAL_KEEP + 10))
+        # the file keeps the model's name, not its folder (a home folder carries the user's name)
+        times["ggml-small-q5_1.bin"] = 2.0
+        d = talk.speed_check("es", measure_fn=measure, models=[small], force=True)
+        data = open(talk.speed_file()).read()
+        check("speed-file-without-paths", models not in data and '"ggml-small-q5_1.bin"' in data, data)
+        d = talk.speed_check("es", measure_fn=measure, models=[small])
+        check("speed-file-model-found-again", d["model"] == small and not d["measured"], d)
+    finally:
+        voice.MODEL_DIR, voice.USER_MODELS = keep
+        talk.forget_speed()
     # nothing could be measured (no espeak, the server did not start): not decided, not kept
     fresh()
     times.clear()
@@ -1387,12 +1430,28 @@ def speed_cases():
     events, opened = [], []
     slow = {"ok": False, "seconds": 31.0, "fast_missing": True, "measured": True, "tried": {"ggml-small-q5_1.bin": 31.0}}
     stt = FakeStt()
+    aec = FakeAec(ok=True)
+    aec.started = 0
+
+    def aec_start(source=None):
+        aec.started += 1
+        return True
+    aec.start = aec_start
     t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: opened.append(target), stt=stt,
-                  aec=FakeAec(), speaker=FakeSpeaker(), log=lambda **kw: events.append(kw),
-                  speed=lambda lang, show: slow)
+                  aec=aec, speaker=FakeSpeaker(), log=lambda **kw: events.append(kw),
+                  speed=lambda lang, show, **kw: slow)
     ok, how = t.start(by="key")
     check("talk-too-slow-not-offered", not ok and t.too_slow and not opened and stt.started == 0 and not t.on
           and not os.path.exists(talk.state_file()), (ok, how, opened))
+    check("talk-too-slow-no-echo-canceller", aec.started == 0, aec.started)
+    check("talk-too-slow-says-check", "/talk check" in how, how)
+    # /talk check asks the measure to be done again
+    asked = []
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), stt=FakeStt(), aec=FakeAec(),
+                  speaker=FakeSpeaker(), speed=lambda lang, show, **kw: asked.append(kw) or slow)
+    t.start(by="/talk", check=True)
+    t.start(by="/talk")
+    check("talk-check-forces-the-measure", asked == [{"force": True}, {}], asked)
     check("talk-too-slow-one-line", "too slow" in how and "Super+Space" in how and "\n" not in how
           and "listen fast" in how, how)
     check("talk-too-slow-traced", any(e.get("step") == "speed" and e.get("ok") is False and e.get("seconds") == 31.0
@@ -1555,8 +1614,151 @@ def end_cases():
     t.mic = types.SimpleNamespace(pid=None, terminate=lambda: None)
     t._watch()
     check("talk-stall-after-sound-says-stopped", any("stopped giving sound" in x for x in shown), shown)
-    check("mic-other-recorders-lists-pw-record", talk.other_recorders() == [] or
-          all(isinstance(x, int) for x in talk.other_recorders()))
+    # another pw-record of the user is found (here a "pw-record" that only sleeps); its own is not counted
+    d = tempfile.mkdtemp(dir=HOME)
+    fake = os.path.join(d, "pw-record")
+    os.symlink(os.path.realpath(sys.executable), fake)
+    p = subprocess.Popen([fake, "-c", "import time; time.sleep(30)"])
+    try:
+        time.sleep(0.3)
+        check("mic-other-recorders-found", p.pid in talk.other_recorders() and p.pid not in talk.other_recorders(own=p.pid),
+              talk.other_recorders())
+    finally:
+        p.kill()
+        p.wait()
+    check("mic-other-recorders-gone", p.pid not in talk.other_recorders())
+
+
+class FakeServerProc:
+    def __init__(self):
+        self.ended = False
+
+    def poll(self):
+        return 0 if self.ended else None
+
+    def terminate(self):
+        self.ended = True
+
+    kill = terminate
+
+    def wait(self, timeout=None):
+        return 0
+
+
+class FakeServer:
+    """What talk.measure() leaves in its list: a whisper-server still running."""
+    def __init__(self, model):
+        self.model, self.proc, self.sock, self.fit = model, FakeServerProc(), f"/tmp/fake-{model[-12:]}.sock", True
+        self.stopped = 0
+
+    def stop(self):
+        self.stopped += 1
+        if self.proc:
+            self.proc.terminate()
+        self.proc = None
+
+
+def review2_cases():
+    """What the review of e335b24 found (7 Dec)."""
+    import subprocess
+    models = os.path.join(HOME, "models")
+    small = os.path.join(models, "ggml-small-q5_1.bin")
+    keep = (voice.MODEL_DIR, voice.USER_MODELS, talk.measure)
+    voice.MODEL_DIR, voice.USER_MODELS = models, os.path.join(HOME, "nomodels")
+    made = []
+    try:
+        # Ctrl+C during the first measure: the servers it started are stopped, nothing stays on, the chat
+        # goes on and says "cancelled"
+        def interrupted(model, lang, limit=0, servers=None):
+            s = FakeServer(model)
+            made.append(s)
+            servers.append(s)
+            raise KeyboardInterrupt
+        talk.measure = interrupted
+        talk.forget_speed()
+        try:
+            talk.speed_check("es", models=[small])
+            raised = False
+        except KeyboardInterrupt:
+            raised = True
+        check("speed-ctrl-c-stops-its-servers", raised and made and all(s.stopped for s in made),
+              [s.stopped for s in made])
+        real = talk.Talk
+        modes = []
+
+        class Measuring(talk.Talk):
+            def __init__(self, deliver, show=print, log=None):
+                super().__init__(deliver, show=show, log=log, mic=lambda target: FakeMic(b""), stt=FakeStt(),
+                                 aec=FakeAec(), speaker=FakeSpeaker(),
+                                 speed=lambda lang, show, **kw: talk.speed_check(lang, models=[small]))
+                modes.append(self)
+        talk.Talk = Measuring
+        try:
+            chat.TALK = None
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                chat.talk_toggle(by="key")
+            m = modes[0]
+            check("chat-ctrl-c-while-measuring", "cancelled" in out.getvalue() and not m.on
+                  and not os.path.exists(talk.state_file()) and m.stt.stopped >= 1, out.getvalue())
+        finally:
+            talk.Talk = real
+            chat.TALK = None
+
+        # The server measured is the conversation's: the model is loaded once
+        made.clear()
+
+        def measured(model, lang, limit=0, servers=None):
+            s = FakeServer(model)
+            made.append(s)
+            servers.append(s)
+            return 2.0
+        talk.measure = measured
+        talk.forget_speed()
+        t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), aec=FakeAec(),
+                      speaker=FakeSpeaker())
+        starts = []
+        t.stt.available = lambda: True
+        t.stt.start = lambda: starts.append(1) or True
+        ok, how = t.start()
+        check("talk-reuses-the-measured-server", ok and not starts and len(made) == 1 and t.stt.sock == made[0].sock
+              and isinstance(t.stt.proc, FakeServerProc) and not t.stt.proc.ended, (ok, starts, len(made)))
+        t.thread.join(5)
+        t.stop()
+        # the next start (decision kept) starts its own
+        t.start()
+        check("talk-next-start-loads-it", len(starts) == 1 and len(made) == 1, (starts, len(made)))
+        t.thread.join(5)
+        t.stop()
+
+        # The model is chosen again at each start: a fast model deleted is not "not installed"
+        t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), aec=FakeAec(),
+                      speaker=FakeSpeaker(), speed=lambda lang, show, **kw: {"ok": None})
+        t.stt.model = os.path.join(HOME, "nomodels", "ggml-base-q5_1.bin")  # (gone)
+        t.stt.start = lambda: True
+        t.stt.available = lambda: os.path.exists(t.stt.model)  # (the server binary is not here)
+        ok, how = t.start()
+        check("talk-model-chosen-again", ok and t.stt.model == voice.model() and os.path.exists(t.stt.model),
+              (ok, how, t.stt.model))
+        t.thread.join(5)
+        t.stop()
+
+        # A "hearing" left by an earlier mode is gone when it starts; none is written once it is off
+        with open(talk.phase_file(), "w") as f:
+            f.write("hearing")
+        t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b"", gate=threading.Event()),
+                      stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
+        t.start()
+        check("talk-start-clears-old-phase", talk.phase() == "", talk.phase())
+        t.stop()
+        t._phase("hearing")
+        check("talk-no-phase-after-off", talk.phase() == "" and not os.path.exists(talk.phase_file()))
+        with open(talk.phase_file(), "w") as f:
+            f.write("understanding")
+        t._mark(False)
+        check("talk-mark-off-clears-phase", not os.path.exists(talk.phase_file()))
+    finally:
+        voice.MODEL_DIR, voice.USER_MODELS, talk.measure = keep
+        talk.forget_speed()
 
 
 def main():
@@ -1572,6 +1774,7 @@ def main():
     speak_notice_cases()
     speed_cases()
     end_cases()
+    review2_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

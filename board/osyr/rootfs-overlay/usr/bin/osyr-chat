@@ -1841,8 +1841,9 @@ def talk_heard(text, lang):
 HEARD = []  # utterances heard in conversation mode, not yet answered
 
 
-def talk_toggle(on=None, by="key"):
-    """/talk, /talk on|off, and Super+Alt+Space (SIGUSR2 from osyr-voice talk)."""
+def talk_toggle(on=None, by="key", check=False):
+    """/talk, /talk on|off, /talk check (measure this computer's speed again first), and Super+Alt+Space
+    (SIGUSR2 from osyr-voice talk)."""
     global TALK
     if TALK is None:
         TALK = talk.Talk(talk_heard, show=lambda line: print(f"\n{DIM}{line}{RESET}"),
@@ -1856,10 +1857,15 @@ def talk_toggle(on=None, by="key"):
             print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
         return
     if TALK.on:
-        print(f"{DIM}[conversation mode is on: /talk off]{RESET}")
+        print(f"{DIM}[conversation mode is on: /talk off" + (" first, then /talk check" if check else "") + f"]{RESET}")
         return
     print(f"{DIM}[conversation mode: starting the listening...]{RESET}")
-    ok, how = TALK.start(by=by)
+    try:
+        ok, how = TALK.start(by=by, check=check)
+    except KeyboardInterrupt:
+        # (Ctrl+C during the first measure of this computer's speed: Talk.start left nothing running)
+        print(f"\n{DIM}[conversation mode: cancelled]{RESET}")
+        return
     if not ok and TALK.too_slow:
         print(how)  # (one line: too slow here, and what to use instead)
         return
@@ -2209,7 +2215,10 @@ def main():
             continue
         if text == "/talk" or text.startswith("/talk "):
             arg = text[5:].strip()
-            talk_toggle(None if arg not in ("on", "off") else arg == "on", by="/talk")
+            if arg == "check":
+                talk_toggle(True, by="/talk", check=True)
+            else:
+                talk_toggle(None if arg not in ("on", "off") else arg == "on", by="/talk")
             continue
         if text.startswith("/speak"):
             sess.speak_always = text[6:].strip() != "off"
