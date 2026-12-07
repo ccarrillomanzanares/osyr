@@ -174,6 +174,63 @@ def chat_cases(srv):
             os.environ.pop("WAYLAND_DISPLAY", None)
     check("with a screen, a window of its own runs it", out.get("code") == "WINDOW_OPEN"
           and opened and opened[0][0] == "foot" and opened[0][-3:] == ["osyr", "mail", "account"], (out, opened))
+    # /mail account: the same window, opened by the person's own command; /mail alone says how
+    import io
+    import contextlib
+    opened.clear()
+    chat.subprocess.Popen = lambda cmd, **kw: opened.append(cmd) or types.SimpleNamespace(pid=1)
+    os.environ["WAYLAND_DISPLAY"] = "wayland-1"
+    chat.shutil.which = lambda name: "/usr/bin/" + name
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            chat.mail_command("/mail account")
+        shown = buf.getvalue()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            chat.mail_command("/mail")
+        usage = buf.getvalue()
+    finally:
+        chat.subprocess.Popen = real
+        chat.shutil.which = old_which
+        if old_way is None:
+            os.environ.pop("WAYLAND_DISPLAY", None)
+    check("/mail account opens osyr mail account in a window", len(opened) == 1
+          and opened[0][0] == "foot" and opened[0][-3:] == ["osyr", "mail", "account"], (opened, shown))
+    check("/mail alone only says how (no window)", len(opened) == 1 and "/mail account" in usage, (opened, usage))
+    chat_source = open(chat.__file__).read()
+    check("the model's prompt names /mail account and forbids webmail",
+          "/mail account sets up the mail account" in chat_source and "never open a webmail page" in chat_source)
+    check("the chat's help lists /mail account", "/mail account" in chat.HELP)
+    sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken", "apps", "mail"))
+    import mail_net
+    import mail_account
+    for host, words in (("imap.gmail.com", ("app password", "2-Step Verification", "myaccount.google.com/apppasswords",
+                                            "16 letters", "spaces")),
+                        ("imap.mail.me.com", ("appleid.apple.com", "App-Specific Passwords")),
+                        ("imap.mail.yahoo.com", ("Yahoo", "app password"))):
+        text = mail_net.app_password_help(host)
+        check(f"refused-login advice for {host}", all(w in text for w in words), text)
+    check("a refused login tells the assistant to point at /mail account",
+          "/mail account" in mail_net.refused_hint({"imap_host": "imap.gmail.com"}))
+    check("NO_ACCOUNT points at /mail account and not at a webmail page", "/mail account" in mail_net.NO_ACCOUNT_HINT
+          and "webmail" in mail_net.NO_ACCOUNT_HINT)
+    check("Gmail's pasted spaces are stripped", mail_net.clean_password("imap.gmail.com", "abcd efgh ijkl mnop")
+          == "abcdefghijklmnop" and mail_net.clean_password("imap.example.org", "a b") == "a b")
+    saved = {}
+    lines = []
+
+    def refuse(acc):
+        saved.update(acc)
+        raise mail_net.MailError("LOGIN_FAILED", mail_net.refused_hint(acc))
+    answers = iter(["me@gmail.com", "Me", "n", ""])
+    code = mail_account.setup(read=lambda p: next(answers), secret=lambda p: "abcd efgh ijkl mnop",
+                              out=lines.append, test=refuse)
+    said = "\n".join(lines)
+    check("osyr mail account: refused Gmail login speaks to the person", code == 1
+          and saved.get("password") == "abcdefghijklmnop" and "apppasswords" in said
+          and "Run osyr mail account again" in said and "The user" not in said, (code, said))
+
     # Sending through the chat's tool: the person is asked with the whole mail; a no sends nothing
     asked = []
     chat.ask_yes = lambda q: asked.append(q) or False

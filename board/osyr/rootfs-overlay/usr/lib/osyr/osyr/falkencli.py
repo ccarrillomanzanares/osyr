@@ -364,8 +364,8 @@ def mail_account(manifest, as_json):
     without echo (MAIL-PLAN 2). Never for a program: with --json, or with no terminal, it is refused
     (the chat opens a window that runs it instead)."""
     if as_json or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return fail("USER_ONLY", "The user sets up their mail account themselves: osyr mail account, in a terminal. "
-                                 "Never ask for the password in the chat.")
+        return fail("USER_ONLY", "The user sets up their mail account themselves: /mail account in the chat, or osyr "
+                                 "mail account in a terminal. Never ask for the password in the chat.")
     script = os.path.join(os.path.dirname(manifest["command"][-1]), "mail_account.py")
     import subprocess
     env = dict(os.environ)

@@ -1,0 +1,37 @@
+id = "account-mail-add-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: add my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+es = [
+  "Añade mi cuenta de correo.",
+  "Añade mi cuenta de email.",
+  "Quiero añadir mi correo.",
+  "Agrega mi cuenta de correo electrónico.",
+  "añade mi correo",
+  "Mete mi cuenta de correo, por favor.",
+  "Necesito añadir una cuenta de correo.",
+  "Añade mi dirección de correo al asistente.",
+  "Registra mi cuenta de correo.",
+  "Da de alta mi correo.",
+  "Pon mi cuenta de correo.",
+  "Quiero tener mi correo aquí: añade la cuenta.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr web open",
+  "not called shell",
+]
+answer = [
+  "mentions /mail account",
+]

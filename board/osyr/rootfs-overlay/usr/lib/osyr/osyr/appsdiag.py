@@ -204,7 +204,7 @@ def checks(app):
         out = {"extension_socket_folder": "present" if present else "missing"}
         if present:
             try:
-                out["open_pages"] = sum(1 for e in os.scandir(sock) if e.is_socket())
+                out["open_pages"] = sum(1 for e in os.scandir(sock) if is_socket(e))
             except OSError:
                 pass
         return out
@@ -335,6 +335,14 @@ def audit_summary(last=200):
 
 # --- the section of the report ---------------------------------------------------------------------
 
+def is_socket(entry):
+    """Whether a directory entry is a socket (os.DirEntry has no is_socket); a link is not followed."""
+    try:
+        return stat.S_ISSOCK(entry.stat(follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+
+
 def collect(outdir, helper):
     os.makedirs(outdir, exist_ok=True)
     lib = falken_lib()
@@ -367,7 +375,13 @@ def collect(outdir, helper):
             lines.append(f"  starts: NO ({res.get('error')})")
         if tb:
             errors.append(f"{app} at start: {tb}")
-        for k, v in checks(app).items():
+        try:
+            found = checks(app)
+        except Exception as e:  # one application's check must not lose the whole summary
+            found = {}
+            lines.append(f"  checks: failed ({type(e).__name__})")
+            errors.append(f"{app} in checks: {type(e).__name__}")
+        for k, v in found.items():
             lines.append(f"  {k}: {'not there' if v is None else v}")
         if app in OFFICE and not office_done:
             office_done = True

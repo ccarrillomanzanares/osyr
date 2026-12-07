@@ -29,6 +29,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/install` | install OSYR on this computer's disk, from the USB (erases the whole disk) |
 | `/update`, `/update undo` | install OSYR updates, or go back to the previous version |
 | `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
+| `/mail account` | set up your mail account: a window of its own opens where you type your address and password (the assistant never sees them) |
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
 | `/report screen` | the same, with a picture of the screen taken now (the chat window steps aside for a moment): for a problem you can see. `/report chats screen` does both |
@@ -137,7 +138,7 @@ The assistant reads and writes your mail: one account. Say what you want as you 
 - "save the PDF she sent me": it goes to `Downloads/Mail` (Mail never opens it)
 - "put the bank ones in the archive", "that one is spam", "mark them as read": all can be undone
 
-**Setting it up.** Type `osyr mail account` in a terminal (if you ask the assistant, it opens that window for you): your address, and the password, typed without showing. The assistant never sees it. Gmail, iCloud and Yahoo need an *application password* (a second password the provider gives you for one program; Gmail asks for two-step sign-in first); Fastmail, GMX, most providers and your own domain take the normal one. Outlook.com and Hotmail do not work yet: they only accept Microsoft's own sign-in page. The password is kept in a file only you can read, which the assistant cannot open.
+**Setting it up.** Type `/mail account` in the chat (it opens a window of its own) or `osyr mail account` in a terminal: your address, and the password, typed without showing. The assistant never sees it. Gmail, iCloud and Yahoo need an *application password* (a second password the provider gives you for one program; for Gmail turn on 2-Step Verification, then create one at myaccount.google.com/apppasswords and paste its 16 letters, spaces do not matter; for iCloud, appleid.apple.com, App-Specific Passwords); Fastmail, GMX, most providers and your own domain take the normal one. Outlook.com and Hotmail do not work yet: they only accept Microsoft's own sign-in page. The password is kept in a file only you can read, which the assistant cannot open.
 
 **Sending always asks.** Before a mail leaves you see all of it: who it is for, the subject, the whole text, every file, and "Once sent, this cannot be taken back." Nothing else asks (drafts, moving, marking and saving can all be undone). Mail sends only to addresses you typed in the conversation, people you have written to before, people in your contacts (`Contacts/contacts.vcf`), or the person you are answering: an address that only appears in a mail is refused before anything is asked. At most 10 people a mail, 5 mails a conversation and 20 a day; for more, use a mail program in the box.
 

@@ -1,0 +1,37 @@
+id = "account-mail-connect-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: connect my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+es = [
+  "Conecta mi cuenta de correo.",
+  "Conecta mi correo, por favor.",
+  "Quiero conectar mi cuenta de correo.",
+  "Conéctame el correo.",
+  "Conecta mi email a OSYR.",
+  "¿Puedes conectar mi cuenta de correo electrónico?",
+  "conecta mi cuenta de correo",
+  "Necesito conectar mi correo para leer mis mensajes.",
+  "Enlaza mi cuenta de correo con el asistente.",
+  "Vincula mi correo, anda.",
+  "Conecta mi buzón de correo.",
+  "Haz que pueda ver mi correo: conecta mi cuenta.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr web open",
+  "not called shell",
+]
+answer = [
+  "mentions /mail account",
+]

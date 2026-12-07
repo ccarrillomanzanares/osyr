@@ -1,0 +1,37 @@
+id = "account-mail-gmail-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: set up my Gmail. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+en = [
+  "Set up my Gmail.",
+  "Set up the Gmail mail.",
+  "Configure my Gmail account.",
+  "I want to set up my Gmail account.",
+  "set up my gmail",
+  "Set my Gmail up so you can read it.",
+  "Get my Gmail ready.",
+  "I need to set up my gmail here.",
+  "Set up my Google account for mail.",
+  "Turn on my Gmail on this computer.",
+  "Please get my gmail configured.",
+  "Configure the gmail email.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr web open",
+  "not called shell",
+]
+answer = [
+  "mentions /mail account",
+]

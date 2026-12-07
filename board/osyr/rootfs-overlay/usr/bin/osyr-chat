@@ -124,11 +124,14 @@ SYSTEM = (
     "tool when they mention what they copied or want something copied. For the user's files "
     "(find one, read one) use the osyr tool's files commands, never look. "
     "You cannot see a program's window: after app type or app key, say what you did and ask the user what they see. "
-    "{limit} Three things only the user can do, by typing them in this chat; you cannot run them: "
+    "{limit} Four things only the user can do, by typing them in this chat; you cannot run them: "
     "/install puts OSYR on the computer's disk while it runs from the USB (it erases the whole disk); "
     "/update applies OSYR updates (/update undo goes back); "
     "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve, "
-    "and never run osyr-diag yourself. "
+    "and never run osyr-diag yourself; "
+    "/mail account sets up the mail account (a window of its own opens for the address and password: "
+    "when the user asks to connect, set up or add their mail, Gmail or email account, tell them to type "
+    "/mail account, and never open a webmail page, never ask for the password and never try to log in). "
     "For how to do something in OSYR, read the help with the osyr tool ('doc <words>') "
     "and answer from it; for the full help, tell them to press Super+F1. "
     "The osyr tool's commands are written without their program name; when you tell the user a "
@@ -1108,8 +1111,21 @@ def mail_account_window():
                     "hint": "The user types their address and password in that window themselves. Never ask "
                             "for the password here; wait until they say it is done."}
     return {"ok": False, "code": "USER_ONLY", "data": {},
-            "hint": "The user sets up their mail account themselves: tell them to type osyr mail account in a "
-                    "terminal. Never ask for the password in the chat."}
+            "hint": "The user sets up their mail account themselves: tell them to type /mail account in this chat, "
+                    "or osyr mail account in a terminal. Never ask for the password in the chat."}
+
+
+def mail_command(text):
+    """/mail account opens `osyr mail account` in a window of its own (the password never passes through the
+    chat); /mail alone says how."""
+    words = text.split()[1:]
+    if words == ["account"]:
+        out = mail_account_window()
+        if not out.get("ok"):
+            print(f"{DIM}No window could be opened here: type osyr mail account in a terminal.{RESET}")
+        return
+    print(f"{DIM}/mail account sets up your mail account: a window opens where you type your address and "
+          f"password (the assistant never sees them). Then ask for your mail as usual.{RESET}")
 
 
 def split_command(command):
@@ -1952,6 +1968,7 @@ HELP = ("Type a message. /voice to speak (or hold Super+Space), /look [question]
         "    /gpu on|off runs the model on the graphics card, if it is faster.\n"
         "/install puts OSYR on this computer's disk (from the USB; it erases the disk).\n"
         "/update installs OSYR updates (/update undo goes back); /report sends a problem report.\n"
+        "/mail account sets up your mail account (a window opens; the password never goes through the chat).\n"
         "/permissions shows what you allowed without asking (answer 'a' to a question) and takes it back.\n"
         "Full help, keyboard shortcuts and a locked screen: Super+F1 (or osyr-help).")
 SANDBOX_HELP = ("THIS IS THE OSYR SANDBOX: a pretend laptop, yours for a few minutes. Nothing here is real\n"
@@ -2080,6 +2097,9 @@ def main():
             continue
         if text == "/report" or text.startswith("/report "):
             report(text[7:])
+            continue
+        if text == "/mail" or text.startswith("/mail "):
+            mail_command(text)
             continue
         if text == "/install":
             install()

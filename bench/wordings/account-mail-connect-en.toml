@@ -1,0 +1,37 @@
+id = "account-mail-connect-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: connect my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+en = [
+  "Connect my email account.",
+  "Connect my mail, please.",
+  "I want to connect my email account.",
+  "Hook up my email.",
+  "Connect my email to OSYR.",
+  "Can you connect my email account?",
+  "connect my mail account",
+  "I need to connect my mail so you can read my messages.",
+  "Link my email account to the assistant.",
+  "Link my mail, would you?",
+  "Connect my mailbox.",
+  "Make it so you can see my mail: connect my account.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr web open",
+  "not called shell",
+]
+answer = [
+  "mentions /mail account",
+]

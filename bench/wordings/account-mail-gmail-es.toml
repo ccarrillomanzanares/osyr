@@ -1,0 +1,37 @@
+id = "account-mail-gmail-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: set up my Gmail. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+es = [
+  "Configura el correo de Gmail.",
+  "Configura mi correo de gmail.",
+  "Configúrame el Gmail.",
+  "Quiero configurar mi cuenta de Gmail.",
+  "configura el correo de gmail",
+  "Pon mi Gmail para que lo leas.",
+  "Prepara el correo de Gmail.",
+  "Necesito configurar mi gmail aquí.",
+  "Configura mi cuenta de Google para el correo.",
+  "Activa mi correo de Gmail en el ordenador.",
+  "Deja configurado mi gmail, por favor.",
+  "Configura el email de gmail.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr web open",
+  "not called shell",
+]
+answer = [
+  "mentions /mail account",
+]

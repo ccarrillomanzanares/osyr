@@ -187,6 +187,10 @@ def plant_apps():
     write(os.path.join(HOME, ".local", "share", "falken", "browser", "History"), f"https://{CANARY}.example/\n")
     write(os.path.join(HOME, ".local", "share", "falken", "browser", "Cookies"), CANARY)
     os.makedirs(os.path.join(TMP, "run", "falken", "browser"), mode=0o700)
+    # one open page: a socket in the folder (os.DirEntry has no is_socket; that used to crash the summary)
+    page = socket.socket(socket.AF_UNIX)
+    page.bind(os.path.join(TMP, "run", "falken", "browser", "p1.sock"))
+    SOCKETS.append(page)
     # the Falken host's own log: arguments and the person's words in it
     audit = [{"ts": "2026-12-07T10:00:00+0100", "id": "ab12cd34", "event": "call", "app": "notes", "capability": "add",
               "risk": "create", "args": {"note": CANARY, "text": {"cut": CANARY, "chars": 40}}, "request": CANARY,
@@ -245,7 +249,7 @@ def apps_cases():
     summary = text.get("apps/summary.txt", "")
     for want in ("falken: falken ", "[notes] (system)", "notes: 2", "in_trash: 1", "[agenda] (system)", "events: 3",
                  "songs: 2", "playlists: 1", "photos: 2", "albums: 1", "[mail]", "[extra] (user)", "account_configured: yes",
-                 "extension_socket_folder: present", "open_pages: 0", "document_files: 2", "sheet_files: 1",
+                 "extension_socket_folder: present", "open_pages: 1", "document_files: 2", "sheet_files: 1",
                  "slide_files: 1", "convert_command: no", "converter_image: unknown (no podman)",
                  "starts: yes, 2 capabilities, version 0.3.1", "[broken] (user)", "starts: NO"):
         check(f"apps-summary {want}", want in summary, summary[-1500:])
@@ -353,6 +357,9 @@ def env_for(conf_path, extra=None):
                LC_ALL="C", TERM="xterm")
     env.update(extra or {})
     return env
+
+
+SOCKETS = []  # kept open while the tests run
 
 
 class Receiver:
