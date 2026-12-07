@@ -719,7 +719,8 @@ class FakeAec:
     def available(self):
         return self.ok
 
-    def start(self):
+    def start(self, source=None):
+        self.source = source
         return self.ok
 
     def stop(self):
@@ -934,7 +935,7 @@ def review_cases():
     t.start()
     t.thread.join(5)
     first = sp.target
-    aec.start = lambda: False  # (there, but it did not start)
+    aec.start = lambda **kw: False  # (there, but it did not start)
     ok, how = t.start()
     t.thread.join(5)
     check("talk-speaker-target-every-start", first == talk.AEC_SINK and sp.target is None, (first, sp.target))
@@ -1154,7 +1155,7 @@ def trace_cases():
     # the echo canceller fails: logged with its reason (the mode goes on without it)
     events.clear()
     aec = FakeAec(ok=True)
-    aec.start = lambda: False
+    aec.start = lambda **kw: False
     aec.why = "pipewire exited with 1: no such module"
     t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=FakeStt(), aec=aec,
                   speaker=FakeSpeaker(), log=lambda **kw: events.append(kw))
@@ -1173,6 +1174,40 @@ def trace_cases():
     t.thread.join(20)
     check("trace-silent-microphone-told", any("microphone gave no sound" in x for x in shown), shown)
     check("trace-silent-microphone-logged", any(e.get("step") == "level" and e.get("ok") is False for e in events), events)
+
+    # a quiet room under the echo canceller's noise suppression (tiny but not zero samples): no false alarm
+    shown.clear()
+    clock = Clock()
+    quiet = pcm([rnd.choice((-1, 0, 1, 2)) for _ in range(RATE * 10)])
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(quiet, clock),
+                  stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, log=lambda **kw: events.append(kw))
+    t.start()
+    t.thread.join(20)
+    check("trace-quiet-room-no-false-silence-alarm", not any("microphone gave no sound" in x for x in shown), shown)
+
+    # echo cancellation on: the canceller's capture follows the real microphone picked, and the log says which
+    events.clear()
+    aec = FakeAec(ok=True)
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=FakeStt(), aec=aec,
+                  speaker=FakeSpeaker(), log=lambda **kw: events.append(kw),
+                  pick=lambda: ("alsa_input.real", "Real Mic", None))
+    ok, how = t.start()
+    t.thread.join(5)
+    check("aec-capture-follows-the-picked-microphone", ok and aec.source == "alsa_input.real" and
+          any(e.get("step") == "mic" and e.get("source") == "alsa_input.real" and e.get("aec") for e in events),
+          (aec.source, events))
+    conf = os.path.join(HOME, "aec-in.conf")
+    with open(conf, "w") as f:
+        f.write('capture.props = {\n                node.name        = "osyr-talk-capture"\n}\n')
+    ec = talk.EchoCancel(conf=conf)
+    path = ec.conf_for("alsa_input.real")
+    check("aec-conf-has-target", 'target.object    = "alsa_input.real"' in open(path).read() and
+          ec.conf_for(None) == conf and ec.conf_for('x"; evil') == conf, path)
+    # no microphone at all: it does not start, with or without the canceller
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=FakeStt(),
+                  aec=FakeAec(ok=True), speaker=FakeSpeaker(), pick=lambda: (None, "none", "no microphone was found"))
+    ok, how = t.start()
+    check("aec-no-microphone-does-not-start", not ok and "no microphone" in how, how)
 
     # recognition raising an error that is not the usual ones: shown and logged, the mode goes on
     events.clear()

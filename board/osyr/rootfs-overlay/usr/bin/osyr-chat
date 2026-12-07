@@ -1100,7 +1100,7 @@ def mail_account_window():
     print(f"{DIM}[osyr mail account: in a window of its own]{RESET}")
     if os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot"):
         try:
-            subprocess.Popen(["foot", "-c", "/etc/xdg/foot/foot.ini", "--title", "Mail account", "-e",
+            subprocess.Popen(["foot", "-c", "/etc/xdg/foot/foot.ini", "--hold", "--title", "Mail account", "-e",
                               "osyr", "mail", "account"], start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:

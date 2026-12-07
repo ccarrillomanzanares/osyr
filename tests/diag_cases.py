@@ -122,6 +122,11 @@ def make_world():
         p = shutil.which(t)
         if p:
             os.symlink(p, os.path.join(TMP, "bin", t))
+    # a talk mode running: its nodes are in the graph (the report must not start a second canceller)
+    fake = os.path.join(TMP, "bin", "pw-cli")
+    with open(fake, "w") as f:
+        f.write('#!/bin/sh\necho \'node.name = "osyr-talk-sink"\'\n')
+    os.chmod(fake, 0o755)
     src, sent, never = lists()
     for n in (sent or []) + (never or []) + ["unknown.log", "unknown.log.old"]:
         with open(os.path.join(STATE, n), "w") as f:
@@ -497,6 +502,7 @@ def run_cases():
         check("local-voice-has-models-and-talk-events", "== whisper models" in voice_txt and
               "== piper voices" in voice_txt and "whisper-server --help" in voice_txt and "TALK-MARK" in voice_txt,
               voice_txt[-400:])
+        check("local-voice-probe-skipped-when-talk-runs", "skipped: talk mode running" in voice_txt, voice_txt[-600:])
         check("local-private-mode", (os.stat(path).st_mode & 0o077) == 0, oct(os.stat(path).st_mode))
         check("local-says-where", path in out, out[-200:])
     clean_bundles()

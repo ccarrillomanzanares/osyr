@@ -815,11 +815,36 @@ class EchoCancel:
     def available(self):
         return not self.missing()
 
-    def start(self, wait=4):
+    def conf_for(self, source):
+        """The path of the configuration to run: the installed one, or (with a source) a copy whose capture
+        stream follows that microphone (target.object) instead of WirePlumber's default source, which may
+        not be a microphone. The copy lives in the runtime folder; None if it cannot be written."""
+        if not source:
+            return self.conf
+        if not re.fullmatch(r"[\w.:\-]+", source):
+            return self.conf
+        try:
+            with open(self.conf) as f:
+                text = f.read()
+            marker = 'node.name        = "osyr-talk-capture"'
+            if marker not in text:
+                return self.conf
+            text = text.replace(marker, marker + f'\n                target.object    = "{source}"', 1)
+            d = os.path.join(voice.runtime_dir(), "osyr")
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, "talk-echo-cancel.conf")
+            with open(path, "w") as f:
+                f.write(text)
+            return path
+        except OSError:
+            return self.conf
+
+    def start(self, wait=4, source=None):
         self.why = ""
+        self.source = source
         errpath, err = _err_file("echo-cancel.err")
         try:
-            self.proc = subprocess.Popen(["pipewire", "-c", self.conf], stdin=subprocess.DEVNULL,
+            self.proc = subprocess.Popen(["pipewire", "-c", self.conf_for(source)], stdin=subprocess.DEVNULL,
                                          stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_die_with_parent)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
@@ -888,6 +913,7 @@ class Talk:
         self.deliver, self.show = deliver, show
         self.logfn = log          # log(**fields): one "talk" event in the chat log (never words or audio)
         self.pick = pick or find_source
+        self.pick_given = pick is not None
         self.noted = set()        # kinds of failure already told to the person (once each)
         self.empties = 0          # transcriptions in a row without words
         self.mic_name = None
@@ -966,11 +992,19 @@ class Talk:
             return self.fail_start("whisper", "Talk: speech recognition did not start", error=why)
         self.trace(step="whisper", ok=True, ms=int((time.monotonic() - t0) * 1000),
                    model=os.path.basename(getattr(self.stt, "model", "") or ""))
+        # the real microphone first: the echo canceller's capture stream follows it too (not WirePlumber's
+        # default source, which may be a loudspeaker's monitor: it would record silence)
+        source, self.mic_name = None, ""
+        if self.mic_factory is None or self.pick_given:
+            source, self.mic_name, problem = self.pick()
+            if problem:
+                self.stt.stop()
+                return self.fail_start("mic", f"Talk: {problem}", device=self.mic_name)
         self.with_aec, aec_failed = False, False
         if self.aec.available():
-            self.with_aec = self.aec.start()
+            self.with_aec = self.aec.start(source=source)
             aec_failed = not self.with_aec
-            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""))
+            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""), source=source or "default")
         else:
             missing = getattr(self.aec, "missing", lambda: [])()
             self.trace(step="echo-cancel", ok=False, error="not available: " + (", ".join(missing) or "?"))
@@ -981,16 +1015,10 @@ class Talk:
         self.speaker.on_cut_outside = self.barged.set
         self.speaker.tracer = self.trace
         self.speaker.notify = self.note
-        # the microphone: the echo canceller's, else the default one when it really is a microphone,
-        # else the first real microphone there is (never a loudspeaker's monitor)
-        target, self.mic_name = (AEC_SOURCE if self.with_aec else None), "echo cancelled default microphone" if self.with_aec else ""
-        if not self.with_aec and self.mic_factory is None:
-            target, name, problem = self.pick()
-            self.mic_name = name
-            if problem:
-                self.stt.stop()
-                self.aec.stop()
-                return self.fail_start("mic", f"Talk: {problem}", device=name)
+        # the microphone read: the echo canceller's source, else the real microphone picked
+        target = AEC_SOURCE if self.with_aec else source
+        if self.with_aec:
+            self.mic_name = (self.mic_name or "default microphone") + " (echo cancelled)"
         try:
             self.mic = (self.mic_factory or microphone)(target)
         except OSError as e:
@@ -999,7 +1027,7 @@ class Talk:
             return self.fail_start("mic", f"Talk: the microphone could not be opened ({e})", device=self.mic_name,
                                    target=target)
         self.trace(step="mic", ok=True, device=self.mic_name or "default", target=target or "default",
-                   aec=self.with_aec, rate=RATE)
+                   source=source or "default", aec=self.with_aec, rate=RATE)
         self.on, self.last, self.stopped_why, self.halting = True, self.clock(), None, None
         self.reading_since, self.vad_in_speech = None, False
         self.lang = self.lang or (voice.prefs().get("language") if isinstance(voice.prefs().get("language"), str) else None)
@@ -1098,6 +1126,7 @@ class Talk:
         stream = self.mic.stdout
         n = 0
         peak, starts = -100.0, 0
+        raw_max = 0  # the largest sample in the first 8 s: 0 or 1 is digital silence (a muted or dead input)
         while self.on:
             self.reading_since = self.clock()
             frame = stream.read(FRAME_BYTES)
@@ -1121,12 +1150,14 @@ class Talk:
             if n <= 400:  # the first 8 s: is there any sound at all?
                 db = frame_level(frame)[0]
                 peak = max(peak, db)
+                raw_max = max(raw_max, max(map(abs, memoryview(frame[:len(frame) // 2 * 2]).cast("h"))))
                 if n == 150:
                     self.trace(step="level", seconds=3, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1))
                 if n == 400:
                     self.trace(step="level", seconds=8, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
                                utterances=starts)
-                    if peak < -70 and not starts:
+                    # (not the level: the canceller's noise suppression can leave a quiet room under -70 dB)
+                    if raw_max <= 1 and not starts:
                         self.warn("Talk: the microphone gave no sound (muted, or the wrong input?)", step="level",
                                   peak_db=round(peak, 1), device=self.mic_name)
             if self.paused.is_set():

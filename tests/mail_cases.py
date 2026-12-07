@@ -197,6 +197,7 @@ def chat_cases(srv):
             os.environ.pop("WAYLAND_DISPLAY", None)
     check("/mail account opens osyr mail account in a window", len(opened) == 1
           and opened[0][0] == "foot" and opened[0][-3:] == ["osyr", "mail", "account"], (opened, shown))
+    check("/mail account window stays open (--hold)", opened and "--hold" in opened[0], opened)
     check("/mail alone only says how (no window)", len(opened) == 1 and "/mail account" in usage, (opened, usage))
     chat_source = open(chat.__file__).read()
     check("the model's prompt names /mail account and forbids webmail",

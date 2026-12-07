@@ -273,7 +273,8 @@ run voice.txt sh -c '
     echo; echo "== whisper-server --help"; timeout 5 /opt/whisper/bin/whisper-server --help >/dev/null 2>&1; echo "exit $?"
     echo; echo "== espeak"; command -v espeak pw-record pw-play wpctl 2>&1
     echo; echo "== echo cancellation: pipewire -c conf for 3 s (exit 124 = it loaded and kept running)"
-    out=$(timeout 3 pipewire -c /usr/share/osyr/pipewire/talk-echo-cancel.conf 2>&1); echo "exit $?"; echo "$out" | tail -n 8
+    if pw-cli ls Node 2>/dev/null | grep -q "osyr-talk-sink"; then echo "skipped: talk mode running (a second canceller would duplicate its nodes)"
+    else out=$(timeout 3 pipewire -c /usr/share/osyr/pipewire/talk-echo-cancel.conf 2>&1); echo "exit $?"; echo "$out" | tail -n 8; fi
     echo; echo "== default microphone"
     wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>&1 | grep -E "node.name|node.description|media.class|api.alsa.path|device.api" ; wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>&1
     echo; echo "== conversation state files"; ls -l "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osyr" 2>&1
