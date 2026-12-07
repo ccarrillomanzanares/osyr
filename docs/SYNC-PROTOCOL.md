@@ -96,6 +96,70 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 - Installed like the problem-report receiver: its own account, no view of `/home`, systemd hardening
   (`ProtectHome`, `PrivateTmp`, `NoNewPrivileges`, `IPAddressDeny` except localhost…), code copied to `/opt`.
 
+### client.py API
+
+`L/client.py`, standard library (urllib). https only (http only for 127.0.0.1, localhost, ::1; else `ValueError`);
+the system's CAs, or the file in `SSL_CERT_FILE` when set; redirects never followed. `base_url` is the part
+before `/v1`, e.g. `https://ccmai.org/osyr-sync`. Names are the 32-hex item names; `data` is `bytes`.
+
+```python
+class Client:
+    def __init__(self, base_url: str, token: str | None = None, timeout: float = 30)
+    def enroll(self, code: str, name: str) -> "Client"      # a NEW Client with the token; .space, .device set
+    def invite(self) -> tuple[str, int]                     # (code, expires as unix seconds)
+    def pairing_put(self, slot: str, code: str, data: bytes) -> None   # slot: "a_pub" | "b_pub" | "wrap"
+    def pairing_get(self, slot: str, code: str) -> bytes               # NotFound while the slot is empty
+    def devices(self) -> list[dict]                         # [{device, name, created, last_seen}]
+    def forget(self, device: str) -> None
+    def changes(self, since: int = 0, limit: int = 1000) -> dict       # {seq, more, items: [{name, seq, size, gone}]}
+    def get(self, name: str) -> tuple[bytes, int]           # (data, seq); NotFound if missing or deleted
+    def put(self, name: str, data: bytes, if_seq: int) -> int          # new seq; Conflict on 409
+    def delete(self, name: str, if_seq: int) -> int         # seq of the deletion mark
+    def keys_put(self, device: str, data: bytes) -> None
+    def keys_get(self, device: str) -> bytes                # only the device's own id; NotFound if nothing waits
+```
+
+Exceptions, all subclasses of `SyncError` (`.status` = the HTTP status, 0 when the server was not reached):
+`Conflict` (409, `.seq` = the server's current seq of the item), `Refused` (401/403), `TooLarge` (413; `put`
+raises it itself over 64 MiB), `QuotaFull` (507), `RateLimited` (429, `.retry_after` seconds or None),
+`ServerError` (5xx, unreadable answer, server not reached), and two more: `NotFound` (404) and `BadRequest`
+(400/411). Server rules the client relies on: a `gone` entry still counts as existing, so recreating a deleted
+name needs `if_seq` = the seq of its mark (not 0); only a device's own `keys` can be read (others: `Refused`);
+the pairing `code` travels in the query string.
+
+### Installing the server (the server's administrator; nothing here is done by a checkout)
+
+Like the problem-report receiver (`scripts/osyr-diag-receiver.service`): its own account, code owned by root in
+`/opt`, no view of `/home`, only this machine's network.
+
+```
+useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin osyr-sync
+install -d -m 755 /opt/osyr-sync && install -m 644 scripts/sync-server.py /opt/osyr-sync/
+# /etc/systemd/system/osyr-sync.service: [Service] User=osyr-sync Group=osyr-sync UMask=0077
+#   ExecStart=/usr/bin/python3 -I /opt/osyr-sync/sync-server.py serve --port 8093 --data /var/lib/osyr-sync
+#   StateDirectory=osyr-sync StateDirectoryMode=0700  Restart=on-failure  MemoryMax=512M TasksMax=64
+#   and the same hardening block as osyr-diag-receiver.service (NoNewPrivileges, ProtectSystem=strict,
+#   ProtectHome, PrivateTmp, PrivateDevices, ProtectProc=invisible, ProcSubset=pid, ProtectKernel*,
+#   ProtectControlGroups, ProtectClock, ProtectHostname, RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX,
+#   IPAddressDeny=any, IPAddressAllow=localhost, RestrictNamespaces, RestrictRealtime, RestrictSUIDSGID,
+#   LockPersonality, MemoryDenyWriteExecute, SystemCallFilter=@system-service, SystemCallArchitectures=native,
+#   CapabilityBoundingSet=, AmbientCapabilities=)
+systemctl daemon-reload && systemctl enable --now osyr-sync
+sudo -u osyr-sync python3 -I /opt/osyr-sync/sync-server.py add-space NAME --quota 2G --data /var/lib/osyr-sync
+```
+
+Apache (the vhost on 443, with `a2enmod proxy proxy_http`; the server also accepts the `/osyr-sync` prefix):
+
+```
+ProxyPass        /osyr-sync/ http://127.0.0.1:8093/
+ProxyPassReverse /osyr-sync/ http://127.0.0.1:8093/
+```
+
+Apache puts the visitor's address last in `X-Forwarded-For`; the server uses it only when the peer is 127.0.0.1.
+Keep the Apache access log from keeping query strings of `/osyr-sync/v1/pairing/` (they hold the invite code), or
+accept that an invite code is in it for 30 minutes of use. An update is the same `install` line and
+`systemctl restart osyr-sync`.
+
 ## 4. A sync cycle (`engine.py`, `sources.py`, `state.py`)
 
 - Each item has a **version vector** `vv` (device → counter); each device bumps its own counter at every change
