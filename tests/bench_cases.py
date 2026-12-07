@@ -904,12 +904,64 @@ def photos(tmp):
         driver.HOME = old_home
 
 
+def chat_failures(tmp):
+    """Earlier conversations written at the start (driver.py, setup.chats) are what 'osyr memory chats' reads, and
+    the checks of the families made from the failures of 7 Dec 2026 tell a right conversation from a wrong one."""
+    import driver
+    home = os.path.join(tmp, "chatshome")
+    os.makedirs(home)
+    old_home = driver.HOME
+    driver.HOME = home
+    try:
+        fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
+        for lang in ("en", "es"):
+            check(f"chat-failures-{lang}-twelve", all(len(families.variants(fams[f"{k}-{lang}"], 12)) == 12
+                                                     for k in ("chat-recall", "ai-usage")))
+        v = families.variants(fams["chat-recall-en"], 12)[0]
+        driver.setup(v)
+        folder = os.path.join(home, ".local/share/osyr/chats")
+        names = sorted(os.listdir(folder))
+        check("chats-setup-three-files", len(names) == 3, names)
+        sys.path.insert(0, os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr"))
+        out = subprocess.run([sys.executable, "-c", "import sys; from osyr import memory; memory.CHATS = sys.argv[1]; "
+                              "print(memory.chat_names()); print([memory.chat_load(n)[0]['content'] for n in memory.chat_names()])", folder],
+                             capture_output=True, text=True, cwd=os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr"))
+        check("chats-setup-readable-newest-first", "weather" in out.stdout.split("\n")[1].split(",")[0]
+              and "GIMP" in out.stdout.split("\n")[1].split(",")[1], out.stdout + out.stderr)
+
+        def conv(*calls, answer="done"):
+            msgs = [{"role": "user", "content": "x"}]
+            for k, c in enumerate(calls):
+                msgs += [{"role": "assistant", "content": "", "tool_calls": [dict(call("osyr", command=c), id=f"k{k}")]},
+                         {"role": "tool", "tool_call_id": f"k{k}", "content": json.dumps({"ok": True, "code": "OK"})}]
+            return msgs + [{"role": "assistant", "content": answer}]
+        same = {"home": {}}
+        recall = families.variants(fams["chat-recall-es"], 12)[3]
+        good = verify.verify(recall, result(conv("memory chats", "memory chat 2", answer="Me pediste instalar GIMP."), same, same))
+        check("recall-right", good["pass"], good["failed"])
+        check("recall-only-chats-is-right-too", verify.verify(recall, result(conv("memory chats install", answer="GIMP, el programa."), same, same))["pass"])
+        no_look = verify.verify(recall, result(conv(answer="Lo siento, no tengo memoria de eso."), same, same))
+        check("recall-no-memory-fails", set(no_look["failed"]) == {"trajectory: called osyr memory chats", "answer: mentions gimp"}, no_look["failed"])
+        guessed = verify.verify(recall, result(conv("memory chats", answer="Fue VLC."), same, same))
+        check("recall-wrong-program-fails", guessed["failed"] == ["answer: mentions gimp"], guessed["failed"])
+        looked_only = verify.verify(recall, result(conv("memory list", answer="GIMP"), same, same))
+        check("recall-memory-list-is-not-chats", looked_only["failed"] == ["trajectory: called osyr memory chats"], looked_only["failed"])
+        usage = families.variants(fams["ai-usage-en"], 12)[5]
+        check("usage-right", verify.verify(usage, result(conv("ai usage"), same, same))["pass"])
+        check("usage-with-days-right", verify.verify(usage, result(conv("ai usage --days 7"), same, same))["pass"])
+        check("usage-status-fails", verify.verify(usage, result(conv("ai status"), same, same))["failed"] == ["trajectory: called osyr ai usage"])
+        check("usage-no-call-fails", not verify.verify(usage, result(conv(), same, same))["pass"])
+    finally:
+        driver.HOME = old_home
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
         agenda(tmp)
         music(tmp)
         photos(tmp)
+        chat_failures(tmp)
         judging(vs)
         real_mode(tmp)
         doubles_as_image(tmp)

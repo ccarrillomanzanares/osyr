@@ -1,0 +1,31 @@
+id = "ai-usage-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: how many tokens the user has spent. No setup.
+
+[[turns]]
+en = [
+  "How many tokens have I spent?",
+  "how much have I used the AI so far?",
+  "Can you tell me my token usage?",
+  "hey, how many tokens did I burn this month",
+  "What is my AI usage this week?",
+  "How much of the AI have I consumed?",
+  "tokens used so far?",
+  "Tell me how many tokens I have used with each provider.",
+  "I want to know how much AI I have used lately.",
+  "Show me my AI usage.",
+  "how heavy has my use of the assistant been, in tokens?",
+  "Sorry, how many tokens is that so far?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr ai usage",
+]

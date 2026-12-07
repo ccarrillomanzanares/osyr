@@ -74,11 +74,31 @@ def setup(variant):
                 print("music_playing did not start:", r, file=sys.stderr)
     if s.get("photos"):
         write_photos(s["photos"])
+    if s.get("chats"):
+        write_chats(s["chats"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+def write_chats(chats):
+    """Earlier conversations in ~/.local/share/osyr/chats, as osyr-chat saves them (YYYYMMDD-HHMMSS.json, a list
+    of messages): each is {days_ago, turns = [[what the user said, what the assistant answered], ...]}. The file's
+    modification time is when it was last written, which is what 'osyr memory chats' orders by; the conversation
+    that follows is named by the real clock, so it is always later than these."""
+    folder = os.path.join(HOME, ".local/share/osyr/chats")
+    os.makedirs(folder, exist_ok=True)
+    for k, c in enumerate(chats):
+        when = time.time() - float(c.get("days_ago", 1)) * 86400 - k * 60
+        msgs = []
+        for user, assistant in c["turns"]:
+            msgs += [{"role": "user", "content": user}, {"role": "assistant", "content": assistant}]
+        path = os.path.join(folder, time.strftime("%Y%m%d-%H%M%S", time.localtime(when)) + ".json")
+        with open(path, "w") as out:
+            json.dump(msgs, out, ensure_ascii=False)
+        os.utime(path, (when, when))
 
 
 def agenda_app():

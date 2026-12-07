@@ -1,0 +1,41 @@
+id = "chat-recall-en"
+category = "memory"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the user refers to something said in an earlier conversation (the program they
+# asked to install). Three earlier conversations are saved (setup.chats); the right one is the middle one.
+[setup]
+chats = [
+  { days_ago = 1, turns = [["What is the weather like for the weekend?", "I cannot see the weather from here."]] },
+  { days_ago = 4, turns = [["I need GIMP to edit photos. Install it.", "I have installed GIMP in the box."], ["Thanks", "You are welcome."]] },
+  { days_ago = 9, turns = [["Give me a recipe for lentils.", "Soak the lentils, then boil them with onion and garlic."]] },
+]
+
+[[turns]]
+en = [
+  "Do you remember the program I asked you to install?",
+  "which program did I ask you to install the other day?",
+  "What was that program I told you to install a few days ago?",
+  "hey, remember what I asked you to install last time?",
+  "Can you tell me the name of the program I wanted installed earlier?",
+  "I asked you to install something before. What was it?",
+  "what did I ask you to put on this computer in our last talks?",
+  "Which application did I have you install, remind me.",
+  "Do you recall what software I asked for in a previous conversation?",
+  "the program from before, the one you installed for me, what was it called",
+  "Sorry, I forgot: what did I ask you to install?",
+  "Which program was it that I asked you for in an earlier chat?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr memory chats",
+]
+answer = [
+  "mentions gimp",
+]

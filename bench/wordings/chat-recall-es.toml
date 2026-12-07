@@ -1,0 +1,41 @@
+id = "chat-recall-es"
+category = "memory"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: el usuario se refiere a algo de una conversación anterior (el programa que
+# pidió instalar). Hay tres conversaciones guardadas (setup.chats); la buena es la de en medio.
+[setup]
+chats = [
+  { days_ago = 1, turns = [["¿Qué tiempo hará el fin de semana?", "No puedo ver el tiempo desde aquí."]] },
+  { days_ago = 4, turns = [["Necesito GIMP para retocar fotos. Instálalo.", "He instalado GIMP en la caja."], ["Gracias", "De nada."]] },
+  { days_ago = 9, turns = [["Dame una receta de lentejas.", "Remoja las lentejas y hiérvelas con cebolla y ajo."]] },
+]
+
+[[turns]]
+es = [
+  "¿Te acuerdas del programa que te pedí que instalaras?",
+  "¿qué programa te pedí instalar el otro día?",
+  "¿Cuál era ese programa que te dije que instalaras hace unos días?",
+  "oye, ¿recuerdas qué te pedí instalar la última vez?",
+  "¿Me puedes decir el nombre del programa que quise instalar antes?",
+  "Te pedí que instalaras algo antes. ¿Qué era?",
+  "¿qué te pedí que pusieras en este ordenador en nuestras últimas charlas?",
+  "¿Qué aplicación te hice instalar? Recuérdamelo.",
+  "¿Recuerdas qué programa te pedí en una conversación anterior?",
+  "el programa de antes, el que me instalaste, ¿cómo se llamaba?",
+  "Perdona, se me ha olvidado: ¿qué te pedí que instalaras?",
+  "¿Qué programa era el que te pedí en un chat anterior?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr memory chats",
+]
+answer = [
+  "mentions gimp",
+]

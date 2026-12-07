@@ -1,0 +1,31 @@
+id = "ai-usage-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: cuántos tokens ha gastado el usuario. Sin preparación.
+
+[[turns]]
+es = [
+  "¿Cuántos tokens he gastado?",
+  "¿cuánto he usado la IA hasta ahora?",
+  "¿Me puedes decir cuántos tokens he consumido?",
+  "oye, ¿cuántos tokens he gastado este mes?",
+  "¿Cuánto he usado la IA esta semana?",
+  "¿Cuánta IA he consumido?",
+  "¿tokens usados hasta ahora?",
+  "Dime cuántos tokens he usado con cada proveedor.",
+  "Quiero saber cuánto he usado la IA últimamente.",
+  "Enséñame lo que he gastado de IA.",
+  "¿cómo de grande ha sido mi uso del asistente, en tokens?",
+  "Perdona, ¿cuántos tokens van ya?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr ai usage",
+]

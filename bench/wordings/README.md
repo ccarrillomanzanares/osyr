@@ -52,6 +52,18 @@ to measure for each model, not something to assume.
   three also check that nothing changed; `browser-open` checks the call only, because whether a browser can really
   open on the bench's machine is not what is measured here.
 
+- **More failures of 7 Dec 2026** (Carlos's conversations): two requests, `<request>-<es|en>.toml`: the user refers to
+  an earlier conversation, "do you remember the program I asked you to install?" (`chat-recall`: three earlier
+  conversations are saved by the driver, `setup.chats` = `{ days_ago, turns = [[user, assistant], ...] }`, written as
+  osyr-chat saves them with the file's time set; the checks are `called osyr memory chats`, `mentions gimp` and
+  `unchanged`; `called osyr memory chat` would also match `chats`, so it is not asked for separately), and how many
+  tokens have been spent (`ai-usage`, `called osyr ai usage`, `unchanged`). **Not built, and why:** writing a text in
+  the editor and saving it (`app run`, `app type`, `app key`) needs a graphical session (`app run` fails without
+  `WAYLAND_DISPLAY`, which no bench session has) and a text editor, which the real-VM mode's image does not include;
+  switching the AI model (`ai use`) would change the `ai.json` the chat itself answers with, and a remote provider
+  needs the network and a confirmation; a page that refuses sign-in needs a browser and a web page, and the bench
+  has neither (no network, no window).
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half
