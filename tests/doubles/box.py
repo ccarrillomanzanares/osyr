@@ -11,6 +11,7 @@ the pretend machine (hw.py):
     "offline": false,                      true: nothing can be downloaded. Left out: offline when the
                                            pretend machine has no network (no wifi joined, no cable)
     "broken": ["steam"],                   packages whose installation fails
+    "convert": true,                       LibreOffice for osyr box convert is there (the default)
     "catalogue": {"miprog": {"about": "A program", "apps": ["miprog"], "commands": ["miprog"],
                              "size": "12.4 MB"}}      added to CATALOGUE below
   }
@@ -313,12 +314,45 @@ def init(argv):
     return 0
 
 
+def convert_standin(args):
+    """osyr box convert's container, without LibreOffice: the image is there (unless the scenario's box says
+    "convert": false), and a conversion writes a small valid file of the kind asked for (a PDF, or a zip with the
+    parts that say what it is) into the folder mounted at /work/out. The real conversion is tested in QEMU."""
+    with Box() as b:
+        installed = b.get("convert", True)
+    if args[0] == "image":
+        return 0 if installed else 1
+    if not installed:
+        die("Error: localhost/osyr-convert: image not known", 125)
+    mounts = {a.split(":")[1]: a.split(":")[0] for i, a in enumerate(args) if i and args[i - 1] == "-v"}
+    fmt = args[args.index("--convert-to") + 1].split(":")[0]
+    src = os.path.join(mounts["/work/in"], os.path.basename(args[-1]))
+    out = os.path.join(mounts["/work/out"], "input." + fmt)
+    if fmt == "pdf":
+        with open(out, "wb") as f:
+            f.write(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+                    b"trailer<</Root 1 0 R>>\n%%EOF\n")
+        return 0
+    import zipfile
+    parts = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
+    if fmt in parts:
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr(parts[fmt], "<stand-in/>")
+        return 0
+    with open(src, "rb") as a, open(out, "wb") as f:   # odt, csv, txt: what came in (a stand-in)
+        f.write(a.read())
+    return 0
+
+
 def podman(args):
     if not args:
         die("Error: missing command 'podman COMMAND'", 125)
     if args[0] == "--version" or args[0] == "version":
         print("podman version 5.4.2")
         return 0
+    if args[:2] == ["image", "exists"] or (args[0] == "run" and "soffice" in args):
+        return convert_standin(args)
     with Box() as b:
         if args[:2] == ["container", "exists"]:
             # only the box itself: no copy from an interrupted 'osyr box upgrade' is ever left here

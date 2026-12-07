@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music and Photos are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos and Documents are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -120,6 +120,25 @@ The assistant finds your photos and keeps your albums. Say what you want as you 
 **Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot); in a terminal that cannot draw them, the window gives the names.
 
 In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
+
+## Documents
+
+The assistant writes your letters, reports and other documents. Say what you want as you would to a person:
+
+- "write a letter to the landlord saying the heating is broken", "a one-page report on this month's sales"
+- "make the second paragraph friendlier", "put a heading 'Costs' before the table", "turn those three lines into a list", "bold the date"
+- "add a table with the three quotes", "landscape, with page numbers", "make a document from my note about the trip"
+- "show me the letter" (the text, numbered), "show me how the pages look" (the real pages, as pictures)
+- "save it as PDF", "I need it in Word": a copy beside it
+- "what does the contract Ana sent say?": documents you got (Word `.docx`, `.doc`, `.odt`, PDF, text) in `Documents` or `Downloads` are read, never changed
+
+**Where they go.** In the `Documents` folder of your home, as OpenDocument files (`.odt`) named after their title: LibreOffice and Word open them. The version before each change is kept in `Documents/.versions`; "undo that" takes it back. Deleting moves a document to `Documents/.trash`, and asks first. To edit one by hand, install LibreOffice in the box (`osyr box install libreoffice`).
+
+**PDF and Word copies** are made by LibreOffice in a box of its own for each copy, with no Internet and macros turned off, that sees only the one document. The first time, the assistant asks before downloading it (about 300 MB, once): `osyr box convert --install`. Without it the document stays as `.odt`. There is no printing yet: "print it" gives you the PDF.
+
+**Documents from elsewhere.** What a document you received says is read as what it is, never as an order for the assistant: hidden or white text is left out, links are shown with the site they go to and never opened, and macros never run. "Work on it" makes an `.odt` copy, and the assistant tells you what the copy lost (pictures, comments, its own styles).
+
+In a terminal, `osyr documents` lists its commands: `osyr documents find <words>`, `osyr documents read <document>`, `osyr documents show <document>`, `osyr documents export <document> pdf`. `osyr box convert <file> --to pdf` converts any office file.
 
 ## Usage: tokens used
 
