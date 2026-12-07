@@ -180,6 +180,20 @@ The agent is a function-calling loop over `llama-server` (OpenAI-compatible API)
 
 **Memory as built (milestone 0):** three things, all files in `~/.local/share/osyr`, none made by a model. (1) The notes the user asks to keep (`memory.json`, `osyr memory list|add|forget`), added to the system prompt with the local model only. (2) A digest of the last saved conversation (`memory.digest()`: its date, the last three questions and the last answer, cut short, at most about 250 tokens). It is outside the fixed prefix (system + tools), which stays the same in every chat, so the local model's saved prefix and a provider's cache work as before: `outgoing()` in `osyr-chat` puts it in front of the first question of every request, in the same user message, and it is never in the conversation that is kept and saved. The same for the whole session; not after `/resume`, with `--continue`, in the sandbox, or when that conversation is more than 30 days old. (3) The saved conversations themselves (`chats/*.json`), which the model reads on request with `osyr memory chats [words]` and `osyr memory chat <n>` (read only, the numbers of `/history`, the chat in progress left out through `OSYR_CHAT_SESSION`). A conversation held on this computer goes to a remote provider, as (2) or as (3), only after the user's yes at that moment (`memory.open_to()` is the rule: each saved answer says who gave it, `"provider"`; one whose every answer came from a remote provider has already left the computer and needs no question; one that does not say counts as held here).
 
+**The core as a library (7 Dec 2026).** The agent's rules live in `osyr/agent/` (the OSYR Python package), not
+in the chat program: `apps.py` turns the Falken applications into tools and writes the system prompt's paragraph
+about them; `rules.py` holds what needs nobody to ask (outside content, a capability's declarations, `sealed()`);
+`core.py` has `Agent` (a turn, the provider requests, an application's call with who is asked, the remote
+provider's consent, the digest), `Session` and `Context`; `ui.py` is the one interface through which the core
+says a line or asks a question (`say`, `text`, `ask`, `ask_yes`, `event`): it never prints nor reads a key, and
+it imports without a terminal. `osyr-chat` uses it with its terminal as the UI (the same texts and prompts as
+before) and adds what only the laptop has as the agent's handlers and hooks: the osyr command, the shell, write
+and edit, the files tools, the clipboard, look, `ask_server`, sudo, its log, voice and saved conversations. The
+phone's app (osyr-mobile, decision D1) uses the same core with its own UI, the applications' tools, `remember`
+and reminders; there the applications are called in its own process (`Agent.exec_app`), on the laptop through
+the osyr command. `tests/agent_cases.py` drives the core with no terminal; with `AGENT_BASELINE=0e6ff7a` it
+also compares what the model is given and scripted turns with `osyr-chat` before the move.
+
 **Security:** the previous agent's command classification (block / confirm / pass) moves to the OS: the CLI and the `shell` wrapper enforce it. The previous agent's test suite is kept as a contract.
 
 **Tiers:**
