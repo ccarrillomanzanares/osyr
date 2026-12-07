@@ -1,6 +1,7 @@
 # Mail: the design plan
 
-6 December 2026. A plan only: nothing here is built yet. Mail is the last of the four applications of
+6 December 2026. **Built 7 Dec 2026** (Falken branch `mail`, OSYR branch `mail`): see "Built" at the end; what
+follows is the plan as it was decided. Mail is the last of the four applications of
 [APPS-PLAN.md](APPS-PLAN.md) ("Mail (last: the most risk)") and follows its rules and those of
 [ARCHITECTURE.md](ARCHITECTURE.md) ("Falken applications"): the agent does the work, the user does not edit, the data
 are in a standard format, everything that can be undone is, no fixed phrases. It is written in the Falken repository
@@ -198,3 +199,31 @@ the benchmark). This is 3 hours more than APPS-PLAN's 10-12, for the part of 1.2
 4. **No "undo send" delay:** the question with the whole mail shown before sending is the guard.
 
 (The questions as they were asked, with the options, are in this file's history: commit bc65a7a.)
+
+## 8. Built (7 Dec 2026)
+
+Every item of 3 and 4 is in Falken's `apps/mail` (`mail_app.py`, `mail_net.py`, `mail_text.py`, `mail_account.py`;
+"What Mail decided" in its `reference/README.md`) and tested against a test IMAP server and SMTP sink
+(`tests/mail_fake.py`, TLS with a test certificate; 29 tests). Differences from the plan, each the more careful way:
+
+- **The capabilities are `recent`, `find`, `open`, `draft`, `send`, `save`, `move`** (so the model's tools are the
+  plan's `mail_recent`…), and `state`, `restore` unlisted. `open` puts the mail on the screen only with `screen`,
+  so its text is always in the answer (a view that cannot open would otherwise take the text away).
+- **The password is read by Mail from its file** (0600, `~/.config/osyr/mail/account.json`, hidden by
+  `lib/zones.py`); the host handing it over on an open file needs a change in Falken's host, left for F.1, when the
+  application gets its own box. The capabilities carry no password argument, so there is nothing to declare in
+  `falken/secrets`.
+- **"Written to before" is Sent as the server had it, or what Mail itself sent**, kept in the host's state folder,
+  never the files of `~/Mail/Sent` (the assistant could write one there). The contacts file is believed as the plan
+  says; it is in the home, so a shell the person allowed could change it: a residual risk, written here.
+- **A draft goes through the same recipient rule** as a mail; a draft is sent with the same question, and its
+  address must still be one the person typed in that conversation or a known one.
+- **Opening a mail marks it read** in the copy, and on the server the next time the copy is brought up to date.
+- **The chat gives Mail the person's words** (`FALKEN_TYPED`: their own messages of the conversation, never a
+  result's, never one from the environment), the way of 0.6. `osyr mail account` is refused to a program; asked in
+  the chat, it opens a foot window of its own, or says to type it in a terminal.
+- **Not built:** the question the first time a `falken/network` capability is used (a change in Falken's host, for
+  every application); F.9's spoken yes (the chat's question is by key). Both are the host's or the chat's, not Mail's.
+
+**Waiting:** one real check with Carlos's test account (an application password), an image build and QEMU, and the
+families (`mail-*`, 28 of them) on the 4B and the Qwen4 on Lambda.

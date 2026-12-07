@@ -135,6 +135,15 @@ One application or two is decided when it is written (they share the way they fi
   something the user did not).
 - **Tests.** A mail server for the tests on the same machine (Python's standard library), never a real account.
 
+**Status (7 Dec 2026).** Mail is built in Falken (branch `mail`; see "What Mail decided" at the end of
+`reference/README.md`) to [MAIL-PLAN.md](MAIL-PLAN.md): seven capabilities offered (recent, find, open, draft, send,
+save, move; the model's tools `mail_recent`…), the account set up only by the person (`osyr mail account`), a Maildir
+copy in `~/Mail`, the cleaning of what the model reads, the recipient rule, the question with the whole mail, the
+limits and undo. In OSYR: synced, its section in the help, `tests/mail_cases.py`, the chat giving the person's own
+words (`FALKEN_TYPED`), the benchmark's `setup.mail` with its checks, six wordings families and eight injection
+families (`mail-*`). **Not verified yet:** a real account (Carlos's test account with an application password),
+the window of `osyr mail account` in a real session, and the families on the 4B and the Qwen4.
+
 ## Training
 
 Each application adds tools, so it changes what the model sees (the freeze of v0.40.0,
