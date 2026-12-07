@@ -91,7 +91,7 @@ def record(tool, event, code=None, seconds=None, detail=None):
         if d:
             entry["detail"] = d
         path = log_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)  # (private, as the box expects)
         try:
             if os.path.getsize(path) > LOG_MAX:
                 os.replace(path, path + ".old")

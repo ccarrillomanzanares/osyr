@@ -53,6 +53,8 @@ def helper_cases():
     check("values", (e["tool"], e["event"], e["code"], e["seconds"], e["detail"]) ==
           ("box install", "fail", "BOX_NO_SPACE", 3.14, "not enough room"), e)
     check("private-file", os.stat(trace.log_path()).st_mode & 0o777 == 0o600, oct(os.stat(trace.log_path()).st_mode))
+    folder = os.path.dirname(trace.log_path())
+    check("private-folder", os.stat(folder).st_mode & 0o777 == 0o700, oct(os.stat(folder).st_mode))  # (box_cases)
     # Nothing private in a line, whatever the caller hands over
     trace.record(f"notes add {PRIVATE}", "fail", PRIVATE, 1, None)
     e = log()[-1]
