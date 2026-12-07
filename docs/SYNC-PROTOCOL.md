@@ -79,7 +79,7 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 |---|---|
 | `POST /v1/enroll` | `{code, name}` → `{space, device, token}`. The code is one-time: a setup code (from `add-space`, 16 letters, 7 days) or an invite (8 letters, 10 minutes). Wrong codes: 5 per minute per address, then 429 |
 | `POST /v1/invite` | → `{code, expires}` |
-| `PUT /v1/pairing/<slot>` / `GET`, header `X-Pair-Code: <invite code>` | slots `a_pub`, `b_pub`, `wrap` (≤ 4 KiB each) and `b_commit` (≤ 64 bytes, written by the joiner; the server only stores it); only the inviter's and the enrolled joiner's tokens; **write-once**: a second PUT to a filled slot is 409; gone 30 minutes after the invite |
+| `PUT /v1/pairing/<slot>` / `GET`, header `X-Pair-Code: <invite code>` | slots `a_pub`, `b_pub`, `wrap` (≤ 4 KiB each) and `b_commit` (≤ 64 bytes; the server only stores it); only the inviter's and the enrolled joiner's tokens, both may read all, only the inviter writes `a_pub` and `wrap`, only the joiner writes `b_pub` and `b_commit` (403 otherwise); **write-once**: a second PUT to a filled slot is 409; gone 30 minutes after the invite |
 | `GET /v1/devices` | → `[{device, name, created, last_seen}]` |
 | `DELETE /v1/devices/<device>` | its token refused from then on |
 | `GET /v1/changes?since=<seq>&limit=<n≤1000>` | → `{seq, more, items: [{name, seq, size, gone}]}` in seq order; `seq` grows by one per write in the space |

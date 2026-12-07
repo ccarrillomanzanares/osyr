@@ -348,9 +348,12 @@ def run_cases(app, srv, url):
           isinstance(raises(C.Conflict, pb.pairing_put, "b_pub", inv, b"B-other"), C.Conflict)
           and isinstance(raises(C.Conflict, pa.pairing_put, "wrap", inv, b"other"), C.Conflict)
           and pa.pairing_get("b_pub", inv) == b"B-public")
+    check("pairing roles: the inviter cannot write b_pub or b_commit, the joiner cannot write a_pub or wrap",
+          all(isinstance(raises(C.Refused, pa.pairing_put, sl, inv, b"x"), C.Refused) for sl in ("b_pub", "b_commit"))
+          and all(isinstance(raises(C.Refused, pb.pairing_put, sl, inv, b"x"), C.Refused) for sl in ("a_pub", "wrap")))
     pb.pairing_put("b_commit", inv, b"c" * 32)
     check("pairing: b_commit is stored and read by the inviter", pa.pairing_get("b_commit", inv) == b"c" * 32)
-    check("pairing: b_commit over 64 bytes is 413", isinstance(raises(C.TooLarge, pa.pairing_put, "b_commit", inv, b"c" * 65), C.TooLarge))
+    check("pairing: b_commit over 64 bytes is 413", isinstance(raises(C.TooLarge, pb.pairing_put, "b_commit", inv, b"c" * 65), C.TooLarge))
     check("pairing: b_commit is refused to another device", isinstance(raises(C.Refused, third.pairing_put, "b_commit", inv, b"x"), C.Refused))
     T[0] += 1800
     check("pairing: gone 30 minutes after the invite", isinstance(raises(C.Refused, pa.pairing_get, "a_pub", inv), C.Refused)

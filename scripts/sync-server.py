@@ -48,6 +48,7 @@ WRONG_ALL = (300, 60)              # wrong codes, seconds, all addresses togethe
 NAME_RE = re.compile(r"[0-9a-f]{32}")
 DEVICE_RE = re.compile(r"[0-9a-f]{16}")
 SLOTS = ("a_pub", "b_pub", "wrap", "b_commit")
+SLOT_WRITER = {"a_pub": "inviter", "wrap": "inviter", "b_pub": "joiner", "b_commit": "joiner"}
 SLOT_MAX = {"b_commit": 64}       # bytes; the other slots take MAX_SMALL
 DRAIN_MAX = 256 * 1024             # bytes read and thrown away after an early refusal (so the answer arrives)
 
@@ -281,18 +282,18 @@ class App:
         return {"code": code, "expires": now + INVITE_TTL}
 
     def pairing_access(self, space, device, code):
-        """The code's hash when this device may use the invite's slots (the inviter, or the device that
-        enrolled with it) and the invite is under 30 minutes old; else None."""
+        """(hash, role) when this device may use the invite's slots ("inviter", or "joiner" for the device
+        that enrolled with it) and the invite is under 30 minutes old; else None."""
         h = sha(code)
         row = self.db().execute("SELECT hash, created, inviter FROM codes WHERE hash=? AND space=? AND kind='invite'",
                                 (h, space)).fetchone()
         if row is None or not hmac.compare_digest(row[0], h) or row[1] + PAIRING_TTL <= self.now():
             return None
         if device == row[2]:
-            return h
+            return h, "inviter"
         joined = self.db().execute("SELECT 1 FROM devices WHERE id=? AND space=? AND code_hash=?",
                                    (device, space, h)).fetchone()
-        return h if joined else None
+        return (h, "joiner") if joined else None
 
     def pairing_put(self, h, slot, data):
         """Write-once: False when the slot is already filled (INSERT OR IGNORE is atomic)."""
@@ -581,10 +582,13 @@ class Handler(BaseHTTPRequestHandler):
         code = norm_code(self.headers.get("X-Pair-Code", ""))   # a header, not the URL: URLs end up in web server logs
         if len(code) != INVITE_LEN:
             return self.error(400, "X-Pair-Code header required")
-        h = self.app.pairing_access(self.space, self.device, code)
-        if h is None:
+        access = self.app.pairing_access(self.space, self.device, code)
+        if access is None:
             return self.error(403, "not for this device, or expired")
+        h, role = access
         if method == "PUT":
+            if SLOT_WRITER[slot] != role:
+                return self.error(403, f"only the {SLOT_WRITER[slot]} writes {slot}")
             n = self.body_length(SLOT_MAX.get(slot, MAX_SMALL))
             if n is None:
                 return
