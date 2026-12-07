@@ -57,6 +57,21 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.43.0 — 2026-12-07</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>Mail: <code>/mail account</code> in the chat opens the window where you set up your mail account (also <code>osyr mail account</code> in a terminal). The window stays open so you can read how it went. Asked to "connect my mail", the assistant points you there instead of opening a webmail page.</li>
+<li>Every tool, application and key leaves a short trace of what it did and where it failed (never your words, passwords, mail, pages or files), and the problem report carries it, so a report says where something broke. Failures that used to pass silently are now told on screen.</li>
+<li>The problem report has a voice part: the voice models, the microphone, and each step of the last conversations by voice.</li></ul>
+<h3>changes</h3>
+<ul><li>When Gmail, iCloud or Yahoo refuse the password, the mail window says plainly that they need an app password and where to make one; the spaces of a Gmail app password don't matter.</li>
+<li>Voice conversation listens to a real microphone even when the system's default input is something else, works with quieter built-in microphones, and says so on screen when the microphone gives no sound, speech recognition does not start or the voice cannot speak.</li></ul>
+<h3>fixes</h3>
+<ul><li>Voice conversation could show <code>● TALK</code> and hear nothing, because it listened to the speakers' output instead of the microphone.</li>
+<li>The apps part of the problem report was lost on a computer with the browser open.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.42.0 — 2026-12-07</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>new</h3>
