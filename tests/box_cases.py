@@ -851,6 +851,30 @@ def main():
     check("convert-time-limit", r.get("code") == "CONVERT_TIMEOUT" and not os.path.exists(os.path.join(docs, "x.odt"))
           and any(c[:2] == ["rm", "-f"] and c[-1].startswith("osyr-convert-") for c in calls()), r)
     os.unlink(os.path.join(STATE, "convert-slow"))
+    # the result's place is judged where it really is, and its name must say what it is
+    os.makedirs(os.path.join(HOME, ".config", "autostart"), exist_ok=True)
+    os.symlink(os.path.join(HOME, ".config", "autostart"), os.path.join(HOME, "starts"))
+    os.symlink(os.path.join(HOME, ".ssh"), os.path.join(HOME, "keys"))
+    for case, out, code in (
+            ("convert-refuses-login-out", os.path.join(HOME, ".config", "autostart", "x.txt"), "CONVERT_NOT_ALLOWED"),
+            ("convert-refuses-login-folder-link", os.path.join(HOME, "starts", "x.txt"), "CONVERT_NOT_ALLOWED"),
+            ("convert-refuses-hidden-folder-link", os.path.join(HOME, "keys", "x.txt"), "CONVERT_NOT_ALLOWED"),
+            ("convert-refuses-login-file", os.path.join(HOME, ".profile"), "CONVERT_NOT_ALLOWED"),
+            ("convert-refuses-other-extension", os.path.join(HOME, "x.desktop"), "CONVERT_BAD_OUT"),
+            ("convert-refuses-desktop-in-autostart", os.path.join(HOME, ".config", "autostart", "x.desktop"),
+             "CONVERT_NOT_ALLOWED")):
+        r = osyr("box", "convert", letter, "--to", "txt", "--out", out)
+        check(case, r.get("code") == code and not os.path.lexists(out), r)
+    check("convert-refuses-hidden-input-link", osyr("box", "convert", os.path.join(HOME, "keys", "id_ed25519.odt"),
+                                                    "--to", "pdf").get("code") == "CONVERT_NOT_ALLOWED")
+    # limits: memory, processes, and what LibreOffice writes goes into a small memory folder first
+    n = len(calls())
+    r = osyr("box", "convert", letter, "--to", "odt", "--out", os.path.join(docs, "limits.odt"))
+    run = next((c for c in calls()[n:] if c[0] == "run"), [])
+    tmpfs = [run[i + 1] for i, a in enumerate(run[:-1]) if a == "--tmpfs"]
+    check("convert-limits", r.get("ok") and "--memory=2g" in run and "--pids-limit=256" in run
+          and "/work/made:rw,size=200m,mode=1777" in tmpfs
+          and run[run.index("--outdir") + 1] == "/work/made", run)
 
     print(f"{count[0] - len(failed)}/{count[0]} cases pass")
     return 1 if failed else 0
