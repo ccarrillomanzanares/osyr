@@ -1,0 +1,328 @@
+// The Falken browser's reader: runs in an isolated script world of each page (WebKitScriptWorld "falken-browser"),
+// so the page's own scripts can neither see it nor change the functions it uses. The extension (extension.c) calls
+// __falken.handleLine(line) with one request (a JSON line) and sends back what it returns.
+//
+// Two functions come from the C side, the same ones the build machine tests (policy.c):
+//   __falkenSensitive(type, autocomplete, name, id, placeholder, label)  a password, code or card field
+//   __falkenCard(type, autocomplete, name, id, placeholder, label)       a payment field
+// The value of a sensitive field is never read here, so it can never be sent.
+(function () {
+  'use strict';
+  if (globalThis.__falken) return;
+  const SENSITIVE = globalThis.__falkenSensitive, CARD = globalThis.__falkenCard;
+  const TICKET_LIFE = 300000;  // ms: as long as the host's confirmation
+  const SEL = 'a[href], button, input, textarea, select, [role=button], [role=link], [role=textbox], ' +
+              '[contenteditable=""], [contenteditable=true]';
+  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false};
+
+  // The page on show in a tab is the one shown last and not hidden since (a page kept for 'back' is hidden)
+  addEventListener('pageshow', () => { state.stamp = Date.now(); state.hidden = false; }, true);
+  addEventListener('pagehide', () => { state.hidden = true; }, true);
+  try { document.addEventListener('DOMContentLoaded', () => { state.stamp = Date.now(); }, true); } catch (e) {}
+
+  // Getters taken from the prototypes: a page cannot shadow them with an element named "action" or "elements"
+  const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+  const formAction = getter(HTMLFormElement.prototype, 'action');
+  const formElements = getter(HTMLFormElement.prototype, 'elements');
+  const inputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const areaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+
+  const str = x => (x === null || x === undefined) ? '' : String(x);
+  const clean = (s, n) => str(s).replace(/\s+/g, ' ').trim().slice(0, n || 80);
+  const attr = (e, a) => str(e.getAttribute && e.getAttribute(a));
+  const tagOf = e => str(e.tagName).toLowerCase();
+
+  function visible(e) {
+    const r = e.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return false;
+    const st = getComputedStyle(e);
+    return st.visibility !== 'hidden' && st.display !== 'none';
+  }
+
+  function kindOf(e) {
+    const tag = tagOf(e), role = attr(e, 'role').toLowerCase();
+    if ((tag === 'a' && e.hasAttribute('href')) || role === 'link') return 'link';
+    if (tag === 'button' || role === 'button' ||
+        (tag === 'input' && ['submit', 'button', 'reset', 'image'].includes(str(e.type).toLowerCase()))) return 'button';
+    return 'field';
+  }
+
+  function fieldType(e) {
+    const tag = tagOf(e);
+    if (tag === 'input') return str(e.type).toLowerCase() || 'text';
+    if (tag === 'textarea' || tag === 'select') return tag;
+    return 'text';  // contenteditable, role=textbox
+  }
+
+  function fieldLabel(e) {
+    let l = attr(e, 'aria-label');
+    if (!l && e.labels && e.labels.length) l = e.labels[0].innerText;
+    if (!l) {
+      const by = attr(e, 'aria-labelledby');
+      const el = by && document.getElementById(by.split(/\s+/)[0]);
+      if (el) l = el.innerText;
+    }
+    return clean(l || attr(e, 'placeholder') || attr(e, 'name') || attr(e, 'title') || attr(e, 'id'), 60);
+  }
+
+  function label(e, kind) {
+    if (kind === 'field') return fieldLabel(e);
+    let l = e.innerText;
+    if (!clean(l) && tagOf(e) === 'input') l = e.value || attr(e, 'alt');  // (a button's own value is its words)
+    if (!clean(l)) {
+      const img = e.querySelector && e.querySelector('img[alt]');
+      l = attr(e, 'aria-label') || attr(e, 'title') || (img ? attr(img, 'alt') : '');
+    }
+    return clean(l, 60);
+  }
+
+  function words(e) {
+    return [fieldType(e), attr(e, 'autocomplete'), attr(e, 'name'), attr(e, 'id'), attr(e, 'placeholder'),
+            fieldLabel(e)];
+  }
+  const sensitive = e => !!SENSITIVE.apply(null, words(e));
+  const card = e => !!CARD.apply(null, words(e));
+
+  // The value of a field that is not sensitive (the caller checks first)
+  function valueOf(e) {
+    const tag = tagOf(e), type = fieldType(e);
+    if (tag === 'select') {
+      return Array.from(e.selectedOptions || []).map(o => clean(o.text, 60)).join(', ');
+    }
+    if (type === 'checkbox' || type === 'radio') return e.checked ? 'checked' : '';
+    if (type === 'file') return Array.from(e.files || []).map(f => f.name).join(', ');
+    if (tag === 'input') return inputValue.get.call(e);
+    if (tag === 'textarea') return areaValue.get.call(e);
+    return str(e.innerText);
+  }
+
+  function hello() {
+    return {ok: true, url: location.href, title: clean(document.title, 200), state: document.readyState,
+            hidden: state.hidden, stamp: state.stamp};
+  }
+
+  function read(req) {
+    const max = Math.max(100, Math.min(Number(req.max) || 2200, 200000));
+    const itemsMax = Math.max(0, Math.min(Number(req.items) || 30, 300));
+    state.items = [];
+    const items = [];
+    for (const e of document.querySelectorAll(SEL)) {
+      if (items.length >= itemsMax) break;
+      if (str(e.type).toLowerCase() === 'hidden' || e.disabled || !visible(e)) continue;
+      const kind = kindOf(e), n = items.length + 1;
+      const it = {n, kind, label: label(e, kind)};
+      const rec = {el: e, kind, href: ''};
+      if (kind === 'link') it.href = rec.href = str(e.href).slice(0, 2000);  // what follow opens: as read now
+      if (kind === 'field') {
+        it.type = fieldType(e);
+        if (sensitive(e)) it.sensitive = true;
+        else {
+          const v = clean(valueOf(e), 80);
+          if (v) it.value = v;
+        }
+      }
+      state.items.push(rec);
+      items.push(it);
+    }
+    const text = str(document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
+    return {ok: true, title: clean(document.title, 200), url: location.href, text: text.slice(0, max),
+            truncated: text.length > max, items};
+  }
+
+  const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  function find(req) {
+    const w = fold(clean(req.words, 200));
+    if (!w) return {ok: false, code: 'BAD_REQUEST', hint: 'Say which words to look for.'};
+    const text = str(document.body ? document.body.innerText : '').slice(0, 1000000);
+    let folded = '';
+    const at = [];  // where each folded character came from
+    for (let i = 0; i < text.length; i++) {
+      const f = fold(text[i]);
+      for (let k = 0; k < f.length; k++) at.push(i);
+      folded += f;
+    }
+    const max = Math.max(1, Math.min(Number(req.max) || 5, 20));
+    const matches = [];
+    let total = 0;
+    for (let i = folded.indexOf(w); i >= 0; i = folded.indexOf(w, i + w.length)) {
+      total++;
+      if (matches.length < max) {
+        const a = at[i], b = at[Math.min(i + w.length, at.length - 1)];
+        matches.push({text: clean(text.slice(Math.max(0, a - 120), b + 120), 300)});
+      }
+    }
+    try { if (total && typeof window.find === 'function') window.find(clean(req.words, 200)); } catch (e) {}
+    return {ok: true, url: location.href, total, matches};
+  }
+
+  function record(n) {
+    const rec = state.items[Number(n) - 1];
+    if (!Number.isInteger(Number(n)) || !rec) {
+      return [null, {ok: false, code: 'NO_SUCH_ITEM', hint: 'There is no such number: browser.read numbers them again.'}];
+    }
+    if (!rec.el.isConnected) {
+      return [null, {ok: false, code: 'NO_SUCH_ITEM', hint: 'The page changed: browser.read numbers them again.'}];
+    }
+    return [rec, null];
+  }
+
+  function item(req) {
+    const [rec, err] = record(req.n);
+    if (err) return err;
+    return {ok: true, n: Number(req.n), kind: rec.kind, label: label(rec.el, rec.kind), href: rec.href,
+            ...(rec.kind === 'field' ? {type: fieldType(rec.el)} : {})};
+  }
+
+  const YES = /^(yes|y|true|on|1|checked|check|tick|si|sí|oui|ja|marcar|marcado)$/i;
+
+  function fire(e) {
+    e.dispatchEvent(new Event('input', {bubbles: true}));
+    e.dispatchEvent(new Event('change', {bubbles: true}));
+  }
+
+  function fill(req) {
+    const [rec, err] = record(req.n);
+    if (err) return err;
+    const e = rec.el, text = str(req.text);
+    if (rec.kind !== 'field') return {ok: false, code: 'NOT_A_FIELD', hint: 'Only fields are written in: browser.press presses a button.'};
+    if (sensitive(e)) {
+      return {ok: false, code: 'SENSITIVE_FIELD',
+              hint: 'Passwords, codes and card numbers are typed only by the user, in the window: tell them so.'};
+    }
+    if (e.disabled || e.readOnly) return {ok: false, code: 'READ_ONLY', hint: 'That field cannot be written in.'};
+    const tag = tagOf(e), type = fieldType(e), lab = fieldLabel(e);
+    if (type === 'file') return {ok: false, code: 'NOT_A_TEXT_FIELD', hint: 'A file is chosen by the user in the window.'};
+    if (tag === 'select') {
+      const opts = Array.from(e.options);
+      const want = fold(clean(text, 200));
+      const o = opts.find(x => fold(clean(x.text, 200)) === want || fold(str(x.value)) === want) ||
+                opts.find(x => fold(clean(x.text, 200)).startsWith(want)) ||
+                opts.find(x => want && fold(clean(x.text, 200)).includes(want));
+      if (!o) {
+        return {ok: false, code: 'NO_SUCH_OPTION', hint: 'The options are: ' +
+                opts.slice(0, 15).map(x => clean(x.text, 40)).join(', ')};
+      }
+      e.value = o.value;
+      fire(e);
+      return {ok: true, n: Number(req.n), label: lab, chose: clean(o.text, 60)};
+    }
+    if (type === 'checkbox' || type === 'radio') {
+      const on = YES.test(text.trim());
+      if (e.checked !== on) e.click();
+      return {ok: true, n: Number(req.n), label: lab, chose: on ? 'checked' : 'not checked'};
+    }
+    e.focus();
+    if (tag === 'input') inputValue.set.call(e, text);
+    else if (tag === 'textarea') areaValue.set.call(e, text);
+    else e.textContent = text;
+    fire(e);
+    return {ok: true, n: Number(req.n), label: lab};
+  }
+
+  // What a press would do: a link, a button, or a button that sends its form (where, how, every field that goes)
+  function describe(e, rec) {
+    const href = attr(e, 'href').trim();
+    const p = {kind: 'button', label: label(e, rec.kind), title: clean(document.title, 120)};
+    if (rec.kind === 'link' && href && !/^(#|javascript:)/i.test(href)) {
+      p.kind = 'link';
+      p.href = rec.href || str(e.href);
+      return p;
+    }
+    const tag = tagOf(e), form = (tag === 'button' || tag === 'input') ? e.form : null;
+    const type = (attr(e, 'type') || (tag === 'button' ? 'submit' : '')).toLowerCase();
+    if (form && (tag === 'button' ? type === 'submit' : ['submit', 'image'].includes(type))) {
+      p.kind = 'submit';
+      p.action = e.hasAttribute('formaction') ? str(e.formAction) : str(formAction.call(form));
+      p.method = (attr(e, 'formmethod') || attr(form, 'method') || 'get').toLowerCase();
+      p.fields = fields(form, e);
+    }
+    return p;
+  }
+
+  function fields(form, submitter) {
+    const out = [];
+    for (const f of Array.from(formElements.call(form))) {
+      if (out.length >= 60) break;
+      const name = attr(f, 'name'), type = fieldType(f), tag = tagOf(f);
+      if (!name || f.disabled || tag === 'fieldset' || tag === 'output' || tag === 'object') continue;
+      if (['submit', 'button', 'reset', 'image'].includes(type) && f !== submitter) continue;
+      if ((type === 'checkbox' || type === 'radio') && !f.checked) continue;
+      const entry = {name: clean(name, 60), label: fieldLabel(f), hidden: type === 'hidden'};
+      if (sensitive(f)) {
+        entry.sensitive = true;
+        entry.filled = tag === 'input' ? inputValue.get.call(f) !== '' : true;  // (only whether it is empty)
+      } else {
+        entry.value = clean(type === 'checkbox' || type === 'radio' ? (f.value || 'on') : valueOf(f), 200);
+      }
+      if (card(f)) entry.card = true;
+      out.push(entry);
+    }
+    return out;
+  }
+
+  function hex(nbytes) {
+    const b = new Uint8Array(nbytes);
+    crypto.getRandomValues(b);
+    return Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  function press(req) {
+    const [rec, err] = record(req.n);
+    if (err) return err;
+    const e = rec.el, n = Number(req.n);
+    if (rec.kind === 'field' && !['checkbox', 'radio'].includes(fieldType(e))) {
+      return {ok: false, code: 'NOT_A_BUTTON', hint: 'That is a field: browser.fill writes in it.'};
+    }
+    const p = describe(e, rec);
+    const now = Date.now();
+    if (!req.ticket) {
+      for (const [t, v] of state.tickets) if (v.expires < now) state.tickets.delete(t);
+      while (state.tickets.size >= 20) state.tickets.delete(state.tickets.keys().next().value);
+      const ticket = hex(16);
+      state.tickets.set(ticket, {n, el: e, seen: JSON.stringify(p), expires: now + TICKET_LIFE});
+      return {ok: true, preview: p, ticket};
+    }
+    const t = state.tickets.get(str(req.ticket));
+    state.tickets.delete(str(req.ticket));
+    if (!t || t.n !== n || t.el !== e || t.expires < now) {
+      return {ok: false, code: 'STALE_TICKET', hint: 'Look at the button again: browser.press.'};
+    }
+    // What is pressed is what was shown: the same button, the same form, the same fields and values
+    if (JSON.stringify(describe(e, rec)) !== t.seen) {
+      return {ok: false, code: 'PAGE_CHANGED', hint: 'The button or its form changed since it was shown: nothing was pressed.'};
+    }
+    if (p.kind === 'submit' && typeof e.form.requestSubmit === 'function') e.form.requestSubmit(e);
+    else e.click();
+    return {ok: true, n, label: p.label};
+  }
+
+  function go(req) {
+    const url = str(req.url);
+    if (!/^https?:\/\//i.test(url)) return {ok: false, code: 'BAD_ADDRESS', hint: 'Only http:// and https:// addresses.'};
+    location.assign(url);
+    return {ok: true};
+  }
+
+  const OPS = {
+    hello, url: hello, title: hello, read, find, item, fill, press, go,
+    back: () => { history.back(); return {ok: true}; },
+    forward: () => { history.forward(); return {ok: true}; },
+    reload: () => { location.reload(); return {ok: true}; },
+  };
+
+  function handleLine(line) {
+    let req;
+    try { req = JSON.parse(str(line)); } catch (e) { req = null; }
+    let out;
+    if (!req || typeof req !== 'object' || !Object.prototype.hasOwnProperty.call(OPS, str(req.op))) {
+      out = {ok: false, code: 'BAD_REQUEST', hint: 'Unknown request.'};
+    } else {
+      try { out = OPS[req.op](req); } catch (e) { out = {ok: false, code: 'PAGE_ERROR', hint: clean(e && e.message, 200)}; }
+    }
+    return JSON.stringify(out);
+  }
+
+  Object.defineProperty(globalThis, '__falken', {value: Object.freeze({handleLine}), writable: false,
+                                                 configurable: false, enumerable: false});
+})();

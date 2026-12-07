@@ -1,0 +1,43 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] launcher: --sandbox-path, a folder the web process may use
+
+With the WPE WebKit 2.0 API the web process always runs in a bubblewrap
+sandbox, where $XDG_RUNTIME_DIR is an empty folder. The Falken browser's
+web extension listens on a socket in $XDG_RUNTIME_DIR/falken/browser: this
+option binds that folder into the sandbox (read-write) with
+webkit_web_context_add_path_to_sandbox(), keeping the sandbox on.
+
+Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
+---
+--- a/launcher/cog-launcher.c
++++ b/launcher/cog-launcher.c
+@@ -52,6 +52,7 @@
+         enum webprocess_fail_action action_id;
+     } on_failure;
+     char    *web_extensions_dir;
++    char   **sandbox_paths;
+     gboolean ignore_tls_errors;
+ #if !COG_USE_WPE2
+     gboolean enable_sandbox;
+@@ -391,6 +392,12 @@
+     if (s_options.web_extensions_dir)
+         webkit_web_context_set_web_process_extensions_directory(cog_shell_get_web_context(self->shell),
+                                                                 s_options.web_extensions_dir);
++    /* Folders the web process may use inside its sandbox (read-write), such as the one where a web
++     * extension listens: they must exist before the first web process starts. */
++    for (size_t i = 0; s_options.sandbox_paths && s_options.sandbox_paths[i]; i++)
++        webkit_web_context_add_path_to_sandbox(cog_shell_get_web_context(self->shell), s_options.sandbox_paths[i],
++                                               FALSE);
++    g_clear_pointer(&s_options.sandbox_paths, g_strfreev);
+ #else
+     if (s_options.web_extensions_dir)
+         webkit_web_context_set_web_extensions_directory(cog_shell_get_web_context(self->shell),
+@@ -1202,6 +1209,8 @@
+      "Comma separated list of platform parameters.", "PARAMS"},
+     {"web-extensions-dir", '\0', 0, G_OPTION_ARG_STRING, &s_options.web_extensions_dir,
+      "Load Web Extensions from given directory.", "PATH"},
++    {"sandbox-path", '\0', 0, G_OPTION_ARG_FILENAME_ARRAY, &s_options.sandbox_paths,
++     "Let the web process use this folder (read-write) inside its sandbox. May be repeated.", "PATH"},
+     {"ignore-tls-errors", '\0', 0, G_OPTION_ARG_NONE, &s_options.ignore_tls_errors,
+      "Ignore TLS errors (default: disabled).", NULL},
+     {"content-filter", 'F', 0, G_OPTION_ARG_FILENAME, &s_options.filter_path,

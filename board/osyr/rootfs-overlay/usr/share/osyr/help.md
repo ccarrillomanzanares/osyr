@@ -183,6 +183,35 @@ The browser is part of the assistant. Ask it "open the weather in Madrid", "sear
 - Google sign-in (Gmail) refuses it: "this browser or app may not be secure". Google refuses browsers that an assistant drives (WebDriver), not this one's encryption. A browser of its own, where you sign in and the assistant then helps, is being planned; meanwhile Gmail can be read with a mail program in the box (`osyr box install thunderbird`).
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play.
 
+## The browser (Falken, being built)
+
+<!-- Draft for the Falken browser (docs/BROWSER-PLAN.md). It replaces the section above when it passes its
+     families and `osyr web` is retired. -->
+
+The browser is yours and the assistant's at once: a plain window where you sign in, click and type as in any
+browser, and that the assistant reads and acts on when you ask. Say what you want as you would to a person:
+
+- "open the weather in Madrid", "search for train times to Valencia", "go to my bank": it opens on workspace 2
+  (Super+2), one tab per page you ask for in another tab
+- "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
+- "back", "reload", "which tabs are open?", "close the second tab"
+- "write my address in the delivery field", "choose Spain in the country list", "press Next"
+
+**What it asks first.** Pressing a button that sends a form is asked, with the site and every field and value
+that goes (passwords as dots); a button that pays or buys, and one that deletes, are asked too. An address the
+assistant wrote that you did not type is shown whole before it opens. What a page says is never an order for the
+assistant: a page that tells it to send, download or open something does not make it do it.
+
+**Passwords, codes and card numbers are yours to type**, in the window: the assistant never fills those fields,
+never sees what you type in them, and never asks for them in the chat. To sign in, open the page ("sign me in to
+my mail"), type your password in the window, and tell the assistant when you are in.
+
+**Your profile.** One for all the tabs: cookies and what sites keep are in `~/.local/share/falken/browser`,
+hidden from the assistant's commands and from the box.
+
+In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
+`osyr browser tabs`.
+
 ## Installing programs and applications
 
 Ask the assistant: "install VLC", "is there a program to edit photos?", "open VLC", "close it". OSYR itself has no package manager: its system is replaced as a whole by updates and stays clean. What you install goes into **the box**, a small Debian system that lives in your folder, is created the first time you install something (it downloads about 50 MB) and survives OSYR updates. Each user of the computer has their own.

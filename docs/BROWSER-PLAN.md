@@ -122,3 +122,37 @@ Waits: an image build and QEMU (about 1.5 h), one Lambda run for the families. W
 **Decided by Carlos (7 Dec 2026):** 1 (b), saved passwords, encrypted with the login password, filled only when the
 person presses a key in the window; 2, history kept always (the person can forget pages); 3, DuckDuckGo; 4,
 `osyr web` retired when the Falken browser passes its families.
+
+## 8. Status: the core (7 Dec 2026, branch `falken-browser`)
+
+Built: steps 1 to 3 of the order of work and the OSYR part of step 5 (no local site or families yet; bookmarks,
+history, downloads, saved passwords and `sign_in` are next). `osyr web` is not retired.
+
+- **The web extension**, `package/falken-browser-ext` (C, `libfalken-browser.so` in
+  `/usr/lib/falken-browser/extensions`). One socket per page, `$XDG_RUNTIME_DIR/falken/browser/<tab>.<pid>.<page>.sock`
+  (the folder 0700, checked by both sides; only the same user is answered); one JSON object per line: `hello`,
+  `read`, `find`, `item`, `fill`, `press` (without a ticket the preview and a ticket, with it the press, only if the
+  button, its form and its values are still what was shown), `go`, `back`, `forward`, `reload`. The reader
+  (`reader.js`) runs in an isolated script world; it takes the form's action and fields through the prototypes'
+  getters (a field named `action` cannot fake the preview). The refusals are C (`policy.c`), tested on the build
+  machine (`make test`, and `tests/browser_cases.py`).
+- **WebKit's sandbox.** With the WPE 2.0 API the web process always runs in bubblewrap, where the runtime folder is
+  empty: cog gets `--sandbox-path` (a patch applied from `external.mk`, `package/falken-browser-ext/cog/`), and the
+  application passes the socket folder. cog must be rebuilt for it (`make cog-dirclean` before the image).
+- **The application**, `apps/browser` in Falken: the table's names; `press` declares `falken/risk_by_preview` (the
+  host asks for the preview first and takes its risk: modify, delete, send or spend), `open` and `follow` declare
+  `falken/address` (their preview gives the address; `osyr-chat` applies 0.6 to it, a link on the same site is not
+  asked). `read`, `find`, `back`, `forward` and `reload` are the open world (`openWorldHint`), so the system prompt
+  does not list the browser's `find` among the searches of the user's own data. Tabs: one cog per tab, app id
+  `falken-browser.t<N>` (sway: workspace 2, tabbed; `osyr app type` refuses `falken-` windows), one profile in
+  `~/.local/share/falken/browser` (cookies `cookies.sqlite`, the sites' storage in `data/`).
+- **Checked on the build machine with the image's own WPE WebKit** (the target tree under bubblewrap, cog headless,
+  WebKit's sandbox off because namespaces do not nest there): the socket, read, find, fill and its refusals, the
+  preview and the ticket, a press that changed form refused, a cross-site navigation in another process followed and
+  back again, tabs, and the whole application through the Falken host. **Only in QEMU** (`[falken-browser]` in
+  `tests/vm-checks.sh`): the socket through WebKit's sandbox with the patched cog, the window on workspace 2, cogctl
+  over D-Bus, cookies kept across tabs, Google's sign-in page.
+- **Open:** tabs opened before a sign-in do not see its cookies until they are reopened (one cookie database read by
+  each cog's network process); iframes are not read (payment and captcha frames); what a page's own script does
+  in its submit handler after the yes is not seen; the press heuristics (send, pay, delete words) are English,
+  Spanish, French and German only.

@@ -1,0 +1,13 @@
+config BR2_PACKAGE_FALKEN_BROWSER_EXT
+	bool "falken-browser-ext"
+	depends on BR2_PACKAGE_WPEWEBKIT
+	depends on BR2_PACKAGE_COG
+	help
+	  The web extension of the Falken browser: a small library that
+	  WPE WebKit loads in each page's process (cog
+	  --web-extensions-dir). It reads the page (its text and numbered
+	  links, buttons and fields), fills fields, presses buttons and
+	  finds words for the Falken application apps/browser, over a
+	  Unix socket in $XDG_RUNTIME_DIR/falken/browser. It refuses
+	  password, one-time-code and card fields and never returns
+	  their values. See docs/BROWSER-PLAN.md.

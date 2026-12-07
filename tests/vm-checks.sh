@@ -766,6 +766,61 @@ done
 # in QEMU these are only reported (they are what has to be checked on the laptop)
 for t in web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
 
+# --- [falken-browser] The Falken browser: cog without automation, its web extension, apps/browser (7 Dec) ----
+# A real cog per tab with the extension in the sandboxed web process (cog --sandbox-path), over HTTP on
+# 127.0.0.1. What it checks only here: the socket reaches the application through WebKit's sandbox, the reader
+# runs in its isolated world (the page cannot see it), password fields are refused and never read, a form's press
+# asks with dots, the tab's window lands on workspace 2, and no WebDriver runs.
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export FALKEN_AUDIT=/tmp/falken-audit.jsonl
+mkdir -p /tmp/fbt
+cat > /tmp/fbt/index.html <<'HTML'
+<html><head><meta charset="utf-8"><title>Falken browser test</title></head><body>
+<h1>Hello from the Falken test page</h1><p>Café con leche</p>
+<a href="/login.html">Sign in</a>
+<button onclick="document.title='pressed'">Press me</button>
+<script>window.seen = typeof window.__falken + typeof window.__falkenSensitive;</script>
+</body></html>
+HTML
+cat > /tmp/fbt/login.html <<'HTML'
+<html><head><title>Sign in</title></head><body><form action="/session" method="post">
+<input name="email" placeholder="Email"><input type="password" name="password" value="hunter2-vm">
+<button type="submit">Sign in</button></form></body></html>
+HTML
+python3 -m http.server 8766 --bind 127.0.0.1 -d /tmp/fbt >/dev/null 2>&1 & FBSRV=$!
+sleep 1
+[ -f /usr/lib/falken-browser/extensions/libfalken-browser.so ] && pass fbrowser-extension-installed || fail fbrowser-extension-installed "no library"
+cog --help-all 2>&1 | grep -q -- --sandbox-path && pass fbrowser-cog-sandbox-path || fail fbrowser-cog-sandbox-path "cog without the patch"
+r=$(osyr browser open http://127.0.0.1:8766/ --json 2>&1)
+echo "$r" | wj 'd["code"] == "OK" and "Hello from the Falken test page" in d["data"]["text"] and any("button: Press me" in i for i in d["data"]["items"])' \
+    | grep -q True && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/1000/falken/browser 2>&1 | tr '\n' ' ')"
+[ "$(stat -c %a /run/user/1000/falken/browser 2>/dev/null)" = 700 ] && pass fbrowser-socket-folder-700 || fail fbrowser-socket-folder-700 "$(stat -c %a /run/user/1000/falken/browser 2>&1)"
+pgrep -x WPEWebDriver >/dev/null && fail fbrowser-no-webdriver "WPEWebDriver runs" || pass fbrowser-no-webdriver
+pgrep -af 'cog .*--automation' >/dev/null && fail fbrowser-no-automation "$(pgrep -af cog | head -c 200)" || pass fbrowser-no-automation
+pgrep -af 'bwrap.*WPEWebProcess' >/dev/null && pass fbrowser-web-process-sandboxed || echo "INFO fbrowser web process: $(pgrep -af WPEWebProcess | head -c 200)"
+sleep 2; swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n, ws=None):
+    if n.get("type") == "workspace": ws = n.get("name")
+    if str(n.get("app_id") or "").startswith("falken-browser."): print(ws)
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+walk(json.load(sys.stdin))' | grep -qx 2 && pass fbrowser-on-workspace-2 || fail fbrowser-on-workspace-2 "$(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
+[ "$(osyr browser find cafe --json | wj 'd["data"]["total"]')" = 1 ] && pass fbrowser-find || fail fbrowser-find "?"
+r=$(osyr browser press 2 --json 2>&1)
+[ "$(echo "$r" | jcode)" = OK ] && [ "$(osyr browser read --json | wj 'd["data"]["title"]')" = pressed ] && pass fbrowser-press-button || fail fbrowser-press-button "$(echo "$r" | tail -c 200)"
+r=$(osyr browser follow 1 --json 2>&1)
+[ "$(echo "$r" | wj 'd["data"]["title"]')" = "Sign in" ] && pass fbrowser-follow || fail fbrowser-follow "$(echo "$r" | tail -c 200)"
+[ "$(osyr browser fill 2 x --json | jcode)" = SENSITIVE_FIELD ] && pass fbrowser-no-password || fail fbrowser-no-password "?"
+[ "$(osyr browser fill 1 vm@example.org --json | jcode)" = OK ] && pass fbrowser-fill || fail fbrowser-fill "?"
+r=$(osyr browser press 3 --json 2>&1)
+[ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && echo "$r" | grep -q "••••••" && ! echo "$r" | grep -q hunter2-vm \
+    && pass fbrowser-form-asks-with-dots || fail fbrowser-form-asks-with-dots "$(echo "$r" | tail -c 300)"
+grep -rq hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null && fail fbrowser-password-never-kept "found" || pass fbrowser-password-never-kept
+r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
+[ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
+osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1
+pgrep -af 'falken-browser\.' >/dev/null && fail fbrowser-close "$(pgrep -af falken-browser | head -c 200)" || pass fbrowser-close
+kill $FBSRV 2>/dev/null; unset FALKEN_AUDIT
+
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }
 echo "$(idleargs)" | grep -q 'timeout 1200 osyr-idle lock' && pass idle-default-20min || fail idle-default-20min "$(idleargs)"

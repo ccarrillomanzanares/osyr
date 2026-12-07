@@ -325,6 +325,39 @@ def help_result(info, error=None, tool=None):
     return fail("USAGE", hint, {"error": error}, text=f"{error}\n{hint}")
 
 
+def preview(app, words):
+    """What a capability says it would do, asked of the application without doing it (its preview,
+    `falken/dry_run`): (data, None), or (None, a failure to answer instead of running it). The chat
+    uses it before an address leaves (`falken/address`) and to learn a call's risk
+    (`falken/risk_by_preview`). It goes through the same reading of the words as the command."""
+    h = host()
+    manifest = h.load_manifests().get(app)
+    if manifest is None or not words:
+        return None, None
+    try:
+        client = h.connect(manifest)
+    except Exception as e:
+        return None, fail("APP_BROKEN", "The application does not start.", {"app": app, "error": str(e)})
+    try:
+        tool = next((t for t in client.list_tools() if t["name"] == words[0]), None)
+        if tool is None:
+            return None, None  # (the command answers how to write it)
+        try:
+            args, _ = parse(tool, words[1:])
+        except Usage:
+            return None, None
+        body = h._structured(client.call_tool(words[0], args, {"falken/dry_run": True}))
+    except Exception as e:
+        if type(e).__name__ != "RPCError":
+            raise
+        return None, fail("APP_ERROR", "The application failed. Tell the user.", {"app": app, "error": str(e)})
+    finally:
+        client.close()
+    if not body.get("ok"):
+        return None, Result(False, body.get("code", "ERROR"), body.get("data") or {}, body.get("hint"))
+    return (body.get("data") if isinstance(body.get("data"), dict) else {}), None
+
+
 def run(app, words, as_json=False):
     """`osyr <app> <words...>`."""
     h = host()

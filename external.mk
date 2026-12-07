@@ -34,3 +34,13 @@ $(LLAMA_CPP_TARGET_CONFIGURE): | host-shaderc
 llama-cpp-depends: host-shaderc
 LLAMA_CPP_CONF_OPTS += -DVulkan_GLSLC_EXECUTABLE=$(HOST_DIR)/bin/glslc
 endif
+
+# cog for the Falken browser (docs/BROWSER-PLAN.md): --sandbox-path lets the web process, always in
+# bubblewrap with the WPE 2.0 API, use the folder where the browser's web extension listens
+# ($XDG_RUNTIME_DIR/falken/browser). The patch lives with the extension's package.
+define COG_FALKEN_SANDBOX_PATH
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \*.patch
+endef
+ifeq ($(BR2_PACKAGE_FALKEN_BROWSER_EXT),y)
+COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
+endif

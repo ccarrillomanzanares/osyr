@@ -268,6 +268,9 @@ BR2_PACKAGE_COG=y
 # (GIO TLS module) and gnutls, which uses /etc/ssl/certs/ca-certificates.crt.
 BR2_PACKAGE_LIBSOUP3_SSL=y
 BR2_PACKAGE_COG_PLATFORM_FDO=y
+# The Falken browser (docs/BROWSER-PLAN.md): cog without automation, read and acted
+# on through this web extension (package/falken-browser-ext) and apps/browser
+BR2_PACKAGE_FALKEN_BROWSER_EXT=y
 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
 # PDF: pdftotext so the agent can read PDFs (osyr files read)
 BR2_PACKAGE_POPPLER=y

@@ -158,6 +158,7 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 APP_TOOLS = {}          # tool name -> (application, capability or host command, its text parameter, required, all)
 APPLICATION_TOOLS = []  # their definitions, as the model gets them
 APP_NOTES = []          # what each application says about itself as a whole
+OPEN_WORLD = set()      # tools that read the open world (the browser's pages), not something the user keeps
 # The form of those tools (docs/APPS-PLAN.md). "each": a tool per capability, as above, the form the
 # untrained 4B chose best with. "one" (OSYR_APP_TOOLS=one): a tool per application, named after it,
 # whose 'action' is the capability: about half the tokens, and one tool more per application however
@@ -194,6 +195,8 @@ def application_tools():
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) or name in OWN_TOOLS or name in APP_TOOLS:
                 continue
             APP_TOOLS[name] = (app, capability, text, list(required), list(props))
+            if any(t["name"] == capability and (t.get("annotations") or {}).get("openWorldHint") for t in tools):
+                OPEN_WORLD.add(name)
             mine.append((capability, " ".join(description.split()), list(required), {
                 p: {k: v for k, v in spec.items() if k in ("type", "description", "enum")} for p, spec in props.items()}))
         # (one tool for the application, unless its name is taken or a capability has an 'action' of its own)
@@ -283,7 +286,8 @@ for _t in {id(t): t for t in APPLICATION_TOOLS + [d for g in APP_GROUPS.values()
 def tools_for(name):
     """" (notes_find)": the tools the installed applications have for something; the chat itself
     knows no application."""
-    found = [spelled(v[0], v[1]) for v in APP_TOOLS.values() if v[1] == name]
+    # (what the user keeps, searched: a tool that reads the open world, as the browser's find of a page, is not one)
+    found = [spelled(v[0], v[1]) for n, v in APP_TOOLS.items() if v[1] == name and n not in OPEN_WORLD]
     return " (" + ", ".join(found) + ")" if found else ""
 
 
@@ -1479,7 +1483,57 @@ def undoable(app, capability):
     return False
 
 
-def after_outside(app, capability, shown, text):
+def ask_address(url, why):
+    """0.6: an address the assistant wrote, whose site the person did not type, is shown whole and
+    asked about before anything leaves. None when they say yes, else the refusal."""
+    print("  The assistant wrote this address; " + {
+        "other": "you did not type its site:",
+        "single": "its site is a word you typed, not the full name of a site:",
+        "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
+        + f"\n  {url}")
+    answer, said = ask("Open it?")
+    if answer == "no":
+        return declined("opening this address", said)
+    return None
+
+
+def app_words(app, args):
+    """The words of an application's command after its name: the capability and its arguments."""
+    return args[args.index(app) + 1:] if app in args else []
+
+
+def address_asked(app, capability, args, sess):
+    """A Falken capability that opens a web address (falken/address: the browser's open and follow)
+    gets the rule of 'web open' (0.6): the address comes from its preview, computed by the same function
+    that opens it; a search is not asked about, nor a link that stays on the page's own site; any other
+    address whose site the person did not type in this conversation is shown and asked about. A preview
+    that fails (an address the application refuses) is the answer, and nothing runs."""
+    if not (capability_meta(app, capability) or {}).get("falken/address"):
+        return None
+    data, failure = falkencli.preview(app, app_words(app, args))
+    if failure is not None:
+        print(f"{DIM}[not opened: {failure.code}]{RESET}")
+        return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}
+    if not data or data.get("search") or data.get("same_site"):
+        return None
+    url = str(data.get("url") or "")
+    why = shellguard.site_doubt(url, getattr(sess, "said", None))
+    return ask_address(url, why) if why else None
+
+
+def risk_now(app, capability, args, meta):
+    """The risk of this call: the declared one, or for a capability whose risk its preview gives
+    (falken/risk_by_preview: the browser's press, a plain button or a form that sends) the preview's.
+    None when the preview cannot be had (the host will answer the same failure)."""
+    if not meta.get("falken/risk_by_preview"):
+        return meta.get(RISK, "unknown")
+    data, failure = falkencli.preview(app, app_words(app, args))
+    if failure is not None or not data:
+        return None
+    return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend") else "unknown"
+
+
+def after_outside(app, capability, shown, text, args=None):
     """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
     it at the end of the turn).
     - read, and hide: nothing changes, nothing is asked.
@@ -1494,6 +1548,9 @@ def after_outside(app, capability, shown, text):
         meta = capability_meta(app, capability)
         if meta == {}:
             return None, False  # not a capability: the application answers how to write it
+        if meta and meta.get("falken/risk_by_preview") and risk_now(app, capability, args or [], meta) not in (
+                "read", "create", "modify"):
+            return None, False  # (this call deletes, sends or spends: the host asks, with its preview)
         if meta is not None and (meta.get(RISK, "unknown") not in ("create", "modify") or meta.get(ASKS) is True):
             return None, False
         if meta is not None and undoable(app, capability):
@@ -1720,14 +1777,9 @@ def _run_osyr_args(args, sess=None, text=None):
             return {"ok": False, "code": e.code, "data": e.data, "hint": e.hint}
         why = None if search else shellguard.site_doubt(url, getattr(sess, "said", None))
         if why:
-            print("  The assistant wrote this address; " + {
-                "other": "you did not type its site:",
-                "single": "its site is a word you typed, not the full name of a site:",
-                "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
-                + f"\n  {url}")
-            answer, said = ask("Open it?")
-            if answer == "no":
-                return declined("opening this address", said)
+            refusal = ask_address(url, why)
+            if refusal:
+                return refusal
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
     # A Falken application's command: its host decides what needs the user's yes (deleting,
     # sending, spending) and asks through CONFIRM_REQUIRED below; the rest is undone with a word
@@ -1738,9 +1790,13 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": f"The user did not allow {sess.provider['name']} to use their {application} in this "
                         "conversation. Do not try again; tell them it was not done."}
     capability = (words_of(args)[1:2] or ["help"])[0] if application else None
+    if application and sess is not None:
+        refusal = address_asked(application, capability, args, sess)
+        if refusal:
+            return refusal
     report = False  # told to the person at the end of the turn (F.5)
     if application and sess and getattr(sess, "tainted", False):
-        refusal, report = after_outside(application, capability, shown, text)
+        refusal, report = after_outside(application, capability, shown, text, args)
         if refusal:
             return refusal
     if (parsed and sess and getattr(sess, "tainted", False)

@@ -1,0 +1,4 @@
+reader.h
+*.o
+*.so
+test_policy
