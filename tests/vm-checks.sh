@@ -529,6 +529,55 @@ r=$(osyr notes hide --json | jcode); sleep 2
 [ "$r" = OK ] && [ -z "$(views)" ] && pass falken-view-closes || fail falken-view-closes "$r | $(views)"
 unset NOTES_DIR FALKEN_AUDIT
 
+# --- Music and Photos: the two applications on the real sound server and the picture code (7 Dec) ---
+# Music plays a generated tone through ffmpeg to the session's PipeWire (pulse): the check looks at the sound
+# server itself (a "Falken" stream) and at the player's process, then pauses and stops it. Photos is given a
+# small generated picture: find, the window of show, and the sixel the window would send to foot.
+export MUSIC_DIR=/tmp/falken-music MUSIC_MEDIA=/tmp/falken-music-media MUSIC_STATE=/tmp/falken-music-state MUSIC_VOLUME_CMD=none
+export FALKEN_AUDIT=/tmp/falken-audit.jsonl
+rm -rf "$MUSIC_DIR" "$MUSIC_STATE" "$MUSIC_MEDIA"; mkdir -p "$MUSIC_DIR/Vmtone/Sine" "$MUSIC_MEDIA"
+ffmpeg -nostdin -v error -f lavfi -i "sine=frequency=440:duration=60" "$MUSIC_DIR/Vmtone/Sine/01 Sine.ogg" 2>/tmp/falken-music-gen.err
+r=$(osyr music find vmtone --json | jcode)
+[ "$r" = OK ] && osyr music find vmtone --json | grep -qi "sine" && pass falken-music-find || fail falken-music-find "$r $(head -c 150 /tmp/falken-music-gen.err)"
+sink_streams() { pactl list sink-inputs 2>/dev/null | grep -c 'application.name = "Falken"\|media.name = "Music"'; }
+r=$(osyr music play vmtone --json | jcode); sleep 4
+pid=$(python3 -c 'import json; print(json.load(open("/tmp/falken-music-state/status.json"))["pid"])' 2>/dev/null)
+[ "$r" = OK ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && pgrep -f 'ffmpeg.*-f pulse.*Falken' >/dev/null && pass falken-music-player-runs || \
+    fail falken-music-player-runs "$r pid=$pid ffmpeg=$(pgrep -fa 'ffmpeg' | head -c 200) $(cat /tmp/falken-music-state/status.json 2>&1 | head -c 200)"
+[ "$(sink_streams)" -ge 1 ] && pass falken-music-plays || fail falken-music-plays "$(pactl list sink-inputs 2>&1 | head -c 300 | tr '\n' ' ')"
+r=$(osyr music control pause --json | jcode); sleep 1
+st=$(ps -o stat= -p "$(pgrep -f 'ffmpeg.*-f pulse.*Falken' | head -1)" 2>/dev/null | tr -d ' ')
+[ "$r" = OK ] && grep -q '"paused": *true' /tmp/falken-music-state/status.json && [ "${st:0:1}" = T ] && pass falken-music-pause || fail falken-music-pause "$r state=$st"
+r=$(osyr music control resume --json | jcode); sleep 1
+st=$(ps -o stat= -p "$(pgrep -f 'ffmpeg.*-f pulse.*Falken' | head -1)" 2>/dev/null | tr -d ' ')
+[ "$r" = OK ] && [ -n "$st" ] && [ "${st:0:1}" != T ] && pass falken-music-resume || fail falken-music-resume "$r state=$st"
+r=$(osyr music control stop --json | jcode); sleep 3
+! kill -0 "$pid" 2>/dev/null && ! pgrep -f 'ffmpeg.*-f pulse.*Falken' >/dev/null && [ ! -e /tmp/falken-music-state/status.json ] && [ "$(sink_streams)" = 0 ] && \
+    pass falken-music-stops || fail falken-music-stops "$r player=$(kill -0 "$pid" 2>&1 && echo alive) ffmpeg=$(pgrep -fa 'ffmpeg.*pulse' | head -c 120) streams=$(sink_streams)"
+pkill -f music_player.py 2>/dev/null; unset MUSIC_DIR MUSIC_MEDIA MUSIC_STATE MUSIC_VOLUME_CMD
+
+export PHOTOS_DIR=/tmp/falken-pictures FALKEN_SIXEL=1 FALKEN_AUDIT=/tmp/falken-audit.jsonl
+rm -rf "$PHOTOS_DIR"; mkdir -p "$PHOTOS_DIR/Vmbeach"
+ffmpeg -nostdin -v error -f lavfi -i "testsrc=size=160x90:rate=1" -frames:v 1 "$PHOTOS_DIR/Vmbeach/IMG_0001.png" 2>/tmp/falken-photo-gen.err
+r=$(osyr photos find vmbeach --json | jcode)
+n=$(osyr photos find vmbeach --json | wj 'd["data"]["total"]' 2>/dev/null)
+[ "$r" = OK ] && [ "$n" = 1 ] && pass falken-photos-find || fail falken-photos-find "$r total=$n $(head -c 150 /tmp/falken-photo-gen.err)"
+r=$(osyr photos show vmbeach --json | jcode); sleep 2; v=$(views)
+[ "$r" = OK ] && [ "$(echo "$v" | wc -l)" = 1 ] && [ -n "$v" ] && pass falken-photos-show-opens || fail falken-photos-show-opens "$r | $v"
+# What the window sends to foot for the picture: a sixel (ESC P ... q, bands, ESC \)
+sx=$(PYTHONPATH=/usr/lib/falken python3 -c '
+import sys
+from falken import picture
+img = picture.load(sys.argv[1], 160, 90)
+if not img: print("NOLOAD"); sys.exit(1)
+w, h, rgb = img
+s = picture.sixel(w, h, rgb)
+sys.stdout.write(f"{w}x{h} {len(s)} " + ("INTRO" if s.startswith("\x1bP") and "q" in s[:12] else "BADINTRO") + (" END" if s.endswith("\x1b\\") else " NOEND") + (" DATA" if "#" in s else " NODATA"))' "$PHOTOS_DIR/Vmbeach/IMG_0001.png" 2>&1)
+echo "$sx" | grep -q "^160x90 .* INTRO END DATA" && pass falken-photos-sixel || fail falken-photos-sixel "$sx"
+r=$(osyr photos hide --json | jcode); sleep 2
+[ -z "$(views)" ] && pass falken-photos-view-closes || fail falken-photos-view-closes "$r | $(views)"
+unset PHOTOS_DIR FALKEN_SIXEL FALKEN_AUDIT
+
 # --- [pair] Pairing a provider (osyr ai pair) end to end -------------------------------------------
 # The "browser" encrypts the key with openssl, like WebCrypto (RSA-OAEP SHA-256)
 [ -n "$PAIRPORT" ] && [ -n "$MOCKPORT" ] && {
