@@ -512,8 +512,10 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         try:
             self.connection.shutdown(socket.SHUT_WR)
-            self.connection.settimeout(2)
-            left = DRAIN_MAX
+            self.connection.settimeout(10)
+            # A body up to one item's size is read whole: a proxy in front (Apache) sends all of it before it
+            # reads the answer, and turns an early close into a 502 the client cannot tell from a crash
+            left = int(cl) if int(cl) <= MAX_ITEM else DRAIN_MAX
             while left > 0:
                 c = self.connection.recv(min(left, 65536))
                 if not c:
