@@ -69,6 +69,45 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
   removes D from `devices`; then seals every item again with `K'`. Each device, at its next cycle, reads
   `GET /v1/keys/<self>`, opens it with its private key and the sender's public key from `devices`.
 
+### keys.py API
+
+Every failure to open is `crypto.BadData`; no libcrypto: `crypto.Unavailable`. Keys are `bytes` (32),
+public keys raw (hex only in JSON).
+
+```
+class SyncKeys:
+    SyncKeys.new() -> SyncKeys                    # first device: random K, epoch 1, name key from it
+    SyncKeys(epochs: dict[int, bytes], name_key: bytes)
+    .epoch -> int                                 # current (highest) epoch
+    .epochs -> dict[int, bytes]                   # a copy
+    .name_key -> bytes
+    .item_name(kind: str, id: str) -> str         # 32 hex; NUL in kind or id: ValueError
+    .seal_item(name: str, plaintext: bytes) -> bytes             # current epoch
+    .open_item(name: str, blob: bytes, min_epoch: int | None = None) -> bytes
+    .rotate() -> (epoch, key)                     # new K at epoch+1, now the current one
+    .add_epoch(epoch, key)                        # a K from unwrap_rotation; same epoch, other key: BadData
+    .export() -> {"epochs": {"1": hex, ...}, "name_key": hex}
+    SyncKeys.from_export(d) -> SyncKeys
+blob_epoch(blob) -> int                           # the epoch in an OSY1 header
+check_digits(a_pub, b_pub) -> str                 # "042917"
+wrap_for_pairing(keys, a_private, a_pub, b_pub) -> bytes        # A -> slot `wrap`; body = keys.export()
+unwrap_pairing(blob, b_private, b_pub, a_pub) -> SyncKeys       # B
+wrap_rotation(a_private, to_device, to_public, from_device, epoch, key) -> bytes
+                                                  # body {"epoch", "key": hex, "from"}
+unwrap_rotation(blob, my_private, my_device, senders: dict[str, bytes], epochs: iterable[int])
+    -> (epoch, key, from_device)                  # tries every sender (device -> public) and epoch
+@dataclass Device(device: str, private: bytes, public: bytes, token: str = "", server: str = "")
+    Device.new(device="", token="", server="")    # makes the X25519 key pair
+save_state(keys: SyncKeys | None, device: Device, directory=None)   # keys.json: atomic, 0600, dir 0700
+load_state(directory=None) -> (SyncKeys | None, Device)
+                                                  # FileNotFoundError; InsecureFile (open to others, not
+                                                  # ours, a symlink); BadData (not a keys file)
+default_dir() -> "~/.local/share/osyr/sync"
+```
+
+keys.json: `{"v": 1, "device", "private", "public", "token", "server", "epochs", "name_key"}` (hex for keys;
+`epochs` and `name_key` absent until the device holds the space's keys).
+
 ## 3. Server API (`sync-server.py`, `client.py`)
 
 Listens on 127.0.0.1 (default port 8093); the web server passes `https://<host>/osyr-sync/` to it. JSON in and
