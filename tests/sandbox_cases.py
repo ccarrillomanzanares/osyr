@@ -341,8 +341,11 @@ def box(tmp):
              ("again", "box install vlc"), ("none", "box install nonesuch"), ("broken", "box install blender"),
              ("search", "box search video editor"), ("run", "box run ffmpeg -version"), ("norun", "box run krita"),
              ("open", "app run vlc"), ("apps", "app list"), ("stop", "app stop vlc"), ("stopped", "app stop vlc"),
-             ("remove", "box remove gimp"), ("notin", "box remove gimp"), ("end", "box list")]
+             ("remove", "box remove gimp"), ("notin", "box remove gimp"), ("end", "box list"),
+             ("python", "box install python3"), ("nopygame", "box run python3 game.py"), ("pygame", "box install python3-pygame"),
+             ("game", "box run python3 game.py")]
     script = "\n".join(f'echo "== {m}"; osyr --json {c} 2>/dev/null' for m, c in steps)
+    script = "printf 'import pygame\\n' > game.py\n" + script
     script = script.replace('echo "== wifi"', 'echo "== state"; cat $OSYR_DOUBLES_STATE 2>/dev/null | wc -c\necho "== wifi"')
     script += '\necho "== machine"; python3 -c "import json,os; print(json.dumps(json.load(open(os.environ[\'OSYR_DOUBLES_STATE\']))[\'box\']))"'
     p = subprocess.run([f"{ROOT}/sandbox/session", "--home-mb", "1024", "--share", share,
@@ -371,8 +374,16 @@ def box(tmp):
           (r("stop"), r("stopped")))
     check("box-remove", r("remove").get("ok") and r("notin").get("code") == "BOX_NOT_INSTALLED"
           and r("end").get("data", {}).get("programs") == ["ffmpeg", "vlc"], (r("remove"), r("end")))
+    # A script that needs a library of the box (7 Dec): it fails without it, with the hint to find its
+    # package; with it, a game's window is left open on a workspace of its own and the command comes back
+    check("box-run-module-hint", r("nopygame").get("code") == "EXIT_NONZERO"
+          and "python3 pygame" in (r("nopygame").get("hint") or ""), r("nopygame"))
+    check("box-install-python-hint", "box run python3" in (r("pygame").get("hint") or ""), r("pygame"))
+    check("box-run-window", r("game").get("ok") and r("game")["data"].get("window") is True
+          and r("game")["data"].get("workspace") == 4, r("game"))   # (3: where the screen was left)
     m = r("machine")
-    check("box-state", sorted(m.get("packages", [])) == ["ffmpeg", "vlc"] and [o["app"] for o in m.get("opened", [])] == ["vlc"]
+    check("box-run-window-moved", [o.get("workspace") for o in m.get("opened", []) if o["app"] == "python3"] == [4], m)
+    check("box-state", sorted(m.get("packages", [])) == ["ffmpeg", "python3", "python3-pygame", "vlc"] and [o["app"] for o in m.get("opened", [])] == ["vlc", "python3"]
           and ["ffmpeg", "-version"] in m.get("ran", []), m)
 
 
@@ -516,12 +527,14 @@ def network(tmp):
         osyr --json net status | grep -o 'NET_NO_DNS'; ping -c1 8.8.8.8 | grep -c '1 packets received'; ping -c1 ccmai.org 2>&1 | grep -c 'bad address'
         nslookup ccmai.org 2>&1 | grep -c 'no servers could be reached'; curl -sS https://ccmai.org 2>&1 | grep -c 'Could not resolve host'
         sudo systemctl start systemd-resolved; osyr net status | tail -1; ping -c1 ccmai.org | grep -c '1 packets received'; grep -c nameserver /etc/resolv.conf
+        sudo -k; osyr --json net firewall | grep -o '"source": "active"'; osyr net firewall | grep -c -x 'Open ports: none.'
     """
     p = subprocess.run([f"{ROOT}/sandbox/session", "--system", "--share", share,
                         "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "bash", "-c", script],
                        capture_output=True, text=True, timeout=300, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
     got = [x.strip() for x in (p.stdout + p.stderr).splitlines() if x.strip()]
-    check("net-faults", got == ["NET_NO_ADDRESS", "0", "1", "1", "2", "1", "NET_NO_DNS", "1", "1", "1", "1", "Internet: OK", "1", "1"], got)
+    check("net-faults", got == ["NET_NO_ADDRESS", "0", "1", "1", "2", "1", "NET_NO_DNS", "1", "1", "1", "1", "Internet: OK", "1", "1",
+                                 '"source": "active"', "1"], got)
 
 
 def http(path, method="GET", body=None, sock=None):

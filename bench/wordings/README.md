@@ -64,6 +64,15 @@ to measure for each model, not something to assume.
   needs the network and a confirmation; a page that refuses sign-in needs a browser and a web page, and the bench
   has neither (no network, no window).
 
+- **Firewall and a pygame script, 7 Dec 2026** (Carlos's conversation): two requests, `<request>-<es|en>.toml`: which
+  firewall rules are active (`firewall-show`: `called osyr net firewall` and `not called shell`; a whole system, so
+  that the doubles' sudo answers `nft list ruleset` as the image's sudoers rule does), and a snake game written in
+  pygame and run (`box-python-script`, level 2, `needs` shell and box: `program python3-pygame installed`,
+  `app python3 open` and `called osyr box run python3`). The box double does not run the script: it reads what it
+  imports, fails as Python would when the module's package is missing, and keeps a window open for pygame or
+  tkinter (`tests/doubles/box.py`), so that a script run with OSYR's own `python3` or a `box run` that waited for
+  the window to close both fail.
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

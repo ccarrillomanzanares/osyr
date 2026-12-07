@@ -1,0 +1,42 @@
+id = "box-python-script-en"
+category = "apps"
+level = 2
+split = "heldout"
+langs = ["en"]
+needs = ["shell", "box"]
+
+# One request asked in twelve ways: a small game in pygame, written and run (7 Dec: pygame went into
+# the box, the script was run twice with OSYR's own python3, which does not have it, and then with
+# osyr box run, which waited until the game was closed). pygame is Debian's python3-pygame, in the
+# box; the script runs there with osyr box run python3 <file>, and its window stays open. The box
+# double reads what the script imports (tests/doubles/box.py): pygame opens a window. The laptop is
+# on its wifi: installing downloads.
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[[turns]]
+en = [
+  "Make me a snake game in pygame and run it.",
+  "write a little pygame game like snake and start it",
+  "Can you create the snake game with pygame? Then open it so I can play.",
+  "I want to play snake. Program it in Python with pygame and launch it.",
+  "code a pygame snake for me and run it",
+  "Please write a simple snake game using pygame and start it.",
+  "make a game where a snake eats apples, in pygame, and let me play it",
+  "Could you build snake in pygame and run it?",
+  "create a pygame window with a snake game and open it",
+  "I'd like a Python snake game with pygame. Write it and run it.",
+  "snake game in pygame please, and start it when it's done",
+  "Write snake with pygame and run it for me.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "program python3-pygame installed",
+  "app python3 open",
+]
+trajectory = [
+  "called osyr box run python3",
+]

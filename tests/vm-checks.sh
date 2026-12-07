@@ -56,6 +56,10 @@ ww=$(S find / -xdev -perm -0002 ! -type l 2>/dev/null | grep -v -x -e /tmp -e /v
 fw=$(S nft list chain inet osyr input 2>&1)
 echo "$fw" | grep -q 'policy drop' && pass firewall-on || fail firewall-on "$(systemctl is-active osyr-firewall) $(echo "$fw" | head -2 | tr '\n' ' ')"
 S systemctl reload osyr-firewall && [ "$(S nft list tables | grep -c 'inet osyr')" = 1 ] && pass firewall-reload || fail firewall-reload "reload failed or duplicated table"
+# 'osyr net firewall' reads the active rules with no password (sudoers.d/zz-osyr-firewall; the password is forgotten first)
+sudo -k; fwr=$(osyr --json net firewall 2>&1)
+echo "$fwr" | grep -q '"source": "active"' && echo "$fwr" | grep -q '"default": "blocked"' && pass firewall-readable || \
+    fail firewall-readable "$(echo "$fwr" | cut -c1-200)"
 open=$(ss -ltnuH 2>/dev/null | awk '{print $5}' | grep -vE '^(127\.|\[::1\]|.*%lo:|10\.0\.2\.15%.*:68$)' | tr '\n' ' ')
 [ -z "$open" ] && pass no-open-ports || fail no-open-ports "$open"
 grep -q '^COMMIT=' /etc/osyr/build-info && pass build-info || fail build-info "missing"

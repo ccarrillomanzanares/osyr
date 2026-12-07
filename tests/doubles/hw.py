@@ -575,6 +575,15 @@ def swaymsg(argv):
                     pass
             print(json.dumps([{"success": w is not None}]))
             return
+        if m and args[1:6] == ["move", "container", "to", "workspace", "number"] and len(args) > 6 and args[6].isdigit():
+            # ('osyr box run' sends a program's new window to a workspace of its own)
+            w = next((x for x in wins if x["id"] == int(m[1])), None)
+            if w:
+                for o in s.get("box", {}).get("opened", []):
+                    if o["pid"] == w["pid"]:
+                        o["workspace"] = int(args[6])
+            print(json.dumps([{"success": w is not None}]))
+            return
         if args[:1] == ["exec"]:
             print(json.dumps([{"success": True}]))
             return

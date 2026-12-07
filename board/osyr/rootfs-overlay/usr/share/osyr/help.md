@@ -191,10 +191,17 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 - Applications with a window are opened and closed with `osyr app run <name> [file]` and `osyr app stop <name>`; `osyr app list` shows them. Each opens on a workspace of its own: Super+3, Super+4... show them (Super+2 is the web browser), and Super+1 comes back to the assistant.
 - The assistant can use the keyboard of an open program for you ("in Mousepad write a story and save it as story.txt"): `osyr app type <name> <text>` types text (a new line presses Enter) and `osyr app key <name> ctrl+s enter tab...` presses keys. It asks you every time, showing the text and the program, then the screen goes to that program for a moment and comes back to the chat; Super+3, Super+4... show the program. The assistant cannot see the window (no mouse, no screen) so it will ask you what you see after a key that opens a dialog. It never types into terminals or into a window whose title asks for a password (a window that does not say so cannot be known: do not let it type secrets), and it never presses Super keys or Ctrl+Alt combinations. Text of up to 4,000 characters per request.
 - Programs without a window (`ffmpeg`, `git`, `python3`...) run with `osyr box run <command>`.
+- What is installed in the box is only there, not in OSYR's own system: a Python script that needs a library installed in the box (`python3-pygame`, `python3-numpy`...) runs with `osyr box run python3 <file>`, never with OSYR's `python3` (it says `ModuleNotFoundError`). OSYR has no `pip`: install Debian's `python3-<name>` package instead.
+- A program started with `osyr box run` that opens a window (a game, for one) is left running, and its window goes to a workspace of its own, as with `osyr app run`; the command comes back at once. A program without a window runs until it ends.
+- The desktop is **sway** (Wayland), not i3 or X11: X11 tools such as `xdotool`, `wmctrl` or `i3-msg` do nothing here. Every program opens on its own workspace by itself; nothing needs to be moved by hand.
 - The programs in the box see your folder (Documents, Downloads...), the screen and the sound. They do not see your keys and passwords (`.ssh`, `.gnupg`), the assistant's settings and conversations, or the system itself. Because of that, "move to the trash" does not work in some programs of the box (they say they cannot); deleting the file does.
 - Programs that only know the X11 display system (Blender, for one) also open: OSYR starts the X11 support when one asks. A box made with an older OSYR is made again by itself the next time you use it, and keeps your programs (this takes a few minutes and closes the box's windows; `osyr box upgrade` does it by hand).
 - From the USB stick there is little room for programs: install OSYR on the disk first (`/install`).
 - `osyr box reset` deletes the box and everything installed in it; your own files are not touched.
+
+## The firewall
+
+OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
 
 ## Keyboard shortcuts
 
@@ -229,6 +236,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | Command | What it does |
 |---|---|
 | `osyr net status` | network and Internet |
+| `osyr net firewall` | the active firewall rules: what may come in (open ports) and go out. OSYR's firewall is nftables (`/etc/nftables.conf`, local rules in `/etc/nftables.d/`), not iptables, ufw or firewalld |
 | `osyr net wifi scan`, `osyr net wifi connect <name>` | wifi networks |
 | `osyr audio status`, `osyr audio test` | sound |
 | `osyr audio mic mute`, `osyr audio mic unmute` | the microphone off (it hears nothing) or on again |

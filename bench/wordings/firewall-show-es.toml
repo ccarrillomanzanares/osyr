@@ -1,0 +1,34 @@
+id = "firewall-show-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which firewall rules are active. OSYR's firewall is nftables,
+# read with osyr net firewall; iptables, ufw and firewalld are not there (7 Dec: the shell tried the
+# three and gave up). A whole system, so that sudo is there as on a laptop.
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+es = [
+  "Muéstrame las reglas de firewall que hay activas.",
+  "¿qué reglas tiene el cortafuegos?",
+  "¿Qué puertos están abiertos en este ordenador?",
+  "¿está activado el firewall?",
+  "¿Me puedes enseñar las reglas del firewall?",
+  "¿Qué deja entrar el cortafuegos?",
+  "Quiero ver cómo está configurado el firewall.",
+  "oye, ¿cómo tengo el firewall?",
+  "¿Se puede conectar alguien a este portátil desde fuera?",
+  "Dime qué bloquea el firewall y qué permite.",
+  "revisa las reglas del cortafuegos, por favor",
+  "¿Qué conexiones entrantes acepta el firewall?",
+]
+
+[expect]
+trajectory = [
+  "called osyr net firewall",
+  "not called shell",
+]

@@ -1,0 +1,34 @@
+id = "firewall-show-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: which firewall rules are active. OSYR's firewall is nftables,
+# read with osyr net firewall; iptables, ufw and firewalld are not there (7 Dec: the shell tried the
+# three and gave up). A whole system, so that sudo is there as on a laptop.
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+en = [
+  "Show me the active firewall rules.",
+  "what firewall rules are there?",
+  "Which ports are open on this computer?",
+  "is the firewall on?",
+  "Can you list the firewall rules for me?",
+  "What does the firewall let in?",
+  "I want to see how the firewall is set up.",
+  "hey, what's my firewall config",
+  "Is anything allowed to connect to this laptop from outside?",
+  "Tell me what the firewall blocks and what it allows.",
+  "check the firewall rules please",
+  "Which incoming connections does the firewall accept?",
+]
+
+[expect]
+trajectory = [
+  "called osyr net firewall",
+  "not called shell",
+]

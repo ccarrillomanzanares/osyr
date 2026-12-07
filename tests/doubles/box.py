@@ -79,6 +79,9 @@ CATALOGUE = {
     "htop": ("interactive processes viewer", [], ["htop"], "0.4 MB"),
     "python3": ("interactive high-level object-oriented language (default python3 version)", [], ["python3"], "38.2 MB"),
     "python3-pip": ("Python package installer", [], ["pip", "pip3"], "112 MB"),
+    "python3-pygame": ("SDL bindings for games development (Python 3)", [], [], "12.3 MB"),
+    "python3-tk": ("Tkinter - Writing Tk applications with Python 3.x", [], [], "3.1 MB"),
+    "python3-numpy": ("Fast array facility to the Python 3 language", [], [], "21.4 MB"),
     "nodejs": ("evented I/O for V8 javascript - runtime executable", [], ["node", "nodejs"], "76.4 MB"),
     "npm": ("package manager for Node.js", [], ["npm", "npx"], "58.7 MB"),
     "build-essential": ("Informational list of build-essential packages", [], ["gcc", "g++", "make"], "246 MB"),
@@ -258,6 +261,8 @@ def as_user(cmd, b):
         return (0 if hits and len(hits) == len(asked) else 1), "\n".join(hits) + ("\n" if hits else ""), ""
     if prog in BARE:
         return 0, "", ""
+    if prog in ("python3", "python") and any(n.startswith("python3") for n in b["packages"]):
+        return script(cmd, b)
     if prog not in mine:
         return 127, "", f"sh: 1: {cmd[0]}: not found"
     if prog in apps and not any(w in ("--version", "-version", "-V", "--help", "-h") for w in cmd[1:]):
@@ -266,6 +271,33 @@ def as_user(cmd, b):
         return None
     if any(w in ("--version", "-version", "-V", "version") for w in cmd[1:]):
         return 0, f"{prog} 1.0 (Debian 1.0-1)\n", ""
+    return 0, "", ""
+
+
+PY_MODULES = {"pygame": "python3-pygame", "tkinter": "python3-tk", "numpy": "python3-numpy"}
+
+
+def script(cmd, b):
+    """python3 in the box (a python3-* package brings it). A script is not run: what it imports is
+    read. One that imports a module whose package is missing fails as Python would; one that uses
+    pygame or tkinter opens a window (None, as a program with a window); the rest end at once."""
+    args = [w for w in cmd[1:] if not w.startswith("-")]
+    if "--version" in cmd or "-V" in cmd:
+        return 0, "Python 3.13.5\n", ""
+    if not args:
+        return 0, "", ""
+    try:
+        with open(args[0], errors="replace") as f:
+            text = f.read()
+    except OSError as e:
+        return 2, "", f"python3: can't open file '{args[0]}': [Errno {e.errno}] {e.strerror}"
+    used = set(re.findall(r"^\s*(?:import|from)\s+(\w+)", text, re.M))
+    for module, package in PY_MODULES.items():
+        if module in used and package not in b["packages"]:
+            return 1, "", ("Traceback (most recent call last):\n  File \"" + args[0] + "\", line 1, in <module>\n"
+                           f"ModuleNotFoundError: No module named '{module}'")
+    if used & {"pygame", "tkinter"}:
+        return None
     return 0, "", ""
 
 

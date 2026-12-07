@@ -8,7 +8,7 @@ import sys
 
 STATE = os.environ["FAKE_PODMAN_STATE"]
 ARGS = sys.argv[1:]
-KNOWN = {"hello": [], "vlc": ["vlc"], "ffmpeg": [], "xeyes": ["xeyes"]}  # package: its .desktop files
+KNOWN = {"hello": [], "vlc": ["vlc"], "ffmpeg": [], "xeyes": ["xeyes"], "python3-pygame": []}  # package: its .desktop files
 
 
 def get(name, default=None):
@@ -89,12 +89,13 @@ if ARGS[0] == "rm":
     sys.exit(0)
 if ARGS[0] == "top":
     print("HPID COMMAND")
-    try:
-        pid = int(open(os.path.join(STATE, "vlc-running")).read())
-        os.kill(pid, 0)
-        print(f"{pid} vlc")
-    except (OSError, ValueError):
-        pass
+    for mark, comm in (("vlc-running", "vlc"), ("game-running", "python3")):
+        try:
+            pid = int(open(os.path.join(STATE, mark)).read())
+            os.kill(pid, 0)
+            print(f"{pid} {comm}")
+        except (OSError, ValueError):
+            pass
     sys.exit(0)
 if ARGS[0] == "exec":
     if not (box and box["running"]):
@@ -149,6 +150,34 @@ if ARGS[0] == "exec":
         open(os.path.join(STATE, "vlc-running"), "w").write(str(os.getpid()))
         import time
         time.sleep(30)
+        sys.exit(0)
+    if cmd[0] == "python3" and len(cmd) > 1:
+        # A script: one that imports pygame needs python3-pygame in the box, and opens a window
+        # (written in windows.json, which the stand-in for swaymsg in box_cases.py reads) until ended
+        text = open(cmd[1]).read() if os.path.exists(cmd[1]) else ""
+        if "import pygame" in text:
+            if "python3-pygame" not in box["packages"]:
+                print("Traceback (most recent call last):\nModuleNotFoundError: No module named 'pygame'",
+                      file=sys.stderr)
+                sys.exit(1)
+            print("pygame 2.6.1 (SDL 2.32.4, Python 3.13.5)", flush=True)
+            open(os.path.join(STATE, "game-running"), "w").write(str(os.getpid()))
+            wins = get("windows.json", {"focused": 1, "windows": []})
+            wins["windows"].append({"id": 600 + len(wins["windows"]), "pid": os.getpid(), "ws": wins["focused"]})
+            put("windows.json", wins)
+            import time
+            time.sleep(30)
+        sys.exit(0)
+    if cmd[0] == "slowcli":
+        # A command with no window that takes a while; --host-window: meanwhile a window of the system
+        # (not the box's) opens, which must not be taken for its own
+        if "--host-window" in cmd:
+            wins = get("windows.json", {"focused": 1, "windows": []})
+            wins["windows"].append({"id": 700 + len(wins["windows"]), "pid": os.getppid(), "ws": wins["focused"]})
+            put("windows.json", wins)
+        import time
+        time.sleep(2)
+        print("done")
         sys.exit(0)
     if cmd[0] == "/usr/bin/xeyes":
         print("Error: Can't open display: ", file=sys.stderr)

@@ -133,6 +133,11 @@ def run(command, cwd, timeout=None, admin=False):
         data["truncated"] = True
         data["full_output"] = out_path if cut_out else err_path
         hint = f"The output was trimmed. To see more: osyr files read '{data['full_output']}' --from <n>"
+    if "ModuleNotFoundError: No module named" in stdout + stderr:
+        # (7 Dec: pygame installed in the box, the game run twice with OSYR's own python3)
+        hint = ((hint + " ") if hint else "") + (
+            "OSYR's python3 has no extra modules and no pip. Install the module in the box (osyr box install "
+            "python3-<name>) and run the script there: osyr box run python3 <file>")
     for path in (cwd_path, *((err_path,) if not stderr else ()), *((out_path,) if not stdout else ())):
         try:
             os.unlink(path)
