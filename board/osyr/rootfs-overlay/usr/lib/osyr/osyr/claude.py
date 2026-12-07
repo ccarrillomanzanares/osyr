@@ -258,6 +258,7 @@ class Reply:
         self.content, self.usage = [], {}
         self.stop_reason = self.stop_details = None
         self.cut = []  # tool calls whose input was cut short (max_tokens): not kept, not run
+        self.kinds = []  # the type of every block that came, in order (kept or not): for the log
 
     @property
     def text(self):
@@ -266,6 +267,12 @@ class Reply:
     @property
     def calls(self):
         return [b for b in self.content if b.get("type") == "tool_use"]
+
+    @property
+    def lost_call(self):
+        """stop_reason tool_use, yet no call that can run and none cut short: the model meant to
+        use a tool and nothing will run (on 5 Dec 2026 such answers ended turns in silence)."""
+        return self.stop_reason == "tool_use" and not self.calls and not self.cut
 
 
 def read_stream(lines, on_text=None):
@@ -321,6 +328,7 @@ def read_stream(lines, on_text=None):
         raise APIError(0, "incomplete_answer", "the answer stopped before it was complete")
     for i in sorted(blocks):
         b = blocks[i]
+        rep.kinds.append(str(b.get("type") or "?"))
         if b.get("type") == "text" and not b.get("text"):
             continue  # an empty text block is rejected when sent back
         if b.get("type") == "tool_use" and (b.get("_cut") or i in partial):

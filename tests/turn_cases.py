@@ -610,6 +610,27 @@ def claude_cases(check, complete, request):
           and [m["role"] for m in reqs[0]["messages"]][-2:] == ["assistant", "user"] and not stand.problems,
           f"{messages[-3:]} {stand.problems}")
 
+    # 5 Dec 2026 ("the agent does not answer me"): a call to a tool that takes nothing came as one
+    # empty piece of input, was taken for cut and dropped, and the turn ended in silence. It runs.
+    out, reqs, _ = play("save and close it", {"tools": [("shell", {})]}, {"text": "Closed."})
+    sent = reqs[-1]["messages"][-2]["content"] if len(reqs) == 2 else []
+    r5 = logged("reply", 2)[0]
+    check("claude-call-without-arguments-runs", len(reqs) == 2 and [x["type"] for x in sent] == ["tool_use"]
+          and sent[0]["input"] == {} and r5["tools"] == ["shell"] and logged("tool")[0]["tool"] == "shell"
+          and messages[-1]["content"] == "Closed." and "did not run" not in out and not stand.problems,
+          f"{out[-300:]} {r5} {stand.problems}")
+    # stop_reason tool_use and no call that can run (a block of another type): never silence; the
+    # person is told and the log keeps the block types; the next turn goes on as usual
+    n = len(messages)
+    out, reqs, _ = play("are you there?", {"think": True, "odd": "server_tool_use", "stop": "tool_use"})
+    lost, r6 = logged("lost_call")[0], logged("reply")[0]
+    check("claude-lost-call-told", len(reqs) == 1 and "meant to use a tool, but no call arrived" in out
+          and lost["blocks"] == ["thinking", "server_tool_use"] and r6["stop"] == "tool_use"
+          and r6["blocks"] == lost["blocks"] and r6["empty"] and len(messages) == n + 2, f"{out} {lost} {r6}")
+    out, reqs, _ = play("and now?", {"text": "Here."})
+    check("claude-after-lost-call", messages[-1]["content"] == "Here." and "meant to use a tool" not in out
+          and [m["role"] for m in reqs[0]["messages"]][-1] == "user" and not stand.problems, f"{out} {stand.problems}")
+
     # A refusal: a plain message, and nothing of the turn is kept (or sent again)
     n = len(messages)
     out, reqs, _ = play("something it declines", {"refusal": "cyber", "text": "I"})

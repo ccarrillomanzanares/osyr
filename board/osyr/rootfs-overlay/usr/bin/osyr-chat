@@ -1093,6 +1093,15 @@ def complete_claude(messages, sess):
               + "]" + RESET)
     elif rep.cut:  # (never a silent nothing: the user must see that something did not run)
         print(f"{DIM}[the call to {', '.join(str(n) for n in rep.cut)} did not arrive whole and did not run]{RESET}")
+    if rep.cut:
+        sess.last["cut"] = [str(n) for n in rep.cut]
+    if rep.lost_call:
+        # The model stopped to use a tool and no call came that can run: never a silent nothing.
+        # The block types go to the log (types only, nothing of their content) to find out why.
+        sess.last["blocks"] = rep.kinds
+        dbg("lost_call", **pinfo(p), blocks=rep.kinds)
+        print(f"{DIM}[{p['name']} meant to use a tool, but no call arrived that could run; "
+              f"nothing was done. Ask again, or say it in another way]{RESET}")
     calls = [{"id": x["id"], "name": x["name"], "arguments": json.dumps(x.get("input") or {}, ensure_ascii=False)}
              for x in rep.calls]
     if not calls and c["tokens"] and dt > 0:
