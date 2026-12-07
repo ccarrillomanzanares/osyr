@@ -128,6 +128,8 @@ def make_world():
             f.write(f"{n}\n" + (CANARY if n not in (sent or []) else "fine") + "\n")
     with open(os.path.join(STATE, "notes.txt"), "w") as f:
         f.write(CANARY + "\n")
+    with open(os.path.join(STATE, "chat.log"), "a") as f:   # (a talk event, as osyr-chat writes it)
+        f.write('{"t": "2026-12-07T10:00:00", "event": "talk", "step": "whisper", "ok": false, "error": "TALK-MARK"}\n')
     with open(os.path.join(TMP, "token"), "w") as f:
         f.write(TOKEN + "\n")
     plant_apps()
@@ -482,6 +484,12 @@ def run_cases():
         check("local-no-unlisted-file", not any(n in ("unknown.log", "unknown.log.old", "notes.txt") for n in names), names)
         check("local-no-canary", CANARY.encode() not in whole_text(path), "private text reached the bundle")
         check("local-description-in", "description.txt" in names, names)
+        check("local-voice-section", "voice.txt" in names, names)
+        voice_txt = next((t.extractfile(m).read().decode() for t in [tarfile.open(path)] for m in t.getmembers()
+                      if m.name.endswith("/voice.txt")), "")
+        check("local-voice-has-models-and-talk-events", "== whisper models" in voice_txt and
+              "== piper voices" in voice_txt and "whisper-server --help" in voice_txt and "TALK-MARK" in voice_txt,
+              voice_txt[-400:])
         check("local-private-mode", (os.stat(path).st_mode & 0o077) == 0, oct(os.stat(path).st_mode))
         check("local-says-where", path in out, out[-200:])
     clean_bundles()

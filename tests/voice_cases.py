@@ -821,8 +821,8 @@ def mode_cases():
     made = []
 
     class Mode(talk.Talk):
-        def __init__(self, deliver, show=print):
-            super().__init__(deliver, show=show, mic=lambda target: FakeMic(pcm(noise(60.0))), stt=FakeStt(),
+        def __init__(self, deliver, show=print, log=None):
+            super().__init__(deliver, show=show, log=log, mic=lambda target: FakeMic(pcm(noise(60.0))), stt=FakeStt(),
                              aec=FakeAec(), speaker=FakeSpeaker())
             made.append(self)
     real = talk.Talk
@@ -1117,6 +1117,147 @@ def stt_cases():
     srv.server_close()
 
 
+def trace_cases():
+    """Every step of the mode leaves a "talk" record for the chat log, never the words or the audio;
+    a failure is also shown to the person."""
+    events, shown, delivered = [], [], []
+    clock = Clock()
+    audio = pcm(mix(noise(4.0), [0] * RATE + speech(1.2)))
+    stt = FakeStt(text="palabra secreta")
+    t = talk.Talk(lambda text, lang: delivered.append(text), show=shown.append, mic=lambda target: FakeMic(audio, clock),
+                  stt=stt, aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, log=lambda **kw: events.append(kw))
+    ok, how = t.start(by="/talk")
+    t.thread.join(10)
+    steps = [e.get("step") for e in events]
+    check("trace-on-by", events and events[0] == {"step": "on", "by": "/talk", "language": events[0]["language"]},
+          events[:1])
+    check("trace-start-path", all(x in steps for x in ("whisper", "echo-cancel", "mic", "vad", "utterance", "stt", "off")),
+          steps)
+    ut = [e for e in events if e.get("step") == "utterance"][0]
+    check("trace-utterance-has-length-and-level", ut["seconds"] > 0.5 and -100 < ut["db"] < 0, ut)
+    check("trace-stt-has-time-and-length", [e for e in events if e.get("step") == "stt"][0]["chars"] == len("palabra secreta"))
+    check("trace-never-the-words", "secreta" not in json.dumps(events) and delivered == ["palabra secreta"], events)
+    check("trace-off-says-why", [e for e in events if e.get("step") == "off"][0]["why"] == "microphone")
+
+    # whisper does not start: the reason is in the log and the message says what failed
+    events.clear()
+    bad = FakeStt()
+    bad.start = lambda: False
+    bad.why = "exited with 3: error loading model"
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=bad, aec=FakeAec(),
+                  speaker=FakeSpeaker(), log=lambda **kw: events.append(kw))
+    ok, how = t.start(by="key")
+    check("trace-whisper-failure", not ok and "speech recognition did not start" in how and
+          any(e.get("step") == "whisper" and e.get("ok") is False and "error loading model" in e.get("error", "")
+              for e in events), (how, events))
+
+    # the echo canceller fails: logged with its reason (the mode goes on without it)
+    events.clear()
+    aec = FakeAec(ok=True)
+    aec.start = lambda: False
+    aec.why = "pipewire exited with 1: no such module"
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=FakeStt(), aec=aec,
+                  speaker=FakeSpeaker(), log=lambda **kw: events.append(kw))
+    ok, how = t.start()
+    t.thread.join(5)
+    check("trace-echo-cancel-failure", ok and any(e.get("step") == "echo-cancel" and e.get("ok") is False and
+                                                  "no such module" in e.get("error", "") for e in events), events)
+
+    # a microphone that gives only silence: told after 8 seconds
+    events.clear()
+    shown.clear()
+    clock = Clock()
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b"\0\0" * RATE * 10, clock),
+                  stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, log=lambda **kw: events.append(kw))
+    t.start()
+    t.thread.join(20)
+    check("trace-silent-microphone-told", any("microphone gave no sound" in x for x in shown), shown)
+    check("trace-silent-microphone-logged", any(e.get("step") == "level" and e.get("ok") is False for e in events), events)
+
+    # recognition raising an error that is not the usual ones: shown and logged, the mode goes on
+    events.clear()
+    shown.clear()
+    clock = Clock()
+    boom = FakeStt()
+
+    def broken(pcm_, language):
+        raise KeyError("x")
+    boom.transcribe = broken
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(audio, clock), stt=boom,
+                  aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, log=lambda **kw: events.append(kw))
+    t.start()
+    t.thread.join(10)
+    check("trace-stt-failure-shown", any("could not understand" in x for x in shown) and
+          any(e.get("step") == "stt" and e.get("ok") is False for e in events), (shown, events))
+
+    # words never found: logged, and told the second time
+    events.clear()
+    shown.clear()
+    clock = Clock()
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(audio * 3, clock),
+                  stt=FakeStt(text=""), aec=FakeAec(), speaker=FakeSpeaker(), clock=clock,
+                  log=lambda **kw: events.append(kw))
+    t.start()
+    t.thread.join(10)
+    check("trace-empty-transcription", any(e.get("step") == "stt" and e.get("empty") for e in events) and
+          any("no words" in x for x in shown), (shown, events))
+
+    # barge-in
+    events.clear()
+    t = fake_talk()
+    t.logfn = lambda **kw: events.append(kw)
+    t.barge_in()
+    check("trace-barge-in", events == [{"step": "barge_in"}], events)
+
+    # the voice fails: logged with the engine, told once
+    events.clear()
+    shown.clear()
+    d = tempfile.mkdtemp(dir=HOME)
+
+    class BadVoice(FakeVoice):
+        def synth(self, text, lang, out):
+            return FakeProc(rc=1)
+    sp = talk.Speaker(synth=BadVoice().synth, play=FakeVoice().play, folder=d)
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(b""), stt=FakeStt(), aec=FakeAec(),
+                  speaker=sp, log=lambda **kw: events.append(kw))
+    t.start()
+    t.thread.join(5)
+    sp.say("Hola.", "es")
+    sp.say("Adios.", "es")
+    sp.wait(5)
+    time.sleep(0.2)
+    check("trace-tts-failure", any(e.get("step") == "tts" and e.get("ok") is False and e.get("engine") for e in events),
+          events)
+    check("trace-tts-failure-told-once", len([x for x in shown if "could not speak" in x]) == 1, shown)
+    sp.close()
+
+    # which microphone: the default one when it is one; else the first real one; else none
+    inspect = ' * id 50\n    media.class = "Audio/Source"\n    node.name = "alsa_input.pci.analog-stereo"\n' \
+              '    node.description = "Built-in Audio Analog Stereo"\n'
+    check("source-default-is-a-microphone", talk.pick_source(inspect, "[]") ==
+          ("alsa_input.pci.analog-stereo", "Built-in Audio Analog Stereo", None), talk.pick_source(inspect, "[]"))
+    sink = inspect.replace("Audio/Source", "Audio/Sink")
+    dump = json.dumps([{"info": {"props": {"media.class": "Audio/Sink", "node.name": "out"}}},
+                       {"info": {"props": {"media.class": "Audio/Source", "node.name": "mic1", "node.description": "Mic"}}}])
+    check("source-default-is-not-a-microphone", talk.pick_source(sink, dump) == ("mic1", "Mic", None))
+    check("source-none-at-all", talk.pick_source("", json.dumps([{"info": {"props": {"media.class": "Audio/Sink"}}}]))[2]
+          == "no microphone was found")
+    check("source-unknown-uses-the-default", talk.pick_source("", "")[0] is None and talk.pick_source("", "")[2] is None)
+
+    # the real whisper process: a server that dies says why
+    d = tempfile.mkdtemp(dir=HOME)
+    srv = os.path.join(d, "server")
+    with open(srv, "w") as f:
+        f.write("#!/bin/sh\necho 'whisper_init: failed to load model' >&2\nexit 3\n")
+    os.chmod(srv, 0o755)
+    model = os.path.join(d, "m.bin")
+    open(model, "w").close()
+    st = talk.Stt(server=srv, model=model)
+    check("stt-start-failure-has-a-reason", not st.start(wait=5) and "exited with 3" in st.why and
+          "failed to load model" in st.why, st.why)
+    st.stop()
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -1126,6 +1267,7 @@ def main():
     mode_cases()
     review_cases()
     stt_cases()
+    trace_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

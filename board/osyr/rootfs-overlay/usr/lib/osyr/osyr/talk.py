@@ -106,6 +106,70 @@ def active():
     return bool(voice.alive(state_file(), "osyr-chat"))
 
 
+def _err_file(name):
+    """A file in the runtime folder where a helper program's stderr goes (kept only to say why it failed:
+    a program that writes nowhere can only fail silently). Private to the user; replaced each time."""
+    d = os.path.join(voice.runtime_dir(), "osyr")
+    try:
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, name)
+        return path, open(path, "wb")
+    except OSError:
+        return None, subprocess.DEVNULL
+
+
+def err_tail(path, lines=3, chars=300):
+    """The last lines a helper wrote to its stderr file (to say why it failed; empty if none)."""
+    try:
+        with open(path, errors="replace") as f:
+            tail = " | ".join(x.strip() for x in f.read().splitlines()[-lines:] if x.strip())
+    except (OSError, TypeError):
+        return ""
+    return tail[-chars:]
+
+
+def parse_inspect(text):
+    """The properties `wpctl inspect` prints (key = "value") as a dict."""
+    out = {}
+    for m in re.finditer(r'^[\s*]*([\w.\-]+) = "(.*)"\s*$', text or "", re.M):
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def pick_source(inspect_text, dump_text):
+    """(node name to record from or None for the default, what to call it, problem or None).
+    The default microphone when it really is one; when there is none, or it is not a microphone (the
+    chat would record what the computer plays: silence to every question), the first real
+    microphone in the graph; and a problem when there is no microphone at all."""
+    info = parse_inspect(inspect_text)
+    name = info.get("node.name")
+    desc = info.get("node.description") or info.get("node.nick") or name
+    if info.get("media.class") == "Audio/Source" and name and not name.startswith("osyr-talk"):
+        return name, desc or name, None
+    try:
+        nodes = json.loads(dump_text or "[]")
+    except ValueError:
+        nodes = []
+    nodes = nodes if isinstance(nodes, list) else []
+    for n in nodes:
+        props = ((n.get("info") or {}).get("props") or {}) if isinstance(n, dict) else {}
+        nm = props.get("node.name") or ""
+        if props.get("media.class") == "Audio/Source" and nm and not nm.startswith("osyr-talk"):
+            return nm, props.get("node.description") or nm, None
+    if not info and not nodes:
+        return None, "the default microphone (could not be looked up)", None
+    return None, "none", "no microphone was found"
+
+
+def find_source():
+    def run(argv):
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    return pick_source(run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"]), run(["pw-dump"]))
+
+
 def _die_with_parent():
     """preexec_fn: the child gets SIGTERM if the chat (the thread that started it) goes away."""
     try:
@@ -142,7 +206,7 @@ class Vad:
     feed(frame, speaking) -> None, ("start", None) or ("end", pcm_bytes). An utterance with less
     than MIN_VOICED voiced frames is dropped (a click, a cough) and gives ("drop", None).
     """
-    MARGIN, ABS_MIN, ZCR_MAX, LOUD = 10.0, -55.0, 0.45, 12.0
+    MARGIN, ABS_MIN, ZCR_MAX, LOUD = 10.0, -62.0, 0.45, 12.0
     WINDOW, START, BARGE_WINDOW = 10, 6, 15
     MIN_VOICED = 12
 
@@ -157,6 +221,7 @@ class Vad:
         self.speech = None   # frames of the utterance being heard (None: not in speech)
         self.voiced = 0
         self.silent = 0
+        self.last_db = -100.0   # the level of the last frame (for the watchdog's "no sound" check)
 
     def thresholds(self, speaking):
         """(margin dB, absolute minimum dBFS, voiced frames needed, window) for a start."""
@@ -184,6 +249,7 @@ class Vad:
 
     def feed(self, frame, speaking=False):
         db, zcr = frame_level(frame)
+        self.last_db = db
         frame = bytes(frame)
         if self.floor is None:
             self.floor = min(-25.0, max(-90.0, db))
@@ -424,9 +490,26 @@ class Speaker:
         self.pending = 0         # sentences given and not yet finished playing
         self.closed = False
         self.on_cut_outside = None
+        self.tracer = None       # tracer(step=..., ...): the chat log's talk events (Talk sets it)
+        self.notify = None       # notify(kind, line): tells the person, once per kind of failure
         self.spoken = []         # [text, when it stopped playing (None: playing now)], for the echo check
         threading.Thread(target=self._synth_loop, daemon=True).start()
         threading.Thread(target=self._play_loop, daemon=True).start()
+
+    def _trace(self, **kw):
+        if self.tracer:
+            try:
+                self.tracer(**kw)
+            except Exception:  # noqa: BLE001 (a log must never stop the voice)
+                pass
+
+    def _fail(self, kind, line, **kw):
+        self._trace(step="tts" if kind == "tts" else "play", ok=False, **kw)
+        if self.notify:
+            try:
+                self.notify(kind, line)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _play(self, path):
         argv = ["timeout", "-k", "2", str(int(wav_seconds(path)) + 10), "pw-play"]
@@ -512,14 +595,23 @@ class Speaker:
             os.makedirs(self.folder, exist_ok=True)
             n += 1
             out = os.path.join(self.folder, f"talk-{os.getpid()}-{n}.wav")
-            ok = False
+            ok, rc, why = False, None, ""
+            engine = "piper" if voice.piper_voice(lang) else "espeak"
+            t0 = time.monotonic()
             try:
                 p = self.synth(text, lang, out)
                 self._track(p)
-                ok = p.wait(60) == 0
+                rc = p.wait(60)
+                ok = rc == 0
                 self._track(p, add=False)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+            except (OSError, subprocess.TimeoutExpired) as e:
+                why = f"{type(e).__name__}: {e}"[:200]
+            if gen == self.gen and ok:
+                self._trace(step="tts", ok=True, engine=engine, lang=lang, chars=len(text),
+                            ms=int((time.monotonic() - t0) * 1000))
+            elif gen == self.gen:
+                self._fail("tts", f"Talk: the voice ({engine}) could not speak", engine=engine, lang=lang,
+                           rc=rc, error=why)
             if gen != self.gen or not ok:
                 _unlink(out)
                 self._done(gen)
@@ -544,12 +636,14 @@ class Speaker:
                 self._track(p)
                 rc = p.wait(None)
                 self._track(p, add=False)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self._fail("play", "Talk: the sound could not be played", error=f"{type(e).__name__}: {e}"[:200])
             with self.lock:
                 if said[1] is None:
                     said[1] = time.monotonic()
             _unlink(path)
+            if gen == self.gen and isinstance(rc, int) and rc > 0:
+                self._fail("play", "Talk: the sound could not be played (pw-play failed)", rc=rc)
             if gen == self.gen and isinstance(rc, int) and rc < 0:
                 # killed by someone else (a recording started, /speak off): the rest is not said
                 self.cut()
@@ -612,6 +706,7 @@ class Stt:
         self.threads = threads or max(1, min(4, os.cpu_count() or 1))
         self.sock = os.path.join(voice.runtime_dir(), "osyr", f"whisper-{os.getpid()}.sock")
         self.proc = None
+        self.why = ""      # why start() failed, for the person and the log
 
     def available(self):
         return bool(self.model) and os.path.exists(self.model) and os.access(self.server, os.X_OK)
@@ -619,14 +714,24 @@ class Stt:
     def start(self, wait=60):
         os.makedirs(os.path.dirname(self.sock), exist_ok=True)
         _unlink(self.sock)
-        self.proc = subprocess.Popen([self.server, "-m", self.model, "-t", str(self.threads), "--unix", self.sock,
-                                      "-nt", "--suppress-nst", "-nlp"],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent,
-                                     cwd=os.path.dirname(self.sock))
+        self.why = ""
+        errpath, err = _err_file("whisper.err")
+        try:
+            self.proc = subprocess.Popen([self.server, "-m", self.model, "-t", str(self.threads), "--unix",
+                                          self.sock, "-nt", "--suppress-nst", "-nlp"],
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=err, preexec_fn=_die_with_parent,
+                                         cwd=os.path.dirname(self.sock))
+        except OSError as e:
+            self.why = f"{type(e).__name__}: {e}"[:200]
+            return False
+        finally:
+            if err is not subprocess.DEVNULL:
+                err.close()
         end = time.monotonic() + wait
         while time.monotonic() < end:
             if self.proc.poll() is not None:
+                self.why = f"exited with {self.proc.returncode}: {err_tail(errpath)}"
                 return False
             if os.path.exists(self.sock):
                 try:
@@ -641,6 +746,7 @@ class Stt:
                 except OSError:
                     pass
             time.sleep(0.1)
+        self.why = f"no answer in {wait} s (the model may be too big for this computer): {err_tail(errpath)}"
         return False
 
     def stop(self):
@@ -698,17 +804,33 @@ class EchoCancel:
 
     def __init__(self, conf=AEC_CONF, lib=AEC_LIB):
         self.conf, self.lib, self.proc = conf, lib, None
+        self.why = ""
+
+    def missing(self):
+        """What the canceller lacks (empty when nothing)."""
+        return [what for what, ok in (("the webrtc plugin", os.path.exists(self.lib)),
+                                      ("its configuration", os.path.exists(self.conf)),
+                                      ("the pipewire program", bool(shutil.which("pipewire")))) if not ok]
 
     def available(self):
-        return os.path.exists(self.lib) and os.path.exists(self.conf) and bool(shutil.which("pipewire"))
+        return not self.missing()
 
     def start(self, wait=4):
-        self.proc = subprocess.Popen(["pipewire", "-c", self.conf], stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                     preexec_fn=_die_with_parent)
+        self.why = ""
+        errpath, err = _err_file("echo-cancel.err")
+        try:
+            self.proc = subprocess.Popen(["pipewire", "-c", self.conf], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_die_with_parent)
+        except OSError as e:
+            self.why = f"{type(e).__name__}: {e}"[:200]
+            return False
+        finally:
+            if err is not subprocess.DEVNULL:
+                err.close()
         end = time.monotonic() + wait
         while time.monotonic() < end:
             if self.proc.poll() is not None:
+                self.why = f"pipewire exited with {self.proc.returncode}: {err_tail(errpath)}"
                 return False
             try:
                 out = subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True, timeout=3).stdout
@@ -717,6 +839,7 @@ class EchoCancel:
             if AEC_SOURCE in out and AEC_SINK in out:
                 return True
             time.sleep(0.2)
+        self.why = f"its source and sink did not appear in {wait} s: {err_tail(errpath)}"
         self.stop()
         return False
 
@@ -733,15 +856,24 @@ class EchoCancel:
         self.proc = None
 
 
-def microphone(target=None):
+def microphone(target=None, strict=None):
     """Raw 16 kHz mono 16-bit samples from the microphone, through a pipe (never a file). With a
     target (the echo canceller's source) the stream never moves to another microphone if the target
     goes away: it ends, and the mode goes off saying why (never silently without echo cancellation)."""
     argv = ["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16", "--raw"]
     if target:
-        argv += ["--target", target, "-P", "{ node.dont-reconnect = true }"]
-    return subprocess.Popen(argv + ["-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, preexec_fn=_die_with_parent)
+        argv += ["--target", target]
+        if strict if strict is not None else target == AEC_SOURCE:
+            argv += ["-P", "{ node.dont-reconnect = true }"]
+    errpath, err = _err_file("mic.err")
+    try:
+        p = subprocess.Popen(argv + ["-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=err, preexec_fn=_die_with_parent)
+    finally:
+        if err is not subprocess.DEVNULL:
+            err.close()
+    p.err_path = errpath
+    return p
 
 
 # --- Conversation mode -----------------------------------------------------------------
@@ -752,8 +884,13 @@ class Talk:
     with .stdout (raw frames), .poll(), .terminate(); stt, speaker, aec, clock."""
 
     def __init__(self, deliver, show=print, mic=None, stt=None, speaker=None, aec=None,
-                 clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S):
+                 clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S, log=None, pick=None):
         self.deliver, self.show = deliver, show
+        self.logfn = log          # log(**fields): one "talk" event in the chat log (never words or audio)
+        self.pick = pick or find_source
+        self.noted = set()        # kinds of failure already told to the person (once each)
+        self.empties = 0          # transcriptions in a row without words
+        self.mic_name = None
         self.mic_factory = mic
         self.stt = stt if stt is not None else Stt()
         self.aec = aec if aec is not None else EchoCancel()
@@ -778,33 +915,91 @@ class Talk:
         self.echoes = 0            # utterances dropped as the assistant's own voice
         self.vad_in_speech = False
 
+    # the trace: what the chat log (and so the problem report) knows about the mode
+    def trace(self, **kw):
+        if self.logfn:
+            try:
+                self.logfn(**kw)
+            except Exception:  # noqa: BLE001 (a log must never stop the conversation)
+                pass
+
+    def warn(self, line, **kw):
+        """Tells the person (a short line) and the log."""
+        self.trace(ok=False, line=line, **kw)
+        self.show(f"[{line}]")
+
+    def note(self, kind, line):
+        """A failure of a helper (the voice, the player): told once per kind while the mode is on."""
+        if kind not in self.noted:
+            self.noted.add(kind)
+            self.show(f"[{line}]")
+
+    def fail_start(self, step, line, **kw):
+        self.trace(step=step, ok=False, line=line, **kw)
+        return False, line
+
     # on and off
-    def start(self):
-        """Turns it on. (ok, message)."""
+    def start(self, by="?"):
+        """Turns it on. (ok, message). by: what asked (key, /talk)."""
         if self.on:
             return True, "already on"
+        self.noted = set()
+        self.empties = 0
+        self.trace(step="on", by=by, language=self.lang or voice.usual_language())
+        for part in (self.stt, self.aec):
+            try:
+                part.tracer = self.trace
+            except AttributeError:
+                pass
         if not self.stt.available():
+            model = getattr(self.stt, "model", None)
+            have = {"model": bool(model and os.path.exists(model)),
+                    "server": os.access(getattr(self.stt, "server", WHISPER_SERVER), os.X_OK)}
             if os.path.exists(voice.WHISPER) and not os.path.exists(WHISPER_SERVER):
-                return False, "it needs a newer OSYR image (whisper-server is missing): /update"
-            return False, "speech recognition is not installed"
+                return self.fail_start("whisper", "Talk: it needs a newer OSYR image (whisper-server is missing): /update",
+                                       **have)
+            return self.fail_start("whisper", "Talk: speech recognition is not installed (no model or no server)", **have)
+        t0 = time.monotonic()
         if not self.stt.start():
+            why = getattr(self.stt, "why", "")
             self.stt.stop()
-            return False, "speech recognition did not start"
+            return self.fail_start("whisper", "Talk: speech recognition did not start", error=why)
+        self.trace(step="whisper", ok=True, ms=int((time.monotonic() - t0) * 1000),
+                   model=os.path.basename(getattr(self.stt, "model", "") or ""))
         self.with_aec, aec_failed = False, False
         if self.aec.available():
             self.with_aec = self.aec.start()
             aec_failed = not self.with_aec
+            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""))
+        else:
+            missing = getattr(self.aec, "missing", lambda: [])()
+            self.trace(step="echo-cancel", ok=False, error="not available: " + (", ".join(missing) or "?"))
         if self.speaker is None:
             self.speaker = Speaker()
         # (every time: a mode turned on again with or without the canceller speaks to the right place)
         self.speaker.target = AEC_SINK if self.with_aec else None
         self.speaker.on_cut_outside = self.barged.set
+        self.speaker.tracer = self.trace
+        self.speaker.notify = self.note
+        # the microphone: the echo canceller's, else the default one when it really is a microphone,
+        # else the first real microphone there is (never a loudspeaker's monitor)
+        target, self.mic_name = (AEC_SOURCE if self.with_aec else None), "echo cancelled default microphone" if self.with_aec else ""
+        if not self.with_aec and self.mic_factory is None:
+            target, name, problem = self.pick()
+            self.mic_name = name
+            if problem:
+                self.stt.stop()
+                self.aec.stop()
+                return self.fail_start("mic", f"Talk: {problem}", device=name)
         try:
-            self.mic = (self.mic_factory or microphone)(AEC_SOURCE if self.with_aec else None)
+            self.mic = (self.mic_factory or microphone)(target)
         except OSError as e:
             self.stt.stop()
             self.aec.stop()
-            return False, f"the microphone could not be opened ({e})"
+            return self.fail_start("mic", f"Talk: the microphone could not be opened ({e})", device=self.mic_name,
+                                   target=target)
+        self.trace(step="mic", ok=True, device=self.mic_name or "default", target=target or "default",
+                   aec=self.with_aec, rate=RATE)
         self.on, self.last, self.stopped_why, self.halting = True, self.clock(), None, None
         self.reading_since, self.vad_in_speech = None, False
         self.lang = self.lang or (voice.prefs().get("language") if isinstance(voice.prefs().get("language"), str) else None)
@@ -838,6 +1033,7 @@ class Talk:
             if not self.on:
                 return
             self.on, self.stopped_why = False, why
+        self.trace(step="off", why=why, echoes=self.echoes)
         if self.mic:
             try:
                 self.mic.terminate()
@@ -900,6 +1096,8 @@ class Talk:
     def _listen(self):
         vad = Vad(aec=self.with_aec)
         stream = self.mic.stdout
+        n = 0
+        peak, starts = -100.0, 0
         while self.on:
             self.reading_since = self.clock()
             frame = stream.read(FRAME_BYTES)
@@ -912,9 +1110,25 @@ class Talk:
                         self.show(self.AEC_GONE)
                         self.stop("echo canceller")
                     else:
-                        self.show("[conversation mode off: the microphone stopped]")
+                        rc = self.mic.poll() if hasattr(self.mic, "poll") else None
+                        err = err_tail(getattr(self.mic, "err_path", None))
+                        self.trace(step="mic", ok=False, line="the microphone stopped", rc=rc, error=err,
+                                   frames=n)
+                        self.show("[conversation mode off: the microphone stopped" + (f" ({err})" if err else "") + "]")
                         self.stop("microphone")
                 return
+            n += 1
+            if n <= 400:  # the first 8 s: is there any sound at all?
+                db = frame_level(frame)[0]
+                peak = max(peak, db)
+                if n == 150:
+                    self.trace(step="level", seconds=3, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1))
+                if n == 400:
+                    self.trace(step="level", seconds=8, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
+                               utterances=starts)
+                    if peak < -70 and not starts:
+                        self.warn("Talk: the microphone gave no sound (muted, or the wrong input?)", step="level",
+                                  peak_db=round(peak, 1), device=self.mic_name)
             if self.paused.is_set():
                 vad = Vad(aec=self.with_aec)  # a question waits for a key: nothing heard counts
                 self.last = self.clock()
@@ -931,6 +1145,12 @@ class Talk:
                 continue
             kind, pcm = ev
             self.last = self.clock()
+            if kind == "start":
+                starts += 1
+                self.trace(step="vad", what="start", db=round(vad.last_db, 1), floor_db=round(vad.floor or -100, 1),
+                           speaking=speaking)
+            elif kind == "drop":
+                self.trace(step="vad", what="drop", reason="too short")
             if kind == "start" and (speaking or self.busy_turn):
                 self.barge_in()
             elif kind == "end":
@@ -942,18 +1162,34 @@ class Talk:
         if self.speaker:
             self.speaker.cut()
         self.barged.set()
+        self.trace(step="barge_in")
 
     def _heard(self, pcm):
         said = self.speaker.said_lately() if self.speaker and hasattr(self.speaker, "said_lately") else []
+        seconds = len(pcm) / (2 * RATE)
+        level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
+        self.trace(step="utterance", seconds=round(seconds, 1), db=level)
+        t0 = time.monotonic()
         try:
             text, lang = self.transcribe(pcm)
-        except (OSError, RuntimeError, ValueError) as e:
-            self.show(f"[conversation: could not understand ({e})]")
+        except Exception as e:  # noqa: BLE001 (any failure of the recogniser is told, never swallowed)
+            self.trace(step="stt", ok=False, error=f"{type(e).__name__}: {e}"[:200],
+                       ms=int((time.monotonic() - t0) * 1000))
+            self.show(f"[Talk: could not understand ({e})]")
             return
-        if not text or not self.on or self.halting:
+        self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int((time.monotonic() - t0) * 1000),
+                   empty=not text)
+        if not text:
+            self.empties += 1
+            if self.empties in (2, 10):
+                self.show("[Talk: I heard sound but no words; speak closer to the microphone, or check its volume]")
+            return
+        self.empties = 0
+        if not self.on or self.halting:
             return  # (heard while the mode was being turned off: dropped)
         if echo_of(text, said):
             self.echoes += 1  # its own voice, heard back (no echo canceller, or one that let it through)
+            self.trace(step="echo", dropped=True)
             return
         self.deliver(text, lang)
 
