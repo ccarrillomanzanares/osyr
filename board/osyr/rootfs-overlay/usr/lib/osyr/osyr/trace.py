@@ -26,6 +26,7 @@ From a shell script: /usr/lib/osyr/osyr-trace TOOL EVENT [CODE] [SECONDS] [DETAI
 import json
 import os
 import re
+import stat
 import time
 import traceback
 
@@ -97,9 +98,14 @@ def record(tool, event, code=None, seconds=None, detail=None):
                 os.replace(path, path + ".old")
         except OSError:
             pass
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "a") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        # (O_NONBLOCK: a FIFO put in place of the log must not hang the tool; only a regular file is written)
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return
+            os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
     except Exception:  # (a trace never costs the tool its work)
         pass
 
@@ -110,7 +116,7 @@ class timed:
     block (it is raised again), interrupted on Ctrl+C."""
 
     def __init__(self, tool):
-        self.tool, self.ok, self.code, self.detail = tool, True, "OK", None
+        self.tool, self.ok, self.code, self.detail, self.skip = tool, True, "OK", None, False
 
     def __enter__(self):
         self.start = time.monotonic()
@@ -119,6 +125,8 @@ class timed:
     def __exit__(self, kind, exc, tb):
         took = time.monotonic() - self.start
         if exc is None:
+            if self.skip:  # (the caller says there is nothing to trace)
+                return False
             record(self.tool, "ok" if self.ok else "fail", self.code, took, self.detail)
         elif isinstance(exc, KeyboardInterrupt):
             record(self.tool, "interrupted", None, took)

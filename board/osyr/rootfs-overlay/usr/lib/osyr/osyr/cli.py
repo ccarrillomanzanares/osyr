@@ -76,14 +76,22 @@ def command_words(p, words):
     return " ".join(out) or "?"
 
 
-def traced_tool(p, words, application, result):
+def traced_tool(p, words, application, result, crashed=False):
     """The tool's name in tools.log: osyr's command words, or an application and its capability
-    (the capability only when the application knew it: an unknown word may be the person's)."""
+    (the capability only when the application knew it: an unknown word may be the person's).
+    When the application is broken (APP_BROKEN, APP_ERROR, a crash, Ctrl+C) its capability list was
+    never read, so only the words every application has (GENERIC_CAPS) are kept; any other is '?'."""
     if not application:
         return command_words(p, words)
     cap = words[1] if len(words) > 1 else "help"
-    known = result is not None and result.code != "USAGE" and re.fullmatch(trace.WORD, cap)
-    return f"{application} {cap}" if known else application
+    if not re.fullmatch(trace.WORD, cap):
+        return application
+    if result is None or crashed or result.code in ("USAGE", "APP_BROKEN", "APP_ERROR"):
+        return f"{application} {cap}" if cap in GENERIC_CAPS else f"{application} ?"
+    return f"{application} {cap}"
+
+
+GENERIC_CAPS = ("help", "undo", "hide", "account")  # known without asking the application
 
 
 def main(argv=None):
@@ -115,7 +123,7 @@ def main(argv=None):
                       {"error": f"{type(e).__name__}: {e}"})
     # Every command leaves a trace (tools.log, sent by osyr-diag): its words, its result code,
     # how long it took and, when it crashed, where (never its arguments or what it answered)
-    trace.record(traced_tool(p, words, application, result),
+    trace.record(traced_tool(p, words, application, result, bool(crashed)),
                  "crash" if crashed else "ok" if result.ok else "fail", result.code,
                  time.monotonic() - start, crashed)
     return result.emit(as_json)
