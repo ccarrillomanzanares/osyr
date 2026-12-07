@@ -333,6 +333,70 @@ def audit_summary(last=200):
     return out
 
 
+def falken_state():
+    return os.environ.get("FALKEN_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken")
+
+
+ERR_FILES = ("views", "browser-link", "browser-engine")   # what Falken's host and browser write on stderr
+ERR_READ = 256 * 1024
+LINK_EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
+LINK_WHY = re.compile(r"[a-z_]{1,20}")
+
+
+def program_errors():
+    """The programs Falken starts apart (a view's window, the browser's link and engine) write their errors in
+    Falken's state folder (NAME.err): of each, only the shape of its last tracebacks (trace()) and how many lines
+    it has. Their text stays on the computer: an engine's message can name a page, a window's a note."""
+    out = []
+    for name in ERR_FILES:
+        for path in (os.path.join(falken_state(), name + ".err.old"), os.path.join(falken_state(), name + ".err")):
+            try:
+                if os.path.islink(path):
+                    continue
+                with open(path, "rb") as f:
+                    f.seek(max(0, os.path.getsize(path) - ERR_READ))
+                    text = f.read().decode("utf-8", "replace")
+                when = time.strftime("%Y-%m-%dT%H:%M", time.localtime(os.path.getmtime(path)))
+            except OSError:
+                continue
+            marker = "Traceback (most recent call last)"
+            pieces = [marker + p for p in text.split(marker)[1:]][-5:]
+            for p in pieces:
+                out.append(f"{name}: {trace(p)}")
+            if not pieces and text.strip():
+                out.append(f"{name}: {len(text.splitlines())} line(s) of error output, last written {when} "
+                           "(no traceback; the text stays on the computer)")
+    return out
+
+
+def link_events(days=14):
+    """browser-link.log of the last days, counted by event and why; None when there is none."""
+    lines, found = [], False
+    for name in ("browser-link.log.old", "browser-link.log"):
+        try:
+            with open(os.path.join(falken_state(), name)) as f:
+                lines += f.readlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - days * 86400))
+    counts = {}
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or str(e.get("t", "")) < since or e.get("event") not in LINK_EVENTS:
+            continue
+        why = e.get("why") if isinstance(e.get("why"), str) and LINK_WHY.fullmatch(e["why"]) else None
+        key = e["event"] + (f" ({why})" if why else "")
+        counts[key] = counts.get(key, 0) + 1
+    return [f"{k}: {n}" for k, n in sorted(counts.items())]
+
+
 # --- the section of the report ---------------------------------------------------------------------
 
 def collect(outdir, helper):
@@ -381,9 +445,15 @@ def collect(outdir, helper):
             for cap, s in sorted(mine.items()):
                 codes = ", ".join(f"{c} x{n}" for c, n in sorted(s["codes"].items()))
                 lines.append(f"    {cap}: {s['calls']} call(s), slowest {s['max_s']:.1f} s" + (f"; {codes}" if codes else ""))
+    errors += program_errors()
     with open(os.path.join(outdir, "errors.txt"), "w") as f:
         f.write("Application errors: where in the code (file:line function) and the kind of error; never its message.\n")
         f.write("\n".join(errors + crashes) + "\n" if errors or crashes else "none\n")
+    link = link_events()
+    if link is not None:
+        with open(os.path.join(outdir, "browser-link.txt"), "w") as f:
+            f.write("The browser's link (14 days), fixed words only: how many times each thing happened.\n")
+            f.write("\n".join(link) + "\n" if link else "nothing\n")
     audit = audit_summary()
     if audit is not None:
         with open(os.path.join(outdir, "host-log.txt"), "w") as f:

@@ -1631,6 +1631,26 @@ def first_question(name):
 INSTALL_INFO = "/etc/osyr/install.conf"  # written by osyr-install on the installed system
 
 
+def slash(name, cmd):
+    """A slash command's program, run in this window, and its outcome in chat.log (osyr-diag sends
+    it): the slash command's name, the exit code and the seconds, never its words. The ones run as
+    administrator (/update, /install, /gpu, /model) leave no trace of their own in tools.log, which
+    is the person's: this line is theirs. A program that does not start is said here."""
+    start = time.monotonic()
+    try:
+        rc = subprocess.run(cmd).returncode
+    except KeyboardInterrupt:
+        dbg("slash", command=name, code="INTERRUPTED", seconds=round(time.monotonic() - start, 1))
+        raise
+    except OSError as e:
+        dbg("slash", command=name, code="NOT_STARTED", error=type(e).__name__)
+        print(f"Could not start {os.path.basename(cmd[1] if cmd[0] == security.SUDO else cmd[0])}: "
+              f"{e.strerror or type(e).__name__}.")
+        return 127
+    dbg("slash", command=name, code="OK" if rc == 0 else f"EXIT_{rc}", seconds=round(time.monotonic() - start, 1))
+    return rc
+
+
 def install():
     """/install: the installer in this same window. The agent never launches it: erasing a
     disk is the person's decision, who types the command and then the disk name."""
@@ -1641,7 +1661,7 @@ def install():
     print(f"{DIM}The installer asks for your password, the disk to use (it ERASES the whole disk) "
           f"and whether to encrypt your files.\nCtrl+C cancels before the copy starts.{RESET}")
     try:
-        subprocess.run([security.SUDO, "osyr-install"])
+        slash("/install", [security.SUDO, "osyr-install"])
     except KeyboardInterrupt:
         print("\nCancelled.")
 
@@ -1664,7 +1684,7 @@ def update(words):
             return None
     before = stamp()
     try:
-        subprocess.run([security.SUDO, "osyr", "update", "undo" if words else "apply"])
+        slash("/update", [security.SUDO, "osyr", "update", "undo" if words else "apply"])
     except KeyboardInterrupt:
         print("\nCancelled.")
         return False
@@ -1722,7 +1742,7 @@ def report(words=""):
         if screen:
             print(f"{DIM}A picture of the screen is taken now and goes in the report (this window steps "
                   f"aside for a moment).{RESET}")
-        subprocess.run(["osyr-diag"] + (["--chats"] if chats else []) + (["--shot-now"] if screen else []))
+        slash("/report", ["osyr-diag"] + (["--chats"] if chats else []) + (["--shot-now"] if screen else []))
     except KeyboardInterrupt:
         print("\nCancelled.")
 
@@ -1901,23 +1921,39 @@ def read_inbox():
 
 
 def record_until_enter():
-    if not voice.start():
+    try:
+        started = voice.start()
+    except OSError as e:  # (no recorder: the chat goes on, and says so)
+        dbg("voice", how="/voice", code="RECORDER_FAILED", error=type(e).__name__)
+        print(f"Could not start recording: {e.strerror or type(e).__name__}.")
+        return "", None
+    if not started:
         print("Already recording.")
         return "", None
     try:
         input(f"{DIM}[recording... press Enter to stop]{RESET} ")
     except (EOFError, KeyboardInterrupt):
         print()
+    running = voice.recording()
     wav = voice.stop()
     if not wav:
-        print("Too short, nothing recorded.")
+        # (the recorder that ended by itself is not a press too short: no microphone, or PipeWire down)
+        dbg("voice", how="/voice", code="SHORT" if running else "RECORDER_DIED")
+        print("Too short, nothing recorded." if running else
+              "Nothing was recorded: the microphone could not be used ('osyr audio status' says why).")
         return "", None
     print(f"{DIM}[transcribing...]{RESET}")
+    start = time.monotonic()
     try:
-        return voice.transcribe(wav)
+        text, lang = voice.transcribe(wav)
     except (RuntimeError, OSError) as e:
+        dbg("voice", how="/voice", code="TRANSCRIBE_FAILED", error=type(e).__name__)
         print(f"Voice error: {e}")
         return "", None
+    # (how long and in which language, never the words)
+    dbg("voice", how="/voice", code="OK" if text else "NOTHING_HEARD", lang=lang,
+        audio_s=round(voice.seconds(wav), 1), seconds=round(time.monotonic() - start, 1))
+    return text, lang
 
 
 # --- Main ------------------------------------------------------------------------------
@@ -2085,7 +2121,7 @@ def main():
             install()
             continue
         if text == "/pair":
-            subprocess.run(["osyr", "ai", "pair"])
+            slash("/pair", ["osyr", "ai", "pair"])
             sess.follow_active()
             continue
         if text == "/ai" or text.startswith("/ai "):
@@ -2098,7 +2134,7 @@ def main():
                 subprocess.run(["osyr", "ai", "models", *words[1:2]])
             elif words[0] == "advise":
                 print(f"{DIM}Measuring the local model (up to a few minutes on a slow computer)...{RESET}")
-                subprocess.run(["osyr", "ai", "advise", "--measure"])
+                slash("/ai", ["osyr", "ai", "advise", "--measure"])
                 print(f"{DIM}/ai <name> to switch, /pair to add a server{RESET}")
             else:
                 subprocess.run(["osyr", "ai", "use", words[0], *(["--model", words[1]] if len(words) > 1 else [])])
@@ -2109,7 +2145,7 @@ def main():
             if words and words[0] in ("on", "off"):
                 print(f"{DIM}Switching and measuring: the model reloads, it can take a few minutes...{RESET}")
                 try:
-                    subprocess.run([security.SUDO, "osyr", "ai", "gpu", *words[:2]])
+                    slash("/gpu", [security.SUDO, "osyr", "ai", "gpu", *words[:2]])
                 except KeyboardInterrupt:
                     print("\nStopped. /gpu shows where it was left.")
             else:
@@ -2120,7 +2156,7 @@ def main():
             words = text.split()[1:]
             if len(words) == 2 and words[0] in ("get", "use", "remove"):
                 try:  # in this window: sudo asks for the password, get asks before downloading
-                    subprocess.run([security.SUDO, "osyr", "ai", "local", *words])
+                    slash("/model", [security.SUDO, "osyr", "ai", "local", *words])
                 except KeyboardInterrupt:
                     print("\nStopped. /model get continues where it stopped.")
             else:

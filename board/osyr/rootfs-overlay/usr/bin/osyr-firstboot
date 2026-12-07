@@ -366,4 +366,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from osyr import trace  # noqa: E402  (one line in tools.log: finished or not, never a value typed)
+    with trace.timed("firstboot") as t:
+        rc = main()
+        t.ok, t.code = rc == 0, "OK" if rc == 0 else f"EXIT_{rc}"
+    sys.exit(rc)
