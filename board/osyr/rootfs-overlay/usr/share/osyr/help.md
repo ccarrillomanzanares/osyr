@@ -70,7 +70,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents and Sheets are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets and Slides are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -178,6 +178,26 @@ The assistant keeps your spreadsheets: tables of numbers such as your expenses o
 **Files from elsewhere** (an Excel `.xlsx`, a CSV from the bank, a sheet LibreOffice saved) are read and never changed: "work on it" makes a copy, and the assistant says what the copy left out. Nothing in them is ever run or fetched: no macros, no formulas that reach the internet. PDF and Excel copies are made by LibreOffice in a sealed box with no network; the first time, the box needs LibreOffice installed.
 
 In a terminal, `osyr sheets` lists its commands: `osyr sheets find <words>`, `osyr sheets read <sheet>`, `osyr sheets show <sheet>`, `osyr sheets undo`.
+
+
+## Slides
+
+The assistant makes and changes your presentations. Say what you want as you would to a person:
+
+- "eight slides on the water cycle for my class", "a presentation about our trip, with a dark look"
+- "change slide 3: fewer words", "add a slide after the second about evaporation", "move the last one to the start", "take out slide 5"
+- "put the beach photo on slide 4" (a photo from your `Pictures` folder)
+- "show me the presentation" (the slides as text, numbered), "show me how the slides look" (the real slides as pictures)
+- "save it as PDF", "I need it in PowerPoint"
+- "what does the presentation Ana sent say?"
+
+**Where they go.** In the `Documents` folder of your home, as `.odp` files (OpenDocument, LibreOffice's own format): to change one by hand, install LibreOffice in the box (`osyr box install libreoffice`) and open it there. Slide 1 is the title slide. When a slide has more text than fits, the assistant is told how much to cut. Each change keeps the version before it in `Documents/.versions`, and "undo that" takes it back; a deleted presentation goes to `Documents/.trash`.
+
+**PDF and PowerPoint copies** are made by LibreOffice in a separate box with no network, which is installed the first time you ask (it is a large download). The copy is a new file beside the presentation; your `.odp` stays as it is.
+
+**Presentations from elsewhere** (a PowerPoint file you were sent, one in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents`, and the assistant says what the copy lost (its look, pictures). Their macros are never run, and links in them are never opened.
+
+In a terminal, `osyr slides` lists its commands: `osyr slides find <words>`, `osyr slides read <presentation>`, `osyr slides show <presentation>`, `osyr slides export <presentation> --format pdf`.
 
 ## Usage: tokens used
 

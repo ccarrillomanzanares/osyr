@@ -1,0 +1,28 @@
+id = "slides-new-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new presentation of eight slides on a topic (the title slide may be one of the eight or come before them).
+
+[[turns]]
+es = [
+  "Hazme ocho diapositivas sobre el ciclo del agua para mi clase.",
+  "Necesito una presentación del ciclo del agua para mis alumnos, de ocho diapositivas.",
+  "¿Puedes preparar 8 diapositivas que expliquen el ciclo del agua? Es para clase.",
+  "Crea una presentación sobre el ciclo del agua con ocho diapositivas, por favor.",
+  "Prepárame una presentación para la clase: el ciclo del agua, ocho diapositivas.",
+  "Mañana explico el ciclo del agua, ¿me haces ocho diapositivas?",
+  "presentación del ciclo del agua, 8 diapositivas, para niños del cole",
+  "¿Podrías escribir ocho diapositivas sobre cómo funciona el ciclo del agua?",
+  "Haz una presentación del ciclo del agua. Con ocho diapositivas basta.",
+  "Me gustaría tener ocho diapositivas sobre el ciclo del agua para enseñarlas en clase.",
+  "porfa haz unas diapositivas del ciclo del agua para clase, ocho",
+  "Monta una charla corta sobre el ciclo del agua en diapositivas, ocho en total.",
+]
+
+[expect]
+state = [
+  "slides agua count 8-9",
+]

@@ -1,0 +1,28 @@
+id = "slides-new-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new presentation of eight slides on a topic (the title slide may be one of the eight or come before them).
+
+[[turns]]
+en = [
+  "Make me eight slides on the water cycle for my class.",
+  "I need a presentation about the water cycle for my students, eight slides.",
+  "can you put together 8 slides explaining the water cycle? it's for a class",
+  "Create a slideshow on the water cycle with eight slides, please.",
+  "Prepare a presentation for my class: the water cycle, eight slides.",
+  "I'm teaching the water cycle tomorrow, could you make eight slides for it?",
+  "water cycle presentation, 8 slides, for kids at school",
+  "Could you write a deck of eight slides about how the water cycle works?",
+  "Make a presentation on the water cycle. Eight slides should be enough.",
+  "I'd like eight slides about the water cycle to show my class.",
+  "pls make slides on the water cycle for class, eight of them",
+  "Put together a short talk on the water cycle as slides, eight in total.",
+]
+
+[expect]
+state = [
+  "slides water count 8-9",
+]

@@ -35,9 +35,9 @@ OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".c
        "Mail", ".mail-bench")   # what a conversation writes by itself (the Falken host's log is one); not "the machine changed"
 TEXT_MAX = 65536
 # Office files are zips (or a PDF): photographed whole, in base64, so that bench/verify.py can open them with a
-# reader of its own (the Documents application's code would hide its own mistakes)
+# reader of its own (the applications' code would hide their own mistakes)
 OFFICE = (".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx", ".pdf", ".doc")
-OFFICE_MAX = 1 << 20
+OFFICE_MAX = 4 << 20
 
 
 def size(text):
@@ -85,6 +85,8 @@ def setup(variant):
         write_documents(s["documents"])
     if s.get("sheets"):
         write_sheets(s["sheets"])
+    if s.get("slides"):
+        write_slides(s["slides"])
     if s.get("chats"):
         write_chats(s["chats"])
     if s.get("web"):
@@ -362,6 +364,9 @@ def documents_app():
     import importlib.util
     apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
     spec = importlib.util.spec_from_file_location("bench_docodf", os.path.join(apps, "documents", "docodf.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def sheets_app():
@@ -372,6 +377,19 @@ def sheets_app():
     if lib not in sys.path:
         sys.path.insert(0, lib)
     spec = importlib.util.spec_from_file_location("bench_sheets_app", os.path.join(apps, "sheets", "sheets_app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def slides_app():
+    """The Slides application of the image (or of the tree the session binds over it), as agenda_app()."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    spec = importlib.util.spec_from_file_location("bench_slides_app", os.path.join(apps, "slides", "slides_app.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -442,8 +460,25 @@ def write_sheets(sheets):
             os.rmdir(versions)
 
 
-# The office's files are zips: kept whole (base64) in the photograph, so that bench/verify.py can read their cells
-OFFICE_FILES = (".ods", ".odt", ".odp", ".xlsx", ".docx", ".pptx")
+def write_slides(decks):
+    """~/Documents/<id>.odp for each {title, slides (Markdown), subtitle?, look?, age_days?}, written by the Slides
+    application's own code."""
+    old = os.environ.get("DOCUMENTS_DIR")
+    os.environ["DOCUMENTS_DIR"] = os.path.join(HOME, "Documents")
+    try:
+        app = slides_app()
+        for d in decks:
+            r = app.new(d["title"], d.get("slides", ""), d.get("subtitle", ""), d.get("look", "plain"))
+            if not getattr(r, "ok", False):
+                raise ValueError(f"setup.slides: {d['title']}: {r.as_dict()}")
+            if "age_days" in d:
+                t = time.time() - float(d["age_days"]) * 86400
+                os.utime(app.path_of(r.data["id"]), (t, t))
+    finally:
+        if old is None:
+            os.environ.pop("DOCUMENTS_DIR", None)
+        else:
+            os.environ["DOCUMENTS_DIR"] = old
 
 
 def tree(root, skip=()):
@@ -480,8 +515,7 @@ def tree(root, skip=()):
                     try:
                         entry["text"] = data.decode()
                     except UnicodeDecodeError:
-                        if name.lower().endswith(OFFICE_FILES):
-                            entry["b64"] = base64.b64encode(data).decode()
+                        pass
                 out[rel] = entry
             except OSError:
                 pass

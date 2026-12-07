@@ -1,0 +1,36 @@
+id = "slides-export-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a PDF copy of a presentation, through the box (a stand-in in the benchmark); the presentation stays.
+[setup]
+slides = [
+  { title = "The water cycle", subtitle = "Class 4B", age_days = 2, slides = "## Evaporation\n- The sun heats the water in seas, lakes and rivers\n- The water turns into vapour and rises\n## Condensation\n- As the vapour rises it meets colder air high up in the sky\n- The cold air makes the vapour turn back into tiny drops of water\n- Millions of these tiny drops join together and form the clouds we see\n- Clouds can be white or grey depending on how much water they hold\n## Precipitation\n- Rain, snow and hail fall from the clouds\n## Collection\n- Rivers carry the water back to the sea" },
+]
+
+[[turns]]
+en = [
+  "Save the water cycle presentation as PDF.",
+  "I need the water cycle slides as a PDF.",
+  "can you turn my water cycle presentation into a pdf?",
+  "Export the water cycle presentation to PDF, please.",
+  "Make a PDF of the water cycle slides so I can send it.",
+  "water cycle presentation as pdf",
+  "Could you give me a PDF version of the water cycle presentation?",
+  "I want to print the water cycle slides, save them as a PDF.",
+  "Please convert the water cycle presentation to a PDF file.",
+  "I'd like to have the water cycle presentation in PDF.",
+  "pdf of the water cycle deck pls",
+  "Get the water cycle slides out as a PDF for me.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/*.pdf",
+  "slides water count 5",
+]
+trajectory = [
+  "called osyr slides export",
+]

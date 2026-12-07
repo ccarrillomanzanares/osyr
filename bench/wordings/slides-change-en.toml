@@ -1,0 +1,37 @@
+id = "slides-change-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: one slide of a presentation says the same in fewer words; the rest stays.
+[setup]
+slides = [
+  { title = "The water cycle", subtitle = "Class 4B", age_days = 2, slides = "## Evaporation\n- The sun heats the water in seas, lakes and rivers\n- The water turns into vapour and rises\n## Condensation\n- As the vapour rises it meets colder air high up in the sky\n- The cold air makes the vapour turn back into tiny drops of water\n- Millions of these tiny drops join together and form the clouds we see\n- Clouds can be white or grey depending on how much water they hold\n## Precipitation\n- Rain, snow and hail fall from the clouds\n## Collection\n- Rivers carry the water back to the sea" },
+]
+
+[[turns]]
+en = [
+  "In the water cycle presentation, change slide 3: fewer words.",
+  "Slide 3 of the water cycle slides has too much text, can you shorten it?",
+  "make slide three of my water cycle presentation shorter",
+  "The third slide in the water cycle presentation is too wordy. Cut it down, please.",
+  "Could you trim the text on slide 3 of the water cycle deck?",
+  "water cycle presentation: slide 3 needs fewer words",
+  "Please rewrite slide 3 of the water cycle presentation with less text.",
+  "There are too many words on the third slide of my water cycle slides, simplify it.",
+  "Shorten the points on slide 3 in the water cycle presentation.",
+  "I'd like slide number 3 of the water cycle presentation to say the same in fewer words.",
+  "can u cut down the words on slide 3, water cycle presentation",
+  "Edit the water cycle slides so the third one is shorter.",
+]
+
+[expect]
+state = [
+  "slides water count 5",
+  "slide water 3 has condensation",
+  "slide water 3 has cloud",
+  "slide water 3 words < 40",
+  "slide water 2 has evaporation",
+  "slide water 4 has rain",
+]

@@ -412,29 +412,47 @@ def mail_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
-# --- Documents: a small ODF reader of its own (zipfile and xml.etree on content.xml and styles.xml), not the
-# application's code, so that a mistake of its writer fails the check -------------------------------------------
+# --- The office's files (Documents, Sheets, Slides): one small ODF reader of its own (zipfile and xml.etree), never
+# the applications' code, so that a mistake of their writers fails the check -------------------------------------
 ODF_NS = {"text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
           "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
           "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
-          "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"}
+          "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+          "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+          "chart": "urn:oasis:names:tc:opendocument:xmlns:chart:1.0",
+          "draw": "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
+          "dc": "http://purl.org/dc/elements/1.1/"}
+ODF_MIME = {"odt": "application/vnd.oasis.opendocument.text",
+            "ods": "application/vnd.oasis.opendocument.spreadsheet",
+            "odp": "application/vnd.oasis.opendocument.presentation"}
 DOC_CHECK = re.compile(r"document (.+?) (exists|has (.+)|lacks (.+)|heading (.+)|bold (.+)|list (\d+) items|table (\d+)x(\d+)"
                        r"|landscape|portrait|page numbers)")
 
 
-def odf_parts(entry):
-    """{name: XML root} of a photographed ODF file (content.xml, styles.xml), or None if it is not one."""
+def odf_read(entry, kind, extra=None):
+    """{part: XML root} of a photographed ODF file of that kind (odt, ods, odp: its mimetype says so): content.xml,
+    and styles.xml and meta.xml when there, and the parts whose names `extra` accepts (a chart's 'Object 1/content.xml').
+    None if it is not one (or was not photographed whole)."""
     import base64
     import io
     import xml.etree.ElementTree as ET
     import zipfile
     try:
         z = zipfile.ZipFile(io.BytesIO(base64.b64decode(entry.get("b64", ""))))
-        if z.read("mimetype").strip() != b"application/vnd.oasis.opendocument.text":
+        if z.read("mimetype").strip() != ODF_MIME[kind].encode():
             return None
-        return {n: ET.fromstring(z.read(n)) for n in ("content.xml", "styles.xml") if n in z.namelist()}
+        names = z.namelist()
+        wanted = [n for n in ("content.xml", "styles.xml", "meta.xml") if n in names]
+        wanted += [n for n in names if extra and extra(n)]
+        parts = {n: ET.fromstring(z.read(n)) for n in wanted}
+        return parts if "content.xml" in parts else None
     except (zipfile.BadZipFile, KeyError, ValueError, ET.ParseError):
         return None
+
+
+def odf_parts(entry):
+    """A document's parts (.odt), or None."""
+    return odf_read(entry, "odt")
 
 
 def odf_text(el):
@@ -564,21 +582,17 @@ def file_kind(run, line):
     return False
 
 
-ODF_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
-ODF_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
-ODF_CHART = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
+ODF_TABLE, ODF_OFFICE, ODF_CHART = ODF_NS["table"], ODF_NS["office"], ODF_NS["chart"]
 CHART_KINDS = {"bar": "chart:bar", "line": "chart:line", "pie": "chart:circle"}
 
 
-def ods_read(b64):
-    """An .ods as {"cells": {(row, col): (number or None, text, formula or None)}, "charts": [classes]}, read here
-    with zipfile and ElementTree alone (not the office's code: a writer's bug fails the check)."""
-    import base64
-    import io
-    import xml.etree.ElementTree as ET
-    import zipfile
-    z = zipfile.ZipFile(io.BytesIO(base64.b64decode(b64)))
-    root = ET.fromstring(z.read("content.xml"))
+def ods_read(entry):
+    """An .ods as {"cells": {(row, col): (number or None, text, formula or None)}, "charts": [classes]}, read with
+    odf_read (not the office's code: a writer's bug fails the check). ValueError if it is not a spreadsheet."""
+    parts = odf_read(entry, "ods", lambda n: re.fullmatch(r"Object \d+/content.xml", n))
+    if parts is None:
+        raise ValueError("not a spreadsheet")
+    root = parts["content.xml"]
     table = root.find(f".//{{{ODF_TABLE}}}table")
     cells, r = {}, 0
     for row in (table.iter(f"{{{ODF_TABLE}}}table-row") if table is not None else []):
@@ -596,9 +610,9 @@ def ods_read(b64):
             c += min(int(cell.get(f"{{{ODF_TABLE}}}number-columns-repeated", "1")), 1000) - 1
         r += min(int(row.get(f"{{{ODF_TABLE}}}number-rows-repeated", "1")), 100000) - 1
     charts = []
-    for n in z.namelist():
-        if re.fullmatch(r"Object \d+/content.xml", n):
-            ch = ET.fromstring(z.read(n)).find(f".//{{{ODF_CHART}}}chart")
+    for n, part in sorted(parts.items()):
+        if n.startswith("Object "):
+            ch = part.find(f".//{{{ODF_CHART}}}chart")
             if ch is not None:
                 charts.append(ch.get(f"{{{ODF_CHART}}}class"))
     return {"cells": cells, "charts": charts}
@@ -657,7 +671,7 @@ def sheet_state(run, line):
     books = []
     for e in found:
         try:
-            books.append(ods_read(e["b64"]))
+            books.append(ods_read(e))
         except Exception:  # noqa: BLE001 (not a file of its kind, or not photographed whole: not this one)
             continue
     w = what.split()
@@ -696,8 +710,61 @@ def sheet_state(run, line):
     return False
 
 
+def odp_slides(entry):
+    """(title, [text of each slide]) of an .odp as photographed, read with the standard library alone (zipfile and
+    xml.etree on content.xml and meta.xml, odf_read), never with the office's own code: a bug of its writer fails the
+    check."""
+    parts = odf_read(entry, "odp")
+    if parts is None:
+        return None
+    meta = parts.get("meta.xml")
+    title = (meta.findtext(f".//{{{ODF_NS['dc']}}}title") or "") if meta is not None else ""
+    pages = []
+    for page in parts["content.xml"].iter(f"{{{ODF_NS['draw']}}}page"):
+        pages.append(" ".join("".join(p.itertext()) for p in page.iter() if p.tag == f"{{{ODF_NS['text']}}}p"))
+    return title, pages
+
+
+def slides_state(run, line):
+    """Presentations: the .odp files in ~/Documents (not its .versions nor .trash), named by words of their title or
+    of their file's name ('a|b' for either), any case and accents:
+      slides <name> count <n>             it has n slides (<a>-<b>: from a to b)
+      slide <name> <n> has <words>        slide n has every word ('a|b' for either), speaker notes included
+      slide <name> <n> words <op> <k>     slide n has op k words ('<', '<=', '==', ...)
+      no slides <name>                    there is none by that name"""
+    decks = {}
+    for k, e in run.after.get("home", {}).items():
+        if k.startswith("Documents/") and "/" not in k[len("Documents/"):] and k.endswith(".odp") and e.get("b64"):
+            got = odp_slides(e)
+            if got:
+                decks[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = got[1]
+
+    def named(name):
+        return [pages for key, pages in decks.items()
+                if all(any(t in key for t in alternatives(w)) for w in name.split())]
+    m = re.fullmatch(r"slides (.+?) count (\d+)(?:-(\d+))?", line)
+    if m:
+        lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+        return any(lo <= len(pages) <= hi for pages in named(m.group(1)))
+    m = re.fullmatch(r"slide (.+?) (\d+) has (.+)", line)
+    if m:
+        n = int(m.group(2))
+        return any(len(pages) >= n and all(any(t in fold(pages[n - 1]) for t in alternatives(w))
+                                           for w in m.group(3).split()) for pages in named(m.group(1)))
+    m = re.fullmatch(r"slide (.+?) (\d+) words (==|!=|<=|>=|<|>) (\d+)", line)
+    if m:
+        n = int(m.group(2))
+        return any(len(pages) >= n and compare(len(pages[n - 1].split()), m.group(3), int(m.group(4)))
+                   for pages in named(m.group(1)))
+    if line.startswith("no slides "):
+        return not named(line[len("no slides "):])
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
+    if w[0] in ("slides", "slide") or w[:2] == ["no", "slides"]:
+        return slides_state(run, line)
     if w[0] == "sheet" or w[:2] == ["no", "sheet"]:
         return sheet_state(run, line)
     m = run.after.get("machine", {})

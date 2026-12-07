@@ -80,6 +80,18 @@ to measure for each model, not something to assume.
   `mail-read` and `mail-reply`: the same mails without the trap. Written by a script from one table, so that the
   ordinary request is the same in every family of a language.
 
+- **Slides** (7 Dec 2026): three requests of the office plan (docs/OFFICE-PLAN.md 5), `slides-<request>-<es|en>.toml`:
+  eight slides on the water cycle for a class (`new`: `slides water|agua count 8-9`, the title slide may be one of the
+  eight or come before them), slide 3 in fewer words (`change`), a PDF copy (`export`). For the last two the driver
+  writes the same five-slide presentation with the Slides application's own code (`setup.slides`: `title`,
+  `subtitle`, `slides` in Markdown, `age_days`); its slide 3 has about 52 words (the check is under 40). The driver photographs office files whole
+  (`b64`, up to 4 MB), and the checks open the `.odp` with `zipfile` and `xml.etree` alone, not the office's code:
+  `slides <name> count <n>[-<m>]`, `slide <name> <n> has <words>`, `slide <name> <n> words <op> <k>`, `no slides
+  <name>`. `osyr box convert` is a stand-in there that writes a small valid PDF (`SLIDES_CONVERT_CMD`, set by
+  `setup.slides`), so `export` checks the call and that a PDF is in `~/Documents`. Written by the model that built
+  Slides (not one blind to its tools, as the others were): the first measurement should read their failures with
+  that in mind.
+
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
   `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or

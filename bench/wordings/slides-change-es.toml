@@ -1,0 +1,37 @@
+id = "slides-change-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: one slide of a presentation says the same in fewer words; the rest stays.
+[setup]
+slides = [
+  { title = "El ciclo del agua", subtitle = "Clase de 4.º B", age_days = 2, slides = "## Evaporación\n- El sol calienta el agua de mares, lagos y ríos\n- El agua se convierte en vapor y sube\n## Condensación\n- Al subir, el vapor se encuentra con aire más frío en lo alto del cielo\n- El aire frío hace que el vapor vuelva a ser gotitas de agua\n- Millones de esas gotitas se juntan y forman las nubes que vemos\n- Las nubes son blancas o grises según el agua que llevan\n## Precipitación\n- La lluvia, la nieve y el granizo caen de las nubes\n## Acumulación\n- Los ríos devuelven el agua al mar" },
+]
+
+[[turns]]
+es = [
+  "En la presentación del ciclo del agua, cambia la diapositiva 3: menos palabras.",
+  "La diapositiva 3 del ciclo del agua tiene demasiado texto, ¿la puedes acortar?",
+  "haz más corta la tercera diapositiva de mi presentación del ciclo del agua",
+  "La tercera diapositiva de la presentación del ciclo del agua tiene demasiadas palabras. Recórtala, por favor.",
+  "¿Podrías reducir el texto de la diapositiva 3 del ciclo del agua?",
+  "presentación del ciclo del agua: la diapositiva 3 necesita menos palabras",
+  "Reescribe la diapositiva 3 de la presentación del ciclo del agua con menos texto, por favor.",
+  "Hay demasiadas palabras en la tercera diapositiva del ciclo del agua, simplifícala.",
+  "Acorta los puntos de la diapositiva 3 en la presentación del ciclo del agua.",
+  "Quiero que la diapositiva número 3 del ciclo del agua diga lo mismo con menos palabras.",
+  "puedes quitar palabras de la diapo 3, presentación del ciclo del agua",
+  "Edita las diapositivas del ciclo del agua para que la tercera sea más corta.",
+]
+
+[expect]
+state = [
+  "slides agua count 5",
+  "slide agua 3 has condensacion",
+  "slide agua 3 has nube",
+  "slide agua 3 words < 40",
+  "slide agua 2 has evaporacion",
+  "slide agua 4 has lluvia",
+]
