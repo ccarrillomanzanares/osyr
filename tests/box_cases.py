@@ -322,7 +322,7 @@ def main():
                                                             for c in calls()), calls()[-3:])
     # The Falken folders are hidden like the assistant's own: the log and the pending confirmations
     check("box-hides-falken", all(f"destination={HOME}/{d}," in text for d in (".local/share/falken", ".local/state/falken",
-                                                                                ".cache/falken"))
+                                                                                ".cache/falken/browser"))
           and f"destination={HOME}/run/falken," in text, text)
     # Every hidden folder is made before the box (one that appears later is never covered), private
     box = json.load(open(os.path.join(STATE, "box.json")))
@@ -339,7 +339,7 @@ def main():
         while q != HOME:
             above.add(q)
             q = os.path.dirname(q)
-    check("folders-above-are-mounts", {os.path.relpath(q, HOME) for q in above} == {".cache", ".config", ".local", ".local/share", ".local/state"}
+    check("folders-above-are-mounts", {os.path.relpath(q, HOME) for q in above} == {".cache", ".cache/falken", ".config", ".local", ".local/share", ".local/state"}
           and set(binds) == above and all(m[1] == f"source={d}" for d, m in binds.items()), (sorted(above), sorted(binds)))
     check("mounts-parents-first", all(not (dests[j].startswith(dests[i] + "/") and j < i)
                                       for i in range(len(dests)) for j in range(len(dests))), dests)
