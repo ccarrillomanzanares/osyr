@@ -321,8 +321,8 @@ the assistant's own echo) cannot say yes.
 
 What is heard in conversation mode is not taken for the person's own words (review of 7 Dec 2026): the microphone
 hears a video, music, a podcast, another person in the room, or OSYR's own voice reading a hostile mail. A heard
-utterance is answered like a question, but (`turn(heard=True)` in `osyr-chat`) the turn starts tainted, as if it
-had read outside content (1.2, F.5: what would then ask asks), no saved "always" counts in it (`saved_rules()`:
+utterance is answered like a question, but (`Agent.turn(heard=True)` in the agent's core, `osyr/agent/core.py`) the turn starts tainted, as if it
+had read outside content (1.2, F.5: what would then ask asks), no saved "always" counts in it (`Agent.saved_rules()`:
 shell, files, osyr commands, an application's data to a remote provider, the handover), heard text is never a
 chat command (a leading `/` is dropped and the words go to the model), and its words are not added to what the
 person said or typed: an

@@ -576,8 +576,8 @@ def turn_cases():
         replies = [("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "net status"})}]),
                    ("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "audio status"})}]),
                    ("Listo.", [])]
-        chat.complete = lambda messages, sess: replies.pop(0)
-        chat._run_tool = lambda call, args, sess: (time.sleep(0.3), json.dumps({"ok": True, "data": {}}))[1]
+        chat.AGENT.complete = lambda messages, sess: replies.pop(0)
+        chat.AGENT._run_tool = lambda call, args, sess: (time.sleep(0.3), json.dumps({"ok": True, "data": {}}))[1]
         sess = session({"local": True, "name": "local"})
         sess.tools = True
         messages = [{"role": "system", "content": "s"}]
@@ -591,7 +591,7 @@ def turn_cases():
         t = fake_talk("en")
         chat.TALK = t
         replies[:] = [("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "net status"})}]), ("Done.", [])]
-        chat._run_tool = lambda call, args, sess: json.dumps({"ok": True, "data": {}})
+        chat.AGENT._run_tool = lambda call, args, sess: json.dumps({"ok": True, "data": {}})
         with contextlib.redirect_stdout(io.StringIO()):
             chat.turn([{"role": "system", "content": "s"}], sess, "wifi?", spoken_lang="en")
         check("turn-fast-tool-no-cue", "One moment." not in [x[0] for x in t.speaker.said], t.speaker.said)
@@ -603,12 +603,12 @@ def turn_cases():
         def model(messages, sess):
             asked.append(1)
             return ("", [{"id": "", "name": "osyr", "arguments": json.dumps({"command": "net status"})}])
-        chat.complete = model
+        chat.AGENT.complete = model
 
         def slow(call, args, sess):
             t.barge_in()
             return json.dumps({"ok": True, "data": {}})
-        chat._run_tool = slow
+        chat.AGENT._run_tool = slow
         messages = [{"role": "system", "content": "s"}]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -617,12 +617,12 @@ def turn_cases():
         check("turn-barge-in-keeps-a-valid-conversation", messages[-1]["role"] == "assistant" and
               messages[-2]["role"] == "tool", [m["role"] for m in messages])
         # the next turn starts clean
-        chat.complete = lambda messages, sess: ("Vale.", [])
+        chat.AGENT.complete = lambda messages, sess: ("Vale.", [])
         with contextlib.redirect_stdout(io.StringIO()):
             chat.turn(messages, sess, "otra cosa", spoken_lang="es")
         check("turn-next-after-barge-in-runs", messages[-1]["content"] == "Vale.", messages[-1])
     finally:
-        chat.complete, chat._run_tool, talk.CUE_AFTER = complete, run_tool, 2.5
+        chat.AGENT.complete, chat.AGENT._run_tool, talk.CUE_AFTER = complete, run_tool, 2.5
         chat.TALK = None
     # A question that needs a yes: read aloud with how to answer, by key only, listening paused
     t = fake_talk("es")
@@ -1050,14 +1050,14 @@ def review_cases():
         t.feed("Hola.")
         t.flush()
         return "Hola.", []
-    chat.complete = model
+    chat.AGENT.complete = model
     sess = session({"local": False, "name": "claude"})
     sess.ctx.trim = lambda messages, force=False: force
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             chat.turn([{"role": "system", "content": "s"}], sess, "hola", spoken_lang="es")
     finally:
-        chat.complete = complete
+        chat.AGENT.complete = complete
         chat.TALK = None
     said = [x[0] for x in t.speaker.said]
     check("turn-retry-drops-the-half-sentence", said == ["Hola."], said)

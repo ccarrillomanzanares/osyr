@@ -12,7 +12,6 @@ worked out when it is added:
 The chat trims the conversation to that context and, if the server still
 rejects it as too long, trims and retries.
 """
-import getpass
 import json
 import os
 import ssl
@@ -306,6 +305,7 @@ def add(args):
             return fail("AI_NEEDS_KEY", f"Run it in a terminal (it asks for the key), or use: osyr ai pair "
                         f"(or --no-key if {args.url} has none).",
                         text="The provider needs an API key.")
+        import getpass  # (here, not at the top: the agent's core imports this module without a terminal)
         key = getpass.getpass("API key (empty for none): ").strip()
     if key:
         p["api_key"] = key

@@ -938,7 +938,7 @@ class Talk:
 
     def barge_in(self):
         """The person speaks over the assistant: its voice stops now; the answer being written
-        stops at its next piece (complete() asks interrupted())."""
+        stops at its next piece (feed() raises BargeIn; the agent's core asks the UI's interrupted() between steps)."""
         if self.speaker:
             self.speaker.cut()
         self.barged.set()
