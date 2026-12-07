@@ -12,6 +12,7 @@
 ### fixes
 - Voice conversation could show `● TALK` and hear nothing, because it listened to the speakers' output instead of the microphone.
 - The apps part of the problem report was lost on a computer with the browser open.
+- The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.
 
 ## v0.42.0 — 2026-12-07
 ### new
