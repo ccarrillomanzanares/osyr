@@ -215,6 +215,12 @@ def tools():
                                                   "hint": "It may be in a note: notes_find."}
     chat._run_tool({"name": "agenda_find"}, {"words": "dentist"}, sess)
     check("named: a hint naming notes_find opens the notes", "notes" in sess.open_apps, sess.open_apps)
+    sess = types.SimpleNamespace(open_apps=set(), cwd=HOME)
+    chat.run_osyr_args = lambda args, s=None, text=None: {"ok": True, "code": "OK", "hint": None,
+                                                         "data": {"files": [{"path": "~/Notes/shopping.md"}]}}
+    out = chat._run_tool({"name": "files_find"}, {"words": "shopping"}, sess)
+    check("named: a file in ~/Notes points to the notes and opens them",
+          "notes" in sess.open_apps and "notes_show" in out, out)
     agenda_add = next(d for d in chat.APP_GROUPS["agenda"] if d["function"]["name"] == "agenda_add")
     check("descriptions name the model's tools", "agenda_change" in agenda_add["function"]["description"]
           and "agenda.change" not in agenda_add["function"]["description"], agenda_add["function"]["description"])

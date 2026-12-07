@@ -618,7 +618,27 @@ def run_files(name, values, sess):
         args += ["--", *str(given["words"]).split()]
     elif "path" in given:
         args += ["--", str(given["path"])]
-    return run_osyr_args(args, sess)
+    return app_folder_hint(run_osyr_args(args, sess))
+
+
+# The folders where the applications keep what they keep: a files tool that lands in one is pointed to
+# the application (run mp1, 7 Dec: "enséñame la lista de la compra" was found and read as a file, and the
+# note was never shown; under the named form the notes tools were not even given until then)
+APP_FOLDERS = {"notes": ("~/Notes/", "notes.show puts a note on the screen, notes.get reads it"),
+               "agenda": ("~/Calendar/", "agenda.list and agenda.find read the agenda"),
+               "music": ("~/Music/", "music.find and music.play"),
+               "photos": ("~/Pictures/", "photos.find and photos.show")}
+
+
+def app_folder_hint(res):
+    if not isinstance(res, dict) or res.get("hint") or not APP_TOOLS:
+        return res
+    text = json.dumps(res.get("data"), ensure_ascii=False)
+    for app, (folder, use) in APP_FOLDERS.items():
+        if folder in text and any(v[0] == app for v in APP_TOOLS.values()):
+            res["hint"] = tool_names(f"These are kept by the {app} application: {use}. Use it, not the files tools.")
+            break
+    return res
 
 
 TOOLS[1:1] = APPLICATION_TOOLS + FILE_TOOL_DEFS + ([SHELL_TOOL] if SHELL else []) + (WRITE_TOOLS if WRITE else [])
