@@ -120,6 +120,19 @@ One application or two is decided when it is written (they share the way they fi
   learns to draw an image, scaled by ffmpeg, which is in the image. This is a change to the Falken reference host,
   so it goes into the Falken repository too.
 
+**Measured (run mp1, 7 Dec 2026, Lambda, form A named; tree 3d72e09).** Wordings, 52 families × 12:
+
+| Model | All wordings | Music and Photos | Weakest |
+| --- | --- | --- | --- |
+| Qwen3.5-4B | 541/624 (87 %) | 174/192 | notes-hide-es 0/12, music-next-es 7, music-playlist-es 7, notes-find-en 7, agenda-remind 8+8, notes-show 8+8 |
+| Qwen4-35B-A3B | 580/624 (93 %) | 160/192 | photos-show-es 5/12, music-next-en 5, music-next-es 6, photos-show-en 8, music-now-en 8 |
+
+The 4B's other families (ab1 vs mp1): 391/520 against 393. Thirteen of the 4B's failures were conversations ended
+by an HTTP 400 after a `look` its server could not answer (since fixed: `look` is offered only where vision is
+configured, and a refused request after tool results keeps the conversation). Fixed after the run, not measured yet:
+notes-hide-es (a note found with the files tools now points to the notes application), the texts for next/skip,
+playlists, reminders before an appointment and "show me" (Falken 4dc25c4).
+
 ## Mail (last: the most risk)
 
 - **What it does.** Read, search, summarise, answer and write mail ("what did Ana send me?", "answer that I'll be
