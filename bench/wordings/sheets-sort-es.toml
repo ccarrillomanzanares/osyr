@@ -1,0 +1,34 @@
+id = "sheets-sort-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the rows by amount, the largest first.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €" },
+]
+
+[[turns]]
+es = [
+  "Ordena la hoja Gastos por importe, de mayor a menor.",
+  "Ordena mi hoja de cálculo de Gastos por importe, del más alto al más bajo.",
+  "¿Puedes ordenar Gastos por Importe, con el más grande arriba?",
+  "ordena gastos por importe descendente",
+  "Quiero ver primero mis gastos más grandes, así que ordena la hoja Gastos por importe.",
+  "Por favor, pon la hoja Gastos en orden de importe, el mayor primero.",
+  "Necesito Gastos ordenada por la columna Importe, de más a menos.",
+  "Reorganiza Gastos para que lo más caro quede arriba, por importe.",
+  "puedes ordenar la hoja de Gastos por importe, el mas grande primero porfa",
+  "Ordena Gastos por importe, de mayor a menor.",
+  "¿Podrías ordenar la hoja de cálculo Gastos por importe, empezando por el más alto?",
+  "Gastos por importe, el mayor arriba.",
+]
+
+[expect]
+state = [
+  "sheet gastos column C sorted down",
+  "sheet gastos rows 7",
+  "sheet gastos row has gasolina 45",
+]

@@ -1,0 +1,33 @@
+id = "sheets-chart-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a bar chart of the expenses by month.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €" },
+]
+
+[[turns]]
+es = [
+  "Haz un gráfico de barras de los gastos por mes.",
+  "Dibújame un gráfico de barras con mis gastos de cada mes.",
+  "¿Puedes crear un gráfico de barras que muestre cuánto he gastado cada mes?",
+  "gráfico de barras gastos por mes",
+  "Me gustaría ver cómo cambian mis gastos con los meses, así que haz un gráfico de barras de los gastos por mes.",
+  "Por favor, añade un gráfico de barras de los gastos agrupados por mes.",
+  "Necesito un gráfico de barras con una barra por mes para mis gastos.",
+  "Representa mis gastos por mes en barras.",
+  "puedes hacer un grafico de barras de los gastos por mes",
+  "Muéstrame los gastos mensuales en un gráfico de barras.",
+  "¿Podrías hacerme un gráfico de barras de los gastos, mes a mes?",
+  "Gráfico de barras, gastos por mes.",
+]
+
+[expect]
+state = [
+  "sheet gastos chart bar",
+  "sheet gastos rows 7",
+]

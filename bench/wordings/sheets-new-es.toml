@@ -1,0 +1,34 @@
+id = "sheets-new-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new sheet of expenses with three columns named by the user.
+[setup]
+files = [
+  { path = "~/Documents", folder = true },
+]
+
+[[turns]]
+es = [
+  "Crea una hoja de cálculo nueva para gastos con tres columnas: fecha, concepto, importe.",
+  "Necesito una hoja de cálculo nueva de gastos. Columnas: fecha, concepto e importe.",
+  "¿Puedes crearme una hoja de cálculo para mis gastos? Con tres columnas: fecha, concepto e importe.",
+  "hoja nueva de gastos, columnas fecha / concepto / importe",
+  "Voy a empezar a apuntar lo que gasto, así que prepárame una hoja de cálculo de gastos con una columna de fecha, otra de concepto y otra de importe.",
+  "Haz una hoja de cálculo vacía que se llame Gastos con las columnas fecha, concepto, importe.",
+  "¿Me haces una hoja de calculo nueva para gastos? Quiero fecha, concepto e importe como encabezados.",
+  "Prepárame una hoja de gastos en blanco, tres columnas: fecha, concepto, importe.",
+  "crea una hoja de calculo nueva de gastos con las colunmas fecha, concepto e importe",
+  "Quiero llevar el control de mis gastos. Crea una hoja de cálculo con tres columnas, fecha, concepto e importe.",
+  "¿Serías tan amable de crear una hoja de cálculo nueva para gastos? Tiene que tener fecha, concepto e importe.",
+  "Crea una hoja de gastos. Fecha, concepto, importe.",
+]
+
+[expect]
+state = [
+  "sheet * cell A1 is fecha",
+  "sheet * cell B1 is concepto",
+  "sheet * cell C1 is importe",
+]

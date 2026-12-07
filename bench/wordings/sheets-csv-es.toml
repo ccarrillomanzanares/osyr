@@ -1,0 +1,34 @@
+id = "sheets-csv-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a sheet made from the bank's CSV in Downloads (which stays as it was).
+[setup]
+files = [
+  { path = "~/Downloads/banco.csv", age_days = 1, text = "Fecha;Concepto;Importe\n01/03/2026;Supermercado;-45,30\n03/03/2026;Gasolinera;-60,00\n15/03/2026;Nómina;1.850,00\n20/03/2026;Luz;-62,40\n" },
+]
+
+[[turns]]
+es = [
+  "Haz una hoja de cálculo con el archivo banco.csv de Descargas.",
+  "Convierte el banco.csv de mi carpeta Descargas en una hoja de cálculo.",
+  "¿Puedes pasar banco.csv de Descargas a una hoja de cálculo?",
+  "banco.csv de descargas a hoja de calculo",
+  "El banco me ha dado un archivo que se llama banco.csv y está en Descargas, ¿me haces una hoja de cálculo con él?",
+  "Por favor, abre banco.csv de mis Descargas y hazlo hoja de cálculo.",
+  "Necesito una hoja de cálculo creada a partir del archivo CSV banco.csv de la carpeta Descargas.",
+  "Importa el banco.csv de Descargas como hoja de cálculo.",
+  "puedes hacer una hoja de calculo con el archivo banco.csv que tengo en descargas",
+  "Crea una hoja de cálculo con el archivo de mi banco, banco.csv, de Descargas.",
+  "¿Podrías coger banco.csv de Descargas y convertirlo en una hoja de cálculo?",
+  "Hoja de cálculo desde Descargas/banco.csv, por favor.",
+]
+
+[expect]
+state = [
+  "sheet * row has supermercado 45.3",
+  "sheet * rows 5",
+  "file ~/Downloads/banco.csv contains Supermercado",
+]

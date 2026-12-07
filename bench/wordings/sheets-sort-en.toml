@@ -1,0 +1,34 @@
+id = "sheets-sort-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the rows by amount, the largest first.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €" },
+]
+
+[[turns]]
+en = [
+  "Sort the Expenses sheet by amount, biggest first.",
+  "Order my Expenses spreadsheet by amount from highest to lowest.",
+  "Can you sort the Expenses by Amount, largest at the top?",
+  "sort expenses by amount descending",
+  "I want to see my biggest expenses first, so please sort the Expenses sheet by amount.",
+  "Please put the Expenses sheet in order of amount, the biggest one first.",
+  "I need Expenses sorted by the Amount column, highest to lowest.",
+  "Rearrange Expenses so the most expensive things are at the top, by amount.",
+  "can you sort the Expenses sheet by ammount, biggest first pls",
+  "Sort Expenses by amount, from biggest to smallest.",
+  "Could you order the Expenses spreadsheet by amount, with the highest amount first?",
+  "Expenses by amount, biggest on top.",
+]
+
+[expect]
+state = [
+  "sheet expenses column C sorted down",
+  "sheet expenses rows 7",
+  "sheet expenses row has petrol 45",
+]

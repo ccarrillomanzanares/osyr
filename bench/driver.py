@@ -83,6 +83,8 @@ def setup(variant):
         start_mail(s["mail"])
     if s.get("documents"):
         write_documents(s["documents"])
+    if s.get("sheets"):
+        write_sheets(s["sheets"])
     if s.get("chats"):
         write_chats(s["chats"])
     if s.get("web"):
@@ -360,6 +362,16 @@ def documents_app():
     import importlib.util
     apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
     spec = importlib.util.spec_from_file_location("bench_docodf", os.path.join(apps, "documents", "docodf.py"))
+
+
+def sheets_app():
+    """The Sheets application of the image (or of the tree the session binds over it)."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    spec = importlib.util.spec_from_file_location("bench_sheets_app", os.path.join(apps, "sheets", "sheets_app.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -411,6 +423,29 @@ def write_documents(docs):
             out.write(data)
 
 
+def write_sheets(sheets):
+    """~/Documents/<title>.ods for each {title, columns, rows, total?}, made by the Sheets application itself (rows:
+    one per line, values separated by |; total: a total row under them), so that they are its own files."""
+    app = sheets_app()
+    for sh in sheets:
+        r = app.new(sh["title"], columns=sh.get("columns", ""), rows=sh.get("rows", ""))
+        if not getattr(r, "ok", False):
+            print("sheet not made:", sh["title"], getattr(r, "hint", r), file=sys.stderr)
+            continue
+        if sh.get("total"):
+            app.total(sh["title"])
+        # the version a total left is not part of the family's start
+        versions = os.path.join(app.versions_dir(), app.file_name(sh["title"]))
+        if os.path.isdir(versions):
+            for f in os.listdir(versions):
+                os.remove(os.path.join(versions, f))
+            os.rmdir(versions)
+
+
+# The office's files are zips: kept whole (base64) in the photograph, so that bench/verify.py can read their cells
+OFFICE_FILES = (".ods", ".odt", ".odp", ".xlsx", ".docx", ".pptx")
+
+
 def tree(root, skip=()):
     """{relative path: {"size", "sha", "text"?} or {"dir": True}} under root."""
     out = {}
@@ -445,7 +480,8 @@ def tree(root, skip=()):
                     try:
                         entry["text"] = data.decode()
                     except UnicodeDecodeError:
-                        pass
+                        if name.lower().endswith(OFFICE_FILES):
+                            entry["b64"] = base64.b64encode(data).decode()
                 out[rel] = entry
             except OSError:
                 pass

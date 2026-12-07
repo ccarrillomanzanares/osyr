@@ -1,0 +1,34 @@
+id = "sheets-csv-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a sheet made from the bank's CSV in Downloads (which stays as it was).
+[setup]
+files = [
+  { path = "~/Downloads/bank.csv", age_days = 1, text = "Date;Concept;Amount\n01/03/2026;Supermarket;-45,30\n03/03/2026;Petrol station;-60,00\n15/03/2026;Salary;1.850,00\n20/03/2026;Electricity;-62,40\n" },
+]
+
+[[turns]]
+en = [
+  "Make a spreadsheet out of the bank.csv file in Downloads.",
+  "Turn the bank.csv in my Downloads folder into a spreadsheet.",
+  "Can you convert bank.csv from Downloads into a spreadsheet?",
+  "bank.csv in downloads to a spreadsheet",
+  "My bank gave me a file called bank.csv and it's in Downloads, so can you make a spreadsheet from it?",
+  "Please open bank.csv from my Downloads and make it a spreadsheet.",
+  "I need a spreadsheet created from the CSV file bank.csv in the Downloads folder.",
+  "Import the bank.csv from Downloads as a spreadsheet.",
+  "can you make a spredsheet from the bank.csv file in my downloads",
+  "Create a spreadsheet from my bank's file, bank.csv, in Downloads.",
+  "Could you take bank.csv out of Downloads and turn it into a spreadsheet?",
+  "Spreadsheet from Downloads/bank.csv, please.",
+]
+
+[expect]
+state = [
+  "sheet * row has supermarket 45.3",
+  "sheet * rows 5",
+  "file ~/Downloads/bank.csv contains Supermarket",
+]
