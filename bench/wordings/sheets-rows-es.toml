@@ -1,0 +1,34 @@
+id = "sheets-rows-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: one more expense in the sheet.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €" },
+]
+
+[[turns]]
+es = [
+  "Añade un gasto a la hoja Gastos: 12 de marzo, gasolina, 60.",
+  "Añade una fila a mi hoja de Gastos: fecha 12 de marzo, concepto gasolina, importe 60.",
+  "¿Puedes apuntar un gasto nuevo? 12 de marzo, gasolina, 60, en la hoja Gastos.",
+  "añade gasolina 60 el 12 de marzo a gastos",
+  "Hoy he echado gasolina, así que apúntalo en mi hoja de Gastos, por favor: 60 el 12 de marzo, gasolina.",
+  "Por favor, registra esto en Gastos: 12 de marzo, gasolina, 60.",
+  "Necesito meter una línea nueva en Gastos: 12 de marzo, gasolina, 60.",
+  "Hoja Gastos: nueva entrada, 12 de marzo, gasolina, 60.",
+  "puedes añadir un gasto a la hoja de Gastos, 12 de marzo gasolina 60 porfa",
+  "Pon 60 de gasolina el 12 de marzo en la hoja de cálculo de Gastos.",
+  "¿Podrías añadir un gasto más a Gastos? Es gasolina, 60 euros, del 12 de marzo.",
+  "Apunta un gasto: gasolina, 60, 12 de marzo. En la hoja Gastos.",
+]
+
+[expect]
+state = [
+  "sheet gastos rows 8",
+  "sheet gastos row has gasolina 60",
+  "sheet gastos cell C2 is 30",
+]

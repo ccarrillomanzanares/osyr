@@ -1,0 +1,33 @@
+id = "sheets-chart-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a bar chart of the expenses by month.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €" },
+]
+
+[[turns]]
+en = [
+  "Make a bar chart of the expenses by month.",
+  "Draw me a bar chart of my expenses per month.",
+  "Can you create a bar chart showing how much I spent each month?",
+  "bar chart expenses by month",
+  "I'd like to see how my spending changes over the months, so please make a bar chart of the expenses by month.",
+  "Please add a bar chart of expenses grouped by month.",
+  "I need a bar chart with one bar per month for my expenses.",
+  "Chart my expenses by month as bars.",
+  "can you make a bar chat of the expenses per month",
+  "Show my monthly expenses as a bar chart.",
+  "Could you make me a bar chart of the expenses, month by month?",
+  "Bar chart, expenses by month.",
+]
+
+[expect]
+state = [
+  "sheet expenses chart bar",
+  "sheet expenses rows 7",
+]

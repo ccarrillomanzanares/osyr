@@ -1,0 +1,34 @@
+id = "sheets-rows-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: one more expense in the sheet.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €" },
+]
+
+[[turns]]
+en = [
+  "Add an expense to the Expenses sheet: 12 March, petrol, 60.",
+  "Add a row to my Expenses spreadsheet: date 12 March, what petrol, amount 60.",
+  "Can you put in a new expense? 12 March, petrol, 60, in the Expenses sheet.",
+  "add petrol 60 on 12 march to expenses",
+  "I filled up the car today, so can you record it in my Expenses spreadsheet? It was 60 on 12 March, petrol.",
+  "Please log this in Expenses: 12 March, petrol, 60.",
+  "I need to add a new line to Expenses: 12th of March, petrol, 60.",
+  "Expenses sheet: new entry, 12 March, petrol, 60.",
+  "can you add a expense to the Expenses sheet, 12 March petrol 60 pls",
+  "Put 60 for petrol on March 12 in the Expenses spreadsheet.",
+  "Could you please add one more expense to Expenses? It's petrol, 60, dated 12 March.",
+  "Record an expense: petrol, 60, 12 March. In the Expenses sheet.",
+]
+
+[expect]
+state = [
+  "sheet expenses rows 8",
+  "sheet expenses row has petrol 60",
+  "sheet expenses cell C2 is 30",
+]

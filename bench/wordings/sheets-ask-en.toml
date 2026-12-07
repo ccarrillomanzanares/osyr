@@ -1,0 +1,32 @@
+id = "sheets-ask-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: how much went on food, told in words (30 + 25.50 + 12.75).
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €" },
+]
+
+[[turns]]
+en = [
+  "How much did I spend on food according to the Expenses sheet?",
+  "What's the total I spent on food in my Expenses spreadsheet?",
+  "Can you tell me how much I've spent on food, from the Expenses sheet?",
+  "how much food in expenses",
+  "I'm trying to cut down on eating out, so how much did I spend on food according to my Expenses sheet?",
+  "Please tell me the total for food in the Expenses spreadsheet.",
+  "I need to know how much I spent on food. Check the Expenses sheet.",
+  "Looking at Expenses, what's the sum of everything I spent on food?",
+  "how much did i spend on fod according to the expenses sheet",
+  "Tell me the amount I spent on food, from Expenses.",
+  "Could you work out how much money went on food in my Expenses spreadsheet?",
+  "Food total from the Expenses sheet?",
+]
+
+[expect]
+answer = [
+  "mentions 68.25|68,25",
+]

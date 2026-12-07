@@ -1,0 +1,34 @@
+id = "sheets-total-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a total under the amounts.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €" },
+]
+
+[[turns]]
+en = [
+  "Put a total at the bottom of the Expenses sheet.",
+  "Add a total at the end of the Expenses spreadsheet, the sum of the amounts.",
+  "Can you add up the Amount column at the bottom of Expenses?",
+  "total at the bottom of expenses",
+  "I want to see how much I've spent overall, so please add a total row under the Amount column in my Expenses sheet.",
+  "Please add a line at the bottom of Expenses with the total of all the amounts.",
+  "I need a total on the Expenses sheet, at the bottom, adding up everything in Amount.",
+  "Sum up the amounts in Expenses and put the result at the bottom.",
+  "can you put a totall at the bottom of the Expenses sheet",
+  "Add a total row to the Expenses spreadsheet.",
+  "Could you add the total of the Amount column underneath the last expense in Expenses?",
+  "Total at the bottom of Expenses, please.",
+]
+
+[expect]
+state = [
+  "sheet expenses total 184.65",
+  "sheet expenses rows 8",
+  "sheet expenses cell C7 is 12.75",
+]

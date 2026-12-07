@@ -1,0 +1,34 @@
+id = "sheets-total-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a total under the amounts.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €" },
+]
+
+[[turns]]
+es = [
+  "Pon un total al final de la hoja Gastos.",
+  "Añade un total al final de la hoja de cálculo de Gastos, la suma de los importes.",
+  "¿Puedes sumar la columna Importe al final de Gastos?",
+  "total al final de gastos",
+  "Quiero ver cuánto he gastado en total, así que añade una fila de total debajo de la columna Importe en mi hoja de Gastos.",
+  "Por favor, añade una línea al final de Gastos con el total de todos los importes.",
+  "Necesito un total en la hoja Gastos, abajo del todo, sumando todo lo de Importe.",
+  "Suma los importes de Gastos y pon el resultado al final.",
+  "puedes poner un total al final de la hoja de Gastos",
+  "Añade una fila de total a la hoja de cálculo Gastos.",
+  "¿Podrías poner el total de la columna Importe debajo del último gasto de Gastos?",
+  "Total abajo en Gastos, por favor.",
+]
+
+[expect]
+state = [
+  "sheet gastos total 184.65",
+  "sheet gastos rows 8",
+  "sheet gastos cell C7 is 12.75",
+]

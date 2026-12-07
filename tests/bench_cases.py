@@ -904,6 +904,70 @@ def photos(tmp):
         driver.HOME = old_home
 
 
+def sheets(tmp):
+    """A family's sheets written at the start (driver.py, made by the Sheets application itself), photographed whole
+    (base64: they are zips) and the checks of the end (verify.py), which read the cells with their own small reader."""
+    import driver
+    home = os.path.join(tmp, "sheetshome")
+    os.makedirs(home)
+    saved = {k: os.environ.get(k) for k in ("HOME", "FALKEN_APPS", "SHEETS_DIR")}
+    old_home = driver.HOME
+    driver.HOME = home
+    os.environ.pop("SHEETS_DIR", None)
+    os.environ.update(HOME=home,
+                      FALKEN_APPS=os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps"))
+    try:
+        driver.setup({"setup": {"sheets": [
+            {"title": "Gastos", "columns": "Fecha, Concepto, Importe",
+             "rows": "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n14 febrero 2026 | comida | 25,50 €"},
+            {"title": "Budget", "columns": "Month, Income", "rows": "Jan | 1200\nFeb | 1300", "total": True}]}})
+        path = os.path.join(home, "Documents", "Gastos.ods")
+        check("sheets-setup-file", os.path.exists(path))
+        check("sheets-setup-no-versions-of-the-start",
+              not os.path.exists(os.path.join(home, "Documents", ".versions", "Budget.ods")))
+        photo = driver.tree(home)
+        check("sheets-photographed-whole", "b64" in photo.get("Documents/Gastos.ods", {}), photo.get("Documents/Gastos.ods"))
+
+        def run_of(files):
+            p = {"now": time.time(), "home": files}
+            return verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], p, p))
+        run = run_of(photo)
+        for line, want in (("sheet gastos exists", True), ("sheet * exists", True), ("no sheet gastos", False),
+                           ("no sheet expenses", True), ("sheet gastos cell A1 is fecha", True),
+                           ("sheet gastos cell C3 is 45", True), ("sheet gastos cell C3 is 45.01", False),
+                           ("sheet gastos cell A2 is 2026-01-05", True), ("sheet gastos rows 4", True),
+                           ("sheet gastos rows 5", False), ("sheet gastos row has gasolina 45", True),
+                           ("sheet gastos row has gasolina 30", False), ("sheet gastos row has gasolina|petrol", True),
+                           ("sheet gastos column C sorted", False), ("sheet gastos column A sorted", True),
+                           ("sheet gastos chart bar", False), ("sheet budget total 2500", True),
+                           ("sheet budget total 2400", False), ("sheet budget formula B4", True),
+                           ("sheet budget formula B3", False), ("sheet * row has income", True)):
+            check(f"state {'' if want else 'not '}{line}", verify.state(run, line) is want, line)
+        app = driver.sheets_app()
+        app.sort_rows("gastos", "importe", descending=True)
+        app.chart("gastos", "bar")
+        run = run_of(driver.tree(home))
+        check("state sheet gastos column C sorted down", verify.state(run, "sheet gastos column C sorted down") is True)
+        check("state sheet gastos chart bar", verify.state(run, "sheet gastos chart bar") is True)
+        check("state not sheet gastos chart pie", verify.state(run, "sheet gastos chart pie") is False)
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("sheets-")]
+        check("sheets-wordings-fourteen-families-of-twelve", len(fams) == 14 and all(
+            len(families.variants(f, 12)) == 12 for f in fams), len(fams))
+        for bad in ("sheet gastos banana", "sheet gastos chart donut", "sheet gastos cell 12 is 3"):
+            try:
+                verify.state(run, bad)
+                check(f"sheets-bad-line-is-the-family's-fault: {bad}", False)
+            except verify.BadAssertion:
+                pass
+    finally:
+        driver.HOME = old_home
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def chat_failures(tmp):
     """Earlier conversations written at the start (driver.py, setup.chats) are what 'osyr memory chats' reads, and
     the checks of the families made from the failures of 7 Dec 2026 tell a right conversation from a wrong one."""
@@ -961,6 +1025,7 @@ def main():
         agenda(tmp)
         music(tmp)
         photos(tmp)
+        sheets(tmp)
         chat_failures(tmp)
         judging(vs)
         real_mode(tmp)

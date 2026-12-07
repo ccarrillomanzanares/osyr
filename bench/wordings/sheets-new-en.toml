@@ -1,0 +1,34 @@
+id = "sheets-new-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new sheet of expenses with three columns named by the user.
+[setup]
+files = [
+  { path = "~/Documents", folder = true },
+]
+
+[[turns]]
+en = [
+  "Make a new spreadsheet for expenses with three columns: date, what, amount.",
+  "I need a new expenses spreadsheet. Columns: date, what, amount.",
+  "Can you create a spreadsheet for my expenses? Three columns please: date, what and amount.",
+  "new expenses sheet, columns date / what / amount",
+  "I'm starting to track what I spend, so could you set up a fresh expenses spreadsheet with a date column, a what column and an amount column?",
+  "Please create an empty spreadsheet called Expenses with the columns date, what, amount.",
+  "Can I get a new spreadsheet for expenses? I want date, what and amount as the headings.",
+  "Set me up a blank expenses spreadsheet, three columns: date, what, amount.",
+  "make a new expnses spreadsheet with colums date, what, amount",
+  "I want to keep track of my expenses. Create a spreadsheet with three columns, date, what and amount.",
+  "Would you mind making a new spreadsheet for expenses? It should have date, what and amount.",
+  "Create an expenses spreadsheet. Date, what, amount.",
+]
+
+[expect]
+state = [
+  "sheet * cell A1 is date",
+  "sheet * cell B1 is what",
+  "sheet * cell C1 is amount",
+]

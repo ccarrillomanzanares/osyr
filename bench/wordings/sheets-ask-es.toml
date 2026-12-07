@@ -1,0 +1,32 @@
+id = "sheets-ask-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: how much went on food, told in words (30 + 25.50 + 12.75).
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €" },
+]
+
+[[turns]]
+es = [
+  "¿Cuánto he gastado en comida según la hoja Gastos?",
+  "¿Cuál es el total que he gastado en comida en mi hoja de cálculo de Gastos?",
+  "¿Me puedes decir cuánto llevo gastado en comida, según la hoja de Gastos?",
+  "cuanto en comida en gastos",
+  "Estoy intentando gastar menos en comer fuera, así que ¿cuánto he gastado en comida según mi hoja de Gastos?",
+  "Dime, por favor, el total de comida en la hoja de cálculo Gastos.",
+  "Necesito saber cuánto he gastado en comida. Mira la hoja Gastos.",
+  "Mirando Gastos, ¿cuánto suma todo lo que he gastado en comida?",
+  "cuanto he gastado en comda segun la hoja de gastos",
+  "Dime el importe que he gastado en comida, de la hoja Gastos.",
+  "¿Podrías calcular cuánto dinero se ha ido en comida en mi hoja de cálculo de Gastos?",
+  "¿Total de comida en la hoja Gastos?",
+]
+
+[expect]
+answer = [
+  "mentions 68.25|68,25",
+]

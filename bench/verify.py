@@ -332,8 +332,142 @@ def album_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+ODF_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+ODF_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ODF_CHART = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
+CHART_KINDS = {"bar": "chart:bar", "line": "chart:line", "pie": "chart:circle"}
+
+
+def ods_read(b64):
+    """An .ods as {"cells": {(row, col): (number or None, text, formula or None)}, "charts": [classes]}, read here
+    with zipfile and ElementTree alone (not the office's code: a writer's bug fails the check)."""
+    import base64
+    import io
+    import xml.etree.ElementTree as ET
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(base64.b64decode(b64)))
+    root = ET.fromstring(z.read("content.xml"))
+    table = root.find(f".//{{{ODF_TABLE}}}table")
+    cells, r = {}, 0
+    for row in (table.iter(f"{{{ODF_TABLE}}}table-row") if table is not None else []):
+        r += 1
+        c = 0
+        for cell in row:
+            c += 1
+            vt = cell.get(f"{{{ODF_OFFICE}}}value-type")
+            if vt:
+                v = cell.get(f"{{{ODF_OFFICE}}}value")
+                cells[(r, c)] = (float(v) if v is not None else None,
+                                 cell.get(f"{{{ODF_OFFICE}}}date-value") or "\n".join(
+                                     "".join(p.itertext()) for p in cell if p.tag.endswith("}p")),
+                                 cell.get(f"{{{ODF_TABLE}}}formula"))
+            c += min(int(cell.get(f"{{{ODF_TABLE}}}number-columns-repeated", "1")), 1000) - 1
+        r += min(int(row.get(f"{{{ODF_TABLE}}}number-rows-repeated", "1")), 100000) - 1
+    charts = []
+    for n in z.namelist():
+        if re.fullmatch(r"Object \d+/content.xml", n):
+            ch = ET.fromstring(z.read(n)).find(f".//{{{ODF_CHART}}}chart")
+            if ch is not None:
+                charts.append(ch.get(f"{{{ODF_CHART}}}class"))
+    return {"cells": cells, "charts": charts}
+
+
+def same_value(cell, want):
+    """A cell is the value: a number within half a cent, else the same words (any case, 'a|b' for either)."""
+    num, text, _ = cell
+    for alt in alternatives(want):
+        try:
+            if num is not None and abs(num - float(alt.replace(",", "."))) < 0.005:
+                return True
+        except ValueError:
+            pass
+        if fold(text).strip() == fold(alt).strip():
+            return True
+    return False
+
+
+def cell_ref(text):
+    m = re.fullmatch(r"([a-z]{1,2})(\d+)", text.lower())
+    if not m:
+        raise BadAssertion(f"state: no cell {text}")
+    col = 0
+    for ch in m.group(1):
+        col = col * 26 + ord(ch) - 96
+    return int(m.group(2)), col
+
+
+def sheet_state(run, line):
+    """The spreadsheets (~/Documents/<name>.ods, read from the photograph's bytes):
+      sheet <name> exists                  one whose file's name has these words (any case; '*': any sheet)
+      sheet <name> cell <ref> is <value>   a cell's value: a number (within half a cent) or its words
+      sheet <name> rows <n>                n rows with something in them
+      sheet <name> row has <words>         a row with all these words among its cells ('a|b' for either)
+      sheet <name> column <c> sorted [down]  the rows under the header, until a formula row, in order
+      sheet <name> chart <bar|line|pie>    a chart of that kind
+      sheet <name> formula <ref>           the cell is a formula
+      sheet <name> total <value>           some formula's value is this number
+      no sheet <name>                      none by that name"""
+    sheets = {}
+    for k, e in run.after.get("home", {}).items():
+        if k.startswith("Documents/") and k.endswith(".ods") and "/" not in k[len("Documents/"):]:
+            sheets[fold(k[len("Documents/"):-len(".ods")])] = e
+    if line.startswith("no sheet "):
+        name = fold(line[len("no sheet "):])
+        return not any(name in n for n in sheets)
+    m = re.fullmatch(r"sheet (.+?) (exists|cell \S+ is .+|rows \d+|row has .+|column \S+ sorted(?: down)?|"
+                     r"chart \S+|formula \S+|total \S+)", line)
+    if not m:
+        raise BadAssertion(f"state: {line}")
+    name, what = fold(m.group(1)), m.group(2)
+    found = [e for n, e in sheets.items() if name == "*" or all(any(t in n for t in alternatives(w)) for w in name.split())]
+    if what == "exists":
+        return bool(found)
+    books = []
+    for e in found:
+        try:
+            books.append(ods_read(e["b64"]))
+        except Exception:  # noqa: BLE001 (not a file of its kind, or not photographed whole: not this one)
+            continue
+    w = what.split()
+    for book in books:
+        cells = book["cells"]
+        rows = sorted({r for r, _ in cells})
+        if w[0] == "cell" and same_value(cells.get(cell_ref(w[1]), (None, "", None)), what.split(" is ", 1)[1]):
+            return True
+        if w[0] == "rows" and len(rows) == int(w[1]):
+            return True
+        if w[:2] == ["row", "has"]:
+            for r in rows:
+                text = fold(" ".join(t for (rr, _), (_, t, _) in cells.items() if rr == r))
+                if all(any(fold(t) in text for t in alternatives(x)) for x in w[2:]):
+                    return True
+        if w[0] == "column":
+            col = cell_ref(w[1] + "1")[1]
+            keys = []
+            for r in rows[1:]:
+                cell = cells.get((r, col))
+                if any(f for (rr, _), (_, _, f) in cells.items() if rr == r):
+                    break
+                if cell:
+                    keys.append(cell[0] if cell[0] is not None else fold(cell[1]))
+            if len(keys) > 1 and all(type(k) is type(keys[0]) for k in keys) and keys == sorted(keys, reverse="down" in w):
+                return True
+        if w[0] == "chart":
+            if w[1] not in CHART_KINDS:
+                raise BadAssertion(f"state: {line}")
+            if CHART_KINDS[w[1]] in book["charts"]:
+                return True
+        if w[0] == "formula" and (cells.get(cell_ref(w[1])) or (None, "", None))[2]:
+            return True
+        if w[0] == "total" and any(f and same_value((n, t, f), w[1]) for (n, t, f) in cells.values()):
+            return True
+    return False
+
+
 def state(run, line):
     w = line.split()
+    if w[0] == "sheet" or w[:2] == ["no", "sheet"]:
+        return sheet_state(run, line)
     m = run.after.get("machine", {})
     if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
         return music_state(run, line)

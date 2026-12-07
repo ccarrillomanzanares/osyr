@@ -44,6 +44,17 @@ to measure for each model, not something to assume.
   `album <name> photos <n>`, `album <name> has <words>`, `no album <name>`; `find` and `show` check the command
   asked (`called osyr photos find|show ...`) and that nothing changed: whether the window really shows the
   pictures is not checked by the bench.
+- **Sheets** (7 Dec 2026): seven requests, `sheets-<request>-<es|en>.toml`, the wordings written by a model that
+  did not see the Sheets tools: a new sheet with three named columns (`new`), one more expense (`rows`), a total at
+  the bottom (`total`), sort by amount, largest first (`sort`), a bar chart by month (`chart`), a sheet from the
+  bank's CSV in Downloads (`csv`; the Spanish wordings say "Descargas", the folder is `~/Downloads`), how much went
+  on food, told in words (`ask`). The same expenses sheet in each (six rows, January to March 2026), made by the
+  driver with the Sheets application itself (`setup.sheets`: `title`, `columns`, `rows` one per line with `|`,
+  `total`). The photograph keeps office files whole (base64), and the checks read their `content.xml` with their own
+  reader (zipfile and ElementTree, not the office's code): `sheet <name> exists`, `cell <ref> is <value>`, `rows
+  <n>`, `row has <words>`, `column <c> sorted [down]`, `chart <bar|line|pie>`, `formula <ref>`, `total <value>`,
+  `no sheet <name>`; `*` is any sheet. `ask` checks the answer only: whether a kept formula or the model's own sum
+  works better for the 4B is what it measures (OFFICE-PLAN 3).
 
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
