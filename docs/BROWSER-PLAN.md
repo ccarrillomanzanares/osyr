@@ -118,3 +118,7 @@ Waits: an image build and QEMU (about 1.5 h), one Lambda run for the families. W
 2. **History:** how long it is kept (30 days, 90, always).
 3. **Search engine:** DuckDuckGo (today's), Google, or another.
 4. **`osyr web`:** retired when the Falken browser passes its families, or kept as a second way.
+
+**Decided by Carlos (7 Dec 2026):** 1 (b), saved passwords, encrypted with the login password, filled only when the
+person presses a key in the window; 2, history kept always (the person can forget pages); 3, DuckDuckGo; 4,
+`osyr web` retired when the Falken browser passes its families.
