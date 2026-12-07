@@ -78,7 +78,7 @@ OWN = re.compile(r"(^|/)(" + _alt(OWN_DIRS) + r")(/|$)"
 # trash and the kept versions of each note). The notes themselves are the user's files, read and
 # changed as any; these are the application's, reached with its tools (notes_restore,
 # notes_undo), which also ask a remote provider's question first.
-APP_AREA = re.compile(r"(^|/)Notes/\.(trash|versions)(/|$)")
+APP_AREA = re.compile(r"(^|/)(Notes|Documents)/\.(trash|versions)(/|$)")
 
 # --- LOGIN --------------------------------------------------------------------------------
 # What the shell, the session and the programs of the person read when they start

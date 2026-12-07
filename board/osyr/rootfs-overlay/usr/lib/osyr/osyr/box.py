@@ -39,6 +39,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 from . import zones
@@ -506,8 +507,6 @@ def apps():
     return load("apps.json", [])
 
 
-# --- commands --------------------------------------------------------------------------
-
 def guarded(fn):
     def run(args):
         try:
@@ -516,6 +515,191 @@ def guarded(fn):
             return fail(e.code, e.hint, e.data)
     return run
 
+
+# --- converting documents (osyr box convert) -----------------------------------------------
+# The office applications (Falken's Documents, Sheets, Slides) make PDF and Word, Excel and
+# PowerPoint copies, and read old .doc/.xls/.ppt files, through LibreOffice. Not in the person's
+# box (it sees the whole home, the screen and the session's sockets), but in a container of its
+# own for every conversion, made from an image with LibreOffice (CONVERT_IMAGE): no network,
+# nothing of the person's mounted but a copy of the one file and an empty folder for the result,
+# a fresh LibreOffice profile with macros off, no capabilities, a read-only system, a time limit
+# and size limits. The image is made once, when the person agrees (--install: about 300 MB).
+
+CONVERT_IMAGE = os.environ.get("OSYR_CONVERT_IMAGE", "localhost/osyr-convert")
+CONVERT_MAKER = "osyr-convert-make"
+CONVERT_PACKAGES = ("libreoffice-nogui", "fonts-liberation", "fonts-dejavu-core")
+CONVERT_TIMEOUT = int(os.environ.get("OSYR_CONVERT_TIMEOUT", "60"))   # seconds for one conversion
+CONVERT_MAX_IN = 100 * 1024 * 1024    # bytes of the file to convert
+CONVERT_MAX_OUT = 200 * 1024 * 1024   # bytes of what comes out
+CONVERT_MIN_FREE_MB = 1200            # free space asked before LibreOffice is installed
+# What can be asked for: LibreOffice's name of each format (its export filter)
+CONVERT_TO = {"pdf": "pdf", "odt": "odt", "ods": "ods", "odp": "odp", "docx": "docx:MS Word 2007 XML",
+              "xlsx": "xlsx:Calc MS Excel 2007 XML", "pptx": "pptx:Impress MS PowerPoint 2007 XML",
+              "csv": "csv:Text - txt - csv (StarCalc):44,34,76,1", "txt": "txt:Text (encoded):UTF8"}
+CONVERT_FROM = {".odt", ".ods", ".odp", ".odg", ".docx", ".docm", ".doc", ".rtf", ".xlsx", ".xlsm", ".xls",
+                ".pptx", ".pptm", ".ppt", ".csv", ".txt", ".fodt", ".fods", ".fodp"}
+# A LibreOffice profile in which no macro ever runs (security level "very high", execution off)
+# and nothing is looked up on the Internet (there is no network anyway)
+CONVERT_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" \
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" \
+oor:op="fuse"><value>3</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" \
+oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" \
+oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="UseLocking" oor:op="fuse">\
+<value>false</value></prop></item>
+</oor:items>
+"""
+
+
+def converter_installed():
+    return pm("image", "exists", CONVERT_IMAGE, timeout=60).returncode == 0
+
+
+def convert_install():
+    if converter_installed():
+        return Result(data={"installed": True, "already": True}, text="LibreOffice for documents is already installed.")
+    if (free_mb() or CONVERT_MIN_FREE_MB) < CONVERT_MIN_FREE_MB:
+        raise BoxError("BOX_DISK_FULL", "There is not enough free space for LibreOffice (about 1 GB is needed).",
+                       {"free_mb": free_mb()})
+    say("Downloading LibreOffice for documents (about 300 MB, only this first time)...")
+    p = pm("pull", "-q", IMAGE, timeout=1800)
+    if p.returncode != 0:
+        raise BoxError("BOX_DOWNLOAD_FAILED", "Check the Internet connection and try again.",
+                       {"error": p.stderr.strip()[-300:]})
+    pm("rm", "-f", CONVERT_MAKER, timeout=120)
+    script = ("apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "
+              + " ".join(CONVERT_PACKAGES) + " && apt-get clean && rm -rf /var/lib/apt/lists/*")
+    p = pm("run", "--name", CONVERT_MAKER, "-e", "LC_ALL=C", IMAGE, "sh", "-c", script, timeout=3600)
+    try:
+        if p.returncode != 0:
+            out = (p.stdout + p.stderr)
+            if "No space left" in out:
+                raise BoxError("BOX_DISK_FULL", "The disk filled up. Free some space and try again.",
+                               {"free_mb": free_mb()})
+            raise BoxError("BOX_DOWNLOAD_FAILED", "LibreOffice could not be downloaded. Check the Internet "
+                           "connection and try again.", {"error": out.strip()[-300:]})
+        pm("commit", CONVERT_MAKER, CONVERT_IMAGE, timeout=900, check=True)
+    finally:
+        pm("rm", "-f", CONVERT_MAKER, timeout=120)
+    return Result(data={"installed": True}, text="LibreOffice for documents is installed.")
+
+
+def convert_path(path, what):
+    """An absolute path inside the home and outside the hidden places, or BoxError."""
+    full = os.path.abspath(os.path.expanduser(path))
+    h = home()
+    if not (full.startswith(h.rstrip("/") + "/")) or zones.hidden(full):
+        raise BoxError("CONVERT_NOT_ALLOWED", f"The {what} must be in your home folder, and not in a private place.",
+                       {what: path})
+    return full
+
+
+@guarded
+def convert(args):
+    if args.install:
+        return convert_install()
+    if not args.file or not args.to:
+        raise BoxError("USAGE", "Give the file and the format: osyr box convert letter.odt --to pdf "
+                       "(osyr box convert --install installs LibreOffice for this, once)")
+    fmt = args.to.lower().lstrip(".")
+    if fmt not in CONVERT_TO:
+        raise BoxError("CONVERT_BAD_FORMAT", "Formats: " + ", ".join(CONVERT_TO), {"to": args.to})
+    src = convert_path(args.file, "file")
+    ext = os.path.splitext(src)[1].lower()
+    try:
+        st = os.lstat(src)
+    except OSError:
+        raise BoxError("CONVERT_NO_FILE", "That file is not there.", {"file": args.file})
+    if not stat.S_ISREG(st.st_mode):
+        raise BoxError("CONVERT_NO_FILE", "Only a regular file is converted (never a link).", {"file": args.file})
+    if ext not in CONVERT_FROM:
+        raise BoxError("CONVERT_BAD_FORMAT", "Files that can be converted: " + ", ".join(sorted(CONVERT_FROM)),
+                       {"file": args.file})
+    if st.st_size > CONVERT_MAX_IN:
+        raise BoxError("CONVERT_TOO_BIG", "The file is too big to convert (100 MB at most).", {"size": st.st_size})
+    if args.out:
+        out = convert_path(args.out, "out")
+        if os.path.isdir(out) and not os.path.islink(out):
+            out = os.path.join(out, os.path.splitext(os.path.basename(src))[0] + "." + fmt)
+    else:
+        out = os.path.splitext(src)[0] + "." + fmt
+    if os.path.lexists(out):
+        raise BoxError("CONVERT_EXISTS", "There is already a file with that name; nothing was overwritten.",
+                       {"out": out})
+    folder = os.path.dirname(out)
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            raise OSError
+    except OSError:
+        raise BoxError("CONVERT_NO_FOLDER", "The folder for the result is not there.", {"out": out})
+    if shutil.which(PODMAN) is None and not os.path.isabs(PODMAN):
+        raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot convert documents (no container engine).")
+    if not converter_installed():
+        raise BoxError("CONVERT_NOT_INSTALLED", "Converting needs LibreOffice, which is not installed yet (about "
+                       "300 MB to download, only once). Ask the user; if they agree: osyr box convert --install",
+                       {"size": "about 300 MB"})
+    work = tempfile.mkdtemp(prefix="convert-", dir=_convert_tmp())
+    try:
+        for d in ("in", "out", "profile/user"):
+            os.makedirs(os.path.join(work, d), mode=0o700)
+        name = "input" + ext
+        # a copy: the container never sees the person's own file, nor the folder it is in
+        with open(src, "rb") as a, open(os.path.join(work, "in", name), "wb") as b:
+            shutil.copyfileobj(a, b)
+        with open(os.path.join(work, "profile", "user", "registrymodifications.xcu"), "w") as f:
+            f.write(CONVERT_PROFILE)
+        cname = f"osyr-convert-{os.getpid()}-{int(time.time() * 1000) % 100000}"
+        cmd = ["run", "--rm", "--name", cname, "--network=none", "--userns=keep-id", "--security-opt", "label=disable",
+               "--security-opt", "no-new-privileges", "--cap-drop=all", "--read-only",
+               "--tmpfs", "/tmp:rw,size=256m,mode=1777", "-e", "HOME=/work/profile", "-e", "LC_ALL=C.UTF-8",
+               "-v", f"{work}/in:/work/in:ro", "-v", f"{work}/out:/work/out", "-v", f"{work}/profile:/work/profile",
+               "--workdir", "/work", CONVERT_IMAGE,
+               "soffice", "-env:UserInstallation=file:///work/profile", "--headless", "--norestore", "--nolockcheck",
+               "--nodefault", "--nologo", "--convert-to", CONVERT_TO[fmt], "--outdir", "/work/out", f"/work/in/{name}"]
+        t0 = time.monotonic()
+        try:
+            p = pm(*cmd, timeout=CONVERT_TIMEOUT)
+        except BoxError as e:
+            if e.code != "BOX_TIMEOUT":
+                raise
+            pm("rm", "-f", "-t", "0", cname, timeout=60)
+            raise BoxError("CONVERT_TIMEOUT", f"The conversion took more than {CONVERT_TIMEOUT} seconds and was "
+                           "stopped; nothing was made.", {"seconds": CONVERT_TIMEOUT})
+        made = os.path.join(work, "out", "input." + fmt)
+        try:
+            size = os.lstat(made).st_size if stat.S_ISREG(os.lstat(made).st_mode) else -1
+        except OSError:
+            size = -1
+        if p.returncode != 0 or size < 0:
+            raise BoxError("CONVERT_FAILED", "LibreOffice could not convert this file; nothing was made.",
+                           {"error": (p.stderr or p.stdout).strip()[-300:]})
+        if size > CONVERT_MAX_OUT:
+            raise BoxError("CONVERT_TOO_BIG", "What came out is too big; nothing was kept.", {"size": size})
+        tmp = f"{out}.{os.getpid()}.part"
+        shutil.copyfile(made, tmp)
+        if os.path.lexists(out):   # (made in the meantime)
+            os.unlink(tmp)
+            raise BoxError("CONVERT_EXISTS", "There is already a file with that name; nothing was overwritten.",
+                           {"out": out})
+        os.replace(tmp, out)
+        data = {"output": out, "from": src, "to": fmt, "size": size, "seconds": round(time.monotonic() - t0, 1)}
+        return Result(data=data, text=f"Made {out}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _convert_tmp():
+    """Where the copy and the result wait: the user's cache (the session's folder is in memory, and small)."""
+    base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home(), ".cache"), "osyr", "convert")
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    return base
+
+
+# --- commands --------------------------------------------------------------------------
 
 def check_names(names):
     bad = [n for n in names if not PACKAGE.fullmatch(n)]
@@ -903,6 +1087,13 @@ def register(sub):
     x.set_defaults(func=run)
     b.add_parser("update", help="update the programs in the box").set_defaults(func=update)
     b.add_parser("upgrade", help="make a box from an older OSYR again, keeping its programs").set_defaults(func=upgrade)
+    c = b.add_parser("convert", help="convert a document with LibreOffice in a box of its own (to pdf, docx, "
+                                     "xlsx, pptx, odt, ods, odp, csv, txt)")
+    c.add_argument("file", nargs="?")
+    c.add_argument("--to", choices=sorted(CONVERT_TO), type=str.lower)
+    c.add_argument("--out", help="the file to write (it must not exist), or a folder; default: beside the file")
+    c.add_argument("--install", action="store_true", help="install LibreOffice for this (about 300 MB, once)")
+    c.set_defaults(func=convert)
     z = b.add_parser("reset", help="delete the box and its programs (not your files)")
     z.add_argument("--confirm", metavar="TOKEN")
     z.set_defaults(func=reset)

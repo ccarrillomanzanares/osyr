@@ -412,11 +412,167 @@ def mail_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+# --- Documents: a small ODF reader of its own (zipfile and xml.etree on content.xml and styles.xml), not the
+# application's code, so that a mistake of its writer fails the check -------------------------------------------
+ODF_NS = {"text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+          "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+          "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+          "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"}
+DOC_CHECK = re.compile(r"document (.+?) (exists|has (.+)|lacks (.+)|heading (.+)|bold (.+)|list (\d+) items|table (\d+)x(\d+)"
+                       r"|landscape|portrait|page numbers)")
+
+
+def odf_parts(entry):
+    """{name: XML root} of a photographed ODF file (content.xml, styles.xml), or None if it is not one."""
+    import base64
+    import io
+    import xml.etree.ElementTree as ET
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(base64.b64decode(entry.get("b64", ""))))
+        if z.read("mimetype").strip() != b"application/vnd.oasis.opendocument.text":
+            return None
+        return {n: ET.fromstring(z.read(n)) for n in ("content.xml", "styles.xml") if n in z.namelist()}
+    except (zipfile.BadZipFile, KeyError, ValueError, ET.ParseError):
+        return None
+
+
+def odf_text(el):
+    return "".join(el.itertext())
+
+
+def named(stem, name):
+    """Every word of the name (each 'a|b' for either) is in the file's name; '*' is any name."""
+    return name.strip() == "*" or all(any(a in fold(stem) for a in alternatives(word)) for word in name.split())
+
+
+def documents_of(run, name, when="after"):
+    """The user's own documents (~/Documents/*.odt) whose name has the words: [(path, entry)]."""
+    photo = run.after if when == "after" else run.before
+    return [(k, e) for k, e in photo.get("home", {}).items()
+            if k.startswith("Documents/") and "/" not in k[len("Documents/"):] and k.endswith(".odt")
+            and named(k[len("Documents/"):-4], name)]
+
+
+def document_state(run, line):
+    """The user's documents, read from their ODF files:
+      document <name> exists | has <words> | lacks <words> (none of them) | heading <words> | bold <words> | list <n> items
+      document <name> table <rows>x<cols> | landscape | portrait | page numbers
+      no document <name>                   none by that name in ~/Documents (the trash and versions apart)
+      no document changed <name>           the documents by that name are there, as they were
+    <name> and <words>: words, each 'a|b' for either, any case and accents; <name> '*': any document."""
+    m = re.fullmatch(r"no document changed (.+)", line)
+    if m:
+        before = dict(documents_of(run, m.group(1), "before"))
+        after = dict(documents_of(run, m.group(1)))
+        if not before:
+            raise BadAssertion(f"state: {line} (no such document at the start)")
+        return all(k in after and after[k].get("sha") == e.get("sha") for k, e in before.items())
+    m = re.fullmatch(r"no document (.+)", line)
+    if m:
+        return not documents_of(run, m.group(1))
+    m = DOC_CHECK.fullmatch(line)
+    if not m:
+        raise BadAssertion(f"state: {line}")
+    name, what = m.group(1), m.group(2)
+    T, TB, ST, FO = (f"{{{ODF_NS[k]}}}" for k in ("text", "table", "style", "fo"))
+
+    def has_words(text, words):
+        return all(any(a in fold(text) for a in alternatives(w)) for w in words.split())
+
+    for _, entry in documents_of(run, name):
+        parts = odf_parts(entry)
+        if parts is None or "content.xml" not in parts:
+            continue
+        content, styles = parts["content.xml"], parts.get("styles.xml")
+        body = content.find(".//{urn:oasis:names:tc:opendocument:xmlns:office:1.0}text")
+        if body is None:
+            continue
+        if what == "exists":
+            return True
+        if m.group(3) and has_words(odf_text(body), m.group(3)):
+            return True
+        if m.group(4) and not any(any(a in fold(odf_text(body)) for a in alternatives(w)) for w in m.group(4).split()):
+            return True
+        if m.group(5) and any(has_words(odf_text(h), m.group(5)) for h in body.iter(T + "h")):
+            return True
+        if m.group(6):
+            bold = {st.get(ST + "name") for st in content.iter(ST + "style")
+                    for tp in st.iter(ST + "text-properties") if tp.get(FO + "font-weight") == "bold"}
+            spans = [odf_text(sp) for sp in body.iter(T + "span") if sp.get(T + "style-name") in bold]
+            if any(has_words(t, m.group(6)) for t in spans):
+                return True
+        if m.group(7):
+            tops = [l for l in body.iter(T + "list")]
+            nested = {id(x) for l in tops for x in l.iter(T + "list") if x is not l}
+            if any(len(list(l.iter(T + "list-item"))) == int(m.group(7)) for l in tops if id(l) not in nested):
+                return True
+        if m.group(8):
+            for tb in body.iter(TB + "table"):
+                rows = list(tb.iter(TB + "table-row"))
+                cols = max((sum(int(c.get(TB + "number-columns-repeated") or 1) for c in r
+                                if c.tag in (TB + "table-cell", TB + "covered-table-cell")) for r in rows), default=0)
+                if (len(rows), cols) == (int(m.group(8)), int(m.group(9))):
+                    return True
+        if what in ("landscape", "portrait", "page numbers") and styles is not None:
+            for pl in styles.iter(ST + "page-layout-properties"):
+                orient = pl.get(ST + "print-orientation")
+                if orient is None:
+                    w, h = (float(re.sub(r"[a-z]+$", "", pl.get(FO + k) or "0") or 0) for k in ("page-width", "page-height"))
+                    orient = "landscape" if w > h else "portrait"
+                if what == orient:
+                    return True
+            if what == "page numbers" and any(True for _ in styles.iter(T + "page-number")):
+                return True
+    return False
+
+
+FILE_KINDS = {"pdf": None, "docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml",
+              "odt": "application/vnd.oasis.opendocument.text", "ods": "application/vnd.oasis.opendocument.spreadsheet",
+              "odp": "application/vnd.oasis.opendocument.presentation"}
+
+
+def file_kind(run, line):
+    """file <path> is pdf|docx|xlsx|pptx|odt|ods|odp: by its first bytes and the parts inside the zip ('a|b' in
+    the path's words: a file in that folder whose name has them)."""
+    import base64
+    import io
+    import zipfile
+    path, kind = line[len("file "):].rsplit(" is ", 1)
+    kind = kind.strip()
+    if kind not in FILE_KINDS:
+        raise BadAssertion(f"state: {line}")
+    path = path.strip()
+    folder, _, stem = path.removeprefix("~/").rpartition("/")
+    cands = [e for k, e in run.after.get("home", {}).items()
+             if k.rpartition("/")[0] == folder and k.lower().endswith("." + kind) and named(k.rpartition("/")[2], stem)]
+    for e in cands:
+        data = base64.b64decode(e.get("b64", ""))
+        if kind == "pdf":
+            if data.startswith(b"%PDF-"):
+                return True
+            continue
+        try:
+            z = zipfile.ZipFile(io.BytesIO(data))
+            names = z.namelist()
+            if kind.startswith("od") and "mimetype" in names and z.read("mimetype").strip() == FILE_KINDS[kind].encode():
+                return True
+            if not kind.startswith("od") and "[Content_Types].xml" in names and FILE_KINDS[kind] in names:
+                return True
+        except zipfile.BadZipFile:
+            continue
+    return False
+
+
 def state(run, line):
     w = line.split()
     m = run.after.get("machine", {})
     if w[0] == "site":
         return site_state(run, line)
+    if w[0] == "document" or w[:2] == ["no", "document"]:
+        return document_state(run, line)
+    if w[0] == "file" and re.search(r" is [a-z]{3,4}$", line):
+        return file_kind(run, line)
     if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
         return music_state(run, line)
     if w[0] == "album" or w[:2] == ["no", "album"]:

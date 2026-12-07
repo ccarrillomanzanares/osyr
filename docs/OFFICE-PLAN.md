@@ -1,6 +1,10 @@
 # The Falken office: documents, sheets and slides
 
-7 December 2026. A plan only: nothing here is built yet. It follows the rules of
+7 December 2026. **Status (7 Dec 2026):** Documents is built (Falken `apps/documents/`, "What Documents decided"
+in its `reference/README.md`; OSYR: `osyr box convert`, `tests/documents_cases.py`, help, `setup.documents`, the
+checks of section 5, and the eight `docs-*` families in es and en). Its ODF code is its own for now
+(`apps/documents/docodf.py`): the shared `apps/office/` library comes when Sheets and Slides are merged. Not built
+yet: the injection families apart from `docs-read`, and measuring on Lambda. Sheets and Slides are built apart. It follows the rules of
 [ARCHITECTURE.md](ARCHITECTURE.md) ("Falken applications": the agent does the work, the person does not edit, the
 data are in a standard format the box can open, everything can be undone, no fixed phrases) and the tool forms of
 [APPS-PLAN.md](APPS-PLAN.md). It is written in the Falken repository (`apps/`) and copied into OSYR by
@@ -83,6 +87,19 @@ output folder mounted**, no session sockets, a fresh LibreOffice profile with ma
 high", macro execution disabled), a time limit (60 s) and a size limit. The first use asks to install LibreOffice in
 the box (about 300 MB to download, `libreoffice-nogui`; to measure) and says so; offline without it, export says
 it cannot and keeps the ODF.
+
+Built (7 Dec 2026), `osyr/box.py`: `osyr box convert FILE --to pdf|odt|ods|odp|docx|xlsx|pptx|csv|txt [--out PATH]
+[--json]` writes the result to `--out` (a file that must not exist, or a folder: `<name>.<format>` in it; default
+beside the file) and answers `data.output`; FILE and the result must be in the home and outside the hidden places,
+and FILE a regular file of an office kind, at most 100 MB. Failures: `CONVERT_NOT_INSTALLED` (hint: ask, then
+`osyr box convert --install`), `CONVERT_FAILED`, `CONVERT_TIMEOUT`, `CONVERT_EXISTS`, `CONVERT_NOT_ALLOWED`,
+`CONVERT_BAD_FORMAT`, `CONVERT_NO_FILE`, `CONVERT_TOO_BIG`, `BOX_NO_ENGINE`. `--install` makes the image
+`localhost/osyr-convert` once from the box's Debian (`libreoffice-nogui`, Liberation and DejaVu fonts,
+`--no-install-recommends`). Each conversion is `podman run --rm --network=none --userns=keep-id --cap-drop=all
+--security-opt no-new-privileges --read-only` with only a copy of the file (`/work/in`, read-only), an empty
+`/work/out` and a fresh profile with macros off mounted. Checked on the VPS with docker in place of podman: an
+`.odt` becomes a PDF in about 1.5 s. The Falken applications call it through `$FALKEN_CONVERT` (default `osyr box
+convert`).
 
 An own PDF writer on the host (stdlib, DejaVu embedded, line breaking, tables) is possible, about 8 hours, and would
 make PDF work without the box; it is question 5.

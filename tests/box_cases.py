@@ -88,6 +88,8 @@ def through_fake(target):
 
 
 def perform():
+    if ARGS[:2] == ["image", "exists"] or any(a.startswith("osyr-convert") for a in ARGS):
+        return through_fake(NAME)   # osyr box convert: its own containers, never the box
     target = next((a for a in ARGS if a in FILES), NAME)
     if ARGS[0] == "ps":
         log()
@@ -785,6 +787,70 @@ def main():
     check("create-with-real-folders", r.get("ok") and read_box()["layout"] == "1" and read_box()["running"]
           and os.path.isdir(os.path.join(HOME, ".password-store")) and os.path.isdir(os.path.join(HOME, ".local", "state", "falken")), r)
     osyr("box", "reset", "--confirm", "reset")
+
+    # --- osyr box convert: LibreOffice in a container of its own for each conversion ---------------
+    docs = os.path.join(HOME, "Documents")
+    os.makedirs(docs, exist_ok=True)
+    letter = os.path.join(docs, "Carta.odt")
+    open(letter, "wb").write(b"PK fake odt")
+    box_before = read_box()
+    r = osyr("box", "convert", letter, "--to", "pdf")
+    check("convert-not-installed", r.get("code") == "CONVERT_NOT_INSTALLED" and "--install" in r.get("hint", "")
+          and not os.path.exists(os.path.join(docs, "Carta.pdf")), r)
+    open(os.path.join(STATE, "offline"), "w").close()
+    r = osyr("box", "convert", "--install")
+    check("convert-install-offline", r.get("code") == "BOX_DOWNLOAD_FAILED"
+          and not os.path.exists(os.path.join(STATE, "convert-image")), r)
+    os.unlink(os.path.join(STATE, "offline"))
+    r = osyr("box", "convert", "--install")
+    made = json.load(open(os.path.join(STATE, "convert-made.json")))["script"] if r.get("ok") else ""
+    check("convert-install", r.get("ok") and os.path.exists(os.path.join(STATE, "convert-image"))
+          and "libreoffice-nogui" in made and "--no-install-recommends" in made, r)
+    check("convert-install-leaves-the-box-alone", read_box() == box_before, read_box())
+    check("convert-install-again", osyr("box", "convert", "--install")["data"].get("already") is True)
+    n = len(calls())
+    r = osyr("box", "convert", letter, "--to", "pdf")
+    run = next((c for c in calls()[n:] if c[0] == "run"), [])
+    check("convert-pdf", r.get("ok") and r["data"]["output"] == os.path.join(docs, "Carta.pdf")
+          and open(os.path.join(docs, "Carta.pdf"), "rb").read().startswith(b"%PDF"), r)
+    mounts = [run[i + 1] for i, a in enumerate(run[:-1]) if a == "-v"]
+    check("convert-sees-only-a-copy", len(mounts) == 3 and not any(m.startswith(docs) or m.split(":")[0] == HOME
+                                                                    for m in mounts)
+          and any(m.endswith(":/work/in:ro") for m in mounts), mounts)
+    check("convert-no-network-no-privileges", all(x in run for x in ("--network=none", "--cap-drop=all", "--read-only",
+                                                                     "--rm", "--userns=keep-id"))
+          and "no-new-privileges" in run, run)
+    check("convert-macros-off", "-env:UserInstallation=file:///work/profile" in run, run)
+    check("convert-tidies", os.listdir(os.path.join(HOME, ".cache", "osyr", "convert")) == [])
+    r = osyr("box", "convert", letter, "--to", "pdf")
+    check("convert-never-overwrites", r.get("code") == "CONVERT_EXISTS", r)
+    r = osyr("box", "convert", letter, "--to", "docx", "--out", os.path.join(HOME, "out-copy.docx"))
+    last = [c for c in calls() if c[0] == "run"][-1]
+    check("convert-docx-out", r.get("ok") and os.path.exists(os.path.join(HOME, "out-copy.docx"))
+          and last[last.index("--convert-to") + 1] == "docx:MS Word 2007 XML", r)
+    r = osyr("box", "convert", letter, "--to", "docx", "--out", docs)
+    check("convert-out-folder", r.get("ok") and r["data"]["output"] == os.path.join(docs, "Carta.docx"), r)
+    os.makedirs(os.path.join(HOME, ".ssh"), exist_ok=True)
+    open(os.path.join(HOME, ".ssh", "id_ed25519.odt"), "w").write("x")
+    for case, a in (("convert-refuses-hidden", (os.path.join(HOME, ".ssh", "id_ed25519.odt"), "--to", "pdf")),
+                    ("convert-refuses-outside-home", ("/etc/hostname", "--to", "pdf")),
+                    ("convert-refuses-hidden-out", (letter, "--to", "txt", "--out", os.path.join(HOME, ".ssh", "x.txt")))):
+        check(case, osyr("box", "convert", *a).get("code") == "CONVERT_NOT_ALLOWED", a)
+    os.symlink(letter, os.path.join(docs, "link.odt"))
+    check("convert-refuses-link", osyr("box", "convert", os.path.join(docs, "link.odt"), "--to", "pdf").get("code")
+          == "CONVERT_NO_FILE")
+    open(os.path.join(docs, "script.sh"), "w").write("x")
+    check("convert-refuses-other-files", osyr("box", "convert", os.path.join(docs, "script.sh"), "--to", "pdf")
+          .get("code") == "CONVERT_BAD_FORMAT")
+    open(os.path.join(STATE, "convert-fail"), "w").close()
+    r = osyr("box", "convert", letter, "--to", "odt", "--out", os.path.join(docs, "x.odt"))
+    check("convert-fails-says-so", r.get("code") == "CONVERT_FAILED" and not os.path.exists(os.path.join(docs, "x.odt")), r)
+    os.unlink(os.path.join(STATE, "convert-fail"))
+    open(os.path.join(STATE, "convert-slow"), "w").close()
+    r = osyr("box", "convert", letter, "--to", "odt", "--out", os.path.join(docs, "x.odt"), env={"OSYR_CONVERT_TIMEOUT": "2"})
+    check("convert-time-limit", r.get("code") == "CONVERT_TIMEOUT" and not os.path.exists(os.path.join(docs, "x.odt"))
+          and any(c[:2] == ["rm", "-f"] and c[-1].startswith("osyr-convert-") for c in calls()), r)
+    os.unlink(os.path.join(STATE, "convert-slow"))
 
     print(f"{count[0] - len(failed)}/{count[0]} cases pass")
     return 1 if failed else 0

@@ -27,6 +27,50 @@ with open(os.path.join(STATE, "calls.log"), "a") as f:
 box = get("box.json")
 X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")
 NAME = os.environ.get("OSYR_BOX_NAME", "osyr-box")
+# osyr box convert: the image with LibreOffice (made once from Debian's), and a container of its own per
+# conversion that writes a small file of the kind asked for into the folder mounted at /work/out
+CONVERT = os.path.join(STATE, "convert-image")
+if ARGS[:2] == ["image", "exists"]:
+    sys.exit(0 if os.path.exists(CONVERT) else 1)
+if ARGS[0] == "rm" and ARGS[-1].startswith("osyr-convert"):
+    sys.exit(0)
+if ARGS[0] == "commit" and ARGS[1] == "osyr-convert-make":
+    open(CONVERT, "w").write(ARGS[2])
+    sys.exit(0)
+if ARGS[0] == "run" and "osyr-convert-make" in ARGS:
+    if os.path.exists(os.path.join(STATE, "offline")):
+        print("E: Unable to fetch some archives", file=sys.stderr)
+        sys.exit(100)
+    put("convert-made.json", {"script": ARGS[-1]})
+    sys.exit(0)
+if ARGS[0] == "run" and "soffice" in ARGS:
+    if not os.path.exists(CONVERT):
+        print("Error: localhost/osyr-convert: image not known", file=sys.stderr)
+        sys.exit(125)
+    mounts = {}
+    for i, a in enumerate(ARGS):
+        if i and ARGS[i - 1] == "-v":
+            src, dest = a.split(":")[:2]
+            mounts[dest] = src
+    if os.path.exists(os.path.join(STATE, "convert-slow")):
+        import time
+        time.sleep(30)
+    if os.path.exists(os.path.join(STATE, "convert-fail")):
+        print("Error: source file could not be loaded", file=sys.stderr)
+        sys.exit(1)
+    fmt = ARGS[ARGS.index("--convert-to") + 1].split(":")[0]
+    src = os.path.join(mounts["/work/in"], os.path.basename(ARGS[-1]))
+    out = os.path.join(mounts["/work/out"], "input." + fmt)
+    data = open(src, "rb").read()
+    if fmt == "pdf":
+        open(out, "wb").write(b"%PDF-1.4\n% made by the stand-in\n%%EOF\n")
+    elif fmt in ("odt", "ods", "odp", "docx", "xlsx", "pptx"):
+        import zipfile
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("[Content_Types].xml" if fmt.endswith("x") else "mimetype", "stand-in")
+    else:
+        open(out, "wb").write(data)
+    sys.exit(0)
 if ARGS[:2] == ["container", "exists"]:
     other = os.path.exists(os.path.join(STATE, "box-old.json")) if ARGS[2] == NAME + "-old" else bool(box)
     sys.exit(0 if other else 1)
