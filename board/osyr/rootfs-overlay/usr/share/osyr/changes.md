@@ -13,6 +13,8 @@
 - Voice conversation could show `● TALK` and hear nothing, because it listened to the speakers' output instead of the microphone.
 - The apps part of the problem report was lost on a computer with the browser open.
 - The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.
+### security
+- A code update (`osyr update code`) now also brings the new list of keys that sign versions when a version changes it, as image updates already did, so withdrawing a stolen key reaches every computer. A copy of the old list is kept.
 
 ## v0.42.0 — 2026-12-07
 ### new
