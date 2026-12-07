@@ -1637,6 +1637,30 @@ def resolvectl(args, said):
 FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
 
 
+# Where the Falken library lives: the image's folder, and the one beside this library (the tree's
+# copy, which the tests use). A file of it run by Python is the host or an application, and an
+# application called straight through its standard input answers a delete with no question at all.
+FALKEN_LIBS = tuple(dict.fromkeys(os.path.realpath(d) for d in (
+    "/usr/lib/falken",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "falken"))))
+
+
+def falken_code(c, cwd, home):
+    """Python told to run the Falken library itself (F.3 of docs/SECURITY-PLAN.md): one of its
+    files named by its path, in any spelling that reaches it ('falken/host.py' from its folder, a
+    link), or fed to it on the standard input; or code given with -c that names it. (Code that
+    spells the name in pieces cannot be read by this check: it is not passed either, as any
+    'python3 -c' asks.)"""
+    for a in c.words[1:] + c.reads_from:
+        if a.startswith("-") and a != "-":
+            continue
+        where = resolve(a, cwd, home)
+        if any(where == d or where.startswith(d + os.sep) for d in FALKEN_LIBS):
+            return True
+    code = any(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) for a in c.words[1:])
+    return code and re.search(r"falken", " ".join(c.words[1:]), re.I) is not None
+
+
 def falken_block():
     return block("actions of Falken applications are confirmed by the user in OSYR's own question, not from the "
                  "shell", "USE_OSYR_TOOL", hint="Not run, and do not try another way to do the same thing. Tell "
@@ -1757,7 +1781,8 @@ def classify_simple(c, cwd, home):
         return result(CONFIRM, "it runs a script")
     if prog == "osyr":
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
-    if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and FALKEN_HOST.search(raw)):
+    if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
+            FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
