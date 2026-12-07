@@ -167,11 +167,13 @@ class Client:
         return d["code"], d["expires"]
 
     def pairing_put(self, slot, code, data):
-        self._call("PUT", f"/v1/pairing/{slot}?code={urllib.parse.quote(code)}", bytes(data))
+        """Write-once: a second put to a filled slot raises Conflict (seq 0). Slots: a_pub, b_pub, wrap
+        (4 KiB) and b_commit (64 bytes)."""
+        self._call("PUT", f"/v1/pairing/{slot}", bytes(data), {"X-Pair-Code": code})
 
     def pairing_get(self, slot, code):
         """-> bytes; NotFound while the slot is empty."""
-        return self._call("GET", f"/v1/pairing/{slot}?code={urllib.parse.quote(code)}")[0]
+        return self._call("GET", f"/v1/pairing/{slot}", headers={"X-Pair-Code": code})[0]
 
     def devices(self):
         """-> [{device, name, created, last_seen}]"""

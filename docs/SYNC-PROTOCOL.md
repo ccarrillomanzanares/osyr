@@ -79,7 +79,7 @@ Tokens, setup and invite codes are stored only as SHA-256 hashes. No item name, 
 |---|---|
 | `POST /v1/enroll` | `{code, name}` → `{space, device, token}`. The code is one-time: a setup code (from `add-space`, 16 letters, 7 days) or an invite (8 letters, 10 minutes). Wrong codes: 5 per minute per address, then 429 |
 | `POST /v1/invite` | → `{code, expires}` |
-| `PUT /v1/pairing/<slot>?code=` / `GET` | slots `a_pub`, `b_pub`, `wrap`; ≤ 4 KiB each; only the inviter's and the enrolled joiner's tokens; gone 30 minutes after the invite |
+| `PUT /v1/pairing/<slot>` / `GET`, header `X-Pair-Code: <invite code>` | slots `a_pub`, `b_pub`, `wrap` (≤ 4 KiB each) and `b_commit` (≤ 64 bytes, written by the joiner; the server only stores it); only the inviter's and the enrolled joiner's tokens; **write-once**: a second PUT to a filled slot is 409; gone 30 minutes after the invite |
 | `GET /v1/devices` | → `[{device, name, created, last_seen}]` |
 | `DELETE /v1/devices/<device>` | its token refused from then on |
 | `GET /v1/changes?since=<seq>&limit=<n≤1000>` | → `{seq, more, items: [{name, seq, size, gone}]}` in seq order; `seq` grows by one per write in the space |
@@ -125,7 +125,10 @@ raises it itself over 64 MiB), `QuotaFull` (507), `RateLimited` (429, `.retry_af
 `ServerError` (5xx, unreadable answer, server not reached), and two more: `NotFound` (404) and `BadRequest`
 (400/411). Server rules the client relies on: a `gone` entry still counts as existing, so recreating a deleted
 name needs `if_seq` = the seq of its mark (not 0); only a device's own `keys` can be read (others: `Refused`);
-the pairing `code` travels in the query string.
+the pairing `code` travels in the `X-Pair-Code` header (never in the URL, so no web server log keeps it);
+pairing slots are write-once (`pairing_put` on a filled slot raises `Conflict`, `.seq` 0); slots are `a_pub`,
+`b_pub`, `wrap` (4 KiB) and `b_commit` (64 bytes). Recreating a deleted item: `put(name, data, if_seq=0)`
+raises `Conflict` carrying the tombstone's seq; retry with that seq.
 
 ### Installing the server (the server's administrator; nothing here is done by a checkout)
 
@@ -156,8 +159,7 @@ ProxyPassReverse /osyr-sync/ http://127.0.0.1:8093/
 ```
 
 Apache puts the visitor's address last in `X-Forwarded-For`; the server uses it only when the peer is 127.0.0.1.
-Keep the Apache access log from keeping query strings of `/osyr-sync/v1/pairing/` (they hold the invite code), or
-accept that an invite code is in it for 30 minutes of use. An update is the same `install` line and
+The invite code travels in a header, so Apache's access log does not hold it. An update is the same `install` line and
 `systemctl restart osyr-sync`.
 
 ## 4. A sync cycle (`engine.py`, `sources.py`, `state.py`)

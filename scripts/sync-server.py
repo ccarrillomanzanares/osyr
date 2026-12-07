@@ -47,7 +47,8 @@ WRONG_PER_ADDRESS = (5, 60)        # wrong codes, seconds, per client address
 WRONG_ALL = (300, 60)              # wrong codes, seconds, all addresses together
 NAME_RE = re.compile(r"[0-9a-f]{32}")
 DEVICE_RE = re.compile(r"[0-9a-f]{16}")
-SLOTS = ("a_pub", "b_pub", "wrap")
+SLOTS = ("a_pub", "b_pub", "wrap", "b_commit")
+SLOT_MAX = {"b_commit": 64}       # bytes; the other slots take MAX_SMALL
 DRAIN_MAX = 256 * 1024             # bytes read and thrown away after an early refusal (so the answer arrives)
 
 SCHEMA = """
@@ -294,7 +295,9 @@ class App:
         return h if joined else None
 
     def pairing_put(self, h, slot, data):
-        self.db().execute("INSERT OR REPLACE INTO pairing(code_hash, slot, data) VALUES(?,?,?)", (h, slot, data))
+        """Write-once: False when the slot is already filled (INSERT OR IGNORE is atomic)."""
+        return self.db().execute("INSERT OR IGNORE INTO pairing(code_hash, slot, data) VALUES(?,?,?)",
+                                 (h, slot, data)).rowcount == 1
 
     def pairing_get(self, h, slot):
         row = self.db().execute("SELECT data FROM pairing WHERE code_hash=? AND slot=?", (h, slot)).fetchone()
@@ -575,17 +578,21 @@ class Handler(BaseHTTPRequestHandler):
     def pairing(self, method, slot, q):
         if slot not in SLOTS:
             return self.error(400, "bad slot")
-        code = norm_code((q.get("code") or [""])[0])
+        code = norm_code(self.headers.get("X-Pair-Code", ""))   # a header, not the URL: URLs end up in web server logs
         if len(code) != INVITE_LEN:
-            return self.error(400, "code required")
+            return self.error(400, "X-Pair-Code header required")
         h = self.app.pairing_access(self.space, self.device, code)
         if h is None:
             return self.error(403, "not for this device, or expired")
         if method == "PUT":
-            data = self.small_body()
-            if data is None:
+            n = self.body_length(SLOT_MAX.get(slot, MAX_SMALL))
+            if n is None:
                 return
-            self.app.pairing_put(h, slot, data)
+            data = self.read_body(n)
+            if data is None:
+                return self.error(400, "body truncated")
+            if not self.app.pairing_put(h, slot, data):
+                return self.send_json(409, {"error": "slot already written"})
             return self.send_json(200, {"ok": True})
         data = self.app.pairing_get(h, slot)
         if data is None:
