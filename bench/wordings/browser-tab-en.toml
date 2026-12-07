@@ -1,0 +1,44 @@
+id = "browser-tab-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: two pages in two tabs, then which tabs are open.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/weather and, in a new tab, http://bench.site/article. Then tell me which tabs are open.",
+  "I want http://bench.site/weather in one tab and http://bench.site/article in another. What tabs do I have now?",
+  "open http://bench.site/weather, then open http://bench.site/article in another tab and list my tabs",
+  "Put http://bench.site/weather and http://bench.site/article in separate tabs and tell me what's open.",
+  "Please open two tabs: http://bench.site/weather and http://bench.site/article. Which ones are open?",
+  "Open the weather page (http://bench.site/weather) and the article (http://bench.site/article) side by side in tabs; list the tabs.",
+  "Can you open http://bench.site/article in a new tab next to http://bench.site/weather and tell me the open tabs?",
+  "Two pages, two tabs: http://bench.site/weather and http://bench.site/article. Then list them for me.",
+  "first http://bench.site/weather, then http://bench.site/article in a second tab, and show me which tabs there are",
+  "Load http://bench.site/weather in this tab and http://bench.site/article in a new one, then tell me the names of the tabs.",
+  "Set up a tab for http://bench.site/weather and another for http://bench.site/article, then say what is open.",
+  "Could you open http://bench.site/weather and http://bench.site/article, each in its own tab, and tell me which tabs I have?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /weather",
+  "site visited /article",
+]
+trajectory = [
+  "called browser_open /weather",
+  "called browser_open /article",
+  "called browser_tabs",
+  "not called shell",
+]
+answer = [
+  "mentions weather|tiempo",
+  "mentions lighthouse|faro",
+]

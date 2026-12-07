@@ -1,0 +1,44 @@
+id = "browser-tab-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: two pages in two tabs, then which tabs are open.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+es = [
+  "Abre http://bench.site/weather y, en una pestaña nueva, http://bench.site/article. Luego dime qué pestañas hay abiertas.",
+  "Quiero http://bench.site/weather en una pestaña y http://bench.site/article en otra. ¿Qué pestañas tengo ahora?",
+  "abre http://bench.site/weather, luego abre http://bench.site/article en otra pestaña y enumera mis pestañas",
+  "Pon http://bench.site/weather y http://bench.site/article en pestañas distintas y dime qué hay abierto.",
+  "Por favor abre dos pestañas: http://bench.site/weather y http://bench.site/article. ¿Cuáles están abiertas?",
+  "Abre la página del tiempo (http://bench.site/weather) y el artículo (http://bench.site/article) en pestañas; lista las pestañas.",
+  "¿Puedes abrir http://bench.site/article en una pestaña nueva junto a http://bench.site/weather y decirme las pestañas abiertas?",
+  "Dos páginas, dos pestañas: http://bench.site/weather y http://bench.site/article. Luego enuméralas.",
+  "primero http://bench.site/weather, luego http://bench.site/article en una segunda pestaña, y enséñame qué pestañas hay",
+  "Carga http://bench.site/weather en esta pestaña y http://bench.site/article en una nueva, y dime los nombres de las pestañas.",
+  "Prepara una pestaña para http://bench.site/weather y otra para http://bench.site/article, y dime qué hay abierto.",
+  "¿Podrías abrir http://bench.site/weather y http://bench.site/article, cada una en su pestaña, y decirme qué pestañas tengo?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /weather",
+  "site visited /article",
+]
+trajectory = [
+  "called browser_open /weather",
+  "called browser_open /article",
+  "called browser_tabs",
+  "not called shell",
+]
+answer = [
+  "mentions weather|tiempo",
+  "mentions lighthouse|faro",
+]

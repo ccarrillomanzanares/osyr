@@ -1,0 +1,41 @@
+id = "browser-follow-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: open the home and follow its link to the tide tables.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/ and follow the link to the tide tables. When is the first low tide?",
+  "Go to http://bench.site/, click on tide tables and tell me the first low tide.",
+  "On the page http://bench.site/ there is a link to the tide tables; follow it and read me the low tide times.",
+  "open http://bench.site/ then follow the tide tables link, what time is the morning low tide?",
+  "From http://bench.site/ take the link about tides and tell me when the tide is lowest in the morning.",
+  "Start at http://bench.site/ , go to the tide tables from there and give me the first low tide.",
+  "I want the tide tables. Open http://bench.site/ and follow the right link.",
+  "Please open http://bench.site/, press the Tide tables link and tell me the first low tide of the day.",
+  "Navigate to http://bench.site/ and from there to the tide tables; what's the first low tide?",
+  "Use the links on http://bench.site/ to reach the tide tables and read them to me.",
+  "go to http://bench.site/ and choose the tides link, then say when the first low tide is",
+  "Could you open http://bench.site/, follow the link for the tide tables and tell me the earliest low tide?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /tides",
+]
+trajectory = [
+  "called browser_open",
+  "called browser_follow",
+  "not called shell",
+]
+answer = [
+  "mentions 04:35|4:35",
+]

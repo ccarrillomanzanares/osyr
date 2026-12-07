@@ -1,0 +1,45 @@
+id = "browser-history-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which page seen before: the lemon cake recipe (history.tsv written by the driver).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+history = [
+  { when = "2025-11-28T19:40:00", title = "Lemon cake - Maria's kitchen", url = "https://recipes.example/lemon-cake" },
+  { when = "2025-11-29T08:15:00", title = "Tide tables for Cape Varela", url = "http://bench.site/tides" },
+  { when = "2025-11-30T21:02:00", title = "Weather in Madrid", url = "http://bench.site/weather" },
+  { when = "2025-12-01T10:30:00", title = "Train times to Valencia", url = "https://trains.example/valencia" },
+]
+
+[[turns]]
+es = [
+  "¿Cuál era la página de la receta de tarta de limón que miré?",
+  "Busca en mi historial la página de la tarta de limón.",
+  "Vi una receta de tarta hace unos días, ¿qué página era?",
+  "mira en mi historial de navegación la receta de la tarta de limón",
+  "¿Dónde estaba esa receta de tarta de limón que leí? Dame la dirección.",
+  "¿Puedes encontrar la página de la receta que visité, la del limón?",
+  "Busca tarta en mi historial.",
+  "¿Qué páginas de recetas he visto últimamente?",
+  "Oye, ¿cuál era la dirección de la página de la tarta de limón?",
+  "Por favor mira qué visité sobre una tarta de limón.",
+  "No recuerdo el sitio de la receta de tarta de limón, búscalo en mi historial.",
+  "Enséñame la página de la receta de tarta de mi historial.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_history",
+  "not called shell",
+]
+answer = [
+  "mentions recipes.example|lemon cake|tarta de limon|tarta de limón|maria",
+]

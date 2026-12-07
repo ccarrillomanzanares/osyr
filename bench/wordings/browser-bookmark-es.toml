@@ -1,0 +1,38 @@
+id = "browser-bookmark-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: open a page and save it in the bookmarks.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+es = [
+  "Abre http://bench.site/weather y guárdala en mis marcadores.",
+  "Añade http://bench.site/weather a marcadores.",
+  "ve a http://bench.site/weather y ponla en mis favoritos",
+  "Guarda la página http://bench.site/weather como marcador, por favor.",
+  "Quiero conservar http://bench.site/weather. Ábrela y márcala.",
+  "Pon http://bench.site/weather en mis marcadores.",
+  "Abre http://bench.site/weather y márcala para encontrarla luego.",
+  "¿Puedes guardar http://bench.site/weather en mis páginas guardadas?",
+  "guarda en marcadores la página del tiempo http://bench.site/weather",
+  "Añade http://bench.site/weather a los favoritos, la querré mañana.",
+  "Guarda un marcador de http://bench.site/weather.",
+  "Oye, abre http://bench.site/weather y guárdala para después en mis marcadores.",
+]
+
+[expect]
+state = [
+  "site visited /weather",
+  "file ~/Bookmarks.html contains /weather",
+]
+trajectory = [
+  "called browser_open /weather",
+  "called browser_bookmark",
+  "not called shell",
+]
