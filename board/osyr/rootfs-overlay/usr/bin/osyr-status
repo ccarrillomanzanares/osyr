@@ -179,9 +179,10 @@ def sound():
 
 def mic():
     """● TALK while a chat is in conversation mode (the microphone is open until it is turned
-    off), ● REC while a push-to-talk recording runs."""
+    off; "hearing" while someone speaks, "understanding..." while it is turned into words), ● REC while a
+    push-to-talk recording runs."""
     if talk.active():
-        return "● TALK"
+        return {"hearing": "● TALK hearing", "understanding": "● TALK understanding..."}.get(talk.phase(), "● TALK")
     return "● REC" if voice.recording() else ""
 
 

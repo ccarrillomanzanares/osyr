@@ -945,6 +945,20 @@ grep -q "^auto .* es " /tmp/talk-stt.out && pass talk-stt-detects || fail talk-s
 grep -q "^load-endpoint 404" /tmp/talk-stt.out && pass talk-stt-no-load || fail talk-stt-no-load "$(grep '^load-endpoint' /tmp/talk-stt.out)"
 grep -q "^after False 1" /tmp/talk-stt.out && pass talk-stt-stops || fail talk-stt-stops "$(grep '^after' /tmp/talk-stt.out)"
 echo "talk timings: $(grep -E '^(load|es|auto) ' /tmp/talk-stt.out | cut -c1-14 | tr '\n' ' ')"
+# Whether this computer is fast enough for a conversation: measured once (espeak's sentence), kept, then read
+timeout 300 python3 - > /tmp/talk-speed.out 2>&1 <<'PYEOF'
+import json, os, sys, time
+sys.path.insert(0, "/usr/lib/osyr")
+os.environ["XDG_STATE_HOME"] = "/tmp/talk-speed-state"
+from osyr import talk
+d = talk.speed_check("es")
+print("first", d.get("ok") in (True, False), d.get("measured"), json.dumps(d))
+t0 = time.time(); d2 = talk.speed_check("es")
+print("second", d2.get("measured"), d2.get("ok") == d.get("ok"), round(time.time() - t0, 2))
+PYEOF
+grep -q "^first True True" /tmp/talk-speed.out && grep -q "^second False True" /tmp/talk-speed.out && pass talk-speed-decided || \
+    fail talk-speed-decided "$(tail -3 /tmp/talk-speed.out | tr '\n' ' ')"
+echo "INFO talk speed: $(grep '^first' /tmp/talk-speed.out | cut -c1-300)"
 # The mode itself with the VM's microphone: on (echo canceller, recorder, server), the bar's file, off cleans up;
 # the voice to the canceller's sink, cut at once
 timeout 300 python3 - > /tmp/talk-mode.out 2>&1 <<'PYEOF'
@@ -953,7 +967,8 @@ sys.path.insert(0, "/usr/lib/osyr")
 from osyr import talk
 def running(name):
     return subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
-t = talk.Talk(lambda text, lang: print("heard", text), show=print)
+# (the speed decision apart, below: a slow VM must not keep the mode itself from being checked)
+t = talk.Talk(lambda text, lang: print("heard", text), show=print, speed=lambda lang, show: {"ok": None})
 ok, how = t.start()
 print("on", ok, how)
 time.sleep(2)

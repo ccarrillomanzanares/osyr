@@ -960,7 +960,7 @@ def review_cases():
     clock.t += talk.STALL_S + 1
     t.thread.join(5)
     check("talk-stalled-microphone-off", not t.on and t.stopped_why == "microphone" and
-          any("stopped giving sound" in x for x in shown) and not os.path.exists(talk.state_file()),
+          any("no sound at all since it was opened" in x for x in shown) and not os.path.exists(talk.state_file()),
           (t.stopped_why, shown))
     # the echo canceller died: off (never on with the plain microphone without saying so)
     shown, aec = [], DyingAec()
@@ -1323,6 +1323,242 @@ def speak_notice_cases():
         voice._told = False
 
 
+# --- Speed on slow computers, feedback, and the microphone that would not end (bench laptop, 7 Dec) -----
+
+def speed_cases():
+    models = os.path.join(HOME, "models")
+    os.makedirs(models, exist_ok=True)
+    small, base = os.path.join(models, "ggml-small-q5_1.bin"), os.path.join(models, "ggml-base-q5_1.bin")
+    for m in (small, base):
+        with open(m, "wb") as f:
+            f.write(b"x" * 100)
+    times = {}
+    calls = []
+
+    def measure(model, lang):
+        calls.append(os.path.basename(model))
+        return times.get(os.path.basename(model))
+
+    def fresh():
+        talk.forget_speed()
+        calls.clear()
+
+    # the context cut to the utterance; the whole window for a long one
+    check("speed-fit-ctx", talk.fit_ctx(2.0) == 150 and talk.fit_ctx(0.4) == 70 and talk.fit_ctx(29.5) == 0,
+          (talk.fit_ctx(2.0), talk.fit_ctx(0.4), talk.fit_ctx(29.5)))
+    s = talk.Stt(server="/x", model="/m")
+    check("speed-server-without-flash-attention", "-nfa" in s.argv() and "-nfa" not in talk.Stt(server="/x", model="/m",
+                                                                                              fit=False).argv())
+    # fast enough with the image's model: only it is measured, and the decision is kept
+    fresh()
+    times.update({"ggml-small-q5_1.bin": 2.0, "ggml-base-q5_1.bin": 0.8})
+    shown = []
+    d = talk.speed_check("es", show=shown.append, measure_fn=measure, models=[small, base])
+    check("speed-fast-enough-keeps-accurate", d["ok"] is True and d["model"] == small and calls == ["ggml-small-q5_1.bin"]
+          and d["measured"] and any("measuring once" in x for x in shown), (d, calls, shown))
+    calls.clear()
+    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
+    check("speed-cached", d["ok"] is True and not d["measured"] and calls == [], (d, calls))
+    # a model changed (or whisper-server, or the processor): measured again
+    with open(small, "ab") as f:
+        f.write(b"y")
+    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
+    check("speed-measured-again-after-a-change", d["measured"] and calls == ["ggml-small-q5_1.bin"], calls)
+    # the accurate model slow, the fast one there: the fast one is used
+    fresh()
+    times.update({"ggml-small-q5_1.bin": 5.0, "ggml-base-q5_1.bin": 1.0})
+    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
+    check("speed-slow-picks-fast", d["ok"] is True and d["model"] == base and calls == ["ggml-small-q5_1.bin",
+                                                                                         "ggml-base-q5_1.bin"], (d, calls))
+    # too slow with everything: not offered; close to the limit it is measured once more
+    fresh()
+    times.update({"ggml-small-q5_1.bin": 30.0, "ggml-base-q5_1.bin": 7.0})
+    d = talk.speed_check("es", measure_fn=measure, models=[small, base])
+    check("speed-too-slow", d["ok"] is False and d["seconds"] == 7.0, d)
+    check("speed-close-measured-twice", calls == ["ggml-small-q5_1.bin", "ggml-base-q5_1.bin", "ggml-base-q5_1.bin"],
+          calls)
+    # nothing could be measured (no espeak, the server did not start): not decided, not kept
+    fresh()
+    times.clear()
+    d = talk.speed_check("es", measure_fn=measure, models=[small])
+    check("speed-unmeasured-tries-anyway", d["ok"] is None and not os.path.exists(talk.speed_file()), d)
+
+    # The mode on a computer too slow: one line, Super+Space instead; nothing opened; the bar never shows TALK
+    events, opened = [], []
+    slow = {"ok": False, "seconds": 31.0, "fast_missing": True, "measured": True, "tried": {"ggml-small-q5_1.bin": 31.0}}
+    stt = FakeStt()
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: opened.append(target), stt=stt,
+                  aec=FakeAec(), speaker=FakeSpeaker(), log=lambda **kw: events.append(kw),
+                  speed=lambda lang, show: slow)
+    ok, how = t.start(by="key")
+    check("talk-too-slow-not-offered", not ok and t.too_slow and not opened and stt.started == 0 and not t.on
+          and not os.path.exists(talk.state_file()), (ok, how, opened))
+    check("talk-too-slow-one-line", "too slow" in how and "Super+Space" in how and "\n" not in how
+          and "listen fast" in how, how)
+    check("talk-too-slow-traced", any(e.get("step") == "speed" and e.get("ok") is False and e.get("seconds") == 31.0
+                                      for e in events), events)
+    # ...and the chat says that line alone
+    real = talk.Talk
+
+    class Slow(talk.Talk):
+        def __init__(self, deliver, show=print, log=None):
+            super().__init__(deliver, show=show, log=log, mic=lambda target: FakeMic(b""), stt=FakeStt(), aec=FakeAec(),
+                             speaker=FakeSpeaker(), speed=lambda lang, show: slow)
+    talk.Talk = Slow
+    try:
+        chat.TALK = None
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            chat.talk_toggle(by="key")
+        check("chat-too-slow-says-one-line", out.getvalue().strip().splitlines()[-1].startswith("This computer is too slow")
+              and "could not start" not in out.getvalue() and not chat.TALK.on, out.getvalue())
+    finally:
+        talk.Talk = real
+        chat.TALK = None
+    # what the model is told: no /talk on such a computer (decided from the kept measure)
+    keep = (voice.MODEL_DIR, voice.USER_MODELS)
+    voice.MODEL_DIR, voice.USER_MODELS = models, os.path.join(HOME, "nomodels")
+    try:
+        fresh()
+        check("speed-capable-until-measured", talk.capable())
+        talk.save_speed(talk.speed_key(talk.candidates()), {"ok": False, "seconds": 20.0})
+        check("speed-not-capable-after-measure", not talk.capable())
+        talk.save_speed(talk.speed_key(talk.candidates()), {"ok": True, "seconds": 2.0})
+        check("speed-capable-when-fast", talk.capable())
+    finally:
+        voice.MODEL_DIR, voice.USER_MODELS = keep
+        talk.forget_speed()
+    check("chat-talk-text-by-speed", "/talk" in chat.TALK_TEXT and "Super+Space" in chat.NO_TALK_TEXT
+          and "never offer /talk" in chat.NO_TALK_TEXT and "Super+Alt+Space" not in chat.NO_TALK_TEXT
+          and chat.TALK_TEXT in chat.SYSTEM)
+    # A good computer: the decision's model is the one loaded
+    stt = FakeStt()
+    stt.model = small
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), stt=stt, aec=FakeAec(),
+                  speaker=FakeSpeaker(), speed=lambda lang, show: {"ok": True, "model": base, "seconds": 1.0, "probe_s": 2.5})
+    ok, how = t.start()
+    t.thread.join(5)
+    check("talk-uses-the-decided-model", ok and stt.model == base, stt.model)
+
+    # The language: never detected when the person's is known, nor on a slow computer
+    stt = FakeStt(lang="en")
+    t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
+    long = b"\0" * (2 * RATE * 6)
+    voice.save_prefs({"heard": "es"})
+    try:
+        t.transcribe(long)
+        check("talk-known-language-not-detected", stt.asked == ["es"] and t.lang is None, stt.asked)
+    finally:
+        voice.save_prefs({})
+    t.decision = {"ok": True, "seconds": 5.0, "probe_s": 2.5}
+    t.transcribe(long)
+    check("talk-slow-computer-not-detected", stt.asked[-1] == "es", stt.asked)
+    t.decision = {"ok": True, "seconds": 1.0, "probe_s": 2.5}
+    t.transcribe(long)
+    check("talk-fast-computer-unknown-language-detected", stt.asked[-1] == "auto", stt.asked)
+
+    # Feedback: the bar says it heard and is understanding; the chat too when it takes a while
+    phases, shown = [], []
+
+    class SlowStt(FakeStt):
+        def transcribe(self, pcm, language):
+            phases.append(talk.phase())
+            time.sleep(0.3)
+            return super().transcribe(pcm, language)
+    t = talk.Talk(lambda *a: None, show=shown.append, stt=SlowStt(), aec=FakeAec(), speaker=FakeSpeaker(),
+                  slow_after=0.05)
+    t.on, t.lang = True, "es"
+    t._phase("hearing")
+    phases.append(talk.phase())
+    t._heard(b"\1\0" * RATE)
+    check("talk-bar-hearing-then-understanding", phases == ["hearing", "understanding"] and talk.phase() == "", phases)
+    check("talk-chat-says-understanding", any("understanding what you said" in x for x in shown), shown)
+    shown.clear()
+    t.slow_after = 5
+    t._heard(b"\1\0" * RATE)
+    check("talk-fast-says-nothing", not shown, shown)
+    t._phase("hearing")
+    t.stop("test")
+    check("talk-off-clears-the-phase", talk.phase() == "" and not os.path.exists(talk.phase_file()))
+    # it will take long: said once, with the faster way
+    shown = []
+    t = talk.Talk(lambda *a: None, show=shown.append, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
+    t.on, t.lang = True, "es"
+    t.decision = {"ok": True, "seconds": 5.0, "probe_s": 2.5}
+    long = b"\1\0" * (RATE * 8)
+    t._heard(long)
+    t._heard(long)
+    said = [x for x in shown if "will take about" in x]
+    check("talk-slow-said-once", len(said) == 1 and "listen fast" in said[0], shown)
+    check("talk-expected-time", round(t.expected_s(2.5)) == 5 and t.expected_s(9) > talk.SLOW_NOTE)
+
+    # whisper repeating itself is caught: read again with a longer context, else said once
+    check("stt-loop-detected", talk.looping("Pon el volumen al 50%. Pon el volumen al 50%. Pon el volumen al 50%.", 2.4)
+          and talk.looping("silencio, " * 9, 0.4) and not talk.looping("Pon el volumen al 50%.", 2.4)
+          and not talk.looping("sí, sí", 1.0))
+    check("stt-unloop", talk.unloop("Pon el volumen. Pon el volumen. Pon el volumen.", 2.0) == "Pon el volumen.",
+          talk.unloop("Pon el volumen. Pon el volumen. Pon el volumen.", 2.0))
+    s = talk.Stt(server="/x", model="/m")
+    asked = []
+    answers = ["Pon el volumen al 50%. " * 6, "Pon el volumen al 50%."]
+    s._request = lambda pcm, language, ctx, timeout: (asked.append(ctx), (answers.pop(0), language))[1]
+    text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
+    check("stt-loop-read-again", text == "Pon el volumen al 50%." and asked == [talk.fit_ctx(2.4), talk.fit_ctx(3.4)],
+          (text, asked))
+    answers[:] = ["Hola. " * 20, "Hola. " * 20]
+    text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.0), "es")
+    check("stt-loop-said-once", text == "Hola.", text)
+
+
+class StuckRecorder:
+    """Like pw-record found on the bench laptop: SIGTERM blocked (pw-record takes it through a signalfd
+    its main loop reads) and stuck writing to a pipe nobody reads."""
+    CODE = ("import os, signal, sys\n"
+            "signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])\n"
+            "while True:\n"
+            "    os.write(1, b'\\0' * 65536)\n")
+
+
+def end_cases():
+    import subprocess
+    p = subprocess.Popen([sys.executable, "-c", StuckRecorder.CODE], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    time.sleep(0.5)  # (the pipe is full: it is blocked in its write)
+    t0 = time.monotonic()
+    talk.end_mic(p, wait=0.5)
+    check("mic-stuck-recorder-ended", p.poll() is not None and time.monotonic() - t0 < 3, p.poll())
+    p.stdout.close()
+    # the mode's off ends it too, the listener gone
+    procs = []
+
+    def mic(target):
+        q = subprocess.Popen([sys.executable, "-c", StuckRecorder.CODE], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL)
+        procs.append(q)
+        return q
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=mic, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
+    t.paused.set()  # (it reads and drops: then stop while the recorder writes)
+    ok, _ = t.start()
+    time.sleep(0.3)
+    t.stop("test")
+    check("talk-off-leaves-no-recorder", ok and procs and procs[0].poll() is not None, [q.poll() for q in procs])
+    for q in procs:
+        if q.poll() is None:
+            q.kill()
+        q.stdout.close()
+    # a microphone that never gave a frame is told apart from one that stopped
+    shown = []
+    clock = Clock()
+    t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: FakeMic(pcm(noise(0.2)) + b"", clock),
+                  stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(), clock=clock, tick=0.01)
+    t.frames = 3
+    t.reading_since = clock.t - talk.STALL_S - 1
+    t.on = True
+    t.mic = types.SimpleNamespace(pid=None, terminate=lambda: None)
+    t._watch()
+    check("talk-stall-after-sound-says-stopped", any("stopped giving sound" in x for x in shown), shown)
+    check("mic-other-recorders-lists-pw-record", talk.other_recorders() == [] or
+          all(isinstance(x, int) for x in talk.other_recorders()))
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -1334,6 +1570,8 @@ def main():
     stt_cases()
     trace_cases()
     speak_notice_cases()
+    speed_cases()
+    end_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

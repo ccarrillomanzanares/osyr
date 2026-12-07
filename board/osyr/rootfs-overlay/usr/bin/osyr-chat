@@ -131,8 +131,7 @@ SYSTEM = (
     "/update applies OSYR updates (/update undo goes back); "
     "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve, "
     "and never run osyr-diag yourself; "
-    "/talk (or Super+Alt+Space) starts the hands-free voice conversation: when the user asks to talk by voice, "
-    "tell them to type /talk or press Super+Alt+Space, and never try to start the microphone yourself; "
+    "{talk}"
     "/mail account sets up the mail account (a window of its own opens for the address and password: "
     "when the user asks to connect, set up or add their mail, Gmail or email account, tell them to type "
     "/mail account, and never open a webmail page, never ask for the password and never try to log in). "
@@ -155,7 +154,13 @@ NO_SHELL_LIMIT = ("If something is not among your tools' commands, OSYR cannot d
                   "plainly and do not invent steps.")
 SHELL_LIMIT = ("If neither the osyr commands nor the shell can do something, say so plainly and "
                "do not invent steps.")
-SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRITE else ""), limit=SHELL_LIMIT if SHELL else NO_SHELL_LIMIT)
+TALK_TEXT = ("/talk (or Super+Alt+Space) starts the hands-free voice conversation: when the user asks to talk by voice, "
+             "tell them to type /talk or press Super+Alt+Space, and never try to start the microphone yourself; ")
+# (measured on this computer: too slow to understand speech in a conversation; talk.capable())
+NO_TALK_TEXT = ("this computer is too slow for the hands-free voice conversation (/talk): when the user asks to talk "
+                "by voice, tell them to hold Super+Space while they speak (push to talk), and never offer /talk; ")
+SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRITE else ""), limit=SHELL_LIMIT if SHELL else NO_SHELL_LIMIT,
+                       talk=TALK_TEXT if talk.capable() else NO_TALK_TEXT)
 # The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
 # them; each says what it can do and osyr/agent/apps.py turns it into tools of their own (a tool per
 # capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose; "named" is
@@ -1855,6 +1860,9 @@ def talk_toggle(on=None, by="key"):
         return
     print(f"{DIM}[conversation mode: starting the listening...]{RESET}")
     ok, how = TALK.start(by=by)
+    if not ok and TALK.too_slow:
+        print(how)  # (one line: too slow here, and what to use instead)
+        return
     if not ok:
         print(f"Conversation mode could not start: {how}.")
         return

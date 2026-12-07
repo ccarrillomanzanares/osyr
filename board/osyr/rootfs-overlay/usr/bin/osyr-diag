@@ -280,6 +280,8 @@ run voice.txt sh -c '
     echo; echo "== default microphone"
     wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>&1 | grep -E "node.name|node.description|media.class|api.alsa.path|device.api" ; wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>&1
     echo; echo "== conversation state files"; ls -l "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osyr" 2>&1
+    echo; echo "== recorders running (one left hanging keeps the capture from starting)"; pgrep -a -u "$(id -u)" pw-record 2>&1
+    echo; echo "== speed measured for conversation mode"; cat "${XDG_STATE_HOME:-$HOME/.local/state}/osyr/talk-speed.json" 2>&1
     echo; echo "== last talk events (chat.log)"
     cat "${XDG_STATE_HOME:-$HOME/.local/state}/osyr/chat.log.old" "${XDG_STATE_HOME:-$HOME/.local/state}/osyr/chat.log" 2>/dev/null | grep "\"event\": \"talk\"" | tail -n 50'
 
