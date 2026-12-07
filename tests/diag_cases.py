@@ -17,6 +17,7 @@ import hashlib
 import http.client
 import importlib.util
 import io
+import json
 import threading
 from http.server import ThreadingHTTPServer
 import os
@@ -43,7 +44,7 @@ STATE = os.path.join(HOME, ".local", "state", "osyr")
 TOKEN = "t" * 32
 CANARY = "CANARY-PRIVATE-9f3a"
 # Programs the collection needs on its PATH; the system's own tools are left out on purpose
-BASIC = "sh hostname date mktemp mkdir timeout cp rm ls head find sort stat tar gzip du cut grep sed wc cat tail env uname curl"
+BASIC = "sh hostname date mktemp mkdir timeout cp rm ls head find sort stat tar gzip du cut grep sed wc cat tail env uname curl python3 tr sleep id"
 bad = []
 
 
@@ -129,6 +130,212 @@ def make_world():
         f.write(CANARY + "\n")
     with open(os.path.join(TMP, "token"), "w") as f:
         f.write(TOKEN + "\n")
+    plant_apps()
+
+
+# --- what the Falken applications hold: a canary everywhere, and known counts ------------------
+
+FAKE_APP = """import sys
+from falken.app import App
+from falken.result import ok
+app = App(sys.argv[1], "0.3.1")
+@app.capability(risk="read", description="how it is")
+def status():
+    return ok({})
+@app.capability(risk="read", description="another")
+def other():
+    return ok({})
+app.run()
+"""
+BROKEN_APP = """def load():
+    raise RuntimeError("could not open /home/someone/Notes/%s.md")
+load()
+""" % CANARY
+
+
+def write(path, text, mode="w"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, mode) as f:
+        f.write(text)
+
+
+def plant_apps():
+    # notes: 2, one in the trash; the titles and the text are the canary
+    write(os.path.join(HOME, "Notes", f"{CANARY}.md"), f"# {CANARY}\n{CANARY}\n")
+    write(os.path.join(HOME, "Notes", "shopping.md"), f"# list\n- {CANARY}\n")
+    write(os.path.join(HOME, "Notes", ".trash", "old.md"), CANARY)
+    write(os.path.join(HOME, "Notes", ".versions", "x", "1.md"), CANARY)
+    # agenda: 3 events
+    ev = f"BEGIN:VEVENT\nSUMMARY:{CANARY}\nLOCATION:{CANARY}\nEND:VEVENT\n"
+    write(os.path.join(HOME, "Calendar", "agenda.ics"), "BEGIN:VCALENDAR\n" + ev * 3 + "END:VCALENDAR\n")
+    # music: 2 songs (and a text file that is not one), 1 playlist
+    write(os.path.join(HOME, "Music", "Band", f"{CANARY}.mp3"), "x")
+    write(os.path.join(HOME, "Music", "b.flac"), "x")
+    write(os.path.join(HOME, "Music", "lyrics.txt"), CANARY)
+    write(os.path.join(HOME, "Music", "Playlists", f"{CANARY}.m3u8"), f"#EXTM3U\n{CANARY}.mp3\n")
+    # photos: 2, 1 album
+    write(os.path.join(HOME, "Pictures", "Trip", f"{CANARY}.jpg"), "x")
+    write(os.path.join(HOME, "Pictures", "a.png"), "x")
+    write(os.path.join(HOME, "Pictures", "Albums", f"{CANARY}.m3u8"), f"#EXTM3U\n#PLAYLIST:{CANARY}\n")
+    # office files: 2 documents, 1 sheet, 1 slide deck
+    for n in (f"{CANARY}.odt", "b.docx", f"{CANARY}.ods", "talk.pptx"):
+        write(os.path.join(HOME, "Documents", n), CANARY)
+    # mail: an account (address and server are the canary), a mail; the browser's history and cookies
+    write(os.path.join(HOME, ".config", "osyr", "mail", "account.json"),
+          json.dumps({"address": f"{CANARY}@example.org", "imap": f"imap.{CANARY}.example"}))
+    write(os.path.join(HOME, "Mail", "INBOX", "1.eml"), f"From: {CANARY}@example.org\n\n{CANARY}\n")
+    write(os.path.join(HOME, ".local", "share", "falken", "browser", "History"), f"https://{CANARY}.example/\n")
+    write(os.path.join(HOME, ".local", "share", "falken", "browser", "Cookies"), CANARY)
+    os.makedirs(os.path.join(TMP, "run", "falken", "browser"), mode=0o700)
+    # the Falken host's own log: arguments and the person's words in it
+    audit = [{"ts": "2026-12-07T10:00:00+0100", "id": "ab12cd34", "event": "call", "app": "notes", "capability": "add",
+              "risk": "create", "args": {"note": CANARY, "text": {"cut": CANARY, "chars": 40}}, "request": CANARY,
+              "session": f"{CANARY}.json", "confirmed": False, "result": {"ok": True, "code": "OK"}, "verified": True},
+             {"ts": "2026-12-07T10:01:00+0100", "event": "confirmation_requested", "app": "notes", "capability": CANARY,
+              "risk": "delete", "args": {"note": CANARY}, "request": CANARY}]
+    write(os.path.join(HOME, ".local", "share", "falken", "audit.jsonl"), "".join(json.dumps(a) + "\n" for a in audit))
+    # applications the person installed (the user's folder of manifests): three that start, one that crashes
+    apps = os.path.join(HOME, ".local", "share", "falken", "apps")
+    write(os.path.join(apps, "fake_app.py"), FAKE_APP)
+    for name in ("mail", "browser", "documents", "sheets", "slides"):
+        write(os.path.join(apps, f"{name}.json"),
+              json.dumps({"name": name, "command": ["python3", "{dir}/fake_app.py", name]}))
+    write(os.path.join(HOME, f"{CANARY}-code", "broken_app.py"), BROKEN_APP)
+    write(os.path.join(apps, "broken.json"),
+          json.dumps({"name": "broken", "command": ["python3", os.path.join(HOME, f"{CANARY}-code", "broken_app.py")]}))
+    # the assistant's calls, written the way osyr-chat writes them
+    sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
+    from osyr import appsdiag
+    keep = os.environ.get("XDG_STATE_HOME")
+    os.environ["XDG_STATE_HOME"] = os.path.join(HOME, ".local", "state")
+    try:
+        os.remove(os.path.join(STATE, "apps.log"))
+        appsdiag.record("notes", "add", "OK", 1.234, known={"add", "get"})
+        appsdiag.record("notes", CANARY.lower().replace("-", "_"), "USAGE", 0.1, known={"add", "get"})
+        appsdiag.record("notes", "get", CANARY, 0.2, known={"add", "get"})
+        appsdiag.record(CANARY, "add", "OK", 0.1)
+        crash = ("Traceback (most recent call last):\n"
+                 f'  File "/home/someone/{CANARY}/notes_app.py", line 120, in add\n    write({CANARY!r})\n'
+                 f"OSError: [Errno 13] Permission denied: '/home/someone/Notes/{CANARY}.md'\n")
+        appsdiag.record("notes", "add", "APP_ERROR", 0.5, stderr=crash, known={"add", "get"})
+    finally:
+        if keep is None:
+            os.environ.pop("XDG_STATE_HOME")
+        else:
+            os.environ["XDG_STATE_HOME"] = keep
+
+
+def apps_cases():
+    """The apps/ section: counts right, checks right, no content anywhere."""
+    clean_bundles()
+    rc, out = run(["--local", "--message", "apps"], conf("none.conf", ""),
+                  extra={"XDG_RUNTIME_DIR": os.path.join(TMP, "run")})
+    tars = [f for f in leftovers() if f.endswith(".tar.gz")]
+    check("apps-run", rc == 0 and len(tars) == 1, f"{rc} {out[-300:]}")
+    if not tars:
+        return
+    path = os.path.join(BUNDLES, tars[0])
+    names = members(path)
+    check("apps-files", {"apps/summary.txt", "apps/errors.txt", "apps/host-log.txt", "apps.log"} <= set(names), names)
+    check("apps-no-canary", CANARY.encode() not in whole_text(path), "content of an application reached the bundle")
+    with tarfile.open(path) as t:
+        text = {m.name.split("/", 1)[1]: t.extractfile(m).read().decode() for m in t.getmembers() if m.isfile()}
+    summary = text.get("apps/summary.txt", "")
+    for want in ("falken: falken ", "[notes] (system)", "notes: 2", "in_trash: 1", "[agenda] (system)", "events: 3",
+                 "songs: 2", "playlists: 1", "photos: 2", "albums: 1", "[mail] (user)", "account_configured: yes",
+                 "extension_socket_folder: present", "open_pages: 0", "document_files: 2", "sheet_files: 1",
+                 "slide_files: 1", "convert_command: no", "converter_image: unknown (no podman)",
+                 "starts: yes, 2 capabilities, version 0.3.1", "[broken] (user)", "starts: NO"):
+        check(f"apps-summary {want}", want in summary, summary[-1500:])
+    check("apps-notes-start", re.search(r"\[notes\] \(system\)\n  starts: yes, \d+ capabilities", summary), summary[:800])
+    check("apps-calls-counted", "assistant calls (14 days): 4, not OK: 3" in summary
+          and "add: 2 call(s)" in summary and "APP_ERROR x1" in summary, summary)
+    errors = text.get("apps/errors.txt", "")
+    check("apps-error-where", "broken at start:" in errors and "broken_app.py:2 load" in errors
+          and "RuntimeError" in errors, errors)
+    check("apps-error-crash-in-call", "notes_app.py:120 add ; OSError" in errors, errors)
+    check("apps-error-no-paths", "/home" not in errors and "someone" not in errors and "Permission" not in errors, errors)
+    host = text.get("apps/host-log.txt", "")
+    check("apps-host-log", "notes.add  call  OK  (verify" not in host and "notes.add  call  OK" in host
+          and "notes.?  confirmation_requested" in host and "ab12cd34" not in host, host)
+    log = [json.loads(ln) for ln in text.get("apps.log", "").splitlines() if ln.startswith("{")]
+    check("apps-log-fields", log and all(set(e) <= {"t", "app", "capability", "code", "seconds", "trace"} for e in log), log)
+    check("apps-log-no-arguments", [e["capability"] for e in log] == ["add", "?", "get", "add"]
+          and [e["code"] for e in log] == ["OK", "USAGE", "?", "APP_ERROR"] and log[0]["seconds"] == 1.23, log)
+    clean_bundles()
+
+
+def shots_cases():
+    """A picture of the screen now (a fake grim), and the recent screenshots picked by number."""
+    grim = os.path.join(TMP, "bin", "grim")
+    write(grim, "#!/bin/sh\nprintf 'PNG-NOW' > \"$1\"\n")
+    os.chmod(grim, 0o755)
+    shots = os.path.join(HOME, "Pictures", "Screenshots")
+    now = time.time()
+    for i, n in enumerate(("osyr-3.png", "osyr-2.png", "osyr-1.png")):   # osyr-1 is the newest
+        write(os.path.join(shots, n), f"PNG-{n}")
+        os.utime(os.path.join(shots, n), (now - 300 + i * 100, now - 300 + i * 100))
+    g = {"WAYLAND_DISPLAY": "wayland-test"}
+
+    def bundle():
+        tars = [f for f in leftovers() if f.endswith(".tar.gz")]
+        return members(os.path.join(BUNDLES, tars[0])) if len(tars) == 1 else None
+
+    # --shot-now: taken without asking, even with no terminal; the countdown is said
+    clean_bundles()
+    rc, out = run(["--local", "--shot-now"], conf("none.conf", ""), extra=g)
+    got = bundle()
+    check("shot-now-taken", rc == 0 and got and "screenshots/screen-now.png" in got
+          and not any(n.startswith("screenshots/osyr-") for n in got), f"{rc} {got} {out[-300:]}")
+    check("shot-now-countdown", "in 3 s" in out, out[-400:])
+    # no grim that works: said, and the report goes on without it
+    clean_bundles()
+    write(grim, "#!/bin/sh\nexit 1\n")
+    rc, out = run(["--local", "--shot-now"], conf("none.conf", ""), extra=g)
+    got = bundle()
+    check("shot-now-failed", rc == 0 and got is not None and not any(n.startswith("screenshots/") for n in got)
+          and "could not take" in out, f"{rc} {got} {out[-300:]}")
+    write(grim, "#!/bin/sh\nprintf 'PNG-NOW' > \"$1\"\n")
+    # on a terminal: yes to the picture now, and screenshots 1 and 3 of the recent ones
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats"], conf("none.conf", ""),
+                         [("Take a screenshot of the screen now?", "y"), ("Enter for none", "1 3")], extra=g)
+    got = bundle()
+    check("shots-picked", rc == 0 and got and sorted(n for n in got if n.startswith("screenshots/")) ==
+          ["screenshots/osyr-1.png", "screenshots/osyr-3.png", "screenshots/screen-now.png"], f"{rc} {got} {out[-500:]}")
+    check("shots-listed-numbered", "1) " in out and "osyr-1.png" in out and "3) " in out, out[-600:])
+    # no to the picture, Enter for the recent ones: nothing
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats"], conf("none.conf", ""),
+                         [("Take a screenshot of the screen now?", "n"), ("Enter for none", "")], extra=g)
+    got = bundle()
+    check("shots-none", rc == 0 and got is not None and not any(n.startswith("screenshots/") for n in got),
+          f"{rc} {got} {out[-300:]}")
+    # outside the graphical session the picture now is not offered; 'a' takes them all; too big is left out
+    clean_bundles()
+    write(os.path.join(shots, "osyr-2.png"), "x" * (4 * 1024 * 1024 + 1))
+    rc, out = run_dialog(["--local", "--quick", "--no-chats"], conf("none.conf", ""), [("Enter for none", "a")])
+    got = bundle()
+    check("shots-no-session-no-question", "Take a screenshot" not in out, out[-500:])
+    check("shots-all-but-too-big", rc == 0 and got and sorted(n for n in got if n.startswith("screenshots/")) ==
+          ["screenshots/osyr-1.png", "screenshots/osyr-3.png"] and "larger than 4 MB" in out, f"{rc} {got} {out[-500:]}")
+    # --no-screenshots: nothing asked, nothing taken
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--no-screenshots"], conf("none.conf", ""), [], extra=g)
+    got = bundle()
+    check("no-screenshots-no-questions", rc == 0 and "Take a screenshot" not in out and "Enter for none" not in out
+          and got is not None and not any(n.startswith("screenshots/") for n in got), f"{rc} {got} {out[-300:]}")
+    # the upload list shows the picture before anything is sent
+    clean_bundles()
+    rx = Receiver()
+    try:
+        rc, out = run_dialog(["--quick", "--no-chats", "--shot-now", "--no-screenshots"], conf("up.conf", rx.url()),
+                             [("Send this report? [y/N]", "n")], extra=g)
+        check("shot-now-listed-before-upload", "screenshots/screen-now.png" in out and not rx.uploads(), out[-500:])
+    finally:
+        rx.stop()
+    clean_bundles()
+    shutil.rmtree(shots)
 
 
 def conf(name, url, token_file=None):
@@ -138,10 +345,11 @@ def conf(name, url, token_file=None):
     return path
 
 
-def env_for(conf_path):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "OSYR_"))}
+def env_for(conf_path, extra=None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "OSYR_", "FALKEN_", "WAYLAND_", "SWAYSOCK"))}
     env.update(HOME=HOME, PATH=os.path.join(TMP, "bin"), TMPDIR=BUNDLES, OSYR_DIAG_CONF=conf_path,
                LC_ALL="C", TERM="xterm")
+    env.update(extra or {})
     return env
 
 
@@ -184,8 +392,8 @@ def clean_bundles():
         shutil.rmtree(p) if os.path.isdir(p) else os.unlink(p)
 
 
-def run(args, conf_path, stdin=subprocess.DEVNULL):
-    p = subprocess.run(["/bin/sh", DIAG, "--quick", "--no-screenshots", "--no-chats", *args], env=env_for(conf_path),
+def run(args, conf_path, stdin=subprocess.DEVNULL, extra=None):
+    p = subprocess.run(["/bin/sh", DIAG, "--quick", "--no-screenshots", "--no-chats", *args], env=env_for(conf_path, extra),
                        stdin=stdin, capture_output=True, text=True, timeout=120)
     return p.returncode, p.stdout + p.stderr
 
@@ -209,6 +417,31 @@ def run_on_terminal(args, conf_path, answer):
             time.sleep(0.2)
             os.write(fd, answer.encode() + b"\r")
             sent = True
+    _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status), out.decode(errors="replace")
+
+
+def run_dialog(args, conf_path, answers, extra=None):
+    """osyr-diag with exactly these arguments on a pseudo-terminal; answers: [(what it asks, what is
+    typed)] in order. Returns (exit code, output)."""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve("/bin/sh", ["/bin/sh", DIAG, *args], env_for(conf_path, extra))
+    out, k, seen, end = b"", 0, 0, time.time() + 90
+    while time.time() < end:
+        if select.select([fd], [], [], 0.2)[0]:
+            try:
+                data = os.read(fd, 4096)
+            except OSError:
+                break
+            if not data:
+                break
+            out += data
+        if k < len(answers) and answers[k][0].encode() in out[seen:]:
+            time.sleep(0.2)
+            os.write(fd, answers[k][1].encode() + b"\r")
+            seen = len(out)
+            k += 1
     _, status = os.waitpid(pid, 0)
     return os.waitstatus_to_exitcode(status), out.decode(errors="replace")
 
@@ -308,6 +541,9 @@ def run_cases():
     # --- the options keep their meaning -------------------------------------------------------
     rc, out = run(["--bogus"], conf("none.conf", ""))
     check("unknown-option", rc == 2 and "usage:" in out, f"{rc} {out[-200:]}")
+
+    apps_cases()
+    shots_cases()
     check("nothing-left-at-the-end", leftovers() == [], leftovers())
 
 

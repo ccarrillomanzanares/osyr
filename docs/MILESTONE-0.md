@@ -996,3 +996,14 @@ The first release of a review of the whole tree, file by file (404 tracked files
   benchmark photographs office files once (`OFFICE`, base64, up to 4 MB) and `bench/verify.py` has one ODF reader
   (`odf_read`) for the document, sheet and slide checks; `tests/bench_cases.py` now also runs the `documents`
   checks, which no branch called.
+- **The problem report and the applications** (7 Dec, Carlos's decision): `osyr-diag` adds `apps/` (`lib/osyr/osyr-diag-apps`,
+  code in `osyr/appsdiag.py`). It gives Falken's version and, for each application found from its manifest, whether it
+  starts (each started on its own, with a time limit) and its capability count. It adds counts of notes, events,
+  songs, playlists, photos, albums and office files, and yes/no checks: mail account, browser socket folder, and
+  `osyr box convert` with its LibreOffice image. It never sends content. The chat writes `apps.log` (time,
+  application, capability, code, seconds, and where a crash happened, without its message), which is in
+  `SENT_LOGS`. From the Falken host's `audit.jsonl` only fixed fields are read. Screenshots: "Take a screenshot of
+  the screen now?" (`--shot-now`, `/report screen`; a sway terminal steps aside to the scratchpad, otherwise a
+  3-second countdown). The last 3 screenshots are picked by number, at most 4 MB each and 12 MB in all. Tests:
+  `tests/diag_cases.py` plants canaries in notes, the agenda, music, photos, mail, the browser, the host log and
+  apps.log, and checks the counts, the picture taken now with a stand-in for grim, and the choice by number.

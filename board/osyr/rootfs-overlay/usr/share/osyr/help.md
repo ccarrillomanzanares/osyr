@@ -30,6 +30,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
+| `/report screen` | the same, with a picture of the screen taken now (the chat window steps aside for a moment): for a problem you can see. `/report chats screen` does both |
 | `/help` | short help |
 | `/exit` | close the chat (a normal terminal stays open) |
 
@@ -370,7 +371,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr doc <words>` | this help, by topic |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |
-| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`) |
+| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session it asks whether to take a picture of the screen now (`--shot-now` takes it without asking), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, mail, address, web history, password, title or file name |
 
 ## Credits
 

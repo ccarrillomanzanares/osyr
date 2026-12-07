@@ -43,6 +43,7 @@ from osyr import ai as aiconf  # noqa: E402  (active provider: local or external
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
 from osyr import falkencli  # noqa: E402  (the Falken applications' commands, as each one declares them)
+from osyr import appsdiag  # noqa: E402  (apps.log: which application did what, never with what)
 from osyr import look as looker  # noqa: E402
 from osyr import thermal  # noqa: E402  (how hot the CPU is, for the log)
 from osyr import usage as usage_sum  # noqa: E402  (the daily summary of the tokens used)
@@ -1794,10 +1795,35 @@ def run_application(name, values, sess):
 
 
 def run_osyr_args(args, sess=None, text=None):
+    start = time.monotonic()
+    APP_STDERR[0] = ""
     res = _run_osyr_args(args, sess, text)
+    log_app_call(args, res, time.monotonic() - start)
     if isinstance(res, dict) and res.get("hint"):
         res["hint"] = tool_names(res["hint"])
     return res
+
+
+APP_STDERR = [""]  # what the last command wrote on stderr (an application's crash: log_app_call)
+
+
+def log_app_call(args, res, seconds):
+    """A call to a Falken application, in apps.log (osyr-diag sends it): the application, the
+    capability, the result code and the seconds it took (the person's answer to a question
+    included); never the arguments or any text (appsdiag.record)."""
+    args = [a for a in args if a not in ("osyr", "--json")]
+    try:
+        app = osyr_cli.application(args)
+    except Exception:
+        app = None
+    if not app:
+        return
+    words = words_of(args)
+    capability = words[1] if len(words) > 1 else "help"
+    known = {"undo", "hide", "help"} | {t["name"] for i in falkencli.described() if i["name"] == app
+                                        for t in i["tools"]}
+    code = res.get("code") if isinstance(res, dict) else None
+    appsdiag.record(app, capability, code, seconds, APP_STDERR[0], known)
 
 
 def _run_osyr_args(args, sess=None, text=None):
@@ -1938,6 +1964,7 @@ def _run_osyr_args(args, sess=None, text=None):
                     "hint": "Tell the user it took too long; they can run the command again later."}
         except OSError as e:
             return {"ok": False, "code": "TOOL_FAILED", "data": {"error": str(e)}}
+        APP_STDERR[0] = p.stderr or ""
         if application and sess:
             sess.from_app = (application, capability)  # what it answers is the application's (to_model)
         try:
@@ -2573,15 +2600,22 @@ def relaunch():
 
 
 def report(words=""):
-    """/report [chats]: osyr-diag right here (asks what happened and whether to include
-    screenshots and the latest conversations). 'chats': the conversations without asking."""
-    chats = words.strip() == "chats"
+    """/report [chats] [screen]: osyr-diag right here (asks what happened and whether to include
+    screenshots and the latest conversations). 'chats': the conversations without asking.
+    'screen': a picture of the screen taken now goes in it (osyr-diag --shot-now): the person
+    typed it, which is their yes; they still see the list of files and say yes before it is sent."""
+    said = words.split()
+    chats = "chats" in said
+    screen = "screen" in said
     what = ("logs, hardware data and your last conversations with me" if chats else
             "logs and hardware data (you see the list of files and say yes before it is sent)")
     print(f"{DIM}Prepares a problem report for the OSYR team: {what}. Never keys, wifi passwords or the commands I ran.\n"
           f"It takes about a minute (you will hear a short beep). Ctrl+C cancels.{RESET}")
     try:
-        subprocess.run(["osyr-diag"] + (["--chats"] if chats else []))
+        if screen:
+            print(f"{DIM}A picture of the screen is taken now and goes in the report (this window steps "
+                  f"aside for a moment).{RESET}")
+        subprocess.run(["osyr-diag"] + (["--chats"] if chats else []) + (["--shot-now"] if screen else []))
     except KeyboardInterrupt:
         print("\nCancelled.")
 
