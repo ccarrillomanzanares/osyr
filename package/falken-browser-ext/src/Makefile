@@ -3,7 +3,8 @@
 PKG_CONFIG ?= pkg-config
 PKGS = wpe-web-process-extension-2.0 gio-unix-2.0
 CFLAGS ?= -O2
-CFLAGS += -fPIC -Wall -Wextra -Wno-unused-parameter -std=gnu11
+# (override: Buildroot gives CFLAGS on the command line, which would drop these)
+override CFLAGS += -fPIC -Wall -Wextra -Wno-unused-parameter -std=gnu11
 LIB = libfalken-browser.so
 
 all: $(LIB)
