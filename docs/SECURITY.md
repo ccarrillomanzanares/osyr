@@ -110,6 +110,8 @@ instructions.", and the turn counts as tainted until the person's next message. 
   runs, and at the end of the turn the chat says what changed and how to take it back;
 - a change it cannot undo, and `undo` itself, ask, showing the command and its whole text, never "always";
 - `memory add` (the `remember` tool) and `remind add` ask, showing the exact text that would be kept.
+- An application call that schedules something for later (an agenda appointment added or changed with a
+  `notice`, its reminder) asks the same way, with the command and its text, although the agenda can undo it.
 
 Files, the shell, the web and the other tools are not labelled yet (the rest of 1.2 in the plan).
 

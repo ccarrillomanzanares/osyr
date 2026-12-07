@@ -516,6 +516,47 @@ EOF
     r = fw("/bin/false")
     check("firewall-image-defaults", r.get("ok") and r["data"]["incoming"]["open_ports"] == []
           and "/etc/nftables.d/" in (r.get("hint") or ""), str(r))
+    # A rule with a comment or a counter still accepts; a chain it jumps to is read in its place; a port
+    # another table's input chain accepts is not open while osyr's own chain drops it (each table's
+    # input chain sees every packet)
+    with open(live, "w") as f:
+        f.write(f"""#!/bin/sh
+cat <<'EOF'
+table inet osyr {{
+	chain input {{
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept comment "replies"
+		tcp dport 22 accept comment "ssh"
+		tcp dport 2222 counter accept
+		udp dport 9 counter packets 0 bytes 0 drop comment "discard"
+		jump extra
+	}}
+	chain extra {{
+		tcp dport 443 accept comment "web: accept"
+	}}
+}}
+table ip filter {{
+	chain INPUT {{
+		type filter hook input priority filter; policy accept;
+		tcp dport 8000 accept
+		tcp dport 22 accept
+	}}
+}}
+EOF
+""")
+    r = fw(live)
+    d = r.get("data", {})
+    inc = d.get("incoming", {})
+    check("firewall-comment-counter-jump", r.get("ok") and inc.get("open_ports") == [
+        {"proto": "tcp", "port": "22", "from": "anywhere"}, {"proto": "tcp", "port": "2222", "from": "anywhere"},
+        {"proto": "tcp", "port": "443", "from": "anywhere"}]
+        and "replies to connections opened from this computer" in inc.get("allowed", [])
+        and not r.get("hint"), str(r))
+    check("firewall-other-table-not-open",
+          any("8000/tcp" in o and "not open" in o and "inet osyr" in o for o in inc.get("other_rules", []))
+          and not any("22/tcp" in o for o in inc.get("other_rules", []))
+          and any("drop" in o and "dport 9" in o for o in inc.get("other_rules", [])), str(inc))
     # The chat runs it without asking: it only reads
     text = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
     check("firewall-read-only-in-chat", re.search(r'^READ_ONLY = \[.*\("net", "firewall"\)', text, re.M)
