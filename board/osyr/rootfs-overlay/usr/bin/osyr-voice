@@ -8,6 +8,7 @@
   osyr-voice talk             turns the chat's hands-free conversation on or off
                               (Super+Alt+Space; the same as /talk in the chat)
   osyr-voice transcribe FILE  only transcribes a WAV (tests)
+  osyr-voice serve            keeps whisper's model loaded a few minutes (started by 'start')
 """
 import os
 import signal
@@ -18,10 +19,10 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-voice")
-from osyr import miclevel, notify, trace, voice  # noqa: E402
+from osyr import miclevel, notify, ptt, trace, voice  # noqa: E402
 
-# What tools.log gets of a press (osyr/trace.py): a code, the seconds of audio and the language,
-# never the words heard
+# What tools.log gets of a press (osyr/trace.py): a code, and numbers (the time held against the audio
+# kept, the first audio, waiting, understanding) and fixed words (which whisper, the language): never the words heard
 OUTCOME = {"code": "OK", "detail": None}
 
 
@@ -30,15 +31,14 @@ def outcome(code, detail=None):
 
 
 def stopped():
-    """voice.stop(), and why there is no recording when there is none: the press was too short,
+    """ptt.stop(), and why there is no recording when there is none: the press was too short,
     or the recorder had already ended (no microphone, PipeWire down): that one is told."""
     had = os.path.exists(voice.paths()["pid"])
     running = voice.recording()
-    wav = voice.stop()
+    wav = ptt.stop()
     if wav:
-        held = voice.HELD.get("seconds")
-        # (the key held against the audio that arrived: a recorder slow to start loses the first seconds)
-        outcome("OK", f"{voice.seconds(wav):.1f} s of audio" + (f" of {held:.1f} s held" if held is not None else ""))
+        # (the time held against the audio kept, the first audio, waiting and understanding: osyr/ptt.py)
+        outcome("OK", ptt.summary())
     elif had and not running:
         outcome("RECORDER_DIED")
         try:
@@ -48,7 +48,7 @@ def stopped():
         notify.send("Voice", "Nothing was recorded: the microphone could not be used. "
                     "'osyr audio status' says why; /report sends the details.")
     else:
-        outcome("SHORT" if running else "NOT_RECORDING")
+        outcome("SHORT" if running else "NOT_RECORDING", ptt.summary() if running else None)
     if wav:
         mic_review(wav)
     return wav
@@ -75,8 +75,11 @@ def dictate():
         outcome("TRANSCRIBE_FAILED", trace.crash(e))
         notify.send("Dictation failed", str(e))
         return 1
+    finally:
+        ptt.discard(wav)
+    outcome("OK", ptt.summary())
     if not text:
-        outcome("NOTHING_HEARD")
+        outcome("NOTHING_HEARD", ptt.summary())
         return 0
     p = subprocess.run(["wtype", "--", text + " "], capture_output=True, text=True, timeout=60)
     if p.returncode != 0:
@@ -90,12 +93,25 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "start":
         try:
-            voice.start()
+            started = ptt.start()
         except OSError as e:
             outcome("RECORDER_FAILED", trace.crash(e))
             notify.send("Voice", "The microphone could not be started (pw-record). /report sends the details.")
             return 1
+        if not started:
+            # (one recording at a time: Super+Space and Super+Ctrl+Space together, or a press before the release;
+            # or a quick tap whose release ran first: no recording left running)
+            outcome("RELEASED_FIRST" if ptt.LAST.get("tap") else "ALREADY_RECORDING")
+            return 0
+        first, spawn = ptt.LAST.get("first_s"), ptt.press_info().get("spawn_s")
+        outcome("OK", ", ".join(x for x in (
+            f"key to recorder {spawn:.2f} s" if isinstance(spawn, (int, float)) else "",
+            f"first audio {first:.2f} s" if isinstance(first, (int, float)) else "no audio yet",
+            f"whisper {ptt.LAST.get('whisper') or 'cli'}",
+            "a recording whose release was lost was dropped" if ptt.LAST.get("lost") else "") if x))
         return 0
+    if cmd == "serve":
+        return ptt.serve()
     if cmd == "dictate":
         return dictate()
     if cmd == "talk":
@@ -119,15 +135,15 @@ def main():
             notify.send("Voice", "What you said could not be understood: speech recognition failed. "
                         "/report sends the details.")
             return 1
+        finally:
+            if cmd == "stop":
+                ptt.discard(wav)
         if cmd == "transcribe":
             print(f"[{lang}] {text}")
             return 0
-        if not text:
-            outcome("NOTHING_HEARD", OUTCOME["detail"])
-        else:
-            outcome("OK", f"{OUTCOME['detail'] or ''} {lang or '?'}".strip())
+        outcome("NOTHING_HEARD" if not text else "OK", ptt.summary())
         if text and not voice.deliver(text, lang):
-            outcome("NO_CHAT")
+            outcome("NO_CHAT", ptt.summary())
             voice.speak("No chat window is open." if lang != "es" else "No hay ninguna ventana de chat abierta.", lang)
             return 1
         return 0
@@ -143,7 +159,9 @@ def traced():
         return main()
     with trace.timed("voice " + cmd) as t:
         rc = main()
-        t.ok, t.code, t.detail = OUTCOME["code"] in ("OK", "SHORT", "NOTHING_HEARD", "NOT_RECORDING"), OUTCOME["code"], OUTCOME["detail"]
+        t.ok, t.code, t.detail = (OUTCOME["code"] in ("OK", "SHORT", "NOTHING_HEARD", "NOT_RECORDING", "ALREADY_RECORDING",
+                                                     "RELEASED_FIRST"),
+                                  OUTCOME["code"], OUTCOME["detail"])
     return rc
 
 

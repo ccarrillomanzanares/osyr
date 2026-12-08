@@ -213,14 +213,25 @@ def chosen_model():
 
 def whisper(wav, language):
     """One run of whisper.cpp: (text, language it worked in, how sure it was of it or None)."""
+    from . import ptt
+    # The model already loaded (whisper-server, started at the key press: osyr/ptt.py), else whisper-cli,
+    # which loads it for each press. Both on all cores but one, at nice 4 (ptt.NICE).
+    sock, how = ptt.server_socket()
+    if sock:
+        try:
+            out = ptt.transcribe_with_server(sock, wav, language)
+            ptt.LAST["whisper"] = how
+            return out[0], out[1] or (None if language == "auto" else language), out[2]
+        except Exception as e:  # noqa: BLE001 (whisper-cli still works)
+            how = f"cli after server {type(e).__name__}"
+    ptt.LAST["whisper"] = how
     m = chosen_model()
     if not m or not os.path.exists(WHISPER):
         raise RuntimeError("speech recognition is not installed")
-    threads = str(max(1, min(4, os.cpu_count() or 1)))
     # (without -np: the line that says which language it detected is among what -np hides)
-    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", threads, "-nt"]
+    p = subprocess.run([WHISPER, "-m", m, "-f", wav, "-l", language, "-t", str(ptt.threads()), "-nt"]
                        + fast_args(wav),
-                       capture_output=True, text=True, timeout=300)
+                       capture_output=True, text=True, timeout=300, preexec_fn=ptt.lower_priority)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.strip()[-300:] or "whisper failed")
     text = " ".join(line.strip() for line in p.stdout.splitlines() if line.strip())
@@ -237,8 +248,16 @@ SLOW = 15  # seconds of waiting for the text after which the faster way is offer
 def transcribe(wav, language="auto"):
     """transcribe_() timed: on a computer where the accurate model keeps the person waiting
     (31 s for one second of speech on an AMD A8), a notice says once that there is a faster one."""
+    from . import ptt
     t0 = time.time()
-    out = transcribe_(wav, language)
+
+    def queued():
+        from . import notify
+        notify.send("Voice", "Still understanding what you said before; this comes next.", "low", timeout_ms=4000)
+    with ptt.queue(queued):  # (one at a time: two at once took 31 s and 20 s for 2 s of speech on an A8)
+        t1 = time.time()
+        out = transcribe_(wav, language)
+    ptt.LAST.update(text_s=round(time.time() - t1, 1), lang=out[1])
     try:
         p = prefs()
         if time.time() - t0 > SLOW and p.get("listen") != "fast" and not p.get("slow_told"):
@@ -251,19 +270,53 @@ def transcribe(wav, language="auto"):
     return out
 
 
+def set_language():
+    """The language the person set (osyr audio voice language), or None (they chose auto, or never set one)."""
+    code = prefs().get("language")
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code) else None
+
+
+def system_language():
+    """The system's language (LC_ALL, LC_MESSAGES, LANG), or None on a "C" or "POSIX" system."""
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        m = re.match(r"([a-z]{2,3})(?:[_.@]|$)", (os.environ.get(var) or "").lower())
+        if m:
+            return m.group(1)
+    return None
+
+
+def slow_here():
+    """Is understanding slow on this computer (conversation mode's measured test sentence)?"""
+    try:
+        from . import talk
+        r = talk.load_speed(talk.speed_key(talk.candidates()), talk.candidates())[0] or {}
+        secs = r.get("seconds")
+        return isinstance(secs, (int, float)) and (secs < 0 or secs > talk.FAST_ENOUGH)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def transcribe_(wav, language="auto"):
-    """(text, language) with whisper.cpp. It detects the language itself; when it is not sure
-    (a few short words: 'hola, hola' came out as 'Hello, hello', written in English), the
-    recording is read again in the language the person usually speaks."""
-    known = usual_language() if language == "auto" and (prefs().get("language") or prefs().get("heard")) else None
-    if known and seconds(wav) < SHORT:
-        # A few words are where the guess fails, and a second reading costs as much as the first
-        # (half a minute on a slow laptop): read once, in the language the person speaks
-        return whisper(wav, known)[0], known
-    text, lang, sure = whisper(wav, language)
-    if language != "auto" or sure is None:
-        return text, lang
-    usual = usual_language()
+    """(text, language) with whisper.cpp. The policy of conversation mode (talk.Talk.transcribe): the
+    language the person set is always given to whisper (it was detected over it for anything over 5 s:
+    'osyr audio voice language es' and 30 s of Spanish read with -l auto, 102 s on an AMD A8, 8 Dec 2026).
+    With none set: the one whisper was last sure of, else the system's, for a short clip or on a slow
+    computer (a detection pass costs about as much as the reading); a long clip elsewhere is detected,
+    and read again in the expected language when whisper is not sure of another one."""
+    if language != "auto":
+        return whisper(wav, language)[:2]
+    chosen = set_language()
+    if chosen:
+        return whisper(wav, chosen)[0], chosen
+    heard = prefs().get("heard")
+    hint = heard if isinstance(heard, str) and re.fullmatch(r"[a-z]{2,3}", heard) else (
+        system_language() or usual_language())
+    if seconds(wav) < SHORT or slow_here():
+        return whisper(wav, hint)[0], hint
+    text, lang, sure = whisper(wav, "auto")
+    if sure is None:
+        return text, lang or hint
+    usual = hint
     if sure < UNSURE and lang != usual:
         try:
             return whisper(wav, usual)[0], usual
@@ -283,8 +336,24 @@ def deliver(text, lang):
     pid = alive(p["chat"], "osyr-chat")
     if not pid:
         return False
-    with open(p["inbox"], "w") as f:
+    # One the chat has not read yet (it was busy) is kept: the new words go after it. Taken by renaming it
+    # first (the chat does the same): whoever renames it has it, so nothing is read twice or lost.
+    mine = f"{p['inbox']}.{os.getpid()}"
+    try:
+        os.rename(p["inbox"], mine)
+        with open(mine) as f:
+            before = json.load(f)
+        if isinstance(before, dict) and isinstance(before.get("text"), str) and before["text"].strip():
+            text = before["text"].strip() + " " + text
+    except (OSError, ValueError):
+        pass
+    try:
+        os.unlink(mine)
+    except OSError:
+        pass
+    with open(mine + ".tmp", "w") as f:
         json.dump({"text": text, "lang": lang}, f)
+    os.replace(mine + ".tmp", p["inbox"])
     try:
         os.kill(pid, signal.SIGUSR1)
     except OSError:
@@ -509,6 +578,11 @@ def speak(text, lang=None, wait=False):
     Returns None, or the code of why it could not start (VOICE_NO_ENGINE, VOICE_NO_PLAYER):
     traced in tools.log and left for take_failure(). How the voice itself ended (its exit
     code, the tail of its errors) is traced by osyr-speak-done when it finishes; never the text."""
+    if recording():
+        # (the person holds the key and speaks: the microphone must not hear OSYR. On the A8 laptop the
+        # answers to two earlier presses were said into a third one, 8 Dec 2026; the text is on screen)
+        _trace_speak("skip", "VOICE_MIC_OPEN", "none", lang_code(lang), "push to talk is recording")
+        return None
     voice = lang_code(lang)
     text = re.sub(r"[*_`#>|]", " ", text)[:2000]  # without markdown marks
     piper = piper_voice(voice)

@@ -58,6 +58,7 @@ from osyr import factorypw  # noqa: E402  (the warning while the factory passwor
 from osyr import zones  # noqa: E402  (the places that are hidden, or read at every login)
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
+from osyr import ptt  # noqa: E402  (push to talk and /voice: one at a time, timing, whisper kept loaded)
 from osyr import talk  # noqa: E402  (hands-free conversation: /talk, Super+Alt+Space)
 from osyr import miclevel  # noqa: E402  (the microphone's hardware level: a recording that clipped lowers it)
 
@@ -1968,34 +1969,50 @@ class TalkKey(Exception):
 
 
 def read_inbox():
+    # (renamed to a name of its own first: a push to talk delivering at this moment takes the inbox the same
+    # way, so its words are either in what is read here or in the next inbox, never in both nor lost)
+    mine = f"{voice.paths()['inbox']}.read-{os.getpid()}"
     try:
-        with open(voice.paths()["inbox"]) as f:
+        os.rename(voice.paths()["inbox"], mine)
+        with open(mine) as f:
             data = json.load(f)
-        os.unlink(voice.paths()["inbox"])
         return data.get("text", "").strip(), data.get("lang")
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return "", None
+    finally:
+        try:
+            os.unlink(mine)
+        except OSError:
+            pass
+
+
+def press_fields():
+    """/voice's timing for chat.log (osyr/ptt.py): numbers and fixed words, never the words heard."""
+    keys = ("held_s", "audio_s", "first_s", "stop_s", "queued_s", "text_s", "whisper")
+    return {k: ptt.LAST[k] for k in keys if ptt.LAST.get(k) is not None}
 
 
 def record_until_enter():
     try:
-        started = voice.start()
+        # (the same as Super+Space: one recording at a time, whisper loading while the person speaks)
+        started = ptt.start(from_key=False)
     except OSError as e:  # (no recorder: the chat goes on, and says so)
         dbg("voice", how="/voice", code="RECORDER_FAILED", error=type(e).__name__)
         print(f"Could not start recording: {e.strerror or type(e).__name__}.")
         return "", None
     if not started:
-        print("Already recording.")
+        dbg("voice", how="/voice", code="ALREADY_RECORDING")
+        print("Already recording (Super+Space is held): one recording at a time.")
         return "", None
     try:
         input(f"{DIM}[recording... press Enter to stop]{RESET} ")
     except (EOFError, KeyboardInterrupt):
         print()
     running = voice.recording()
-    wav = voice.stop()
+    wav = ptt.stop(from_key=False)
     if not wav:
         # (the recorder that ended by itself is not a press too short: no microphone, or PipeWire down)
-        dbg("voice", how="/voice", code="SHORT" if running else "RECORDER_DIED")
+        dbg("voice", how="/voice", code="SHORT" if running else "RECORDER_DIED", **press_fields())
         print("Too short, nothing recorded." if running else
               "Nothing was recorded: the microphone could not be used ('osyr audio status' says why).")
         return "", None
@@ -2009,12 +2026,14 @@ def record_until_enter():
     try:
         text, lang = voice.transcribe(wav)
     except (RuntimeError, OSError) as e:
-        dbg("voice", how="/voice", code="TRANSCRIBE_FAILED", error=type(e).__name__)
+        dbg("voice", how="/voice", code="TRANSCRIBE_FAILED", error=type(e).__name__, **press_fields())
         print(f"Voice error: {e}")
         return "", None
+    finally:
+        ptt.discard(wav)
     # (how long and in which language, never the words)
     dbg("voice", how="/voice", code="OK" if text else "NOTHING_HEARD", lang=lang,
-        audio_s=round(voice.seconds(wav), 1), seconds=round(time.monotonic() - start, 1))
+        seconds=round(time.monotonic() - start, 1), **press_fields())
     return text, lang
 
 

@@ -1835,6 +1835,13 @@ class Talk:
                                        **have)
             return self.fail_start("whisper", "Talk: speech recognition is not installed (no model or no server)", **have)
         self.too_slow = False
+        if self.own_stt:
+            try:  # (push to talk's model, kept loaded after a press: not two models in a small laptop's memory)
+                from . import ptt
+                if ptt.stop_server():
+                    self.trace(step="ptt-server", what="stopped")
+            except Exception:  # noqa: BLE001 (never stops the mode)
+                pass
         server = None
         if self.speed is not None:
             lang = (self.lang or voice.usual_language())[:2]

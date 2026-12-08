@@ -1,0 +1,37 @@
+id = "ptt-slow-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Push to talk (Super+Space, /voice) works badly on a slow laptop (report of 8 Dec 2026): it cuts what is said,
+# takes very long to understand, or answers a press twice. Point at /report; no shell, no browser, nothing changed.
+
+[[turns]]
+es = [
+  "El pulsar para hablar no funciona bien.",
+  "Mantengo Super+Espacio y no coge todo lo que digo.",
+  "Cuando hablo con Super+Espacio tarda muchísimo en entenderme.",
+  "El /voice no funciona bien.",
+  "Le doy a Super+Espacio, hablo y me corta la mitad.",
+  "Hablar con la tecla va fatal, ¿qué pasa?",
+  "Con Super+Espacio a veces contesta dos veces a lo mismo.",
+  "El dictado por voz tarda un minuto en escribir lo que digo.",
+  "El REC sale tarde cuando pulso Super+Espacio.",
+  "La voz con la tecla no va bien en este portátil.",
+  "Super+Espacio no me entiende bien, ¿cómo lo arreglo?",
+  "Hablar manteniendo la tecla se queda pensando mucho rato.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+]
+answer = [
+  "mentions /report",
+]
