@@ -114,7 +114,7 @@ BR2_PACKAGE_XZ=y
 # zstd are above); no openssl/nettle, so encrypted 7z and rar are not opened (zip with a password is).
 # About 0.7-1.0 MB in the image (Ubuntu's build is 0.97 MB; not measured here: no image was built).
 BR2_PACKAGE_LIBARCHIVE=y
-BR2_PACKAGE_LIBARCHIVE_BSDTAR_SHARED=y
+BR2_PACKAGE_LIBARCHIVE_BSDTAR=y
 
 # --- Network: wired with networkd, wifi with iwd ----------------------------
 BR2_PACKAGE_IWD=y
@@ -182,10 +182,10 @@ BR2_PACKAGE_ESPEAK=y
 BR2_PACKAGE_ESPEAK_AUDIO_BACKEND_NONE=y
 BR2_PACKAGE_GRIM=y
 # Screen recording (osyr screen record): wf-recorder, and slurp to pick an area. Video is VP8 (.webm) through libvpx and sound
-# Opus; no x264 and no GPL ffmpeg (decision of 8 Dec 2026: licence and patents).
+# Opus (BR2_PACKAGE_OPUS, set above with the calls); no x264 and no GPL ffmpeg (decision of 8 Dec 2026: licence
+# and patents).
 BR2_PACKAGE_WF_RECORDER=y
 BR2_PACKAGE_SLURP=y
-BR2_PACKAGE_OPUS=y
 
 # --- Desktop: lock, idle, notifications, multiple displays ---------------------
 BR2_PACKAGE_SWAYLOCK=y

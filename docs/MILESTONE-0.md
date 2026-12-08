@@ -1303,7 +1303,7 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
   2 MB under the tar are refused; a file/folder clash in a merge, a link to a folder turned into an empty folder, and a
   tar with `a` then `a/` crashed: refused or kept as they are; the confirm token covers the archive's hash and the
   clashing names; `.osyr-part` opens with `O_EXCL|O_NOFOLLOW`; `.7z` file lists are written `./name`.
-- **Package**: `BR2_PACKAGE_LIBARCHIVE` with `BR2_PACKAGE_LIBARCHIVE_BSDTAR_SHARED` in the defconfig (zlib, xz and zstd are
+- **Package**: `BR2_PACKAGE_LIBARCHIVE` with `BR2_PACKAGE_LIBARCHIVE_BSDTAR` in the defconfig (built shared) (zlib, xz and zstd are
   there; bzip2 and lz4 come with it). Estimated 0.7-1.0 MB in the image: Ubuntu's `libarchive.so` (with nettle, xml2, acl) is
   0.9 MB and `bsdtar` 76 KB. Not measured: no image was built. No 7zip, p7zip or unrar package: encrypted `.7z` and `.rar` are
   not opened (libarchive cannot); `7zip` would add about 1.5 MB if Carlos wants them.
