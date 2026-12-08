@@ -19,6 +19,13 @@ import sys
 import tempfile
 import types
 
+# When a question was sent, at its end (Agent.outgoing): the checks of what was sent compare the words alone
+STAMP = re.compile(r"\n\n\[sent \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d( [^\]]+)?\]$")
+
+
+def unstamped(text):
+    return STAMP.sub("", text)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
 HOME = tempfile.mkdtemp(prefix="osyr-turn-")
@@ -872,11 +879,14 @@ def claude_cases(check, complete, request):
     finally:
         digest = chat.DIGEST["text"]
         chat.read_digest(False)
-    firsts = [b["messages"][0]["content"][0] for b in reqs + more]
+    # (each question ends with when it was sent: Agent.outgoing, the same in every request)
+    stamps = {b["messages"][0]["content"][0]["text"][len(digest):].rsplit("\n\n", 1)[-1] for b in reqs + more}
+    firsts = [dict(c, text=unstamped(c["text"])) for c in (b["messages"][0]["content"][0] for b in reqs + more)]
     r4 = logged("reply")[0]
     first = {"type": "text", "text": digest + "\n\ndo you remember what I asked before?"}
     check("claude-digest-first-question", len(firsts) == 3 and digest.startswith("(A note from OSYR")
           and firsts[0] == dict(first, cache_control=cache) and firsts[1:] == [first] * 2
+          and len(stamps) == 1 and STAMP.fullmatch("\n\n" + stamps.pop())
           and all(fixed([b["system"][0]["text"]], 1) and b["system"][0].get("cache_control") == cache for b in reqs + more)
           and not stand.problems, f"{str(firsts)[-500:]} {stand.problems}")
     check("claude-digest-cache-holds", r4["cache_read_input_tokens"] > 0
@@ -914,7 +924,8 @@ def claude_cases(check, complete, request):
             chat.read_digest(False)
         sent = [r["body"] for r in stand.requests[n0:]]
         return ([b["system"][0]["text"] for b in sent],
-                [[x["text"] for x in b["messages"][0]["content"] if x["type"] == "text"] for b in sent], out.getvalue())
+                [[unstamped(x["text"]) for x in b["messages"][0]["content"] if x["type"] == "text"] for b in sent],
+                out.getvalue())
 
     def only(name, msgs):
         """The saved conversations are this one alone, begun a minute ago."""
@@ -951,7 +962,8 @@ def claude_cases(check, complete, request):
           and chat.memory.agreed(minute_ago, "claude") is True, f"{firsts} {out[-300:]} {stand.problems}")
     last = chat.memory.chat_names()[0]
     check("program-saved-without-note", last != minute_ago and chat.first_question(last) == "and the hour?"
-          and chat.memory.chat_load(last) == [{"role": "user", "content": "and the hour?"},
+          and [{k: v for k, v in m.items() if k != "sent"} for m in chat.memory.chat_load(last)] == [
+                                              {"role": "user", "content": "and the hour?"},
                                               {"role": "assistant", "content": "OK.", "provider": "claude",
                                                "anthropic_content": [{"type": "text", "text": "OK."}]}],
           chat.memory.chat_load(last))
