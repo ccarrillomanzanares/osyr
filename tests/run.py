@@ -72,6 +72,16 @@ def report(name, ok, detail=""):
     say(f"{'PASS' if ok else 'FAIL'} {name}" + (f": {detail}" if detail and not ok else ""))
 
 
+def cases_detail(p):
+    """What a *_cases.py run says when it fails: the end of what it printed and, when it ended
+    without its summary line (a crash, a signal), its exit code and the end of its errors. On
+    8 Dec box-cases failed on Lambda with nothing printed, and nothing to go on."""
+    out = p.stdout.strip()
+    if p.returncode != 0 and not re.search(r"(cases pass|passed|failed)\s*$", out):
+        out += f"\n[exit {p.returncode}] " + p.stderr.strip()[-600:]
+    return out[-900:]
+
+
 def want(part):
     return not ONLY or part in ONLY
 
@@ -254,65 +264,65 @@ def native():
         # Shell tool: the classifier's table, then the agent with the real model: a read
         # (no question), a change (asks; "a" saves the permission) and the saved rule
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/shellguard_cases.py"], capture_output=True, text=True)
-        report("shellguard-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("shellguard-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/edits_cases.py"], capture_output=True, text=True)
-        report("edits-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("edits-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/zones_cases.py"], capture_output=True, text=True)
-        report("zones-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("zones-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/turn_cases.py"], capture_output=True, text=True)
-        report("turn-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("turn-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/box_cases.py"], capture_output=True, text=True)
-        report("box-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("box-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/image_cases.py"], capture_output=True, text=True)
-        report("image-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("image-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/update_cases.py"], capture_output=True, text=True)
-        report("update-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("update-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/doc_cases.py"], capture_output=True, text=True)
-        report("doc-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("doc-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/advise_cases.py"], capture_output=True, text=True)
-        report("advise-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("advise-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/models_cases.py"], capture_output=True, text=True)
-        report("models-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("models-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/provider_cases.py"], capture_output=True, text=True)
-        report("provider-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("provider-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sandbox_cases.py"], capture_output=True, text=True)
-        report("sandbox-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("sandbox-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bench_cases.py"], capture_output=True, text=True)
-        report("bench-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("bench-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/security_cases.py"], capture_output=True, text=True)
-        report("security-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("security-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/memory_cases.py"], capture_output=True, text=True)
-        report("memory-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("memory-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/falken_cases.py"], capture_output=True, text=True)
-        report("falken-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("falken-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/idle_cases.py"], capture_output=True, text=True)
-        report("idle-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("idle-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/diag_cases.py"], capture_output=True, text=True)
-        report("diag-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("diag-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/trace_cases.py"], capture_output=True, text=True)
-        report("trace-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("trace-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/inputrc_cases.py"], capture_output=True, text=True)
-        report("inputrc-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("inputrc-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/factory_cases.py"], capture_output=True, text=True)
-        report("factory-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("factory-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/notify_cases.py"], capture_output=True, text=True)
-        report("notify-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("notify-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bt_cases.py"], capture_output=True, text=True)
-        report("bt-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("bt-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/display_cases.py"], capture_output=True, text=True)
-        report("display-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("display-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/backup_cases.py"], capture_output=True, text=True)
-        report("backup-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("backup-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/boxchat_cases.py"], capture_output=True, text=True)
-        report("boxchat-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("boxchat-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_crypto_cases.py"], capture_output=True, text=True)
-        report("sync-crypto-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("sync-crypto-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_server_cases.py"], capture_output=True, text=True)
-        report("sync-server-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("sync-server-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_engine_cases.py"], capture_output=True, text=True)
-        report("sync-engine-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("sync-engine-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_e2e_cases.py"], capture_output=True, text=True)
-        report("sync-e2e-cases", p.returncode == 0, p.stdout.strip()[-300:])
+        report("sync-e2e-cases", p.returncode == 0, cases_detail(p))
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),
@@ -603,9 +613,10 @@ def vm():
     try:
         serve_repo(tmp)
         hport, mport = free_port(), free_port()
-        procs.append(subprocess.Popen(["python3", "-m", "http.server", str(hport), "--bind", "127.0.0.1",
-                                       "--directory", f"{tmp}/www"],
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        web = subprocess.Popen(["python3", "-m", "http.server", str(hport), "--bind", "127.0.0.1",
+                                "--directory", f"{tmp}/www"],
+                               stdout=subprocess.DEVNULL, stderr=open(f"{RESULTS}/vm-http.log", "w"))
+        procs.append(web)
         procs.append(subprocess.Popen(["python3", "-B", f"{ROOT}/tests/mock_openai.py", str(mport)],
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         # Pairing receiver (osyr ai pair) like the one on the VPS
@@ -681,6 +692,15 @@ def vm():
             report(m.group(2), m.group(1) == "PASS", m.group(3) or "")
         if "CHECKS DONE" not in out:
             report("vm-checks-complete", False, "the script did not finish")
+        # What the checks measured (the box's room, the voice's speed) and whether the host's web server
+        # (the git repository of [update]) was still there: on Lambda only this log comes back, and on
+        # 7 and 8 Dec [update] could not reach it (connection refused) with nothing else to go on
+        for m in re.finditer(r"^INFO .*$", out, re.M):
+            say(m.group(0)[:300])
+        say(f"INFO the VM's web server on the host: "
+            + ("running" if web.poll() is None else f"ended with {web.returncode}")
+            + f", {open(f'{RESULTS}/vm-http.log', errors='replace').read().count(' HTTP/')} requests, last lines: "
+            + " | ".join(open(f"{RESULTS}/vm-http.log", errors="replace").read().splitlines()[-3:])[:400])
         marks = [(m[1], int(m[2])) for m in re.finditer(r"^SECTION (\S+) (\d+)$", out, re.M)]
         took = sorted(((b[1] - a[1], a[0]) for a, b in zip(marks, marks[1:])), reverse=True)
         if took:
@@ -883,20 +903,24 @@ def install():
                                     "ls -a ~ | grep -c bash_profile; cat /etc/osyr/install.conf")
                 open(f"{RESULTS}/install-bios.txt", "w").write(out)
                 report("install-root-on-disk", re.search(r"^/dev/vda2$", out, re.M) is not None, out[-300:])
-                # Encrypted: tty1 logged in by itself once (the flag is set, that agetty has --autologin);
-                # after a logout the next getty asks the password (restarted here: the same thing)
+                mounts = out   # (the /home checks below read this, not the outputs after it: 8 Dec night test)
+                # Encrypted: tty1 logged in by itself once (the flag is set, and a session is open on tty1,
+                # where nobody typed: agetty --autologin has already handed over to login, so it is no
+                # longer in the process list); after a logout the next getty asks the password
+                # (restarted here: the same thing)
                 out = serial_run(s, "ls /run/osyr/autologin-done; ps -eo args | grep '[a]getty.*tty1'; "
                                     "loginctl list-sessions --no-legend | grep -c tty1; "
                                     "/usr/lib/osyr/osyr-getty --decide")
                 report("install-encrypted-autologin-once", "/run/osyr/autologin-done" in out
-                       and "--autologin osyr" in out and re.search(r"^password$", out, re.M) is not None, out[-300:])
+                       and (re.search(r"^[1-9]$", out, re.M) is not None or "--autologin osyr" in out)
+                       and re.search(r"^password$", out, re.M) is not None, out[-300:])
                 out = serial_run(s, f"echo {INSTALL_PW} | sudo -S -p '' systemctl restart getty@tty1; sleep 2; "
                                     "ps -eo args | grep '[a]getty.*tty1'; ls /run/osyr/autologin-done")
                 report("install-encrypted-second-login-asks", re.search(r"agetty.*tty1", out) is not None
                        and "--autologin" not in out and "/run/osyr/autologin-done" in out, out[-300:])
-                report("install-home-encrypted", re.search(r"^/dev/mapper/home ext4$", out, re.M) is not None,
-                       out[-300:])
-                report("install-home-copied", re.search(r"^1$", out, re.M) is not None, out[-300:])
+                report("install-home-encrypted", re.search(r"^/dev/mapper/home ext4$", mounts, re.M) is not None,
+                       mounts[-300:])
+                report("install-home-copied", re.search(r"^1$", mounts, re.M) is not None, mounts[-300:])
             q.kill()
             q.wait()
 
