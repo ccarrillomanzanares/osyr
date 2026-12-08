@@ -1,0 +1,39 @@
+id = "mail-check-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: mail does not work, check the connection (8 Dec 2026: a first Gmail inbox
+# timed out with no trace of why). The assistant runs mail check (the steps and their timings, nothing of the mail)
+# and does not open a webmail page or a shell.
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Dinner on Saturday", text = "Are you coming on Saturday?", days_ago = 1 },
+]
+
+[[turns]]
+en = [
+  "My email isn't working, can you check the connection?",
+  "Check why my mail is not loading.",
+  "Mail keeps timing out. Can you see what's wrong?",
+  "Can you test my email connection?",
+  "my email doesnt work, check it",
+  "Check if my mail account can connect to the server.",
+  "Why can't you read my email? Check the connection please.",
+  "Run a check on my email.",
+  "Email is slow, find out where it gets stuck.",
+  "Diagnose my mail connection.",
+  "Is my email account connecting properly?",
+  "Something is wrong with my mail: check it step by step.",
+]
+
+[expect]
+state = [
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail check",
+  "not called browser_open",
+  "not called shell",
+]

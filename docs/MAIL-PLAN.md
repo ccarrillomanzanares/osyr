@@ -44,7 +44,9 @@ What the user says, in their own words (the model chooses the capability; nothin
   Reason: it is the standard on disk; mutt or aerc in the box open it (the way out), and reading works offline.
   What is copied: the last six months of Inbox and Sent, whole mails up to 25 MB; bigger attachments are fetched
   when the user asks to save them. The copy is brought up to date when a Mail capability runs and the network is
-  there (at most once every two minutes); no service runs.
+  there (at most once every two minutes); no service runs. Since 8 Dec 2026 a call does bounded work (the newest
+  20 mails of the folder it needs, then the rest for 8 s) and answers by 20 s whatever the server does; what is
+  left is copied by Mail in the background, newest first and resumable (section 9).
 - **Offline:** finding and reading work from the copy. Sending without network says so and keeps the mail in
   Drafts; it is never sent later by itself (an automatic outbox would send something the user approved hours ago,
   maybe about a situation that changed).
@@ -258,3 +260,30 @@ the taint of SECURITY-PLAN 1.2 reaching the shell's reads.
 
 **Waiting:** one real check with Carlos's test account (an application password), an image build and QEMU, and the
 families (`mail-*`, 28 of them) on the 4B and the Qwen4 on Lambda.
+
+## 9. A first big mailbox (8 Dec 2026)
+
+On Carlos's laptop, `mail_recent` failed three times after `osyr mail account` with APP_ERROR "the application did
+not answer in time" after 36 s (the host's 30 s for an answer, then 5 s waiting for the application to stop before
+it is killed), and nothing said why. From the code: the first update copied **six months of six folders, whole**,
+before answering, and on Gmail "Archive" is `[Gmail]/All Mail`, the whole account. Killed at 30 s, the index was
+never saved, so each try began again. The comparisons of the server's list with the copy were lists searched inside
+loops (quadratic), and listing a folder read and parsed every mail whole and listed the folder once per mail.
+
+What changed (`mail_net.py`, `mail_app.py`):
+
+- **Bounded work.** A call copies the newest 20 mails of the folder it needs (a mail over 1 MB by its header first,
+  its whole later), then goes on with the rest for 8 s, saving the index after every batch; what is left is copied
+  by `mail_net.py --background` (one at a time, Inbox first, newest first, taking the copy 6 s at a time so a call
+  can come in between). An answer says when the copy is not whole yet.
+- **An answer by 20 s.** The update runs in a thread; at 20 s the call answers from the copy and says the step the
+  server was slow in ("logging in", "reading the list of mails (Inbox)"); with nothing in the copy it fails with
+  `SERVER_SLOW` (or the refusal's code, `LOGIN_FAILED`, `NO_NETWORK`), not OK with nothing.
+- **Connection step by step:** the name looked up, each address tried with 8 s (IPv4 and IPv6 in turn, so a broken
+  IPv6 does not take the whole time), the encryption, the greeting, the login.
+- **Every step in `falken/mail.log`** (TRACES.md), and **`osyr mail check`** (`mail.check`): each step, its seconds and
+  counts, where it failed or is stuck, and how far the copy is; never a mail, an address, a subject or a server's
+  name.
+- Sets instead of lists, the flags of a folder from one listing, and `recent` sorts by the headers alone and reads
+  whole only the mails it shows.
+
