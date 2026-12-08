@@ -125,6 +125,9 @@ exec osyr-idle
 exec mako -c /etc/xdg/mako/config
 # Reminders: recreate the timers after a restart and report the missed ones
 exec sleep 3 && osyr remind restore
+# The microphone's hardware level kept for this card (osyr audio mic level): WirePlumber or the
+# firmware may have reset it
+exec sleep 4 && osyr audio mic level restore
 
 # --- Start-up: the agent console on workspace 1 --------------------------------
 # On leaving the chat, a shell stays in the same window. The chat starts only if the first start

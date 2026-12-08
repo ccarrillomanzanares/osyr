@@ -59,6 +59,7 @@ from osyr import zones  # noqa: E402  (the places that are hidden, or read at ev
 from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 from osyr import talk  # noqa: E402  (hands-free conversation: /talk, Super+Alt+Space)
+from osyr import miclevel  # noqa: E402  (the microphone's hardware level: a recording that clipped lowers it)
 
 PORT = os.environ.get("OSYR_LLAMA_PORT", "8083")
 SLOT = 0  # local model slot for the chat; /look and diag use slot 1 (see osyr-llama)
@@ -269,8 +270,14 @@ TOOLS = [
             "OSYR asks the user for it privately)\n"
             "- audio status: volume and devices | audio volume <0-100|up|down> [--mic] | "
             "audio mute <on|off> | audio mic mute|unmute | audio test\n"
+            "- audio mic check: records 5 s while the user speaks (tell them to speak during it) and says whether "
+            "the microphone clips (too loud: distorted, not understood) or is too quiet | audio mic level: the "
+            "sound card's own microphone gain | audio mic level low|medium|high|<0-100>|auto: change it (low "
+            "when it clips; auto: OSYR lowers it by itself when it clips)\n"
             "- audio voice status: your voice and listening mode | audio voice speaker <n>: another "
-            "voice | audio voice listen fast|accurate: fast = quicker, more mistakes\n"
+            "voice | audio voice listen fast|accurate: fast = quicker, more mistakes | audio voice engine "
+            "auto|natural|fast: the voice that speaks, natural (Piper, human, slower to start) or fast "
+            "(eSpeak, instant, robotic)\n"
             "- ui brightness: read the screen brightness | ui brightness <percent>: set it, "
             "e.g. 'ui brightness 80' for 80% | ui brightness up|down: one small step\n"
             "- ui lock: when the screen locks by itself | ui lock <minutes|off>: change it\n"
@@ -1078,8 +1085,9 @@ def is_read_only(args):
         return True
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
     # (by prefix, 'sys power apply' would pass without asking)
-    return words in (["audio", "volume"], ["audio", "mic"], ["audio", "voice"], ["ui", "brightness"], ["ui", "lock"],
-                     ["sys", "power"], ["sys", "sudo"])
+    # ('audio mic check' asks: it opens the microphone)
+    return words in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
+                     ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"])
 
 
 def voice_args(args, sess):
@@ -1989,6 +1997,11 @@ def record_until_enter():
         print("Too short, nothing recorded." if running else
               "Nothing was recorded: the microphone could not be used ('osyr audio status' says why).")
         return "", None
+    try:  # (a recording that clipped lowers the card's gain one step: osyr/miclevel.py)
+        if miclevel.review_wav(wav, tracer=lambda **kw: dbg("voice", how="/voice", **kw)):
+            print(f"{DIM}[{miclevel.told(voice.usual_language())}]{RESET}")
+    except Exception as e:  # noqa: BLE001 (the level never costs the person what they said)
+        dbg("voice", how="/voice", step="mic-level", what="cannot", ok=False, why=type(e).__name__)
     print(f"{DIM}[transcribing...]{RESET}")
     start = time.monotonic()
     try:

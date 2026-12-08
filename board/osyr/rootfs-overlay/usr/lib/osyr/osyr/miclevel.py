@@ -1,0 +1,793 @@
+"""miclevel — the microphone's hardware gain: the sound card's own mixer (ALSA, through amixer).
+
+Why (diag report of 8 Dec 2026, an HP laptop with an AMD A8): the built-in microphone had
+'Internal Mic Boost' at 3 of 3 (+36 dB) and 'Capture' at 63 of 63 (+30 dB). Speech reached 0 dB and
+12-16 % of the frames were clipped, and whisper read the distorted sound as nothing. A clipped
+sound cannot be mended after the card made it: the gain has to come down before the converter.
+
+- Watch: conversation mode feeds it the microphone's frames. When 2 s of speech have more than
+  2 % of their frames clipped, it lowers the card's gain one step (first the microphone's boost,
+  12 dB a step on HD-Audio, then 'Capture', 3 dB a step), measures the next 2 s again, and goes on
+  only while it still clips. Never under a floor (FLOOR_BOOSTED_DB for a card with a boost, 0 dB of
+  'Capture' otherwise): a deaf microphone is worse than a loud one. The person is told once.
+- review_wav(): the same for one recording (push to talk, /voice): at most one step for each.
+- The level chosen (by this or by 'osyr audio mic level') is kept per card in
+  ~/.local/state/osyr/mic-level.json and put back at the session's start and when conversation
+  mode starts: WirePlumber or the firmware may reset it.
+- set_level() and check(): 'osyr audio mic level' and 'osyr audio mic check' (audio.py).
+
+The card is the one behind the default PipeWire source (or the one conversation mode records from):
+its pw-dump properties (alsa.card, alsa.id), never ALSA's "default", which on that laptop is no card
+at all (card 0 is HDMI). A source with no ALSA card under it (Bluetooth, a virtual one), a card with
+no capture control, or no amixer: nothing is changed, it is traced, and the warning stays.
+
+Traces: control, old and new step, clipped_pct before and after; never the sound.
+"""
+import array
+import json
+import math
+import os
+import re
+import subprocess
+import time
+import wave
+
+AMIXER = "amixer"
+FRAME = 320              # 20 ms at 16 kHz
+CLIP = 32000             # a sample this loud (of 32767) counts as clipped
+WINDOW = 100             # frames: 2 s
+CLIP_HIGH = 2.0          # % of a window's frames clipped: one step down
+CLIP_OK = 0.5            # % under which it is settled
+VOICE_DB = -30.0         # a window whose loudest frame is under this has no speech to judge
+SETTLE_FRAMES = 10       # frames skipped after a change (the sound already on its way)
+FLOOR_BOOSTED_DB = 10.0  # total gain (boost + capture) a card with a microphone boost keeps at least
+CAPTURE_STEP_DB = 3.0    # one step of 'Capture'
+SPAN_DB = 36.0           # 'osyr audio mic level 0' is this far under the maximum (or the floor, if higher)
+# (low is near the floor: on the A8 laptop the right level was 5 dB over it, 0.30 of PipeWire's volume)
+NAMED = {"low": 15, "medium": 45, "high": 100}
+TOLD = {"es": "He bajado la sensibilidad del micrófono porque saturaba.",
+        "en": "I lowered the microphone's sensitivity because it was clipping."}
+
+
+def told(lang):
+    return TOLD.get((lang or "")[:2], TOLD["en"])
+
+
+def run(argv, timeout=5):
+    """(exit code, output, error). Replaced in the tests."""
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", f"{type(e).__name__}: {e}"
+
+
+# --- amixer contents --------------------------------------------------------------------
+
+class Control:
+    def __init__(self, numid, iface, name):
+        self.numid, self.iface, self.name = numid, iface, name
+        self.type, self.access, self.count = "", "", 1
+        self.min = self.max = 0
+        self.values = []
+        self.db_min = self.db_max = self.db_step = None  # dB at min, at max; per unit for dBscale
+
+    @property
+    def writable(self):
+        return "w" in self.access[:2]
+
+    @property
+    def value(self):
+        return self.values[0] if self.values else self.min
+
+    def has_db(self):
+        return self.db_step is not None or (self.db_min is not None and self.db_max is not None)
+
+    def db(self, v):
+        """dB at step v, or None when the card does not say."""
+        if self.db_step is not None:
+            return self.db_min + (v - self.min) * self.db_step
+        if self.db_min is not None and self.db_max is not None and self.max > self.min:
+            return self.db_min + (self.db_max - self.db_min) * (v - self.min) / (self.max - self.min)
+        return None
+
+    def __repr__(self):
+        return f"Control({self.name!r}, {self.values}, {self.min}-{self.max})"
+
+
+def _db(text):
+    return float(text.replace("dB", ""))
+
+
+def parse_contents(text):
+    """amixer -c N contents, as a list of Control. Lines it does not know are skipped."""
+    out, cur = [], None
+    for line in (text or "").splitlines():
+        s = line.strip()
+        m = re.match(r"numid=(\d+),iface=(\w+),name='(.*)'", s)
+        if m:
+            cur = Control(int(m.group(1)), m.group(2), m.group(3))
+            out.append(cur)
+            continue
+        if cur is None:
+            continue
+        if s.startswith("; type="):
+            f = dict(kv.split("=", 1) for kv in s[2:].split(",") if "=" in kv)
+            cur.type, cur.access = f.get("type", ""), f.get("access", "")
+            try:
+                cur.count = int(f.get("values", "1"))
+                cur.min, cur.max = int(f.get("min", "0")), int(f.get("max", "0"))
+            except ValueError:
+                pass
+        elif s.startswith(": values="):
+            try:
+                cur.values = [{"on": 1, "off": 0}.get(v, v) for v in s[len(": values="):].split(",")]
+                cur.values = [int(v) for v in cur.values]
+            except ValueError:
+                cur.values = []
+        elif s.startswith("| dBscale-"):
+            f = dict(kv.split("=", 1) for kv in s[2:].replace("dBscale-", "").split(",") if "=" in kv)
+            try:
+                cur.db_min, cur.db_step = _db(f["min"]), _db(f["step"])
+            except (KeyError, ValueError):
+                pass
+        elif s.startswith("| dBminmax-") or s.startswith("| dBrange-"):
+            f = dict(kv.split("=", 1) for kv in re.sub(r"dB(minmax|range)-", "", s[2:]).split(",") if "=" in kv)
+            try:
+                cur.db_min, cur.db_max = _db(f["min"]), _db(f["max"])
+            except (KeyError, ValueError):
+                pass
+    return out
+
+
+def _volume(c):
+    return c.iface == "MIXER" and c.type == "INTEGER" and c.writable and c.max > c.min and "Playback" not in c.name
+
+
+def pick_boosts(controls):
+    """The boost of the microphone in use: an external one whose jack is plugged, else the built-in
+    one ('Internal Mic Boost'), else every microphone boost the card has."""
+    boosts = [c for c in controls if _volume(c) and re.search(r"\bMic Boost\b", c.name)]
+    if len(boosts) <= 1:
+        return boosts
+    jacks = {c.name[:-len(" Jack")]: bool(c.values and c.values[0]) for c in controls
+             if c.iface == "CARD" and c.name.endswith(" Jack") and c.type == "BOOLEAN"}
+    for b in boosts:  # an external microphone plugged in: its own boost
+        prefix = b.name.split(" Boost")[0]
+        if not prefix.startswith("Internal") and jacks.get(prefix):
+            return [b]
+    internal = [b for b in boosts if b.name.startswith("Internal Mic")]
+    return internal or boosts
+
+
+def pick_capture(controls):
+    """The capture gain: 'Capture Volume' itself, else the microphone's ('Mic Capture Volume' on
+    most USB microphones), else any other '... Capture Volume'."""
+    caps = [c for c in controls if _volume(c) and c.name.endswith("Capture Volume")]
+    for want in (lambda c: c.name == "Capture Volume", lambda c: "Mic" in c.name, lambda c: True):
+        for c in caps:
+            if want(c):
+                return c
+    return None
+
+
+# --- Which card -----------------------------------------------------------------------------
+
+class Card:
+    def __init__(self, ref, key, name="", bus=""):
+        self.ref, self.key, self.name, self.bus = ref, key, name, bus
+
+    def __repr__(self):
+        return f"Card({self.ref!r}, {self.key!r})"
+
+
+def card_from_props(props):
+    """The ALSA card under a PipeWire node, from its properties; None if it has none."""
+    def get(*keys):
+        for k in keys:
+            v = props.get(k)
+            if v not in (None, ""):
+                return str(v)
+        return None
+    ref = get("alsa.card", "api.alsa.pcm.card", "api.alsa.card")
+    if ref is None:
+        m = re.search(r"(?:CARD=([\w-]+))|:(\d+)", get("api.alsa.path") or "")
+        ref = (m.group(1) or m.group(2)) if m else None
+    cid = get("alsa.id")
+    if ref is None and cid:
+        ref = cid
+    if ref is None:
+        return None
+    ident = get("alsa.components", "alsa.long_card_name", "api.alsa.card.longname", "alsa.card_name",
+                "api.alsa.card.name") or ""
+    # (the key stays the same when the card's number changes: its short id and what it is made of)
+    key = f"{cid or ref}|{re.sub(r' at 0x[0-9a-f]+ irq \d+', '', ident)}"[:120]
+    return Card(ref, key, get("alsa.card_name", "api.alsa.card.name") or cid or ref, get("device.bus") or "")
+
+
+def source_node(source=None, dump_text=None):
+    """(the node's properties with its "id", or None; why not). source: a node's name; None: the default
+    source. The echo canceller's own source is never it: the real microphone behind it is."""
+    if dump_text is None:
+        rc, dump_text, err = run(["pw-dump"], timeout=15)
+        if rc != 0:
+            return None, "pw-dump failed: " + (err.strip()[:120] or f"exit {rc}")
+    try:
+        objs = json.loads(dump_text or "[]")
+    except ValueError:
+        return None, "pw-dump gave no JSON"
+    objs = objs if isinstance(objs, list) else []
+    if not source:
+        for o in objs:
+            if isinstance(o, dict) and (o.get("props") or {}).get("metadata.name") == "default":
+                for m in o.get("metadata") or []:
+                    if m.get("key") == "default.audio.source":
+                        v = m.get("value")
+                        source = v.get("name") if isinstance(v, dict) else v
+    nodes = [dict(((o.get("info") or {}).get("props") or {}), id=o.get("id")) for o in objs if isinstance(o, dict)]
+    nodes = [p for p in nodes if p.get("media.class") == "Audio/Source"]
+    node = next((p for p in nodes if p.get("node.name") == source), None)
+    if node is not None and str(node.get("node.name", "")).startswith("osyr-talk"):
+        node = None  # (the echo canceller's source: the real microphone is behind it)
+    if node is None:
+        node = next((p for p in nodes if not str(p.get("node.name", "")).startswith("osyr-talk")), None)
+    if node is None:
+        return None, "no microphone"
+    return node, ""
+
+
+def source_card(source=None, dump_text=None):
+    """(Card or None, why not) behind the source."""
+    node, why = source_node(source, dump_text)
+    if node is None:
+        return None, why
+    card = card_from_props(node)
+    if card is None:
+        return None, f"not a sound card's microphone ({node.get('device.api') or 'no ALSA card'})"
+    return card, ""
+
+
+def acp_managed(node):
+    """Does PipeWire's ALSA card profile (ACP) drive this source's hardware gain? Then its volume is the
+    card's own boost and capture as one control (the A8 laptop: 'Internal Mic Boost' and 'Capture'
+    merged), and setting them with amixer does not stick: WirePlumber puts its volume back."""
+    if node.get("device.api") != "alsa":
+        return False
+    if str(node.get("api.alsa.soft-mixer", "")).lower() in ("true", "1"):
+        return False
+    return str(node.get("object.path", "")).startswith("alsa:acp:") or "card.profile.device" in node
+
+
+# --- The mixer of one card -----------------------------------------------------------------
+
+class Mixer:
+    def __init__(self, card, controls):
+        self.card = card
+        self.all = controls
+        self.boosts = pick_boosts(controls)
+        self.capture = pick_capture(controls)
+
+    def parts(self):
+        return self.boosts + ([self.capture] if self.capture else [])
+
+    def has_db(self):
+        return all(c.has_db() for c in self.parts())
+
+    def gain_db(self, values=None):
+        values = values or {}
+        if not self.has_db():
+            return None
+        return sum(c.db(values.get(c.name, c.value)) for c in self.parts())
+
+    def max_db(self):
+        return sum(c.db(c.max) for c in self.parts()) if self.has_db() else None
+
+    def floor_db(self):
+        """The least total gain: a microphone that needs a boost is deaf under FLOOR_BOOSTED_DB;
+        without one, 'Capture' at 0 dB (or its lowest, when 0 dB is above its range)."""
+        if not self.has_db():
+            return None
+        boost_min = sum(c.db(c.min) for c in self.boosts)
+        if self.boosts:
+            return max(FLOOR_BOOSTED_DB, boost_min + (self.capture.db(self.capture.min) if self.capture else 0))
+        c = self.capture
+        return min(max(0.0, c.db(c.min)), c.db(c.max))
+
+    def capture_floor(self):
+        """The lowest step of 'Capture' when its dB are not known: half its range."""
+        c = self.capture
+        return c.min + (c.max - c.min) // 2
+
+    def step_down(self):
+        """The next step down: (control, new value), or None at the floor."""
+        floor = self.floor_db()
+        for b in self.boosts:
+            if b.value > b.min:
+                new = b.value - 1
+                if floor is None or self.gain_db({b.name: new}) >= floor - 0.01:
+                    return b, new
+        c = self.capture
+        if not c:
+            return None
+        if c.has_db() and floor is not None:
+            per = c.db(c.min + 1) - c.db(c.min)
+            units = max(1, round(CAPTURE_STEP_DB / per)) if per > 0 else 1
+            new = c.value - units
+            while new < c.value and (new < c.min or self.gain_db({c.name: new}) < floor - 0.01):
+                new += 1
+            return (c, new) if new < c.value else None
+        units = max(1, round((c.max - c.min) * 0.05))
+        new = max(self.capture_floor(), c.value - units)
+        return (c, new) if new < c.value else None
+
+    def for_percent(self, pct):
+        """{control name: value} for a level of 0-100 %: 100 is the card's maximum, 0 is SPAN_DB under it
+        (never under the floor). The boost stays as low as the capture allows (less noise from it)."""
+        pct = max(0, min(100, pct))
+        out = {}
+        if not self.has_db():
+            for b in self.boosts:
+                out[b.name] = b.min + round((b.max - b.min) * pct / 100)
+            if self.capture:
+                lo = self.capture_floor()
+                out[self.capture.name] = lo + round((self.capture.max - lo) * pct / 100)
+            return out
+        top, floor = self.max_db(), self.floor_db()
+        target = max(top - SPAN_DB, floor) + pct / 100 * (top - max(top - SPAN_DB, floor))
+        cap = self.capture
+        cap_max = cap.db(cap.max) if cap else 0.0
+        rest = target
+        for b in self.boosts:
+            others = sum(o.db(o.max) for o in self.boosts if o is not b and o.name not in out)
+            v = b.min
+            while v < b.max and b.db(v) + others + cap_max < rest - 0.01:
+                v += 1
+            out[b.name] = v
+            rest -= b.db(v)
+        if cap:
+            v = min(range(cap.min, cap.max + 1), key=lambda s: (abs(cap.db(s) - rest), -s))
+            out[cap.name] = v
+        return out
+
+    def percent(self):
+        """Where it is now, as for_percent() counts (None without dB)."""
+        if not self.has_db():
+            return None
+        top, floor = self.max_db(), self.floor_db()
+        low = max(top - SPAN_DB, floor)
+        if top <= low:
+            return 100
+        return max(0, min(100, round(100 * (self.gain_db() - low) / (top - low))))
+
+    def set(self, control, value):
+        """(ok, error). Every channel to the same step."""
+        vals = ",".join([str(value)] * max(1, control.count))
+        rc, _, err = run([AMIXER, "-c", str(self.card.ref), "-q", "cset", f"numid={control.numid}", vals])
+        if rc != 0:
+            return False, (err.strip() or f"amixer exit {rc}")[:160]
+        control.values = [value] * max(1, control.count)
+        return True, ""
+
+    def describe(self):
+        parts = []
+        for c in self.parts():
+            d = c.db(c.value)
+            parts.append(f"{c.name.replace(' Volume', '')} {c.value}/{c.max}" + (f" ({d:+.0f} dB)" if d is not None else ""))
+        return ", ".join(parts)
+
+    def snapshot(self):
+        return {c.name: c.value for c in self.parts()}
+
+    # (the interface Watch, apply() and audio.py use, the same for PwLevel)
+    kind = "amixer"
+
+    @property
+    def key(self):
+        return self.card.key
+
+    @property
+    def label(self):
+        return self.card.name
+
+    def next_step(self, clipped_pct=0.0):
+        mv = self.step_down()
+        return None if mv is None else (mv[0].name, mv[0].value, mv[1])
+
+    def set_value(self, name, value):
+        c = next((c for c in self.parts() if c.name == name), None)
+        if c is None or not isinstance(value, int) or isinstance(value, bool):
+            return False, "no such control"
+        value = max(c.min, min(c.max, value))
+        if value == c.value and all(v == value for v in c.values):
+            return True, ""
+        return self.set(c, value)
+
+    def controls(self):
+        return {c.name: {"value": c.value, "max": c.max} for c in self.parts()}
+
+    def hardware(self):
+        return self.describe()
+
+
+def read_mixer(card):
+    """(Mixer or None, why not) of a card."""
+    rc, out, err = run([AMIXER, "-c", str(card.ref), "contents"])
+    if rc != 0:
+        return None, "amixer failed: " + (err.strip()[:120] or f"exit {rc}")
+    m = Mixer(card, parse_contents(out))
+    if not m.capture and not m.boosts:
+        return None, "the card has no microphone gain control (" + (card.bus or "?") + ")"
+    return m, ""
+
+
+def open_mixer(source=None, dump_text=None):
+    """(Mixer or None, why not) for the card behind the source (amixer only)."""
+    card, why = source_card(source, dump_text)
+    if card is None:
+        return None, why
+    return read_mixer(card)
+
+
+# --- Through PipeWire: the source's volume, which ACP turns into the card's gain ---------------
+
+VOL = "source volume"
+PW_STEP_DB = 3.0      # one step down; PW_BIG_STEP_DB when it clips a lot
+PW_BIG_STEP_DB = 6.0
+PW_BIG_CLIP = 10.0    # % clipped from which the big step is taken
+PW_FLOOR_DB = -36.0   # under the card's maximum: never lower. On the A8 laptop (maximum +66 dB) 0.30 (-31 dB)
+                      # was right (peak 0 dB, 0.03 % clipped) and 0.20 (-42 dB) far too quiet (8 Dec 2026)
+
+
+def vol_db(v):
+    """wpctl's volume (cubic) as dB under the maximum: 0.25 is -36 dB (its linear volume is 0.25 ** 3)."""
+    return 60 * math.log10(v) if v > 0 else -100.0
+
+
+def db_vol(db):
+    return round(10 ** (db / 60), 3)
+
+
+class PwLevel:
+    """The source's volume through wpctl (the node's id). mixer: the card's Mixer, read only to say what
+    the hardware ended at (None when amixer cannot read it)."""
+    kind = "pipewire"
+
+    def __init__(self, node, volume, mixer=None):
+        self.node, self.id, self.volume, self.mixer = node, node.get("id"), volume, mixer
+        self.key = "node:" + str(node.get("node.name"))
+        self.label = node.get("node.description") or node.get("node.nick") or node.get("node.name") or "?"
+
+    def gain_db(self, values=None):
+        return vol_db((values or {}).get(VOL, self.volume))
+
+    def max_db(self):
+        return 0.0
+
+    def floor_db(self):
+        return PW_FLOOR_DB
+
+    def has_db(self):
+        return True
+
+    def percent(self):
+        return max(0, min(100, round(100 * (1 - self.gain_db() / PW_FLOOR_DB))))
+
+    def for_percent(self, pct):
+        pct = max(0, min(100, pct))
+        return {VOL: db_vol(PW_FLOOR_DB * (1 - pct / 100))}
+
+    def next_step(self, clipped_pct=0.0):
+        step = PW_BIG_STEP_DB if clipped_pct > PW_BIG_CLIP else PW_STEP_DB
+        db = max(PW_FLOOR_DB, self.gain_db() - step)
+        new = db_vol(db)
+        if new >= self.volume - 0.001:
+            return None
+        return VOL, round(self.volume, 3), new
+
+    def set_value(self, name, value):
+        if name != VOL or not isinstance(value, (int, float)) or isinstance(value, bool):
+            return False, "no such control"
+        value = max(db_vol(PW_FLOOR_DB), min(1.0, float(value)))
+        if abs(value - self.volume) < 0.0005:
+            return True, ""
+        rc, _, err = run(["wpctl", "set-volume", str(self.id), f"{value:.3f}"])
+        if rc != 0:
+            return False, (err.strip() or f"wpctl exit {rc}")[:160]
+        now = read_volume(self.id)
+        self.volume = now if now is not None else value
+        if self.mixer is not None:  # (what ACP made of it, for the trace)
+            m, _ = read_mixer(self.mixer.card)
+            self.mixer = m or self.mixer
+        return True, ""
+
+    def snapshot(self):
+        return {VOL: round(self.volume, 3)}
+
+    def controls(self):
+        return {VOL: {"value": round(self.volume, 3), "max": 1.0}}
+
+    def hardware(self):
+        return self.mixer.describe() if self.mixer is not None else ""
+
+    def describe(self):
+        hw = self.hardware()
+        return (f"{round(self.volume * 100)}% ({self.gain_db():+.0f} dB from the maximum)"
+                + (f": {hw}" if hw else ""))
+
+
+def read_volume(target):
+    rc, out, _ = run(["wpctl", "get-volume", str(target)])
+    m = re.search(r"Volume:\s*([\d.]+)", out or "") if rc == 0 else None
+    return float(m.group(1)) if m else None
+
+
+def open_level(source=None, dump_text=None):
+    """(the level of the microphone behind the source, or None; why not). Through PipeWire when its card
+    profile drives the hardware (most laptops), else the card's mixer itself (amixer)."""
+    node, why = source_node(source, dump_text)
+    if node is None:
+        return None, why
+    card = card_from_props(node)
+    if acp_managed(node) and node.get("id") is not None:
+        vol = read_volume(node["id"])
+        if vol is not None:
+            mixer = read_mixer(card)[0] if card else None
+            return PwLevel(node, vol, mixer), ""
+    if card is None:
+        return None, f"not a sound card's microphone ({node.get('device.api') or 'no ALSA card'})"
+    return read_mixer(card)
+
+
+# --- What is kept -----------------------------------------------------------------------------
+
+def state_path():
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                        "osyr", "mic-level.json")
+
+
+def load_state():
+    try:
+        with open(state_path()) as f:
+            s = json.load(f)
+        return s if isinstance(s, dict) and isinstance(s.get("cards"), dict) else {"cards": {}}
+    except (OSError, ValueError):
+        return {"cards": {}}
+
+
+def save_card(mixer, mode, why):
+    s = load_state()
+    s["cards"][mixer.key] = {"mode": mode, "controls": mixer.snapshot(), "why": why,
+                                  "when": int(time.time())}
+    path = state_path()
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            json.dump(s, f, indent=1)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def saved(mixer):
+    e = load_state()["cards"].get(mixer.key)
+    return e if isinstance(e, dict) else None
+
+
+def forget(mixer):
+    s = load_state()
+    if s["cards"].pop(mixer.key, None) is not None:
+        try:
+            with open(state_path() + ".tmp", "w") as f:
+                json.dump(s, f, indent=1)
+            os.replace(state_path() + ".tmp", state_path())
+        except OSError:
+            pass
+
+
+def apply(level, values):
+    """Sets {name: value}; [(name, old, new)] changed, and the first error."""
+    changed, error = [], ""
+    for name, new in values.items():
+        old = level.snapshot().get(name)
+        if old is None:
+            continue
+        ok, err = level.set_value(name, new)
+        now = level.snapshot().get(name)
+        if ok and now != old:
+            changed.append((name, old, now))
+        elif not ok and not error:
+            error = err
+    return changed, error
+
+
+def restore(source=None, tracer=None, mixer=None):
+    """Puts back the level kept for the card behind the source (session start, conversation mode).
+    [(name, old, new)] it changed."""
+    if mixer is None:
+        mixer, why = open_level(source)
+        if mixer is None:
+            return []
+    entry = saved(mixer)
+    if not entry or not isinstance(entry.get("controls"), dict):
+        return []
+    changed, error = apply(mixer, entry["controls"])
+    if tracer and (changed or error):
+        tracer(step="mic-level", what="restore", ok=not error, changed=[f"{n} {o}->{v}" for n, o, v in changed],
+               **({"error": error} if error else {}))
+    return changed
+
+
+# --- Measuring -------------------------------------------------------------------------------
+
+def frame_stats(frame):
+    """(dBFS, clipped) of 20 ms of 16-bit samples (bytes)."""
+    a = array.array("h", bytes(frame[:len(frame) // 2 * 2]))
+    if not a:
+        return -100.0, False
+    energy = sum(x * x for x in a) / len(a)
+    db = 10 * math.log10(energy / (32768.0 * 32768.0)) if energy > 0 else -100.0
+    return db, max(max(a), -min(a)) >= CLIP
+
+
+def analyze(pcm):
+    """Peak, floor (the quietest tenth), speech (the loudest tenth) in dBFS and clipped_pct of a
+    recording (16 kHz mono 16-bit)."""
+    levels, clipped = [], 0
+    for i in range(0, len(pcm) - FRAME * 2 + 1, FRAME * 2):
+        db, clip = frame_stats(pcm[i:i + FRAME * 2])
+        levels.append(db)
+        clipped += clip
+    if not levels:
+        return {"seconds": 0.0, "peak_db": -100.0, "floor_db": -100.0, "speech_db": -100.0, "clipped_pct": 0.0}
+    s = sorted(levels)
+    return {"seconds": round(len(levels) * FRAME / 16000, 1), "peak_db": round(s[-1], 1),
+            "floor_db": round(s[len(s) // 10], 1), "speech_db": round(s[-max(1, len(s) // 10)], 1),
+            "clipped_pct": round(100.0 * clipped / len(levels), 1)}
+
+
+def windows_clipped(pcm):
+    """The clipped % of each 2 s window that holds speech."""
+    out = []
+    step = WINDOW * FRAME * 2
+    for i in range(0, len(pcm) - step + 1, step):
+        a = analyze(pcm[i:i + step])
+        if a["peak_db"] >= VOICE_DB:
+            out.append(a["clipped_pct"])
+    return out
+
+
+def advice(a, mixer=None):
+    """(word, sentence) about a measure: clipping, ok, quiet, silent."""
+    if a["peak_db"] <= -80:
+        return "silent", ("No sound at all: the microphone is muted (osyr audio mic unmute) or another "
+                          "input is in use (osyr audio status).")
+    if a["clipped_pct"] > CLIP_HIGH or (a["clipped_pct"] > CLIP_OK and a["peak_db"] > -1):
+        return "clipping", ("Too loud: the sound is clipped and speech recognition will fail. "
+                            "Lower it: osyr audio mic level low (or medium).")
+    if a["speech_db"] < -40 or a["peak_db"] < -30:
+        return "quiet", ("Very quiet: speak closer, or raise it: osyr audio mic level high. "
+                         "(If you did not speak, run it again while speaking.)")
+    if a["peak_db"] > -6:
+        return "loud", "A little loud, but not clipped: fine. If it is not understood well: osyr audio mic level medium."
+    return "good", "Good: loud enough and not clipped."
+
+
+# --- Conversation mode: lowering while it clips ----------------------------------------------
+
+class Watch:
+    """Fed every frame of conversation mode. tracer(**fields): its records; tell(line): the person.
+    opener(source) -> (Mixer or None, why): the card (replaced in tests)."""
+
+    def __init__(self, source=None, tracer=None, tell=None, opener=None):
+        self.source = source
+        self.tracer = tracer or (lambda **kw: None)
+        self.tell = tell or (lambda line: None)
+        self.opener = opener or open_level
+        self.mixer = None
+        self.off = None          # why it gave up (no card, manual level, the floor, amixer failed)
+        self.steps = 0           # steps it lowered
+        self.told = False
+        self.skip = 0
+        self.after = None        # the clipped % before the last step, until the next window measures it
+        self.settled = False
+        self._reset()
+
+    def _reset(self):
+        self.n = self.clipped = 0
+        self.peak = -100.0
+
+    def feed(self, frame, speaking=False):
+        if self.off:
+            return
+        if speaking:  # (the assistant's own voice is not the person's microphone level)
+            self._reset()
+            return
+        if self.skip:
+            self.skip -= 1
+            return
+        db, clip = frame_stats(frame)
+        self.n += 1
+        self.clipped += clip
+        self.peak = max(self.peak, db)
+        if self.n < WINDOW:
+            return
+        pct, peak = round(100.0 * self.clipped / self.n, 1), round(self.peak, 1)
+        self._reset()
+        if peak < VOICE_DB:
+            return  # nobody spoke: nothing to judge
+        if self.after is not None:
+            self.tracer(step="mic-level", what="after", clipped_pct_before=self.after, clipped_pct=pct, peak_db=peak)
+            self.after = None
+        if pct > CLIP_HIGH:
+            self.lower(pct, peak)
+        elif pct < CLIP_OK and self.steps and not self.settled:
+            self.settled = True
+            self.tracer(step="mic-level", what="settled", clipped_pct=pct, peak_db=peak, steps=self.steps,
+                        level=self.mixer.describe() if self.mixer else "")
+
+    def lower(self, pct, peak):
+        """One step down, or why not (then it stops watching: the warning stays)."""
+        if self.mixer is None:
+            self.mixer, why = self.opener(self.source)
+            if self.mixer is None:
+                return self.give_up(why, pct)
+            entry = saved(self.mixer)
+            if entry and entry.get("mode") == "manual":
+                return self.give_up("the person chose the level (osyr audio mic level)", pct)
+        move = self.mixer.next_step(pct)
+        if move is None:
+            return self.give_up("at the floor", pct)
+        name, old, new = move
+        ok, err = self.mixer.set_value(name, new)
+        if not ok:
+            return self.give_up(f"{self.mixer.kind}: {err}", pct, control=name)
+        self.steps += 1
+        self.skip = SETTLE_FRAMES
+        self.after = pct
+        gain = self.mixer.gain_db()
+        self.tracer(step="mic-level", what="lowered", by=self.mixer.kind, control=name, old=old, new=new,
+                    clipped_pct=pct, peak_db=peak, hardware=self.mixer.hardware(),
+                    **({"gain_db": round(gain, 1)} if gain is not None else {}))
+        save_card(self.mixer, "auto", "clipping")
+        if not self.told:
+            self.told = True
+            self.tell("lowered")
+
+    def give_up(self, why, pct, **kw):
+        self.off = why
+        self.tracer(step="mic-level", what="cannot", ok=False, why=why[:160], clipped_pct=pct, steps=self.steps, **kw)
+
+    @property
+    def lowered(self):
+        return self.steps > 0
+
+
+def tools_tracer(**kw):
+    """tracer(**fields) to tools.log ('mic level' lines) for those with no chat log of their own (push to talk)."""
+    try:
+        from . import trace
+        what = kw.pop("what", "step")
+        kw.pop("step", None)
+        detail = " ".join(f"{k}={v}" for k, v in kw.items() if v not in (None, ""))
+        trace.record("mic level", what, None if kw.get("ok", True) else "MIC_LEVEL_NOT_CHANGED", None, detail)
+    except Exception:  # noqa: BLE001 (a trace never costs the tool its work)
+        pass
+
+
+def review_wav(path, tracer=None, opener=None):
+    """After a recording (push to talk, /voice): one step down if a 2 s stretch of it clipped.
+    'lowered' (tell the person), or None."""
+    try:
+        with wave.open(path, "rb") as w:
+            if w.getsampwidth() != 2 or w.getnchannels() != 1:
+                return None
+            pcm = w.readframes(w.getnframes())
+    except (OSError, EOFError, wave.Error):
+        return None
+    clipped = windows_clipped(pcm)
+    worst = max(clipped) if clipped else 0.0
+    if worst <= CLIP_HIGH:
+        return None
+    watch = Watch(tracer=tracer, opener=opener)
+    watch.lower(worst, 0.0)
+    return "lowered" if watch.lowered else None

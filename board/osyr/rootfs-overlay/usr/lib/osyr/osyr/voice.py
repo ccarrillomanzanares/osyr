@@ -351,6 +351,48 @@ def piper_voice(lang):
     return d if ok else None
 
 
+ENGINES = ("auto", "natural", "fast")   # osyr audio voice engine: natural is Piper, fast is espeak
+
+
+def speed_file():
+    """Where conversation mode keeps what it measured on this computer (talk.py writes it): how fast
+    it understands speech and, in "tts", how fast Piper says a short sentence."""
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr",
+                        "talk-speed.json")
+
+
+def engine_choice():
+    c = prefs().get("engine")
+    return c if c in ENGINES else "auto"
+
+
+def tts_measure():
+    """The last measure of Piper here ({"seconds", "audio_s", "rtf", "slow"}), or None."""
+    try:
+        with open(speed_file()) as f:
+            r = (json.load(f) or {}).get("result") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    t = r.get("tts") if isinstance(r, dict) else None
+    return t if isinstance(t, dict) and isinstance(t.get("slow"), bool) else None
+
+
+def tts_engine(lang):
+    """(engine, why): "piper" or "espeak", and why: chosen (osyr audio voice engine natural|fast),
+    auto-slow (Piper measured too slow here: espeak, which is instant), auto-fast (Piper, measured fast
+    enough or not measured yet), no-voice (no Piper voice for this language)."""
+    piper = piper_voice(lang_code(lang))
+    choice = engine_choice()
+    if not piper:
+        return "espeak", "chosen" if choice == "fast" else "no-voice"
+    if choice == "natural":
+        return "piper", "chosen"
+    if choice == "fast":
+        return "espeak", "chosen"
+    m = tts_measure()
+    return ("espeak", "auto-slow") if m and m["slow"] else ("piper", "auto-fast")
+
+
 @functools.lru_cache(maxsize=None)
 def speakers(lang):
     """How many speakers the language's Piper voice has (in the model's metadata,
@@ -460,6 +502,8 @@ def speak(text, lang=None, wait=False):
     voice = lang_code(lang)
     text = re.sub(r"[*_`#>|]", " ", text)[:2000]  # without markdown marks
     piper = piper_voice(voice)
+    if piper and tts_engine(voice)[0] == "espeak":
+        piper = None  # (the fast voice: chosen, or Piper measured too slow on this computer)
     engine = "piper" if piper else "espeak"
     if not piper and _piper_incomplete(voice):
         _trace_speak("fallback", "VOICE_PIPER_INCOMPLETE", "espeak", voice, "the voice model is incomplete")
