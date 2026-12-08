@@ -1,0 +1,37 @@
+id = "ptt-slow-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Push to talk (Super+Space, /voice) works badly on a slow laptop (report of 8 Dec 2026): it cuts what is said,
+# takes very long to understand, or answers a press twice. Point at /report; no shell, no browser, nothing changed.
+
+[[turns]]
+en = [
+  "Push to talk doesn't work well.",
+  "I hold Super+Space and it doesn't catch everything I say.",
+  "When I talk with Super+Space it takes ages to understand me.",
+  "/voice doesn't work properly.",
+  "I press Super+Space, speak, and it cuts off half of it.",
+  "Talking with the key is terrible, what's wrong?",
+  "With Super+Space it sometimes answers the same thing twice.",
+  "Voice dictation takes a minute to type what I say.",
+  "REC shows up late when I press Super+Space.",
+  "Talking with the key doesn't work well on this laptop.",
+  "Super+Space doesn't understand me well, how do I fix it?",
+  "Holding the key to talk keeps thinking for a long time.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+]
+answer = [
+  "mentions /report",
+]
