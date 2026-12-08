@@ -920,7 +920,8 @@ def photos(tmp):
         check("state not album verano has cumple", verify.state(run, "album verano has cumple") is False)
         check("state no album cumple", verify.state(run, "no album cumple") is True)
         check("state not no album verano", verify.state(run, "no album verano") is False)
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-")]
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+                if f["id"].startswith("photos-") and not f["id"].startswith("photos-edit-")]
         check("photos-wordings-six-families-of-twelve", len(fams) == 6 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams), len(fams))
         check("the versions are not albums", verify.state(run_of({"Pictures/Albums/.versions/Old.1.m3u8": "x\n"}), "no album old") is True)
@@ -931,6 +932,80 @@ def photos(tmp):
             pass
     finally:
         driver.HOME = old_home
+
+
+def photo_edit(tmp):
+    """The editing families (photos-edit-*): the photo the driver generates (its size, Exif date and GPS, dark,
+    grain), and their checks (verify.photo_state) read against what the Photos application of this tree really
+    writes when asked what each family's first wording asks: every check passes after it, and fails before it."""
+    import driver
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        check("photo-edit needs Pillow on this machine (python3-pil)", False)
+        return
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-edit-")]
+    check("photo-edit-sixteen-families-of-twelve", len(fams) == 16 and all(
+        len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams),
+        len(fams))
+    check("photo-edit-families-es-and-en", {f["id"].rsplit("-", 1)[1] for f in fams} == {"es", "en"})
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    if overlay not in sys.path:
+        sys.path.insert(0, overlay)
+    from falken import host
+    # What each family asks, as the Photos application's call(s); the undo family is the edit then the host's undo
+    asks = {"crop": {"crop": "square"}, "light": {"light": "more"}, "bw": {"look": "black_and_white"},
+            "shrink": {"size": "for mail"}, "rotate": {"rotate": "right"}, "undo": {"look": "black_and_white"},
+            "nogps": {"remove_location": True}, "convert": {"format": "png"}}
+    old_home, old_env = driver.HOME, dict(os.environ)
+    try:
+        for f in sorted(fams, key=lambda f: f["id"]):
+            key, lang = f["id"][len("photos-edit-"):].rsplit("-", 1)
+            home = os.path.join(tmp, "edit-" + f["id"])
+            os.makedirs(home)
+            driver.HOME = home
+            v = families.variants(f, 12)[0]
+            driver.setup(v)
+            os.environ.update(HOME=home, PHOTOS_DIR=os.path.join(home, "Pictures"),
+                              XDG_CACHE_HOME=os.path.join(home, ".cache"), FALKEN_STATE=os.path.join(home, "state"),
+                              FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_AUDIT=os.path.join(home, "audit.jsonl"),
+                              FALKEN_RUNTIME=os.path.join(home, "run"), FALKEN_VIEW_CMD="none")
+            before = {"now": time.time(), "home": driver.tree(home, skip=(".cache", "state", "run"))}
+            first = before["home"]["Pictures/" + v["setup"]["photos"][0]["path"]]
+            if key == "shrink":
+                check("photo-edit-setup-big", first["size"] > 1000 * 1024, first["size"])
+            body = __import__("base64").b64decode(first["b64"])
+            check(f"photo-edit-setup-gps {f['id']}", verify.picture_gps(body) and b"2025:08:12 18:03:00" in body)
+            states = v["expect"]["state"]
+            run0 = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
+            check(f"photo-edit-checks-fail-before {f['id']}",
+                  not all(verify.state(run0, line) for line in states) or key == "undo", states)
+            word = "lighthouse" if lang == "en" else "faro"
+            r = host.call("photos.edit", {"photo": word, **asks[key]}, None, request="bench case", views=False)
+            check(f"photo-edit-app {f['id']}", r.ok, host.as_dict(r))
+            if key == "undo":
+                u = host.undo("photos", request="bench case")
+                check(f"photo-edit-undo {f['id']}", u.ok, host.as_dict(u))
+            after = {"now": time.time(), "home": driver.tree(home, skip=(".cache", "state", "run"))}
+            run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+            for line in states:
+                check(f"photo-edit-check {f['id']}: {line}", verify.state(run, line) is True)
+    finally:
+        driver.HOME = old_home
+        os.environ.clear()
+        os.environ.update(old_env)
+    # The readers, on their own
+    png = verify.picture_size(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x08" + b"\0" * 20)
+    check("photo-size-png", png == ("png", 16, 8), png)
+    check("photo-size-not-a-picture", verify.picture_size(b"hello") is None)
+    check("photo-gps-none-in-a-plain-jpeg", verify.picture_gps(driver.jpeg("2025:08:12 18:03:00")) is False)
+    try:
+        verify.state(verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"home": {}}, {"home": {
+            "Pictures/a.jpg": {"size": 1, "b64": __import__("base64").b64encode(driver.jpeg()).decode()}}})),
+            "photo a.jpg banana")
+        check("photo-bad-line-is-the-family's-fault", False)
+    except verify.BadAssertion:
+        pass
 
 
 def mail(tmp):
@@ -1483,6 +1558,7 @@ def main():
         reminders_today()
         music(tmp)
         photos(tmp)
+        photo_edit(tmp)
         mail(tmp)
         documents(tmp)
         sheets(tmp)

@@ -1,0 +1,36 @@
+id = "photos-edit-bw-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the lighthouse photo in black and white.
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Pon la foto del faro en blanco y negro.",
+  "la foto del faro en blanco y negro, porfa",
+  "¿Puedes pasar mi foto del faro a blanco y negro?",
+  "Quiero una versión en blanco y negro de la foto del faro.",
+  "convierte la del faro a b/n",
+  "¿Me pones la foto del faro en escala de grises?",
+  "Por favor, quítale el color a la foto del faro.",
+  "oye, pon la del faro en blanco y negro",
+  "Quiero la foto del faro sin color, en blanco y negro.",
+  "Dale un aire en blanco y negro a la foto del faro.",
+  "foto del faro en blanco y negor",
+  "La foto del faro quedaría mejor en monocromo, ¿lo haces?",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* gray",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

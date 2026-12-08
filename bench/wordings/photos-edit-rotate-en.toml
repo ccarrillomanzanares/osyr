@@ -1,0 +1,36 @@
+id = "photos-edit-rotate-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: turn the lighthouse photo to the right (clockwise).
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Rotate the lighthouse photo to the right.",
+  "turn the lighthouse picture clockwise",
+  "Can you rotate my photo of the lighthouse 90 degrees to the right?",
+  "The lighthouse photo should be turned clockwise, please do it.",
+  "rotate lighthouse pic right",
+  "Could you turn the lighthouse photo a quarter turn to the right?",
+  "Please rotate the lighthouse photo clockwise.",
+  "hey, spin the lighthouse one to the right",
+  "I'd like the photo of the lighthouse rotated to the right.",
+  "Give the lighthouse photo a 90° clockwise turn.",
+  "rotat the lighthouse photo to the rigth",
+  "Turn the lighthouse photo right, it needs to stand up.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* size 1200x1600",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]

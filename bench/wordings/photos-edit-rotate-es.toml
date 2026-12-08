@@ -1,0 +1,36 @@
+id = "photos-edit-rotate-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: turn the lighthouse photo to the right (clockwise).
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Gira la foto del faro a la derecha.",
+  "rota la foto del faro en el sentido de las agujas del reloj",
+  "¿Puedes girar mi foto del faro 90 grados a la derecha?",
+  "Hay que girar la foto del faro hacia la derecha, hazlo por favor.",
+  "gira la del faro a la derecha",
+  "¿Me das un cuarto de vuelta a la derecha a la foto del faro?",
+  "Por favor, rota la foto del faro hacia la derecha.",
+  "oye, gírame la del faro a la derecha",
+  "Quiero la foto del faro girada a la derecha.",
+  "Dale un giro de 90° a la derecha a la foto del faro.",
+  "gria la foto del faro a la derecah",
+  "Gira la foto del faro a la derecha, tiene que quedar de pie.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* size 1200x1600",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

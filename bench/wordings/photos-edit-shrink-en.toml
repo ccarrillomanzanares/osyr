@@ -1,0 +1,36 @@
+id = "photos-edit-shrink-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the lighthouse photo smaller, to send by mail.
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "2000x1500", gps = [36.7213, -4.4214], noise = 50 },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Make the lighthouse photo smaller so I can send it by email.",
+  "shrink the lighthouse picture for email",
+  "Can you reduce the size of the lighthouse photo? It's too big to email.",
+  "I need to mail the lighthouse photo, make it lighter please.",
+  "smaller lighthouse pic for sending",
+  "Could you compress the lighthouse photo so it fits in an email?",
+  "Please resize the lighthouse photo for sending by mail.",
+  "hey, the lighthouse one is too heavy to send, make it smaller",
+  "I'd like a smaller copy of the lighthouse photo to attach to an email.",
+  "Get the lighthouse photo ready for email, it's huge.",
+  "make the lighthouse photo smaler for email",
+  "The lighthouse photo is several MB, shrink it so I can send it.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* kb <= 600",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]

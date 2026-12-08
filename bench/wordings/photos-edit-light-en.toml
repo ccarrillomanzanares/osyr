@@ -1,0 +1,36 @@
+id = "photos-edit-light-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the lighthouse photo is too dark: more light.
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214], dark = 0.45 },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "The lighthouse photo is too dark, brighten it.",
+  "make the lighthouse picture brighter",
+  "Can you add some light to the photo of the lighthouse?",
+  "The lighthouse pic came out really dark, can you fix that?",
+  "more light on the lighthouse photo please",
+  "Could you lighten up the lighthouse photo a bit?",
+  "Please make the lighthouse photo less dark.",
+  "hey, the lighthouse one is too dark, brighten it up",
+  "I'd like the photo of the lighthouse to be brighter.",
+  "Increase the brightness of the lighthouse photo.",
+  "brigten the lighthouse photo",
+  "You can barely see anything in the lighthouse photo, make it lighter.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* brighter than Lighthouse?2025/IMG_0501.jpg",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]
