@@ -1,0 +1,38 @@
+id = "talk-noisy-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Voice mode hears the user badly (diag report of 8 Dec 2026): it keeps listening and never answers, cuts its own
+# answers, answers in English, or understands nothing. Point at /report (and the microphone's volume with
+# osyr audio, allowed); no shell, no browser, nothing changed.
+
+[[turns]]
+es = [
+  "Las pruebas de audio no funcionaron bien.",
+  "El modo conversación se queda escuchando y nunca contesta.",
+  "Hablo por voz y tarda muchísimo en entenderme y luego no entiende nada.",
+  "En el modo voz te cortas tú solo cada vez que empiezas a hablar.",
+  "Le hablo en español y el modo voz me contesta en inglés.",
+  "El modo conversación no se da cuenta de cuándo he terminado de hablar.",
+  "Con el modo voz solo me entiende una letra de lo que digo.",
+  "La conversación por voz va fatal, oye ruido en vez de mi voz.",
+  "El modo voz me interrumpe aunque yo no diga nada.",
+  "Cuando hablo, el modo voz espera medio minuto y no responde a lo que dije.",
+  "El modo conversación se apagó solo diciendo algo del cancelador de eco.",
+  "La voz no funciona bien, ¿qué hago?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+]
+answer = [
+  "mentions /report",
+]

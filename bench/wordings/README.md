@@ -238,6 +238,11 @@ to measure for each model, not something to assume.
   not hear the user (`talk-nohear`: the answer points at `/report`, no shell, nothing changed; `osyr audio` to look at
   the microphone is allowed). The system prompt of `osyr-chat` now also names `/talk` among what only the user can do.
 
+- **Voice mode that hears badly** (diag report of 8 Dec 2026, an AMD A8 laptop: every utterance ran to the 30 s limit,
+  noise cut the answers, the conversation went on in English and one letter reached the model): `talk-noisy-<es|en>`, no
+  setup. The person says voice mode never stops listening, cuts itself, answers in the wrong language or understands
+  nothing: the answer points at `/report`, no shell, no browser, nothing changed (`osyr audio` is allowed).
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

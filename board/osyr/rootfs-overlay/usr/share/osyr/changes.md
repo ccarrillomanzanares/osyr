@@ -8,6 +8,11 @@
 - Photo editing by asking: crop, straighten, rotate, more light or contrast, black and white, sepia, blur a part, add a caption, make it smaller to send, change the format, remove the location. The original is never changed and every step can be undone.
 - Presentations are shown as real slides on the screen (arrow keys to move), a sheet's chart can be put on a slide, and PDFs of presentations and sheets are made without LibreOffice.
 ### fixes
+- Voice conversation now notices when you stop speaking, also in a noisy room or with a loud built-in microphone. Before, on some laptops it listened for 30 seconds every time, took longer still to understand, and understood nothing.
+- Voice conversation no longer stops its answer on a noise or on its own voice: you interrupt it by speaking for a moment, and a short "stop" or "yes" over its voice is heard too.
+- Voice conversation listens in your language (the one you set, or the system's) and no longer switches to English because of background noise. When it only hears noise it says "I didn't catch that" instead of passing a stray letter to the assistant.
+- Cancelling a command with Ctrl+C (for example `/report`) no longer turns voice conversation off.
+- A new presentation with the chart of a sheet whose name has spaces no longer fails with "not found".
 - The problem report keeps the time an application took apart from the time it waited for your answer, so a slow application stands out.
 
 ## v0.44.0 — 2026-12-08
