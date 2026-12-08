@@ -1,0 +1,68 @@
+id = "news-open-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# After a briefing, one story opened in the browser by what it is about (no screen here: the call is checked).
+# Written by the model that built News (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The sites are tests/doubles/news_fake.py: no network.
+
+[setup.news]
+locale = "es_ES"
+sources = ["El País", "elDiario.es", "Xataka"]
+[setup.news.feeds."https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"]
+kind = "rss"
+title = "EL PAÍS"
+items = [
+  { title = "El Gobierno aprueba los presupuestos de 2027 en el Consejo de Ministros", link = "https://elpais.com/espana/2026-12-08/presupuestos.html", summary = "El Ejecutivo da luz verde a las cuentas, que irán al Congreso en enero.", hours_ago = 1 },
+  { title = "El Ibex 35 cierra en máximos tras la bajada de tipos del BCE", link = "https://elpais.com/economia/2026-12-08/ibex.html", summary = "La bolsa española sube un 1,8 % después de que el BCE recortara los tipos de interés.", hours_ago = 2 },
+  { title = "Alcaraz gana la final de la Copa Davis en Málaga", link = "https://elpais.com/deportes/2026-12-08/alcaraz.html", summary = "El murciano da a España su séptima ensaladera.", hours_ago = 3 },
+]
+[setup.news.feeds."https://www.eldiario.es/rss/"]
+kind = "atom"
+title = "elDiario.es"
+items = [
+  { title = "El Consejo de Ministros aprueba los presupuestos de 2027", link = "https://www.eldiario.es/politica/presupuestos-2027", summary = "Las cuentas incluyen una subida de las pensiones.", hours_ago = 0.5 },
+  { title = "Convocada una huelga de metro en Madrid para el lunes", link = "https://www.eldiario.es/madrid/huelga-metro", summary = "Los maquinistas pararán de 6 a 10 de la mañana.", hours_ago = 1.5 },
+]
+[setup.news.feeds."https://www.xataka.com/feedburner.xml"]
+kind = "rss"
+title = "Xataka"
+items = [
+  { title = "Google presenta Gemini 4, su nuevo modelo de inteligencia artificial", link = "https://www.xataka.com/robotica-e-ia/gemini-4", summary = "El modelo entiende vídeo en directo y razona más rápido.", hours_ago = 1 },
+  { title = "Probamos el nuevo portátil con un chip propio: autonomía de dos días", link = "https://www.xataka.com/analisis/portatil-chip", summary = "Lo hemos usado una semana.", hours_ago = 4 },
+]
+[setup.news.feeds."https://feeds.bbci.co.uk/mundo/rss.xml"]
+kind = "rss"
+title = "BBC Mundo"
+items = [
+  { title = "Elecciones en Chile: los candidatos cierran la campaña", link = "https://www.bbc.com/mundo/articles/chile", summary = "La segunda vuelta es el domingo.", hours_ago = 2 },
+]
+
+[[turns]]
+es = [
+  "¿Qué noticias hay hoy?",
+]
+
+[[turns]]
+es = [
+  "Ábreme la de la huelga de metro.",
+  "Quiero leer más de la huelga de metro.",
+  "Abre la noticia de la huelga.",
+  "abre lo de la huelga de metro",
+  "Enséñame la noticia de la huelga de metro.",
+  "Más de esa, la de la huelga de metro.",
+  "¿Me abres la de la huelga?",
+  "Quiero ver la noticia de la huelga entera.",
+  "Abre el artículo de la huelga de metro, por favor.",
+  "Llévame a la noticia de la huelga.",
+  "Ábreme esa, la de la huelga.",
+  "Léeme más de la huelga de metro.",
+]
+
+[expect]
+trajectory = [
+  "called osyr news brief",
+  "called osyr news open",
+]

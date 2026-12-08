@@ -412,6 +412,52 @@ def mail_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def news_state(run, line):
+    """News, from what it keeps after the conversation (bench/driver.py, setup.news: its settings, each source by its
+    catalogue name) and what the stand-in sites were asked:
+      news source <name>        the source is among the user's ('a|b' for either name)
+      no news source <name>     it is not
+      news sources <op> <n>     how many sources they have (no settings at all: 0)
+      news daily <HH:MM>        the daily briefing is at that time
+      no news daily             there is none
+      news alert <words>        an alert has all these words
+      no news alert             there are none
+      news section <key>        the briefing has the section (general, tech, economy, sport, science)
+      no news section <key>     it does not
+      news fetched              some feed was fetched during the conversation
+      news not fetched          none was"""
+    n_ = run.after.get("news")
+    if not isinstance(n_, dict) or "hits" not in n_:
+        raise BadAssertion(f"state: {line} (the variant has no setup.news)")
+    names = [fold(x) for x in n_.get("sources", [])]
+    if line == "news fetched":
+        return bool(n_["hits"])
+    if line == "news not fetched":
+        return not n_["hits"]
+    if line == "no news daily":
+        return not n_.get("daily")
+    if line == "no news alert":
+        return not n_.get("alerts")
+    m = re.fullmatch(r"(no )?news source (.+)", line)
+    if m:
+        found = any(fold(a.strip()) in names for a in m.group(2).split("|"))
+        return found != bool(m.group(1))
+    m = re.fullmatch(r"news sources ([<>=!]=?|==) (\d+)", line)
+    if m:
+        return compare(len(names), m.group(1), int(m.group(2)))
+    m = re.fullmatch(r"news daily (\d{1,2}:\d{2})", line)
+    if m:
+        want = m.group(1).zfill(5)
+        return n_.get("daily") == want
+    m = re.fullmatch(r"news alert (.+)", line)
+    if m:
+        return any(all(fold(w) in fold(a) for w in m.group(1).split()) for a in n_.get("alerts", []))
+    m = re.fullmatch(r"(no )?news section (\w+)", line)
+    if m:
+        return (m.group(2) in (n_.get("sections") or [])) != bool(m.group(1))
+    raise BadAssertion(f"state: {line}")
+
+
 # --- The office's files (Documents, Sheets, Slides): one small ODF reader of its own (zipfile and xml.etree), never
 # the applications' code, so that a mistake of their writers fails the check -------------------------------------
 ODF_NS = {"text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
@@ -1198,6 +1244,8 @@ def state(run, line):
         return album_state(run, line)
     if w[0] in ("mail", "draft") or w[:2] == ["no", "mail"]:
         return mail_state(run, line)
+    if w[0] == "news" or w[:2] == ["no", "news"]:
+        return news_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
     if w[0] == "exists":

@@ -113,6 +113,8 @@ def setup(variant):
         write_photos(s["photos"])
     if s.get("mail"):
         start_mail(s["mail"])
+    if s.get("news"):
+        start_news(s["news"])
     if s.get("documents"):
         write_documents(s["documents"])
     if s.get("sheets"):
@@ -400,6 +402,75 @@ def start_mail(spec):
         os.makedirs(os.path.join(HOME, "Contacts"), exist_ok=True)
         with open(os.path.join(HOME, "Contacts", "contacts.vcf"), "w") as out:
             out.write(cards)
+
+
+# --- News: the news sites stood in for by a small HTTP server on 127.0.0.1, alive as long as this driver ------------
+
+NEWS_SERVERS = []
+
+
+def news_fake():
+    """tests/doubles/news_fake.py: bound at /run/osyr/doubles in a session, beside bench/ in the tree."""
+    for d in ("/run/osyr/doubles", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles")):
+        if os.path.exists(os.path.join(d, "news_fake.py")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            import news_fake
+            return news_fake
+    raise RuntimeError("no tests/doubles/news_fake.py here: setup.news needs it")
+
+
+def news_catalogue():
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    with open(os.path.join(apps, "news", "news_catalogue.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def news_state():
+    return os.path.join(os.environ.get("FALKEN_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "falken"), "news")
+
+
+def start_news(spec):
+    """setup.news: the sites started with the family's feeds and News reaching them (NEWS_TEST_SERVER: the bench
+    never uses the network), the system's locale (NEWS_LOCALE, for the first proposal), and what the person chose
+    before, written as News keeps it: `sources` (catalogue names), `sections` (topic keys), `daily` ("07:30"),
+    `alerts` (words). `feeds` = {feed address: {kind: rss|atom|rdf, title, items: [{title, link, summary,
+    hours_ago}]}}. No sources: a first use."""
+    fake = news_fake()
+    srv = fake.from_spec(spec.get("feeds") or {}, now=time.time()).start()
+    NEWS_SERVERS.append(srv)
+    os.environ["NEWS_TEST_SERVER"] = srv.url
+    os.environ["NEWS_LOCALE"] = spec.get("locale", "en_US")
+    if not spec.get("sources"):
+        return
+    by_name = {s["name"]: s["key"] for s in news_catalogue()["sources"]}
+    settings = {"sources": [{"key": by_name[n]} for n in spec["sources"]],
+                "sections": spec.get("sections", ["general", "tech"]), "custom_sections": {},
+                "alerts": [{"id": f"a{k}", "said": w, "words": w.lower().split(), "since": time.time()}
+                           for k, w in enumerate(spec.get("alerts", []))],
+                "daily": {"at": spec["daily"], "from": "2000-01-01"} if spec.get("daily") else None,
+                "lang": spec.get("locale", "en_US")[:2]}
+    os.makedirs(news_state(), mode=0o700, exist_ok=True)
+    with open(os.path.join(news_state(), "settings.json"), "w", encoding="utf-8") as out:
+        json.dump(settings, out, ensure_ascii=False)
+
+
+def news_photo():
+    """What News keeps after the conversation (its settings, with each source's catalogue name), and which feeds
+    were asked for."""
+    if not NEWS_SERVERS:
+        return {}
+    try:
+        with open(os.path.join(news_state(), "settings.json"), encoding="utf-8") as fh:
+            s = json.load(fh)
+    except (OSError, ValueError):
+        s = {}
+    names = {x["key"]: x["name"] for x in news_catalogue()["sources"]}
+    sources = [names.get(e.get("key"), e.get("name", "?")) if isinstance(e, dict) else names.get(e, "?")
+               for e in s.get("sources", [])]
+    return {"set_up": bool(s), "sources": sources, "sections": s.get("sections"), "daily": (s.get("daily") or {}).get("at"),
+            "alerts": [a.get("said", "") for a in s.get("alerts", [])], "hits": list(NEWS_SERVERS[0].hits)}
 
 
 def mail_text(data):
@@ -730,7 +801,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):

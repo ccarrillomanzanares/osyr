@@ -179,6 +179,7 @@ class Session:
         self.tools = True       # turned off if the provider does not support tools
         self.speak_always = False
         self.spoken_lang = None  # language of the question when it came by voice (this turn)
+        self.read_aloud = False  # an application said the person asked to hear its answer (this turn)
         self.cwd = os.path.expanduser("~")  # current folder of the shell tool
         self.open_apps = set()  # under OSYR_APP_TOOLS=named or choose: the applications whose tools are given
         self.tainted = False    # this turn read outside content (1.2): see turn()
@@ -895,6 +896,9 @@ class Agent:
                     return {"ok": False, "code": "USER_DECLINED", "data": {}}
                 args = args + ["--confirm", res["confirm"]]
                 continue
+            if sess is not None and res.get("ok") and isinstance(res.get("data"), dict) \
+                    and res["data"].get("read_aloud") is True:
+                sess.read_aloud = True  # (News' brief with aloud: the answer of this turn is read aloud)
             if report and res.get("ok"):
                 sess.changed = getattr(sess, "changed", None) or []
                 sess.changed.append((application, res.get("say") or f"osyr {shown}"))
@@ -1098,6 +1102,7 @@ class Agent:
             sess.said = getattr(sess, "said", set()) | shellguard.words(text)
             sess.typed = (getattr(sess, "typed", "") + "\n" + str(text))[-TYPED_KEPT:]  # (their words, for Mail)
         sess.spoken_lang = spoken_lang
+        sess.read_aloud = False
         sess.question = text  # what was asked, for the log of the Falken applications
         sess.refused = set()  # what the person said no to in this turn
         sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
