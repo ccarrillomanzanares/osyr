@@ -35,7 +35,8 @@ def fresh_home():
                 "OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_TYPED", "FALKEN_REQUEST"):
         os.environ.pop(var, None)
     os.environ.update(HOME=home, XDG_RUNTIME_DIR=home, FALKEN_VIEW_CMD=json.dumps(
-        [sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]))
+        [sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]),
+        FALKEN_VIEW_OWNER=str(os.getpid()))  # a headless view ends with this run
     return home
 
 
@@ -648,7 +649,8 @@ def baseline_cases(check, rev):
         e = {k: v for k, v in os.environ.items() if not k.startswith(("OSYR_", "FALKEN_", "XDG_", "NOTES_"))}
         e.update(env, HOME=home, XDG_RUNTIME_DIR=home, OSYR_LIB=LIB, OSYR_APP_TOOLS=form,
                  PATH=bindir + os.pathsep + os.environ["PATH"],
-                 FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]))
+                 FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]),
+                 FALKEN_VIEW_OWNER=str(os.getpid()))  # a headless view ends with this run
         r = subprocess.run([sys.executable, "-B", worker, path, form, scenario], capture_output=True, text=True,
                            env=e, timeout=600)
         return r.stdout if r.returncode == 0 else "FAILED " + r.stderr[-2000:]

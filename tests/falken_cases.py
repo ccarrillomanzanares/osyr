@@ -37,7 +37,8 @@ for var in ("NOTES_DIR", "FALKEN_APPS", "FALKEN_AUDIT", "FALKEN_STATE", "FALKEN_
             "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"):
     os.environ.pop(var, None)
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, PATH=BIN + os.pathsep + os.environ["PATH"],
-                  FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]))
+                  FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]),
+                  FALKEN_VIEW_OWNER=str(os.getpid()))  # a headless view ends with this run
 sys.dont_write_bytecode = True
 sys.path.insert(0, LIB)
 
