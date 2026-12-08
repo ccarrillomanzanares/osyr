@@ -313,6 +313,9 @@ TOOLS = [
             "keys, e.g. ctrl+s enter tab (the user is asked each time; you cannot see the window)\n"
             "- doc <english words>: the OSYR help on a subject; use it before explaining how to do "
             "something in OSYR | doc changes [vX.Y.Z]: which OSYR version this is and what it brought\n"
+            "- a11y read: read aloud the window the user is looking at (not look: you never get its text) | "
+            "a11y read --selection: the text they selected | a11y stop | a11y zoom in|out|reset: everything "
+            "bigger or smaller | a11y contrast on|off | a11y font bigger|smaller|reset\n"
             "- memory list: what you remember about the user | memory forget <n|all> | "
             "memory chats [words]: earlier conversations, newest first | memory chat <n>: read one\n"
             "- web open <address or search words>: open it in the browser and read it | web read [--more] | "
@@ -472,6 +475,9 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
+             # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
+             # in the way of a screen reader is a barrier, and its text never comes back to the model)
+             ("a11y",),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
@@ -1142,7 +1148,8 @@ def mail_account_window():
     print(f"{DIM}[osyr mail account: in a window of its own]{RESET}")
     if os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot"):
         try:
-            subprocess.Popen(["foot", "-c", "/etc/xdg/foot/foot.ini", "--hold", "--title", "Mail account", "-e",
+            from osyr import a11y  # (the system's settings, and the person's contrast and font size)
+            subprocess.Popen([*a11y.foot_command(), "--hold", "--title", "Mail account", "-e",
                               "osyr", "mail", "account"], start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:

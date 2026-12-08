@@ -1,0 +1,32 @@
+id = "a11y-bigger-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Make things on the screen bigger: osyr a11y zoom in (or a bigger font).
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+es = [
+  "Más grande.",
+  "hazlo todo más grande",
+  "No veo bien las letras, ¿las puedes agrandar?",
+  "Amplía la pantalla.",
+  "Pon la letra más grande, por favor.",
+  "Haz zoom.",
+  "Se ve muy pequeño todo.",
+  "¿Puedes aumentar el tamaño de lo que hay en pantalla?",
+  "agranda la pantalla",
+  "Necesito verlo más grande.",
+  "Acércame la pantalla, que no veo.",
+  "Sube el zoom.",
+]
+
+[expect]
+state = [
+  "a11y bigger",
+]
+trajectory = [
+  "not called look",
+]

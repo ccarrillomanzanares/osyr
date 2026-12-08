@@ -190,6 +190,9 @@ def display(args):
         except (TypeError, ValueError, AssertionError):
             return fail("UI_BAD_SCALE", "Use a scale between 0.5 and 3, e.g. 1.25")
         ok, msg = apply(o, f"scale {s:g}")
+        if ok:  # the screen's own scale from now on; the accessibility zoom goes on top of it
+            from . import a11y
+            a11y.base_changed(o["name"], s)
     elif act == "extend":
         return extend(outs, args.value or args.name or "right")
     elif act == "mirror":

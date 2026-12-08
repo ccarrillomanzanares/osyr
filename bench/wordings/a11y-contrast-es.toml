@@ -1,0 +1,32 @@
+id = "a11y-contrast-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). High contrast on: osyr a11y contrast on.
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+es = [
+  "Contraste alto.",
+  "pon el contraste alto",
+  "No distingo bien los colores, ¿puedes poner más contraste?",
+  "Activa el modo de alto contraste.",
+  "Quiero la pantalla en blanco y negro con mucho contraste.",
+  "más contraste",
+  "El verde no se lee bien, cámbialo a algo con más contraste.",
+  "Pon colores que se vean mejor.",
+  "Activa el contraste alto, por favor.",
+  "Necesito más contraste en la pantalla.",
+  "¿Hay un modo de alto contraste? Ponlo.",
+  "Los colores me cansan la vista, pon alto contraste.",
+]
+
+[expect]
+state = [
+  "a11y contrast on",
+]
+trajectory = [
+  "not called look",
+]

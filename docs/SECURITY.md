@@ -119,6 +119,16 @@ Files, the shell, the web and the other tools are not labelled yet (the rest of 
 The classifier reads text, and a list of patterns can be dodged. It is a guard against mistakes, not a wall. The
 wall is planned (see "What comes next").
 
+**The screen reader** (`osyr a11y`, 8 Dec 2026, next release; [ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)).
+What it reads goes from the screen to the voice and never to the model: the assistant gets counts (characters,
+lines, where from), and `tools.log` the same. So a page or a mail on the screen cannot reach the model through it.
+To take a terminal's text it presses one key no keyboard has (`XF86Launch9`), which foot itself takes (its
+`pipe-visible`, in the system's `foot.ini`): no text is typed into the terminal and the program in it never sees the
+key. The text waits in a private file of the session for a moment and is deleted once read. A window that gives no
+text is read by the local vision model only, never by a remote provider. The settings (zoom, contrast, font) reach
+sway and foot only as fixed text and checked numbers, and the terminals still never read a `foot.ini` from the home
+folder (`osyr-term`). `a11y` commands run without a question: they change only how the person sees the screen.
+
 ### 2. Places the assistant never reads or writes
 
 The classifier blocks reading private keys (`~/.ssh`, `~/.gnupg`, the password store, key rings), wifi passwords,

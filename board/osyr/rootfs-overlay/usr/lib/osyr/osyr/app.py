@@ -290,7 +290,8 @@ def run(args):
     else:
         cmd = [*words, *files]
     if app["terminal"]:
-        cmd = ["foot", "-c", "/etc/xdg/foot/foot.ini", "--title", app["name"], "-e", *cmd]
+        from . import a11y  # (the system's settings, and the person's contrast and font size)
+        cmd = [*a11y.foot_command(), "--title", app["name"], "-e", *cmd]
     workspace = free_workspace()
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
