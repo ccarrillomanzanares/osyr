@@ -560,8 +560,10 @@ def cold_cases(check, agent):
         me.turn(messages, sess, "¿qué tiempo hace mañana en Sevilla?", spoken_lang="es")
         waits = [kw for e, kw in traces if e == "first_word_wait"]
         check("cold-notice-said-once-es", len(ui.notices) == 1 and ui.notices[0][1] == "es"
-              and ui.notices[0][0] == "Estoy leyendo las instrucciones; la primera respuesta tarda un poco "
-              "(menos de un minuto).", ui.notices)  # (~1,600 tokens at 33 a second, 8 s waited)
+              and re.fullmatch(r"Estoy leyendo las instrucciones; la primera respuesta tarda un poco "
+                               r"\((menos de un minuto|unos \d+ min)\)\.", ui.notices[0][0]),
+              ui.notices)  # (the real fixed prompt at 33 a second, 8 s waited: under a minute or about one, as
+        #                   the applications shipped make it longer)
         check("cold-notice-traced-without-words", waits and waits[0]["said"] and waits[0]["first"] and waits[0]["unread"] > 1000
               and "Sevilla" not in json.dumps(traces, ensure_ascii=False), waits)
         reply = [kw for e, kw in traces if e == "reply"]

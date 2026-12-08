@@ -318,3 +318,13 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
 
 - **Screen recording** (8 Dec 2026): four requests, `screenrec-<request>-<es|en>.toml`: record the screen (`start`: `called osyr screen record start`, no `--mic`), only the window in focus (`window`), the screen with the microphone (`mic`: `--mic`, the confirmation answered yes), stop recording (`stop`, "para de grabar"). No setup: the checks read the trajectory only.
 
+- **Videos** (8 Dec 2026): nine requests, `videos-<request>-<es|en>.toml`: play a film (`play`), pause (`pause`), two minutes
+  ahead (`forward`), go to minute 45 (`goto`), Spanish subtitles (`subtitles`), Japanese audio (`audio`), the video of
+  yesterday (`yesterday`, by the file's day), continue where it was left (`resume`) and stop (`stop`). The same seven
+  videos in each, written by the driver as small files (`setup.videos`: `path` under the home folder, `audio` and
+  `subs` as language codes, `age_days`); `setup.videos_playing = { what, at, paused }` starts one with the
+  application's own `play`, `setup.videos_left` writes the places remembered. mpv is replaced by
+  `tests/doubles/fake_mpv.py` (no window, no sound), which writes its state to `~/.videos-bench/mpv-state.json`. The
+  checks: `video playing <words>`, `video paused`, `video stopped`, `video at <seconds>` (plus or minus 6),
+  `video subtitles off|<id>`, `video audio <id>`, `video left <words> <seconds>`. Two more, `videos-vs-music-pause-<es|en>` (8 Dec: the review's "pausa" claimed by both): music is
+  playing, videos are on the computer and none plays, and "pause" must reach Music (`music paused`).

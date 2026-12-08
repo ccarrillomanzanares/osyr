@@ -318,6 +318,52 @@ def music_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def videos_state(run, line):
+    """What Videos is doing, from the player's status.json, the stand-in mpv's state and the remembered places (kept
+    in ~/.videos-bench, driver.py):
+      video playing <words>      the video now chosen has all these words in its path ('a|b' for either)
+      video paused               video stopped (no player at all)
+      video at <seconds>         the video was at that second (plus or minus 6) when the last order reached it
+      video subtitles off|<id>   the subtitles are hidden, or the track with that id is the one shown
+      video audio <id>           the audio track with that id is the one chosen
+      video left <words> <sec>   the place remembered for the video with these words in its path"""
+    parts = line.split()
+    if parts[:1] != ["video"] or len(parts) < 2:
+        raise BadAssertion(f"state: {line}")
+
+    def load(name):
+        entry = run.home("~/.videos-bench/" + name)
+        try:
+            return json.loads(entry["text"]) if entry and entry.get("text") else None
+        except ValueError:
+            return None
+    status, mpv = load("status.json"), load("mpv-state.json")
+    kind, args = parts[1], parts[2:]
+    if kind == "stopped" and not args:
+        return not status
+    if kind == "left" and len(args) >= 2:
+        want, seconds = args[:-1], int(args[-1])
+        for path, e in (load("positions.json") or {}).items():
+            if all(any(t in fold(path) for t in alternatives(w)) for w in want):
+                return abs(int(e.get("t", -999)) - seconds) <= 6
+        return False
+    if kind not in ("playing", "paused", "at", "subtitles", "audio"):
+        raise BadAssertion(f"state: {line}")
+    if not status or not mpv:
+        return False
+    if kind == "paused" and not args:
+        return bool(mpv.get("paused"))
+    if kind == "playing" and args:
+        return all(any(t in fold(mpv.get("path", "")) for t in alternatives(w)) for w in args)
+    if kind == "at" and len(args) == 1:
+        return abs(float(mpv.get("t", -999)) - float(args[0])) <= 6
+    if kind == "subtitles" and len(args) == 1:
+        return (not mpv.get("sub")) if args[0] == "off" else bool(mpv.get("sub")) and str(mpv.get("sid")) == args[0]
+    if kind == "audio" and len(args) == 1:
+        return str(mpv.get("aid")) == args[0]
+    raise BadAssertion(f"state: {line}")
+
+
 def w0(line):
     return "music" if line.startswith("music ") else "playlist"
 
@@ -1444,6 +1490,8 @@ def state(run, line):
         return file_kind(run, line)
     if w[0] == "music" or w[0] == "playlist" or w[:2] == ["no", "playlist"]:
         return music_state(run, line)
+    if w[0] == "video":
+        return videos_state(run, line)
     if w[0] == "album" or w[:2] == ["no", "album"]:
         return album_state(run, line)
     if w[0] in ("mail", "draft") or w[:2] == ["no", "mail"]:

@@ -83,7 +83,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets, Slides, Diagrams, News, Weather and Maps are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Videos, Mail, Documents, Sheets, Slides, Diagrams, News, Weather and Maps are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -164,6 +164,24 @@ photo with the camera now?"); nothing is taken without your yes, and "always" is
 - Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
 - The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Calls are
   planned another way.
+
+## Videos
+
+The assistant plays your videos full screen and remembers where you stopped. Say what you want as you would to a person:
+
+- "play Casablanca", "put on the movie from yesterday", "pon la película de ayer": it finds the video by name (accents and capitals do not matter) or by the day the file arrived
+- "pause", "go on", "forward two minutes", "back 30 seconds", "go to minute 45"
+- "louder", "quieter", "volume 40", "next", "previous" (the episodes of a series, in order)
+- "subtitles off", "subtitles in Spanish", "put the audio in English"
+- "stop": it closes the video and keeps the place
+
+**Where you were.** When you play a video you left half watched, the assistant tells you the minute and asks whether to continue there or start again. "Play" with no name offers the last one you left.
+
+**Where the videos go.** In the `Videos` folder, in `Downloads`, or on a USB stick that is plugged in: any folder layout works. MP4, MKV, WebM, AVI, MOV and the usual others play. The assistant never changes a video. Only files on this computer: no streaming, no protected (DRM) films.
+
+**With the keys.** The player's window answers its own keys too: Space pauses, the arrows skip, `9` and `0` change the volume, `j` changes the subtitle, `#` the audio, `f` leaves full screen and `q` closes it (the place is kept). The graphics chip decodes the video where it can (older Intel chips); otherwise the processor does.
+
+In a terminal, `osyr videos` lists its commands: `osyr videos find <words>`, `osyr videos play <words>`, `osyr videos control pause`, `osyr videos playing`.
 
 ## Mail
 

@@ -809,6 +809,67 @@ def reminders_today():
         check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
 
 
+def videos(tmp):
+    """A family's videos written at the start (driver.py, with the stand-in mpv; one started and paused when the
+    family begins with it) and the checks of the end (verify.py): what plays, paused, where, the tracks, the places."""
+    import driver
+    home = os.path.join(tmp, "videohome")
+    os.makedirs(home)
+    keys = ("HOME", "FALKEN_APPS", "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME", "VIDEOS_MPV", "VIDEOS_NO_SYSTEMD",
+            "VIDEOS_VOLUME_CMD", "VIDEOS_STATE", "VIDEOS_DIR", "VIDEOS_DOWNLOADS", "VIDEOS_MEDIA", "FAKE_MPV_STATE")
+    saved = {k: os.environ.get(k) for k in keys}
+    old_home, old_state = driver.HOME, driver.VIDEOS_STATE
+    driver.HOME, driver.VIDEOS_STATE = home, os.path.join(home, ".videos-bench")
+    os.environ.update(HOME=home, FALKEN_STATE=os.path.join(home, "fstate"), FALKEN_AUDIT=os.path.join(home, "audit"),
+                      FALKEN_RUNTIME=os.path.join(home, "frun"),
+                      FALKEN_APPS=os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps"))
+    try:
+        driver.setup({"setup": {"videos": [
+            {"path": "Videos/Casablanca (1942).mkv", "audio": "eng,spa", "subs": "eng,spa"},
+            {"path": "Videos/Cine/El Viaje de Chihiro.mp4"}],
+            "videos_left": [{"path": "Videos/Cine/El Viaje de Chihiro.mp4", "t": 2400}],
+            "videos_playing": {"what": "casablanca", "at": 600, "paused": True}}})
+        state_file = os.path.join(driver.VIDEOS_STATE, "status.json")
+        end = time.time() + 8
+        while time.time() < end and not os.path.exists(state_file):
+            time.sleep(0.05)
+        check("videos-setup-playing", os.path.exists(state_file))
+
+        def photo():
+            out = {}
+            for n in os.listdir(driver.VIDEOS_STATE):
+                if n.endswith(".json"):
+                    with open(os.path.join(driver.VIDEOS_STATE, n)) as f:
+                        out[".videos-bench/" + n] = {"text": f.read()}
+            return {"now": time.time(), "home": out}
+
+        def run_of(p):
+            return verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], p, p))
+        run = run_of(photo())
+        for line, want in (("video playing casablanca", True), ("video playing chihiro", False), ("video paused", True),
+                           ("video at 600", True), ("video at 720", False), ("video stopped", False),
+                           ("video subtitles 1", True), ("video subtitles off", False), ("video audio 1", True),
+                           ("video audio 2", False), ("video left chihiro 2400", True), ("video left casablanca 10", False)):
+            check(f"state '{line}'", verify.state(run, line) is want, verify.state(run, line))
+        try:
+            verify.state(run, "video banana")
+            check("video-bad-line-is-the-family's-fault", False)
+        except verify.BadAssertion:
+            pass
+        driver.videos_app().stop_player()
+        check("state video stopped", verify.state(run_of(photo()), "video stopped") is True)
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("videos-")]
+        check("videos-wordings-twenty-families-of-twelve", len(fams) == 20 and all(
+            len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["videos"] for f in fams), len(fams))
+    finally:
+        driver.HOME, driver.VIDEOS_STATE = old_home, old_state
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def music(tmp):
     """A family's songs written at the start (driver.py, small files with tags; the player started when the
     family begins with something playing) and the checks of the end (verify.py): what plays, paused, stopped,
@@ -2196,6 +2257,7 @@ def main():
         agenda(tmp)
         reminders_today()
         music(tmp)
+        videos(tmp)
         photos(tmp)
         photo_edit(tmp)
         archive_families(tmp)

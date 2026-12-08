@@ -1414,3 +1414,37 @@ Approved by Carlos. `osyr screen record start|stop|status` (`osyr/screen.py`); t
 - **Bench:** `bench/wordings/screenrec-{start,window,mic,stop}-{es,en}.toml`, twelve wordings each.
 - **Review fixes (8 Dec 2026):** the recorder gets PDEATHSIG and its pid and the sound modules' ids are in `state.json`: if `osyr-screenrec` is killed, the next `active()` (the band's program asks every second) stops the recorder, unloads the modules, keeps the video as `.mkv` and only then hides the band; leftover `osyr-rec-mix` modules and hidden `.osyr-screen-*.mkv` files are cleaned at the next start. `osyr-recbar` writes a heartbeat each second once the band is shown: the recording does not start without a fresh one and stops (`no_band`) when it is older than 6 s (it asks for the band again after 3 s, for a sway reload). No pid-0 state; the band says "starting" and "saving". The copy into `.webm` needs free space above the recording's size plus 64 MB, a failed copy leaves no piece, and `stop` waits while it saves (else "still saving"). A stop during start-up never launches the recorder. Traces carry a failure kind; `osyr-diag` sends `screenrec.txt` (phase, reason, scrubbed last lines of the recorder). WirePlumber (`scripts/default-nodes/find-best-default-node.lua`) picks the default output by `priority.session`, 0 for a null sink, so a real output always wins; the mixing sink is made `-1` anyway, so it could be the default only on a computer with no other output. Tests: 56 cases.
 
+## Videos (8 Dec 2026) — for v0.47.0
+
+A new application: MINOR (a new thing to use, docs/VERSIONING.md). Branch `videos` in both repositories, not merged,
+image not built.
+
+- **What it does**: the videos in `~/Videos`, `~/Downloads` and USB sticks, found by name (accents aside) or by the day
+  the file arrived ("pon la película de ayer"); played full screen in a sway window; by voice, keys and text: pause,
+  resume, forward and back (seconds or minutes), go to a minute, volume, next and previous (the episodes of a folder
+  follow each other), subtitles on, off or in a language, audio in a language, stop. Where each video was left is
+  remembered; playing one that was left asks whether to continue there (`asks: resume`, then `resume` true or false).
+- **Player**: there was none in the image (ffmpeg only as libraries, no `ffplay`, no gst-play). The smallest that fits
+  is **mpv**, driven through its IPC socket: `BR2_PACKAGE_MPV=y`, `BR2_PACKAGE_LIBVA=y`, `BR2_PACKAGE_LIBVA_INTEL_DRIVER=y`
+  in the defconfig. Added to the image, estimated from the packages (not built): mpv about 1.8 MB, libplacebo about 2,
+  libass 0.3 and libunibreak, libva and its Intel driver about 1: **about 5 MB**; ffmpeg, mesa, wayland, harfbuzz,
+  freetype and fribidi are already there. No lua (Buildroot wants 5.1; the image has 5.4): no on-screen controller.
+- **Hardware decoding**: `--hwdec=auto-safe`, nothing else: VA-API on older Intel chips; software otherwise. Mesa's
+  VA-API (AMD, newer Intel) is not available: the config has GLX without glvnd, and Mesa needs patented codecs for
+  H.264 (Carlos's decision, not taken). The trace says whether the hardware decoded (`hw`).
+- **Not verified**: a real mpv window (the VPS has no screen; the tests use `tests/doubles/fake_mpv.py`), that Buildroot
+  builds this set (libplacebo downloads from VideoLAN's git, with submodules), mpv's behaviour under sway, and the size.
+- **Traces**: `falken/videos.log`, codes and seconds only (docs/TRACES.md); not sent in the report yet (NEVER_SENT_LOGS).
+- **Tests**: Falken `tests/test_videos.py` (17) with a fake mpv; `tests/videos_cases.py` (21); `tests/bench_cases.py`
+  (`videos` section); eighteen wordings families `videos-*` (9 requests, es and en, 12 wordings each), not yet run on a model.
+- **Review fixes (8 Dec 2026).** Prompt cost: the manifest description went from 610 to 203 characters and the
+  application's note from 362 to 213; measured with the 4B's tokenizer (llama-server `/tokenize` on Qwen3.5-4B-Q4_K_M,
+  a scratch server on another port) the description went from 141 to 49 tokens and the note from 86 to 47, so
+  227 to 96 (-131 tokens) for what the Videos application adds to the prompt. The bare "pausa/adelanta" claim is out of the description;
+  `videos.control`'s NOT_PLAYING hint points to `music.control` and Music's points back (bench families
+  `videos-vs-music-pause-*`: music plays, videos exist, "pause" must pause the music). The library walk stops after
+  200,000 entries or 5 seconds; the places are read once per call; an id is looked up as it was written before the
+  words are normalised and has 8 hex characters; each player has its own socket (`mpv-<hex>.sock`) and `stop_player`
+  falls back to SIGTERM and SIGKILL. Tests: a case where two videos fit, the walk limit, ids of digits, the places
+  read once, mpv's command line (`--no-config`, `--ytdl=no`, `--load-scripts=no`, `--access-references=no`), a
+  player that will not close; `videos_cases` ends the player with the right path and removes its temporary home.

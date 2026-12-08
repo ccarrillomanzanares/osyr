@@ -450,7 +450,8 @@ def run_files(name, values, sess):
 APP_FOLDERS = {"notes": ("~/Notes/", "notes.show puts a note on the screen, notes.get reads it"),
                "agenda": ("~/Calendar/", "agenda.list and agenda.find read the agenda"),
                "music": ("~/Music/", "music.find and music.play"),
-               "photos": ("~/Pictures/", "photos.find and photos.show")}
+               "photos": ("~/Pictures/", "photos.find and photos.show"),
+               "videos": ("~/Videos/", "videos.find and videos.play")}
 
 
 def app_folder_hint(res):

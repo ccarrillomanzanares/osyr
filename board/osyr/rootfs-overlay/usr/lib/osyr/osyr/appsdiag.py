@@ -150,6 +150,7 @@ def is_file(path):
         return False
 
 
+VIDEOS = {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".mpg", ".mpeg", ".ts", ".m2ts", ".wmv", ".flv", ".ogv", ".3gp"}
 AUDIO = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wv"}
 PICTURES = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".tif", ".tiff", ".bmp"}
 PLAYLISTS = {".m3u8", ".m3u"}
@@ -200,6 +201,11 @@ def checks(app):
     if app == "music":
         d = os.environ.get("MUSIC_DIR") or os.path.join(h, "Music")
         return {"songs": count_files(d, AUDIO), "playlists": count_files(os.path.join(d, "Playlists"), PLAYLISTS, False)}
+    if app == "videos":
+        d = os.environ.get("VIDEOS_DIR") or os.path.join(h, "Videos")
+        down = os.environ.get("VIDEOS_DOWNLOADS") or os.path.join(h, "Downloads")
+        return {"videos": count_files(d, VIDEOS), "videos_in_downloads": count_files(down, VIDEOS),
+                "player": "mpv" if shutil.which("mpv") else "missing"}
     if app == "photos":
         d = os.path.abspath(os.environ.get("PHOTOS_DIR") or os.path.join(h, "Pictures"))
         albums = os.path.join(d, "Albums")

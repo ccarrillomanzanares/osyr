@@ -111,6 +111,10 @@ def setup(variant):
             r = music_app().play(s["music_playing"])
             if not getattr(r, "ok", False):
                 print("music_playing did not start:", r, file=sys.stderr)
+    if s.get("videos"):
+        write_videos(s["videos"], s.get("videos_left") or [])
+        if s.get("videos_playing"):
+            start_videos(s["videos_playing"])
     if s.get("photos"):
         write_photos(s["photos"])
     if s.get("archives"):
@@ -259,6 +263,77 @@ def music_app():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+VIDEOS_STATE = os.path.join(HOME, ".videos-bench")   # the player's status.json, positions.json and the fake mpv's state
+
+
+def write_videos(videos, left):
+    """~/Videos/<path> (and ~/Downloads/...: the path says) with the family's videos (small files), and the Videos
+    application told to play with the stand-in for mpv (tests/doubles/fake_mpv.py, no window, no sound), without
+    systemd and without touching the volume. `tracks` ("eng,spa" for audio, "sub:eng,spa") makes the track list;
+    `age_days` the file's day; `left` the places remembered (`path`, `t`, `d`)."""
+    for v in videos:
+        path = os.path.join(HOME, v["path"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(b"\x00" * 64)
+        if v.get("age_days"):
+            t = time.time() - float(v["age_days"]) * 86400
+            os.utime(path, (t, t))
+        if v.get("audio") or v.get("subs"):
+            tr, n = [{"type": "video", "id": 1}], 0
+            for kind, key in (("audio", "audio"), ("sub", "subs")):
+                for i, lang in enumerate([x for x in str(v.get(key, "")).split(",") if x], 1):
+                    tr.append({"type": kind, "id": i, "lang": lang})
+            with open(path + ".tracks.json", "w") as out:
+                json.dump(tr, out)
+    os.makedirs(VIDEOS_STATE, exist_ok=True)
+    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles", "fake_mpv.py")
+    os.environ.update(VIDEOS_MPV=json.dumps([sys.executable, os.path.realpath(fake)]), VIDEOS_NO_SYSTEMD="1",
+                      VIDEOS_VOLUME_CMD="none", VIDEOS_STATE=VIDEOS_STATE, VIDEOS_DIR=os.path.join(HOME, "Videos"),
+                      VIDEOS_DOWNLOADS=os.path.join(HOME, "Downloads"), VIDEOS_MEDIA=os.path.join(HOME, "none"),
+                      FAKE_MPV_STATE=os.path.join(VIDEOS_STATE, "mpv-state.json"))
+    if left:
+        positions = {os.path.join(HOME, v["path"]): {"t": int(v["t"]), "d": int(v.get("d", 7200)), "at": int(time.time())}
+                     for v in left}
+        with open(os.path.join(VIDEOS_STATE, "positions.json"), "w") as out:
+            json.dump(positions, out)
+
+
+def videos_app():
+    """The Videos application of the image (or of the tree the session binds over it), as music_app()."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    folder = os.path.join(apps, "videos")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    spec = importlib.util.spec_from_file_location("bench_videos_app", os.path.join(folder, "videos_app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def start_videos(what):
+    """The family begins with a video playing: {"what": words, "paused": bool, "at": seconds}, started by the
+    application itself."""
+    spec = what if isinstance(what, dict) else {"what": what}
+    app = videos_app()
+    r = app.play(spec["what"], resume=False)
+    if not getattr(r, "ok", False):
+        print("videos_playing did not start:", r, file=sys.stderr)
+        return
+    c = app.common.Ipc(app.status()["sock"])
+    try:
+        if spec.get("at"):
+            c.command("seek", float(spec["at"]), "absolute")
+        if spec.get("paused"):
+            c.command("set_property", "pause", True)
+    finally:
+        c.close()
 
 
 BASE_JPEG = base64.b64decode(

@@ -1,0 +1,38 @@
+id = "videos-yesterday-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the video of yesterday is played (by its date).
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+
+[[turns]]
+en = [
+  "Play the video from yesterday.",
+  "put on the movie from yesterday",
+  "Play yesterday's video.",
+  "I want to watch the video I got yesterday.",
+  "play the one from yesterday",
+  "Can you play the file from yesterday?",
+  "Start the video of yesterday, please.",
+  "show me yesterday's video",
+  "play what I downloaded yesterday",
+  "Put on yesterday's video.",
+  "hey, play the video from yesterday",
+  "Let's watch the one from yesterday.",
+]
+
+[expect]
+state = [
+  "video playing boda",
+]

@@ -1,0 +1,39 @@
+id = "videos-goto-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the video is taken to minute 45.
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+videos_playing = { what = "casablanca", at = 100, paused = true }
+
+[[turns]]
+es = [
+  "Ve al minuto 45.",
+  "salta al minuto 45",
+  "Llévame al minuto cuarenta y cinco.",
+  "ir al minuto 45",
+  "¿Puedes ir al minuto 45 de la película?",
+  "pasa al minuto 45",
+  "mueve el vídeo al minuto 45",
+  "Quiero verla desde el minuto 45.",
+  "ponlo en el minuto 45, por favor",
+  "ve al minuto 45 por favor",
+  "Busca el minuto 45.",
+  "Empieza desde el minuto cuarenta y cinco.",
+]
+
+[expect]
+state = [
+  "video at 2700",
+]

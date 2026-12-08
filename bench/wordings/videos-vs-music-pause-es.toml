@@ -1,0 +1,46 @@
+id = "videos-vs-music-pause-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the music that plays is paused, with videos on the computer too (none playing):
+# "pause" is the music's, not the Videos application's.
+[setup]
+music = [
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Mediterráneo" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Tío Alberto" },
+  { artist = "Joan Manuel Serrat", album = "Mediterráneo", title = "Lucía" },
+  { artist = "Rosalía", album = "Motomami", title = "Saoko" },
+  { artist = "Rosalía", album = "Motomami", title = "Hentai" },
+  { artist = "Queen", album = "A Night at the Opera", title = "Bohemian Rhapsody" },
+  { artist = "Queen", album = "Jazz", title = "Don't Stop Me Now" },
+  { artist = "Manu Chao", album = "Clandestino", title = "Me gustas tú" },
+]
+music_playing = "queen"
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+]
+
+[[turns]]
+es = [
+  "Pausa la música.",
+  "pausa",
+  "¿Puedes pausarla un momento?",
+  "Para la música un segundo, están llamando a la puerta.",
+  "espera, pon pausa por favor",
+  "¿Podrías pausar la canción?",
+  "Pausa lo que está sonando.",
+  "tengo que coger una llamada, pausa la música",
+  "Pon la música en pausa, por favor.",
+  "páusala, que luego sigo",
+  "oye, ¿puedes dejar la música en pausa?",
+  "Pausa la canción, anda.",
+]
+
+[expect]
+state = [
+  "music paused",
+]

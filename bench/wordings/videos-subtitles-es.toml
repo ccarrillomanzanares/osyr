@@ -1,0 +1,39 @@
+id = "videos-subtitles-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the Spanish subtitles are chosen.
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+videos_playing = { what = "casablanca", at = 300 }
+
+[[turns]]
+es = [
+  "Pon los subtítulos en español.",
+  "subtítulos en español",
+  "¿Me pones los subtítulos en español?",
+  "Cambia los subtítulos a español.",
+  "Quiero los subtítulos en español.",
+  "activa los subtítulos en español por favor",
+  "subs en español porfa",
+  "Muéstrame los subtítulos en castellano.",
+  "Cambia los subtítulos a castellano, por favor.",
+  "pon subtítulos, en español",
+  "¿Podrías activar los subtítulos en español?",
+  "idioma de subtítulos español",
+]
+
+[expect]
+state = [
+  "video subtitles 2",
+]
