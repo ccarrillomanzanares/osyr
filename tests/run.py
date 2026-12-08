@@ -43,6 +43,9 @@ import time
 import urllib.request
 import wave
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import procguard  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "output")
 TARGET = os.path.join(OUT, "target")
@@ -1320,6 +1323,7 @@ def audio_has_sound(path):
 
 def main():
     global log
+    procguard.install()  # helpers and /tmp folders go with the run, SIGTERM and SIGINT included
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     vm_parts = [name for name, _ in vm_sections()[1] if name != "end"] + ["firstboot"]
     unknown = [x for x in ONLY if x not in vm_parts and x not in INSTALL_PARTS]
