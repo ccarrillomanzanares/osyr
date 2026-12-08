@@ -1,0 +1,26 @@
+#!/bin/sh
+# The start-up window on workspace 1: the first-start wizard, then the assistant.
+# Leaving the assistant (Ctrl+D, /quit, by mistake) does not leave a bare shell: Enter opens it
+# again in the same window, so nobody has to run osyr-session (that starts a second desktop).
+# Typing "shell" keeps a terminal here instead.
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
+osyr-firstboot
+if ! test -e "$STATE/firstboot-done"; then
+    exec bash
+fi
+while :; do
+    osyr-chat
+    rc=$?
+    /usr/lib/osyr/osyr-trace console chat_closed "EXIT_$rc" 2>/dev/null
+    echo ""
+    echo "You left the OSYR assistant."
+    echo "  Enter: open it again here      Super+C: open it in a new window"
+    echo "  Type shell (and Enter) to stay in a terminal."
+    printf "> "
+    if ! read -r answer; then
+        exec bash
+    fi
+    case "$answer" in
+        shell|terminal|bash) exec bash ;;
+    esac
+done

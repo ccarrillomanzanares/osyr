@@ -383,7 +383,7 @@ OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftabl
 | Keys | What it does |
 |---|---|
 | Super+F1 | this help |
-| Super+C | open the OSYR assistant |
+| Super+C | open the OSYR assistant (also after closing it by mistake; in the first window, Enter opens it again) |
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web |

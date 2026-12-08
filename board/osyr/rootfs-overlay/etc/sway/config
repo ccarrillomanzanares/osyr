@@ -127,9 +127,9 @@ exec mako -c /etc/xdg/mako/config
 exec sleep 3 && osyr remind restore
 
 # --- Start-up: the agent console on workspace 1 --------------------------------
-# On leaving the chat, a shell stays in the same window. The chat starts only if the first start
+# Leaving the chat offers to open it again (Enter) or a shell. The chat starts only if the first start
 # left its flag (a wizard left with Ctrl+D, without a password of its own, does not).
-exec $term --title "OSYR" sh -c 'osyr-firstboot; if test -e "${XDG_STATE_HOME:-$HOME/.local/state}/osyr/firstboot-done"; then osyr-chat; fi; exec bash'
+exec $term --title "OSYR" /usr/lib/osyr/osyr-console
 
 include /etc/sway/config.d/*
 include ~/.config/sway/config.d/*
