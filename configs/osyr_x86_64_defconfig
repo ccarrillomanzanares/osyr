@@ -285,20 +285,6 @@ BR2_PACKAGE_COG_PLATFORM_FDO=y
 # on through this web extension (package/falken-browser-ext) and apps/browser
 BR2_PACKAGE_FALKEN_BROWSER_EXT=y
 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
-# Camera and video calls (docs/CAMERA-PLAN.md, 8 Dec 2026). getUserMedia (MEDIA_STREAM) and WebRTC through
-# GStreamer's webrtcbin (ENABLE_WEB_RTC is turned on in external.mk: Buildroot forces it off). The webcam is read
-# by v4l2src (UVC; MJPEG through jpegdec), calls send VP8 (vpx, above) and Opus over RTP; ICE, DTLS, SRTP and SCTP
-# (data channels) are webrtc's own selections, with libnice. About 9 MB in the image, 3 MB in the xz download.
-# PipeWire stays without its v4l2 plugin: no program reaches the camera through PipeWire's socket (the boxes
-# share it), only through /dev/video*, which the bar watches (osyr-status, osyr/camera.py).
-BR2_PACKAGE_WPEWEBKIT_MEDIA_STREAM=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_JPEG=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_RTP=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_RTPMANAGER=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER=y
-BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS=y
-BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WEBRTC=y
 # PDF: pdftotext so the agent can read PDFs (osyr files read)
 BR2_PACKAGE_POPPLER=y
 BR2_PACKAGE_POPPLER_UTILS=y

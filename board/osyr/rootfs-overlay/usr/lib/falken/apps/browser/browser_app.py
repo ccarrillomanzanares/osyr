@@ -24,15 +24,6 @@ which the sandbox never sees. A page answers one JSON object per line:
 
 The extension never returns the value of a password, code or card field: the person types those in the window.
 
-Calls (camera and microphone, OSYR's docs/CAMERA-PLAN.md): when the operating system provides a helper
-($FALKEN_BROWSER_MEDIA_HELPER, /usr/bin/osyr-browser-media in OSYR), each tab's cog gets getUserMedia and WebRTC and
-passes every page's request for the camera or the microphone to it: the helper asks the person per site (or uses
-the answer saved for it, "always" or "never", in the profile's media.json) and cog lets the page have them only on
-its yes. While a page uses them, cog writes capture-<tab>.json in the private runtime folder, which the system's bar
-shows. browser.permissions lists the saved answers and what is in use; browser.revoke takes one back (and closes a
-tab of that site that is using it); its undo puts back exactly what the person had said, by a ticket, and nothing
-else. Without a helper no page gets the camera or the microphone.
-
 The address an open or a follow goes to is decided by the preview of each (falken/address), the same function
 that opens it: the operating system asks about an address the person did not type before anything leaves (OSYR's
 rule 0.6). Pressing a button is as risky as what it does (falken/risk_by_preview): a plain button modifies, a form
@@ -78,10 +69,6 @@ APP_ID = "falken-browser.{tab}"  # sway puts these on workspace 2; 'osyr app typ
 DOTS = "••••••"
 LINK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser_link.py")
 LINK_WAIT = 3        # seconds the link has to start
-# Camera and microphone for calls (OSYR's docs/CAMERA-PLAN.md): cog asks this program whether a page may use them
-# (OSYR asks the person, per site, and keeps the answer in the profile's media.json); without it no page gets them
-MEDIA_HELPER = "/usr/bin/osyr-browser-media"
-MEDIA_KINDS = ("camera", "microphone")
 
 
 # --- Where things are ------------------------------------------------------------------
@@ -125,41 +112,6 @@ def old_cache_dir():
 
 def tabs_path():
     return os.path.join(runtime_dir(), "tabs.json")
-
-
-def media_helper():
-    """The program that answers a page's request for the camera or the microphone, or None (then cog refuses
-    them all, as it always did)."""
-    h = os.environ.get("FALKEN_BROWSER_MEDIA_HELPER", MEDIA_HELPER)
-    return h if h and h != "none" and os.access(h, os.X_OK) else None
-
-
-def media_path():
-    """Which sites may use the camera and the microphone: written by the helper when the person says "always" or
-    "never", read and taken back here."""
-    return os.path.join(data_dir(), "media.json")
-
-
-def capture_files():
-    """{tab id: {site, camera, microphone}} of the tabs whose page uses the camera or the microphone now (cog's
-    --capture-state-file, while its process lives)."""
-    out = {}
-    try:
-        names = os.listdir(runtime_dir())
-    except (OSError, BrowserError):
-        return out
-    for name in names:
-        m = re.fullmatch(r"capture-(t\d+)\.json", name)
-        if not m:
-            continue
-        try:
-            with open(os.path.join(runtime_dir(), name)) as fh:
-                d = json.load(fh)
-            if isinstance(d, dict) and alive(int(d.get("pid"))):
-                out[m.group(1)] = d
-        except (OSError, ValueError, TypeError):
-            continue
-    return out
 
 
 def private_dir(path):
@@ -469,16 +421,7 @@ def start_tab(url):
     cmd = [cog(), f"--gapplication-app-id={APP_ID.format(tab=tab)}",
            f"--web-extensions-dir={os.environ.get('FALKEN_BROWSER_EXT') or '/usr/lib/falken-browser/extensions'}",
            f"--sandbox-ro-path={runtime_dir('browser-link')}",
-           f"--cookie-jar=sqlite:{os.path.join(profile, 'cookies.sqlite')}"]
-    helper = media_helper()
-    if helper:
-        # Calls (getUserMedia, WebRTC): each request goes to the helper (OSYR asks the person, per site), and while
-        # the page uses the camera or the microphone cog says so in capture-<tab>.json, which OSYR's bar shows.
-        # (These options are OSYR's cog's: an older cog refuses them, loudly.)
-        env["FALKEN_BROWSER_PROFILE"] = profile
-        cmd += ["--enable-media-stream", "--enable-webrtc", f"--media-permission-helper={helper}",
-                f"--capture-state-file={os.path.join(runtime_dir(), f'capture-{tab}.json')}"]
-    cmd.append(url)
+           f"--cookie-jar=sqlite:{os.path.join(profile, 'cookies.sqlite')}", url]
     err = error_output("browser-engine")
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -845,149 +788,6 @@ def tabs(switch=None, close=None):
     say = {"switch": f"Now on tab {tab}: {now['title'] if now else ''}.", "close": f"Tab {tab} closed."}.get(
         action, f"{len(listed)} tab{'s' if len(listed) != 1 else ''} open.")
     return ok({"tabs": listed}, say=say)
-
-
-def load_media():
-    try:
-        with open(media_path()) as fh:
-            d = json.load(fh)
-    except (OSError, ValueError):
-        d = {}
-    d = d if isinstance(d, dict) else {}
-    sites = d.get("sites") if isinstance(d.get("sites"), dict) else {}
-    revoked = d.get("revoked") if isinstance(d.get("revoked"), dict) else {}
-    return {"sites": sites, "revoked": revoked}
-
-
-def save_media(d):
-    private_dir(data_dir())
-    tmp = media_path() + f".{secrets.token_hex(4)}"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump(d, fh, indent=1, sort_keys=True)
-    os.replace(tmp, media_path())
-
-
-def media_site(origin):
-    return urllib.parse.urlsplit(origin).netloc or str(origin)
-
-
-def find_media_site(sites, text):
-    """The saved origin a few words name ("meet.jit.si", "jitsi", "https://meet.google.com/abc"), or None."""
-    t = str(text or "").strip().casefold()
-    if not t:
-        return None
-    host = urllib.parse.urlsplit(t if "://" in t else "https://" + t).netloc
-    exact = [o for o in sites if media_site(o).casefold() in (t, host)]
-    if exact:
-        return exact[0]
-    near = [o for o in sites if t in media_site(o).casefold()]
-    return near[0] if len(near) == 1 else None
-
-
-@app.capability(
-    risk="read", name="permissions",
-    description="which sites may use the camera or the microphone (allowed or refused always), and which tabs are "
-                "using them now")
-@guarded
-def permissions():
-    d = load_media()
-    using = capture_files()
-    listed = []
-    for origin, e in sorted(d["sites"].items()):
-        if not isinstance(e, dict):
-            continue
-        listed.append({"site": media_site(origin),
-                       **{k: e.get(k) for k in MEDIA_KINDS if e.get(k) in ("allow", "deny")},
-                       "since": str(e.get("since") or "")})
-    now = [{"site": str(c.get("site") or ""), "camera": c.get("camera"), "microphone": c.get("microphone")}
-           for c in using.values()]
-    if not listed and not now:
-        return ok({"sites": [], "in_use": []}, say="No site may use the camera or the microphone without asking.")
-    say = (f"{len(listed)} site{'s' if len(listed) != 1 else ''} with a saved answer."
-           if listed else "No saved answers.")
-    if now:
-        say += " In use now: " + ", ".join(n["site"] for n in now) + "."
-    return ok({"sites": listed, "in_use": now}, say=say,
-              hint="browser.revoke takes back what a site may use; it is asked again next time.")
-
-
-@app.capability(
-    risk="modify", name="revoke", undo=True,
-    description="take back what a site may use, the camera, the microphone or both (it will be asked again next "
-                "time); a call on that site in progress ends (its tab is closed)",
-    params={"site": {"type": "string", "title": "site", "description": "the site, as browser.permissions names it"},
-            "what": {"type": "string", "enum": ["camera", "microphone", "both"], "title": "what",
-                     "description": "only one of them; both when not said"}},
-    required=["site"])
-@guarded
-def revoke(site, what="both"):
-    d = load_media()
-    origin = find_media_site(d["sites"], site)
-    kinds = MEDIA_KINDS if what in (None, "", "both") else (what,) if what in MEDIA_KINDS else None
-    if kinds is None:
-        return fail("BAD_WHAT", "what is camera, microphone or both.", {"what": what})
-    closed = []
-    if origin:
-        before = dict(d["sites"][origin])
-        entry = d["sites"][origin]
-        for k in kinds:
-            entry.pop(k, None)
-        if not any(k in entry for k in MEDIA_KINDS):
-            d["sites"].pop(origin)
-        ticket = secrets.token_hex(6)
-        d["revoked"] = {k: v for k, v in d["revoked"].items() if isinstance(v, dict)}
-        d["revoked"][ticket] = {"origin": origin, "entry": before, "t": int(time.time())}
-        if len(d["revoked"]) > 20:  # (only the newest can be undone in practice)
-            for k in sorted(d["revoked"], key=lambda k: d["revoked"][k].get("t", 0))[:-20]:
-                d["revoked"].pop(k)
-        save_media(d)
-    else:
-        ticket = None
-    # A page using what was taken back stops now: its tab is closed (WebKit has no "stop" from outside)
-    wanted = media_site(origin) if origin else str(site or "").strip().casefold()
-    st = live_tabs()
-    for tid, c in capture_files().items():
-        if str(c.get("site") or "").casefold() != wanted.casefold():
-            continue
-        if not any(c.get(k) in ("active", "muted") for k in kinds):
-            continue
-        pid = next((t["pid"] for t in st["tabs"] if t["id"] == tid), None)
-        if pid:
-            try:
-                os.killpg(int(pid), signal.SIGTERM)
-            except OSError:
-                pass
-            closed.append(tid)
-    if closed:
-        st["tabs"] = [t for t in st["tabs"] if t["id"] not in closed]
-        if st["current"] in closed:
-            st["current"] = st["tabs"][-1]["id"] if st["tabs"] else None
-        save_tabs(st)
-    if not origin and not closed:
-        return fail("NO_SUCH_SITE", "browser.permissions lists the sites with a saved answer.", {"site": site})
-    name = media_site(origin) if origin else wanted
-    say = f"{name} will be asked again before using the {' or the '.join(kinds)}."
-    if closed:
-        say += " Its call was ended (the tab is closed)."
-    return ok({"site": name, "revoked": list(kinds), "closed_tabs": len(closed)}, say=say,
-              undo={"call": "restore_permission", "args": {"ticket": ticket}} if ticket else None)
-
-
-@app.capability(
-    risk="modify", name="restore_permission", listed=False,
-    description="undo of revoke: puts back what a site was allowed or refused, by the ticket revoke kept",
-    params={"ticket": {"type": "string", "title": "ticket"}}, required=["ticket"])
-@guarded
-def restore_permission(ticket):
-    # Only an answer the person gave and revoke took away comes back: nothing here grants a site anything new
-    d = load_media()
-    kept = d["revoked"].pop(str(ticket or ""), None)
-    if not isinstance(kept, dict) or not isinstance(kept.get("entry"), dict):
-        return fail("NOTHING_TO_RESTORE", "There is nothing to put back.")
-    d["sites"][kept["origin"]] = kept["entry"]
-    save_media(d)
-    return ok({"site": media_site(kept["origin"])}, say=f"{media_site(kept['origin'])} has its answer back.")
 
 
 WORD = re.compile(r"\w+", re.UNICODE)

@@ -47,9 +47,6 @@ for_window [app_id="^falken-browser\."] move container to workspace number 2, wo
 # The windows of the agent's applications (Falken views: what the user asked to see) open
 # beside what is there and leave the keyboard where it was: the user goes on talking.
 no_focus [app_id="falken-view"]
-# OSYR's question about a site's use of the camera or the microphone (osyr-browser-media): floating, in front,
-# and it takes the keyboard (the keys the person was typing in the page are thrown away for a moment)
-for_window [app_id="^falken-ask$"] floating enable, sticky enable, border pixel 2, focus
 bindsym $mod+Shift+q kill
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit

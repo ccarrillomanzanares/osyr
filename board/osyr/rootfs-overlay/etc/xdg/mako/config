@@ -15,3 +15,11 @@ anchor=top-right
 border-color=#ff3333
 text-color=#ff3333
 default-timeout=0
+
+# The camera is on (osyr-status, osyr/camera.py): on the overlay layer, above a fullscreen window that hides the
+# bar, and kept until the camera is closed
+[app-name="OSYR camera"]
+layer=overlay
+border-color=#ff3333
+text-color=#ff3333
+default-timeout=0

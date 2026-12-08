@@ -37,24 +37,10 @@ endif
 
 # cog for the Falken browser (docs/BROWSER-PLAN.md): --sandbox-ro-path shows the web process, always in
 # bubblewrap with the WPE 2.0 API, the folder of the browser's link, read-only ($XDG_RUNTIME_DIR/falken/
-# browser-link, one socket that the web extension connects to). 0002 (docs/CAMERA-PLAN.md): a site's use of
-# the camera or the microphone is asked of OSYR's helper (--media-permission-helper) and shown in the bar
-# (--capture-state-file). The patches live with the extension's package; cog must be rebuilt when they change
-# (make cog-dirclean).
+# browser-link, one socket that the web extension connects to). The patch lives with the extension's package.
 define COG_FALKEN_SANDBOX_PATH
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \*.patch
 endef
 ifeq ($(BR2_PACKAGE_FALKEN_BROWSER_EXT),y)
 COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
-endif
-
-# Video calls in the browser (docs/CAMERA-PLAN.md, 8 Dec 2026). Buildroot's wpewebkit.mk passes
-# -DENABLE_WEB_RTC=OFF; the later -D here wins (cmake keeps the last value given). WebRTC goes through
-# GStreamer's webrtcbin (USE_GSTREAMER_WEBRTC, WebKit's default), not Google's libwebrtc; WebKit then needs
-# OpenSSL 3 (SFrame) and gst1-plugins-bad's webrtc library, both before it is configured.
-ifeq ($(BR2_PACKAGE_WPEWEBKIT_MEDIA_STREAM)$(BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WEBRTC),yy)
-WPEWEBKIT_CONF_OPTS += -DENABLE_WEB_RTC=ON -DUSE_GSTREAMER_WEBRTC=ON
-WPEWEBKIT_DEPENDENCIES += openssl gst1-plugins-bad
-$(WPEWEBKIT_TARGET_CONFIGURE): | openssl gst1-plugins-bad
-wpewebkit-depends: openssl gst1-plugins-bad
 endif

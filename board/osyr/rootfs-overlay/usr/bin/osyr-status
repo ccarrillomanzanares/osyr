@@ -186,18 +186,18 @@ def mic():
     return "● REC" if voice.recording() else ""
 
 
-CAMERA = {"watch": None}
+CAMERA = {"watch": None, "text": ""}
 
 
 def cam():
-    """● CAM while any camera node is open, whoever opened it (the kernel's notice, camera.Watch, or this user's
-    processes holding one), with what said it uses it: '● CAM photo' (osyr camera photo), '● CAM+MIC meet.jit.si'
-    (a page in the browser), '○ CAM meet.jit.si paused'. 'CAM ?' when a camera could not be watched: the bar
+    """● CAM while any camera node is open, whoever opened it: the kernel's count (camera.Watch) or this user's
+    processes holding one, whichever is larger; '● CAM photo' while `osyr camera photo` has it, and a plain
+    '● CAM' for every open beyond what is accounted for. 'CAM ?' when a camera could not be watched: the bar
     cannot promise it would show it."""
     w = CAMERA["watch"]
     try:
-        in_use = (w is not None and w.in_use()) or bool(camera.holders())
-        text = camera.bar_text(in_use)
+        opens = max(w.opens() if w is not None else 0, len(camera.holders()))
+        text = camera.bar_text(opens)
     except Exception:
         return "CAM ?"
     if not text and (w is None or not w.ok or not w.watched()) and camera.nodes():
@@ -207,15 +207,9 @@ def cam():
 
 def start_camera_watch():
     """The camera's watch, in a thread of its own that asks for a redraw (SIGUSR1, held like the others)
-    as soon as a camera is opened or closed or a browser tab starts or stops using one."""
+    as soon as a camera is opened or closed."""
     try:
-        d = camera.browser_dir()
-        for p in (os.path.dirname(d), d):  # (made as apps/browser makes them: private, this user's)
-            try:
-                os.mkdir(p, 0o700)
-            except FileExistsError:
-                pass
-        w = camera.Watch(extra_dirs=(d,))
+        w = camera.Watch()
     except OSError:
         return
     CAMERA["watch"] = w
@@ -292,7 +286,8 @@ def mem_free():
 
 
 def line():
-    parts = [cam(), mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
+    CAMERA["text"] = cam()
+    parts = [CAMERA["text"], mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
     return " | ".join(p for p in parts if p)
 
 
@@ -315,6 +310,8 @@ def main():
         pass
     while True:
         print(line(), flush=True)
+        # (after the line is out: the notice above fullscreen windows, then a waiting photo is told it is shown)
+        camera.show("" if CAMERA["text"] == "CAM ?" else CAMERA["text"])
         signal.sigtimedwait({signal.SIGUSR1}, 5)  # five seconds, or at once when a redraw is asked
 
 

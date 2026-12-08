@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""OSYR — the camera (osyr/camera.py, osyr/browsermedia.py, the bar's ● CAM): with a pretend /dev and /sys, a
-stand-in for ffmpeg and one for the question's window. No camera is opened.
+"""OSYR — the camera (osyr/camera.py and the bar's ● CAM): with a pretend /dev and /sys, a stand-in for ffmpeg,
+one for busctl (the notices) and stand-in bars: one that draws with the bar's own code, one that never answers,
+one that is gone. No camera is opened.
 
 Usage: tests/camera_cases.py     prints the cases that fail; exit code 1 if any.
 """
@@ -20,10 +21,16 @@ os.makedirs(RUN, mode=0o700)
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_STATE_HOME=os.path.join(HOME, ".local", "state"),
                   OSYR_DEV=DEV, OSYR_SYSFS=SYS, LANG="en_US.UTF-8")
 os.environ.pop("WAYLAND_DISPLAY", None)
-os.environ.pop("FALKEN_BROWSER_PROFILE", None)
+NOTICES = os.path.join(T, "busctl.log")
+BIN = os.path.join(T, "bin")
+os.makedirs(BIN)
+with open(os.path.join(BIN, "busctl"), "w") as f:   # the notices: recorded, and an id given back as busctl does
+    f.write(f'#!/bin/sh\necho "$*" >> {NOTICES}\necho "u 7"\n')
+os.chmod(os.path.join(BIN, "busctl"), 0o755)
+os.environ["PATH"] = BIN + ":" + os.environ.get("PATH", "")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
-from osyr import browsermedia, camera, cli  # noqa: E402
+from osyr import camera, cli  # noqa: E402
 
 FAILED = []
 TOTAL = 0
@@ -88,26 +95,79 @@ def main():
     os.environ["WAYLAND_DISPLAY"] = "wayland-test"
     r = camera.photo(args())
     check("no-bar", r.code == "CAMERA_NO_INDICATOR", r.as_dict())
-    bar = subprocess.Popen([sys.executable, script("osyr-status", "import signal, time\nsignal.signal(signal.SIGUSR1, signal.SIG_IGN)\ntime.sleep(120)\n")])
+    # A bar that is gone (its pid file left behind)
+    gone = subprocess.Popen([sys.executable, script("osyr-status", "pass\n")])
+    gone.wait()
+    with open(os.path.join(RUN, "osyr-status.pid"), "w") as f:
+        f.write(str(gone.pid))
+    check("dead-bar", camera.photo(args()).code == "CAMERA_NO_INDICATOR")
+    # A bar that is there but never draws the mark: no photo, nothing opened, nothing left behind
+    os.environ["OSYR_CAMERA_FFMPEG"] = script("ffmpeg-never", f"open({os.path.join(T, 'ffmpeg-ran')!r}, 'w')\n")
+    deaf = start_bar("import signal, time\nsignal.signal(signal.SIGUSR1, signal.SIG_IGN)\ntime.sleep(120)\n")
     try:
-        with open(os.path.join(RUN, "osyr-status.pid"), "w") as f:
-            f.write(str(bar.pid))
-        time.sleep(0.3)
+        t = camera.photo(args()).confirm
+        camera.SHOWN_WAIT = 0.8
+        r = camera.photo(types.SimpleNamespace(json=True, confirm=t, device=None))
+        check("deaf-bar-no-photo", r.code == "CAMERA_NO_INDICATOR" and not os.path.exists(os.path.join(T, "ffmpeg-ran"))
+              and not os.path.exists(camera.state_path()), r.as_dict())
+        log = [e for e in tools_log() if e["tool"] == "camera capture"]
+        check("deaf-bar-traced", log and log[-1]["code"] == "CAMERA_NO_INDICATOR", log)
+    finally:
+        deaf.kill()
+        deaf.wait()
+    camera.SHOWN_WAIT = 3.0
+    # The bar as it is: on SIGUSR1 it draws with the bar's own functions (bar_text, then show: the notice and the
+    # acknowledgement), as osyr-status does after printing its line
+    bar = start_bar(f"""import os, signal, sys, time
+sys.path.insert(0, {LIB!r})
+from osyr import camera
+def draw(*_):
+    camera.show(camera.bar_text(len(camera.holders())))
+signal.signal(signal.SIGUSR1, draw)
+while True:
+    time.sleep(1)
+""")
+    try:
         photos(bar)
-        browser()
+        bar_texts()
     finally:
         bar.kill()
         bar.wait()
     watch()
 
 
+LIB = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")
+
+
+def start_bar(body):
+    bar = subprocess.Popen([sys.executable, script("osyr-status", body)])
+    with open(os.path.join(RUN, "osyr-status.pid"), "w") as f:
+        f.write(str(bar.pid))
+    time.sleep(0.5)
+    return bar
+
+
+def notices():
+    try:
+        with open(NOTICES) as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
 def photos(bar):
     seen = os.path.join(T, "ffmpeg-saw.json")
     ok_ffmpeg = script("ffmpeg-ok", f"""import json, os, sys
-sys.path.insert(0, {os.path.dirname(camera.__file__)!r} + "/..")
+sys.path.insert(0, {LIB!r})
 from osyr import camera
+try:
+    shown = open(camera.ack_path()).read()
+except OSError:
+    shown = ""
+notes = open({NOTICES!r}).read() if os.path.exists({NOTICES!r}) else ""
 with open({seen!r}, "w") as f:
-    json.dump({{"bar": camera.bar_text(False), "args": sys.argv[1:]}}, f)
+    json.dump({{"bar": camera.bar_text(1), "shown": shown, "nonce": (camera.photo_state() or {{}}).get("nonce"),
+               "notice": "OSYR camera" in notes and "Notify" in notes, "args": sys.argv[1:]}}, f)
 from PIL import Image
 Image.new("RGB", (1280, 720), (90, 120, 150)).save(sys.argv[-1], "JPEG")
 """)
@@ -129,9 +189,14 @@ Image.new("RGB", (1280, 720), (90, 120, 150)).save(sys.argv[-1], "JPEG")
     except (OSError, ValueError):
         saw = {}
     check("bar-shows-it-while-taken", saw.get("bar") == "● CAM photo", saw)
+    check("opened-after-the-bar-said-so", saw.get("shown") and saw.get("shown") == saw.get("nonce"), saw)
+    check("notice-above-fullscreen", saw.get("notice") is True, notices())
+    time.sleep(0.5)
+    check("notice-closed-after", any("CloseNotification" in n for n in notices()), notices())
     check("ffmpeg-v4l2", saw.get("args", [])[:1] == ["-hide_banner"] and os.path.join(DEV, "video0") in saw.get("args", []),
           saw)
-    check("state-gone", not os.path.exists(camera.state_path()) and camera.bar_text(False) == "")
+    check("state-gone", not os.path.exists(camera.state_path()) and not os.path.exists(camera.ack_path())
+          and camera.bar_text(0) == "")
     files = os.listdir(os.path.join(HOME, "Pictures", "Camera"))
     check("one-file-no-temp", len(files) == 1 and files[0].endswith(".jpg"), files)
     log = [e for e in tools_log() if e["tool"] == "camera capture"]
@@ -148,94 +213,21 @@ Image.new("RGB", (1280, 720), (90, 120, 150)).save(sys.argv[-1], "JPEG")
     check("trace-fail-no-path", log[-1]["event"] == "fail" and "/dev" not in log[-1].get("detail", ""), log[-1])
 
 
-def browser():
-    d = camera.browser_dir()
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    me = os.getpid()
-
-    def capture(name, **kw):
-        with open(os.path.join(d, name), "w") as f:
-            json.dump(dict({"pid": me}, **kw), f)
-
-    capture("capture-t1.json", site="meet.jit.si", camera="active", microphone="active")
-    check("bar-call", camera.bar_text(True) == "● CAM+MIC meet.jit.si", camera.bar_text(True))
-    capture("capture-t1.json", site="meet.jit.si", camera="muted", microphone="active")
-    check("bar-paused", camera.bar_text(True) == "● MIC meet.jit.si", camera.bar_text(True))
-    capture("capture-t1.json", site="meet.jit.si", camera="muted", microphone="muted")
-    check("bar-both-paused", camera.bar_text(False) == "○ CAM+MIC meet.jit.si paused", camera.bar_text(False))
-    capture("capture-t1.json", site="evil‮.example ● OK", camera="active", microphone="none")
-    check("bar-odd-site", camera.bar_text(False) == "● CAM a site", camera.bar_text(False))
+def bar_texts():
+    check("bar-nothing", camera.bar_text(0) == "")
+    check("bar-unknown-user", camera.bar_text(1) == "● CAM", camera.bar_text(1))
+    with open(camera.state_path(), "w") as f:
+        json.dump({"pid": os.getpid(), "what": "photo", "device": "video0", "nonce": "x"}, f)
+    check("bar-photo-before-open", camera.bar_text(0) == "● CAM photo", camera.bar_text(0))
+    check("bar-photo", camera.bar_text(1) == "● CAM photo", camera.bar_text(1))
+    # Another open beyond the photo's own is always shown
+    check("bar-photo-and-other", camera.bar_text(2) == "● CAM photo ● CAM", camera.bar_text(2))
     dead = subprocess.Popen(["true"])
     dead.wait()
-    capture("capture-t1.json", pid=dead.pid, site="meet.jit.si", camera="active", microphone="active")
-    check("bar-dead-tab", camera.bar_text(False) == "", camera.bar_text(False))
-    check("bar-unknown-user", camera.bar_text(True) == "● CAM", camera.bar_text(True))
-    os.unlink(os.path.join(d, "capture-t1.json"))
-
-    # --- The browser's question, per site -------------------------------------------------------
-    O = browsermedia.origin_of
-    check("origins", (O("https://meet.jit.si/Room#x"), O("https://Meet.Google.com:443/abc"), O("https://a.example:8443/"),
-                      O("http://localhost:8080/"), O("http://meet.jit.si/"), O("file:///etc/passwd"), O("javascript:x"))
-          == ("https://meet.jit.si", "https://meet.google.com", "https://a.example:8443", "http://localhost:8080",
-              None, None, None))
-    answers = os.path.join(T, "answer")
-    term = script("fake-term", f"""import sys
-with open({answers!r}) as f:
-    a = f.read()
-with open(sys.argv[-1], "w") as f:
-    f.write(a)
-with open({answers!r} + ".asked", "a") as f:
-    f.write(" ".join(sys.argv[-3:-1]) + "\\n")
-""")
-    os.environ["OSYR_ASK_TERMINAL"] = term
-
-    def answer(a):
-        with open(answers, "w") as f:
-            f.write(a)
-
-    def asked():
-        try:
-            with open(answers + ".asked") as f:
-                return f.read().split("\n")[:-1]
-        except OSError:
-            return []
-
-    D = browsermedia.decide
-    check("devices-not-asked", D("devices", "https://meet.jit.si/r") == (1, "NOT_ALLOWED") and asked() == [])
-    check("not-https", D("camera", "http://meet.jit.si/") == (1, "NOT_HTTPS") and asked() == [])
-    check("bad-request", D("camera,screen", "https://meet.jit.si/") == (1, "BAD_REQUEST"))
-    answer("once")
-    check("once", D("camera,microphone", "https://meet.jit.si/r") == (0, "ONCE")
-          and asked() == ["meet.jit.si camera,microphone"], asked())
-    check("once-not-saved", browsermedia.load()["sites"] == {})
-    answer("no")
-    check("no", D("camera", "https://meet.jit.si/r") == (1, "NO"))
-    answer("garbage")
-    check("odd-answer-is-no", D("camera", "https://meet.jit.si/r") == (1, "NO"))
-    answer("always")
-    check("always", D("camera,microphone", "https://meet.jit.si/r") == (0, "ALWAYS"))
-    n = len(asked())
-    check("saved-allow", D("microphone", "https://meet.jit.si/other") == (0, "SAVED_ALLOW") and len(asked()) == n)
-    check("devices-of-allowed", D("devices", "https://meet.jit.si/") == (0, "SAVED_ALLOW"))
-    check("other-site-asked", D("camera", "https://meet.jit.si.evil.example/") == (0, "ALWAYS") and len(asked()) == n + 1)
-    answer("never")
-    check("never", D("camera", "https://ads.example/") == (1, "NEVER"))
-    answer("always")
-    check("saved-deny", D("camera,microphone", "https://ads.example/") == (1, "SAVED_DENY") and len(asked()) == n + 2)
-    st = os.stat(browsermedia.store_path())
-    check("store-private", st.st_mode & 0o077 == 0 and browsermedia.load()["sites"]["https://ads.example"]["camera"]
-          == "deny")
-    # The profile the browser gives cog (whose XDG_DATA_HOME is the sites' storage) wins
-    os.environ["FALKEN_BROWSER_PROFILE"] = os.path.join(T, "profile")
-    check("profile-env", browsermedia.store_path() == os.path.join(T, "profile", "media.json"))
-    del os.environ["FALKEN_BROWSER_PROFILE"]
-    # Without the bar, nothing, not even a site allowed before
-    saved = os.environ.pop("WAYLAND_DISPLAY")
-    check("no-bar-no-call", D("camera", "https://meet.jit.si/") == (1, "NO_INDICATOR"))
-    os.environ["WAYLAND_DISPLAY"] = saved
-    rc = browsermedia.main(["camera", "https://meet.jit.si/secret-room?token=abc"])
-    log = [e for e in tools_log() if e["tool"] == "browser media"]
-    check("trace-no-site", rc == 0 and log and "jit" not in json.dumps(log) and log[-1]["code"] == "SAVED_ALLOW", log)
+    with open(camera.state_path(), "w") as f:
+        json.dump({"pid": dead.pid, "what": "photo", "device": "video0", "nonce": "x"}, f)
+    check("bar-stale-photo-state", camera.bar_text(1) == "● CAM", camera.bar_text(1))
+    os.unlink(camera.state_path())
 
 
 def watch():
@@ -251,11 +243,11 @@ def watch():
     check("watch-all", w.watched() and not w.in_use())
     f = open(os.path.join(DEV, "video0"))
     time.sleep(0.3)
-    check("watch-open", w.in_use() and events, (w.count, events))
+    check("watch-open", w.in_use() and w.opens() == 1 and events, (w.count, events))
     g = open(os.path.join(DEV, "video0"))
     f.close()
     time.sleep(0.3)
-    check("watch-still-one", w.in_use(), w.count)
+    check("watch-still-one", w.in_use() and w.opens() == 1, w.count)
     g.close()
     time.sleep(0.3)
     check("watch-closed", not w.in_use(), w.count)

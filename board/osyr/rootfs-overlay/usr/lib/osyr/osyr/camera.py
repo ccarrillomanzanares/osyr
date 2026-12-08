@@ -5,9 +5,10 @@
 
 The rules (docs/SECURITY.md, "Camera"):
 - Asked every time: `camera photo` asks its own question (a one-use ticket, never "always"), as `app type` does.
-- Never without the indicator: a photo is taken only in the graphical session with the bar running. The bar
-  (osyr-status) shows ● CAM from the kernel's own notice of every open of a camera node (inotify on /dev/video*:
-  whoever opens it, root, a box or any program), plus what this command and the browser say they are doing.
+- Never without the indicator: a photo is taken only in the graphical session, once the bar (osyr-status) has
+  shown it is on. The bar shows ● CAM from the kernel's own notice of every open of a camera node (inotify on
+  /dev/video*: whoever opens it), and while a camera is open it also puts a notice on mako's overlay layer, above
+  a fullscreen window that hides the bar. The browser has no camera (docs/CAMERA-PLAN.md: not now, and why).
 - The trace (tools.log) has the command, its result, how long it took and the picture's size in pixels and KB:
   never the picture, its name or its folder.
 
@@ -26,7 +27,7 @@ import sys
 import threading
 import time
 
-from . import trace, voice
+from . import notify, trace, voice
 from .result import Result, fail
 
 DEV = os.environ.get("OSYR_DEV", "/dev")
@@ -35,7 +36,7 @@ FOLDER = os.path.join("Pictures", "Camera")
 ASK_VALID = 120           # seconds a question's ticket is good for (once)
 WARMUP_FRAMES = 12        # frames thrown away first: the webcam sets its exposure and white balance on them
 CAPTURE_TIMEOUT = 25
-SHOW_FIRST = 0.4          # seconds between asking the bar to show ● CAM and opening the camera
+SHOWN_WAIT = 3.0          # seconds the bar has to show ● CAM photo before the camera is opened (else no photo)
 # Infrared cameras (face login) are UVC devices too: never chosen by default, they give a grey picture
 INFRARED = re.compile(r"\b(ir|infra-?red)\b", re.I)
 
@@ -111,12 +112,6 @@ def state_path():
     return os.path.join(runtime_dir(), "osyr", "camera.json")
 
 
-def browser_dir():
-    """$XDG_RUNTIME_DIR/falken/browser: each browser tab writes capture-<tab>.json there while a page uses the
-    camera or the microphone (cog's --capture-state-file, given by Falken's apps/browser)."""
-    return os.path.join(runtime_dir(), "falken", "browser")
-
-
 def _alive(pid):
     try:
         os.kill(int(pid), 0)
@@ -134,45 +129,80 @@ def _load(path):
         return None
 
 
-SITE = re.compile(r"[A-Za-z0-9.:-]{1,80}")
-
-
-def browser_users():
-    """[{site, camera, microphone}] of the browser's tabs using either now (their cog alive)."""
-    out = []
-    for path in sorted(glob.glob(os.path.join(browser_dir(), "capture-*.json"))):
-        d = _load(path)
-        if not d or not _alive(d.get("pid")):
-            continue
-        site = str(d.get("site") or "")
-        out.append({"site": site if SITE.fullmatch(site) else "a site",
-                    "camera": d.get("camera") if d.get("camera") in ("active", "muted") else "none",
-                    "microphone": d.get("microphone") if d.get("microphone") in ("active", "muted") else "none"})
-    return out
-
-
-def photo_running():
+def photo_state():
+    """What `camera photo` wrote before opening the camera ({pid, what, device, nonce}), while its process lives."""
     d = _load(state_path())
-    return bool(d and _alive(d.get("pid")))
+    return d if d and _alive(d.get("pid")) else None
 
 
-def bar_text(hardware_in_use):
-    """The bar's camera and microphone part: '● CAM photo', '● CAM+MIC meet.jit.si', '○ CAM meet.jit.si paused',
-    '● CAM' (open, by something that did not say what), or ''."""
-    parts = []
-    if photo_running():
-        parts.append("● CAM photo")
-    for u in browser_users():
-        on = [k for k, label in (("camera", "CAM"), ("microphone", "MIC")) if u[k] == "active"]
-        paused = [k for k in ("camera", "microphone") if u[k] == "muted"]
-        if on:
-            parts.append("● " + "+".join("CAM" if k == "camera" else "MIC" for k in on) + f" {u['site']}")
-        elif paused:
-            parts.append("○ " + "+".join("CAM" if k == "camera" else "MIC" for k in paused) + f" {u['site']} paused")
-    said_camera = photo_running() or any(u["camera"] != "none" for u in browser_users())
-    if hardware_in_use and not said_camera:
+def bar_text(opens):
+    """The bar's camera part. opens: how many opens of a camera node are not yet closed (the kernel's count, or
+    this user's processes holding one, whichever is larger). '● CAM photo' while `camera photo` has it (one open
+    accounted for), and '● CAM' whenever more are open than that: whatever opened them, they are shown."""
+    accounted = 1 if photo_state() else 0
+    parts = ["● CAM photo"] if accounted else []
+    if opens > accounted:
         parts.append("● CAM")
     return " ".join(parts)
+
+
+def ack_path():
+    """$XDG_RUNTIME_DIR/osyr/camera-shown: the bar writes there the nonce of the photo whose ● CAM it has drawn."""
+    return os.path.join(runtime_dir(), "osyr", "camera-shown")
+
+
+def acknowledge(text):
+    """Called by the bar after it has printed a line with this camera text (and put up its notice): it tells a
+    waiting `camera photo` that the mark is on the screen, by writing back the nonce of its state."""
+    st = photo_state()
+    if not st or "● CAM photo" not in text:
+        return
+    try:
+        _private_dir(os.path.dirname(ack_path()))
+        with open(ack_path() + ".tmp", "w") as f:
+            f.write(str(st.get("nonce", "")))
+        os.replace(ack_path() + ".tmp", ack_path())
+    except OSError:
+        pass
+
+
+NOTICE = {"on": ""}
+
+
+def notice(text):
+    """While a camera is open, a notice that stays on mako's overlay layer (app "OSYR camera"), so that a
+    fullscreen window, which hides the bar, does not hide that the camera is on; closed when none is open.
+    True when the notice is as the text asks (put up, or not needed)."""
+    if text == NOTICE["on"]:
+        return True
+    try:
+        if text:
+            done = notify.send("● Camera on", "Photo being taken." if "photo" in text else
+                               "A program has the camera open.", "normal", timeout_ms=0, replace="camera",
+                               app="OSYR camera")
+        else:
+            done = notify.close("camera") or True
+    except (OSError, subprocess.SubprocessError):
+        done = False
+    if done:
+        NOTICE["on"] = text
+    return done
+
+
+def show(text):
+    """After the bar printed its line: the notice, then the acknowledgement a waiting photo needs."""
+    if notice(text):
+        acknowledge(text)
+
+
+def wait_shown(nonce, limit=None):
+    """True once the bar has acknowledged this nonce (drawn ● CAM photo), False after limit seconds."""
+    end = time.monotonic() + (SHOWN_WAIT if limit is None else limit)
+    while time.monotonic() < end:
+        if _read(ack_path()) == nonce:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def indicator_running():
@@ -192,7 +222,7 @@ class Watch:
     """inotify on every camera node (IN_OPEN, IN_CLOSE): the kernel tells of each open whoever makes it, so the
     bar knows the camera is on even when what opened it says nothing. Each node's opens minus closes is how many
     hold it; /dev is watched for cameras plugged in later (udev gives the node its group after making it:
-    IN_ATTRIB), and the browser's folder for its capture-*.json files. watch() runs in a thread and calls
+    IN_ATTRIB). watch() runs in a thread and calls
     changed() after every batch of events."""
 
     def __init__(self, extra_dirs=()):
@@ -236,6 +266,9 @@ class Watch:
     def in_use(self):
         return any(c > 0 for c in self.count.values())
 
+    def opens(self):
+        return sum(self.count.values())
+
     def handle(self, buf):
         changed = False
         i = 0
@@ -250,9 +283,7 @@ class Watch:
                 changed = True
                 continue
             if wd in self.dirs:
-                if self.dirs[wd] != DEV:
-                    changed = changed or name.startswith("capture-")
-                elif re.fullmatch(r"video\d+", name):
+                if self.dirs[wd] == DEV and re.fullmatch(r"video\d+", name):
                     changed = True
                     if mask & (IN_CREATE | IN_ATTRIB):
                         self._add_node(os.path.join(DEV, name))
@@ -383,8 +414,7 @@ def status(args):
     cams = cameras()
     users = holders()
     data = {"cameras": [{"device": c["device"], "name": c["name"], "infrared": c["infrared"]} for c in cams],
-            "in_use": bool(users) or photo_running() or any(u["camera"] != "none" for u in browser_users()),
-            "by": sorted({n for _, n in users}), "browser": browser_users(),
+            "in_use": bool(users) or bool(photo_state()), "by": sorted({n for _, n in users}),
             "indicator": indicator_running()}
     if not cams:
         return Result(True, "OK", data, "This computer has no camera OSYR can use; a USB webcam works once plugged in.",
@@ -417,24 +447,30 @@ def photo(args):
             return Result(False, "CONFIRM_REQUIRED", {"camera": cam["name"]}, question,
                           confirm=new_ticket(cam["device"]), text=question)
     if holders([dev]):
-        return fail("CAMERA_BUSY", "Another program is using the camera (a call in the browser?). Tell the user.")
+        return fail("CAMERA_BUSY", "Another program is using the camera. Tell the user.")
     folder = os.path.join(os.path.expanduser("~"), FOLDER)
     os.makedirs(folder, exist_ok=True)
     out = os.path.join(folder, photo_name(folder))
     tmp = os.path.join(folder, f".camera-{secrets.token_hex(4)}.jpg")
     start = time.monotonic()
-    # The bar first: ● CAM photo is on the screen before the camera is opened
+    # The bar first: the camera is opened only once the bar says it has drawn ● CAM photo (and put up its
+    # notice above any fullscreen window); a bar that does not answer means no photo
     _private_dir(os.path.dirname(state_path()))
-    with open(state_path(), "w") as f:
-        json.dump({"pid": os.getpid(), "what": "photo", "device": cam["device"]}, f)
-    voice.refresh_bar()
-    time.sleep(SHOW_FIRST)
+    nonce = secrets.token_hex(8)
+    with open(state_path() + ".tmp", "w") as f:
+        json.dump({"pid": os.getpid(), "what": "photo", "device": cam["device"], "nonce": nonce}, f)
+    os.replace(state_path() + ".tmp", state_path())
     try:
+        voice.refresh_bar()
+        if not wait_shown(nonce):
+            trace.record("camera capture", "fail", "CAMERA_NO_INDICATOR", time.monotonic() - start, "bar did not show it")
+            return fail("CAMERA_NO_INDICATOR", "The bar did not show that the camera would be on, so no photo was "
+                        "taken. Tell the user; if it happens again, they can send a report with /report.")
         good, said = capture(dev, tmp)
         if good:
             os.replace(tmp, out)
     finally:
-        for p in (state_path(), tmp):
+        for p in (state_path(), tmp, ack_path()):
             try:
                 os.unlink(p)
             except OSError:

@@ -30,13 +30,14 @@ def _tag_id(tag):
         return 0
 
 
-def send(title, body="", urgency="normal", timeout_ms=8000, replace=None):
-    """replace: a tag; a notice sent with the same tag takes the place of the one before (D-Bus replaces_id)."""
+def send(title, body="", urgency="normal", timeout_ms=8000, replace=None, app="OSYR"):
+    """replace: a tag; a notice sent with the same tag takes the place of the one before (D-Bus replaces_id).
+    app: the sender's name, which mako's settings can single out ("OSYR camera": on the overlay layer)."""
     old = _tag_id(replace) if replace else 0
     p = subprocess.run(
         [*BUSCTL, "org.freedesktop.Notifications",
          "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
-         "susssasa{sv}i", "OSYR", str(old), "", title, body, "0",
+         "susssasa{sv}i", app, str(old), "", title, body, "0",
          "1", "urgency", "y", URGENCY.get(urgency, "1"), str(timeout_ms)],
         capture_output=True, env=_env(), timeout=10, text=True)
     if replace and p.returncode == 0:

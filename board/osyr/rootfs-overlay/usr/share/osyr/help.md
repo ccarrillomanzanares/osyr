@@ -152,14 +152,16 @@ photo with the camera now?"); nothing is taken without your yes, and "always" is
 
 - The photo goes to `Pictures/Camera` (`IMG_20261208_210512.jpg`): the Photos application finds it ("show me the
   photo I just took") and edits it like any other.
-- **● CAM** in the bar, first of its status, whenever any camera is on, whatever turned it on: `● CAM photo` while a photo is
-  taken, `● CAM+MIC meet.jit.si` while a page in the browser uses the camera and the microphone, `○ ... paused` when
-  the page has paused them, a plain `● CAM` when a program that says nothing opened it. `CAM ?` means a camera could
-  not be watched: then the bar cannot promise to show it.
+- **● CAM** in the bar, first of its status, whenever any camera is on, whatever turned it on: `● CAM photo` while
+  a photo is taken, a plain `● CAM` for anything else that opened it. A notice "● Camera on" also stays in the top
+  right corner while it is on, above a fullscreen window that hides the bar. `CAM ?` means a camera could not be
+  watched: then the bar cannot promise to show it.
 - The camera is only used in the graphical session, where the bar is: not from a text console.
 - "is the camera on?", "which cameras do I have?": `osyr camera status`. A computer with a face-login (infrared)
   camera has two: the ordinary one is used.
 - Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
+- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Calls are
+  planned another way.
 
 ## Mail
 
@@ -371,14 +373,6 @@ assistant: a page that tells it to send, download or open something does not mak
 **Passwords, codes and card numbers are yours to type**, in the window: the assistant never fills those fields,
 never sees what you type in them, and never asks for them in the chat. To sign in, open the page ("sign me in to
 my mail"), type your password in the window, and tell the assistant when you are in.
-
-**Video calls** (Jitsi Meet, Google Meet and other sites that work in Safari). The first time a site asks for the
-camera or the microphone, OSYR asks you in a small window of its own, with the site's name: `y` this time, `a`
-always on this site, `n` not now, `v` never on this site (Esc or no answer in a minute is "not now"). The bar shows
-`● CAM+MIC <site>` while the call uses them. "which sites can use my camera?" lists your answers; "stop letting
-meet.jit.si use the camera" takes one back (it is asked again next time, and a call on that site in progress ends);
-"undo that" puts it back. Sharing your screen is not possible. Use headphones: the laptop's speakers would be heard
-by its microphone. A call takes a lot of the processor on an old laptop: close what you do not need.
 
 **Your profile.** One for all the tabs: cookies and what sites keep are in `~/.local/share/falken/browser`,
 hidden from the assistant's commands and from the box.
