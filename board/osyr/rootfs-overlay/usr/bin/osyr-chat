@@ -298,6 +298,9 @@ TOOLS = [
             "- remind list | remind cancel <id>\n"
             "- disk list: connected USB sticks and external disks (their files: files list <path>) | "
             "disk eject <name>: before unplugging one\n"
+            "- share <files...> [--minutes N]: send files to the user's phone over the home wifi (a QR code on the "
+            "screen; the phone downloads them; the user is asked) | share receive: a QR code for the phone to send "
+            "files, which arrive in ~/Downloads/phone | share stop\n"
             "- backup run <disk>: copy the user's folder to that disk, in the background | "
             "backup status | backup restore <disk>\n"
             "- files find <words> [--in <folder>] [--content]: find the user's files by name (or inside "
@@ -1063,7 +1066,7 @@ words_of = rules.words_of
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("backup", "restore"))
+             ("backup", "restore"), ("share",))
 
 
 def always_key(args):
@@ -1291,6 +1294,9 @@ def _run_osyr_args(args, sess=None, text=None):
         # The agent's own rules run it (osyr/agent/core.py, Agent.run_app), and Chat.exec_app the command
         return AGENT.run_app(application, args, sess, text, shown)
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
+    # 'share' asks its own question (CONFIRM_REQUIRED, below), naming every file and the network, never
+    # with "always" (risk 'send'); 'share stop' only ends one. The general "Run ...?" would be a second question.
+    sharing = [a for a in args if not a.startswith("-")][:1] == ["share"]
     if text and [a for a in args if not a.startswith("-")][:2] == ["app", "type"]:  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
     if (parsed and sess and getattr(sess, "tainted", False)
@@ -1299,7 +1305,7 @@ def _run_osyr_args(args, sess=None, text=None):
         if refusal:
             return refusal
     # Typing into a program asks its own question (what, where), never "always", and only once
-    if not typing and not is_read_only(args):
+    if not typing and not sharing and not is_read_only(args):
         key = always_key(args)
         undoing = edits.last() if key == "files undo" else None
         if key == "files undo":

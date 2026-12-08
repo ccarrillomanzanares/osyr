@@ -378,9 +378,19 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 - From the USB stick there is little room for programs: install OSYR on the disk first (`/install`).
 - `osyr box reset` deletes the box and everything installed in it; your own files are not touched.
 
+## Sending files to your phone
+
+Ask "send the lighthouse photo to my phone" (or type `osyr share <files>`). OSYR asks first, naming the files and the network (the wifi's name, or the cable), because anyone on that network who sees the QR code could download them: say yes only on your home wifi or one you trust. A window then shows a QR code; point the phone's camera at it (the phone on the same wifi) and the phone downloads the file. Several files go as one zip. Nothing goes through the Internet, a cable or an app on the phone.
+
+It stops by itself after the download, after 10 minutes (`--minutes N`, up to 60) or with Ctrl+C or `osyr share stop`. It refuses to share on a network with a public address, on a very large one (a company's /8), or with no home network at all. Passwords and keys are never sent.
+
+The other way round, "I want to pass some photos from my phone to the computer" (or `osyr share receive`): the QR code opens a page on the phone where you choose files and press Send. They arrive in `~/Downloads/phone`, under their own names (a name already there is never replaced: "photo (2).jpg"), up to 4 GB a file and 8 GB in all, and never filling the disk. Press Finish on the phone, or it stops after 10 minutes.
+
+The address is plain `http://` with a long random code in it, not `https://`: a phone refuses a home-made certificate with a frightening warning, and a real one cannot be had for an address of the home network. That is why it only works on the home network, for minutes, and for one download.
+
 ## The firewall
 
-OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
+OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). While `osyr share` runs it opens one port, only to the home network and only for those minutes (set `share4`; the kernel closes it by itself when the time is up). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
 
 ## Keyboard shortcuts
 
@@ -418,6 +428,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr net status` | network and Internet |
 | `osyr net firewall` | the active firewall rules: what may come in (open ports) and go out. OSYR's firewall is nftables (`/etc/nftables.conf`, local rules in `/etc/nftables.d/`), not iptables, ufw or firewalld |
 | `osyr net wifi scan`, `osyr net wifi connect <name>` | wifi networks |
+| `osyr share <files>`, `osyr share receive`, `osyr share stop` | send files to your phone, or receive them from it, over the home wifi with a QR code (asks first; it ends after the download or in 10 minutes) |
 | `osyr audio status`, `osyr audio test` | sound |
 | `osyr audio mic mute`, `osyr audio mic unmute` | the microphone off (it hears nothing) or on again |
 | `osyr audio mic check`, `osyr audio mic level [auto\|low\|medium\|high\|<0-100>]` | test the microphone while you speak (clipped, too quiet); the sound card's own microphone level |

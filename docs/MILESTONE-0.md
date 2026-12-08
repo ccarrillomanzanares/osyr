@@ -1126,3 +1126,25 @@ The first release of a review of the whole tree, file by file (404 tracked files
   both. A next report says whether it was the program or the wait.
 - **Tests**: Falken `test_office_render` (`test_a_name_written_as_in_a_link`); `tests/falken_cases.py`
   (`apps-log-keeps-the-wait-apart`), `tests/diag_cases.py` (`apps-summary-wait-apart`), `tests/bench_cases.py`.
+
+## Send a file to the phone, and receive from it (8 Dec 2026) — branch `share`
+
+- **Asked by Carlos** (8 Dec): "send this file to my phone" with a QR code on the screen, over the home wifi, with
+  no cable, cloud or app; the other way round only if the first is solid. Both are done.
+- **Built**: `osyr share <files> [--minutes N]`, `osyr share receive`, `osyr share stop` (`osyr/share.py`), the home
+  network rule (`osyr/lan.py`), the firewall helper `/usr/lib/osyr/osyr-share-port` (sudo without a password,
+  `sudoers.d/zz-osyr-share`) and the set `share4` with timeouts in `/etc/nftables.conf`; `osyr net firewall` names
+  it. HTTP with a 128-bit token (why not HTTPS, and the rest of the protection: docs/SECURITY.md, layer 9). From the
+  chat the command asks its own question (files, network, subnet; never "always") and then runs detached, with the
+  QR code in a foot window; in a terminal it shows the code there too and waits. Help: "Sending files to your phone".
+  A new command: MINOR.
+- **Trace**: tools.log `share send|receive`, counts and sizes only (docs/TRACES.md).
+- **Tests**: `tests/share_cases.py` (100, in the native phase): the home-network rule (public, CGNAT, VPN, /8, two
+  networks, a public address given to the tests' own setting), what may be sent (a key, through a link too), the
+  server on 127.0.0.1 (wrong and guessed tokens, path traversal, another subnet, HEAD, the download and its end,
+  the zip, expiry, guessing stops it, the trace without names or token), receiving (the page needs the token,
+  names cleaned, never replaced, too big, cut short, Finish), the command as the chat runs it (asks first, nothing
+  opened before the yes, detached download, `share stop`, the port closed each time), the helper's arguments and
+  its sudo rule. Four wordings families `share-send-*` and `share-receive-*` (es and en, 12 each; the person answers
+  no), not yet run on a model. Not yet tried with a real phone or on the image (the nft set was tried on kernel 7.0
+  in a network namespace).

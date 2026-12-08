@@ -1,0 +1,92 @@
+#!/usr/bin/python3 -I
+"""OSYR — opens one port of the firewall to the home network, for `osyr share`, and closes it.
+
+Run as root; the osyr user may run it with sudo without a password (/etc/sudoers.d/zz-osyr-share),
+and only with these arguments, checked here:
+  osyr-share-port open PORT MINUTES   lets the home subnet reach PORT (TCP) for MINUTES (1-60),
+                                      plus one minute; prints {"network": "192.168.1.0/24"}
+  osyr-share-port close PORT          closes PORT again (every subnet it was open to)
+
+The subnet is worked out here (osyr/lan.py: a physical interface with a private address), never
+taken from the caller, so the port is never open to the Internet. It goes into the set
+'share4' of the table 'inet osyr' (/etc/nftables.conf) with a timeout: if `osyr share` is
+killed before it closes the port, the kernel closes it by itself when the time is up. Reloading
+the firewall empties the set (closes every shared port).
+"""
+import json
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-share-port")
+from osyr import lan  # noqa: E402
+
+TABLE, SET = ("inet", "osyr"), "share4"
+MAX_MINUTES = 60
+
+
+def nft(*args):
+    p = subprocess.run([lan.tool("nft"), *args], capture_output=True, text=True, timeout=15)
+    return p.returncode, p.stdout, p.stderr.strip()
+
+
+def die(text, code=1):
+    print(json.dumps({"ok": False, "error": text}))
+    sys.exit(code)
+
+
+def number(word, low, high):
+    if not re.fullmatch(r"[0-9]{1,5}", word or "") or not low <= int(word) <= high:
+        die(f"not a number from {low} to {high}", 2)
+    return int(word)
+
+
+def elements():
+    """(subnet, port) of every element of the set now."""
+    rc, out, err = nft("-j", "list", "set", *TABLE, SET)
+    if rc != 0:
+        die("the firewall is not running, or it has no place for shared ports: "
+            "sudo systemctl restart osyr-firewall", 3)
+    found = []
+    for item in json.loads(out).get("nftables", []):
+        for e in (item.get("set") or {}).get("elem", []) or []:
+            val = (e.get("elem") or {}).get("val", e) if isinstance(e, dict) else e
+            parts = (val or {}).get("concat") if isinstance(val, dict) else None
+            if not parts or len(parts) != 2:
+                continue
+            net, port = parts
+            if isinstance(net, dict) and "prefix" in net:
+                net = f'{net["prefix"]["addr"]}/{net["prefix"]["len"]}'
+            found.append((str(net), int(port)))
+    return found
+
+
+def main(argv):
+    if len(argv) == 3 and argv[0] == "open":
+        port, minutes = number(argv[1], 1024, 65535), number(argv[2], 1, MAX_MINUTES)
+        elements()  # (the set is there)
+        try:
+            home = lan.pick(lan.ip_json("-4", "route", "show", "default"), lan.ip_json("-4", "addr", "show"))
+        except lan.LanError as e:
+            die(e.text, 4)
+        rc, _, err = nft("add", "element", *TABLE, SET,
+                         f'{{ {home["network"]} . {port} timeout {(minutes + 1) * 60}s }}')
+        if rc != 0:
+            die(f"nft: {err[-200:]}", 5)
+        print(json.dumps({"ok": True, "network": home["network"], "port": port}))
+        return 0
+    if len(argv) == 2 and argv[0] == "close":
+        port = number(argv[1], 1024, 65535)
+        for net, p in elements():
+            if p == port:
+                nft("delete", "element", *TABLE, SET, f"{{ {net} . {port} }}")
+        print(json.dumps({"ok": True, "port": port}))
+        return 0
+    die("usage: osyr-share-port open PORT MINUTES | close PORT", 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

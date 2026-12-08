@@ -589,6 +589,9 @@ def describe_rule(rule):
         return "allow", "IPv6 control messages (ICMPv6)"
     if "dport" not in bare and re.search(r"\bicmp\b", bare):
         return "allow", "ping and network control messages (ICMP)"
+    if "@share4" in bare:
+        return "allow", ("one port, for a few minutes, from the home network only, while 'osyr share' sends or "
+                         "receives files (none at other times)")
     m = re.search(r"\b(tcp|udp|th) dport (\{[^}]*\}|\S+)", bare)
     if m:
         src = re.search(r"\bip6? saddr (\{[^}]*\}|\S+)", bare)

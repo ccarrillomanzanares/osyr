@@ -1,0 +1,7 @@
+# OSYR: open one port of the firewall to the home network while 'osyr share' runs, and close
+# it again, without a password. Only these two forms; the helper checks the numbers and works
+# out the subnet itself (a private one, never the Internet), and the port closes by itself
+# when its time is up (/etc/nftables.conf, set share4).
+# The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
+# and wheel's (with a password) would win over this one.
+osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-share-port open *, /usr/lib/osyr/osyr-share-port close *
