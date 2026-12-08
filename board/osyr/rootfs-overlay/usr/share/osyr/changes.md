@@ -6,11 +6,16 @@
 - The microphone adjusts itself: when your voice comes in too loud (clipped) it lowers its sensitivity, and raises it again if you are too quiet; it tells you once. `osyr audio mic check` listens for 5 seconds and says whether it hears you well; `osyr audio mic level low|medium|high` sets it yourself.
 - Choose the assistant's voice: `osyr audio voice engine natural` (Piper) or `fast`. By default OSYR measures this computer and uses the fast voice where the natural one takes too long, and says so.
 - `osyr audio voice interrupt on|off` and `osyr audio voice echo on|off` for voice conversation.
+- Photo captions in colour ("en rojo debajo del icono"), and crops by naming the area ("la parte de arriba a la derecha"); a crop that names a thing in the picture is not guessed: the assistant asks where it is.
+- A PDF is shown as its pages, not as text.
 - Leaving the assistant in the first window offers to open it again (Enter) instead of leaving a bare terminal.
 ### fixes
 - Voice conversation no longer cuts its own voice when the laptop's speaker is close to its microphone: if its echo is loud it stops being interruptible for that conversation and says so.
 - Voice conversation no longer takes a minute to understand a sentence on slow computers (no language guessing there), and gives up with a message instead of waiting forever.
 - Sound no longer stutters while speech is being understood: sound has priority over recognition.
+- Push to talk (Super+Space) and /voice understand you much sooner: the speech model stays loaded for a few minutes and starts loading as soon as you press the key; presses made while it is still understanding the last one wait their turn instead of slowing each other down, and messages said while the assistant is busy are joined in order. It always uses your language.
+- Pressing Ctrl+C after the assistant has already done something keeps what it did, so the next request still knows about it; Ctrl+C never closes the assistant with an error.
+- A crop or blur that named something in the picture cut the middle of the photo instead; the assistant now says when the result is not what was asked.
 - Tests no longer leave programs running behind them.
 
 ## v0.45.0 — 2026-12-08
