@@ -796,19 +796,82 @@ def drawio_read(entry):
         return " ".join(html.unescape(re.sub(r"<[^>]+>", "", v)).split())
     parents = {c[0].get("parent") for c in cells.values()}
     title = (meta.get("falken_title") if meta is not None else None) or ""
-    boxes, arrows = {}, []
+    boxes, arrows, places, styles = {}, [], {}, {}
+
+    def at(cid, depth=0):
+        c = cells.get(cid)
+        if c is None or depth > 30:
+            return 0.0, 0.0
+        geo = c[0].find("mxGeometry")
+        px, py = at(c[0].get("parent"), depth + 1)
+        if geo is None or c[0].get("vertex") != "1":
+            return px, py
+        return px + float(geo.get("x") or 0), py + float(geo.get("y") or 0)
     for cid, c in cells.items():
         cell, label = c[0], words(c[1])
         if cell.get("vertex") == "1" and label and cid not in parents and cid != "title":
             boxes[cid] = label
+            x, y = at(cid)
+            geo = cell.find("mxGeometry")
+            w, h = (float(geo.get("width") or 0), float(geo.get("height") or 0)) if geo is not None else (0, 0)
+            places[cid] = (x + w / 2, y + h / 2)
+            styles[cid] = cell.get("style") or ""
         elif cell.get("vertex") == "1" and cid == "title":
             title = title or label
         elif cell.get("edge") == "1":
             arrows.append((cell.get("source"), cell.get("target"), label))
     if not title and root.find("diagram") is not None:
         title = root.find("diagram").get("name") or ""
-    return (title, meta.get("falken_kind") if meta is not None else None,
-            meta.get("falken_direction") if meta is not None else None, boxes, arrows)
+    return (title, drawn_kind(boxes, arrows, places, styles, cells), drawn_direction(arrows, places),
+            boxes, arrows)
+
+
+def drawn_direction(arrows, places):
+    """Which way the arrows go in the drawing (cell positions, not what the file says of itself): the way most
+    of them point; with no arrows, the way the boxes spread."""
+    votes = {"down": 0, "up": 0, "right": 0, "left": 0}
+    for s, t, _ in arrows:
+        if s in places and t in places:
+            dx, dy = places[t][0] - places[s][0], places[t][1] - places[s][1]
+            if abs(dy) >= abs(dx) and dy:
+                votes["down" if dy > 0 else "up"] += 1
+            elif dx:
+                votes["right" if dx > 0 else "left"] += 1
+    if any(votes.values()):
+        return max(votes, key=votes.get)
+    xs = [p[0] for p in places.values()]
+    ys = [p[1] for p in places.values()]
+    return "right" if xs and (max(xs) - min(xs)) > (max(ys) - min(ys)) else "down"
+
+
+def drawn_kind(boxes, arrows, places, styles, cells):
+    """What the drawing is, from its cells (not the file's own word): lifelines a sequence; a box with arrows to
+    three or more boxes on both sides of it, across and up and down, a mind map; one parent each, all below it, a
+    tree; boxes in groups a network; rounded cards along a line a timeline; a rhombus a flowchart; else a graph."""
+    if any("umlLifeline" in st for st in styles.values()):
+        return "sequence"
+    kids = {}
+    for s, t, _ in arrows:
+        if s in places and t in places:
+            kids.setdefault(s, []).append(t)
+    for s, ts in kids.items():
+        if len(ts) >= 3:
+            sx, sy = places[s]
+            sides = {("r" if places[t][0] > sx else "l") for t in ts} | {("d" if places[t][1] > sy else "u") for t in ts}
+            if len(sides) == 4:
+                return "mindmap"
+    edges = [c[0] for c in cells.values() if c[0].get("edge") == "1"]
+    headless = edges and all("endArrow=none" in (e.get("style") or "") for e in edges)
+    if headless and arrows and len({t for _, t, _ in arrows}) == len(arrows) and \
+            all(t in places and s in places and places[t][1] > places[s][1] for s, t, _ in arrows):
+        return "tree"
+    if any(c[0].get("vertex") == "1" and ("container=1" in (c[0].get("style") or "")) for c in cells.values()):
+        return "network"
+    if any("rhombus" in st for st in styles.values()):
+        return "flowchart"
+    if styles and all("arcSize=20" in st for st in styles.values()):
+        return "timeline"
+    return "graph"
 
 
 def diagram_state(run, line):
@@ -819,8 +882,9 @@ def diagram_state(run, line):
       diagram <name> has <words>            some box has every word ('a|b' for either)
       diagram <name> lacks <words>          no box has them all
       diagram <name> edge <a> -> <b>        an arrow goes from a box with the words a to one with the words b
-      diagram <name> kind <kind>            flowchart, tree, mindmap, sequence, network, timeline, graph
-      diagram <name> direction <dir>        down, right, up, left (down when the file says none)
+      diagram <name> kind <kind>            flowchart, tree, mindmap, sequence, network, timeline, graph (seen
+                                            in the drawing: drawn_kind)
+      diagram <name> direction <dir>        down, right, up, left: where most arrows point in the drawing
       no diagram <name>                     there is none by that name"""
     found = {}
     for k, e in run.after.get("home", {}).items():
@@ -861,7 +925,7 @@ def diagram_state(run, line):
     if what == "kind" and rest in ("flowchart", "tree", "mindmap", "sequence", "network", "timeline", "graph"):
         return any(d[1] == rest for d in ds)
     if what == "direction" and rest in ("down", "right", "up", "left"):
-        return any((d[2] or "down") == rest for d in ds)
+        return any(d[2] == rest for d in ds)
     raise BadAssertion(f"state: {line}")
 
 

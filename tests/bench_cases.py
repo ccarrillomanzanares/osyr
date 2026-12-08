@@ -1249,8 +1249,24 @@ def diagrams(tmp):
                      '<mxCell id="b" value="Two" vertex="1" parent="1"><mxGeometry x="0" y="90" width="80" '
                      'height="40" as="geometry"/></mxCell><mxCell id="e" edge="1" source="a" target="b" parent="1">'
                      '<mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>')
+        # what a file says of itself is not what is checked: the drawing is (review of 8 Dec)
+        with open(os.path.join(home, "Documents", "liar.drawio"), "w") as fh:
+            fh.write('<mxfile><diagram name="Liar"><mxGraphModel><root><object id="0" label="" falken="1" '
+                     'falken_kind="mindmap" falken_direction="right"><mxCell/></object><mxCell id="1" parent="0"/>'
+                     '<mxCell id="a" value="Top" style="rhombus;" vertex="1" parent="1"><mxGeometry x="0" y="0" '
+                     'width="80" height="40" as="geometry"/></mxCell><mxCell id="b" value="Under" vertex="1" '
+                     'parent="1"><mxGeometry x="200" y="300" width="80" height="40" as="geometry"/></mxCell>'
+                     '<mxCell id="c" value="Under too" vertex="1" parent="1"><mxGeometry x="0" y="600" width="80" '
+                     'height="40" as="geometry"/></mxCell><mxCell id="e" edge="1" source="a" target="b" parent="1">'
+                     '<mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="f" edge="1" source="b" '
+                     'target="c" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell></root>'
+                     '</mxGraphModel></diagram></mxfile>')
         photo = {"now": time.time(), "home": driver.tree(home)}
         run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], photo, photo))
+        for line in ("diagram liar kind flowchart", "diagram liar direction down"):
+            check(f"state '{line}'", verify.state(run, line) is True)
+        for line in ("diagram liar kind mindmap", "diagram liar direction right"):
+            check(f"state not '{line}'", verify.state(run, line) is False)
         for line in ("diagram hand boxes 2", "diagram hand edge one -> two", "diagram hand direction down",
                      "no diagram banana", "diagram * exists"):
             check(f"state '{line}'", verify.state(run, line) is True)
