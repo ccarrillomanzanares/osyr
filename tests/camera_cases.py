@@ -7,6 +7,7 @@ Usage: tests/camera_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -143,7 +144,18 @@ def start_bar(body):
     bar = subprocess.Popen([sys.executable, script("osyr-status", body)])
     with open(os.path.join(RUN, "osyr-status.pid"), "w") as f:
         f.write(str(bar.pid))
-    time.sleep(0.5)
+    # ready once it handles or ignores SIGUSR1 (/proc: SigCgt, SigIgn); before that the signal a photo sends
+    # would end it. A fixed half second was too short on a busy machine (up to 10 s waited for here)
+    end = time.monotonic() + 10
+    while time.monotonic() < end and bar.poll() is None:
+        try:
+            with open(f"/proc/{bar.pid}/status") as f:
+                masks = {k: int(v, 16) for k, v in (l.split(":") for l in f if l.startswith(("SigCgt", "SigIgn")))}
+        except (OSError, ValueError):
+            masks = {}
+        if any(m & (1 << (signal.SIGUSR1 - 1)) for m in masks.values()):
+            break
+        time.sleep(0.05)
     return bar
 
 
@@ -191,7 +203,10 @@ Image.new("RGB", (1280, 720), (90, 120, 150)).save(sys.argv[-1], "JPEG")
     check("bar-shows-it-while-taken", saw.get("bar") == "● CAM photo", saw)
     check("opened-after-the-bar-said-so", saw.get("shown") and saw.get("shown") == saw.get("nonce"), saw)
     check("notice-above-fullscreen", saw.get("notice") is True, notices())
-    time.sleep(0.5)
+    # the notice is closed by the bar after the photo, at its own pace: waited for, up to 10 s
+    end = time.monotonic() + 10
+    while time.monotonic() < end and not any("CloseNotification" in n for n in notices()):
+        time.sleep(0.1)
     check("notice-closed-after", any("CloseNotification" in n for n in notices()), notices())
     check("ffmpeg-v4l2", saw.get("args", [])[:1] == ["-hide_banner"] and os.path.join(DEV, "video0") in saw.get("args", []),
           saw)

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import time
 import zipfile
 
@@ -356,6 +357,7 @@ def limits_cases():
     check("stale-part-removed", not parts(inbox), os.listdir(inbox))
 
     saved = share.RECEIVE_TOTAL_MAX, share.RECEIVE_KEEP_FREE
+    real_fstatvfs = share.os.fstatvfs
     try:
         # The total of one share
         share.RECEIVE_TOTAL_MAX = 10
@@ -365,14 +367,14 @@ def limits_cases():
         check("total-limit", st1 == 200 and st2 == 413 and not os.path.exists(os.path.join(inbox, "t2.bin")),
               f"{st1} {st2} {b2}")
         share.RECEIVE_TOTAL_MAX = saved[0]
-        # The free-disk floor: what is left over it is 15 bytes
-        st = os.statvfs(inbox)
-        share.RECEIVE_KEEP_FREE = st.f_bavail * st.f_frsize - 15
+        # The free-disk floor: what is left over it is 15 bytes. The disk's free space is a fixed pretend
+        # one: the real disk is shared with other programs, and a few bytes written by any of them between
+        # the test's statvfs and the server's made these cases fail now and then
+        share.os.fstatvfs = lambda fd: types.SimpleNamespace(f_bavail=1000 * 1000, f_frsize=4096)
+        share.RECEIVE_KEEP_FREE = 1000 * 1000 * 4096 - 15
         st3, _, _ = request(srv, "PUT", f"/{s.token}/up?name=f1.bin", b"x" * 20)
         check("disk-floor", st3 == 507 and not os.path.exists(os.path.join(inbox, "f1.bin")), st3)
         # Two at once: each fits, both together do not; the one under way counts for the second
-        st = os.statvfs(inbox)
-        share.RECEIVE_KEEP_FREE = st.f_bavail * st.f_frsize - 15
         c1 = raw_put(srv, s.token, "p1.bin", 10, b"ab")
         time.sleep(0.3)
         st4, _, _ = request(srv, "PUT", f"/{s.token}/up?name=p2.bin", b"y" * 10)
@@ -382,6 +384,7 @@ def limits_cases():
         check("parallel-floor", st4 == 507 and st5 == 200 and os.path.exists(os.path.join(inbox, "p1.bin"))
               and not os.path.exists(os.path.join(inbox, "p2.bin")), f"{st4} {st5} {body5}")
         check("pending-back-to-zero", s.pending == 0, s.pending)
+        share.os.fstatvfs = real_fstatvfs
         share.RECEIVE_KEEP_FREE = saved[1]
         # An upload under way when the share ends: its .part does not stay
         c2 = raw_put(srv, s.token, "cut.bin", 1000, b"half")
@@ -397,6 +400,7 @@ def limits_cases():
               os.listdir(inbox))
     finally:
         share.RECEIVE_TOTAL_MAX, share.RECEIVE_KEEP_FREE = saved
+        share.os.fstatvfs = real_fstatvfs
 
 
 # --- The chat: the command's own question, and no consent from the model ---------------------------
