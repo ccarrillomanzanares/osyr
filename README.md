@@ -179,7 +179,7 @@ Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` wri
 | `tests/` | `make test` |
 | `web/` | website templates for ccmai.org/osyr |
 | `scripts/` | publishing, release signing, model download, diagnostics receiver |
-| `sandbox/` | the try-it page at ccmai.org/osyr/try |
+| `sandbox/` | the benchmark's disposable session and model gate (the try-it page at ccmai.org/osyr/try that it also served was removed on 8 Dec 2026, Carlos's decision) |
 
 ## License
 

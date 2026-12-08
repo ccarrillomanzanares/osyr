@@ -2,7 +2,7 @@
 # One disposable OSYR session: the image's root as a container with no
 # privileges and no network, a pretend laptop (tests/doubles) and the real
 # osyr-chat. Everything the session writes lives in memory and is gone when
-# it ends. Used by the web sandbox and by the benchmark.
+# it ends. Used by the benchmark (it was also the web sandbox's, removed on 8 Dec 2026).
 #
 #   sandbox/session DIR [command...]
 #
@@ -22,7 +22,7 @@
 #                 memory and go with the session) and systemctl, journalctl, df, sudo, the
 #                 process tools (ps, kill, top...) and timedatectl are the administration
 #                 doubles (tests/doubles/admin.py). The benchmark's
-# (options rather than environment: the web service starts it through sudo)
+# (options rather than environment: a caller may start it through sudo)
 #
 # If DIR/llama.sock exists instead (sandbox/relay.py --from-socket), the chat inside
 # has the model server itself on its usual local port, as on a laptop.
@@ -138,7 +138,6 @@ set -- bwrap \
     --ro-bind "$HERE/bin" /run/osyr/bin \
     --ro-bind "$HERE/inside.sh" /run/osyr/inside.sh \
     --ro-bind "$HERE/relay.py" /run/osyr/relay.py \
-    --ro-bind "$HERE/prefix.py" /run/osyr/prefix.py \
     --setenv HOME /home/osyr --setenv USER osyr --setenv LOGNAME osyr --setenv SHELL /bin/bash \
     --setenv PATH "$( [ "$SYSTEM" = 1 ] && printf /run/osyr/doubles/admin: )/run/osyr/bin:/run/osyr/doubles:/usr/bin:/bin:/usr/sbin:/sbin" \
     --setenv LANG "$LANG_IN" --setenv TERM "${TERM:-xterm-256color}" \

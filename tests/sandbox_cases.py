@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cases for the sandbox (sandbox/) and the hardware doubles (tests/doubles):
-the real osyr commands inside a disposable session, its isolation, and the
+the real osyr commands inside a disposable session (the benchmark's), its isolation, and the
 model gate against the fake provider. Needs the built image root
 (build/output/target) and bwrap; the memory, CPU and process limits are not
 tried here (they are systemd's)."""
@@ -11,7 +11,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -193,8 +192,8 @@ P""")
 
 
 def crash_handler(tmp):
-    """No crash handler outside the wall: the core limit is 1 byte, and the launcher and the installer
-    refuse to go on while the kernel's core pattern is a pipe."""
+    """No crash handler outside the wall: the core limit is 1 byte, and the launcher
+    refuses to go on while the kernel's core pattern is a pipe."""
     out = session(tmp, "grep 'Max core file size' /proc/self/limits")
     check("core-limit-one-byte", out.split()[-3:] == ["1", "1", "bytes"], out)
     pipe = os.path.join(tmp, "core_pattern")
@@ -202,11 +201,11 @@ def crash_handler(tmp):
         f.write("|/usr/share/apport/apport %p\n")
     bin_dir = os.path.join(tmp, "fakebin")
     os.makedirs(bin_dir)
-    with open(os.path.join(bin_dir, "sudo"), "w") as f:     # a stray run of the installer would stop here
+    with open(os.path.join(bin_dir, "sudo"), "w") as f:     # a stray sudo would stop here
         f.write("#!/bin/sh\nexit 99\n")
     os.chmod(os.path.join(bin_dir, "sudo"), 0o755)
     env = dict(os.environ, PATH=bin_dir + ":" + os.environ["PATH"])
-    for name, script, args, code in (("session", "session", [tmp], 2), ("install", "install.sh", [], 1)):
+    for name, script, args, code in (("session", "session", [tmp], 2),):
         src = open(f"{ROOT}/sandbox/{script}").read()
         copy = src.replace("/proc/sys/kernel/core_pattern", pipe)
         check(f"{name}-refuses-piped-core-pattern-setup", copy != src, "pattern path not found")
@@ -771,58 +770,6 @@ def gate(tmp):
         mock.kill()
 
 
-class Browser:
-    """What the page does: a WebSocket to the service."""
-
-    def __init__(self, port, headers=""):
-        import base64
-        self.s = socket.create_connection(("127.0.0.1", port))
-        self.buf = b""
-        key = base64.b64encode(os.urandom(16)).decode()
-        self.s.sendall((f"GET /osyr/try/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
-                        f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-                        f"{headers}\r\n").encode())
-        self.s.settimeout(30)
-        while b"\r\n\r\n" not in self.buf:
-            self.buf += self.s.recv(4096)
-        head, self.buf = self.buf.split(b"\r\n\r\n", 1)
-        self.status = int(head.split()[1])
-
-    def send(self, obj):
-        d, m = json.dumps(obj).encode(), os.urandom(4)
-        self.s.sendall(bytes([0x81, 0x80 | len(d)]) + m + bytes(c ^ m[i % 4] for i, c in enumerate(d)))
-
-    def _read(self, n):
-        while len(self.buf) < n:
-            chunk = self.s.recv(65536)
-            if not chunk:
-                raise OSError("closed")
-            self.buf += chunk
-        out, self.buf = self.buf[:n], self.buf[n:]
-        return out
-
-    def until(self, kind, seconds=60):
-        """Reads until a JSON message of that kind; returns (message, screen output so far)."""
-        import struct
-        out, end = b"", time.time() + seconds
-        try:
-            while time.time() < end:
-                b1, b2 = self._read(2)
-                n = b2 & 0x7F
-                if n == 126:
-                    n = struct.unpack(">H", self._read(2))[0]
-                data = self._read(n)
-                if b1 & 0x0F == 2:
-                    out += data
-                elif b1 & 0x0F == 1 and json.loads(data).get("t") == kind:
-                    return json.loads(data), out
-                elif b1 & 0x0F == 8:
-                    break
-        except OSError:
-            pass
-        return None, out
-
-
 def own_names(tmp):
     """OSYR's Python programs carry their own process name, not python3 (osyr/procname.py,
     1 Dec 2026): every one of them asks for it, and the helper does it (no image needed)."""
@@ -862,286 +809,16 @@ def own_names(tmp):
     check("own-name-chat-not-python3", "\npython3=0\n" in out and "\nf-python3=0\n" in out, out[-400:])
 
 
-def visitor():
-    import ipaddress
-    import types
-    import server
-    me = types.SimpleNamespace(proxies=[ipaddress.ip_network("172.64.0.0/13")])
-    who = lambda peer, fwd: server.Service.visitor(me, peer, fwd)  # noqa: E731
-    check("visitor-direct", who("198.51.100.7", "1.2.3.4") == "198.51.100.7")       # the header is not believed
-    check("visitor-web-server", who("127.0.0.1", "203.0.113.9") == "203.0.113.9")
-    check("visitor-behind-cdn", who("127.0.0.1", "9.9.9.9, 203.0.113.9, 172.68.1.1") == "203.0.113.9")
-    check("visitor-ipv6-64", who("127.0.0.1", "2001:db8:1:2:aaaa::1") == who("127.0.0.1", "2001:db8:1:2:bbbb::9")
-          and who("127.0.0.1", "2001:db8:1:3::1") != who("127.0.0.1", "2001:db8:1:2::1"))
-    check("visitor-forged", who("127.0.0.1", "not an address") == "not an address")  # one bucket for them all
-
-
-def first_message():
-    """R6-4: a window size that is not finite is refused where a message is read, and resize copes."""
-    import pty
-    import server
-    for text in ('{"t": "start", "cols": 1e999}', '{"t": "start", "rows": Infinity}', '{"t": "x", "a": NaN}'):
-        try:
-            server.load_message(text)
-            check("first-message-finite " + text, False, "accepted")
-        except ValueError:
-            pass
-    check("first-message-plain", server.load_message('{"t": "start", "cols": 100.5, "rows": 30}')["cols"] == 100.5)
-    master, slave = pty.openpty()
-    try:
-        server.resize(master, float("inf"), float("-inf"))
-        server.resize(master, 10 ** 400, None)
-    except Exception as e:
-        check("first-message-resize", False, repr(e))
-    os.close(master)
-    os.close(slave)
-
-
-def masked(op, payload=b""):
-    """A frame as a browser sends it."""
-    m = os.urandom(4)
-    head = bytes([0x80 | op, 0x80 | len(payload)]) + m
-    return head + bytes(c ^ m[i % 4] for i, c in enumerate(payload))
-
-
-def small_service(tmp, name, **extra):
-    """A service whose session is a stub that only sleeps (no image needed): (process, port, work, log)."""
-    import stat
-    port = 21000 + (os.getpid() + sum(map(ord, name))) % 1000
-    work = tempfile.mkdtemp(prefix="osb-", dir="/tmp")
-    stub = os.path.join(tmp, f"stub-{name}")
-    with open(stub, "w") as f:
-        f.write("#!/bin/sh\nexec sleep 120\n")
-    os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
-    conf, log = os.path.join(tmp, f"{name}.json"), os.path.join(tmp, f"{name}.log")
-    with open(conf, "w") as f:
-        json.dump({"port": port, "session": stub, "log": log, "work": work, "per_address_hour": 100,
-                   **extra}, f)
-    srv = subprocess.Popen([sys.executable, f"{ROOT}/sandbox/server.py", conf])
-    time.sleep(1.5)
-    return srv, port, work, log
-
-
-def parking(tmp):
-    """R6-2: what the browser sends does not stop the service's clocks."""
-    import server
-    # In process, on a socket pair: the first message has 30 s in all, however many frames come
-    check("park-first-seconds", server.FIRST_SECONDS == 30 and server.MESSAGE_SECONDS <= 10)
-    a, b = socket.socketpair()
-    ws = server.WebSocket(a)
-    end, t0 = time.time() + 2, time.time()
-    for i in range(20):   # a ping, a binary frame and a list, again and again: no start among them
-        b.sendall(masked(9) + masked(2, b"x") + masked(1, b"[]"))
-    got = ws.receive(end)
-    check("park-first-frames-skipped", got == {} and ws.open and 1.5 < time.time() - t0 < 3, (got, time.time() - t0))
-    # A frame begun and not finished is dropped after MESSAGE_SECONDS
-    old, server.MESSAGE_SECONDS = server.MESSAGE_SECONDS, 1
-    try:
-        b.sendall(masked(1, b'{"t": "start"}')[:5])
-        check("park-half-frame-waits", ws.poll() == {} and ws.open)
-        time.sleep(1.2)
-        check("park-half-frame-dropped", ws.poll() is None and not ws.open)
-    finally:
-        server.MESSAGE_SECONDS = old
-    a.close()
-    b.close()
-    # More than MAX_PER_SECOND frames in a second end the connection
-    a, b = socket.socketpair()
-    ws = server.WebSocket(a)
-    b.sendall(b"".join(masked(1, b"{}") for _ in range(server.MAX_PER_SECOND + 20)))
-    seen = 0
-    while ws.open and seen < 1000:
-        ws.poll()
-        seen += 1
-    check("park-rate-cap", not ws.open, seen)
-    a.close()
-    b.close()
-
-    # The service itself, with a session that lasts 3 s
-    srv, port, work, log = small_service(tmp, "park", minutes=0.05, sessions=3)
-    try:
-        def ends(kind, step=2):
-            w = Browser(port)
-            w.send({"t": "start", "cols": 80, "rows": 24})
-            if w.until("started", 10)[0] is None:
-                return None, 0
-            t = time.time()
-            w.s.settimeout(0.2)
-            frame, sent = {"ping": masked(9), "binary": masked(2, b"x"), "list": masked(1, b"[]")}.get(kind), 0
-            half = masked(1, b'{"t": "in", "d": "abc"}')
-            while time.time() - t < 12:
-                try:   # one frame every 'step' seconds; "half": one byte of a frame every 'step' seconds
-                    w.s.sendall(frame if frame else half[sent:sent + 1])
-                    sent += 1
-                except OSError:
-                    break
-                try:
-                    msg, _ = w.until("end", step)
-                except OSError:
-                    msg = None
-                if msg:
-                    return msg.get("why"), time.time() - t
-            return None, time.time() - t
-        for kind in ("ping", "binary", "list", "half"):
-            why, took = ends(kind)
-            check(f"park-ends-at-limit {kind}", why == "time" and took < 8, (why, took))
-    finally:
-        srv.kill()
-        srv.wait()
-    import shutil
-    shutil.rmtree(work, ignore_errors=True)
-
-    # The line: the visitor at its head sends junk and the two behind it still get their places
-    srv, port, work, log = small_service(tmp, "line", minutes=1, sessions=2)
-    try:
-        first = Browser(port, "X-Forwarded-For: 203.0.113.1\r\n")
-        others = [Browser(port, f"X-Forwarded-For: 203.0.113.{i}\r\n") for i in (2, 3)]
-        first.s.sendall(masked(1, b'{"t": "start"}') + masked(1, b"[]") * 30)   # a start, then only junk
-        time.sleep(0.3)
-        for o in others:
-            o.send({"t": "start"})
-        got = [o.until("started", 15)[0] is not None for o in others]
-        check("park-line-moves", got == [True, True] or sum(got) == 2, got)
-    finally:
-        srv.kill()
-        srv.wait()
-    shutil.rmtree(work, ignore_errors=True)
-
-
-def visitor_installed():
-    """R6-7: with the settings as installed (no trusted proxies), what the visitor's side writes
-    before the web server's own last element never comes back."""
-    import ipaddress
-    import types
-    import server
-    with open(f"{ROOT}/sandbox/install.sh") as f:
-        text = f.read()
-    check("visitor-installed-empty", '"trusted_proxies": []' in text and server.DEFAULTS["trusted_proxies"] == [])
-    me = types.SimpleNamespace(proxies=[ipaddress.ip_network(n) for n in server.DEFAULTS["trusted_proxies"]])
-    who = lambda fwd: server.Service.visitor(me, "127.0.0.1", fwd)  # noqa: E731
-    check("visitor-forged-first", who("1.2.3.4, 173.245.48.7") == "173.245.48.7")
-    check("visitor-forged-many", who("1.2.3.4, 5.6.7.8, 9.9.9.9, 173.245.48.7") == "173.245.48.7")
-    check("visitor-last-plain", who("203.0.113.9") == "203.0.113.9")
-
-
-def access_code(tmp):
-    """R6-13: the code is compared in constant time, a wrong one is logged, and many shut the door."""
-    import types
-    import server
-    lines = []
-    me = types.SimpleNamespace(cfg={"code": "letmein-\u00e9"}, lock=threading.Lock(), wrong=__import__("collections").deque(),
-                               log=lambda **kw: lines.append(kw))
-    try_code = lambda given: server.Service.code_ok(me, given)  # noqa: E731
-    check("code-right", try_code("letmein-\u00e9") is True and lines == [])
-    check("code-wrong", try_code("nope") is False and try_code(None) is False and try_code(["letmein"]) is False
-          and try_code("letmein-\u00e8") is False)
-    check("code-wrong-logged", [l["event"] for l in lines] == ["wrong-code"] * 4 and "nope" not in str(lines), lines)
-    for _ in range(40):
-        try_code("guess")
-    check("code-door-shut", try_code("letmein-\u00e9") is False and len(me.wrong) == server.WRONG_CODES
-          and sum(l["event"] == "code-door-shut" for l in lines) == 1, (len(me.wrong), lines[-2:]))
-    me.wrong = __import__("collections").deque(time.time() - 61 for _ in range(server.WRONG_CODES))
-    check("code-door-opens", try_code("letmein-\u00e9") is True)
-    import inspect
-    check("code-constant-time", "compare_digest" in inspect.getsource(server.Service.code_ok))
-
-
-def origin_rule(tmp):
-    """R6-14: with the host name in the settings, a header the visitor writes does not decide the Origin."""
-    srv, port, work, log = small_service(tmp, "origin", host="example.test")
-    try:
-        check("origin-own-host", Browser(port, "Origin: https://example.test\r\n").status == 101)
-        check("origin-own-host-case", Browser(port, "Origin: https://Example.Test\r\n").status == 101)
-        check("origin-forged-forwarded-host",
-              Browser(port, "Origin: https://evil.example\r\nX-Forwarded-Host: evil.example\r\n").status == 403)
-        check("origin-other", Browser(port, "Origin: https://evil.example\r\n").status == 403)
-        check("origin-none", Browser(port).status == 101)
-    finally:
-        srv.kill()
-        srv.wait()
-    import shutil
-    shutil.rmtree(work, ignore_errors=True)
-
-
-def service(tmp):
-    port, mport = 19000 + os.getpid() % 1000, 20000 + os.getpid() % 1000
-    work = tempfile.mkdtemp(prefix="osb-", dir="/tmp")  # short: a socket's path has a length limit
-    conf = os.path.join(tmp, "sandbox.json")
-    keyf = os.path.join(tmp, "key")
-    with open(keyf, "w") as f:
-        f.write("secret123\n")
-    with open(conf, "w") as f:
-        json.dump({"port": port, "upstream": f"http://127.0.0.1:{mport}/v1", "key_file": keyf,
-                   "key_header": "X-API-Key", "model": "mock-35b", "context": 1500, "sessions": 1, "code": "letmein",
-                   "off_file": os.path.join(tmp, "off"), "log": os.path.join(tmp, "log"), "work": work}, f)
-    mock = subprocess.Popen([sys.executable, f"{ROOT}/tests/mock_openai.py", str(mport)])
-    srv = subprocess.Popen([sys.executable, f"{ROOT}/sandbox/server.py", conf],
-                           env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
-    try:
-        time.sleep(1.5)
-        w = Browser(port)
-        w.send({"t": "start", "code": "nope"})
-        check("service-wrong-code", (w.until("end", 10)[0] or {}).get("why") == "code")
-        check("service-foreign-origin", Browser(port, "Origin: https://elsewhere.example\r\n").status == 403)
-        w = Browser(port)
-        w.send({"t": "start", "code": "letmein", "cols": float("inf"), "rows": 30})  # sent as Infinity
-        check("service-infinite-size", w.until("started", 5)[0] is None and os.listdir(work) == [],
-              os.listdir(work))
-        a = Browser(port)
-        a.send({"t": "start", "code": "letmein", "cols": 100, "rows": 30})
-        check("service-started", a.until("started", 20)[0] is not None)
-        b = Browser(port, "X-Forwarded-For: 203.0.113.9\r\n")
-        b.send({"t": "start", "code": "letmein"})
-        check("service-queue", (b.until("queue", 10)[0] or {}).get("position") == 1)
-        c = Browser(port)
-        c.send({"t": "start", "code": "letmein"})
-        check("service-one-per-address", (c.until("end", 10)[0] or {}).get("why") == "limit")
-        time.sleep(6)  # the chat's greeting
-        a.send({"t": "in", "d": "hello there\r"})
-        time.sleep(6)
-        a.send({"t": "in", "d": "/exit\r"})
-        end, out = a.until("end", 60)
-        # The chat inside reached the fake provider through the relay and the gate, which put the key
-        # in (two requests: the provider refuses tools, and the chat goes on without them)
-        check("service-chat", b"Remote answer (mock-35b)" in out and b"END OF LINE" in out, out[-500:])
-        check("service-exit", (end or {}).get("why") == "exit", end)
-        check("service-next-in-queue", b.until("started", 30)[0] is not None)
-        open(os.path.join(tmp, "off"), "w").close()
-        check("service-switch-ends", (b.until("end", 20)[0] or {}).get("why") == "off")
-        held = [Browser(port, "X-Forwarded-For: 203.0.113.77\r\n") for _ in range(4)]  # they say nothing
-        check("service-connections-per-address", Browser(port, "X-Forwarded-For: 203.0.113.77\r\n").status == 503
-              and all(h.status == 101 for h in held))
-        d = Browser(port, "X-Forwarded-For: 203.0.113.10\r\n")
-        d.send({"t": "start", "code": "letmein"})
-        check("service-switch-refuses", (d.until("end", 10)[0] or {}).get("why") == "off")
-        time.sleep(3)
-        check("service-cleans-up", os.listdir(work) == [], os.listdir(work))
-        log = open(os.path.join(tmp, "log")).read()
-        check("service-log", '"why": "exit", "requests": 2' in log and "hello there" not in log, log)
-        check("service-log-refused", '"event": "refused"' in log, log)
-    finally:
-        srv.kill()
-        mock.kill()
-        import shutil
-        shutil.rmtree(work, ignore_errors=True)
-
-
 def main():
     with tempfile.TemporaryDirectory(prefix="osyr-sandbox-") as tmp:
-        visitor_installed()
-        access_code(tmp)
         gate(tmp)
         gate_limits(tmp)
         gate_errors(tmp)
         gate_text(tmp)
-        first_message()
-        parking(tmp)
-        origin_rule(tmp)
         own_names(tmp)
         if os.path.exists(f"{ROOT}/build/output/target/usr/bin/python3"):
             doubles(tmp)
             display_mic_doc(tmp)
-            visitor()
             admin(tmp)
             network(tmp)
             timers(tmp)
@@ -1149,7 +826,6 @@ def main():
             box(tmp)
             isolation(tmp)
             crash_handler(tmp)
-            service(tmp)
         else:
             print("sandbox cases: no built image root, session cases skipped")
     for b in bad:

@@ -580,6 +580,15 @@ The image ends up in `build/output/images/osyr.img`.
 
 ## Simulated hardware and the disposable session (23 Nov)
 
+**8 Dec 2026: the web sandbox was removed** (Carlos's decision, no copy kept). Gone from the repository: the service
+(`sandbox/server.py`), its installer (`sandbox/install.sh`, `scripts/publish.sh sandbox`), its log summary
+(`sandbox/report.py`), the fixed-prompt helper (`sandbox/prefix.py`), the page (`web/try/`) and the service's cases in
+`tests/sandbox_cases.py`. Gone from the VPS: the `osyr-sandbox` unit, `/opt/osyr-sandbox`, `/etc/osyr-sandbox` (with
+its copy of the 35B's key), its logs, its sudo rule, modprobe and slice files, the `osyr-try` and `osyr-sandbox`
+accounts, and `/osyr/try` in the web server. What stays, because the benchmark uses it: the session
+(`sandbox/session`, `inside.sh`, `skel`, `bin`), the model gate (`modelgate.py`), the relay, the system-call filter
+(`seccomp.py`) and the doubles; `OSYR_SANDBOX=1` still marks a session for the chat. The notes below are the history.
+
 Two pieces of the plan built ahead of their stage because the web sandbox (`ccmai.org/osyr/try/`, decided on 23 Nov) needs both: the hardware doubles of stage 0 and the disposable container of stage 3. The benchmark will use the same two.
 
 - **Doubles** (`tests/doubles/hw.py`): one program under the names `busctl` (iwd, BlueZ and logind's brightness), `iwctl`, `ip`, `wpctl`, `pw-dump`, `pw-play`, `swaymsg` and `wl-mirror`, put first in the `PATH`. They answer what `osyr net`, `audio`, `ui` and `bt` ask, in the real programs' format, so the real `osyr` code runs unchanged. The pretend machine is one JSON file (`OSYR_DOUBLES_STATE`), created from a scenario (`tests/doubles/laptop.json`: five wifi networks with passwords, a wired card with no cable, four Bluetooth devices of which one refuses to pair, two displays, a sound card, and a `/sys` with backlight, battery and temperature). Deleting the file resets the machine. Scans take a moment and unknown Bluetooth devices show up only after a scan.

@@ -409,7 +409,7 @@ A setting can be opened for one command: when the classifier resolves a write to
 - One fixed hint when a command ran in the read box and its error output says read-only: "This command could only read. To change a file, use the write tool, or run the command that makes the change by itself so the user is asked."
 - One when a command had no network and its error says unreachable or cannot resolve: "This command ran without network. Run the network program by itself (curl, git, ssh) so the user is asked."
 - One when it touched a hidden place: "OSYR does not show keys, passwords or its own settings to commands."
-- Naming: in OSYR "box" is already `osyr box` and "sandbox" is the web demo (`OSYR_SANDBOX`). Do not reuse either in codes or hints.
+- Naming: in OSYR "box" is already `osyr box` and "sandbox" is the web demo (`OSYR_SANDBOX`). Do not reuse either in codes or hints. (8 Dec 2026: the web demo was removed; `OSYR_SANDBOX` and `sandbox/session` remain as the benchmark's session.)
 
 **Test** (`tests/` plus `tests/vm-checks.sh`; each is one line with the prototype of appendix A):
 1. Read box: writing a document fails; the SSH key is not there; `/proc` has fewer than ten entries; `127.0.0.1:8083` refuses; a new user namespace cannot be made.
@@ -712,6 +712,8 @@ brings the stolen key back (written down).
 
 ### 2.5 The "try" demo · M · decision D6 (answered: it stays on the VPS once the key is gone) · [V at `77f82a7`, read on 4 Dec]
 
+**8 Dec 2026: closed by removal.** Carlos decided to remove the demo: its service, page, installer and accounts are gone from the repository and the VPS, with no copy kept. What follows is the history; the session and its filter stay as the benchmark's.
+
 **Problem.** Visitors run real programs on the machine that signs. The isolation is good: bubblewrap with every namespace unshared, nested user namespaces off, an empty environment, a read-only system, small temporary folders, the diagnostics token covered, and limits on memory, tasks and CPU through `systemd-run` (`sandbox/session:109-131, 160-163`). Its system-call filter is a list of forbidden calls with "allow" as the last line (`sandbox/seccomp.py:19-33, 80`): everything the list does not name is open, so one kernel hole behind any other call reaches the account, and today the key.
 
 **Do.** After 2.1 the prize is gone, which is the main fix. Then an allow-list filter: start from the calls a session really makes (run one under `strace -c`). If the demo ever shares a machine with anything of value again, a small virtual machine per visitor (appendix E) in place of namespaces.
@@ -755,7 +757,7 @@ Related [A, checked]: `osyr ai add --insecure` turns certificate checks off for 
 - Models: only the default quantization has a recorded hash (`scripts/download-model.sh:29`), files already present are never checked again, and `board/osyr/post-build.sh:36` copies every `models/*.gguf` into the image. A checked-in `models.sha256`, verified in `post-build.sh` on what is actually copied.
 - The program box pulls `docker.io/library/debian:stable` by tag (`lib/box.py:36`). Pin a digest per OSYR version.
 - All 13 of OSYR's own packages have hashes for their sources: good. Two are prebuilt binaries (`sherpa-onnx`, `sof-bin`): write down where they come from.
-- The demo's page ships third-party scripts in `web/try/vendor` (`xterm.js`, `addon-fit.js`; Carlos's audit list): record their versions and hashes, and check them when publishing. [?]: seen, not read.
+- The demo's page ships third-party scripts in `web/try/vendor` (`xterm.js`, `addon-fit.js`; Carlos's audit list): record their versions and hashes, and check them when publishing. [?]: seen, not read. (8 Dec 2026: gone with the demo.)
 
 ### 2.10 Test switches that work in production · S · R9 · [A, checked]
 
@@ -1438,7 +1440,7 @@ He answered through a form, one question at a time, with the recommended answer 
 | D3 | Which machines? | **Servers too**; asked when: **after the first training round** | New phase S and attacker A7. Nothing to build now; five cheap habits in phase S so that nothing has to be undone |
 | D4 | The changes the model sees: when? | **Before the first big round** | Phase 1, F.1, F.5, and the wording of 0.4, F.9 and 5.1, before the round |
 | D5 | Where does the signing key live? | **On his laptop**; asked where exactly: **on the laptop's disk** | Not the recommended answer (a hardware key). 2.1 and appendix C: a new key, in an account of its own, with a passphrase; a spare on paper; the old key withdrawn |
-| D6 | The web demo? | **It stays on the VPS**, once the key is gone | 2.5 |
+| D6 | The web demo? | **It stays on the VPS**, once the key is gone; 8 Dec 2026: **removed** by Carlos's decision | 2.5 |
 | D7 | Does `sudo` remember the password? | "I would like to be able to configure it, as an option that is easy to set" | 0.4: a setting with three values. One part is not a setting: a command that was not approved as administrator can never use the password. Which value ships: D16 |
 | D8 | Installing without encryption? | **Yes, with a clear warning** | 3.3: allowed, said in plain words, and then no automatic login |
 | D9 | Where may Falken applications come from? | No choice: "this is an idea of mine that Falken reflects; for now we are only making the notepad, little by little we make more, and meanwhile conventional applications will still have to be used… so I do not quite know what to say" | The recommended answer is taken until he says otherwise: the image only (F.4). Ordinary programs are untouched: they go through the program box (4.6) |
