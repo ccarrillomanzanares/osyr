@@ -786,6 +786,11 @@ def store_cases():
         check("ceiling-counts-in-flight", upload(port, body=b"x" * 100, forwarded="192.0.2.1")[0] == 507)
         r.inflight = 0
         check("ceiling-lets-room-through", upload(port, body=b"x" * 10, forwarded="192.0.2.2")[0] == 200)
+        # (the server counts the upload off just after its answer: the client may read it first, 8 Dec night test)
+        for _ in range(40):
+            if r.inflight == 0:
+                break
+            time.sleep(0.05)
         check("in-flight-released", r.inflight == 0, r.inflight)
         r.MAX_TOTAL = 2 * 1024 ** 3
     finally:
