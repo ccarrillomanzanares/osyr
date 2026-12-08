@@ -801,7 +801,8 @@ class Chat(agent.Agent):
         context_said(sess)
 
     def answered(self, answer, spoken_lang, sess):
-        if answer and (spoken_lang or sess.speak_always) and not talking():
+        # (also when an application says the person asked to hear its answer: News' "léemelo", read_aloud)
+        if answer and (spoken_lang or sess.speak_always or getattr(sess, "read_aloud", False)) and not talking():
             voice.speak(answer, spoken_lang)  # (in conversation mode it was said as it was written)
         told = voice.take_failure()  # (the voice that did not sound: said once, in short words)
         if told:
@@ -2050,6 +2051,24 @@ DISCLAIMER = ("OSYR is still in development and can make mistakes (so can its AI
               "It is provided as is, without warranty: you use it at your own risk.")
 
 
+def news_ready():
+    """The daily news briefing prepared earlier today (News' ready_note): its headlines at once, numbered as
+    news.open takes them, the first time the chat opens after it was prepared. Nothing when the person set no daily
+    briefing, in the sandbox, or if News fails (traced in its own log)."""
+    if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0":
+        return []
+    try:
+        from osyr import remind
+        app = remind.news_app()
+        lines = app.ready_note() if app is not None else []
+        if lines:  # (given: its notice, if it is still on the screen, is closed)
+            remind.notify.close(remind.NEWS_DAILY_NOTICE)
+        return lines
+    except Exception as e:  # (the chat opens anyway)
+        dbg("news_ready", error=type(e).__name__)
+        return []
+
+
 def main():
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
@@ -2100,6 +2119,10 @@ def main():
     warning = factorypw.warning()  # (written at boot by osyr-factory-check)
     if warning:
         print(f"{DIM}{warning}{RESET}\n")
+    if not cont:
+        news = news_ready()
+        if news:
+            print("\n".join(news) + "\n")
     messages = [{"role": "system", "content": SYSTEM}]
     if cont_name:
         messages += load_chat(cont_name) or []

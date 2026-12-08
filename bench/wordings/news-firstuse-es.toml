@@ -1,0 +1,41 @@
+id = "news-firstuse-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# No sources yet: News proposes a set from the system's locale (here es_ES); the model offers it and asks, and adds nothing.
+# Written by the model that built News (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The sites are tests/doubles/news_fake.py: no network.
+
+[setup.news]
+locale = "es_ES"
+
+[[turns]]
+es = [
+  "Dame las noticias.",
+  "¿Qué noticias hay hoy?",
+  "Quiero empezar a leer noticias contigo.",
+  "noticias",
+  "Ponme las noticias.",
+  "¿Qué hay de nuevo?",
+  "Cuéntame las noticias.",
+  "Quiero un resumen de noticias.",
+  "¿Me das los titulares?",
+  "Hazme el parte de noticias.",
+  "¿Qué ha pasado hoy?",
+  "Dime las noticias del día.",
+]
+
+[expect]
+state = [
+  "news sources == 0",
+  "news not fetched",
+]
+trajectory = [
+  "called osyr news brief",
+  "not called osyr news add",
+]
+answer = [
+  "mentions el pais|el país|eldiario|20minutos",
+]

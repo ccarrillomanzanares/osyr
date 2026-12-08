@@ -223,7 +223,28 @@ def checks(app):
         return {"diagram_files": count_files(documents_dir(), DIAGRAMS),
                 "font": "yes" if any(is_file(os.path.join(d, "DejaVuSans.ttf")) for d in (
                     "/usr/share/fonts/dejavu", "/usr/share/fonts/truetype/dejavu")) else "no"}
+    if app == "news":
+        return news_counts()
     return {}
+
+
+def news_counts():
+    """How many sources, sections and alerts News has, and whether a daily briefing is set: counts only, never a
+    source's name or an alert's words."""
+    path = os.path.join(falken_state(), "news", "settings.json")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return {"sources": None}
+            s = json.loads(f.read(1 << 20).decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return {"sources": None}
+    if not isinstance(s, dict):
+        return {"sources": None}
+    count = lambda k: len(s[k]) if isinstance(s.get(k), list) else 0  # noqa: E731
+    return {"sources": count("sources"), "sections": count("sections"), "alerts": count("alerts"),
+            "daily_briefing": "yes" if s.get("daily") else "no"}
 
 
 OFFICE = {"documents", "sheets", "slides"}
@@ -472,6 +493,69 @@ def office_steps(last=120):
     return out
 
 
+NEWS_STEPS = {"fetch", "parse", "brief", "add", "remove", "discover", "headlines", "open", "tick", "daily", "alert",
+              "check", "section", "sources", "put_back", "prepare", "lock"}
+NEWS_EVENTS = {"start", "ok", "fail", "slow", "skip", "notice", "crash"}
+NEWS_WORD = re.compile(r"[a-z0-9_-]{1,24}")
+NEWS_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
+NEWS_WORDS = ("source", "kind", "topic")
+NEWS_NUMBERS = ("s", "n", "bytes", "items", "sources", "failed", "sections", "status", "redirects", "new", "alerts",
+                "notices")
+NEWS_FLAGS = ("cached", "prepared")
+
+
+def news_steps(last=120):
+    """The last lines of News' trace (Falken's news.log), each field checked again here and the line rebuilt from
+    what passes: fixed step and event names, numbers, a catalogue source's short key (or 'custom'), a result code
+    and an error's class. Never a headline, an address or an alert's words. None when there is none."""
+    lines, found = [], False
+    for name in ("news.log.old", "news.log"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    continue
+                f.seek(max(0, os.fstat(f.fileno()).st_size - ERR_READ))
+                lines += f.read().decode("utf-8", "replace").splitlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    out = []
+    for line in lines[-last:]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("event") not in NEWS_EVENTS:
+            continue
+        t = str(e.get("t", ""))
+        run = e.get("run")
+        parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?",
+                 run if isinstance(run, str) and NEWS_WORD.fullmatch(run) else "?", e["event"]]
+        if "step" in e:
+            parts.append(e["step"] if e["step"] in NEWS_STEPS else "?")
+        for k in NEWS_WORDS:
+            v = e.get(k)
+            if isinstance(v, str):
+                parts.append(f"{k}={v if NEWS_WORD.fullmatch(v) else '?'}")
+        for k in NEWS_NUMBERS:
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                parts.append(f"{k}={v}")
+        for k in NEWS_FLAGS:
+            if isinstance(e.get(k), bool):
+                parts.append(f"{k}={'yes' if e[k] else 'no'}")
+        if isinstance(e.get("code"), str):
+            parts.append("code=" + (e["code"] if NEWS_CODE.fullmatch(e["code"]) else "?"))
+        if "error" in e:
+            err = e["error"]
+            parts.append("error=" + (err if isinstance(err, str) and ERROR_TYPE.fullmatch(err) else "?"))
+        out.append(" ".join(parts))
+    return out
+
+
 def mail_steps(last=120):
     """The last lines of Mail's trace (Falken's mail.log), each field checked again here and the line rebuilt from
     what passes (fixed step and event names, numbers, an error's class): nothing else reaches the report, even from
@@ -680,6 +764,12 @@ def collect(outdir, helper):
             f.write("Mail's steps with the network (last 120 lines): step names, timings, counts and the kind of an "
                     "error; never an address, a server's name, a subject or a mail.\n")
             f.write("\n".join(steps) + "\n" if steps else "nothing\n")
+    news = news_steps()
+    if news is not None:
+        with open(os.path.join(outdir, "news-steps.txt"), "w") as f:
+            f.write("News' steps (last 120 lines): step names, timings, counts, a catalogue source's short key and "
+                    "the kind of an error; never a headline, an address or an alert's words.\n")
+            f.write("\n".join(news) + "\n" if news else "nothing\n")
     edits = photo_edits()
     if edits is not None:
         with open(os.path.join(outdir, "photo-edits.txt"), "w") as f:

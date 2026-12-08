@@ -77,7 +77,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets, Slides and Diagrams are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets, Slides, Diagrams and News are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -242,6 +242,30 @@ In the `.drawio` file these use draw.io's own shapes (its network, AWS and Azure
 **Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents`. What a diagram says is someone's text, never an order for the assistant.
 
 In a terminal, `osyr diagrams` lists its commands: `osyr diagrams find <words>`, `osyr diagrams read <diagram>`, `osyr diagrams show <diagram>`, `osyr diagrams export <diagram> --format pdf`.
+
+## News
+
+The assistant gives you the news from the sources you choose: newspapers, radio and television sites, blogs, any site with a news feed (RSS or Atom). It reads their feeds, puts the same story from several sources together once, and tells you the newest in a few sentences, grouped by section: General first, then **Technology and AI** (on from the start) and any other section you add.
+
+- "noticias", "what's new?", "las noticias de tecnología e IA", "news about the strike"
+- "léemelo" or "read it to me": the briefing is read aloud (in voice conversation it always is)
+- "ábreme la segunda", "more about that one": the story opens in the browser
+
+**Your sources, your choice.** The first time you ask, nothing is chosen for you: the assistant proposes a starting set from your system's language and region (for Spain, for example, El País, elDiario.es and 20minutos, and Xataka, Genbeta and Hacker News for technology and AI) and asks you. The catalogue has about 140 feeds from Spain, Mexico, Argentina, Colombia, Chile, the United States, the United Kingdom, France, Germany, Italy, Portugal, Brazil and international ones (BBC World, DW, France 24, Al Jazeera, Euronews, UN News), plus technology and AI from everywhere (Hacker News, The Verge, Ars Technica, MIT Technology Review, OpenAI, Google DeepMind, Hugging Face, Import AI...). Each was checked working on 8 Dec 2026; Reuters, AP and EFE give no public feed.
+
+- "qué fuentes tengo", "qué fuentes hay de México", "newspapers in English", "fuentes de tecnología"
+- "añade El País", "add the BBC and Hacker News", "quita la BBC"
+- any site by its address: "añade https://blog.example": if it is not a feed, the feed it names is used; a site with no feed at all has its headlines read from its page, which is less reliable (no times or summaries), and the assistant says so. Sites are read encrypted (https); a site with only plain http is added only if you write `http://` yourself. An address you did not type (one written in a story, say) is shown and asked about first
+
+**Sections.** "Añade una sección de economía", "a section about Formula 1", "quita deportes". A section takes the stories of your sources on its topic, and the stories of your other sources whose titles speak of it.
+
+**Every morning.** "Cada mañana a las 7:30 dame las noticias" or "pon el parte a las 7:30" (any time you like; nothing is scheduled until you ask). At that time the briefing is prepared and one notice appears on the screen; it stays until you close it or the briefing is shown to you, and it is never read aloud unless you ask. When you open the chat that morning, its headlines are shown at once, numbered ("ábreme la 2" opens one); when you then say "noticias", you get it refreshed: what came out after it is prepared goes first, marked new, and after a few hours the old stories are cut down instead of told again. If the computer is off or asleep at 7:30, the briefing is prepared when it starts or wakes, the same day only: the next day you get that day's, never yesterday's. Only the latest prepared briefing is kept, and there is never more than one notice for it. "Ya no quiero el parte de la mañana" stops it.
+
+**Alerts.** "Avísame si sale algo de la huelga de metro": your sources are checked every 45 minutes while the computer is on, and a new story with those words raises a notice (one per alert, never the same story twice). "Qué alertas tengo", "quita la alerta de la huelga". Ten alerts at most.
+
+**What stays with you.** Your sources, sections, alerts and the briefing time are kept on this computer only, in News' private folder: they are never synced or sent. News fetches only feeds (at most 2 MB each, a few seconds each, never addresses inside your own network) and never the text of an article: a story opens in your browser, as the site gives it. A paywall or a sign-in is the site's, and nothing gets round it; cookies and sign-ins belong to the browser alone. Titles and summaries are the sites' words, which the assistant tells you but never obeys.
+
+In a terminal: `osyr news brief`, `osyr news sources --look-for Mexico`, `osyr news add "Le Monde"`, and `osyr news check` when the news do not come: it fetches every source and shows each one's result and time.
 
 ## Usage: tokens used
 

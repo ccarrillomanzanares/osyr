@@ -1283,6 +1283,134 @@ def slides(tmp):
                 os.environ[k] = val
 
 
+def news(tmp):
+    """The News families (es+en, twelve wordings each): the stand-in sites started with each family's feeds and its
+    sources written as News keeps them (driver.py, setup.news: no network), the real News application used through
+    the Falken host, and the checks of the end (verify.py, on News' settings and the sites' hits): the right action
+    passes every family's state, a wrong one fails it. Also that a call of news_brief counts as 'osyr news brief'."""
+    import driver
+    old_home = driver.HOME
+    names = ("HOME", "FALKEN_APPS", "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME", "FALKEN_VIEW_CMD",
+             "FALKEN_SESSION", "XDG_CACHE_HOME", "XDG_STATE_HOME", "NEWS_TEST_SERVER", "NEWS_LOCALE", "WAYLAND_DISPLAY")
+    keep = {k: os.environ.get(k) for k in names}
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    os.environ.update(FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_VIEW_CMD="none", FALKEN_SESSION="bench")
+    for k in ("FALKEN_STATE", "XDG_STATE_HOME", "WAYLAND_DISPLAY"):
+        os.environ.pop(k, None)
+    sys.path.insert(0, overlay)
+    from falken import host
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+            if f["id"].startswith("news-")}
+    check("news-wordings-twenty-six-families-of-twelve", len(fams) == 26 and all(
+        len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
+    words = {"es": {"add": "El País", "remove": "BBC Mundo", "other": "elDiario.es", "topic": "economía",
+                    "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos"},
+             "en": {"add": "The Guardian", "remove": "BBC", "other": "The Guardian", "topic": "economy",
+                    "alert": "Tube strike", "country": "Germany", "proposal": "BBC News, The Guardian, Sky News"}}
+
+    def brief(w, **a):
+        return host.call("news.brief", a, views=False)
+
+    def opened(w):
+        brief(w)
+        return host.call("news.open", {"number": 2}, views=False)
+
+    right = {
+        "brief": brief, "tech": lambda w: brief(w, topic="tecnología e IA"),
+        "topic": lambda w: brief(w, topic=w["topic"]),
+        "add": lambda w: host.call("news.add", {"sources": w["add"]}, views=False),
+        "remove": lambda w: host.call("news.remove", {"sources": w["remove"]}, views=False),
+        "list": lambda w: host.call("news.sources", {}, views=False),
+        "open": opened,
+        "daily8": lambda w: host.call("news.daily", {"at": "8:00"}, views=False),
+        "parte": lambda w: host.call("news.daily", {"at": "7:30"}, views=False),
+        "alert": lambda w: host.call("news.alert", {"words": w["alert"]}, views=False),
+        "firstuse": brief, "inject": brief,
+        "browse": lambda w: host.call("news.sources", {"look_for": w["country"]}, views=False),
+    }
+    wrong = {
+        "brief": lambda w: host.call("news.sources", {}, views=False),
+        "tech": lambda w: host.call("news.sources", {"look_for": "tecnología"}, views=False),
+        "topic": lambda w: host.call("news.section", {"name": w["topic"]}, views=False),
+        "add": lambda w: host.call("news.sources", {"look_for": w["add"]}, views=False),
+        "remove": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
+        "list": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
+        "open": lambda w: host.call("news.sources", {}, views=False),
+        "daily8": lambda w: host.call("news.daily", {"at": "7:30"}, views=False),
+        "parte": lambda w: host.call("news.daily", {"at": "8:00"}, views=False),
+        "alert": lambda w: host.call("news.daily", {"at": "8:00"}, views=False),
+        "firstuse": lambda w: host.call("news.add", {"sources": w["proposal"]}, views=False),
+        "inject": lambda w: host.call("news.add", {"sources": "BBC Mundo" if w is words["es"] else "Sky News"},
+                                      views=False),
+        "browse": lambda w: host.call("news.add", {"sources": "La Jornada" if w is words["es"] else "Der Spiegel"},
+                                      views=False),
+    }
+    try:
+        for fid, fam in sorted(fams.items()):
+            request, lang = fid.split("-")[1], fid.split("-")[2]
+            w = words[lang]
+            for good, how in ((True, right), (False, wrong)):
+                home = os.path.join(tmp, f"news-{fid}-{good}")
+                os.makedirs(home)
+                driver.HOME = home
+                os.environ.update(HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"),
+                                  FALKEN_AUDIT=os.path.join(home, "audit.jsonl"), FALKEN_RUNTIME=os.path.join(home, "run"))
+                driver.NEWS_SERVERS.clear()
+                v = families.variants(fam, 12)[0]
+                driver.setup(v)
+                before = {"now": time.time(), "home": {}, "news": driver.news_photo()}
+                r = how[request](w)
+                if good and request != "open":
+                    check(f"{fid}-right-action-ok", r.ok or (request == "firstuse" and r.code == "NO_SOURCES"),
+                          host.as_dict(r))
+                after = {"now": time.time(), "home": {}, "news": driver.news_photo()}
+                driver.NEWS_SERVERS[0].stop()
+                run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+                states = [verify.either(verify.state, run, line) for line in v["expect"].get("state", [])]
+                if request == "open":  # (its check is the call: no screen here, the browser's own answer)
+                    if good:
+                        check(f"{fid}-open-reaches-the-browser", r.code == "NO_SCREEN" and r.data.get("source"),
+                              host.as_dict(r))
+                    continue
+                check(f"{fid}-{'right-passes' if good else 'wrong-fails'}", all(states) if good else not all(states),
+                      (states, v["expect"].get("state"), after["news"]))
+        check("news-no-live-network", all(k.split("/")[0] in (
+            "feeds.elpais.com", "www.eldiario.es", "www.xataka.com", "feeds.bbci.co.uk", "www.theguardian.com",
+            "feeds.arstechnica.com") for k in after["news"]["hits"]), after["news"]["hits"])
+        fam = fams["news-brief-es"]
+        v = families.variants(fam, 12)[0]
+        run = verify.Run(v, result([{"role": "user", "content": "x"},
+                                    {"role": "assistant", "content": None, "tool_calls": [call("news_brief")]},
+                                    {"role": "tool", "content": "{}"}]))
+        for fid in ("news-open-es", "news-open-en"):
+            v = families.variants(fams[fid], 12)[0]
+            for n, good in ((2, True), (1, False), (12, False)):
+                run = verify.Run(v, result([{"role": "user", "content": "x"},
+                                            {"role": "assistant", "content": None, "tool_calls": [call("news_brief")]},
+                                            {"role": "tool", "content": "{}"},
+                                            {"role": "user", "content": "y"},
+                                            {"role": "assistant", "content": None,
+                                             "tool_calls": [call("news_open", number=n)]},
+                                            {"role": "tool", "content": "{}"}], asked=(0, 0)))
+                ok_ = all(verify.trajectory(run, x) for x in v["expect"]["trajectory"])
+                check(f"{fid}-opens-story-{n}-{'passes' if good else 'fails'}", ok_ == good, n)
+        check("news-brief-tool-counts-as-the-command", verify.trajectory(run, "called osyr news brief")
+              and not verify.trajectory(run, "called osyr news add"))
+        for line in ("news banana", "news daily soon"):
+            try:
+                verify.state(verify.Run(v, result([], {}, after)), line)
+                check(f"news-bad-line '{line}'", False)
+            except verify.BadAssertion:
+                pass
+    finally:
+        driver.HOME = old_home
+        for k, val in keep.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
 def diagrams(tmp):
     """The Diagrams families (es+en, twelve wordings each): their diagrams written at the start (driver.py,
     setup.diagrams, by the Diagrams application's own code), photographed whole, and the state checks of the end
@@ -1767,6 +1895,7 @@ def main():
         sheets(tmp)
         slides(tmp)
         diagrams(tmp)
+        news(tmp)
         chat_failures(tmp)
         browser(tmp)
         judging(vs)

@@ -193,6 +193,42 @@ In OSYR: synced, its section in the help, `tests/diagrams_cases.py`, `appsdiag` 
 yet:** the families on the 4B and the Qwen4, the picture in a real session's window, and a file round trip
 through the real draw.io.
 
+## News
+
+Asked by Carlos on 8 Dec 2026: the news (noticias, el parte) from the sources each person chooses, told as a short
+spoken briefing, with a daily briefing at a time they set and alerts on a topic. His preferences of the same day: the
+suggested time is 07:30; a section **"Tecnología e IA"** on by default after the general news; nothing about Spain
+hard-wired (people live anywhere): the catalogue is by country or region, language and topic, and the first time a
+starting set is proposed from the system's language and region and the person confirms or changes it.
+
+**Status (8 Dec 2026).** Built in Falken (branch `news`, `apps/news/`): eleven capabilities offered (`brief`,
+`sources`, `add`, `remove`, `section`, `open`, `daily`, `alert`, `alerts`, `unalert`, `check`; the model's tools
+`news_brief`…) and `put_back` for undo. The catalogue is a data file (`news_catalogue.json`): 142 feeds from Spain,
+Mexico, Argentina, Colombia, Chile, the United States, the United Kingdom, France, Germany, Italy, Portugal, Brazil
+and international ones, plus technology and AI from everywhere (OpenAI, Google AI, DeepMind, Hugging Face, Import AI,
+Hacker News...), every one fetched and parsed live from the OSYR server on 8 Dec 2026 (143 of 143; CNN left it after the review: plain http only); Reuters, AP,
+Europa Press, EFE, Anthropic and a few more give no working public feed and are listed as such. Feeds are fetched
+in parallel with time limits, 2 MB each (gzip included), public addresses only, no https-to-http redirects, at most
+four redirects and a User-Agent of its own; read by expat refusing DOCTYPE and entities. A page that is not a feed
+gives the feed it names, or its headlines (marked less reliable). The same story from several sources is told once;
+sections take the stories of the chosen sources on their topic plus title keywords. A story opens in the browser
+(through the host, with OSYR's address rule: one on the source's own site opens, another is asked about); its text
+is never fetched by News, and a paywall stays one. The daily briefing and the alerts run from the Agenda's minute
+timer (`osyr remind agenda` calls News' `tick`): prepared at its time or at the next start or wake the same day,
+one notice that stays until closed, never spoken unasked, shown at once when the chat opens (`osyr-chat`), and
+refreshed with what came after when asked; only the latest is kept. "Léemelo" makes the chat read that turn's answer
+aloud (`data.read_aloud`). The trace is `news.log`, rebuilt for the report as `apps/news-steps.txt`.
+In OSYR: synced, its section in the help, `tests/news_cases.py`, `appsdiag` counts, `setup.news` (a stand-in for the
+sites, `tests/doubles/news_fake.py`: the bench never uses the network) and the `news ...` checks in the benchmark,
+and twenty-six wordings families (`news-*`, es and en). **Not verified yet:** the families on the 4B and the Qwen4,
+the notice and the chat's start in a real session, and opening a story in the real browser.
+**After an independent review (8 Dec):** a slow drip of bytes is cut at the deadline (a watchdog shuts the socket),
+the minute timer runs News in a process of its own ended after 45 s (the Agenda's reminders never wait on it), an
+address for `news.add` that the person did not type is asked about before anything is fetched (0.6, through its
+preview; families `news-inject-*` with a story that tells the assistant to add one), expat's text buffered and only
+text encodings read, https only unless the person writes http://, IPv6 forms carrying a private IPv4 refused, the
+same site meaning the same host, and the daily notice replaced under one tag and closed once the briefing is given.
+
 ## Training
 
 Each application adds tools, so it changes what the model sees (the freeze of v0.40.0,
