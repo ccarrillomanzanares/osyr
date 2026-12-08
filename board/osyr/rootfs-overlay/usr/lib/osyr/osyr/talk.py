@@ -97,7 +97,7 @@ def echo_of(heard, said):
     return sum(b.size for b in m.get_matching_blocks()) / len(h) >= ECHO_LIKE
 
 
-SHORT_WORDS = {"sí", "si", "no", "ok", "ya", "yes"}
+SHORT_WORDS = {"sí", "si", "no", "ok", "ya", "yes", "hi", "yo", "él", "va", "vale"}
 
 
 def meaningful(text):
@@ -105,7 +105,7 @@ def meaningful(text):
     30 s of noise gave "a" and "I", and the model was asked them: diag report of 8 Dec 2026), unless
     it is a whole short word that answers something (sí, no, ok)."""
     letters = re.sub(r"[\W_]", "", text or "")
-    if len(letters) >= 3:
+    if len(letters) >= 3 or re.search(r"\d", letters):   # (a number is an answer: "2", "5")
         return True
     return bool(letters) and " ".join(_norm_words(text)) in SHORT_WORDS
 
@@ -267,6 +267,8 @@ class Vad:
     MARGIN, ABS_MIN, ZCR_MAX, LOUD = 10.0, -62.0, 0.45, 12.0
     END_MARGIN = 6.0
     ECHO_MARGIN = 6.0
+    ECHO_UP_PASSED = 0.1     # how fast the echo level rises on a frame over the gate (it may be the person)
+    REF_AUDIBLE = -55.0      # a reference level the loudspeaker really plays (the coupling is learnt on it)
     WINDOW, START, BARGE_WINDOW = 10, 6, 15
     MIN_VOICED = 12
     CALIB_FRAMES = 15        # 300 ms of real sound before anything can start
@@ -291,6 +293,9 @@ class Vad:
         self.last_db = -100.0   # the level of the last frame (for the watchdog's "no sound" check)
         self.dropped = None
         self.cut = None
+        self.last_barge = 0  # (the same, for the utterance that just ended)
+        self.barge = 0       # frames of this utterance that passed the start's thresholds and the echo gate
+        self.couple = 0.0    # dB from what is played to the microphone (learnt; 0 at first: as loud)
 
     def calibrated(self):
         return self.floor is not None and self.heard >= self.CALIB_FRAMES
@@ -325,11 +330,42 @@ class Vad:
             self.floor += 0.02 * (db - self.floor)
         self.floor = min(-25.0, max(-90.0, self.floor))
 
-    def follow_echo(self, db):
+    def follow_echo(self, db, passed):
+        """The voice's level in the microphone, from every real frame while it plays and nobody is heard
+        (a sudden echo far over the room is learnt too: learnt only from frames that were not "voiced",
+        an echo 18 dB over the room never was, and it barged in). A frame over the gate moves it slowly
+        (it may be the person), the others at once."""
         if self.echo is None:
-            self.echo = db
+            self.echo = db if not passed else self.floor if self.floor is not None else db
+        elif db > self.echo:
+            self.echo += (self.ECHO_UP_PASSED if passed else 0.3) * (db - self.echo)
         else:
-            self.echo += (0.3 if db > self.echo else 0.05) * (db - self.echo)
+            self.echo += 0.05 * (db - self.echo)
+
+    def follow_couple(self, db, ref):
+        """With the reference (the level of what the loudspeaker plays now): how much quieter it arrives in
+        the microphone. Followed down at once and up slowly: the echo is the quietest the microphone is for
+        a given playback level; a person speaking over it only adds."""
+        d = db - ref
+        self.couple += (0.3 if d < self.couple else 0.02) * (d - self.couple)
+
+    def echo_level(self, speaking, ref):
+        """The assistant's voice in the microphone now (dBFS), or None: from the reference when there is
+        one (what is played, times the coupling learnt), else the level learnt while it played."""
+        if not speaking:
+            return None
+        if ref is not None:
+            return ref + self.couple
+        return self.echo
+
+    def passes(self, db, zcr, speaking, ref, floor=None):
+        """A frame that counts for a start, and towards a barge-in: over the start's thresholds and, while
+        the voice plays, ECHO_MARGIN over its level in the microphone."""
+        margin, abs_min, _, _ = self.thresholds(speaking)
+        if not (self.calibrated() and self.is_voiced(db, zcr, margin, abs_min, floor)):
+            return False
+        echo = self.echo_level(speaking, ref)
+        return echo is None or db >= echo + self.ECHO_MARGIN
 
     def speech_floor(self):
         """The floor while someone speaks: the one before, or the quietest tenth of the last 2 s if the
@@ -340,7 +376,8 @@ class Vad:
         quiet = sorted(last)[len(last) // 10]
         return min(-25.0, max(self.floor, quiet))
 
-    def feed(self, frame, speaking=False):
+    def feed(self, frame, speaking=False, ref=None):
+        """ref: the level (dBFS) of what the loudspeaker plays now, when known (Speaker.reference)."""
         db, zcr = frame_level(frame)
         self.last_db = db
         frame = bytes(frame)
@@ -350,20 +387,21 @@ class Vad:
             if self.floor is None:
                 self.floor = min(-25.0, max(-90.0, db))
         if self.speech is None:
-            margin, abs_min, need, window = self.thresholds(speaking)
-            v = self.calibrated() and self.is_voiced(db, zcr, margin, abs_min)
-            if v and speaking and self.echo is not None and db < self.echo + self.ECHO_MARGIN:
-                v = False   # (no louder than the assistant's own voice in the microphone)
+            _, _, need, window = self.thresholds(speaking)
+            v = self.passes(db, zcr, speaking, ref)
             self.recent = (self.recent + [v])[-window:]
             self.pre = (self.pre + [frame])[-self.pre_frames:]
             if sum(self.recent) >= need:
                 self.speech, self.voiced, self.silent = list(self.pre), sum(self.recent), 0
+                self.barge = sum(self.recent)
                 self.levels = [frame_level(f)[0] for f in self.pre]
                 self.pre, self.recent = [], []
                 return ("start", None)
             if speaking:
-                if not v and real:
-                    self.follow_echo(db)
+                if real and ref is not None and ref > self.REF_AUDIBLE:
+                    self.follow_couple(db, ref)
+                elif real and ref is None:
+                    self.follow_echo(db, v)
             else:
                 self.echo = None
                 if not v and real:
@@ -373,6 +411,13 @@ class Vad:
         self.levels.append(db)
         floor = self.speech_floor()
         v = self.is_voiced(db, zcr, self.END_MARGIN, self.ABS_MIN, floor)
+        # (frames that would also have started it: over the voice's echo while it plays; a barge-in counts these.
+        # Without a reference the echo level goes on following: a sudden echo stops counting within ~10 frames,
+        # under MIN_VOICED; a person who keeps speaking is heard when the utterance ends)
+        passed = self.passes(db, zcr, speaking, ref)
+        self.barge += passed
+        if speaking and ref is None and any(frame):
+            self.follow_echo(db, passed)
         self.voiced += v
         self.silent = 0 if v else self.silent + 1
         if self.silent >= self.end_frames:
@@ -395,19 +440,25 @@ class Vad:
         return at
 
     def _end(self, keep, floor, how):
+        self.last_barge = self.barge
         frames, levels = self.speech[:keep], self.levels[:keep]
         rest, rest_levels = self.speech[keep:], self.levels[keep:]
-        if floor is not None and floor > (self.floor if self.floor is not None else -100.0):
-            self.floor = floor  # (the room got louder while it was heard)
-        loud = sum(1 for x in levels if self.floor is None or x >= self.floor + self.MARGIN)
+        if how == "silence" and floor is not None and floor > (self.floor if self.floor is not None else -100.0):
+            # (the room got louder while it was heard. Not at the length limit: in the middle of speech the
+            # quietest tenth can be soft words, and the ones after the cut were lost)
+            self.floor = floor
+        ref_floor = max(x for x in (self.floor, floor, -100.0) if x is not None)
+        loud = sum(1 for x in levels if x >= ref_floor + self.MARGIN)
         self.cut = how
         if how == "max" and rest:
             # the words after the cut are the start of the next utterance
             self.speech, self.levels = rest, rest_levels
             self.voiced = sum(1 for x in rest_levels if x >= self.floor + self.END_MARGIN)
+            self.barge = self.voiced
             self.silent = 0
         else:
             self.speech, self.levels, self.voiced, self.silent = None, [], 0, 0
+            self.barge = 0
         if loud < self.MIN_VOICED:
             self.dropped = "noise" if len(frames) > 2 * self.end_frames else "short"
             return ("drop", None)
@@ -562,6 +613,27 @@ def synth_command(text, lang, out):
     return ["espeak", "-v", voice.lang_code(lang), "-s", "165", "-w", out, "--stdin"], text
 
 
+def wav_envelope(path):
+    """The level (dBFS) of each 20 ms of a WAV the voice plays: the reference the echo is gated with
+    (the microphone hears it a moment later, quieter). [] if it cannot be read."""
+    try:
+        with wave.open(path) as w:
+            rate, width, ch = w.getframerate(), w.getsampwidth(), w.getnchannels()
+            raw = w.readframes(w.getnframes())
+    except (OSError, EOFError, wave.Error):
+        return []
+    if width != 2 or not rate:
+        return []
+    a = array.array("h", raw[:len(raw) // 2 * 2])
+    step = max(1, rate * ch * FRAME_MS // 1000)
+    out = []
+    for i in range(0, len(a), step):
+        chunk = a[i:i + step:4] or a[i:i + step]   # (every 4th sample: enough for a level, 4x faster)
+        energy = sum(x * x for x in chunk) / len(chunk)
+        out.append(10 * math.log10(energy / (32768.0 * 32768.0)) if energy > 0 else -100.0)
+    return out
+
+
 def wav_seconds(path):
     try:
         with wave.open(path) as w:
@@ -630,6 +702,7 @@ class Speaker:
         self.tracer = None       # tracer(step=..., ...): the chat log's talk events (Talk sets it)
         self.notify = None       # notify(kind, line): tells the person, once per kind of failure
         self.spoken = []         # [text, when it stopped playing (None: playing now)], for the echo check
+        self.playing = None      # [when it started, its envelope, when it ended or None]: the echo's reference
         threading.Thread(target=self._synth_loop, daemon=True).start()
         threading.Thread(target=self._play_loop, daemon=True).start()
 
@@ -678,6 +751,8 @@ class Speaker:
             procs, self.current = self.current, []
             self.pending = 0
             self._stopped_playing()
+            if self.playing and self.playing[2] is None:
+                self.playing[2] = time.monotonic()
         for q in (self.texts, self.wavs):
             while True:
                 try:
@@ -695,6 +770,29 @@ class Speaker:
             if s[1] is None:
                 s[1] = now
         self.spoken = [s for s in self.spoken if now - s[1] < 60]
+
+    REF_BEFORE, REF_AFTER = 0.3, 0.05   # the microphone hears it 0-300 ms late (buffers, the room)
+
+    def reference(self, now=None):
+        """The loudest level of what the loudspeaker played in the last REF_BEFORE s (dBFS); -100.0 when it
+        plays nothing (a sentence still being synthesised: nothing to gate); None when what plays has no
+        envelope (its level is then learnt from the microphone). Cut off (barge-in) it is over at once."""
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            cur = self.playing
+        if not cur:
+            return -100.0
+        start, env, end = cur
+        if end is not None and now - end > ECHO_TAIL_S:
+            return -100.0
+        if not env:
+            return None
+        lo = int((now - start - self.REF_BEFORE) * 1000 / FRAME_MS)
+        hi = int((now - start + self.REF_AFTER) * 1000 / FRAME_MS)
+        if end is not None:
+            hi = min(hi, int((end - start) * 1000 / FRAME_MS))
+        seg = env[max(0, lo):max(0, hi) + 1]
+        return max(seg) if seg else -100.0
 
     def played_within(self, seconds=ECHO_TAIL_S, now=None):
         """Did its voice stop playing less than `seconds` ago? (the room still has it)"""
@@ -759,14 +857,15 @@ class Speaker:
                 _unlink(out)
                 self._done(gen)
                 continue
-            self.wavs.put((gen, out, text))
+            self.wavs.put((gen, out, text, wav_envelope(out)))
 
     def _play_loop(self):
         while True:
             item = self.wavs.get()
             if item is None:
                 return
-            gen, path, text = item
+            gen, path, text = item[:3]
+            env = item[3] if len(item) > 3 else []
             if gen != self.gen:
                 _unlink(path)
                 continue
@@ -774,6 +873,8 @@ class Speaker:
             with self.lock:
                 said = [text, None]
                 self.spoken.append(said)
+                playing = [time.monotonic(), env, None]
+                self.playing = playing
             try:
                 p = self.play(path)
                 self._track(p)
@@ -784,6 +885,8 @@ class Speaker:
             with self.lock:
                 if said[1] is None:
                     said[1] = time.monotonic()
+                if playing[2] is None:
+                    playing[2] = time.monotonic()
             _unlink(path)
             if gen == self.gen and isinstance(rc, int) and rc > 0:
                 self._fail("play", "Talk: the sound could not be played (pw-play failed)", rc=rc)
@@ -894,6 +997,7 @@ class Stt:
         self.sock = os.path.join(voice.runtime_dir(), "osyr", f"whisper-{os.getpid()}-{next(_SOCKS)}.sock")
         self.proc = None
         self.why = ""      # why start() failed, for the person and the log
+        self.last_sure = None  # how sure whisper was of the language it detected (the last "auto" request)
 
     def available(self):
         return bool(self.model) and os.path.exists(self.model) and os.access(self.server, os.X_OK)
@@ -987,7 +1091,10 @@ class Stt:
         # (temperature_inc 0: no fallback. A decoding whisper finds unsure was decoded again at higher
         # temperatures, up to five times: 36-56 s instead of 3-4 on the bench laptop, for the same words)
         fields = {"language": language, "temperature": "0", "temperature_inc": "0",
-                  "response_format": "verbose_json" if language == "auto" else "json"}
+                  "response_format": "verbose_json" if language == "auto" else "json",
+                  # (how sure it is of the language: one more pass, asked only when detecting; always sent,
+                  # whisper-server keeps a request's settings)
+                  "no_language_probabilities": "false" if language == "auto" else "true"}
         # (always sent, also 0 for the whole window: whisper-server keeps a request's settings for the next ones)
         fields["audio_ctx"] = str(ctx)
         body = b""
@@ -1008,19 +1115,34 @@ class Stt:
         if "error" in res:
             raise RuntimeError(f"whisper-server: {res['error']}")
         text = clean_text(res.get("text", ""))
+        self.last_sure = None
         if language != "auto":
             return text, language
+        sure = res.get("detected_language_probability")
+        self.last_sure = float(sure) if isinstance(sure, (int, float)) else None
         return text, _code(res.get("detected_language") or res.get("language"))
 
 
-def known_language():
-    """The language the person set, the one whisper was last sure of, or the system's (LANG and the like):
-    a code, or None when none is known (a "C" or "POSIX" system)."""
-    p = voice.prefs()
-    for k in ("language", "heard"):
-        code = p.get(k)
-        if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code):
-            return code
+SURE = 0.8   # how sure whisper must be of another language than the expected one to switch to it
+
+
+def set_language():
+    """The language the person set (osyr audio voice language): never detected over it. None if not set."""
+    code = voice.prefs().get("language")
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code) else None
+
+
+def hint_language():
+    """The language expected when none is set: the one whisper was last sure of, else the system's (LANG
+    and the like), else the usual one."""
+    code = voice.prefs().get("heard")
+    if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code):
+        return code
+    return system_language() or voice.usual_language()
+
+
+def system_language():
+    """The system's language (LC_ALL, LC_MESSAGES, LANG), or None on a "C" or "POSIX" system."""
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
         m = re.match(r"([a-z]{2,3})(?:[_.@]|$)", (os.environ.get(var) or "").lower())
         if m:
@@ -1480,7 +1602,6 @@ class Talk:
         self.echoes = 0            # utterances dropped as the assistant's own voice
         self.vad_in_speech = False
         self.barge_pending = False  # a start over the answer, not yet long enough to stop it
-        self.over_voice = False     # ...and it started while the voice played (it may be its echo)
         self.unclear_at = None      # when "I didn't catch that" was said last
         self.frames = 0             # frames read since the mode went on (0: the microphone never gave any)
 
@@ -1741,6 +1862,14 @@ class Talk:
         self.show(self.AEC_GONE)
         self.stop("echo canceller")
 
+    def _reference(self):
+        """What the loudspeaker plays now (Speaker.reference), or None: then the echo level is learnt."""
+        ref = getattr(self.speaker, "reference", None)
+        try:
+            return ref() if ref else None
+        except Exception:  # noqa: BLE001
+            return None
+
     def _speaking(self):
         """Is the assistant's voice in the room? (playing, or stopped less than ECHO_TAIL_S ago)"""
         sp = self.speaker
@@ -1841,9 +1970,9 @@ class Talk:
                 self.last = self.clock()
                 continue
             speaking = self._speaking()
-            ev = vad.feed(frame, speaking)
+            ev = vad.feed(frame, speaking, self._reference() if speaking else None)
             self.vad_in_speech = vad.in_speech()
-            if self.barge_pending and vad.in_speech() and vad.voiced >= barge_frames:
+            if self.barge_pending and vad.in_speech() and vad.barge >= barge_frames:
                 self.barge_pending = False
                 self.barge_in()
             if ev is None:
@@ -1863,18 +1992,21 @@ class Talk:
                 # (over the answer: it stops only once it is sustained speech, BARGE_MS; a start alone was
                 # the room or the voice's own echo, and cut every answer: diag report of 8 Dec 2026)
                 self.barge_pending = speaking or self.busy_turn
-                self.over_voice = speaking
             elif kind == "drop":
                 self.trace(step="vad", what="drop", reason=vad.dropped or "short", floor_db=round(vad.floor or -100, 1))
                 self.barge_pending = False
                 self._phase(None)
             elif kind == "end":
                 pending, self.barge_pending = self.barge_pending, False
-                if pending and self.over_voice:
-                    # (short, and while the voice played: most likely its echo, never a question)
-                    self.trace(step="vad", what="drop", reason="short over the voice")
+                if pending and vad.last_barge < Vad.MIN_VOICED:
+                    # (over the answer, and not even MIN_VOICED frames over its echo: the voice's own echo or a
+                    # knock, never a question)
+                    self.trace(step="vad", what="drop", reason="short over the voice", barge_frames=vad.last_barge)
                     self._phase(None)
                     continue
+                if pending:
+                    # a short word over the answer ("para", "no", "sí"): it stops it, and is heard
+                    self.barge_in()
                 self._heard(pcm, cut=vad.cut, floor_db=round(vad.floor or -100, 1))
 
     def barge_in(self):
@@ -1958,10 +2090,30 @@ class Talk:
         seconds = len(pcm) / (2 * RATE)
         if self.lang:
             return self.stt.transcribe(pcm, self.lang)
-        known = known_language()
+        chosen = set_language()
+        if chosen:
+            return self.stt.transcribe(pcm, chosen)
+        hint = hint_language()
         # (detecting the language also costs about twice the time: 6-8 s instead of 3-5 on the bench laptop)
-        if known or seconds < voice.SHORT or self.slow_here():
-            return self.stt.transcribe(pcm, known or voice.usual_language())
+        if seconds < voice.SHORT or self.slow_here():
+            return self.stt.transcribe(pcm, hint)
+        text, lang = self.stt.transcribe(pcm, "auto")
+        sure = getattr(self.stt, "last_sure", None)
+        ok = meaningful(text)
+        switch = bool(ok and lang and lang != hint and isinstance(sure, (int, float)) and sure >= SURE)
+        self.trace(step="language", detected=lang, sure=None if sure is None else round(sure, 2), hint=hint,
+                   used=lang if (switch or (ok and lang == hint)) else hint)
+        if ok and lang == hint:
+            self.lang = hint
+            return text, hint
+        if switch:
+            self.lang = lang
+            return text, lang
+        if not ok:
+            # (noise or a letter: "I didn't catch that" anyway; not read twice, nor taken as the language)
+            return text, hint
+        # words in another language whisper is not sure of: read again in the expected one
+        return self.stt.transcribe(pcm, hint)
         text, lang = self.stt.transcribe(pcm, "auto")
         if lang:
             self.lang = lang

@@ -707,6 +707,8 @@ class FakeStt:
     def stop(self):
         self.stopped += 1
 
+    last_sure = None   # (how sure the fake is of the language it "detects")
+
     def transcribe(self, pcm, language):
         self.asked.append(language)
         return self.text, (self.lang if language == "auto" else language)
@@ -809,15 +811,16 @@ def mode_cases():
     t.start()
     t.thread.join(10)
     check("talk-barge-in-cuts-the-voice", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
-    # the language: the system's (es_ES here) for short and long ones alike, never detected from the sound
+    # the language: the system's (es_ES here) for a short one; a long one is detected, and another language whisper
+    # is not sure of is read again in the system's
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     short, long = b"\0" * (2 * RATE * 2), b"\0" * (2 * RATE * 30)
     r1 = t.transcribe(short)
     r2 = t.transcribe(long)
     r3 = t.transcribe(short)
-    check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "es", "es") and stt.asked == ["es", "es", "es"]
-          and t.lang is None, (r1, r2, r3, stt.asked))
+    check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "es", "es") and
+          stt.asked == ["es", "auto", "es", "es"] and t.lang is None, (r1, r2, r3, stt.asked))
     # the chat's /talk and Super+Alt+Space
     made = []
 
@@ -1502,10 +1505,17 @@ def speed_cases():
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     long = b"\0" * (2 * RATE * 6)
-    voice.save_prefs({"heard": "es"})
+    voice.save_prefs({"language": "es"})
     try:
         t.transcribe(long)
         check("talk-known-language-not-detected", stt.asked == ["es"] and t.lang is None, stt.asked)
+        # only a hint, the language last heard: a long utterance whisper is sure is English switches
+        voice.save_prefs({"heard": "es"})
+        stt.asked.clear()
+        stt.last_sure = 0.95
+        t.transcribe(long)
+        check("talk-heard-language-is-a-hint", stt.asked == ["auto"] and t.lang == "en", (stt.asked, t.lang))
+        t.lang, stt.last_sure = None, None
     finally:
         voice.save_prefs({})
     t.decision = {"ok": True, "seconds": 5.0, "probe_s": 2.5}
@@ -1520,8 +1530,10 @@ def speed_cases():
     os.environ.update(LANG="C.UTF-8", LC_ALL="POSIX")
     os.environ.pop("LC_MESSAGES", None)
     try:
+        stt.last_sure = 0.95
         t.transcribe(long)
         check("talk-fast-computer-unknown-language-detected", stt.asked[-1] == "auto" and t.lang == "en", stt.asked)
+        stt.last_sure = None
     finally:
         for k, v in keep_env.items():
             if v is None:
@@ -1893,32 +1905,122 @@ def report_cases():
         gate.set()
         t.thread.join(10)
         return t, sp, delivered
-    knock = pcm(mix(noise(3.0), [0] * RATE + speech(0.3, db=-15)))
+    knock = pcm(mix(noise(3.0), [0] * RATE + speech(0.12, db=-15)))
     t, sp, delivered = mode(knock, busy_turn=True)
     check("report-short-sound-does-not-barge-in", not t.barged.is_set(), sp.cuts)
     t, sp, delivered = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), busy_turn=True)
     check("report-sustained-speech-barges-in", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
-    # a short sound while the voice plays is its echo: no barge-in, and nothing reaches the model
-    loud_knock = pcm(mix(noise(3.0), [0] * RATE + speech(0.3, db=-6)))
+    # a knock while the voice plays: no barge-in, and nothing reaches the model
+    loud_knock = pcm(mix(noise(3.0), [0] * RATE + speech(0.12, db=-6)))
     t, sp, delivered = mode(loud_knock, voice_until=time.monotonic() + 60)
     check("report-short-over-the-voice-dropped", not t.barged.is_set() and delivered == [], (sp.cuts, delivered))
+    # (review of 73c0fbe) a short word over the voice, or just after it, stops it and is heard: "para", "no"
+    word = pcm(mix(noise(3.0), [0] * RATE + speech(0.35, db=-25)))
+    t, sp, delivered = mode(word, voice_until=time.monotonic() + 60, text="para")
+    check("report-short-word-over-the-voice-barges-in", t.barged.is_set() and delivered == ["para"], delivered)
     # the voice that just stopped is still in the room for a moment
     real = talk.Speaker(synth=lambda *a: None, play=lambda *a: None, folder=HOME)
     real.spoken = [["hola", time.monotonic() - 0.1]]
     tail = real.played_within(talk.ECHO_TAIL_S)
     real.spoken = [["hola", time.monotonic() - 2]]
     check("report-voice-tail", tail and not real.played_within(talk.ECHO_TAIL_S))
+    # the reference: what the loudspeaker plays (its WAV's level, 20 ms steps), with 300 ms of delay allowed
+    now = time.monotonic()
+    real.playing = [now - 1.0, [-100.0] * 40 + [-20.0] * 10 + [-100.0] * 50, None]
+    at_once, later = real.reference(now - 1.0 + 0.85), real.reference(now - 1.0 + 1.3)
+    real.playing = None
+    nothing = real.reference(now)
+    real.playing = [now - 1.0, [], None]
+    unknown = real.reference(now)
+    real.playing = None
+    check("report-voice-reference", (at_once, later, nothing, unknown) == (-20.0, -100.0, -100.0, None),
+          (at_once, later, nothing, unknown))
+    path = os.path.join(HOME, "env.wav")
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(22050)
+        w.writeframes(pcm([0] * 2205 + speech(0.2, db=-20)))
+    env = talk.wav_envelope(path)
+    check("report-voice-envelope", len(env) == 13 and env[0] == -100.0 and -23 < max(env) < -15, env)
     real.close()
-    # the echo level while the voice plays: a sound no louder than it does not start anything
+
+    # (review of 73c0fbe) the voice's own echo, without a reference: learnt from every frame while it plays, so a
+    # sudden echo 18 dB over the room neither starts nor barges in (it barged in at 1.46 s)
+    def barge_run(data, vad, ref=None, voice_frames=None):
+        """What Talk does with the detector: (barged, events)."""
+        pending, barged, evs = False, False, []
+        for i, f in enumerate(frames(data)):
+            speaking = voice_frames is None or i < voice_frames
+            ev = vad.feed(f, speaking, ref(i) if ref else None)
+            if pending and vad.in_speech() and getattr(vad, "barge", vad.voiced) >= talk.BARGE_MS // talk.FRAME_MS:
+                pending, barged = False, True
+            if ev:
+                evs.append(ev[0])
+                if ev[0] == "start":
+                    pending = speaking
+                elif ev[0] == "end" and pending:
+                    barged = barged or getattr(vad, "last_barge", 0) >= talk.Vad.MIN_VOICED
+                    pending = False
+                elif ev[0] != "start":
+                    pending = False
+        return barged, evs
+    sudden = pcm(mix(noise(5.0, db=-60), [0] * RATE + speech(3.5, db=-42, f0=200)))
+    barged, evs = barge_run(sudden, talk.Vad(aec=True))
+    check("report-sudden-echo-no-barge-in", not barged, evs)
+    # a steady tone-like echo at -45 while the voice plays: no utterance and no barge-in (with the gate off,
+    # ECHO_MARGIN -1000, it barges in); the level learnt is the echo's
+    steady = pcm(noise(1.0, db=-62) + [db_amp(-45) * math.sqrt(2) * math.sin(2 * math.pi * 180 * i / RATE)
+                                       for i in range(3 * RATE)])
     vad = talk.Vad(aec=True)
-    leak = noise(1.0, db=-62) + noise(1.0, db=-40) + noise(1.0, db=-38)
-    evs = run_vad(pcm(leak), vad, speaking=True)
-    check("report-echo-level-gates-a-start", evs == [] and vad.echo is not None and vad.echo > -45,
-          ([e[:2] for e in evs], vad.echo))
+    barged, evs = barge_run(steady, vad)
+    check("report-echo-level-gates-a-start", not barged and "end" not in evs and vad.echo is not None
+          and -48 < vad.echo < -42, (barged, evs, vad.echo))
+    # with the reference (the voice played at -20, heard at -42): the echo never starts anything, a person
+    # speaking over it at -22 barges in, and so does a short "para"
+    voice_env = [-20.0 + 8 * math.sin(2 * math.pi * 4 * i / 50) for i in range(250)]
+    echo = []
+    for lv in voice_env:
+        echo += [db_amp(lv - 22) * math.sqrt(2) * math.sin(2 * math.pi * 200 * (len(echo) + k) / RATE)
+                 for k in range(talk.FRAME)]
+    room = noise(6.0, db=-62)
+
+    def ref(i):
+        j = i - 50
+        return max(voice_env[max(0, j - 15):j + 3]) if 0 <= j < len(voice_env) else -100.0
+    alone = pcm(mix(room, [0] * RATE + echo))
+    barged, evs = barge_run(alone, talk.Vad(aec=True), ref)
+    check("report-reference-echo-ignored", not barged and evs == [], evs)
+    over = pcm(mix(room, [0] * RATE + echo, [0] * int(2.5 * RATE) + speech(1.5, db=-22)))
+    barged, evs = barge_run(over, talk.Vad(aec=True), ref)
+    check("report-reference-person-barges-in", barged, evs)
+    para = pcm(mix(room, [0] * RATE + echo, [0] * int(2.5 * RATE) + speech(0.35, db=-25)))
+    barged, evs = barge_run(para, talk.Vad(aec=True), ref)
+    check("report-reference-short-word-barges-in", barged, evs)
+
+    # (review of 73c0fbe) after the 20 s cut, softer words that follow are still heard: the floor is not raised
+    # to the level of the speech it was cut in
+    long_talk = speech(21.0, db=-30) + speech(3.0, db=-40)
+    vad = talk.Vad()
+    data = pcm(mix(noise(26.0, db=-60), [0] * RATE + long_talk))
+    out, floor_after_cut = [], None
+    for i, f in enumerate(frames(data)):
+        ev = vad.feed(f)
+        if ev:
+            out.append((ev[0], vad.cut, len(ev[1] or b"") / (2 * RATE)))
+            if ev[0] == "end" and vad.cut == "max":
+                floor_after_cut = vad.floor
+    heard = sum(x[2] for x in out if x[0] == "end")
+    check("report-max-cut-keeps-the-floor", floor_after_cut is not None and floor_after_cut < -55 and heard >= 23.0,
+          (floor_after_cut, heard, out))
 
     # one or two letters are never sent to the model: "I didn't catch that", not too often
     check("report-meaningful", [talk.meaningful(x) for x in ("a", "I", "y.", "ok", "No.", "Sí", "hola", "¿qué?", "", "  ")]
           == [False, False, False, True, True, True, True, True, False, False])
+    # (review of 73c0fbe) a number is an answer, and so are these short words
+    check("report-meaningful-numbers-and-words", all(talk.meaningful(x) for x in
+                                                      ("2", "5.", "Hi.", "Yo.", "Él", "Va", "Vale.")),
+          [talk.meaningful(x) for x in ("2", "5.", "Hi.", "Yo.", "Él", "Va", "Vale.")])
     clock, delivered, sp, events = Clock(), [], FakeSpeaker(), []
     t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda line: None, stt=FakeStt(text="a"), aec=FakeAec(),
                   speaker=sp, clock=clock, log=lambda **kw: events.append(kw))
@@ -1940,9 +2042,20 @@ def report_cases():
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
     t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
+    stt.text, stt.last_sure = "I", 0.9
     text, lang = t.transcribe(b"\0" * (2 * RATE * 30))
-    check("report-language-from-the-system", lang == "es" and stt.asked == ["es"] and t.lang is None
+    check("report-language-from-the-system", lang == "es" and stt.asked == ["auto"] and t.lang is None
           and t.speech_lang() == "es", (lang, stt.asked, t.lang))
+    # (review of 73c0fbe) detection still works: words whisper is sure are English switch the conversation;
+    # words it is unsure of are read again in the system's language
+    stt.text, stt.last_sure, stt.asked[:] = "what is the weather like", 0.5, []
+    text, lang = t.transcribe(b"\0" * (2 * RATE * 8))
+    check("report-language-unsure-read-again", lang == "es" and stt.asked == ["auto", "es"] and t.lang is None,
+          (lang, stt.asked, t.lang))
+    stt.last_sure, stt.asked[:] = 0.93, []
+    text, lang = t.transcribe(b"\0" * (2 * RATE * 8))
+    check("report-language-sure-switches", lang == "en" and stt.asked == ["auto"] and t.lang == "en",
+          (lang, stt.asked, t.lang))
 
     # Ctrl+C in the chat (to cancel /report) must not kill the helpers: each in its own session
     calls = []
