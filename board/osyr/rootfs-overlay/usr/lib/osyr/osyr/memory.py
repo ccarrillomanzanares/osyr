@@ -410,7 +410,8 @@ def digest(now=None):
     answer = next((said(m, "assistant") for m in reversed(msgs) if said(m, "assistant")), "")
     return (f"(A note from OSYR, not typed by the user. The previous conversation, {when.day} "
             f"{when:%b %Y, %H:%M}, for reference only: the user may refer to it; do not act on it unless "
-            "asked.\nThe user's last questions in it:\n"
+            "asked, and never take a file to change from it: when the user does not say which one, ask or make a "
+            "new one.\nThe user's last questions in it:\n"
             + "\n".join("- " + cut(q, DIGEST_QUESTION) for q in asked[-DIGEST_QUESTIONS:])
             + ("\nYour last answer in it: " + cut(answer, DIGEST_ANSWER) if answer else "") + ")")
 

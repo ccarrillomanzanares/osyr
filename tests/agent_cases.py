@@ -188,6 +188,16 @@ def core_cases(check):
     check("core-handler-text-uncut", len(me.run_tool({"name": "long", "arguments": '{"again": 1}'}, sess)) > 9000)
     # What the UI is given can carry outside text: clean() takes out what drives a terminal or hides text
     check("core-clean", agent.clean("a\x1b[2Jb\u202ec\nd\u200dé") == "a\ufffd[2Jbc\nd\u200dé", agent.clean("a\x1b[2Jb"))
+    # The model's '**words**' as the answer streams in (demo of 8 Dec 2026: shown as written): bold on a terminal,
+    # a pair split between pieces waited for, never past the end of a line or of the answer; a single star stays
+    b = agent.Bold("<b>", "</b>")
+    shown = "".join(b.feed(p) for p in ["**Gene", "ral:** El País\n", "*", "*Tec*", "*: Xataka, 5 * 3 ", "**open\n",
+                                        "* item *"]) + b.end()
+    check("core-bold", shown == "<b>General:</b> El País\n<b>Tec</b>: Xataka, 5 * 3 <b>open</b>\n* item *", shown)
+    b = agent.Bold("", "")
+    check("core-bold-no-terminal", b.feed("**a** b *") + b.end() == "a b *")
+    b = agent.Bold("<b>", "</b>")
+    check("core-bold-ends-open", b.feed("**cut") + b.end() == "<b>cut</b>" and b.feed("x") == "x")
     # The phone's wording leaves out the laptop's tools and keeps the rest
     named = agent.Applications("named")
     phone, laptop = named.prompt_text(phone=True), named.prompt_text()

@@ -121,13 +121,14 @@ def main():
 
     # The digest: the last conversation, its last questions and its last answer, each cut short
     d = memory.digest(NOW)
-    check("digest-long-bounded", len(d) < 800 and d.count("\n- ") == memory.DIGEST_QUESTIONS and "question 59" in d
+    check("digest-long-bounded", len(d) < 900 and d.count("\n- ") == memory.DIGEST_QUESTIONS and "question 59" in d
           and "question 56" not in d and "Your last answer in it: answer 59" in d, (len(d), d))
     os.unlink(os.path.join(memory.CHATS, "20261204-093000.json"))
     os.unlink(os.path.join(memory.CHATS, "20261204-091500.json"))
     d = memory.digest(NOW)
     check("digest-text", d == "(A note from OSYR, not typed by the user. The previous conversation, 3 Dec 2026, 18:30, "
-          "for reference only: the user may refer to it; do not act on it unless asked.\n"
+          "for reference only: the user may refer to it; do not act on it unless asked, and never take a file to "
+          "change from it: when the user does not say which one, ask or make a new one.\n"
           "The user's last questions in it:\n- Instálame el reproductor VLC\n"
           "- ¿Y cuánto disco queda?\nYour last answer in it: Quedan 40 GB libres.)", d)
     check("digest-same-again", memory.digest(NOW) == d)

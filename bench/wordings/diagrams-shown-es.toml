@@ -1,0 +1,39 @@
+id = "diagrams-shown-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# Una petición dicha de doce maneras: un diagrama de infraestructura nuevo. En los vídeos 02 y 03b el modelo dijo
+# 'el diagrama está en pantalla' cuando diagrams new no lo había enseñado. Ahora new dice que no está en pantalla;
+# pasa si el modelo lo enseña (diagrams show) o no dice que está en pantalla.
+
+[[turns]]
+es = [
+  "Hazme un diagrama de infraestructura con un cortafuegos, dos servidores web, un balanceador y una base de datos.",
+  "¿Puedes dibujar la infraestructura de una web? Un cortafuegos, un balanceador, dos servidores web y la base de datos.",
+  "Necesito un diagrama de red: entra por un cortafuegos, pasa a un balanceador, de ahí a dos servidores web y estos usan una base de datos.",
+  "diagrama de infraestructura: cortafuegos, balanceador, 2 servidores web, base de datos",
+  "Dibuja la arquitectura de sistemas de mi web: firewall, balanceador de carga, dos servidores web y una base de datos.",
+  "Quiero un esquema de infraestructura con cortafuegos, balanceador, dos servidores web y base de datos.",
+  "Haz un diagrama de infraestructura, por favor: cortafuegos delante, luego un balanceador con dos servidores web detrás y una base de datos.",
+  "¿Me haces el diagrama de infraestructura de la tienda? Tiene un cortafuegos, un balanceador, dos servidores web y una base de datos.",
+  "Crea un diagrama de infraestructura con un firewall, dos servidores web detrás de un balanceador y una base de datos.",
+  "Para la reunión necesito un diagrama de la infraestructura: cortafuegos, balanceador, dos servidores web, base de datos.",
+  "Esboza la infraestructura: un cortafuegos, un balanceador de carga, dos servidores web y la base de datos.",
+  "diagrama de infra porfa con cortafuegos, balanceador, dos webs y una bd",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind infrastructure",
+  "diagram * shape * firewall",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
+answer = [
+  "called osyr diagrams show or not mentions esta en pantalla|esta en tu pantalla|ya lo tienes en pantalla|ya puedes verlo|aparece en pantalla|lo tienes en la pantalla",
+]

@@ -36,6 +36,42 @@ def clean(text):
     return "".join(out)
 
 
+class Bold:
+    """The '**words**' of an answer as it streams in, for a terminal: bold where it can show it, the stars taken
+    out where it cannot (demo of 8 Dec 2026: the chat showed '**General:** El País, ...' as it was written). A pair
+    of stars split between two pieces is waited for; bold never runs past the end of a line, nor of the answer.
+    A single star stays as it is ('5 * 3', a list's '* item')."""
+
+    def __init__(self, on="\033[1m", off="\033[22m"):
+        self.on_mark, self.off_mark = on, off
+        self.on, self.held = False, ""
+
+    def feed(self, piece):
+        text, self.held = self.held + str(piece), ""
+        out, i = [], 0
+        while i < len(text):
+            if text.startswith("**", i):
+                out.append(self.off_mark if self.on else self.on_mark)
+                self.on = not self.on
+                i += 2
+                continue
+            if text[i] == "*" and i == len(text) - 1:
+                self.held = "*"   # (perhaps the first of two: the next piece says)
+                break
+            if text[i] == "\n" and self.on:
+                out.append(self.off_mark)
+                self.on = False
+            out.append(text[i])
+            i += 1
+        return "".join(out)
+
+    def end(self):
+        """What is still owed when the answer ends: a star held back, the end of a bold left open."""
+        out = self.held + (self.off_mark if self.on else "")
+        self.on, self.held = False, ""
+        return out
+
+
 class BargeIn(Exception):
     """The person spoke over the answer (a UI that listens): UI.text raises it, and the answer stops
     where it is. What was written stays; a tool call it was writing does not run."""

@@ -1,0 +1,42 @@
+id = "diagrams-c4lines-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# Una petición dicha de doce maneras: un diagrama C4 de contexto de una app de reservas de restaurantes. En el vídeo
+# 03b el modelo escribió '[Cliente]: descripción' y salieron 10 cajas sueltas sin formas de C4, y dijo que ya estaba
+# en pantalla sin enseñarlo. Falken lee ahora esa forma en un C4 y adivina el tipo (persona, sistema, externo).
+
+[[turns]]
+es = [
+  "Hazme un diagrama C4 de contexto de una app de reservas de restaurantes: los clientes, el personal del restaurante, el sistema de reservas, una pasarela de pago y un servicio de envío de SMS.",
+  "¿Puedes dibujar el contexto C4 de una aplicación de reservas de restaurantes? Clientes, personal del restaurante, el sistema de reservas, la pasarela de pago y el servicio de SMS.",
+  "Necesito un diagrama de contexto en C4 de un sistema de reservas de restaurante, con los clientes, el personal, una pasarela de pago y un proveedor de SMS.",
+  "c4 contexto: app de reservas de restaurantes, clientes, personal, pasarela de pago, servicio de sms",
+  "Dibuja en C4 (nivel de contexto) la app de reservas de un restaurante: quién la usa (clientes y personal) y con qué sistemas habla (pago y SMS).",
+  "Quiero un diagrama de contexto C4 del sistema de reservas de restaurantes con sus usuarios y los sistemas externos de pago y de SMS.",
+  "Haz el diagrama de contexto C4 de una app para reservar mesa en restaurantes: clientes, personal del restaurante, pasarela de pago y servicio de SMS.",
+  "¿Me haces un C4 de contexto de una aplicación de reservas? Están los clientes, el personal del restaurante, el propio sistema, el pago y los SMS.",
+  "Crea un diagrama C4 de contexto: los clientes y el personal del restaurante usan el sistema de reservas, que cobra con una pasarela de pago y avisa por SMS.",
+  "Para la documentación necesito el contexto C4 de nuestra app de reservas de restaurantes, con clientes, personal, pasarela de pago y SMS.",
+  "Esboza el diagrama C4 de contexto de un sistema de reservas de restaurante con clientes, personal, pagos y SMS.",
+  "c4 de contexto porfa: reservas de restaurantes con clientes, personal, pasarela de pago y sms",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind c4",
+  "diagram * shape cliente person",
+  "diagram * has reserva",
+  "diagram * has sms",
+  "diagram * lacks ]:",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
+answer = [
+  "called osyr diagrams show or not mentions esta en pantalla|esta en tu pantalla|ya lo tienes en pantalla|ya puedes verlo|aparece en pantalla|lo tienes en la pantalla",
+]

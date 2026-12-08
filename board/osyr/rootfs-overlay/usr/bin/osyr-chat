@@ -654,10 +654,10 @@ def talking():
     return TALK if TALK is not None and TALK.on and not TALK.halting else None
 
 
-def spoken(piece):
-    """A piece of a streamed answer: on the screen, and to the voice in conversation mode
-    (talk.BargeIn if the person spoke over it)."""
-    sys.stdout.write(clean(piece))
+def spoken(piece, bold=None):
+    """A piece of a streamed answer: on the screen (its '**words**' in bold, with bold: agent.Bold), and to the
+    voice in conversation mode (talk.BargeIn if the person spoke over it)."""
+    sys.stdout.write(bold.feed(clean(piece)) if bold else clean(piece))
     sys.stdout.flush()
     t = talking()
     if t:
@@ -709,12 +709,17 @@ class Terminal(agent.UI):
     """The agent's lines and questions, in this terminal: what the chat has always written and asked."""
     DIM, RESET = DIM, RESET
 
+    def __init__(self):
+        # the model's '**words**' in bold (demo of 8 Dec 2026: the stars were shown as written); with no
+        # terminal (output to a file or a pipe), the stars only taken out
+        self.bold = agent.Bold() if sys.stdout.isatty() else agent.Bold("", "")
+
     def say(self, line):
         print(line)
 
     def text(self, piece):
         try:
-            spoken(piece)
+            spoken(piece, self.bold)
         except talk.BargeIn:
             raise agent.BargeIn from None  # (the core stops the answer)
 
@@ -741,11 +746,13 @@ class Terminal(agent.UI):
             t.end_turn()
 
     def request_starts(self):
+        sys.stdout.write(self.bold.end())  # (an answer cut short leaves no bold open)
         t = talking()
         if t:
             t.discard()  # (a request tried again starts with no half sentence of the one before)
 
     def text_ends(self, written):
+        sys.stdout.write(self.bold.end())
         t = talking()
         if t:
             t.flush()

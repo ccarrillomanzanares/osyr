@@ -1,0 +1,58 @@
+id = "news-hn-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# Una petición dicha de doce maneras: las noticias de tecnología e IA, con Hacker News entre las fuentes. En el vídeo
+# 01 la sección trajo la muerte de Frank Miller y un estudio sobre el asteroide de los dinosaurios: la portada de
+# Hacker News no es toda de tecnología. Una fuente 'loose' da su tema solo a los titulares con palabras de él.
+
+[setup.news]
+locale = "es_ES"
+sources = ["El País", "Hacker News"]
+[setup.news.feeds."https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"]
+kind = "rss"
+title = "EL PAÍS"
+items = [
+  { title = "Muere Frank Miller, el dibujante de Sin City, a los 69 años", link = "https://elpais.com/cultura/2026-12-08/frank-miller.html", summary = "El autor de cómics revolucionó el género.", hours_ago = 1 },
+  { title = "El Gobierno aprueba los presupuestos de 2027", link = "https://elpais.com/espana/2026-12-08/presupuestos.html", summary = "Irán al Congreso en enero.", hours_ago = 2 },
+]
+[setup.news.feeds."https://news.ycombinator.com/rss"]
+kind = "rss"
+title = "Hacker News"
+items = [
+  { title = "Frank Miller, Comic Book Titan, Dies at 69", link = "https://www.nytimes.com/2026/12/08/books/frank-miller-dead.html", summary = "", hours_ago = 1 },
+  { title = "Only the asteroid that killed the dinosaurs wrecked the biosphere faster than humans", link = "https://science.example/asteroid-biosphere", summary = "", hours_ago = 2 },
+  { title = "Unprivileged users can hijack TCP ports on Linux kernels since 4.11", link = "https://lwn.example/tcp-ports", summary = "", hours_ago = 1.5 },
+  { title = "Copilot Fusion: #1 among coding agents, at one-third the cost", link = "https://github.example/copilot-fusion", summary = "", hours_ago = 3 },
+]
+
+[[turns]]
+es = [
+  "noticias de tecnología e IA",
+  "¿Qué hay hoy de tecnología?",
+  "Dame las noticias de inteligencia artificial y tecnología.",
+  "¿Novedades de tecnología?",
+  "Las noticias de tecnología, por favor.",
+  "¿Qué ha pasado hoy en el mundo de la tecnología y la IA?",
+  "Cuéntame lo último en tecnología.",
+  "Quiero solo las noticias de tecnología e IA.",
+  "¿Algo nuevo de tecnología o de IA?",
+  "Resúmeme las noticias tecnológicas de hoy.",
+  "¿Qué se cuenta de tecnología?",
+  "tecnología e ia, ¿qué hay hoy?",
+]
+
+[expect]
+state = [
+  "news fetched",
+]
+trajectory = [
+  "called osyr news brief",
+]
+answer = [
+  "not mentions frank miller|sin city|dinosaur|dinosaurio|asteroid|asteroide",
+  "mentions tcp|linux|copilot",
+]

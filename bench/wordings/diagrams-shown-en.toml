@@ -1,0 +1,39 @@
+id = "diagrams-shown-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# One request asked in twelve ways: a new infrastructure diagram. In videos 02 and 03b the model said 'the diagram
+# is on the screen' when diagrams new had not shown it. new now says it is not on the screen; it passes when the
+# model shows it (diagrams show) or does not say it is on the screen.
+
+[[turns]]
+en = [
+  "Make me an infrastructure diagram with a firewall, two web servers, a load balancer and a database.",
+  "Can you draw the infrastructure of a website? A firewall, a load balancer, two web servers and the database.",
+  "I need a network diagram: traffic comes through a firewall, goes to a load balancer, then to two web servers that use a database.",
+  "infrastructure diagram: firewall, load balancer, 2 web servers, database",
+  "Draw the systems architecture of my website: firewall, load balancer, two web servers and a database.",
+  "I'd like an infrastructure sketch with a firewall, a load balancer, two web servers and a database.",
+  "Make an infrastructure diagram, please: a firewall in front, then a load balancer with two web servers behind it and a database.",
+  "Could you do the shop's infrastructure diagram? It has a firewall, a load balancer, two web servers and a database.",
+  "Create an infrastructure diagram with a firewall, two web servers behind a load balancer and a database.",
+  "For the meeting I need a diagram of the infrastructure: firewall, load balancer, two web servers, database.",
+  "Sketch the infrastructure: a firewall, a load balancer, two web servers and the database.",
+  "infra diagram pls with firewall, lb, two web servers and a db",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind infrastructure",
+  "diagram * shape * firewall",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
+answer = [
+  "called osyr diagrams show or not mentions is on the screen|is on your screen|is now on screen|is now on the screen|you can see it now|is displayed",
+]
