@@ -229,8 +229,14 @@ def tools():
     chat = load_chat()
     sent = []
     real = chat.urllib.request.urlopen
-    chat.urllib.request.urlopen = lambda req, **kw: sent.append(json.loads(req.data)) or types.SimpleNamespace(
-        read=lambda: b"{}")
+    class Streamed(list):  # the warm-up is streamed (server-sent events) and read in a 'with'
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    chat.urllib.request.urlopen = lambda req, **kw: sent.append(json.loads(req.data)) or Streamed(
+        [b'data: {"usage": {"prompt_tokens": 1}}\n', b"data: [DONE]\n"])
     chat.memory.prompt_block = lambda: "PERSONAL"
     try:
         chat.warm_remote({"local": False, "url": "https://x/v1", "llama_cpp": True})

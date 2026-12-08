@@ -522,10 +522,13 @@ for name in ("system-auth", "login", "sudo"):
     text = open(os.path.join(OVERLAY, "etc", "pam.d", name)).read()
     check(f"pam-{name}-no-nullok", "nullok" not in text, "an empty password would let anyone in")
 sway = open(os.path.join(OVERLAY, "etc", "sway", "config")).read()
-line = next(l for l in sway.splitlines() if "osyr-firstboot" in l)
-check("sway-chat-only-with-the-flag", "firstboot-done" in line and "osyr-chat" in line and "&&" not in line
-      and "${XDG_STATE_HOME:-$HOME/.local/state}" in line and not any(v in line for v in ("$mod", "$term"[:0] or "$mod")),
-      line)
+# the start-up window runs osyr-console (since 8 Dec), which runs the wizard and then the chat only with its flag
+line = next(l for l in sway.splitlines() if l.startswith("exec") and "osyr-console" in l)
+console = open(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-console")).read()
+check("sway-chat-only-with-the-flag", "&&" not in line and "$mod" not in line
+      and "osyr-firstboot" in console and "firstboot-done" in console and "osyr-chat" in console
+      and "${XDG_STATE_HOME:-$HOME/.local/state}" in console
+      and console.index("firstboot-done") < console.index("osyr-chat"), line)
 chat = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
 check("chat-shows-the-warning", "factorypw.warning()" in chat and "import factorypw" in chat)
 check("check-script-isolated-python", open(os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-factory-check")).readline().strip()

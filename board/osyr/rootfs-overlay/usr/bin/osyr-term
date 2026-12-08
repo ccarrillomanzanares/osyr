@@ -7,6 +7,8 @@ import sys
 
 sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 try:
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep while it starts, not python3)
+    procname.own("osyr-term")
     from osyr import a11y  # noqa: E402
     cmd = a11y.foot_command()
 except Exception:  # noqa: BLE001 (the terminal opens whatever happens)
