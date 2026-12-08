@@ -1039,6 +1039,22 @@ def stt_threads(cpus=None):
     return max(1, min(4, cpus - 1))
 
 
+# The echo canceller's niceness: the same as PipeWire's own (-11; @audio may lower it that far, limits.d/osyr-audio.conf
+# and the user services' LimitNICE). At 0 it took 50% of a CPU on the laptop and its buffers ran dry: the voice
+# went "tick, tick, tack" (8 Dec 2026). Never realtime.
+AEC_NICE = -11
+
+
+def _aec_child():
+    """preexec_fn for the echo canceller: dies with the chat (SIGTERM) and runs at PipeWire's priority. If the
+    niceness cannot be set it runs as it is (the parent sees it and traces aec_nice_failed)."""
+    _die_with_parent()
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, AEC_NICE)
+    except OSError:
+        pass
+
+
 def _whisper_child():
     """preexec_fn for whisper-server: dies with the chat (SIGKILL) and runs at a lower priority."""
     _kill_with_parent()
@@ -1586,7 +1602,7 @@ class EchoCancel:
         try:
             # (its own session: Ctrl+C in the chat killed it, and the mode went off "echo canceller")
             self.proc = subprocess.Popen(["pipewire", "-c", self.conf_for(source)], stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_die_with_parent,
+                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_aec_child,
                                          start_new_session=True)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
@@ -1594,6 +1610,7 @@ class EchoCancel:
         finally:
             if err is not subprocess.DEVNULL:
                 err.close()
+        self.nice = self.nice_of(self.proc.pid)
         end = time.monotonic() + wait
         while time.monotonic() < end:
             if self.proc.poll() is not None:
@@ -1609,6 +1626,18 @@ class EchoCancel:
         self.why = f"its source and sink did not appear in {wait} s: {err_tail(errpath)}"
         self.stop()
         return False
+
+    @staticmethod
+    def nice_of(pid):
+        """A process's niceness, or None if it cannot be read (it is gone)."""
+        try:
+            return os.getpriority(os.PRIO_PROCESS, pid)
+        except OSError:
+            return None
+
+    def nice_failed(self):
+        """The canceller runs but not at AEC_NICE (its preexec_fn could not set it)."""
+        return getattr(self, "nice", AEC_NICE) not in (AEC_NICE, None)
 
     def alive(self):
         return bool(self.proc) and self.proc.poll() is None
@@ -1742,6 +1771,10 @@ class Talk:
         self.last = clock()
         self.sentences = Sentences()
         self.busy_turn = False
+        # the model's server is still reading the request (no answer yet): words heard then wait for the answer
+        # (8 Dec 2026: words heard during an 11-minute cold read were about to cut it and start it again)
+        self.reading = False
+        self.answer_playing = False  # an earlier answer of the turn was still being said when the request went
         self.cued = False
         self.stopped_why = None
         self.tick, self.stall_s = tick, stall_s
@@ -1901,6 +1934,8 @@ class Talk:
             self.with_aec = self.aec.start(source=source)
             aec_failed = not self.with_aec
             self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""), source=source or "default")
+            if self.with_aec and getattr(self.aec, "nice_failed", lambda: False)():
+                self.trace(step="aec_nice_failed", ok=False, nice=self.aec.nice, wanted=AEC_NICE)
         else:
             missing = getattr(self.aec, "missing", lambda: [])()
             self.trace(step="echo-cancel", ok=False, error="not available: " + (", ".join(missing) or "?"))
@@ -2345,8 +2380,14 @@ class Talk:
         stops at its next piece (feed() raises BargeIn; the agent's core asks the UI's interrupted() between steps).
         why: "voice" (sustained speech over the voice), "short" (a short word over it), "words" (words heard
         while the model was writing in silence)."""
+        # (the server is still reading: only the voice stops, a notice; the request goes on, never cancelled.
+        # Spoken over an earlier step's answer still playing, it is the barge-in it always was)
+        reading = self.still_reading()
         if self.speaker:
             self.speaker.cut()
+        if reading:
+            self.trace(step="barge_in", why=why, reading=True)
+            return
         self.barged.set()
         self.cut_by_voice = why in ("voice", "short")
         self.trace(step="barge_in", why=why)
@@ -2418,7 +2459,11 @@ class Talk:
                 self._echo_decide()
             self.trace(step="echo", dropped=True)
             return
-        if self.busy_turn and not self.barged.is_set():
+        if self.busy_turn and self.still_reading() and not self.barged.is_set():
+            # words while the server is still reading the request: it is never cancelled (a cold read is minutes
+            # on a CPU, and it would start again); they wait in the chat's queue and are answered right after
+            self.trace(step="queued", why="reading")
+        elif self.busy_turn and not self.barged.is_set():
             # words while the model was still writing: they go with what was asked (the person had not finished,
             # or changed their mind), so the answer being written stops
             self.barge_in("words")
@@ -2528,7 +2573,21 @@ class Talk:
 
     def end_turn(self):
         self.busy_turn = False
+        self.reading = False
         self.last = self.clock()
+
+    def reading_starts(self):
+        """A request has gone to the model: until answer_arrives() its server is reading it."""
+        self.answer_playing = bool(self.speaker and hasattr(self.speaker, "busy") and self.speaker.busy())
+        self.reading = True
+
+    def answer_arrives(self):
+        self.reading = False
+
+    def still_reading(self):
+        """The server is reading the request and no earlier answer of the turn is still being said."""
+        return self.reading and not (self.answer_playing and self.speaker is not None
+                                     and hasattr(self.speaker, "busy") and self.speaker.busy())
 
     def interrupted(self):
         return self.barged.is_set()
@@ -2561,6 +2620,11 @@ class Talk:
             return
         self.cued = True
         self.speaker.say(words(self.speech_lang(lang), "cue"), self.speech_lang(lang))
+
+    def notice(self, line, lang=None):
+        """A notice while the server reads (the first word is slow to come): said once, as it is shown."""
+        if self.on and not self.barged.is_set():
+            self.speaker.say(line, self.speech_lang(lang))
 
     def ask_aloud(self, question, lang=None):
         """A question that needs a yes is read aloud and answered by key only (a yes by voice

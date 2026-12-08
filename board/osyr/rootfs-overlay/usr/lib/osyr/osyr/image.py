@@ -38,6 +38,7 @@ from .result import Result, fail
 DEFAULT_URL = "https://ccmai.org/osyr/releases/osyr.img.xz"
 NAMESPACE = "osyr-image"
 WORK = "/run/osyr-update"
+IDLE = "/run/osyr/no-idle"  # while it exists the computer does not suspend (an update is being written)
 DOWNLOADS = os.environ.get("OSYR_UPDATE_DOWNLOADS", "/home/.osyr-update")
 USER_AGENT = "OSYR/1.0"  # Cloudflare (ccmai.org) rejects Python's user agent
 BLOCK = 4 * 1024 * 1024
@@ -1092,7 +1093,7 @@ def image_apply(args):
     if run(["findmnt", "-n", "-S", dev], check=False).stdout.strip():
         return fail("UPDATE_IMAGE_BUSY", text=f"{dev} is mounted: restart and try again.")
     mounts = Mounts()
-    idle = "/run/osyr/no-idle"
+    idle = IDLE
     try:
         os.makedirs(os.path.dirname(idle), exist_ok=True)
         open(idle, "w").close()
@@ -1113,6 +1114,8 @@ def image_apply(args):
                     raise ImageError(f"{dev} is still mounted after a failed attempt ({e}): restart and try again")
                 print(f"Updating file by file was not possible ({e}): downloading the whole system.",
                       flush=True)
+                code.log_event("update image apply", "fallback", code="FILES_UPDATE_FAILED",
+                               error=f"{type(e).__name__}: {e}", version=m.get("VERSION"))
                 d = None
         else:
             d = None

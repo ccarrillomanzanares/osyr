@@ -17,6 +17,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import json
 import lzma
 import os
 import shutil
@@ -571,6 +572,69 @@ def login_cases(check):
     check("login-record-in-copy-list", "etc/osyr/install.conf" in image.COPY_FILES)
 
 
+def log_cases(check, types):
+    """Why an update did what it did goes to the update log the report sends (8 Dec 2026: "Updating file by
+    file was not possible (...)" was only on the terminal)."""
+    log = os.path.join(TMP, "update.log")
+    os.environ["OSYR_UPDATE_LOG"] = log
+    image.code.UPDATE_LOG = log
+    m = {"VERSION": "v9", "COMMIT": "9" * 40, "IMAGE_SIZE": "1", "FILES": "x"}
+    names = ("need_root", "state", "latest", "installed_image", "is_newer", "plan", "files_estimate", "has_files",
+             "files_update", "download", "run", "IDLE")
+    keep = {n: getattr(image, n) for n in names}
+    keep_part = image.slots.part
+
+    def no_files(*a):
+        raise image.ImageError("objects/ab/cdef: sha256 mismatch (HTTP 200, 4096 bytes)")
+
+    def no_download(*a):
+        raise image.ImageError("download: HTTP 524")
+    image.need_root = lambda action: None
+    image.state = lambda: ("sig", "a", "b")
+    image.latest = lambda: dict(m)
+    image.installed_image = lambda: None
+    image.is_newer = lambda new, base: True
+    image.plan = lambda m_, check_hash=True: m_
+    image.files_estimate = lambda m_: None
+    image.has_files = lambda m_: True
+    image.files_update, image.download = no_files, no_download
+    image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
+    image.IDLE = os.path.join(TMP, "run", "no-idle")
+    image.slots.part = lambda sig, n: "/dev/fake2"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = image.code.logged("update image apply", image.image_apply)(
+                types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
+    finally:
+        for n, f in keep.items():
+            setattr(image, n, f)
+        image.slots.part = keep_part
+    lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
+    fb = [x for x in lines if x["event"] == "fallback"]
+    fl = [x for x in lines if x["event"] == "fail"]
+    check("log-files-fallback-reason", fb and fb[0]["code"] == "FILES_UPDATE_FAILED" and "sha256 mismatch" in fb[0]["error"]
+          and fb[0]["command"] == "update image apply" and fb[0]["version"] == "v9", lines)
+    check("log-apply-failure-reason", r.code == "UPDATE_IMAGE_FAILED" and fl and fl[0]["code"] == "UPDATE_IMAGE_FAILED"
+          and "HTTP 524" in fl[0]["error"], lines)
+    # a question asked is not a failure; a crash is logged and raised
+    open(log, "w").close()
+    image.code.logged("update code apply", lambda a: image.fail("CONFIRM_REQUIRED"))(None)
+    try:
+        image.code.logged("update code check", lambda a: 1 / 0)(None)
+    except ZeroDivisionError:
+        pass
+    lines = [json.loads(x) for x in open(log)]
+    check("log-crash-not-question", [x["event"] for x in lines] == ["crash"] and "ZeroDivisionError" in lines[0]["error"],
+          lines)
+    # every update command is wrapped (osyr update ...)
+    import argparse
+    ap = argparse.ArgumentParser()
+    image.code.register(ap.add_subparsers())
+    ns = ap.parse_args(["update", "image", "apply"])
+    check("log-every-command-wrapped", ns.func is not image.image_apply and ns.func.__name__ == "image_apply")
+    os.environ.pop("OSYR_UPDATE_LOG", None)
+
+
 def main():
     names, failed = [], []
 
@@ -625,6 +689,7 @@ def main():
             setattr(image, n, f)
     check("apply-one-manifest", len(served) == 1 and r.code == "CONFIRM_REQUIRED"
           and r.confirm == image.token_for(served[0], "b"), (len(served), r.code))
+    log_cases(check, types)
     built(None)
     try:
         image.is_newer(new2, missing)

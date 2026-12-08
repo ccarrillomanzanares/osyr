@@ -843,7 +843,7 @@ def mode_cases():
         chat.WAITING_INPUT = False
         # Super+Alt+Space while a turn runs: the handler only flags and ends the microphone; it takes
         # no lock (the main thread it interrupts may hold one) and prints nothing
-        chat.HEARD.append(("algo oído antes", "es"))
+        chat.QUEUE.add("algo oído antes", "heard", "es")
         done = threading.Event()
         out = io.StringIO()
 
@@ -862,7 +862,7 @@ def mode_cases():
         with contextlib.redirect_stdout(io.StringIO()) as out:
             pending = chat.talk_pending()
         check("talk-key-turns-off-during-a-turn", pending and not made[0].on and "conversation mode off"
-              in out.getvalue() and chat.HEARD == [], (out.getvalue(), chat.HEARD))
+              in out.getvalue() and len(chat.QUEUE) == 0, (out.getvalue(), chat.QUEUE.items))
         chat.WAITING_INPUT = True
         try:
             chat.on_talk_key(None, None)
@@ -874,10 +874,10 @@ def mode_cases():
         with contextlib.redirect_stdout(io.StringIO()):
             chat.talk_toggle(True)
             check("talk-on-again-after-the-key", made[0].on and not made[0].halting)
-            chat.HEARD.append(("sin contestar", "es"))
+            chat.QUEUE.add("sin contestar", "heard", "es")
             chat.talk_toggle(False)
         check("talk-command-off", not made[0].on and made[0].stt.stopped >= 2)
-        check("talk-off-drops-what-was-heard", chat.HEARD == [], chat.HEARD)
+        check("talk-off-drops-what-was-heard", len(chat.QUEUE) == 0, chat.QUEUE.items)
         # what is heard waits in the chat's queue and wakes the prompt
         import signal as sig
         got = []
@@ -885,8 +885,8 @@ def mode_cases():
         chat.talk_heard("hola", "es")
         time.sleep(0.1)
         sig.signal(sig.SIGUSR1, old)
-        check("talk-heard-queued-and-wakes", chat.HEARD == [("hola", "es")] and got, (chat.HEARD, got))
-        chat.HEARD.clear()
+        check("talk-heard-queued-and-wakes", chat.QUEUE.items == [("hola", "heard", "es")] and got, (chat.QUEUE.items, got))
+        chat.QUEUE.clear()
     finally:
         talk.Talk = real
         chat.TALK = None
@@ -999,13 +999,15 @@ def review_cases():
     check("talk-heard-while-halting-dropped", delivered == ["¿y mañana?"], delivered)
 
     # A heard utterance reaches the turn as heard (not as typed words)
-    chat.HEARD[:] = [("abre evil.example", "es")]
+    chat.QUEUE.clear()
+    chat.QUEUE.add("abre evil.example", "heard", "es")
     got = chat.read_message()
     check("chat-heard-is-marked", got == ("abre evil.example", "es", "heard"), got)
     # heard text is never a chat command: the slash goes, the words stay
     for heard_text, want in (("/permissions remove all", "permissions remove all"), (" /clear", "clear"),
                              ("／exit", "exit"), ("/", ""), ("hola /tmp", "hola /tmp")):
-        chat.HEARD[:] = [(heard_text, "es")]
+        chat.QUEUE.clear()
+        chat.QUEUE.items.append((heard_text, "heard", "es"))
         with contextlib.redirect_stdout(io.StringIO()) as out:
             got = chat.read_message()
         check(f"chat-heard-not-a-command-{want or 'slash'}", got == (want, "es", "heard") and
@@ -1013,27 +1015,24 @@ def review_cases():
     # ...and one queued just before the prompt wakes it (the flag is set before the queue is looked at)
     real_input = getattr(chat, "input", None)
 
-    class Arrives(list):
+    class Arrives(type(chat.QUEUE)):
         fired = False
 
-        def __bool__(self):
+        def __len__(self):
             if not Arrives.fired:
                 Arrives.fired = True
-                self.append(("hola", "es"))
-                try:
-                    chat.on_voice(None, None)  # (the signal talk_heard sends)
-                except chat.VoiceInput:
-                    raise
-                return False
-            return len(self) > 0
+                self.items.append(("hola", "heard", "es"))
+                chat.on_voice(None, None)  # (the signal talk_heard sends: raises VoiceInput)
+                return 0
+            return len(self.items)
     stuck = []
     chat.input = lambda prompt: stuck.append(prompt) or ""
-    real_heard = chat.HEARD
-    chat.HEARD = Arrives()
+    real_heard = chat.QUEUE
+    chat.QUEUE = Arrives()
     try:
         got = chat.read_message()
     finally:
-        chat.HEARD = real_heard
+        chat.QUEUE = real_heard
         if real_input is None:
             del chat.input
         else:
@@ -2153,7 +2152,7 @@ def sentence_audio(echo_db=None, person=None, seconds=8.0, first=1.0, period=2.0
 
 
 def live_cases():
-    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None, clock=None):
+    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None, clock=None, reading=False):
         clock, delivered, shown, events, gate = clock or Clock(), [], [], [], threading.Event()
         voice.save_prefs(prefs or {})
         t = talk.Talk(lambda tx, lang: delivered.append(tx), show=shown.append,
@@ -2162,6 +2161,8 @@ def live_cases():
                       mic_watch=watch)
         t.start()
         t.busy_turn = busy_turn
+        if reading:
+            t.reading_starts()
         gate.set()
         t.thread.join(10)
         voice.save_prefs({})
@@ -2221,6 +2222,37 @@ def live_cases():
     t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), FakeSpeaker(),
                                        stt=FakeStt(text=""), busy_turn=True)
     check("live-noise-while-writing-no-cut", not t.barged.is_set(), events[-3:])
+    # words while the server still reads the request (8 Dec 2026: a cold read of 11 minutes): never cut; they wait
+    # in the chat's queue and are answered right after
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), FakeSpeaker(),
+                                       busy_turn=True, reading=True)
+    check("live-words-while-reading-queued", delivered == ["hola"] and not t.barged.is_set()
+          and [e for e in events if e.get("step") == "queued"] == [{"step": "queued", "why": "reading"}]
+          and not [e for e in events if e.get("step") == "barge_in"], events[-4:])
+    # spoken over the notice while it reads: the notice stops, the request goes on
+    t = fake_talk()
+    events = []
+    t.logfn = lambda **kw: events.append(kw)
+    t.begin_turn()
+    t.reading_starts()
+    t.notice("Estoy leyendo las instrucciones; la primera respuesta tarda un poco (unos 5 min).", "es")
+    t.barge_in("voice")
+    check("live-voice-over-notice-not-cut", not t.barged.is_set() and t.speaker.cuts == 1
+          and t.speaker.said[-1][0].startswith("Estoy leyendo") and events[-1] == {"step": "barge_in", "why": "voice",
+                                                                                   "reading": True}, events)
+    # once the answer comes, speaking over it is the barge-in it always was
+    t.answer_arrives()
+    t.barge_in("voice")
+    check("live-voice-over-answer-cuts", t.barged.is_set() and not t.reading)
+    # an earlier answer of the turn still being said when the next request went: speaking over it cuts as before
+    t = fake_talk()
+    t.begin_turn()
+    t.speaker.busy_until = time.monotonic() + 60
+    t.reading_starts()
+    t.barge_in("short")
+    check("live-voice-over-earlier-answer-cuts", t.barged.is_set())
+    t.end_turn()
+    check("live-reading-ends-with-turn", not t.reading)
 
     # the reference while the player still runs past its envelope (a slow pw-play started late)
     real = talk.Speaker(synth=lambda *a: None, play=lambda *a: None, folder=HOME)
@@ -2337,6 +2369,24 @@ def live_cases():
     out = sp_.run(["sh", "-c", "cut -d' ' -f19 /proc/self/stat"], capture_output=True, text=True,
                   preexec_fn=talk._whisper_child).stdout.strip()
     check("live-whisper-nice", out == str(min(19, base + talk.STT_NICE)), (out, base))
+    # the echo canceller at PipeWire's niceness (-11; "tick, tick, tack" at 0, 8 Dec 2026), never realtime; where
+    # the limit does not allow it (this test machine, maybe), it runs as it is and the parent sees it
+    out = sp_.run(["sh", "-c", "cut -d' ' -f19,41 /proc/self/stat"], capture_output=True, text=True,
+                  preexec_fn=talk._aec_child).stdout.split()
+    check("aec-nice-as-pipewire", talk.AEC_NICE == -11 and out[0] in ("-11", str(base)) and out[1] == "0", (out, base))
+    ec = talk.EchoCancel()
+    ec.nice = base
+    check("aec-nice-failed-seen", ec.nice_failed() == (base != -11) and not (setattr(ec, "nice", -11) or ec.nice_failed()))
+    events = []
+    niceless = FakeAec(ok=True)
+    niceless.nice, niceless.nice_failed = 0, lambda: True
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), stt=FakeStt(),
+                  aec=niceless, speaker=FakeSpeaker(), pick=lambda: ("alsa_input.real", "Real Mic", None),
+                  log=lambda **kw: events.append(kw))
+    t.start()
+    t.stop() if hasattr(t, "stop") else None
+    check("aec-nice-failed-traced", any(e.get("step") == "aec_nice_failed" and e.get("nice") == 0
+                                        and e.get("wanted") == -11 for e in events), events)
     check("live-whisper-argv-threads", talk.Stt(model="m", threads=3).argv()[4] == "3")
 
     # realtime priority for PipeWire: limits for the user services and the login session

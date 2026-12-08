@@ -169,6 +169,14 @@ class UI:
     text_ends(written)
                 the answer of one request is complete (written: it had text): the rest is said; the
                 default ends it with text("\n"). Not called when the answer was spoken over
+    reading(info), progress(info), tool_starts(name)
+                what is happening during a turn, for a status line (the default shows nothing)
+    answer_arrives()
+                the server has started answering the request (until then it was reading the prompt: words
+                heard then wait for the answer, they do not stop it)
+    notice(line, lang)
+                the first word is slow to come (the server is reading): shown, and said in conversation mode;
+                the default shows it as one of the chat's lines
     interrupted() -> bool
                 did the person speak while the tools ran? The turn then ends before its next request
     working()   a context around each tool call ("one moment" when it is slow)
@@ -207,6 +215,22 @@ class UI:
     def text_ends(self, written):
         if written:
             self.text("\n")
+
+    def answer_arrives(self):
+        pass
+
+    def reading(self, info):
+        """A request went to the model: info = {unread (tokens it may have to read, or None), tps (the speed
+        measured on that server, or None), first (the chat's first request), lang}."""
+
+    def progress(self, info):
+        """What the server has read so far (llama.cpp's prompt_progress: total, cache, processed, time_ms)."""
+
+    def tool_starts(self, name):
+        """A tool call starts: the application's name (notes, mail...), or the tool's."""
+
+    def notice(self, line, lang=None):
+        self.say(f"{getattr(self, 'DIM', '')}[{line}]{getattr(self, 'RESET', '')}")
 
     def interrupted(self):
         return False
