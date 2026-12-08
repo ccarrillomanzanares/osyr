@@ -299,6 +299,11 @@ vbox)
     VBoxManage unregistervm "$vm" --delete >/dev/null 2>&1 || true
     echo "Converting to VDI ..."
     VBoxManage convertfromraw "$IMG" "$work/osyr.vdi" --format VDI
+    # A 32 GiB disk, not the image's 7: the VDI is dynamic (it takes on the host only what is
+    # written), and at the first start osyr-growroot grows the root, with the home and the box,
+    # into the rest (8 Dec 2026: the 7 GiB root left the box under its 500 MB minimum)
+    # (--resizebyte: --resize refuses a jump this large as a likely typo)
+    VBoxManage modifymedium disk "$work/osyr.vdi" --resizebyte $((32 * 1024 * 1024 * 1024))
     VBoxManage createvm --name "$vm" --ostype Linux_64 --basefolder "$work" --register
     # 8 GB and 4 CPUs: OSYR's minimum profile (4B local model). BIOS: the image
     # boots on UEFI too, but this way the VM does not depend on VirtualBox's EFI firmware.

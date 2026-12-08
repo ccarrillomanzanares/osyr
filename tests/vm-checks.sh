@@ -35,6 +35,21 @@ ad=$(mktemp -d) && mkdir "$ad/f" && echo hello > "$ad/f/a.txt" && (cd "$ad" && z
 rm -rf "$ad"
 [ -z "$(systemctl --failed --no-legend)" ] && pass services-ok || fail services-ok "$(systemctl --failed --no-legend | tr '\n' ' ')"
 [ "$(systemctl is-active sshd)" != active ] && pass sshd-off || fail sshd-off "sshd is running"
+# The root takes the whole device, as on a USB stick: osyr-growroot grew it at boot (the VM's disk
+# is 16 GiB, the image 7; on 8 Dec the box had 442 MB left in the 7 GiB root)
+gr=$(python3 -c '
+import os, subprocess as s
+src = s.run(["findmnt", "-n", "-o", "SOURCE", "/"], capture_output=True, text=True).stdout.strip()
+d = os.path.basename(os.path.dirname(os.path.realpath("/sys/class/block/" + os.path.basename(src))))
+disk = int(open(f"/sys/class/block/{d}/size").read()) * 512
+st = os.statvfs("/")
+fs = st.f_blocks * st.f_frsize
+print("ok" if disk > 8 * 2**30 and fs >= 0.9 * disk else "no", f"root {fs / 2**30:.1f} GiB of a {disk / 2**30:.1f} GiB disk,",
+      f"{st.f_bavail * st.f_frsize / 2**30:.1f} GiB free")' 2>&1)
+gl=$(S journalctl -b -u osyr-growroot -o cat --no-pager 2>/dev/null | grep 'osyr-growroot:' | tail -1)
+echo "INFO disk: ${gr#* } | $gl"
+[ "${gr%% *}" = ok ] && [ "$(systemctl is-active osyr-growroot)" != failed ] && pass disk-grown || \
+    fail disk-grown "${gr#* } | $gl"
 # The image is whole. Its language model, its speech model, its voices and the token of the
 # problem reports are files of the build tree that git does not keep: a build from a tree
 # without them ends well all the same, with only a warning.
