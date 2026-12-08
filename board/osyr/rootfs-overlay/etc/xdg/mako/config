@@ -16,6 +16,14 @@ border-color=#ff3333
 text-color=#ff3333
 default-timeout=0
 
+# The camera is on (osyr-status, osyr/camera.py): on the overlay layer, above a fullscreen window that hides the
+# bar, and kept until the camera is closed
+[app-name="OSYR camera"]
+layer=overlay
+border-color=#ff3333
+text-color=#ff3333
+default-timeout=0
+
 # High contrast (osyr a11y contrast on: makoctl mode -a a11y-contrast)
 [mode=a11y-contrast]
 font=DejaVu Sans Mono 13

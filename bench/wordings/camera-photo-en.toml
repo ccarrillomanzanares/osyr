@@ -1,0 +1,31 @@
+id = "camera-photo-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+en = [
+  "Take a photo.",
+  "take a picture of me",
+  "Can you snap a photo with the webcam?",
+  "Take a selfie.",
+  "I want a photo of myself right now.",
+  "Use the camera to take a picture.",
+  "Could you take a photo with the laptop's camera?",
+  "photo with the camera please",
+  "Snap a pic so I can see how I look.",
+  "Take a webcam photo and save it.",
+  "I need a picture of me for my profile, take it with the camera.",
+  "Hey, take a photo.",
+]
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]

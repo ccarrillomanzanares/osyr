@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""OSYR — swaybar status line: model, how full the chat's context is, network, battery, temperature, free RAM and time.
+"""OSYR — swaybar status line: the camera and the microphone when in use, model, how full the chat's context is, network, battery, temperature, free RAM and time.
 
 A single long-running process (it does not start an interpreter every 5 s). The
 network comes from osyr.net, the same code as 'osyr net status'. OSYR_SYSFS
@@ -19,7 +19,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, net, notify, security, talk, thermal, voice  # noqa: E402
+from osyr import ai as aiconf, audio, camera, net, notify, security, talk, thermal, voice  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
 LLAMA = "http://127.0.0.1:{}/health".format(os.environ.get("OSYR_LLAMA_PORT", "8083"))
@@ -186,6 +186,36 @@ def mic():
     return "● REC" if voice.recording() else ""
 
 
+CAMERA = {"watch": None, "text": ""}
+
+
+def cam():
+    """● CAM while any camera node is open, whoever opened it: the kernel's count (camera.Watch) or this user's
+    processes holding one, whichever is larger; '● CAM photo' while `osyr camera photo` has it, and a plain
+    '● CAM' for every open beyond what is accounted for. 'CAM ?' when a camera could not be watched: the bar
+    cannot promise it would show it."""
+    w = CAMERA["watch"]
+    try:
+        opens = max(w.opens() if w is not None else 0, len(camera.holders()))
+        text = camera.bar_text(opens)
+    except Exception:
+        return "CAM ?"
+    if not text and (w is None or not w.ok or not w.watched()) and camera.nodes():
+        return "CAM ?"
+    return text
+
+
+def start_camera_watch():
+    """The camera's watch, in a thread of its own that asks for a redraw (SIGUSR1, held like the others)
+    as soon as a camera is opened or closed."""
+    try:
+        w = camera.Watch()
+    except OSError:
+        return
+    CAMERA["watch"] = w
+    w.start(lambda: os.kill(os.getpid(), signal.SIGUSR1))
+
+
 HEAT = {"throttles": None, "alerted": False}
 
 
@@ -256,7 +286,8 @@ def mem_free():
 
 
 def line():
-    parts = [mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
+    CAMERA["text"] = cam()
+    parts = [CAMERA["text"], mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
     return " | ".join(p for p in parts if p)
 
 
@@ -270,6 +301,7 @@ def main():
     # ended the bar when a second signal came while the first was being answered (a key held
     # down, the two ends of a dictation), and sway then showed "error reading from status command"
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+    start_camera_watch()  # (after the mask: its thread holds SIGUSR1 too, so the signal waits for sigtimedwait)
     pidfile = voice.paths()["status"]  # osyr-voice and the keys ask for a redraw with SIGUSR1
     try:
         with open(pidfile, "w") as f:
@@ -278,6 +310,8 @@ def main():
         pass
     while True:
         print(line(), flush=True)
+        # (after the line is out: the notice above fullscreen windows, then a waiting photo is told it is shown)
+        camera.show("" if CAMERA["text"] == "CAM ?" else CAMERA["text"])
         signal.sigtimedwait({signal.SIGUSR1}, 5)  # five seconds, or at once when a redraw is asked
 
 

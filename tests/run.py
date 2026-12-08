@@ -338,6 +338,10 @@ def native():
         report("sync-engine-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_e2e_cases.py"], capture_output=True, text=True)
         report("sync-e2e-cases", p.returncode == 0, cases_detail(p))
+        # The camera: photos asked every time, the bar's ● CAM from every open of a camera node, the browser's
+        # question per site (tests/camera_cases.py: a pretend /dev and /sys, no camera opened)
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/camera_cases.py"], capture_output=True, text=True)
+        report("camera-cases", p.returncode == 0, cases_detail(p))
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),

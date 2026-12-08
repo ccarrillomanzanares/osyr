@@ -288,6 +288,7 @@ TOOLS = [
             "- ui display list | ui display extend | ui display mirror | ui display mode <name> <1920x1080> | "
             "ui display off|on <name> | "
             "ui screenshot: save a picture of the screen as a file\n"
+            "- camera photo: take a photo with the webcam (the user is asked) | camera status: cameras, in use?\n"
             "- bt status | bt scan | bt connect <name> | bt disconnect <name> | bt remove <name>: forget it | "
             "bt on | bt off\n"
             "- sys selftest: test the hardware | sys thermal: CPU temperature and throttling | "
@@ -488,6 +489,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
              # in the way of a screen reader is a barrier, and its text never comes back to the model)
              ("a11y",),
+             ("camera", "status"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
@@ -1507,7 +1509,8 @@ def _run_osyr_args(args, sess=None, text=None):
         # sending, spending) and asks through CONFIRM_REQUIRED; the rest is undone with a word.
         # The agent's own rules run it (osyr/agent/core.py, Agent.run_app), and Chat.exec_app the command
         return AGENT.run_app(application, args, sess, text, shown)
-    typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
+    # Typing into a program and taking a photo ask their own question (what, where, which camera), every time
+    typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"], ["camera", "photo"])
     # 'share' asks its own question (CONFIRM_REQUIRED, below), naming every file and the network, never
     # with "always" (risk 'send'); 'share stop' only ends one. The general "Run ...?" would be a second question.
     sharing = [a for a in args if not a.startswith("-")][:1] == ["share"]

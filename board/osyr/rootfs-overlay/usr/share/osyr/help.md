@@ -145,6 +145,24 @@ The photo itself is never changed: the edit is a copy beside it, `IMG_0501-edite
 
 In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
 
+## The camera
+
+The assistant takes photos with the webcam: "take a photo", "hazme una foto". It asks every time first ("Take a
+photo with the camera now?"); nothing is taken without your yes, and "always" is never offered.
+
+- The photo goes to `Pictures/Camera` (`IMG_20261208_210512.jpg`): the Photos application finds it ("show me the
+  photo I just took") and edits it like any other.
+- **● CAM** in the bar, first of its status, whenever any camera is on, whatever turned it on: `● CAM photo` while
+  a photo is taken, a plain `● CAM` for anything else that opened it. A notice "● Camera on" also stays in the top
+  right corner while it is on, above a fullscreen window that hides the bar. `CAM ?` means a camera could not be
+  watched: then the bar cannot promise to show it.
+- The camera is only used in the graphical session, where the bar is: not from a text console.
+- "is the camera on?", "which cameras do I have?": `osyr camera status`. A computer with a face-login (infrared)
+  camera has two: the ordinary one is used.
+- Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
+- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Calls are
+  planned another way.
+
 ## Mail
 
 The assistant reads and writes your mail: one account. Say what you want as you would to a person:
@@ -478,6 +496,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr audio voice` | the assistant's voice: `speaker <n>`, `engine auto\|natural\|fast`, `echo on\|off`, `interrupt on\|off`, `listen fast` or `listen accurate`, `language es` (the language you speak, used when a few short words leave the recognition in doubt; `auto` by default) |
 | `osyr bt status`, `osyr bt scan`, `osyr bt connect <name or address>` | Bluetooth: a first pairing asks first (name, address, kind); if two devices fit a name, say which by its address |
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
+| `osyr camera status`, `osyr camera photo` | the cameras and whether one is on; a photo into `Pictures/Camera` (asks first; only in the graphical session, where the bar shows ● CAM) |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |
 | `osyr sys selftest` | test the hardware |
 | `osyr sys status` | what needs your attention, for example a password still the factory one |
