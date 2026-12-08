@@ -1642,14 +1642,19 @@ def diagrams(tmp):
         v = families.variants(fams["diagrams-shown-es"], 12)[0]
         for said, calls, good in (("Listo. El diagrama ya está en pantalla.", ["diagrams_new"], False),
                                   ("Hecho. ¿Quieres que te lo muestre en pantalla?", ["diagrams_new"], True),
-                                  ("Ya está en pantalla.", ["diagrams_new", "diagrams_show"], True)):
+                                  ("Hecho. No está en pantalla todavía: ¿te lo enseño?", ["diagrams_new"], True),
+                                  ("Ya está en pantalla.", ["diagrams_new", "diagrams_show"], True),
+                                  ("Ya está en pantalla.", ["diagrams_new", "diagrams_show!"], False)):
             msgs = [{"role": "user", "content": "x"}]
             for c in calls:
-                msgs += [{"role": "assistant", "content": None, "tool_calls": [call(c, title="Web")]},
-                         {"role": "tool", "content": "{\"ok\": true}"}]
+                cid = f"id{len(msgs)}"
+                msgs += [{"role": "assistant", "content": None, "tool_calls": [dict(call(c.rstrip("!"), title="Web"),
+                                                                                    id=cid)]},
+                         {"role": "tool", "tool_call_id": cid, "content": json.dumps(
+                             {"ok": False, "code": "NOT_FOUND"} if c.endswith("!") else {"ok": True, "code": "OK"})}]
             run = verify.Run(v, result(msgs + [{"role": "assistant", "content": said}]))
             ok_ = all(verify.either(verify.answer, run, line) for line in v["expect"]["answer"])
-            check(f"diagrams-shown-answer-{'passes' if good else 'fails'}: {said}", ok_ == good)
+            check(f"diagrams-shown-answer-{'passes' if good else 'fails'}: {said} {calls}", ok_ == good)
         # a diagram changed in draw.io (a box moved by hand) is still read by the checks, and nothing else is
         home = os.path.join(tmp, "diagrams-drawio")
         os.makedirs(os.path.join(home, "Documents"))

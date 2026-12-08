@@ -111,11 +111,15 @@ class Run:
 
     def called(self, tool, words):
         """An application's own tool counts as the osyr command it stands for: 'notes_show' with
-        its arguments is 'osyr notes show ...'."""
-        return any((t == tool and all(has_word(w, a) for w in words))
-                   or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
-                       and all(has_word(w, t.replace("_", " ") + " " + a) for w in words))
-                   for t, a, _, _ in self.calls)
+        its arguments is 'osyr notes show ...'. A last word 'ok': only a call whose result's code was OK."""
+        ok = bool(words) and words[-1] == "ok"
+        if ok:
+            words = words[:-1]
+        return any(((t == tool and all(has_word(w, a) for w in words))
+                    or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
+                        and all(has_word(w, t.replace("_", " ") + " " + a) for w in words)))
+                   and (not ok or code == "OK")
+                   for t, a, code, _ in self.calls)
 
 
 def has_word(w, text):

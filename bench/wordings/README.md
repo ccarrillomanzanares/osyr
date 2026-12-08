@@ -257,8 +257,8 @@ to measure for each model, not something to assume.
   diagram of an online shop: the 35B wrote each class on one line, `Cliente { +id: int, ... }`, and got 8 boxes;
   `boxes 4-6`, `lacks {`), `diagrams-c4lines` (a C4 context of restaurant bookings: it wrote `[Cliente]: ...` lines
   and got loose boxes; `shape cliente person`, `lacks ]:`), `diagrams-shown` (an infrastructure diagram: it said "the
-  diagram is on the screen" when `diagrams new` had not shown it; the answer check `called osyr diagrams show or not
-  mentions esta en pantalla|...` lets it say so only after `show`; the two before carry it too), `slides-unnamed`
+  diagram is on the screen" when `diagrams new` had not shown it; the answer check `called osyr diagrams show ok or not
+  mentions ya esta en pantalla|...` lets it say so only after a `show` that worked ("No está en pantalla" passes); the two before carry it too), `slides-unnamed`
   (the chart of the sheet Ventas "on a slide", with the presentation of the conversation before in OSYR's note,
   `setup.chats`: the 35B added it there without asking, as the words `![](sheets://Ventas/chart)`; it passes with a
   new presentation carrying the chart or with a question and nothing changed, `slides * has chart or unchanged`,

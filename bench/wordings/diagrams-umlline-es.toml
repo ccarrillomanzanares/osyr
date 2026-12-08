@@ -38,5 +38,5 @@ trajectory = [
   "called osyr diagrams new",
 ]
 answer = [
-  "called osyr diagrams show or not mentions esta en pantalla|esta en tu pantalla|ya lo tienes en pantalla|ya puedes verlo|aparece en pantalla|lo tienes en la pantalla",
+  "called osyr diagrams show ok or not mentions ya esta en pantalla|ya lo tienes en pantalla|esta ahora en pantalla|ya esta en tu pantalla|ya puedes verlo en pantalla|ya aparece en pantalla",
 ]
