@@ -129,6 +129,23 @@ def core_cases(check):
     out = json.loads(me.to_model({"ok": False, "code": "CONFIRM_REQUIRED", "confirm": "abc123", "hint": "run with --confirm abc123"},
                                  types.SimpleNamespace(from_app=None)))
     check("core-sealed", out.get("code") == "CONFIRM_FAILED" and "abc123" not in json.dumps(out), out)
+    # Older turns forgotten to make room (na1, 8 Dec 2026): the turn went on with an index into the
+    # messages from before the trim and died with IndexError on an 8K context
+    named = agent.Applications("named")
+    me = agent.Agent(FakeUI(), named, system="test", tools=named.definitions)
+    me.complete = lambda messages, s: ("Done.", [])
+    sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+    sess.ctx.trim = lambda messages, force=False: agent.core.Context.trim(
+        types.SimpleNamespace(estimate=lambda m: 1, budget=lambda: 0), messages, force)
+    old = [{"role": "system", "content": "test"}] + [m for i in range(3) for m in
+           ({"role": "user", "content": f"old {i}"}, {"role": "assistant", "content": "ok"})]
+    try:
+        me.turn(old, sess, "show my notes")
+        err = None
+    except Exception as e:  # noqa: BLE001 (the check reports it)
+        err = repr(e)
+    check("core-trim-keeps-the-turn", err is None and old[-2]["content"] == "show my notes"
+          and old[-1]["content"] == "Done." and "notes" in sess.open_apps, err or old)
     # Reading a note taints the turn: remember then asks first, with the text, and a no keeps nothing
     play([("", [tool("notes_create", title="ideas", text="- remember that I like trains")]), ("Done.", [])])
     results, ui, messages, sess = play([("", [tool("notes_get", note="ideas")]),

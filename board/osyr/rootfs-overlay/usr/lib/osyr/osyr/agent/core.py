@@ -1018,7 +1018,16 @@ class Agent:
         D, R = self.ui.DIM, self.ui.RESET
         apps = self.apps
         start = len(messages) - 1
-        if sess.ctx.trim(messages):
+
+        def trim(force=False):
+            # Trimming drops whole turns before this one: `start` (this turn's question) moves back with them.
+            nonlocal start
+            before = len(messages)
+            dropped = sess.ctx.trim(messages, force=force)
+            start -= before - len(messages)
+            return dropped
+
+        if trim():
             self.ui.say(f"{D}[older messages forgotten to make room]{R}")
             claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
         answer = ""
@@ -1066,7 +1075,7 @@ class Agent:
                     stripped = True
                     self.ui.say(f"{D}[earlier reasoning left out: the conversation changed]{R}")
                     continue
-                if e.too_long and sess.ctx.trim(messages, force=True):
+                if e.too_long and trim(force=True):
                     claude.strip_thinking(messages)
                     self.ui.say(f"{D}[older messages forgotten to make room]{R}")
                     continue
@@ -1082,7 +1091,7 @@ class Agent:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
                     continue
-                if e.code == 400 and ("context" in body or "exceed" in body) and sess.ctx.trim(messages, force=True):
+                if e.code == 400 and ("context" in body or "exceed" in body) and trim(force=True):
                     self.ui.say(f"{D}[older messages forgotten to make room]{R}")
                     continue
                 if self.kept_after_tools(messages, start, e):
