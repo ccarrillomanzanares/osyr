@@ -1134,15 +1134,25 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **Built**: `osyr files archive list|test|extract|create` (`osyr/archive.py`). Zip and tar with Python's `zipfile` and
   `tarfile`; `.7z` and `.rar` read (and `.7z` made) with libarchive's `bsdtar`. A `.rar` cannot be made (closed format):
   the answer says so (`ARCHIVE_CANNOT_CREATE`). Default: extract to a new folder next to the archive, create a zip.
-  The safety rules and what was left out are in docs/SECURITY.md (section 1, "Archives"). New agent tools
-  `archive_list`, `archive_test`, `archive_extract`, `archive_create` (also in the osyr tool's command list); list and
-  test read, extract and create ask, an overwrite asks again; the password is typed by the person
+  The safety rules and what was left out are in docs/SECURITY.md (section 1, "Archives"). The agent uses
+  the osyr tool: one line in its command list, `zip/unzip: files archive list|extract|create` (13 tokens, measured with
+  the 4B's tokenizer on `SYSTEM` + `json.dumps(TOOLS)`: 5,657 before, 5,670 after; the fixed prompt 2,086 -> about
+  2,099 of 2,100). No tool schemas of their own (they cost over 400 tokens). List and test read; extract and create
+  ask every time (never "always"), an overwrite asks again naming the files; the password is typed by the person
   (`osyr-chat` asks it without echo, `--password-stdin`).
+- **Review fixes** (8 Dec, independent review of 6fe6fff): a chain of links (`x/y -> ..`, `z -> x/y/..`, `g -> z/..`)
+  planted links outside the folder: now no entry may go through a link of the archive, link targets are resolved
+  through the archive's other links, and each parent is checked with `realpath` before every write; extracting into an
+  existing folder (`--to ~`) checked only the folder: now every target goes through the write rules, the login places
+  and the hidden places (`BLOCKED`); a 1000 MB GNU long-name or pax header made `tarfile` allocate it all: reads over
+  2 MB under the tar are refused; a file/folder clash in a merge, a link to a folder turned into an empty folder, and a
+  tar with `a` then `a/` crashed: refused or kept as they are; the confirm token covers the archive's hash and the
+  clashing names; `.osyr-part` opens with `O_EXCL|O_NOFOLLOW`; `.7z` file lists are written `./name`.
 - **Package**: `BR2_PACKAGE_LIBARCHIVE` with `BR2_PACKAGE_LIBARCHIVE_BSDTAR_SHARED` in the defconfig (zlib, xz and zstd are
   there; bzip2 and lz4 come with it). Estimated 0.7-1.0 MB in the image: Ubuntu's `libarchive.so` (with nettle, xml2, acl) is
   0.9 MB and `bsdtar` 76 KB. Not measured: no image was built. No 7zip, p7zip or unrar package: encrypted `.7z` and `.rar` are
   not opened (libarchive cannot); `7zip` would add about 1.5 MB if Carlos wants them.
-- **Tests**: `tests/archive_cases.py` (145 with bsdtar, 130 without; in `tests/run.py` as `archive-cases`): crafted zip-slip (six
+- **Tests**: `tests/archive_cases.py` (177 with bsdtar, 160 without; in `tests/run.py` as `archive-cases`): crafted zip-slip (six
   spellings, tar too), symlink escapes (absolute, `..`, the `a -> .` then `a/b -> ..` chain, a file written through a link),
   hard links to the system, to nothing and before their file, devices, pipes, setuid and setgid, bombs (declared sizes, an
   archive that lies about its sizes, too many files, no free space), a damaged and a cut zip, a zip with a password (right,

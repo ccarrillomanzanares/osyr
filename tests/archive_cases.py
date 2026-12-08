@@ -31,6 +31,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr import archive, files, trace  # noqa: E402
 
+if not archive.BSDTAR:   # (the image's build tree has one, once libarchive's bsdtar is built)
+    for cand in ("~/osyr/build/output/host/bin/bsdtar", "~/osyr/build/output/target/usr/bin/bsdtar"):
+        if os.path.exists(os.path.expanduser(cand)):
+            archive.BSDTAR = os.path.expanduser(cand)
+            break
+
 FAILED, COUNT = [], [0]
 SECRET_NAME = "zq-private-name"       # a file name that must never reach a trace
 
@@ -59,6 +65,15 @@ def path(*p):
 def fresh():
     shutil.rmtree(path(), ignore_errors=True)
     os.makedirs(path())
+
+
+def everything():
+    """Every path under the whole home folder (not only the working folder), links as links."""
+    out = set()
+    for base, dirs, names in os.walk(HOME):
+        for n in dirs + names:
+            out.add(os.path.join(base, n))
+    return out
 
 
 def left_over():
@@ -106,11 +121,11 @@ def extract(arch, **kw):
 
 
 def refused(name, arch, code, **kw):
-    before = set(os.listdir(path()))
+    before = everything()
     r = extract(arch, **kw)
-    after = set(os.listdir(path()))
+    after = everything()
     check(f"{name}: code", r["code"] == code and not r["ok"], f"{r['code']} {r['data']}")
-    check(f"{name}: nothing left behind", after == before, sorted(after - before))
+    check(f"{name}: nothing left behind, here or anywhere under HOME", after == before, sorted(after - before)[:5])
     return r
 
 
@@ -279,6 +294,64 @@ def main():
     check("tar hardlink to an earlier file: a copy", r["ok"] and open(os.path.join(d, "h")).read() == "data"
           and os.stat(os.path.join(d, "h")).st_nlink == 1, r)
 
+    # --- the review's holes (chains of links, whole-home targets, huge headers, clashes) -------------------
+    def lnk(n, t):
+        return (n, None, None, t)
+    refused("link chain x/y -> .., z -> x/y/.., g -> z/.. then a file through g", make_zip("chain.zip", [
+        ("x/", None, None, None), lnk("x/y", ".."), lnk("z", "x/y/.."), lnk("g", "z/.."),
+        ("g/.config/autostart/evil.desktop", b"[Desktop Entry]", None, None)]), "ARCHIVE_UNSAFE_LINK")
+    refused("link chain, links only", make_zip("chain2.zip", [lnk("x", "."), lnk("y", "x/.."), lnk("z", "y/..")]),
+            "ARCHIVE_UNSAFE_LINK")
+    refused("a file inside an earlier link to a folder", make_zip("thru.zip", [lnk("d", "."), ("d/f.txt", b"x", None, None)]),
+            "ARCHIVE_UNSAFE_LINK")
+    refused("tar: file a then folder a/", make_tar("fd.tar", [tinfo("a", data=b"x"), tinfo("a", tarfile.DIRTYPE, mode=0o755)], "w"),
+            "ARCHIVE_UNSAFE_NAME")
+    # a GNU long-name header of 1000 MB (about 1 MB packed) must not be read whole
+    import gzip
+    hdr = tarfile.TarInfo("././@LongLink")
+    hdr.type, hdr.size = tarfile.GNUTYPE_LONGNAME, 1000 << 20
+    with gzip.open(path("longname.tar.gz"), "wb", compresslevel=9) as g:
+        g.write(hdr.tobuf(format=tarfile.GNU_FORMAT))
+        for _ in range(1000):
+            g.write(b"a" * (1 << 20))
+        g.write(b"\0" * 1024)
+    import resource
+    refused("a huge long-name header", path("longname.tar.gz"), "ARCHIVE_UNSAFE_NAME")
+    check("a huge long-name header: memory stays small", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 400_000)
+    r = res(archive.do_list(ns(path=path("longname.tar.gz"))))
+    check("a huge long-name header: list refuses too", r["code"] == "ARCHIVE_UNSAFE_NAME", r)
+    # --to the home folder: every target is checked, not only the folder
+    for f in (".ssh/authorized_keys", ".profile", ".config/osyr/permissions.json", ".config/autostart/x.desktop"):
+        refused(f"extract into ~: {f}", make_zip("home.zip", [("ok.txt", b"x", None, None), (f, b"evil", None, None)]),
+                "BLOCKED", to=HOME)
+        check(f"extract into ~: {f} not written", not os.path.exists(os.path.join(HOME, f)))
+    # an existing folder: the clashes are named, the token covers the archive and the names
+    os.makedirs(path("dst/b.txt"))
+    arch = make_zip("mc.zip", [("a.txt", b"1", None, None), ("b.txt", b"2", None, None)])
+    refused("extract: a file where the folder has a folder", arch, "ARCHIVE_EXISTS", to=path("dst"))
+    shutil.rmtree(path("dst"))
+    os.makedirs(path("dst"))
+    open(path("dst/a.txt"), "w").write("mine\n")
+    r = extract(arch, to=path("dst"))
+    check("extract over a file: the question names it", r["code"] == "CONFIRM_REQUIRED" and "a.txt" in r["hint"], r)
+    other = make_zip("mc2.zip", [("a.txt", b"other", None, None)])
+    r2 = extract(other, to=path("dst"), confirm=r["confirm"])
+    check("extract: a token of another archive does not work", r2["code"] == "CONFIRM_REQUIRED"
+          and open(path("dst/a.txt")).read() == "mine\n", r2)
+    # a link to a folder in the archive stays a link when merged
+    os.makedirs(path("dst2"))
+    r = extract(make_zip("ln.zip", [("real/", None, None, None), ("real/f.txt", b"x", None, None), lnk("alias", "real")]),
+                to=path("dst2"))
+    check("merge keeps a link to a folder a link", r["ok"] and os.path.islink(path("dst2/alias")), r)
+    # making an archive: a half-made one in the way is not followed
+    os.makedirs(path("mk"))
+    open(path("mk/f.txt"), "w").write("x")
+    os.symlink(path("elsewhere.txt"), path("mk.zip.osyr-part"))
+    r = res(archive.do_create(ns(sources=[path("mk")], to=path("mk.zip"))))
+    check("create: a link where the half-made file goes is refused, not followed",
+          r["code"] == "ARCHIVE_EXISTS" and not os.path.exists(path("elsewhere.txt")), r)
+    os.unlink(path("mk.zip.osyr-part"))
+
     # --- device files, pipes, setuid ----------------------------------------------------------
     refused("tar char device", make_tar("d1.tar.gz", [tinfo("null", tarfile.CHRTYPE)]), "ARCHIVE_UNSAFE_DEVICE")
     refused("tar block device", make_tar("d2.tar.gz", [tinfo("sda", tarfile.BLKTYPE)]), "ARCHIVE_UNSAFE_DEVICE")
@@ -377,23 +450,15 @@ def main():
         d = r["data"].get("to", "").replace("~", HOME)
         check("extract 7z", r["ok"] and open(os.path.join(d, "src/sub/two.txt")).read() == "two\n" and not left_over(), r)
 
-        def bad7z(name, build):
-            w = os.path.join(HOME, "w7")
-            shutil.rmtree(w, ignore_errors=True)
-            os.makedirs(os.path.join(w, "in", "deep"))
-            build(os.path.join(w, "in", "deep"))
-            subprocess.run([archive.BSDTAR, "--format", "7zip", "-cPf", path(name), "-C", os.path.join(w, "in", "deep")]
-                           + sorted(os.listdir(os.path.join(w, "in", "deep"))) , check=True, stderr=subprocess.DEVNULL)
-            return path(name)
-
-        def slip(d):
-            open(os.path.join(d, "..", "..", "evil.txt"), "w").write("e")
-        subprocess.run([archive.BSDTAR, "--format", "7zip", "-cPf", path("slip.7z"), "-C", path(), "../w/src/one.txt"],
-                       stderr=subprocess.DEVNULL)
-        if os.path.exists(path("slip.7z")):
-            r = extract(path("slip.7z"))
-            check("7z slip: refused or kept inside", (not r["ok"] and r["code"] == "ARCHIVE_UNSAFE_NAME")
-                  or not os.path.exists(os.path.join(HOME, "one.txt")), r)
+        # a member really named ../one.txt (bsdtar -P keeps the name as given)
+        shutil.rmtree(path("slipdir"), ignore_errors=True)
+        os.makedirs(path("slipdir/inner"))
+        open(path("slipdir/one.txt"), "w").write("one\n")
+        subprocess.run([archive.BSDTAR, "--format", "7zip", "-cPf", path("slip.7z"), "-C", path("slipdir/inner"),
+                        "../one.txt"], check=True, stderr=subprocess.DEVNULL)
+        check("7z slip: the archive really holds ../", b"../one.txt" in subprocess.run(
+            [archive.BSDTAR, "-tPf", path("slip.7z")], capture_output=True).stdout)
+        refused("7z slip", path("slip.7z"), "ARCHIVE_UNSAFE_NAME")
         os.symlink("/etc/passwd", path("src/abs-link"))
         subprocess.run([archive.BSDTAR, "--format", "7zip", "-cf", path("lnk.7z"), "-C", path(), "src/abs-link"], check=True)
         refused("7z symlink absolute", path("lnk.7z"), "ARCHIVE_UNSAFE_LINK")

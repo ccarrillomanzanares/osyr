@@ -143,6 +143,48 @@ def zip_entries(zf):
     return out
 
 
+HEADER_READ_MAX = 2 << 20   # tarfile reads a GNU long name or a pax header whole: one read this big is refused
+
+
+class Guard:
+    """The unpacked stream under tarfile, refusing the one huge read a crafted long-name or pax header asks for."""
+
+    def __init__(self, f):
+        self._f = f
+
+    def read(self, n=-1):
+        if n is None or n < 0 or n > HEADER_READ_MAX:
+            raise Refused("ARCHIVE_UNSAFE_NAME", "The archive has a header of absurd size; it is not opened.")
+        return self._f.read(n)
+
+    def __getattr__(self, name):
+        return getattr(self._f, name)
+
+
+def open_tar(path):
+    with open(path, "rb") as f:
+        head = f.read(6)
+    if head[:2] == b"\x1f\x8b":
+        import gzip
+        raw = gzip.open(path, "rb")
+    elif head[:6] == b"\xfd7zXZ\x00":
+        import lzma
+        raw = lzma.open(path, "rb")
+    elif head[:3] == b"BZh":
+        import bz2
+        raw = bz2.open(path, "rb")
+    elif head[:4] == b"\x28\xb5\x2f\xfd":
+        from compression import zstd   # (Python 3.14)
+        raw = zstd.open(path, "rb")
+    else:
+        raw = open(path, "rb")
+    try:
+        return tarfile.open(fileobj=Guard(raw), mode="r:")
+    except BaseException:
+        raw.close()
+        raise
+
+
 def tar_entries(tf):
     out = []
     for ti in tf:
@@ -251,17 +293,53 @@ def cap_for(archive, folder):
     return min(cap, room)
 
 
+def inside(folder, target, links, depth=0):
+    """Does this link, followed through the archive's other links, stay inside the extraction folder?"""
+    return inside_stack(folder, target, links, depth) is not None
+
+
+def inside_stack(folder, target, links, depth):
+    stack = [p for p in folder.split("/") if p]
+    for comp in target.split("/"):
+        if comp in ("", "."):
+            continue
+        if comp == "..":
+            if not stack:
+                return None
+            stack.pop()
+            continue
+        stack.append(comp)
+        here = "/".join(stack)
+        if here in links:
+            if depth > 20 or links[here].startswith("/"):
+                return None
+            stack.pop()
+            stack = inside_stack("/".join(stack), links[here], links, depth + 1)
+            if stack is None:
+                return None
+    return stack
+
+
 def check_entries(entries, cap):
     """Refuse the whole archive if any entry can do harm. Returns the entries with a clean 'name'."""
     if len(entries) > MAX_ENTRIES:
         raise Refused("ARCHIVE_TOO_MANY", f"More than {MAX_ENTRIES} files in the archive: not opened.",
                       entries=len(entries))
     total, files_seen, out = 0, set(), []
+    links = {}
+    for e in entries:
+        if e["type"] == "symlink":
+            n = clean_name(e["raw"])
+            if n:
+                links[n] = (e["target"] or "").replace("\\", "/")
     for e in entries:
         name = clean_name(e["raw"])
         if name is None:
             continue
         e["name"] = name
+        parts = name.split("/")
+        if any("/".join(parts[:i]) in links for i in range(1, len(parts))):
+            raise Refused("ARCHIVE_UNSAFE_LINK", "The archive puts files inside a link; nothing was extracted.")
         if e["type"] == "other":
             raise Refused("ARCHIVE_UNSAFE_DEVICE", "The archive has device files or pipes, which are never "
                           "extracted; nothing was extracted.")
@@ -270,8 +348,7 @@ def check_entries(entries, cap):
                           "nothing was extracted.")
         if e["type"] == "symlink":
             t = (e["target"] or "").replace("\\", "/")
-            where = posixpath.normpath(posixpath.join(posixpath.dirname(name), t)) if t else ".."
-            if not t or t.startswith("/") or "\x00" in t or where == ".." or where.startswith("../"):
+            if not t or t.startswith("/") or "\x00" in t or not inside(posixpath.dirname(name), t, links):
                 raise Refused("ARCHIVE_UNSAFE_LINK", "The archive has links that point outside their folder; "
                               "nothing was extracted.")
         elif e["type"] == "hardlink":
@@ -307,14 +384,18 @@ def write_tree(entries, opener, stage, cap):
     for e in entries:
         path = os.path.join(stage, e["name"])
         if e["type"] == "dir":
-            make_parent(path)
-            os.makedirs(path, mode=0o755, exist_ok=True)
+            make_parent(path, stage)
+            try:
+                os.makedirs(path, mode=0o755, exist_ok=True)
+            except (FileExistsError, NotADirectoryError) as ex:
+                raise Refused("ARCHIVE_UNSAFE_NAME", "The archive uses the same name for a file and a folder; "
+                              "nothing was extracted.") from ex
             if not os.path.isdir(path) or os.path.islink(path):
                 raise Refused("ARCHIVE_UNSAFE_NAME", "The archive uses the same name for a file and a folder.")
         elif e["type"] in ("symlink",):
             links.append(e)
         else:
-            make_parent(path)
+            make_parent(path, stage)
             try:
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             except OSError as ex:
@@ -332,7 +413,7 @@ def write_tree(entries, opener, stage, cap):
             count += 1
     for e in links:
         path = os.path.join(stage, e["name"])
-        make_parent(path)
+        make_parent(path, stage)
         try:
             os.symlink(e["target"].replace("\\", "/"), path)
         except OSError as ex:
@@ -342,9 +423,13 @@ def write_tree(entries, opener, stage, cap):
     return count, total
 
 
-def make_parent(path):
+def make_parent(path, stage=None):
     try:
         os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+        if stage:   # (whatever the names said, the real folder must be inside the stage)
+            real, top = os.path.realpath(os.path.dirname(path)), os.path.realpath(stage)
+            if real != top and not real.startswith(top + os.sep):
+                raise Refused("ARCHIVE_UNSAFE_LINK", "The archive puts files inside a link; nothing was extracted.")
     except (FileExistsError, NotADirectoryError) as ex:
         raise Refused("ARCHIVE_UNSAFE_NAME", "The archive uses the same name for a file and a folder; "
                       "nothing was extracted.") from ex
@@ -452,10 +537,10 @@ class Archive:
                 self.entries = zip_entries(self.zf)
             elif self.kind == "tar":
                 try:
-                    self.tf = tarfile.open(path, "r:*")
+                    self.tf = open_tar(path)
                 except tarfile.ReadError as e:
                     raise Refused("ARCHIVE_UNREADABLE", "It could not be read: damaged, or not an archive.") from e
-                except (tarfile.CompressionError, ValueError, OSError, AttributeError):
+                except (tarfile.CompressionError, ValueError, OSError, AttributeError, ImportError, EOFError):
                     if not BSDTAR:
                         raise Refused("ARCHIVE_UNREADABLE", "It could not be read: damaged, or not an archive.")
                     self.kind = "bsdtar"
@@ -664,6 +749,8 @@ def writable(path):
     if blocked:
         return fail("BLOCKED", "Never allowed from the assistant. Tell the user they can do it themselves in a "
                     "terminal.", {"reason": blocked["reason"]})
+    if zones.login(path, home):
+        return fail("BLOCKED", "That place is read when you log in; files are not extracted there from the assistant.")
     err = files.check(os.path.dirname(path) if not os.path.isdir(path) else path)
     return err
 
@@ -699,6 +786,7 @@ def do_extract(args):
             else:
                 bsdtar_extract(p, stage, cap)
             count, total = verify_tree(stage, cap)
+            args.path_real = p
             moved = merge(stage, dest, args)
             if isinstance(moved, Result):
                 return moved
@@ -730,39 +818,64 @@ def zlib_error():
     return zlib.error
 
 
+def sha_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(CHUNK), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 def merge(stage, dest, args):
-    """Move the stage to its place. A new folder: one rename. A folder that is there: files that would be
-    replaced need the person's yes (CONFIRM_REQUIRED); returns how many were replaced, or that Result."""
+    """Move the stage to its place. A new folder: one rename. A folder that is there: every target is checked
+    first (the zones, the login places, a file against a folder); files that would be replaced need the
+    person's yes (CONFIRM_REQUIRED, naming them); returns how many were replaced, or that Result."""
     if not os.path.lexists(dest):
         os.rename(stage, dest)
         os.chmod(dest, 0o755)
         return 0
     if not os.path.isdir(dest) or os.path.islink(dest):
         return fail("ARCHIVE_EXISTS", "There is a file with that name: give another folder with --to.")
-    clash = []
+    home, top = files.HOME, os.path.realpath(dest)
+    plan, clash = [], []
     for base, dirs, names in os.walk(stage):
         rel = os.path.relpath(base, stage)
-        for n in names:
-            target = os.path.normpath(os.path.join(dest, rel, n))
+        here = os.path.normpath(os.path.join(dest, rel))
+        if os.path.realpath(here) != os.path.realpath(os.path.join(top, rel)) or os.path.islink(here):
+            return fail("ARCHIVE_UNSAFE_LINK", "A link in the destination folder would take files elsewhere.")
+        keep = []
+        for n in sorted(dirs + names):
+            src, target = os.path.join(base, n), os.path.normpath(os.path.join(dest, rel, n))
+            is_dir = os.path.isdir(src) and not os.path.islink(src)
+            if shellguard.check_write(target, home, home, root=False) or zones.login(target, home) or zones.hidden(target):
+                return fail("BLOCKED", "The archive has files for a place that is never written from the assistant "
+                            "(keys, OSYR's own files, what runs at login); nothing was extracted.",
+                            {"files": 1})
             if os.path.lexists(target):
-                clash.append(target)
-            elif os.path.islink(os.path.dirname(target)):
-                return fail("ARCHIVE_UNSAFE_LINK", "A link in the destination folder would take files elsewhere.")
-        for d in dirs:
-            target = os.path.normpath(os.path.join(dest, rel, d))
-            if os.path.lexists(target) and (os.path.islink(target) or not os.path.isdir(target)):
-                return fail("ARCHIVE_EXISTS", "A file there has the name of a folder of the archive.")
+                there_dir = os.path.isdir(target) and not os.path.islink(target)
+                if is_dir and not there_dir or not is_dir and there_dir or (is_dir and os.path.islink(target)):
+                    return fail("ARCHIVE_EXISTS", "A file and a folder have the same name there; nothing was extracted.")
+                if not is_dir:
+                    clash.append(target)
+            if is_dir:
+                keep.append(n)
+            plan.append((src, target, is_dir))
+        dirs[:] = keep
     if clash:
-        token = hashlib.sha256("\0".join(["archive-extract", dest, str(len(clash)), str(args.path)]).encode()).hexdigest()[:12]
+        mine = sorted(os.path.relpath(c, dest) for c in clash)
+        token = hashlib.sha256("\0".join(["archive-extract", dest, sha_of(args.path_real)] + mine).encode()).hexdigest()[:12]
         if getattr(args, "confirm", None) != token:
-            q = f"{len(clash)} files in {files.short(dest)} would be replaced by those in the archive."
+            shown = ", ".join(mine[:5]) + (f" and {len(mine) - 5} more" if len(mine) > 5 else "")
+            q = f"{len(clash)} files in {files.short(dest)} would be replaced by those in the archive: {shown}."
             return Result(False, "CONFIRM_REQUIRED", {"would_replace": len(clash)}, q, confirm=token, text=q)
-    for base, dirs, names in os.walk(stage):
-        rel = os.path.relpath(base, stage)
-        for d in dirs:
-            os.makedirs(os.path.join(dest, rel, d), mode=0o755, exist_ok=True)
-        for n in names:
-            os.replace(os.path.join(base, n), os.path.join(dest, rel, n))
+    try:
+        for src, target, is_dir in plan:
+            if is_dir:
+                os.makedirs(target, mode=0o755, exist_ok=True)
+            else:
+                os.replace(src, target)
+    except OSError as e:
+        return fail("ARCHIVE_FAILED", "It could not be put in place.", {"error": e.strerror or ""})
     shutil.rmtree(stage, ignore_errors=True)
     return len(clash)
 
@@ -885,12 +998,20 @@ def do_create(args):
             return fail("ARCHIVE_NO_SPACE", "There is not enough free space for it.", {"bytes": size})
         tmp = out + ".osyr-part"
         try:
-            if fmt == "zip":
-                write_zip(tmp, items)
-            elif fmt.startswith("tar"):
-                write_tar(tmp, items, fmt)
-            else:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as ex:
+            return fail("ARCHIVE_EXISTS", "A half-made archive is in the way; delete it and try again.",
+                        {"error": ex.strerror or ""})
+        try:
+            if fmt == "7z":
+                os.close(fd)
                 write_7z(tmp, items, sources)
+            else:
+                with os.fdopen(fd, "wb") as fobj:
+                    if fmt == "zip":
+                        write_zip(fobj, items)
+                    else:
+                        write_tar(fobj, items, fmt)
             os.replace(tmp, out)
         finally:
             if os.path.lexists(tmp):
@@ -911,7 +1032,7 @@ def do_create(args):
         raise
 
 
-def write_zip(tmp, items):
+def write_zip(tmp, items):   # (tmp: a file object)
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
         for path, name, kind in items:
             if kind == "dir":
@@ -929,10 +1050,10 @@ def write_zip(tmp, items):
                     shutil.copyfileobj(f, w, CHUNK)
 
 
-def write_tar(tmp, items, fmt):
+def write_tar(tmp, items, fmt):   # (tmp: a file object)
     mode = {"tar": "w", "tar.gz": "w:gz", "tar.xz": "w:xz", "tar.zst": "w:zst", "tar.bz2": "w:bz2"}[fmt]
     try:
-        tf = tarfile.open(tmp, mode)
+        tf = tarfile.open(fileobj=tmp, mode=mode)
     except (tarfile.CompressionError, ValueError, AttributeError, OSError) as e:
         raise Refused("ARCHIVE_CANNOT_CREATE", f"This OSYR cannot make .{fmt} files.") from e
     with tf:
@@ -958,7 +1079,7 @@ def write_7z(tmp, items, sources):
     if any("\n" in i[1] for i in items):
         raise Refused("ARCHIVE_UNSAFE_NAME", "A file name has a line break; use a .zip.")
     with tempfile.NamedTemporaryFile("w", suffix=".list", dir=os.path.dirname(tmp), delete=False) as lst:
-        lst.write("\n".join(i[1] for i in items) + "\n")
+        lst.write("\n".join("./" + i[1] for i in items) + "\n")
     try:
         r = subprocess.run([BSDTAR, "--format", "7zip", "-n", "-cf", tmp, "-C", parents.pop(), "-T", lst.name],
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=3600)

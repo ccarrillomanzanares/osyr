@@ -157,8 +157,12 @@ from outside that tells the program where to write, so it never decides that:
   folder cannot replace a file or the other way round. A destination in a hidden place (keys, OSYR's own) or in the
   system is refused like a write; making an archive leaves out the hidden places it finds inside a folder, and links
   that leave the folder, and never stores the setuid bit.
-- In the chat, listing and testing run at once; extracting and creating always ask (with "always" possible, as for
-  any command), and an overwrite asks again whatever was saved. A password is never an argument or a tool
+- No entry may go through a link of the archive, a link is judged by where it ends once the archive's other links are
+  followed, and before every write the real folder must be inside the stage. Into an existing folder (`--to`), every
+  target is checked with the write rules, the login places and the hidden places; one that fails refuses the whole
+  archive (`BLOCKED`). Reads over 2 MB under a tar (a huge long-name or pax header) are refused.
+- In the chat, listing and testing run at once; extracting and creating always ask (never "always"), and an overwrite
+  asks again naming the files, with a token that covers the archive and those names. A password is never an argument or a tool
   parameter: the command answers `ARCHIVE_PASSWORD_REQUIRED`, the chat asks the person with a prompt that does not
   echo and hands it on the command's stdin (`--password-stdin`); it is in no result, history, log or trace. Only
   the old zip password ("ZipCrypto") can be opened; AES zips and encrypted 7z and rar answer
