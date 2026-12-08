@@ -383,8 +383,9 @@ a one-time code or a card number:
 - A plain copy of a filled password that a page makes, whole or a piece of 4 characters or more, is replaced by
   `[hidden]` in what the browser tells the assistant. Only plain copies: a hostile page of the filled site can
   still write the password encoded (reversed, base64...) for the assistant to read. The site already has it;
-  what is at stake is the assistant, or a remote provider, seeing it. So the pages of that site are marked, and a
-  remote provider gets their text only after the person says yes, each time.
+  what is at stake is the assistant, or a remote provider, seeing it. So after any fill, until logout (or
+  `osyr passwords forget-fills`), every result of the browser is marked, and a remote provider gets one only
+  after the person says yes, each time. A local model can still read a password the site writes back encoded.
 - Export is encrypted (KeePass or age) unless the person asks for plain text and confirms.
 - A test sends five test secrets through every path, then searches every log a problem report collects, and a
   real report bundle, for them.

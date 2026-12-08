@@ -232,6 +232,29 @@ def lock(args):
     return Result(data={"locked": True}, text="The vault is locked." if out else "The vault was already locked.")
 
 
+def forget_fills(args):
+    """The person's own (in a terminal): forgets the fills of this session, so that the browser's results are no
+    longer marked for the assistant and the screen of a filled site is looked at again (docs/PASSWORDS-PLAN.md)."""
+    err = need_terminal("forget-fills")
+    if err:
+        return err
+    from . import onscreen
+    d = onscreen.folder()
+    path = os.path.join(d, "filled") if d else None
+    if not path or not os.path.exists(path):
+        return Result(data={"forgotten": False}, text="No fill to forget in this session.")
+    if not args.yes and not secure.confirm("Forget the fills of this session? The assistant will read and look at "
+                                           "the browser as before, also a page that may show a password"):
+        return fail("CANCELLED", "Nothing was forgotten.")
+    os.unlink(path)
+    try:
+        from .daemon import Browser
+        Browser().request({"op": "forget"}, timeout=5)
+    except Exception:  # noqa: BLE001  (no browser open: nothing to tell)
+        pass
+    return Result(data={"forgotten": True}, text="The fills of this session are forgotten.")
+
+
 def list_(args):
     out = with_vault({"op": "list", "words": " ".join(args.words or [])})
     if isinstance(out, Result):
@@ -634,6 +657,9 @@ def register(sub):
     u.add_argument("--fill", action="store_true", help="then fill the browser's sign-in form")
     u.set_defaults(func=hardened(unlock))
     s.add_parser("lock", help="lock the vault now").set_defaults(func=hardened(lock))
+    ff = s.add_parser("forget-fills", help="forget this session's fills (the browser is no longer marked)")
+    ff.add_argument("--yes", action="store_true", help="do not ask")
+    ff.set_defaults(func=hardened(forget_fills))
     s.add_parser("status", help="locked or open").set_defaults(func=hardened(status))
     ls = s.add_parser("list", help="the sites and user names in the vault (never a password)")
     ls.add_argument("words", nargs="*")

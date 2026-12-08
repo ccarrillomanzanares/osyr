@@ -102,6 +102,19 @@ def remember_tool(with_apps):
 
 # --- Context ---------------------------------------------------------------------
 
+
+VAULT_FILLED_HINT = ("The password vault filled a password in this session: never repeat anything that could be a "
+                     "password.")
+
+
+def vault_fills_noted():
+    try:
+        from ..passwords import onscreen
+        return onscreen.fills_noted()
+    except Exception:  # noqa: BLE001  (a fault here must not hide the mark: taken as filled)
+        return True
+
+
 class Context:
     """Context budget: without trimming, once the context fills up the server
     rejects the request and the chat would only show ERROR until /clear.
@@ -898,18 +911,23 @@ class Agent:
                     return {"ok": False, "code": "USER_DECLINED", "data": {}}
                 args = args + ["--confirm", res["confirm"]]
                 continue
-            # A page of a site the password vault filled (the browser says so): its text may carry the password
-            # in a form the browser cannot hide (encoded by the page's own script). A remote model gets it only
-            # if the person says yes, each time (docs/PASSWORDS-PLAN.md)
-            if sess and not sess.provider["local"] and isinstance(res.get("data"), dict) \
-                    and res["data"].get("vault_filled") is True:
-                where = res["data"].get("site") or "a site"
-                if not self.ui.ask_yes(f"This page is on {where}, where the password vault filled a password: its "
-                                       f"text could show it. Send it to {sess.provider['name']}?"):
+            # After any fill of the password vault in this login session, every result of the browser is marked,
+            # whatever the tab, the site or the capability: the page's text may carry the password in a form the
+            # browser cannot hide (encoded by a hostile page, or passed by it to another site). One place, so that
+            # no capability can miss it; a remote model gets such a result only if the person says yes, each time
+            # (docs/PASSWORDS-PLAN.md)
+            if application == "browser" and vault_fills_noted():
+                if not isinstance(res.get("data"), dict):
+                    res["data"] = {}
+                res["data"]["vault_filled"] = True
+                res["hint"] = " ".join(filter(None, [res.get("hint"), VAULT_FILLED_HINT]))
+                if sess and not sess.provider["local"] and not self.ui.ask_yes(
+                        "The password vault filled a password in this session: what the browser answers could show "
+                        f"it. Send it to {sess.provider['name']}?"):
                     sess.from_app = None
                     return {"ok": False, "code": "USER_DECLINED", "data": {},
-                            "hint": "The user did not allow sending this page: it is of a site where the password "
-                                    "vault filled a password. Do not try again; tell them it was not sent."}
+                            "hint": "The user did not allow sending what the browser answered (the password vault "
+                                    "filled a password in this session). Do not try again; tell them it was not sent."}
             if sess is not None and res.get("ok") and isinstance(res.get("data"), dict) \
                     and res["data"].get("read_aloud") is True:
                 sess.read_aloud = True  # (News' brief with aloud: the answer of this turn is read aloud)

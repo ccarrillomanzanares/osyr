@@ -119,6 +119,21 @@ def browser_shows_filled_site(origins):
     return r.get("exposed") is not False
 
 
+def fills_noted():
+    """Whether the vault filled a password in this login session (its list "filled" is there and not empty),
+    until the person logs out or clears it (osyr passwords forget-fills). After any fill, every result of the
+    browser is marked for the assistant (agent/core.py run_app), whatever the tab, the site or the capability: a
+    hostile site can pass the password on to another origin (postMessage, window.open, a URL)."""
+    d = folder()
+    if d is None:
+        return False
+    try:
+        st = os.lstat(os.path.join(d, "filled"))
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size > 0
+
+
 def reason():
     d = folder()
     if d is None:

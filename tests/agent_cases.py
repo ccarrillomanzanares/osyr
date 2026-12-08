@@ -130,23 +130,38 @@ def core_cases(check):
     out = json.loads(me.to_model({"ok": False, "code": "CONFIRM_REQUIRED", "confirm": "abc123", "hint": "run with --confirm abc123"},
                                  types.SimpleNamespace(from_app=None)))
     check("core-sealed", out.get("code") == "CONFIRM_FAILED" and "abc123" not in json.dumps(out), out)
-    # A page of a site the password vault filled (the browser marks it): a remote model gets it only after a yes
-    def vault_page(answers, provider):
+    # After a fill of the password vault in this session (its list "filled"), every browser result is marked and
+    # a remote model gets it only after a yes; other applications are not touched
+    def vault_page(answers, provider, application="browser"):
         ui = FakeUI(answers)
         me = agent.Agent(ui, apps)
-        me.exec_app = lambda args, sess, shown: ({"ok": True, "code": "OK", "data": {
-            "site": "shop.example", "vault_filled": True, "text": "the page"}}, True)
+        me.exec_app = lambda args, sess, shown: ({"ok": True, "code": "OK", "data": {"text": "the page"}}, True)
         me.application_allowed = lambda application, sess: True
         sess = me.session(provider)
-        return me.run_app("browser", ["browser", "read"], sess), ui
+        return me.run_app(application, [application, "read"], sess), ui
     remote = {"local": False, "name": "Claude", "url": "https://api.example/v1"}
+    local = {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"}
+    res, ui = vault_page([], remote)
+    check("core-no-fill-browser-not-marked", res.get("ok") and "vault_filled" not in res["data"] and not ui.asked,
+          (res, ui.asked))
+    noted = os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr", "passwords")
+    os.makedirs(noted, mode=0o700, exist_ok=True)
+    os.chmod(os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr"), 0o700)
+    with open(os.path.join(noted, "filled"), "w") as fh:
+        fh.write('"https://shop.example"\n')
     res, ui = vault_page(["no"], remote)
     check("core-vault-filled-page-asked-before-remote", res.get("code") == "USER_DECLINED" and len(ui.asked) == 1
-          and "password vault" in ui.asked[0] and "shop.example" in ui.asked[0], (res, ui.asked))
+          and "password vault" in ui.asked[0], (res, ui.asked))
     res, ui = vault_page(["yes"], remote)
-    check("core-vault-filled-page-sent-after-yes", res.get("ok") and res["data"]["text"] == "the page", (res, ui.asked))
-    res, ui = vault_page([], {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
-    check("core-vault-filled-page-local-not-asked", res.get("ok") and not ui.asked, (res, ui.asked))
+    check("core-vault-filled-page-sent-after-yes", res.get("ok") and res["data"]["text"] == "the page"
+          and res["data"]["vault_filled"] is True, (res, ui.asked))
+    res, ui = vault_page([], remote, "notes")
+    check("core-vault-filled-other-app-untouched", res.get("ok") and "vault_filled" not in res["data"]
+          and not ui.asked, (res, ui.asked))
+    res, ui = vault_page([], local)
+    check("core-vault-filled-page-local-not-asked", res.get("ok") and not ui.asked
+          and res["data"]["vault_filled"] is True, (res, ui.asked))
+    os.unlink(os.path.join(noted, "filled"))
     # Older turns forgotten to make room (na1, 8 Dec 2026): the turn went on with an index into the
     # messages from before the trim and died with IndexError on an 8K context
     named = agent.Applications("named")

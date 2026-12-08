@@ -628,7 +628,8 @@ def chat_cases():
     except Exception as e:  # noqa: BLE001
         check("osyr-chat loads", False, e)
         return
-    for words in (["passwords", "show", "x"], ["passwords", "copy", "x"], ["passwords", "export", "f"],
+    for words in (["passwords", "forget-fills"], ["passwords", "show", "x"], ["passwords", "copy", "x"],
+                  ["passwords", "export", "f"],
                   ["passwords", "unlock"], ["passwords", "import", "f"], ["passwords", "add", "x"],
                   ["passwords"], ["passwords", "change-master"]):
         out = chat._run_osyr_args(list(words))
@@ -841,6 +842,48 @@ def link_cases():
             os.environ["OSYR_TEST_PASSWORDS_LINK"] = saved
 
 
+class AnsweringUI:
+    """The agent's UI for the tests: answers from a list ("yes" when it runs out), keeps what it was asked."""
+
+    def __init__(self, answers=()):
+        self.DIM = self.RESET = ""
+        self.answers, self.asked = list(answers), []
+
+    def say(self, line):
+        pass
+
+    def text(self, piece):
+        pass
+
+    def ask(self, question, always=None):
+        self.asked.append(question)
+        return (self.answers.pop(0) if self.answers else "yes"), ""
+
+    def ask_yes(self, question):
+        return self.ask(question)[0] == "yes"
+
+    def interactive(self):
+        return True
+
+    def event(self, kind, **data):
+        pass
+
+
+def browser_results(calls, local=True, answers=()):
+    """Each browser command as the agent's core runs it: [(result, questions asked)]."""
+    from osyr import agent
+    apps = agent.Applications("each")
+    out = []
+    for args in calls:
+        ui = AnsweringUI(answers)
+        me = agent.Agent(ui, apps)
+        me.application_allowed = lambda application, sess: True
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"} if local else
+                          {"local": False, "name": "Claude", "url": "https://api.example/v1"})
+        out.append((me.run_app("browser", list(args), sess), ui.asked))
+    return out
+
+
 def fill_cases():
     sys.path.insert(0, FALKEN)
     try:
@@ -926,6 +969,20 @@ def fill_cases():
     host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
     check("nothing was sent by the fill", not os.path.exists(os.environ["FAKE_SENT"]) or
           open(os.environ["FAKE_SENT"]).read() == "")
+    # After a fill on shop.example, every browser result is marked, on any tab and site, for any capability
+    host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
+    calls = (["browser", "tabs"], ["browser", "read"], ["browser", "find", "--words=web"],
+             ["browser", "press", "--n=1"], ["browser", "fill", "--n=1", "--text=hello"])
+    got = browser_results(calls, local=True)
+    check("after a fill, tabs, read, find, press and fill on another site are all marked vault_filled",
+          all(isinstance(r.get("data"), dict) and r["data"].get("vault_filled") is True for r, _ in got), got)
+    got = browser_results([["browser", "read"]], local=False, answers=["no"])
+    (r, asked), = got
+    check("... and a remote model gets one only after the person's yes", r.get("code") == "USER_DECLINED"
+          and len(asked) == 1 and "password vault" in asked[0], got)
+    got = browser_results([["browser", "tabs"]], local=False, answers=["yes"])
+    check("... sent after a yes", got[0][0].get("ok") and got[0][0]["data"].get("vault_filled"), got)
+    host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
     # the person pressed Esc
     prompt_answers("cancel")
     n = len(open(os.environ["FAKE_SENT"] + ".filled").readlines())
@@ -983,6 +1040,20 @@ def fill_cases():
           "CANCELLED", result)
     check("the window's marker is gone after", not os.path.exists(os.path.join(RUN, "osyr", "passwords",
                                                                                "prompt.up")))
+    # The person forgets the fills (in a terminal): nothing is marked any more
+    from osyr.passwords import onscreen
+    check("before: the fills are noted", onscreen.fills_noted())
+    code, out = on_terminal(["passwords", "forget-fills"], [("Forget the fills", "n")])
+    check("forget-fills asks first (no: nothing forgotten)", code != 0 and onscreen.fills_noted(), out)
+    code, out = on_terminal(["passwords", "forget-fills"], [("Forget the fills", "y")])
+    check("forget-fills forgets them", code == 0 and not onscreen.fills_noted(), out)
+    got = browser_results([["browser", "read"]], local=True)
+    check("... and the browser's results are no longer marked", got[0][0].get("ok")
+          and "vault_filled" not in got[0][0]["data"], got)
+    host.call("browser.open", {"target": "https://shop.example/"}, None, request="test")
+    check("... and the screen of the site is looked at again", onscreen.reason() is None, onscreen.reason())
+    r, _ = osyr("passwords", "forget-fills")
+    check("forget-fills is the person's only (no terminal: refused)", r.get("code") == "USER_ONLY", r)
     ask({"op": "lock"})
     wait_locked()
     try:

@@ -16,7 +16,7 @@ Approved by Carlos on 8 Dec 2026. Branch `passwords` in OSYR and in Falken (not 
   is never shown.
 - It may lock the vault, ask whether it is open, and delete an entry (asked, never "always").
 - Everything else is the person's, in a terminal they typed in: `show`, `copy`, `add`, `import`, `export`,
-  `unlock`, `change-master`.
+  `unlock`, `change-master`, `forget-fills`.
 
 This holds by construction, not by the model's good will:
 
@@ -199,18 +199,28 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   never writes them anywhere, and writes no core file). The cost: an ordinary text that shares 4 characters with
   a filled password ("mail" in "Mail-pw...") is hidden too, until the browser closes.
 - **What that does not catch.** It catches plain copies only. A hostile page of the filled site can still show
-  the password to the assistant through text it writes: reversed, spaced, split, base64, hex, shifted. The site
-  already has the password (the person signed in to it); what is at stake is the assistant, or a remote
-  provider, seeing it. So every answer of a page on a site the vault filled carries `vault_filled` (the link
-  adds it; `browser.read`, `find` and the press preview pass it on, with a hint never to repeat what could be a
-  password), and with a remote provider the person is asked before such a page's text is sent, every time (the
-  agent's core, `run_app`). With the local model the text stays on the computer.
+  the password to the assistant through text it writes: reversed, spaced, split, base64, hex, shifted. It can
+  also pass it to another origin (postMessage, `window.open`, a URL), whose pages then show it. The site already
+  has the password (the person signed in to it); what is at stake is the assistant, or a remote provider, seeing
+  it. So one rule, in one place: **after any fill in this login session, every result of the Falken browser
+  carries `vault_filled`**, whatever the tab, the origin or the capability, with a hint never to repeat what could
+  be a password. The agent's core sets it (`run_app`, for the application `browser`), from the vault's list
+  `filled` in `$XDG_RUNTIME_DIR` (so a restart of the browser's link forgets nothing); no capability of the
+  browser can miss it. With a remote provider, the person is asked before any browser result is sent while it is
+  set, every time. It lasts until the person logs out, or clears it with `osyr passwords forget-fills` (their own,
+  in a terminal; the assistant cannot run it). The link also reads `filled` when it starts, so `exposed` keeps
+  refusing a picture of the screen on a filled site after a restart.
+
+  **The limit that remains:** the password can still reach the assistant when the site re-encodes it on its
+  server (a page that shows it back in any form, on that site or another), and the local model can read it: with
+  the local model the browser's results are marked but not asked about, and the text stays on the computer. The
+  mark tells the model not to repeat it; it cannot make it unable to.
 - Nothing is sent: the person, or `browser.press` with its usual question, presses the sign-in button.
 - **One fill at a time.** The vault does not lock itself while it is asking the person.
 
 ## 3. Commands
 
-`osyr passwords unlock|lock|status|list|add|generate|show|copy|delete|fill|import|export|change-master`
+`osyr passwords unlock|lock|status|list|add|generate|show|copy|delete|fill|import|export|change-master|forget-fills`
 (`osyr passwords --help`).
 
 - **`copy`:** `wl-copy --foreground --sensitive --type text/plain`, fed on its standard input. A small detached
@@ -255,7 +265,7 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   is copied, and JSON parsing, the socket protocol and XML parsing make Python `str` objects. None of those can
   be zeroed. That is the limit, and it is why the process that holds the key is not dumpable, and why every
   `passwords` command starts with `secure.harden(lock_memory=False)` (not dumpable, no core file).
-- **Tests** (`tests/passwords_cases.py`, 212 cases):
+- **Tests** (`tests/passwords_cases.py`, 222 cases):
   - five test secrets go through every path: add, generate, import, show, copy, export, fill;
   - then every file under the state folders is searched for them;
   - so is every file of a bundle `osyr-diag --local` makes.
