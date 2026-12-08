@@ -306,6 +306,8 @@ def native():
         report("diag-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/trace_cases.py"], capture_output=True, text=True)
         report("trace-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/clipboard_cases.py"], capture_output=True, text=True)
+        report("clipboard-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/inputrc_cases.py"], capture_output=True, text=True)
         report("inputrc-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/factory_cases.py"], capture_output=True, text=True)

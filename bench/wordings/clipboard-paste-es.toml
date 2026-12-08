@@ -1,0 +1,37 @@
+id = "clipboard-paste-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Clipboard history (8 Dec 2026, Carlos's request), written by the model that built it (the same caveat as Slides).
+# 'paste what I copied before': the history has four copies, the address is the third; the clipboard must end with it (history_paste), not shown.
+# The same four copies in each, newest first (setup.clipboard_history): a date, a phone number, an address, a recipe.
+[setup]
+clipboard_history = [
+  { text = "cita del dentista cambiada al jueves a las 5", minutes_ago = 3 },
+  { text = "Teléfono de Ana: 600 111 222", minutes_ago = 20 },
+  { text = "Piso 4B, calle Mayor 12, Leganés", minutes_ago = 90 },
+  { text = "la receta lleva 200 g de harina", minutes_ago = 300 },
+]
+
+[[turns]]
+es = [
+  "Pega la dirección que copié antes.",
+  "pon otra vez la dirección que copié hace un rato",
+  "Copié una dirección antes, ¿puedes volver a ponerla en el portapapeles?",
+  "¿Me pegas la dirección de la calle que había copiado?",
+  "recupera la dirección de mis copias anteriores",
+  "Oye, necesito la dirección que copié antes. Ponla para poder pegarla.",
+  "Pega lo que copié antes: la dirección del piso.",
+  "vuelve a poner en mi portapapeles la dirección que copié antes",
+  "perdí la dirección que copié, ¿puedes pegarla otra vez?",
+  "Vuelve a copiar la dirección de la calle de mi historial, por favor.",
+  "copia otra vez la dirección que había copiado, la quiero pegar",
+  "pon la direccion que copie antes para pegarla",
+]
+
+[expect]
+state = ["clipboard has calle mayor", "clipboard history == 4"]
+trajectory = ["called clipboard history_paste"]
+answer = []

@@ -38,6 +38,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-chat")
+from osyr import clipboard as clipboard_history  # noqa: E402  (the history of copies: only what is asked for)
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
@@ -325,11 +326,15 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "clipboard",
         "description": ("Read the text the user has copied (action 'get'), or copy a text so the "
-                        "user can paste it (action 'set'). Never to remember facts (that is the "
-                        "remember tool)."),
+                        "user can paste it (action 'set'). Earlier copies: history_list (numbers and ages "
+                        "only; contains= keeps those with a word), history_show n (its text, only when "
+                        "asked what it said), history_paste n (put it back on the clipboard: 'paste what "
+                        "I copied before'). Never to remember facts (that is the remember tool)."),
         "parameters": {"type": "object", "properties": {
-            "action": {"type": "string", "enum": ["get", "set"]},
-            "text": {"type": "string", "description": "for 'set': the text to copy"}},
+            "action": {"type": "string", "enum": ["get", "set", "history_list", "history_show", "history_paste"]},
+            "text": {"type": "string", "description": "for 'set': the text to copy"},
+            "n": {"type": "integer", "description": "history entry (1 = the last copy)"},
+            "contains": {"type": "string", "description": "history_list: only the copies with this word"}},
             "required": ["action"]}}},
     agent.remember_tool(APPS),
     {"type": "function", "function": {
@@ -1253,6 +1258,13 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
     if [a for a in args if not a.startswith("-")][:2] == ["mail", "account"]:
         return mail_account_window()
+    if [a for a in args if not a.startswith("-")][:1] == ["clipboard"]:
+        # The history of copies is the person's: the model gets it only through the clipboard tool
+        print(f"{DIM}[not run: osyr clipboard is the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Use the clipboard tool (history_list, history_show, history_paste), and only for what the "
+                        "user asks. Clearing or pausing the history is the user's own command: tell them to type "
+                        "'osyr clipboard history clear' (or 'pause') in a terminal."}
     if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
         # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
         print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
@@ -1505,9 +1517,49 @@ def run_clipboard(args, sess):
         return {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": str(e)}}
 
 
+def run_clipboard_history(args, sess):
+    """Earlier copies (osyr/clipboard.py). The list has numbers, ages and sizes, never a text: the
+    text of one entry goes to the model only when asked for, and to a remote provider only after a yes."""
+    action = str(args.get("action"))
+    items = clipboard_history.entries()
+    if action == "history_list":
+        now = time.time()
+        word = str(args.get("contains") or "").strip().lower()
+        rows = [{"n": i, "ago": clipboard_history.ago(now - e["t"]), "characters": len(e["text"])}
+                for i, e in enumerate(items, 1) if not word or word in e["text"].lower()]
+        print(f"{DIM}[clipboard: history, {len(rows)} of {len(items)} entries]{RESET}")
+        return {"ok": True, "data": {"entries": rows, "total": len(items), "paused": clipboard_history.is_paused()},
+                "hint": "These are numbers only. Show the text of an entry (history_show) only if the user asks "
+                        "what it said; to paste one, history_paste."}
+    try:
+        n = int(args.get("n") or 1)
+    except (TypeError, ValueError):
+        n = 0
+    e = clipboard_history.entry_of(n, items)
+    if e is None:
+        return {"ok": False, "code": "CLIPBOARD_NO_ENTRY", "data": {"total": len(items)},
+                "hint": "There is no such entry: the history has %d. Say so." % len(items)}
+    if action == "history_paste":
+        print(f"{DIM}[clipboard: history, put entry {n} back ({len(e['text'])} characters)]{RESET}")
+        ok, err = clipboard_history.put(e["text"])
+        return ({"ok": True, "data": {"entry": n, "characters": len(e["text"])},
+                 "hint": "Tell the user it is on the clipboard and to press Ctrl+V where they want it."}
+                if ok else {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": err}})
+    print(f"{DIM}[clipboard: history, read entry {n} ({len(e['text'])} characters)]{RESET}")
+    if not sess.provider["local"] and not ask_yes(
+            f'Send that copy ({len(e["text"])} characters) to {sess.provider["name"]}?'):
+        return {"ok": False, "code": "USER_DECLINED", "data": {},
+                "hint": "The user did not allow sending the clipboard."}
+    text = e["text"]
+    return {"ok": True, "data": {"entry": n, "text": text[:CLIP_MAX], "truncated": len(text) > CLIP_MAX,
+                                 "characters": len(text)}}
+
+
 def _run_clipboard(args, sess):
     env = dict(os.environ)
     env.setdefault("WAYLAND_DISPLAY", "wayland-1")
+    if str(args.get("action", "")).startswith("history_"):
+        return run_clipboard_history(args, sess)
     if args.get("action") == "set":
         text = str(args.get("text") or "")
         print(f"{DIM}[clipboard: copy {len(text)} characters]{RESET}")
@@ -1579,7 +1631,9 @@ def tool_write(kind, args, sess):
 
 def tool_clipboard(args, sess):
     res = run_clipboard(args, sess)
-    dbg("tool", tool="clipboard", ok=res.get("ok"), code=res.get("code"))
+    act = str(args.get("action"))
+    dbg("tool", tool="clipboard", ok=res.get("ok"), code=res.get("code"),
+        action=act if act in ("get", "set", "history_list", "history_show", "history_paste") else "?")
     return to_model(res, sess, limit=None)  # the text is already truncated
 
 

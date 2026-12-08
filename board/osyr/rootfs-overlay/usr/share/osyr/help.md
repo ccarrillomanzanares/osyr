@@ -323,6 +323,19 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells you
 - Running from the USB, new versions are not installed: download the new image from ccmai.org/osyr.
 - Which version is this, and what did it bring? Ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.36.0`).
 
+## The clipboard history
+
+OSYR remembers the last 30 pieces of text you copied. Press **Super+V**, pick one (arrows and Enter, or type to
+search) and it goes back on the clipboard: then press Ctrl+V where you want it.
+
+- Ask the assistant: "paste what I copied before" puts an earlier copy back; "what did I copy a while ago?" lists
+  them by number and how long ago, and only reads one out if you ask what it says.
+- Passwords are not kept: nothing copied from a password manager, nothing a program flags as secret, and a single
+  word that looks like a password or a key. Pictures are not kept either.
+- The history is lost when you log out. `osyr clipboard history keep on` keeps it on the disk instead (`keep off` goes back).
+- `osyr clipboard history list` shows it, `paste N` puts entry N back, `delete N` removes one, `clear` removes all,
+  and `pause` stops keeping new copies (`resume` starts again). These are yours: the assistant cannot run them.
+
 ## The web browser
 
 The browser is part of the assistant. Ask it "open the weather in Madrid", "search for train times to Valencia" or "read me this page and summarise it": it opens the page, reads it and can follow links. It asks before pressing buttons or filling in forms, and it never types passwords or card numbers: you type those yourself in the browser window.
@@ -391,6 +404,7 @@ OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftabl
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web |
+| Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Hold Super+Space | talk to the assistant |
 | Super+Alt+Space | a hands-free conversation with the assistant, on or off |
 | Hold Super+Ctrl+Space | dictate into the window you are using |
@@ -402,7 +416,7 @@ OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftabl
 | Super+Shift+Arrows (or H J K L) | move the window |
 | Super+1 to Super+5 | go to workspace 1 to 5 |
 | Super+Shift+1 to 5 | send the window to workspace 1 to 5 |
-| Super+B, Super+V | next window beside, or below |
+| Super+B, Super+Shift+V | next window beside, or below |
 | Super+W, Super+S, Super+E | tabs, stacked, side by side |
 | Super+Shift+Space | floating window on or off |
 | Super+Shift+C | reload the desktop settings |
@@ -431,6 +445,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr sys thermal`, `osyr sys power` | temperature and battery |
 | `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
+| `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
 | `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
 | `osyr disk list`, `osyr disk eject <name>` | USB sticks and external disks: they open by themselves when plugged in; eject before unplugging |

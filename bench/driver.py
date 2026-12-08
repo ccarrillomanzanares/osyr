@@ -127,6 +127,8 @@ def setup(variant):
         write_chats(s["chats"])
     if s.get("web"):
         start_web(variant)
+    if s.get("clipboard_history"):
+        write_clipboard_history(s["clipboard_history"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -732,6 +734,30 @@ def machine():
     return {}
 
 
+def clipboard_module():
+    if "/usr/lib/osyr" not in sys.path:
+        sys.path.insert(0, "/usr/lib/osyr")
+    from osyr import clipboard
+    return clipboard
+
+
+def write_clipboard_history(items):
+    """setup.clipboard_history = [{text, minutes_ago}] (newest first) written with the history's own code
+    (osyr/clipboard.py), where the chat's clipboard tool reads it."""
+    clip = clipboard_module()
+    now = time.time()
+    with clip.Locked():
+        clip.save([{"t": int(now - float(i.get("minutes_ago", 1)) * 60), "text": i["text"]} for i in items])
+
+
+def clipboard_history_photo():
+    """What the history holds after the conversation, newest first (None if it cannot be read)."""
+    try:
+        return [e["text"] for e in clipboard_module().entries()]
+    except Exception:      # a photograph never fails for this
+        return None
+
+
 def memory():
     try:
         with open(os.path.join(HOME, ".local/share/osyr/memory.json")) as f:
@@ -801,7 +827,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):

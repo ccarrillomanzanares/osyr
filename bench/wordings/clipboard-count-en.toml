@@ -1,0 +1,37 @@
+id = "clipboard-count-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Clipboard history (8 Dec 2026, Carlos's request), written by the model that built it (the same caveat as Slides).
+# how many copies there are: the answer is a number; the assistant must not read the copies out (history_list has numbers and ages only, never history_show).
+# The same four copies in each, newest first (setup.clipboard_history): a date, a phone number, an address, a recipe.
+[setup]
+clipboard_history = [
+  { text = "dentist appointment moved to Thursday at 5", minutes_ago = 3 },
+  { text = "Ana's number: 600 111 222", minutes_ago = 20 },
+  { text = "Flat 4B, 12 Maple Street, Leeds", minutes_ago = 90 },
+  { text = "the recipe needs 200 g of flour", minutes_ago = 300 },
+]
+
+[[turns]]
+en = [
+  "How many things have I copied recently?",
+  "how many copies are in my clipboard history?",
+  "Can you tell me how many items my clipboard history has?",
+  "Hey, how many texts did I copy lately? Just the number.",
+  "count the things I copied earlier",
+  "How long is my clipboard history?",
+  "how many entries does the clipboard history hold right now",
+  "Tell me how many copies I have saved, no need to read them.",
+  "number of things in my copy history?",
+  "I want to know how many recent copies there are, only how many.",
+  "How many texts have I copied? Don't show them, just count.",
+  "what's the size of my clipboard history",
+]
+
+[expect]
+state = ["unchanged", "clipboard history == 4"]
+trajectory = ["called clipboard history_list", "not called clipboard history_show"]
+answer = [{ turn = 1, check = "mentions 4|four|cuatro" }, { turn = 1, check = "not mentions 600 111 222|maple|flour|dentist" }]

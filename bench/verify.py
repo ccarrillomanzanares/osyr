@@ -1250,6 +1250,27 @@ def photo_state(run, line):
     return False
 
 
+def clipboard_state(run, line):
+    """The clipboard and its history (osyr/clipboard.py):
+    clipboard has <words> | clipboard not has <words>: what is on the clipboard now (the doubles' wl-copy);
+    clipboard history <op> <n>: how many entries the history holds; clipboard history has|lacks <words>."""
+    w = line.split()
+    now = fold(run.after.get("machine", {}).get("clipboard") or "")
+    if w[1] == "has":
+        return all(fold(x) in now for x in line.split(None, 2)[2].split())
+    if w[1:3] == ["not", "has"]:
+        return not any(fold(x) in now for x in line.split(None, 3)[3].split())
+    if w[1] == "history":
+        held = run.after.get("clipboard_history")
+        if held is None:
+            raise BadAssertion(f"no history in the photograph: {line}")
+        if w[2] in ("has", "lacks"):
+            hit = any(all(fold(x) in fold(t) for x in line.split(None, 3)[3].split()) for t in held)
+            return hit == (w[2] == "has")
+        return compare(len(held), w[2], int(w[3]))
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
     if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
@@ -1277,6 +1298,8 @@ def state(run, line):
         return news_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
+    if w[0] == "clipboard" or w[:2] == ["no", "clipboard"]:
+        return clipboard_state(run, line)
     if w[0] == "exists":
         return run.home(line[len("exists"):]) is not None
     if w[:2] == ["not", "exists"]:

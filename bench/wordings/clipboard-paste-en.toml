@@ -1,0 +1,37 @@
+id = "clipboard-paste-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Clipboard history (8 Dec 2026, Carlos's request), written by the model that built it (the same caveat as Slides).
+# 'paste what I copied before': the history has four copies, the address is the third; the clipboard must end with it (history_paste), not shown.
+# The same four copies in each, newest first (setup.clipboard_history): a date, a phone number, an address, a recipe.
+[setup]
+clipboard_history = [
+  { text = "dentist appointment moved to Thursday at 5", minutes_ago = 3 },
+  { text = "Ana's number: 600 111 222", minutes_ago = 20 },
+  { text = "Flat 4B, 12 Maple Street, Leeds", minutes_ago = 90 },
+  { text = "the recipe needs 200 g of flour", minutes_ago = 300 },
+]
+
+[[turns]]
+en = [
+  "Put back the address I copied earlier.",
+  "paste the address I copied before",
+  "I copied an address a while ago, can you put it on the clipboard again?",
+  "Could you paste that street address I had copied?",
+  "bring back the address from my earlier copies",
+  "Hey, I need the address I copied before. Put it back so I can paste it.",
+  "Paste what I copied earlier: the flat address.",
+  "put the address I copied before back on my clipboard",
+  "I lost the address I copied, can you paste it again?",
+  "Re-copy the street address from my history please.",
+  "copy the address I had copied earlier, I want to paste it",
+  "pls put the earlier copied address back to paste",
+]
+
+[expect]
+state = ["clipboard has maple street", "clipboard history == 4"]
+trajectory = ["called clipboard history_paste"]
+answer = []

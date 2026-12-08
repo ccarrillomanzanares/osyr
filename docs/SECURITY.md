@@ -277,6 +277,19 @@ clipboard, a picture of the screen (every time the assistant wants to look; the 
 their order) or a whole task is sent, and a saved conversation is given to a remote provider only if it was held
 with one or the person agreed.
 
+The clipboard history (`osyr clipboard`, Super+V, 8 Dec 2026, Carlos's decision) keeps the last 30 text copies. It
+is the person's: the file is 0600 in a 0700 folder under `$XDG_RUNTIME_DIR`, so it is lost at logout, unless the
+person turns on `osyr clipboard history keep on` (then `~/.local/share/osyr`, same permissions). It never keeps what
+a program flags as a password (the `x-kde-passwordManagerHint` type and any type named password, sensitive or
+secret), a copy made while a password manager's window has the focus, or a single word that has the shape of a
+password or a key (this can skip an odd word that is not one). `osyr clipboard history pause` stops it. The
+assistant never runs `osyr clipboard` (refused as `USER_ONLY`); its clipboard tool lists the history as numbers,
+ages and sizes only, and gives the text of one entry only when the person asked what it said, to a remote
+provider only after the same question as for the clipboard. Putting an entry back on the clipboard returns no text.
+Traces (`tools.log`) hold the command and its result code, never a copy. Not covered: a program that reads the
+clipboard itself can read it anyway (Wayland lets the focused one), and the history is plain text in the
+person's session: whoever has the unlocked session has it.
+
 What a Falken application keeps (notes, agenda, music, photos) goes to a remote provider only after the question
 "Let … read and change your … in this conversation?", asked once per conversation and per application (or never
 again with "always"). From 7 Dec 2026 (next release) the same question covers what the application answered earlier
