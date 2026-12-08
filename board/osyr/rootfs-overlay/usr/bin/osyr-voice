@@ -36,7 +36,9 @@ def stopped():
     running = voice.recording()
     wav = voice.stop()
     if wav:
-        outcome("OK", f"{voice.seconds(wav):.1f} s of audio")
+        held = voice.HELD.get("seconds")
+        # (the key held against the audio that arrived: a recorder slow to start loses the first seconds)
+        outcome("OK", f"{voice.seconds(wav):.1f} s of audio" + (f" of {held:.1f} s held" if held is not None else ""))
     elif had and not running:
         outcome("RECORDER_DIED")
         try:

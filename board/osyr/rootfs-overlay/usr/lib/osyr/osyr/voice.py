@@ -97,8 +97,10 @@ def refresh_bar():
 
 def start():
     """Starts recording in the background (16 kHz mono, what Whisper wants).
-    First it silences OSYR's voice: the person wants to talk, and the microphone must not hear it."""
-    stop_speaking()
+    It also silences OSYR's voice (the person wants to talk, and the microphone must not hear it), but only
+    once the recorder is on its way: on the A8 laptop a press of 8 s gave 2.8 s of audio (8 Dec 2026), so
+    nothing that can wait goes before pw-record. The pid file's time is when the press began (stop()
+    compares it with the audio that arrived: HELD)."""
     if recording():
         return False
     p = paths()
@@ -108,8 +110,12 @@ def start():
                             stderr=subprocess.DEVNULL, start_new_session=True)
     with open(p["pid"], "w") as f:
         f.write(str(proc.pid))
+    stop_speaking()
     refresh_bar()
     return True
+
+
+HELD = {"seconds": None}   # how long the last recording ran (stop() sets it): with seconds(wav), the audio lost
 
 
 def stop():
@@ -118,6 +124,10 @@ def stop():
     pid = recording()
     if not pid:
         return None
+    try:
+        HELD["seconds"] = max(0.0, time.time() - os.path.getmtime(p["pid"]))
+    except OSError:
+        HELD["seconds"] = None
     os.kill(pid, signal.SIGINT)  # pw-record closes the WAV properly on SIGINT
     for _ in range(50):
         try:

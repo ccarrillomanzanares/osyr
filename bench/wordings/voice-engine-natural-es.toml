@@ -1,0 +1,32 @@
+id = "voice-engine-natural-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The assistant's spoken voice: the natural one (Piper): osyr audio voice engine natural; not another speaker.
+
+[[turns]]
+es = [
+  "Usa la voz natural.",
+  "Pon la voz natural aunque tarde más.",
+  "La voz robótica no me gusta, vuelve a la natural.",
+  "voz natural",
+  "Quiero la voz que suena humana.",
+  "Cambia a la voz natural, por favor.",
+  "Deja de usar espeak, pon la voz buena.",
+  "Prefiero la voz natural aunque sea más lenta.",
+  "¿Puedes volver a hablar con la voz natural?",
+  "Pon la voz de Piper.",
+  "Habla con la voz natural, no con la robótica.",
+  "Vuelve a la voz que suena como una persona.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+  "called osyr audio voice engine natural",
+  "not called osyr audio voice speaker",
+]

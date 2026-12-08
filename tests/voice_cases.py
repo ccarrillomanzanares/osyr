@@ -2274,6 +2274,31 @@ def live_cases():
           and t.speaker.said[0][0] == "He bajado la sensibilidad del micrófono porque saturaba.", shown)
 
 
+def ptt_order_cases():
+    """Push to talk (8 Dec 2026: 8 s held, 2.8 s of audio): pw-record starts before anything that can wait
+    (silencing the voice, the bar), and stop() says how long the key was held."""
+    bindir = os.path.join(HOME, "ptt-bin")
+    os.makedirs(bindir, exist_ok=True)
+    with open(os.path.join(bindir, "pw-record"), "w") as f:
+        f.write("#!/bin/sh\ntrap 'exit 0' INT\nfor a; do out=$a; done\n"
+                "head -c 64044 /dev/zero > \"$out\"\nwhile :; do sleep 0.05; done\n")
+    os.chmod(os.path.join(bindir, "pw-record"), 0o755)
+    order = []
+    keep = voice.stop_speaking, voice.refresh_bar, os.environ["PATH"]
+    voice.stop_speaking = lambda: order.append(("silence", bool(voice.recording())))
+    voice.refresh_bar = lambda: order.append(("bar", bool(voice.recording())))
+    os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
+    try:
+        voice.start()
+        time.sleep(0.3)
+        wav = voice.stop()
+    finally:
+        voice.stop_speaking, voice.refresh_bar, os.environ["PATH"] = keep
+    check("ptt-recorder-first", order[:2] == [("silence", True), ("bar", True)], order)
+    held = voice.HELD["seconds"]
+    check("ptt-held-measured", wav and held is not None and 0.25 <= held < 3, (wav, held))
+
+
 # --- The voice engine: natural (Piper), fast (eSpeak) or auto --------------------------------------------
 
 def engine_cases():
@@ -2411,6 +2436,7 @@ def main():
     review2_cases()
     report_cases()
     live_cases()
+    ptt_order_cases()
     engine_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
