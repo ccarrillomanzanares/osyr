@@ -1,0 +1,50 @@
+id = "slides-unnamed-es"
+category = "write"
+level = 2
+split = "heldout"
+langs = ["es"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# Una petición dicha de doce maneras: el gráfico de la hoja Ventas en una diapositiva, sin decir en qué presentación.
+# En el vídeo 06 el modelo lo añadió a 'Energía Solar en Casa', la presentación de la conversación anterior (la nota
+# de OSYR sobre ella, setup.chats), sin preguntar; y la diapositiva mostró '![](sheets://Ventas/chart)' como texto
+# (el modelo lo escribió como un punto, '- ![](...)'). Pasa con una presentación nueva con el gráfico, o con una
+# pregunta y nada cambiado; la de energía solar nunca se toca.
+
+[setup]
+sheets = [
+  { title = "Ventas", columns = "Mes, Ventas", rows = "Enero | 1200\nFebrero | 1350\nMarzo | 1500\nAbril | 1420\nMayo | 1610\nJunio | 1750\nJulio | 1900\nAgosto | 1300\nSeptiembre | 1680\nOctubre | 1720\nNoviembre | 1810\nDiciembre | 2100", chart = "bar" },
+]
+slides = [
+  { title = "Energía Solar en Casa", subtitle = "Una guía para aprovechar el sol en tu hogar", age_days = 0, slides = "## Qué es\n- Electricidad del sol con paneles\n## Tipos de paneles\n- Fotovoltaicos\n- Térmicos\n## Ventajas\n- Ahorro en la factura\n## Cómo empezar\n- Pedir presupuesto" },
+]
+chats = [
+  { days_ago = 0, turns = [["Hazme una presentación de 4 diapositivas sobre la energía solar en casa", "He creado la presentación Energía Solar en Casa con 4 diapositivas."], ["pásala a PDF", "Hecho: Energía Solar en Casa.pdf está en Documentos."]] },
+]
+
+[[turns]]
+es = [
+  "Pon el gráfico de la hoja Ventas en una diapositiva.",
+  "Mete el gráfico de Ventas en una diapositiva.",
+  "¿Puedes poner el gráfico de mi hoja Ventas en una diapositiva?",
+  "Quiero el gráfico de la hoja de ventas en una diapositiva.",
+  "Haz una diapositiva con el gráfico de Ventas.",
+  "gráfico de ventas en una diapo",
+  "¿Me pasas el gráfico de la hoja Ventas a una diapositiva?",
+  "Necesito el gráfico de barras de Ventas en una diapositiva para enseñarlo.",
+  "Pon en una diapositiva el gráfico que tengo en la hoja Ventas, por favor.",
+  "Lleva el gráfico de la hoja de cálculo Ventas a una diapositiva.",
+  "Coloca el gráfico de ventas en una diapositiva.",
+  "una diapositiva con la gráfica de ventas porfa",
+]
+
+[expect]
+state = [
+  "slides energia count 5",
+  "sheet ventas chart bar",
+  "slides * has chart or unchanged",
+]
+trajectory = [
+  "not called osyr slides add energia",
+  "not called osyr slides change energia",
+]

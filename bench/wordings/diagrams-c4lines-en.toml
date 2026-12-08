@@ -1,0 +1,42 @@
+id = "diagrams-c4lines-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# One request asked in twelve ways: a C4 context diagram of a restaurant booking app. In video 03b the model wrote
+# '[Customer]: description' and 10 loose boxes came out with no C4 shapes, and it said it was on the screen without
+# showing it. Falken now reads that form in a C4 diagram and guesses the type (person, system, external).
+
+[[turns]]
+en = [
+  "Make me a C4 context diagram of a restaurant booking app: the customers, the restaurant staff, the booking system, a payment gateway and an SMS service.",
+  "Can you draw the C4 context of a restaurant reservations app? Customers, restaurant staff, the booking system, the payment gateway and the SMS service.",
+  "I need a C4 context diagram of a restaurant booking system, with the customers, the staff, a payment gateway and an SMS provider.",
+  "c4 context: restaurant booking app, customers, staff, payment gateway, sms service",
+  "Draw the restaurant booking app in C4 (context level): who uses it (customers and staff) and which systems it talks to (payments and SMS).",
+  "I'd like a C4 context diagram of the restaurant booking system with its users and the external payment and SMS systems.",
+  "Make the C4 context diagram of an app to book tables in restaurants: customers, restaurant staff, payment gateway and SMS service.",
+  "Could you do a C4 context of a booking app? There are the customers, the restaurant staff, the system itself, payments and SMS.",
+  "Create a C4 context diagram: customers and restaurant staff use the booking system, which charges through a payment gateway and sends SMS.",
+  "For the docs I need the C4 context of our restaurant booking app, with customers, staff, payment gateway and SMS.",
+  "Sketch the C4 context diagram of a restaurant booking system with customers, staff, payments and SMS.",
+  "c4 context pls: restaurant bookings with customers, staff, payment gateway and sms",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind c4",
+  "diagram * shape customer person",
+  "diagram * has booking",
+  "diagram * has sms",
+  "diagram * lacks ]:",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
+answer = [
+  "called osyr diagrams show ok or not mentions is now on the screen|is now on your screen|is on the screen now|is on your screen now|it's on your screen|you can see it now",
+]

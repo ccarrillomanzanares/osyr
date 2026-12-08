@@ -111,11 +111,15 @@ class Run:
 
     def called(self, tool, words):
         """An application's own tool counts as the osyr command it stands for: 'notes_show' with
-        its arguments is 'osyr notes show ...'."""
-        return any((t == tool and all(has_word(w, a) for w in words))
-                   or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
-                       and all(has_word(w, t.replace("_", " ") + " " + a) for w in words))
-                   for t, a, _, _ in self.calls)
+        its arguments is 'osyr notes show ...'. A last word 'ok': only a call whose result's code was OK."""
+        ok = bool(words) and words[-1] == "ok"
+        if ok:
+            words = words[:-1]
+        return any(((t == tool and all(has_word(w, a) for w in words))
+                    or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
+                        and all(has_word(w, t.replace("_", " ") + " " + a) for w in words)))
+                   and (not ok or code == "OK")
+                   for t, a, code, _ in self.calls)
 
 
 def has_word(w, text):
@@ -809,7 +813,7 @@ def odp_charts(entry):
 def slides_state(run, line):
     """Presentations: the .odp files in ~/Documents (not its .versions nor .trash), named by words of their title or
     of their file's name ('a|b' for either), any case and accents:
-      slides <name> count <n>             it has n slides (<a>-<b>: from a to b)
+      slides <name> count <n>             it has n slides (<a>-<b>: from a to b); '*' is any presentation
       slide <name> <n> has <words>        slide n has every word ('a|b' for either), speaker notes included
       slide <name> <n> words <op> <k>     slide n has op k words ('<', '<=', '==', ...)
       slides <name> has chart             a slide has a sheet's chart (odp_charts)
@@ -822,9 +826,11 @@ def slides_state(run, line):
                 decks[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = got[1]
                 charts[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = odp_charts(e)
 
+    def is_(key, name):   # ('*': any presentation)
+        return name.strip() == "*" or all(any(t in key for t in alternatives(w)) for w in name.split())
+
     def named(name):
-        return [pages for key, pages in decks.items()
-                if all(any(t in key for t in alternatives(w)) for w in name.split())]
+        return [pages for key, pages in decks.items() if is_(key, name)]
     m = re.fullmatch(r"slides (.+?) count (\d+)(?:-(\d+))?", line)
     if m:
         lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
@@ -841,8 +847,7 @@ def slides_state(run, line):
                    for pages in named(m.group(1)))
     m = re.fullmatch(r"slides (.+?) has chart", line)
     if m:
-        return any(charts[key] for key in decks
-                   if all(any(t in key for t in alternatives(w)) for w in m.group(1).split()))
+        return any(charts[key] for key in decks if is_(key, m.group(1)))
     if line.startswith("no slides "):
         return not named(line[len("no slides "):])
     raise BadAssertion(f"state: {line}")
@@ -1457,6 +1462,10 @@ def answer(run, item):
     turn, line = int(item.get("turn", len(run.variant["turns"]))), item["check"]
     text = fold(run.answers[turn - 1]) if 0 < turn <= len(run.answers) else ""
     w = line.split()
+    if w[0] == "called" or w[:2] == ["not", "called"]:
+        # (beside an answer check: 'called osyr diagrams show or not mentions en pantalla', an answer that may say
+        # what is on the screen only when it was put there)
+        return trajectory(run, line)
     if w[0] == "mentions":
         return any(fold(x.strip()) in text for x in line[len("mentions"):].split("|"))
     if w[:2] == ["not", "mentions"]:

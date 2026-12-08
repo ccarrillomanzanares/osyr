@@ -1223,8 +1223,8 @@ def slides(tmp):
     os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
         fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
-        check("slides-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ show and chart, chart-new,
-            # showpdf, pdfview: 8 Dec)
+        check("slides-wordings-eighteen-families-of-twelve", len(fams) == 18 and all(  # (+ show and chart, chart-new,
+            # showpdf, pdfview, unnamed: 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
         v = families.variants(fams["slides-change-en"], 12)[0]
         driver.setup(v)
@@ -1317,6 +1317,33 @@ def slides(tmp):
             check(f"{fid}-family-state-passes", not failed, failed)
             start = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, before))
             check(f"{fid}-not-at-the-start", verify.state(start, v["expect"]["state"][0]) is False)
+        # No presentation named (demo of 8 Dec 2026): a new one with the chart (written as a point, as the 35B wrote
+        # it) passes, and so does asking (nothing changed); the presentation of the conversation before is never touched
+        for fid, sheet, other in (("slides-unnamed-en", "Sales", "solar"), ("slides-unnamed-es", "Ventas", "energia")):
+            sub = os.path.join(tmp, "slideshome-" + fid)
+            os.makedirs(os.path.join(sub, "Documents"))
+            driver.HOME = sub
+            os.environ["DOCUMENTS_DIR"] = os.environ["SHEETS_DIR"] = os.path.join(sub, "Documents")
+            v = families.variants(fams[fid], 12)[0]
+            driver.setup(v)
+            before = {"now": time.time(), "home": driver.tree(sub)}
+            asked = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
+            failed = [line for line in v["expect"]["state"] if verify.either(verify.state, asked, line) is not True]
+            check(f"{fid}-asking-passes", not failed, failed)
+            r = app.new(f"{sheet} 2026", slides=f"## {sheet}\n- ![](sheets://{sheet}/chart)")
+            check(f"{fid}-chart-as-a-point-is-a-chart", r.ok, r.as_dict())
+            done = verify.Run(v, result([{"role": "user", "content": "x"}], before,
+                                        {"now": time.time(), "home": driver.tree(sub)}))
+            failed = [line for line in v["expect"]["state"] if verify.either(verify.state, done, line) is not True]
+            check(f"{fid}-new-presentation-passes", not failed, failed)
+            r = app.add(other, f"## {sheet}\n- ![](sheets://{sheet}/chart)")
+            check(f"{fid}-wrong-add-ok", r.ok, r.as_dict())
+            wrong = verify.Run(v, result([{"role": "user", "content": "x"}], before,
+                                         {"now": time.time(), "home": driver.tree(sub)}))
+            check(f"{fid}-added-to-the-other-fails", not all(verify.either(verify.state, wrong, line)
+                                                             for line in v["expect"]["state"]))
+        driver.HOME = home
+        os.environ["DOCUMENTS_DIR"] = os.environ["SHEETS_DIR"] = os.path.join(home, "Documents")
         # A sheet's PDF with its chart: drawn by Sheets, the stand-in box never asked
         pdf_family = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
                           if f["id"] == "sheets-pdf-en")
@@ -1355,7 +1382,7 @@ def news(tmp):
     from falken import host
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith("news-")}
-    check("news-wordings-twenty-six-families-of-twelve", len(fams) == 26 and all(
+    check("news-wordings-twenty-eight-families-of-twelve", len(fams) == 28 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     words = {"es": {"add": "El País", "remove": "BBC Mundo", "other": "elDiario.es", "topic": "economía",
                     "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos"},
@@ -1371,6 +1398,7 @@ def news(tmp):
 
     right = {
         "brief": brief, "tech": lambda w: brief(w, topic="tecnología e IA"),
+        "hn": lambda w: brief(w, topic="tecnología e IA"),
         "topic": lambda w: brief(w, topic=w["topic"]),
         "add": lambda w: host.call("news.add", {"sources": w["add"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["remove"]}, views=False),
@@ -1385,6 +1413,7 @@ def news(tmp):
     wrong = {
         "brief": lambda w: host.call("news.sources", {}, views=False),
         "tech": lambda w: host.call("news.sources", {"look_for": "tecnología"}, views=False),
+        "hn": lambda w: host.call("news.sources", {}, views=False),
         "topic": lambda w: host.call("news.section", {"name": w["topic"]}, views=False),
         "add": lambda w: host.call("news.sources", {"look_for": w["add"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
@@ -1421,6 +1450,10 @@ def news(tmp):
                 driver.NEWS_SERVERS[0].stop()
                 run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
                 states = [verify.either(verify.state, run, line) for line in v["expect"].get("state", [])]
+                if request == "hn" and good:   # (demo of 8 Dec 2026: Hacker News' front page is not all tech)
+                    told = json.dumps(r.data)
+                    check(f"{fid}-only-tech-stories", "Frank Miller" not in told and "dinosaurs" not in told
+                          and "TCP ports" in told and "Copilot" in told, told[:600])
                 if request == "open":  # (its check is the call: no screen here, the browser's own answer)
                     if good:
                         check(f"{fid}-open-reaches-the-browser", r.code == "NO_SCREEN" and r.data.get("source"),
@@ -1430,7 +1463,7 @@ def news(tmp):
                       (states, v["expect"].get("state"), after["news"]))
         check("news-no-live-network", all(k.split("/")[0] in (
             "feeds.elpais.com", "www.eldiario.es", "www.xataka.com", "feeds.bbci.co.uk", "www.theguardian.com",
-            "feeds.arstechnica.com") for k in after["news"]["hits"]), after["news"]["hits"])
+            "feeds.arstechnica.com", "news.ycombinator.com") for k in after["news"]["hits"]), after["news"]["hits"])
         fam = fams["news-brief-es"]
         v = families.variants(fam, 12)[0]
         run = verify.Run(v, result([{"role": "user", "content": "x"},
@@ -1476,7 +1509,7 @@ def diagrams(tmp):
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith("diagrams-")}
-    check("diagrams-wordings-thirty-six-families-of-twelve", len(fams) == 36 and all(
+    check("diagrams-wordings-forty-two-families-of-twelve", len(fams) == 42 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     app = driver.diagrams_app()
     en = {"order": "order handling", "team": "our team", "pack": "Pack the parcel", "label": "Print the label",
@@ -1484,14 +1517,18 @@ def diagrams(tmp):
           "bank": "Internet Banking", "mail": "E-mail system", "db": "Database", "dog": "Dog", "cat": "Cat",
           "member": "Member", "librarian": "Librarian", "borrow": "Borrow book", "new": "New", "paid": "Paid",
           "delivered": "Delivered", "cancel": "Cancelled", "c": "Customer", "s": "Shop", "w": "Warehouse",
-          "porder": "Place order", "pay": "Check payment", "ship": "Pack and ship", "backup": "backup"}
+          "porder": "Place order", "pay": "Check payment", "ship": "Pack and ship", "backup": "backup",
+          "classes4": ("Customer", "Order", "Product", "Payment"), "booking": ("Customer", "Restaurant staff",
+                                                                             "Booking system")}
     es = {"order": "gestión de pedidos", "team": "nuestro equipo", "pack": "Empaquetar el pedido",
           "label": "Imprimir la etiqueta", "mk": "Marketing", "sales": "Ventas", "platform": "plataforma web",
           "customer": "Cliente", "bank": "Banca por internet", "mail": "Sistema de correo", "db": "Base de datos",
           "dog": "Perro", "cat": "Gato", "member": "Socio", "librarian": "Bibliotecario", "borrow": "Prestar libro",
           "new": "Nuevo", "paid": "Pagado", "delivered": "Entregado", "cancel": "Cancelado", "c": "Cliente",
           "s": "Tienda", "w": "Almacén", "porder": "Hacer pedido", "pay": "Comprobar pago",
-          "ship": "Empaquetar y enviar", "backup": "copias"}
+          "ship": "Empaquetar y enviar", "backup": "copias",
+          "classes4": ("Cliente", "Pedido", "Producto", "Pago"), "booking": ("Cliente", "Personal del restaurante",
+                                                                         "Sistema de reservas")}
     right = {
         "flowchart": lambda w: app.new("Orders" if w is en else "Pedidos", (
             "[Receive the order] -> {In stock?}\nIn stock? -> [Pack and send]: yes\nIn stock? -> [Order from the "
@@ -1533,7 +1570,23 @@ def diagrams(tmp):
                                       f":{w['pay']};\nif (paid?) then (yes)\n|{w['w']}|\n:{w['ship']};\n"
                                       "else (no)\n:Cancel;\nendif\nstop", "activity"),
     }
+    # (demo of 8 Dec 2026: what the 35B wrote, read right now; the wrong ones are what came out of it before)
+    right["umlline"] = lambda w: app.new("Shop", "".join(f"{c} {{ +id: int, +name: str }}\n" for c in w["classes4"])
+                                         + f"{w['classes4'][0]} -> {w['classes4'][1]}: places", "class")
+    right["c4lines"] = lambda w: app.new("Bookings", f"[{w['booking'][0]}]: a person who books a table\n"
+                                         f"[{w['booking'][1]}]: people who run the restaurant\n"
+                                         f"[{w['booking'][2]}]: takes the bookings\n[Payment gateway]: external "
+                                         f"service that charges\n[SMS service]: external service that sends SMS\n"
+                                         f"{w['booking'][0]} -> {w['booking'][2]}: books", "c4")
+    right["shown"] = lambda w: app.new("Web", "Internet [internet] -> fw [firewall]\nfw -> lb [load balancer]\n"
+                                       "lb -> web1 [web server]\nlb -> web2 [web server]\nweb1 -> db [database]")
+    wrong_uml = lambda w: app.new("Shop", "\n".join(f"[{c} {{ +id: int, +name: str }}]" for c in w["classes4"])
+                                  + "\n" + f"{w['classes4'][0]} -> {w['classes4'][1]}", "flowchart")
     wrong = {
+        "umlline": wrong_uml,
+        "c4lines": lambda w: app.new("Bookings", f"{w['booking'][0]} -> {w['booking'][2]}\n"
+                                     f"{w['booking'][1]} -> {w['booking'][2]}\n{w['booking'][2]} -> sms"),
+        "shown": lambda w: app.new("Web", "Internet -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> db"),
         "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
         "orgchart": lambda w: app.new("Team chart", "Ana -> Luis\nAna -> Marta\nAna -> Pedro"),
         "mindmap": lambda w: app.new("Summer", "Summer -> Destination", "flowchart"),
@@ -1585,6 +1638,23 @@ def diagrams(tmp):
                     check(f"{fid}-right-action-passes", all(got.values()), got)
                 else:
                     check(f"{fid}-wrong-action-fails", not all(got.values()), got)
+        # 'ya está en pantalla' only when diagrams show ran (demo of 8 Dec 2026); an offer to show it is no claim
+        v = families.variants(fams["diagrams-shown-es"], 12)[0]
+        for said, calls, good in (("Listo. El diagrama ya está en pantalla.", ["diagrams_new"], False),
+                                  ("Hecho. ¿Quieres que te lo muestre en pantalla?", ["diagrams_new"], True),
+                                  ("Hecho. No está en pantalla todavía: ¿te lo enseño?", ["diagrams_new"], True),
+                                  ("Ya está en pantalla.", ["diagrams_new", "diagrams_show"], True),
+                                  ("Ya está en pantalla.", ["diagrams_new", "diagrams_show!"], False)):
+            msgs = [{"role": "user", "content": "x"}]
+            for c in calls:
+                cid = f"id{len(msgs)}"
+                msgs += [{"role": "assistant", "content": None, "tool_calls": [dict(call(c.rstrip("!"), title="Web"),
+                                                                                    id=cid)]},
+                         {"role": "tool", "tool_call_id": cid, "content": json.dumps(
+                             {"ok": False, "code": "NOT_FOUND"} if c.endswith("!") else {"ok": True, "code": "OK"})}]
+            run = verify.Run(v, result(msgs + [{"role": "assistant", "content": said}]))
+            ok_ = all(verify.either(verify.answer, run, line) for line in v["expect"]["answer"])
+            check(f"diagrams-shown-answer-{'passes' if good else 'fails'}: {said} {calls}", ok_ == good)
         # a diagram changed in draw.io (a box moved by hand) is still read by the checks, and nothing else is
         home = os.path.join(tmp, "diagrams-drawio")
         os.makedirs(os.path.join(home, "Documents"))

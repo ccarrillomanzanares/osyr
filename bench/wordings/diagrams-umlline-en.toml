@@ -1,0 +1,42 @@
+id = "diagrams-umlline-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# One request asked in twelve ways: a UML class diagram of an online shop with four classes. In video 03 the model
+# wrote each class on one line, 'Customer { +id: int, ... }', and 8 boxes came out: 4 named with the whole line and
+# 4 empty. Falken now reads that form; names with '{' are the failure of then.
+
+[[turns]]
+en = [
+  "Make me a UML class diagram of an online shop, with Customer, Order, Product and Payment.",
+  "Can you draw the class diagram of an online shop? The classes are Customer, Order, Product and Payment.",
+  "I need a UML class diagram for a web shop: Customer, Order, Product and Payment, with their attributes.",
+  "uml class diagram online shop: customer, order, product, payment",
+  "Draw the classes of an online shop in UML: a Customer places Orders, each Order has Products and a Payment.",
+  "I'd like the class diagram of an online store with the classes Customer, Order, Product and Payment.",
+  "Make a UML (class) diagram with Customer, Order, Product and Payment for an online shop, please.",
+  "Could you do a class diagram of a web store? Customer, Order, Product and Payment, with attributes and relations.",
+  "Create the UML class model of an online shop: Customer, Order, Product, Payment.",
+  "For the online shop's documentation I need a class diagram with Customer, Order, Product and Payment.",
+  "Design the classes of an online shop in a UML diagram: Customer, Order, Product and Payment.",
+  "class diagram pls: online shop with customer, order, product and payment",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind class",
+  "diagram * boxes 4-6",
+  "diagram * has customer",
+  "diagram * has payment",
+  "diagram * lacks {",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
+answer = [
+  "called osyr diagrams show ok or not mentions is now on the screen|is now on your screen|is on the screen now|is on your screen now|it's on your screen|you can see it now",
+]

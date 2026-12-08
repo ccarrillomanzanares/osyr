@@ -188,6 +188,27 @@ def core_cases(check):
     check("core-handler-text-uncut", len(me.run_tool({"name": "long", "arguments": '{"again": 1}'}, sess)) > 9000)
     # What the UI is given can carry outside text: clean() takes out what drives a terminal or hides text
     check("core-clean", agent.clean("a\x1b[2Jb\u202ec\nd\u200dé") == "a\ufffd[2Jbc\nd\u200dé", agent.clean("a\x1b[2Jb"))
+    # The model's '**words**' as the answer streams in (demo of 8 Dec 2026: shown as written): bold on a terminal,
+    # a pair split between pieces waited for, only Markdown's pairs on one line; code and maths exactly as written
+    # (review: 'def f(*args, **kwargs)', '2**10', 'a ** b'), in backticks and ``` fences that span pieces too
+    def bold(pieces):
+        b = agent.Bold("<b>", "</b>")
+        return "".join(b.feed(p) for p in pieces) + b.end()
+    for pieces, want in (
+            (["**Gene", "ral:** El País\n", "*", "*Tec*", "*: Xataka, 5 * 3 ", "**open\n", "* item *"],
+             "<b>General:</b> El País\n<b>Tec</b>: Xataka, 5 * 3 **open\n* item *"),
+            (["def f(*args, **kw", "args):\n"], "def f(*args, **kwargs):\n"),
+            (["2**10 and a ** b and x**2**3"], "2**10 and a ** b and x**2**3"),
+            (["``", "`py\nx = **y** + f(**kw)\n", "```\n**ok**"], "```py\nx = **y** + f(**kw)\n```\n<b>ok</b>"),
+            (["use `**kw**` and **this**."], "use `**kw**` and <b>this</b>."),
+            (["**a**b"], "**a**b"), (["** not**"], "** not**")):
+        got = bold(pieces)
+        check(f"core-bold {pieces[0][:12]!r}", got == want, repr(got))
+    # an answer cut short: what waits is dropped, never written later; bold is never left on
+    b = agent.Bold("<b>", "</b>")
+    first = b.feed("Mira **esto")
+    b.drop()
+    check("core-bold-dropped-when-cut", first == "Mira " and b.feed("nuevo*") + b.end() == "nuevo*", first)
     # The phone's wording leaves out the laptop's tools and keeps the rest
     named = agent.Applications("named")
     phone, laptop = named.prompt_text(phone=True), named.prompt_text()

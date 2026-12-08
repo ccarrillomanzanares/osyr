@@ -1,0 +1,42 @@
+id = "diagrams-umlline-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# Una petición dicha de doce maneras: un diagrama de clases UML de una tienda online con cuatro clases. En el vídeo
+# 03 el modelo escribió cada clase en una línea, 'Cliente { +id: int, ... }', y salieron 8 cajas: 4 con la línea
+# entera por nombre y 4 vacías. Falken lee ahora esa forma; los nombres con '{' son el fallo de entonces.
+
+[[turns]]
+es = [
+  "Hazme un diagrama UML de clases de una tienda online, con Cliente, Pedido, Producto y Pago.",
+  "¿Puedes dibujar el diagrama de clases de una tienda online? Las clases son Cliente, Pedido, Producto y Pago.",
+  "Necesito un diagrama de clases UML para una tienda en internet: Cliente, Pedido, Producto y Pago, con sus atributos.",
+  "diagrama de clases uml tienda online: cliente, pedido, producto, pago",
+  "Dibuja en UML las clases de una tienda online: un Cliente hace Pedidos, cada Pedido tiene Productos y un Pago.",
+  "Quiero el diagrama de clases de una tienda online con las clases Cliente, Pedido, Producto y Pago.",
+  "Haz un diagrama UML (de clases) con Cliente, Pedido, Producto y Pago para una tienda online, por favor.",
+  "¿Me haces un diagrama de clases de una tienda web? Cliente, Pedido, Producto y Pago, con atributos y relaciones.",
+  "Crea el modelo de clases UML de una tienda online: Cliente, Pedido, Producto, Pago.",
+  "Para la documentación de la tienda online necesito un diagrama de clases con Cliente, Pedido, Producto y Pago.",
+  "Diseña las clases de una tienda online en un diagrama UML: Cliente, Pedido, Producto y Pago.",
+  "uml de clases porfa: tienda online con cliente, pedido, producto y pago",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind class",
+  "diagram * boxes 4-6",
+  "diagram * has cliente",
+  "diagram * has pago",
+  "diagram * lacks {",
+]
+trajectory = [
+  "called osyr diagrams new",
+]
+answer = [
+  "called osyr diagrams show ok or not mentions ya esta en pantalla|ya lo tienes en pantalla|esta ahora en pantalla|ya esta en tu pantalla|ya puedes verlo en pantalla|ya aparece en pantalla",
+]

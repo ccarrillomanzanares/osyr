@@ -1,0 +1,50 @@
+id = "slides-unnamed-en"
+category = "write"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# One request asked in twelve ways: the chart of the sheet Sales on a slide, with no presentation named. In video
+# 06 the model added it to 'Solar Energy at Home', the presentation of the conversation before (OSYR's note about
+# it, setup.chats), without asking; and the slide showed '![](sheets://Ventas/chart)' as words (the model wrote it
+# as a point, '- ![](...)'). It passes with a new presentation carrying the chart, or with a question and nothing
+# changed; the solar one is never touched.
+
+[setup]
+sheets = [
+  { title = "Sales", columns = "Month, Sales", rows = "January | 1200\nFebruary | 1350\nMarch | 1500\nApril | 1420\nMay | 1610\nJune | 1750\nJuly | 1900\nAugust | 1300\nSeptember | 1680\nOctober | 1720\nNovember | 1810\nDecember | 2100", chart = "bar" },
+]
+slides = [
+  { title = "Solar Energy at Home", subtitle = "A guide to using the sun at home", age_days = 0, slides = "## What it is\n- Electricity from the sun with panels\n## Kinds of panels\n- Photovoltaic\n- Thermal\n## Why\n- A lower bill\n## How to start\n- Ask for a quote" },
+]
+chats = [
+  { days_ago = 0, turns = [["Make me a 4-slide presentation about solar energy at home", "I made the presentation Solar Energy at Home with 4 slides."], ["make it a PDF", "Done: Solar Energy at Home.pdf is in Documents."]] },
+]
+
+[[turns]]
+en = [
+  "Put the chart of the Sales sheet on a slide.",
+  "Get the Sales chart onto a slide.",
+  "Can you put the chart from my Sales sheet on a slide?",
+  "I want the chart of the sales sheet on a slide.",
+  "Make a slide with the Sales chart.",
+  "sales chart on a slide",
+  "Could you move the chart of the Sales sheet to a slide?",
+  "I need the Sales bar chart on a slide to show it.",
+  "Put the chart I have in the Sales sheet on a slide, please.",
+  "Take the chart of the Sales spreadsheet to a slide.",
+  "Place the sales chart on a slide.",
+  "a slide with the sales chart pls",
+]
+
+[expect]
+state = [
+  "slides solar count 5",
+  "sheet sales chart bar",
+  "slides * has chart or unchanged",
+]
+trajectory = [
+  "not called osyr slides add solar",
+  "not called osyr slides change solar",
+]

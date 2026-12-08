@@ -1,0 +1,58 @@
+id = "news-hn-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Demo videos of OSYR v0.45.0 (8 Dec 2026, the 35B):
+# One request asked in twelve ways: the technology and AI news, with Hacker News among the sources. In video 01
+# the section brought Frank Miller's death and a study of the dinosaurs' asteroid: Hacker News' front page is not
+# all technology. A 'loose' source gives its topic only to the headlines with words of it.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Hacker News"]
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Frank Miller, creator of Sin City, dies aged 69", link = "https://www.bbc.co.uk/news/entertainment-frank-miller", summary = "The comic book artist changed the genre.", hours_ago = 1 },
+  { title = "Budget passes its first vote in the Commons", link = "https://www.bbc.co.uk/news/uk-politics-budget", summary = "MPs back the plans.", hours_ago = 2 },
+]
+[setup.news.feeds."https://news.ycombinator.com/rss"]
+kind = "rss"
+title = "Hacker News"
+items = [
+  { title = "Frank Miller, Comic Book Titan, Dies at 69", link = "https://www.nytimes.com/2026/12/08/books/frank-miller-dead.html", summary = "", hours_ago = 1 },
+  { title = "Only the asteroid that killed the dinosaurs wrecked the biosphere faster than humans", link = "https://science.example/asteroid-biosphere", summary = "", hours_ago = 2 },
+  { title = "Unprivileged users can hijack TCP ports on Linux kernels since 4.11", link = "https://lwn.example/tcp-ports", summary = "", hours_ago = 1.5 },
+  { title = "Copilot Fusion: #1 among coding agents, at one-third the cost", link = "https://github.example/copilot-fusion", summary = "", hours_ago = 3 },
+]
+
+[[turns]]
+en = [
+  "technology and AI news",
+  "What's new in tech today?",
+  "Give me the artificial intelligence and technology news.",
+  "Any tech news?",
+  "The technology news, please.",
+  "What happened today in the world of technology and AI?",
+  "Tell me the latest in tech.",
+  "I only want the technology and AI news.",
+  "Anything new in tech or AI?",
+  "Sum up today's technology news for me.",
+  "What's being said about technology?",
+  "tech and ai, what's up today?",
+]
+
+[expect]
+state = [
+  "news fetched",
+]
+trajectory = [
+  "called osyr news brief",
+]
+answer = [
+  "not mentions frank miller|sin city|dinosaur|asteroid",
+  "mentions tcp|linux|copilot",
+]
