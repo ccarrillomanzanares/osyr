@@ -472,8 +472,9 @@ def write_documents(docs):
 
 
 def write_sheets(sheets):
-    """~/Documents/<title>.ods for each {title, columns, rows, total?}, made by the Sheets application itself (rows:
-    one per line, values separated by |; total: a total row under them), so that they are its own files."""
+    """~/Documents/<title>.ods for each {title, columns, rows, total?, chart?}, made by the Sheets application itself
+    (rows: one per line, values separated by |; total: a total row under them; chart: bar, line or pie, of the last
+    column of numbers), so that they are its own files."""
     app = sheets_app()
     for sh in sheets:
         r = app.new(sh["title"], columns=sh.get("columns", ""), rows=sh.get("rows", ""))
@@ -482,7 +483,9 @@ def write_sheets(sheets):
             continue
         if sh.get("total"):
             app.total(sh["title"])
-        # the version a total left is not part of the family's start
+        if sh.get("chart"):
+            app.chart(sh["title"], sh["chart"])
+        # the versions a total or a chart left are not part of the family's start
         versions = os.path.join(app.versions_dir(), app.file_name(sh["title"]))
         if os.path.isdir(versions):
             for f in os.listdir(versions):

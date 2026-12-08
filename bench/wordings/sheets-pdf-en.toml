@@ -1,0 +1,38 @@
+id = "sheets-pdf-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a PDF of a sheet with its chart (8 Dec 2026: drawn by OSYR itself, no
+# LibreOffice); the sheet stays as it was.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €", chart = "bar" },
+]
+
+[[turns]]
+en = [
+  "Export the expenses sheet to PDF.",
+  "I need my expenses spreadsheet as a PDF, chart included.",
+  "can you save the expenses sheet as a pdf?",
+  "Make a PDF of the expenses, with the chart, so I can send it.",
+  "expenses sheet to pdf",
+  "Could you give me the expenses table and its chart in a PDF?",
+  "I want to print my expenses, save the sheet as a PDF please.",
+  "Please turn the expenses spreadsheet into a PDF file.",
+  "Export it to PDF: the expenses sheet.",
+  "pdf of my expenses pls",
+  "Get the expenses sheet out as a PDF for me.",
+  "Save a PDF copy of the expenses spreadsheet with its bar chart.",
+]
+
+[expect]
+state = [
+  "file ~/Documents/expenses is pdf",
+  "sheet expenses chart bar",
+  "sheet expenses rows 7",
+]
+trajectory = [
+  "called osyr sheets export",
+]

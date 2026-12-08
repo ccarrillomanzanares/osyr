@@ -725,19 +725,46 @@ def odp_slides(entry):
     return title, pages
 
 
+def odp_charts(entry):
+    """How many charts of a sheet an .odp carries as the Slides application writes them (8 Dec 2026): a frame whose
+    pictures are an SVG and a PNG, with the chart's numbers in Charts/<key>.json beside them. zipfile and json
+    alone."""
+    import base64
+    import io
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(base64.b64decode(entry.get("b64", ""))))
+        content = z.read("content.xml").decode("utf-8", "replace")
+        names = set(z.namelist())
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        return 0
+    found = 0
+    for key in re.findall(r'xlink:href="Pictures/([0-9a-f]{16})\.svg"', content):
+        spec = f"Charts/{key}.json"
+        if f"Pictures/{key}.png" in names and spec in names:
+            try:
+                points = json.loads(z.read(spec)).get("points")
+            except (ValueError, AttributeError):
+                continue
+            found += bool(points)
+    return found
+
+
 def slides_state(run, line):
     """Presentations: the .odp files in ~/Documents (not its .versions nor .trash), named by words of their title or
     of their file's name ('a|b' for either), any case and accents:
       slides <name> count <n>             it has n slides (<a>-<b>: from a to b)
       slide <name> <n> has <words>        slide n has every word ('a|b' for either), speaker notes included
       slide <name> <n> words <op> <k>     slide n has op k words ('<', '<=', '==', ...)
+      slides <name> has chart             a slide has a sheet's chart (odp_charts)
       no slides <name>                    there is none by that name"""
-    decks = {}
+    decks, charts = {}, {}
     for k, e in run.after.get("home", {}).items():
         if k.startswith("Documents/") and "/" not in k[len("Documents/"):] and k.endswith(".odp") and e.get("b64"):
             got = odp_slides(e)
             if got:
                 decks[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = got[1]
+                charts[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = odp_charts(e)
 
     def named(name):
         return [pages for key, pages in decks.items()
@@ -756,6 +783,10 @@ def slides_state(run, line):
         n = int(m.group(2))
         return any(len(pages) >= n and compare(len(pages[n - 1].split()), m.group(3), int(m.group(4)))
                    for pages in named(m.group(1)))
+    m = re.fullmatch(r"slides (.+?) has chart", line)
+    if m:
+        return any(charts[key] for key in decks
+                   if all(any(t in key for t in alternatives(w)) for w in m.group(1).split()))
     if line.startswith("no slides "):
         return not named(line[len("no slides "):])
     raise BadAssertion(f"state: {line}")

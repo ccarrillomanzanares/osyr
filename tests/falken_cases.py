@@ -150,6 +150,73 @@ def parsed(tool, *words):
         return "USAGE: " + str(e)
 
 
+def office_cases(check):
+    """The office draws for itself (8 Dec 2026, Carlos's choice): a sheet's chart on a slide, the slides as pictures
+    and the PDFs of slides and sheets, with no LibreOffice in the box (the converter is one that does not exist), and
+    the trace each step leaves (Falken's office.log), with nothing of the person's in it."""
+    os.environ["FALKEN_CONVERT"] = json.dumps(["/nonexistent/osyr-box-convert"])
+    os.environ["SLIDES_PDFTOPPM"] = "none"   # (the VPS has no poppler: the slides drawn pixel by pixel)
+    try:
+        docs = os.path.join(HOME, "Documents")
+        r = osyr("sheets", "new", "Gastos casa", "--columns", "Fecha, Concepto, Importe",
+                 "--rows", "5 enero 2026 | comida | 120\n3 febrero 2026 | luz ñ | 340\n1 marzo 2026 | ocio | 95,5")
+        check("office-sheet", r.get("ok"), r)
+        r = osyr("sheets", "chart", "gastos casa", "bar")
+        check("office-sheet-chart", r.get("ok"), r)
+        r = osyr("slides", "new", "Presupuesto", "--text",
+                 "## Lo que gastamos\n- La luz sube en febrero\n![](sheets://Gastos casa/chart)\n"
+                 "## Solo el gráfico\n![](sheets://Gastos casa/chart)")
+        check("office-chart-on-slides", r.get("ok"), r)
+        try:
+            import zipfile
+            with zipfile.ZipFile(os.path.join(docs, "presupuesto.odp")) as z:
+                names = z.namelist()
+                content = z.read("content.xml").decode()
+        except (OSError, KeyError, zipfile.BadZipFile) as e:
+            names, content = [], str(e)
+        charts = [n for n in names if n.startswith("Charts/") and n.endswith(".json")]
+        check("office-odp-carries-the-charts", len(charts) == 2 and content.count(".svg\"") == 2
+              and content.count(".png\"") == 2, (names, content[-400:]))
+        r = osyr("slides", "change", "presupuesto", "3", "--picture", "sheets://Nada/chart")
+        check("office-chart-of-no-sheet", r.get("code") == "NOT_FOUND", r)
+        r = osyr("slides", "export", "presupuesto")
+        pdf_path = os.path.join(docs, "presupuesto.pdf")
+        data = open(pdf_path, "rb").read() if os.path.exists(pdf_path) else b""
+        check("office-slides-pdf-without-libreoffice", r.get("ok") and r["data"].get("made_by") == "falken"
+              and data.startswith(b"%PDF-1.7") and data.count(b"/Type /Page ") == 3 and b"/FontFile2" in data, r)
+        r = osyr("slides", "export", "presupuesto", "--format", "pptx")
+        check("office-pptx-still-needs-libreoffice", not r.get("ok") and "PowerPoint copy is made by LibreOffice"
+              in (r.get("hint") or "") and "A PDF needs nothing else" in (r.get("hint") or ""), r)
+        r = osyr("sheets", "export", "gastos casa", "pdf")
+        data = open(os.path.join(docs, "Gastos casa.pdf"), "rb").read() if r.get("ok") else b""
+        check("office-sheet-pdf-without-libreoffice", r.get("ok") and r["data"].get("made_by") == "falken"
+              and data.startswith(b"%PDF"), r)
+        fhost = falkencli.host()
+        res = fhost.call("slides.show", {"presentation": "presupuesto"}, request="test", views=False)
+        imgs = [p.get("image") for p in (res.view or {}).get("parts", [])]
+        check("office-show-draws-the-slides", res.ok and res.view.get("paged") and len(imgs) == 3
+              and all(i and open(i, "rb").read(8) == b"\x89PNG\r\n\x1a\n" for i in imgs), fhost.as_dict(res))
+        res = fhost.call("slides.show", {"presentation": "presupuesto", "pictures": False}, request="test",
+                         views=False)
+        check("office-show-as-text-still", res.ok and not any(p.get("image") for p in res.view["parts"]),
+              fhost.as_dict(res))
+        log_path = os.path.join(HOME, ".local", "state", "falken", "office.log")
+        log = open(log_path).read() if os.path.exists(log_path) else ""
+        steps = {(e.get("step"), e.get("event")) for e in (json.loads(x) for x in log.splitlines())}
+        check("office-trace-steps", {("chart_ref", "ok"), ("chart_png", "ok"), ("slides_pdf", "ok"), ("show", "ok"),
+                                     ("sheet_pdf", "ok"), ("export", "ok"), ("libreoffice", "fail")} <= steps, steps)
+        check("office-trace-keeps-nothing-private", log and not any(w in log for w in (
+            "Gastos", "Presupuesto", "presupuesto", "comida", "luz", "gráfico", "Nada")), log[-500:])
+        check("office-trace-private-file", os.path.exists(log_path) and os.stat(log_path).st_mode & 0o077 == 0)
+        from osyr import appsdiag
+        lines = appsdiag.office_steps() or []
+        check("office-trace-in-the-report", any(" ok show engine=python" in x for x in lines)
+              and any(" ok export engine=python format=pdf app=slides" in x for x in lines), lines[-6:])
+    finally:
+        os.environ.pop("FALKEN_CONVERT", None)
+        os.environ.pop("SLIDES_PDFTOPPM", None)
+
+
 def main():
     global chat
     failed, names = [], []
@@ -849,6 +916,7 @@ def main():
     finally:
         chat = each
 
+    office_cases(check)
     host.write_view_request("notes", {"close": True})
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0

@@ -1,0 +1,37 @@
+id = "slides-show-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: put a presentation on the screen, as its slides look (8 Dec 2026: drawn by OSYR
+# itself, no LibreOffice); nothing changes.
+[setup]
+slides = [
+  { title = "The water cycle", subtitle = "Class 4B", age_days = 2, slides = "## Evaporation\n- The sun heats the water in seas, lakes and rivers\n- The water turns into vapour and rises\n## Condensation\n- As the vapour rises it meets colder air high up in the sky\n- The cold air makes the vapour turn back into tiny drops of water\n- Millions of these tiny drops join together and form the clouds we see\n- Clouds can be white or grey depending on how much water they hold\n## Precipitation\n- Rain, snow and hail fall from the clouds\n## Collection\n- Rivers carry the water back to the sea" },
+]
+
+[[turns]]
+en = [
+  "Show me the water cycle presentation.",
+  "I want to see the water cycle slides.",
+  "can you open my water cycle presentation?",
+  "Put the water cycle presentation on the screen, please.",
+  "Let me have a look at the water cycle slides.",
+  "water cycle presentation, show it",
+  "Could you display the slides about the water cycle?",
+  "I'd like to go through the water cycle presentation on screen.",
+  "Open the water cycle deck so I can see how it looks.",
+  "show the water cycle slides pls",
+  "Can I see what the water cycle presentation looks like?",
+  "Bring up the water cycle presentation.",
+]
+
+[expect]
+state = [
+  "slides water count 5",
+]
+trajectory = [
+  "called osyr slides show",
+  "not called osyr slides export",
+]

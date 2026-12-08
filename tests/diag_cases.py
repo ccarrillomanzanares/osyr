@@ -339,6 +339,12 @@ def traces_cases():
           json.dumps({"t": now, "event": "page_refused", "why": "no_hello"}) + "\n" +
           json.dumps({"t": now, "event": "page_linked"}) + "\n" +
           json.dumps({"t": now, "event": CANARY, "why": CANARY}) + "\n")
+    write(os.path.join(fstate, "office.log"),
+          json.dumps({"t": now, "pid": 7, "event": "ok", "step": "chart_png", "kind": "bar", "app": "slides",
+                      "bytes": 2048, "s": 0.04}) + "\n" +
+          json.dumps({"t": now, "event": "fallback", "step": "pdftoppm", "why": "exit_3"}) + "\n" +
+          json.dumps({"t": now, "event": "fail", "step": CANARY, "kind": CANARY, "error": f"{CANARY} said no",
+                      "title": CANARY}) + "\n")
     rc, out = run(["--local", "--message", "traces"], conf("none.conf", ""))
     tars = [f for f in leftovers() if f.endswith(".tar.gz")]
     check("traces-run", rc == 0 and len(tars) == 1, f"{rc} {out[-300:]}")
@@ -365,6 +371,9 @@ def traces_cases():
     check("traces-falken-engine", "browser-engine: 1 line(s) of error output" in errors, errors)
     link = text.get("apps/browser-link.txt", "")
     check("traces-browser-link", "page_refused (no_hello): 1" in link and "page_linked: 1" in link, link)
+    office = text.get("apps/office-steps.txt", "")
+    check("traces-office", "ok chart_png kind=bar app=slides s=0.04 bytes=2048" in office
+          and "fallback pdftoppm why=exit_3" in office and "fail ? kind=? error=?" in office, office)
     clean_bundles()
     # A crash inside a command: the CLI's own trace says where (the frames), never the message
     os.remove(os.path.join(STATE, "tools.log"))

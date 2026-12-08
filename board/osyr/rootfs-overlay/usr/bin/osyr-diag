@@ -222,8 +222,8 @@ run gpu-probe.txt sh -c 'EGL_LOG_LEVEL=debug osyr-gpu-probe'
 SENT_LOGS="chat.log chat.log.old apps.log apps.log.old tools.log tools.log.old gpu.log sway.log sway.log.old sway-nogpu.log sway-egl.log"
 # browser-link.log is Falken's (~/.local/state/falken): apps/browser-link.txt has its counts, never the file.
 # mail.log is Falken's too: apps/mail-steps.txt has its lines checked field by field (step names, timings, counts,
-# error classes), never the file.
-NEVER_SENT_LOGS="shell.log shell.log.old browser-link.log browser-link.log.old mail.log mail.log.old"
+# error classes), never the file. office.log (the office's drawing: charts, slides, PDFs) likewise: apps/office-steps.txt.
+NEVER_SENT_LOGS="shell.log shell.log.old browser-link.log browser-link.log.old mail.log mail.log.old office.log office.log.old"
 statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
 for f in $SENT_LOGS; do
     copy "$statedir/$f" "$f"

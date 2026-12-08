@@ -1018,6 +1018,25 @@ The first release of a review of the whole tree, file by file (404 tracked files
   `tests/diag_cases.py` plants canaries in notes, the agenda, music, photos, mail, the browser, the host log and
   apps.log, and checks the counts, the picture taken now with a stand-in for grim, and the choice by number.
 
+## The office draws for itself (8 Dec 2026)
+
+- **Chosen by Carlos** (8 Dec): OSYR shows its own presentations and charts and makes their PDFs without LibreOffice;
+  PowerPoint, Excel and Word copies may still need it in the box. Falken branch `office-render`, OSYR branch
+  `office-render` (not merged).
+- **Built**: `falken.ttf`, `falken.draw`, `falken.pdf` (standard library only; [OFFICE-PLAN.md](OFFICE-PLAN.md) 2.3
+  and 2.4). A sheet's chart goes on a slide as the picture `sheets://<sheet>/chart` (what a model already wrote, and
+  got NOT_FOUND): SVG and PNG in the `.odp`, LibreOffice and PowerPoint show it, the numbers kept in
+  `Charts/<key>.json`. `slides show` shows the slides as they look (paged view: PgDn/PgUp); `slides export pdf` and
+  `sheets export pdf` (tables and charts) are drawn here. Each step writes Falken's `office.log`, read field by
+  field into the report's `apps/office-steps.txt` ([TRACES.md](TRACES.md)).
+- **Tests**: Falken `tests/test_office_render.py` (font, drawing, an independent PDF structure reader, charts on
+  slides, a forged chart, the paged view) and the slides and sheets suites; OSYR `office_cases` in
+  `tests/falken_cases.py`, `traces-office` in `tests/diag_cases.py`, and three bench requests in both languages
+  (`slides-show`, `slides-chart`, `sheets-pdf`; `slides <name> has chart` in `bench/verify.py`).
+- **Image**: about 0.2 MB more (66 KB of new Python, its compiled copies, and the changes; no new package: DejaVu,
+  poppler and Python were already there). It changes
+  what the image does, so it goes out in v0.45.0.
+
 ## The USB stick's room: the root takes the whole device (8 Dec 2026)
 
 - **Found** in the night test (8 Dec): the box had 442 MB free, under its 500 MB minimum (`BOX_DISK_FULL`).
