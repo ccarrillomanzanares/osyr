@@ -876,7 +876,8 @@ def photo_state(run, line):
     got = found(glob)
     if what == "unchanged":
         before = dict(found(glob, "before"))
-        return bool(got) and all(before.get(k, {}).get("sha") == e.get("sha") for k, e in got)
+        # (a mark on both sides: two photographs without one, a file too big to be read, are not "the same")
+        return bool(got) and all(e.get("sha") and before.get(k, {}).get("sha") == e["sha"] for k, e in got)
     for _, e in got:
         body = data(e)
         size = picture_size(body)

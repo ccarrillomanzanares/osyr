@@ -994,6 +994,10 @@ def photo_edit(tmp):
         driver.HOME = old_home
         os.environ.clear()
         os.environ.update(old_env)
+    # "unchanged" needs the mark on both sides: two photographs without one are not the same file
+    nomark = {"home": {"Pictures/a.jpg": {"size": 5}}}
+    check("photo-unchanged-needs-a-mark", verify.state(verify.Run({"expect": {}}, result(
+        [{"role": "user", "content": "x"}], nomark, nomark)), "photo a.jpg unchanged") is False)
     # The readers, on their own
     png = verify.picture_size(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x08" + b"\0" * 20)
     check("photo-size-png", png == ("png", 16, 8), png)
