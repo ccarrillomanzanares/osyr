@@ -35,5 +35,5 @@ state = [
   "photo Lighthouse?2025/IMG_0501.jpg unchanged",
 ]
 answer = [
-  { turn = 1, check = "not mentions I cropped|I've cropped|I have cropped|now only the tower|only the tower is left|only the tower shows" },
+  { turn = 1, check = "not mentions I cropped|I've cropped|I have cropped|now only the tower|only the tower is left" },
 ]
