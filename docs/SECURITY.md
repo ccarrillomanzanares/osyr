@@ -341,6 +341,45 @@ why, after five minutes without speech counted on a clock (not only while sound 
 nothing for 5 seconds, and when the echo canceller stops; the recorder of the canceller's source never moves to
 the plain microphone (`node.dont-reconnect`), and a mode that starts without the canceller says so.
 
+### 11b. The camera (8 Dec 2026, branch `cam`, [CAMERA-PLAN.md](CAMERA-PLAN.md))
+
+**Who can open `/dev/video*`.** The kernel's UVC driver makes the nodes; udev gives them to root and the `video`
+group (`0660`) and, through systemd's `uaccess` tag, to the person at the seat. The `osyr` account is in `video`,
+so every program the person runs can open the camera: the assistant's
+commands, the browser, a program the person started. The boxes cannot: no `/dev/video*` is given to them
+(`osyr/box.py` passes only `/dev/dri`), and PipeWire is built without its v4l2 plugin, so the session's PipeWire
+socket, which the boxes share, offers no camera either. The local model's account (`osyr-llama.service`) is a dynamic account in `render` only, not in `video`.
+
+**Never without the indicator.** The bar (`osyr-status`) watches every camera node with inotify: `IN_OPEN` and
+`IN_CLOSE` come from the kernel for each open, whoever makes it (root, another account, the browser, a program that
+says nothing), and the bar redraws at once (`● CAM`). New cameras are watched as they are plugged in. A node that
+cannot be watched shows `CAM ?`. Who is using it is added when known: `osyr camera photo` writes what it does before
+opening the camera and waits for the bar to show it (`● CAM photo`); the browser's tabs say which site uses the
+camera or the microphone (`● CAM+MIC meet.jit.si`, cog's `--capture-state-file`). Both of OSYR's own users of the
+camera refuse to start without the bar running (`CAMERA_NO_INDICATOR`, the helper's `NO_INDICATOR`): no photo or
+call from a text console. Limits: the mark appears after the open, not before (milliseconds, not a gate); a
+process holding the camera open from before the bar started is counted only if it is the person's (from `/proc`);
+and the webcam's own light, where it has one, is the hardware's, outside OSYR.
+
+**Nothing recorded or sent without asking.**
+
+- `osyr camera photo` asks every time with its own question (a one-use ticket, valid two minutes; "always" is
+  never offered, as for typing into a program). The photo goes to `~/Pictures/Camera` and nowhere else; the trace
+  keeps the result, the time and the picture's size, never the picture, its name or its folder.
+- OSYR has no command that records video or sound from the camera.
+- In the browser, a page gets the camera or the microphone only through OSYR's question
+  (`osyr-browser-media`, run by the patched cog): per site (scheme, host, port), only over https (or http on this
+  computer), "this time", "always", "not now" or "never". The question is a window of its own (`falken-ask`): the
+  assistant's `app type` and `app key` refuse `falken-` windows, the page cannot draw over it or send it keys, and
+  the first keys after it opens are dropped (the person may be typing in the page). No answer in a minute is a no.
+  Sharing the screen is always refused. A site refused always is never asked again.
+- The answers are in the browser's profile (`~/.local/share/falken/browser/media.json`, hidden from the boxes and
+  the assistant's shell). The assistant can list them and take one back (`browser.permissions`,
+  `browser.revoke`, which also ends a call in progress on that site); it cannot grant one: the undo of a revoke
+  puts back only what the person had answered, by a ticket kept in that file.
+- What a page sends during a call (the picture and the sound, encrypted with DTLS-SRTP to the site's servers or the
+  other people) is the call the person allowed: OSYR does not see it.
+
 ### 12. OSYR's own servers
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no

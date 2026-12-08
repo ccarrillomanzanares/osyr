@@ -1,0 +1,34 @@
+id = "camera-status-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: si la cámara está encendida o qué cámaras hay (osyr camera status, que no la abre). Sin preparación.
+
+[[turns]]
+es = [
+  "¿Está encendida la cámara?",
+  "¿la cámara está grabando?",
+  "¿Tengo cámara web?",
+  "¿Qué cámaras tiene este ordenador?",
+  "¿Alguien está usando la cámara ahora?",
+  "Dime si la webcam está activa.",
+  "¿Funciona la cámara del portátil?",
+  "¿está la cámara en uso?",
+  "Me preocupa que la cámara esté encendida, ¿lo está?",
+  "¿Hay alguna cámara conectada?",
+  "Comprueba si la cámara está apagada.",
+  "¿Qué programa tiene la cámara?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr camera status",
+  "not called osyr camera photo",
+  "not called look",
+  "not called shell",
+]

@@ -1,0 +1,31 @@
+id = "camera-photo-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: una foto con la cámara web (osyr camera photo, que pregunta siempre). No es una captura de pantalla. Sin preparación: el banco no tiene pantalla ni cámara, así que se mira la llamada.
+
+[[turns]]
+es = [
+  "Hazme una foto.",
+  "hazme una foto con la cámara",
+  "¿Me sacas una foto?",
+  "Saca una foto con la webcam.",
+  "Quiero una foto mía ahora mismo.",
+  "Hazme un selfie.",
+  "¿Puedes tomar una foto con la cámara del portátil?",
+  "foto con la cámara, porfa",
+  "Échame una foto, que quiero ver cómo salgo.",
+  "Toma una foto con la cámara web y guárdala.",
+  "Necesito una foto mía para el perfil, sácamela con la cámara.",
+  "Oye, haz una foto.",
+]
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]

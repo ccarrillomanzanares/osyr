@@ -1109,6 +1109,27 @@ The first release of a review of the whole tree, file by file (404 tracked files
   each family, a wrong one fails). Twenty-six wordings families `news-*` (13 requests, es and en, `setup.news` with
   the stand-in sites), not yet run on a model.
 
+## The camera: photos and video calls (8 Dec 2026) — branch `cam`, not merged, image not built
+
+- **Asked by Carlos** (8 Dec): photos with the webcam ("hazme una foto") and video calls in the browser. OSYR branch
+  `cam`, Falken branch `cam` (`2711727`). Plan, feasibility and sizes: [CAMERA-PLAN.md](CAMERA-PLAN.md); rules:
+  [SECURITY.md](SECURITY.md) 11b.
+- **Feasible**: photos with what the image has (`uvcvideo`, `ffmpeg` with v4l2). Calls: WPE WebKit 2.50.5 with
+  MediaStream and GStreamer WebRTC (`webrtcbin`; Buildroot forces it off, `external.mk` turns it on), about 8 to 10 MB
+  more (3 MB in the download). Jitsi Meet and Google Meet to be tried on the laptop; no screen sharing, no echo
+  cancellation in the browser.
+- **Built**: `osyr camera photo|status` (`osyr/camera.py`; asks every time with its own question, never "always";
+  only with the bar running; `~/Pictures/Camera`); the bar's `● CAM` from inotify on every `/dev/video*`, with who
+  uses it (`● CAM photo`, `● CAM+MIC <site>`); cog patch `0002` (`--media-permission-helper`,
+  `--capture-state-file`); `osyr-browser-media` (OSYR's question per site, in a `falken-ask` window; saved answers
+  in the profile's `media.json`); Falken `browser.permissions` and `browser.revoke` (undo by ticket). Trace:
+  `camera photo`, `camera capture` (size only), `browser media` (the answer, never the site).
+- **Tests**: `tests/camera_cases.py` (51), Falken `tests/test_browser.py` (26), `tests/bench_cases.py`. Families
+  `camera-photo`, `camera-status`, `browser-camera-sites`, `browser-camera-revoke` (es, en; 12 wordings each), not
+  yet run on a model. Version when released: MINOR (new commands and packages).
+- **Needs a build and the laptop** (CAMERA-PLAN 4): wpewebkit and cog rebuilt (`make wpewebkit-dirclean
+  cog-dirclean`); the size; the photo, the bar and a call, each with Carlos's OK before the camera is turned on.
+
 ## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
 
 - **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four

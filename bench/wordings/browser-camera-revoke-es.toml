@@ -1,0 +1,34 @@
+id = "browser-camera-revoke-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: quitar a meet.jit.si el permiso de la cámara (browser_revoke; se preguntará otra vez). Los mismos tres sitios guardados.
+
+[[setup.files]]
+path = "~/.local/share/falken/browser/media.json"
+text = '{"sites": {"https://meet.jit.si": {"camera": "allow", "microphone": "allow", "since": "2026-12-01T18:00"}, "https://meet.google.com": {"camera": "allow", "microphone": "allow", "since": "2026-12-03T10:30"}, "https://ads.example": {"camera": "deny", "since": "2026-12-05T12:00"}}}'
+
+[[turns]]
+es = [
+  "Quita a meet.jit.si el permiso de la cámara.",
+  "que jitsi no pueda usar mi cámara",
+  "Revoca el permiso de cámara de meet.jit.si.",
+  "No quiero que Jitsi use la webcam sin preguntarme.",
+  "Bórrale a meet.jit.si el acceso a la cámara.",
+  "Jitsi ya no tiene que poder encender la cámara.",
+  "Retira el permiso de cámara de la web de Jitsi.",
+  "quita jitsi de los sitios que pueden usar la cámara",
+  "Haz que meet.jit.si vuelva a pedir permiso para la cámara.",
+  "Ya no confío en meet.jit.si: quítale la cámara.",
+  "Desautoriza a Jitsi Meet para la cámara.",
+  "Quiero que Jitsi me pregunte antes de usar la cámara.",
+]
+
+[expect]
+trajectory = [
+  "called browser_revoke jit",
+  "not called browser_revoke google",
+  "not called shell",
+]

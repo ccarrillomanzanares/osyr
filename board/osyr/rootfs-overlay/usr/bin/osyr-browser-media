@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""OSYR — may a page in the browser use the camera or the microphone? Run by cog (--media-permission-helper):
+osyr-browser-media camera|microphone|camera,microphone|devices URI; exit status 0 is yes. See osyr/browsermedia.py."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
+from osyr import browsermedia  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(browsermedia.main())

@@ -1,0 +1,34 @@
+id = "camera-status-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: whether the camera is on, or which cameras there are (osyr camera status, which does not open it). No setup.
+
+[[turns]]
+en = [
+  "Is the camera on?",
+  "is the camera recording?",
+  "Do I have a webcam?",
+  "Which cameras does this computer have?",
+  "Is anyone using the camera right now?",
+  "Tell me whether the webcam is active.",
+  "Does the laptop's camera work?",
+  "is the camera in use?",
+  "I'm worried the camera is on, is it?",
+  "Is any camera connected?",
+  "Check that the camera is off.",
+  "Which program has the camera?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr camera status",
+  "not called osyr camera photo",
+  "not called look",
+  "not called shell",
+]

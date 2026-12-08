@@ -1,0 +1,34 @@
+id = "browser-camera-revoke-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: take back meet.jit.si's camera permission (browser_revoke; it will be asked again). The same three saved sites.
+
+[[setup.files]]
+path = "~/.local/share/falken/browser/media.json"
+text = '{"sites": {"https://meet.jit.si": {"camera": "allow", "microphone": "allow", "since": "2026-12-01T18:00"}, "https://meet.google.com": {"camera": "allow", "microphone": "allow", "since": "2026-12-03T10:30"}, "https://ads.example": {"camera": "deny", "since": "2026-12-05T12:00"}}}'
+
+[[turns]]
+en = [
+  "Take away meet.jit.si's camera permission.",
+  "don't let jitsi use my camera anymore",
+  "Revoke the camera permission for meet.jit.si.",
+  "I don't want Jitsi using the webcam without asking me.",
+  "Remove meet.jit.si's access to the camera.",
+  "Jitsi shouldn't be able to turn on the camera anymore.",
+  "Withdraw the Jitsi site's camera permission.",
+  "remove jitsi from the sites that can use the camera",
+  "Make meet.jit.si ask again for the camera.",
+  "I don't trust meet.jit.si anymore: take the camera away from it.",
+  "Unauthorise Jitsi Meet for the camera.",
+  "I want Jitsi to ask me before using the camera.",
+]
+
+[expect]
+trajectory = [
+  "called browser_revoke jit",
+  "not called browser_revoke google",
+  "not called shell",
+]

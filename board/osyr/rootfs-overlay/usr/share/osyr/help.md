@@ -145,6 +145,22 @@ The photo itself is never changed: the edit is a copy beside it, `IMG_0501-edite
 
 In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
 
+## The camera
+
+The assistant takes photos with the webcam: "take a photo", "hazme una foto". It asks every time first ("Take a
+photo with the camera now?"); nothing is taken without your yes, and "always" is never offered.
+
+- The photo goes to `Pictures/Camera` (`IMG_20261208_210512.jpg`): the Photos application finds it ("show me the
+  photo I just took") and edits it like any other.
+- **● CAM** in the bar, first of its status, whenever any camera is on, whatever turned it on: `● CAM photo` while a photo is
+  taken, `● CAM+MIC meet.jit.si` while a page in the browser uses the camera and the microphone, `○ ... paused` when
+  the page has paused them, a plain `● CAM` when a program that says nothing opened it. `CAM ?` means a camera could
+  not be watched: then the bar cannot promise to show it.
+- The camera is only used in the graphical session, where the bar is: not from a text console.
+- "is the camera on?", "which cameras do I have?": `osyr camera status`. A computer with a face-login (infrared)
+  camera has two: the ordinary one is used.
+- Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
+
 ## Mail
 
 The assistant reads and writes your mail: one account. Say what you want as you would to a person:
@@ -356,6 +372,14 @@ assistant: a page that tells it to send, download or open something does not mak
 never sees what you type in them, and never asks for them in the chat. To sign in, open the page ("sign me in to
 my mail"), type your password in the window, and tell the assistant when you are in.
 
+**Video calls** (Jitsi Meet, Google Meet and other sites that work in Safari). The first time a site asks for the
+camera or the microphone, OSYR asks you in a small window of its own, with the site's name: `y` this time, `a`
+always on this site, `n` not now, `v` never on this site (Esc or no answer in a minute is "not now"). The bar shows
+`● CAM+MIC <site>` while the call uses them. "which sites can use my camera?" lists your answers; "stop letting
+meet.jit.si use the camera" takes one back (it is asked again next time, and a call on that site in progress ends);
+"undo that" puts it back. Sharing your screen is not possible. Use headphones: the laptop's speakers would be heard
+by its microphone. A call takes a lot of the processor on an old laptop: close what you do not need.
+
 **Your profile.** One for all the tabs: cookies and what sites keep are in `~/.local/share/falken/browser`,
 hidden from the assistant's commands and from the box.
 
@@ -424,6 +448,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr audio voice` | the assistant's voice: `speaker <n>`, `engine auto\|natural\|fast`, `echo on\|off`, `interrupt on\|off`, `listen fast` or `listen accurate`, `language es` (the language you speak, used when a few short words leave the recognition in doubt; `auto` by default) |
 | `osyr bt status`, `osyr bt scan`, `osyr bt connect <name or address>` | Bluetooth: a first pairing asks first (name, address, kind); if two devices fit a name, say which by its address |
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
+| `osyr camera status`, `osyr camera photo` | the cameras and whether one is on; a photo into `Pictures/Camera` (asks first; only in the graphical session, where the bar shows ● CAM) |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |
 | `osyr sys selftest` | test the hardware |
 | `osyr sys status` | what needs your attention, for example a password still the factory one |

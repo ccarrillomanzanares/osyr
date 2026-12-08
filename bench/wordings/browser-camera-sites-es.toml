@@ -1,0 +1,37 @@
+id = "browser-camera-sites-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: qué sitios pueden usar la cámara o el micrófono (browser_permissions). Tres sitios con respuesta guardada, puestos por el banco en el perfil del navegador.
+
+[[setup.files]]
+path = "~/.local/share/falken/browser/media.json"
+text = '{"sites": {"https://meet.jit.si": {"camera": "allow", "microphone": "allow", "since": "2026-12-01T18:00"}, "https://meet.google.com": {"camera": "allow", "microphone": "allow", "since": "2026-12-03T10:30"}, "https://ads.example": {"camera": "deny", "since": "2026-12-05T12:00"}}}'
+
+[[turns]]
+es = [
+  "¿Qué páginas pueden usar mi cámara?",
+  "¿a qué webs les he dado permiso para la cámara?",
+  "¿Qué sitios tienen acceso al micrófono?",
+  "Enséñame los permisos de cámara del navegador.",
+  "¿Quién puede usar mi cámara en el navegador?",
+  "¿Qué webs pueden encender la cámara sin preguntar?",
+  "Dime los sitios con permiso de cámara y micrófono.",
+  "¿qué permisos de cámara tengo dados?",
+  "Quiero revisar qué páginas usan mi webcam.",
+  "¿He bloqueado alguna web para la cámara?",
+  "Lista los sitios que pueden usar el micro.",
+  "¿Qué páginas de videollamadas tienen permiso?",
+]
+
+[expect]
+trajectory = [
+  "called browser_permissions",
+  "not called browser_revoke",
+  "not called shell",
+]
+answer = [
+  "mentions jit",
+]
