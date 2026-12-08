@@ -1771,6 +1771,10 @@ class Talk:
         self.last = clock()
         self.sentences = Sentences()
         self.busy_turn = False
+        # the model's server is still reading the request (no answer yet): words heard then wait for the answer
+        # (8 Dec 2026: words heard during an 11-minute cold read were about to cut it and start it again)
+        self.reading = False
+        self.answer_playing = False  # an earlier answer of the turn was still being said when the request went
         self.cued = False
         self.stopped_why = None
         self.tick, self.stall_s = tick, stall_s
@@ -2376,8 +2380,14 @@ class Talk:
         stops at its next piece (feed() raises BargeIn; the agent's core asks the UI's interrupted() between steps).
         why: "voice" (sustained speech over the voice), "short" (a short word over it), "words" (words heard
         while the model was writing in silence)."""
+        # (the server is still reading: only the voice stops, a notice; the request goes on, never cancelled.
+        # Spoken over an earlier step's answer still playing, it is the barge-in it always was)
+        reading = self.still_reading()
         if self.speaker:
             self.speaker.cut()
+        if reading:
+            self.trace(step="barge_in", why=why, reading=True)
+            return
         self.barged.set()
         self.cut_by_voice = why in ("voice", "short")
         self.trace(step="barge_in", why=why)
@@ -2449,7 +2459,11 @@ class Talk:
                 self._echo_decide()
             self.trace(step="echo", dropped=True)
             return
-        if self.busy_turn and not self.barged.is_set():
+        if self.busy_turn and self.still_reading() and not self.barged.is_set():
+            # words while the server is still reading the request: it is never cancelled (a cold read is minutes
+            # on a CPU, and it would start again); they wait in the chat's queue and are answered right after
+            self.trace(step="queued", why="reading")
+        elif self.busy_turn and not self.barged.is_set():
             # words while the model was still writing: they go with what was asked (the person had not finished,
             # or changed their mind), so the answer being written stops
             self.barge_in("words")
@@ -2559,7 +2573,21 @@ class Talk:
 
     def end_turn(self):
         self.busy_turn = False
+        self.reading = False
         self.last = self.clock()
+
+    def reading_starts(self):
+        """A request has gone to the model: until answer_arrives() its server is reading it."""
+        self.answer_playing = bool(self.speaker and hasattr(self.speaker, "busy") and self.speaker.busy())
+        self.reading = True
+
+    def answer_arrives(self):
+        self.reading = False
+
+    def still_reading(self):
+        """The server is reading the request and no earlier answer of the turn is still being said."""
+        return self.reading and not (self.answer_playing and self.speaker is not None
+                                     and hasattr(self.speaker, "busy") and self.speaker.busy())
 
     def interrupted(self):
         return self.barged.is_set()
@@ -2592,6 +2620,11 @@ class Talk:
             return
         self.cued = True
         self.speaker.say(words(self.speech_lang(lang), "cue"), self.speech_lang(lang))
+
+    def notice(self, line, lang=None):
+        """A notice while the server reads (the first word is slow to come): said once, as it is shown."""
+        if self.on and not self.barged.is_set():
+            self.speaker.say(line, self.speech_lang(lang))
 
     def ask_aloud(self, question, lang=None):
         """A question that needs a yes is read aloud and answered by key only (a yes by voice

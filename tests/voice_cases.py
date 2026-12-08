@@ -2153,7 +2153,7 @@ def sentence_audio(echo_db=None, person=None, seconds=8.0, first=1.0, period=2.0
 
 
 def live_cases():
-    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None, clock=None):
+    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None, clock=None, reading=False):
         clock, delivered, shown, events, gate = clock or Clock(), [], [], [], threading.Event()
         voice.save_prefs(prefs or {})
         t = talk.Talk(lambda tx, lang: delivered.append(tx), show=shown.append,
@@ -2162,6 +2162,8 @@ def live_cases():
                       mic_watch=watch)
         t.start()
         t.busy_turn = busy_turn
+        if reading:
+            t.reading_starts()
         gate.set()
         t.thread.join(10)
         voice.save_prefs({})
@@ -2221,6 +2223,37 @@ def live_cases():
     t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), FakeSpeaker(),
                                        stt=FakeStt(text=""), busy_turn=True)
     check("live-noise-while-writing-no-cut", not t.barged.is_set(), events[-3:])
+    # words while the server still reads the request (8 Dec 2026: a cold read of 11 minutes): never cut; they wait
+    # in the chat's queue and are answered right after
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), FakeSpeaker(),
+                                       busy_turn=True, reading=True)
+    check("live-words-while-reading-queued", delivered == ["hola"] and not t.barged.is_set()
+          and [e for e in events if e.get("step") == "queued"] == [{"step": "queued", "why": "reading"}]
+          and not [e for e in events if e.get("step") == "barge_in"], events[-4:])
+    # spoken over the notice while it reads: the notice stops, the request goes on
+    t = fake_talk()
+    events = []
+    t.logfn = lambda **kw: events.append(kw)
+    t.begin_turn()
+    t.reading_starts()
+    t.notice("Estoy leyendo las instrucciones; la primera respuesta tarda un poco (unos 5 min).", "es")
+    t.barge_in("voice")
+    check("live-voice-over-notice-not-cut", not t.barged.is_set() and t.speaker.cuts == 1
+          and t.speaker.said[-1][0].startswith("Estoy leyendo") and events[-1] == {"step": "barge_in", "why": "voice",
+                                                                                   "reading": True}, events)
+    # once the answer comes, speaking over it is the barge-in it always was
+    t.answer_arrives()
+    t.barge_in("voice")
+    check("live-voice-over-answer-cuts", t.barged.is_set() and not t.reading)
+    # an earlier answer of the turn still being said when the next request went: speaking over it cuts as before
+    t = fake_talk()
+    t.begin_turn()
+    t.speaker.busy_until = time.monotonic() + 60
+    t.reading_starts()
+    t.barge_in("short")
+    check("live-voice-over-earlier-answer-cuts", t.barged.is_set())
+    t.end_turn()
+    check("live-reading-ends-with-turn", not t.reading)
 
     # the reference while the player still runs past its envelope (a slow pw-play started late)
     real = talk.Speaker(synth=lambda *a: None, play=lambda *a: None, folder=HOME)

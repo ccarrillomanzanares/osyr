@@ -43,6 +43,89 @@ KEPT_MIN = 300       # and the last ones, cut only as the last resort
 # history would keep about 7,000 and be trimmed every turn, which breaks the saved prefix anyway. A fixed size,
 # not a share of the context: one rule that is easy to check against the one server there is (65,536)
 FULL_TOOLS_CTX = 65536
+# ...and only when reading all of that fixed prompt with nothing kept (a server just started, or a prompt that
+# changed with an update) takes at most this many seconds at the prompt-reading speed measured on that server
+# (Speeds). 8 Dec 2026: on the VPS's CPU (33 tokens/s) the ~22,500 tokens were 11 minutes before a first word,
+# and the warm-up meant to read them ahead was cut by the proxy. Otherwise the applications' use_ tools, as before.
+COLD_READ_S = 30
+FIRST_NOTICE_S = 8   # no first word after this many seconds: the person is told once in the turn (wait_notice)
+NOTICE_MIN_S = 15    # ...when what is left to read is estimated at this or more (or cannot be estimated, first request)
+# What is said then, in the person's language: (the first request of the chat, any other)
+NOTICES = {
+    "es": ("Estoy leyendo las instrucciones; la primera respuesta tarda un poco",
+           "Estoy leyendo; la respuesta tarda un poco", "unos {n} min", "menos de un minuto"),
+    "en": ("I'm reading the instructions; the first answer takes a while",
+           "I'm reading; the answer takes a while", "about {n} min", "under a minute"),
+}
+
+
+class Speeds:
+    """How fast each provider reads a prompt (tokens a second), from the timings a llama.cpp server returns
+    with every answer, kept between chats in the state folder (prefill.json, one line per provider: no words).
+    A read of fewer than BIG tokens says little next to a big one (small batches run slower), so it only
+    counts while nothing bigger was measured."""
+    BIG = 256
+
+    def __init__(self, path=None):
+        self.path = path
+
+    def file(self):
+        return self.path or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                                         "osyr", "prefill.json")
+
+    @staticmethod
+    def key(p):
+        return f"{p.get('name')}|{p.get('url')}|{p.get('model') or ''}"
+
+    def load(self):
+        try:
+            with open(self.file()) as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def get(self, p):
+        v = self.load().get(self.key(p)) if p else None
+        try:
+            return float(v["tps"]) if isinstance(v, dict) and float(v.get("tps") or 0) > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    def record(self, p, n, ms):
+        """One read measured: n tokens in ms milliseconds. Returns its speed (None if it says nothing)."""
+        try:
+            n, ms = int(n or 0), float(ms or 0)
+        except (TypeError, ValueError):
+            return None
+        if n < 16 or ms <= 0:
+            return None
+        tps = n * 1000.0 / ms
+        data = self.load()
+        old = data.get(self.key(p)) if isinstance(data.get(self.key(p)), dict) else None
+        old_n = int(old.get("n") or 0) if old else 0
+        if old and old_n >= self.BIG > n:
+            return tps
+        new = tps if not old or old_n < self.BIG <= n else 0.5 * float(old.get("tps") or tps) + 0.5 * tps
+        data[self.key(p)] = {"tps": round(new, 1), "n": n, "t": int(time.time())}
+        try:
+            os.makedirs(os.path.dirname(self.file()), exist_ok=True)
+            tmp = self.file() + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f)
+            os.replace(tmp, self.file())
+        except OSError:
+            pass
+        return tps
+
+
+def notice_line(lang, first, seconds):
+    """The words said when the first word is slow to come (wait_notice)."""
+    w = NOTICES.get((lang or "en")[:2], NOTICES["en"])
+    line = w[0] if first else w[1]
+    if seconds is None:
+        return line + "."
+    return line + " (" + (w[3] if seconds < 60 else w[2].format(n=max(1, round(seconds / 60)))) + ")."
 
 
 def clip(text, limit):
@@ -264,6 +347,9 @@ class Agent:
         self.heard = False
         self.sizes = {}  # (provider's name, url) -> its context, as the last Context measured it (all_tools)
         self.remote_all_tools = True  # (all_tools; osyr-chat: OSYR_REMOTE_ALL_TOOLS=0 turns it off)
+        self.speeds = Speeds()  # how fast each provider reads a prompt, measured (all_tools, wait_notice)
+        self.plans = {}   # Speeds.key(provider) -> all_tools decided for this process: on, why (tool_plan)
+        self.warmed = {}  # Speeds.key(provider) -> the tokens of the fixed prompt its warm-up left read (warm_up)
 
     def context(self, provider):
         ctx = Context(provider, self)
@@ -297,7 +383,46 @@ class Agent:
         (fit()): a list that changed from one turn to the next would be read again the same way."""
         return (self.remote_all_tools and bool(p) and not p.get("local") and p.get("llama_cpp") is True
                 and self.apps.form in ("named", "choose") and bool(self.apps.groups)
-                and self.sizes.get((p.get("name"), p.get("url")), 0) >= FULL_TOOLS_CTX)
+                and self.sizes.get((p.get("name"), p.get("url")), 0) >= FULL_TOOLS_CTX
+                and self.tool_plan(p)["on"])
+
+    def tool_plan(self, p):
+        """all_tools for this provider, decided once in this process (a tool list that changed in the middle
+        of a chat would be the whole prompt read again): only when its fixed prompt with every application's
+        tools, read with nothing kept, takes at most COLD_READ_S at the speed measured on it. With no speed
+        measured yet, not (its first answers measure it, for the next chat). Traced once, with why."""
+        key = Speeds.key(p)
+        plan = self.plans.get(key)
+        if plan is None:
+            tps = self.speeds.get(p)
+            tokens = self.full_prompt_tokens(p)
+            cold = tokens / tps if tps else None
+            on = cold is not None and cold <= COLD_READ_S
+            why = ("no prompt speed measured yet" if cold is None else
+                   f"a cold read of the whole prompt is {cold:.0f} s ({'within' if on else 'over'} {COLD_READ_S} s)")
+            plan = self.plans[key] = {"on": on, "why": why, "tps": tps, "prompt_tokens": tokens,
+                                      "cold_s": None if cold is None else round(cold)}
+            self.trace("all_tools", **pinfo(p), **plan)
+        return plan
+
+    def full_prompt_tokens(self, p):
+        """The fixed prompt with every application's tools, in tokens (3 characters each: rather more than
+        a server counts, so a borderline server is left with the smaller prompt)."""
+        chars = len(self.system_prompt(False, p)) + len(json.dumps(self.expanded(set(self.apps.groups))))
+        return int(chars / 3.0)
+
+    def expanded(self, opened, compact=False):
+        """self.tools with these applications' own tools in the place of their use_ tool."""
+        tools = []
+        for t in self.tools:
+            app = self.apps.stubs.get(t["function"]["name"])
+            if app not in opened:
+                tools.append(t)
+            elif compact:
+                tools.extend(compact_tool(d) for d in self.apps.groups[app])
+            else:
+                tools.extend(self.apps.groups[app])
+        return tools
 
     def tools_now(self, local=True, sess=None, p=None):
         """The tools the model is given now: under "named" and "choose", an open application's own
@@ -309,15 +434,7 @@ class Agent:
         opened = set(self.apps.groups) if every else getattr(sess, "open_apps", None)
         if opened:
             compact = getattr(sess, "compact", False) and not every  # (set by fit(): the request would not fit)
-            tools = []
-            for t in self.tools:
-                app = self.apps.stubs.get(t["function"]["name"])
-                if app not in opened:
-                    tools.append(t)
-                elif compact:
-                    tools.extend(compact_tool(d) for d in self.apps.groups[app])
-                else:
-                    tools.extend(self.apps.groups[app])
+            tools = self.expanded(opened, compact)
         return self.offered(tools, local, sess)
 
     # --- The note about the last conversation -------------------------------------------
@@ -538,6 +655,7 @@ class Agent:
         t0 = time.monotonic()
         try:
             with claude.post(p, b, on_wait=waiting) as r:
+                sess.arrived = True  # (its API answers at once: wait_notice is for a server that reads first)
                 rep = claude.read_stream(r, on_text=show)
         except BargeIn:
             # The person spoke over the answer: what was written stays, nothing else runs
@@ -583,6 +701,87 @@ class Agent:
             self.ui.say(f"{D}[{c['tokens']} tokens, {c['tokens'] / dt:.1f} tok/s{cached}]{R}")
         return rep.text, calls
 
+    def warm_up(self, p, timeout=1800):
+        """The fixed prompt (system and tools, the same in every chat, nothing personal: the memory never goes to
+        a remote provider) and a "." read ahead by the user's own llama.cpp server, so that it keeps them and the
+        first question reads only itself. Streamed: a proxy in front of the server (Cloudflare: 100 s) cuts a
+        request that has sent nothing back, and on the VPS's CPU a cold read is minutes (8 Dec 2026: cut at
+        100 s every time, so nothing was ever kept). Measures the server's reading speed (Speeds) and is traced,
+        failures too. Returns True when the server read it."""
+        t0 = time.monotonic()
+        every = self.all_tools(p)
+        key = Speeds.key(p)
+        body = {"messages": [{"role": "system", "content": self.system_prompt(False, p)}, {"role": "user", "content": "."}],
+                "tools": self.tools_now(False, p=p), "max_tokens": 1, "stream": True,
+                "stream_options": {"include_usage": True}, "chat_template_kwargs": {"enable_thinking": False}}
+        if p.get("model"):
+            body["model"] = p["model"]
+        timings, usage = {}, {}
+        try:
+            req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                                         headers=aiconf.headers(p))
+            with urllib.request.urlopen(req, timeout=timeout, context=aiconf.ssl_context(p)) as r:
+                for raw in r:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+                        continue
+                    chunk = json.loads(line[5:].strip())
+                    timings = chunk.get("timings") or timings
+                    usage = chunk.get("usage") or usage
+        except urllib.error.HTTPError as e:
+            self.trace("warm", **pinfo(p), ok=False, http=e.code, body=http_error_body(e)[:200],
+                       seconds=round(time.monotonic() - t0, 1), all_tools=every)
+            return False
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+            self.trace("warm", **pinfo(p), ok=False, error=f"{type(e).__name__}: {e}"[:200],
+                       seconds=round(time.monotonic() - t0, 1), all_tools=every)
+            return False
+        read, cached = timings.get("prompt_n"), timings.get("cache_n")
+        tps = self.speeds.record(p, read, timings.get("prompt_ms"))
+        total = usage.get("prompt_tokens") or ((read or 0) + (cached or 0)) or None
+        self.warmed[key] = total or 0
+        self.trace("warm", **pinfo(p), ok=True, seconds=round(time.monotonic() - t0, 1), prompt_tokens=total,
+                   read=read, cached=cached, tps=None if tps is None else round(tps, 1), all_tools=every)
+        return True
+
+    def wait_notice(self, messages, sess, tools):
+        """A timer for the wait before the model's first word: after FIRST_NOTICE_S the person is told, once in
+        the turn and in their language, that it is reading and about how long it will take (8 Dec 2026: a first
+        answer that took 11 minutes, in silence). The estimate: the tokens of this request that the server has
+        not read yet (all of them in the first request of a chat, unless its warm-up read the fixed prompt; what
+        the last request did not carry, later) at the speed measured on that server. Traced, without words.
+        Returns the timer (started; cancel() it when the first word comes)."""
+        p = sess.provider
+        first = getattr(sess, "last", None) is None
+        try:
+            total = sess.ctx.estimate(messages, tools)
+        except Exception:  # noqa: BLE001 (an estimate never stops a turn)
+            total = None
+        same_tools = json.dumps(tools) == getattr(sess, "sent_tools", None)
+        before = ((sess.last or {}).get("prompt_tokens") if not first and same_tools else
+                  self.warmed.get(Speeds.key(p)) if first else None)
+        unread = None if total is None else max(0, total - (before or 0))
+        tps = None if p.get("local") else self.speeds.get(p)
+        every = self.all_tools(p) if not p.get("local") else False
+        t0 = time.monotonic()
+
+        def fire():
+            if getattr(sess, "arrived", True) or getattr(sess, "noticed", False):
+                return
+            left = None if unread is None or not tps else max(0.0, unread / tps - (time.monotonic() - t0))
+            said = (left is None and first) or (left is not None and left >= NOTICE_MIN_S)
+            self.trace("first_word_wait", waited=round(time.monotonic() - t0, 1), unread=unread,
+                       tps=tps, left_s=None if left is None else round(left), first=first, said=said, all_tools=every)
+            if said:
+                sess.noticed = True
+                lang = getattr(sess, "spoken_lang", None) or self.usual_language()
+                self.voice("notice", notice_line(lang, first, left), lang)
+        timer = threading.Timer(FIRST_NOTICE_S, fire)
+        timer.daemon = True
+        sess.arrived = False
+        timer.start()
+        return timer
+
     def complete(self, messages, sess):
         """One model reply, written as it arrives. (text, calls)."""
         if aiconf.messages_api(getattr(sess, "provider", None) or {}):
@@ -595,6 +794,9 @@ class Agent:
         with self.request(messages, sess) as r:
             try:
                 for raw in r:
+                    if not getattr(sess, "arrived", True):
+                        sess.arrived = True  # (the server answers: wait_notice says nothing now)
+                        self.voice("answer_arrives")
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -633,6 +835,15 @@ class Agent:
         sess.last = {"seconds": round(dt, 1), "tokens": ntok if told is None else told,
                      "prompt_tokens": (usage or {}).get("prompt_tokens"), "chars": sum(map(len, reply)),
                      "exact": told is not None}
+        p = getattr(sess, "provider", None) or {}
+        if timings and timings.get("prompt_n") is not None:
+            # What the server read and kept, and how fast it read (Speeds: the next chat's all_tools and the
+            # wait_notice estimate). Numbers only.
+            sess.last.update(read=timings.get("prompt_n"), cached=timings.get("cache_n"),
+                             prompt_tps=round(float(timings.get("prompt_per_second") or 0), 1),
+                             all_tools=bool(not p.get("local") and self.all_tools(p)))
+            if not p.get("local"):
+                self.speeds.record(p, timings.get("prompt_n"), timings.get("prompt_ms"))
         if usage:
             sess.ctx.calibrate(messages, usage.get("prompt_tokens"))
         if not calls:
@@ -1116,6 +1327,7 @@ class Agent:
         sess.refused = set()  # what the person said no to in this turn
         sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
+        sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
         sess.opened_now = set()  # applications opened in this turn (a use_ tool, a hint, choose): fit() keeps them
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
@@ -1218,8 +1430,17 @@ class Agent:
             try:
                 room()  # (inside: Ctrl+C while the conversation is made to fit is the same Ctrl+C)
                 self.voice("request_starts")  # (a request tried again starts with no half sentence of the one before)
-                sess.wait_warm()  # so they do not compete for the server's single slot
-                content, calls = self.complete(messages, sess)
+                tools = self.tools_now(sess.provider["local"], sess) if sess.tools else None
+                waiting = self.wait_notice(messages, sess, tools)  # (the warm-up's wait counts: the person waits)
+                try:
+                    sess.wait_warm()  # so they do not compete for the server's single slot
+                    content, calls = self.complete(messages, sess)
+                finally:
+                    waiting.cancel()
+                    if not getattr(sess, "arrived", True):
+                        self.voice("answer_arrives")  # (no answer at all, or an error: not reading any more)
+                    sess.arrived = True
+                sess.sent_tools = json.dumps(tools)
             except KeyboardInterrupt:
                 interrupted()  # (while the model writes)
                 return
@@ -1452,6 +1673,10 @@ class Agent:
     def heat(self):
         """What the log is told about the machine at each answer ({} here)."""
         return {}
+
+    def usual_language(self):
+        """The person's language when the turn was typed (two letters): for wait_notice's words."""
+        return "en"
 
     def trace(self, event, **kw):
         """The technical log: never the conversation's text."""

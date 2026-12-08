@@ -318,6 +318,7 @@ def voice_cases(check, agent, apps, play, tool, remote):
           and ui.voice.count("request") == 1, (results, messages[-1], ui.voice))
     fit_cases(check, agent)
     cache_cases(check, agent)
+    cold_cases(check, agent)
 
 
 def cache_cases(check, agent):
@@ -333,6 +334,8 @@ def cache_cases(check, agent):
     kept = agent.core.sent_stamp
     agent.core.sent_stamp = lambda t=None: next(clock)
     server = {"local": False, "name": "server", "url": "http://127.0.0.1:1/v1", "llama_cpp": True, "context": 65536}
+    me.speeds = agent.core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+    me.speeds.record(server, 20000, 4000)  # (5,000 tokens a second: a cold read of every tool fits in 30 s)
 
     def requests(provider, all_tools=True):
         me.remote_all_tools = all_tools
@@ -398,6 +401,190 @@ def cache_cases(check, agent):
         me.remote_all_tools = True
     stamp = agent.core.sent_stamp(0)
     check("cache-sent-stamp-form", re.fullmatch(r"\[sent \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d( \S+)?\]", stamp), stamp)
+
+
+class FakeLlama:
+    """A llama.cpp server on 127.0.0.1 that streams an answer after `delay` seconds, with its timings
+    (prompt_n, cache_n, prompt_ms), or answers with `status`. Keeps every request body."""
+
+    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola."):
+        import http.server
+        import threading
+        me = self
+        self.bodies = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                import time as t
+                me.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                if status != 200:
+                    self.send_response(status)
+                    self.end_headers()
+                    self.wfile.write(b"error code: 524")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                t.sleep(delay)
+                timings = {"prompt_n": read, "cache_n": cached, "prompt_ms": ms,
+                           "prompt_per_second": read * 1000 / ms, "predicted_n": 2}
+                for chunk in ({"choices": [{"delta": {"content": text}}]},
+                              {"choices": [{"delta": {}}], "timings": timings,
+                               "usage": {"prompt_tokens": read + cached, "completion_tokens": 2}}):
+                    self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                    self.wfile.flush()
+                self.wfile.write(b"data: [DONE]\n\n")
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/v1"
+
+    def provider(self, **kw):
+        return {"local": False, "name": "vps", "url": self.url, "llama_cpp": True, "context": 65536, **kw}
+
+    def close(self):
+        self.httpd.shutdown()
+
+
+def cold_cases(check, agent):
+    """A remote llama.cpp server read with nothing kept (8 Dec 2026: right after a reboot, the 35B on the VPS's
+    CPU read ~22,500 tokens at 33 a second, 11 minutes before a first word, in silence; the warm-up meant to
+    read them ahead was not streamed and the proxy in front cut it at 100 s)."""
+    core = agent.core
+    named = agent.Applications("named")
+    traces = []
+
+    class Traced(agent.Agent):
+        def trace(self, event, **kw):
+            traces.append((event, kw))
+
+    def fresh(ui=None):
+        me = Traced(ui or FakeUI(), named, system="fixed", tools=named.definitions)
+        me.speeds = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+        return me
+
+    # The speed kept per provider: a big read counts, a small one only while nothing big was measured
+    sp = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+    a, b = {"name": "a", "url": "u"}, {"name": "b", "url": "u"}
+    sp.record(a, 41, 2130)
+    small = sp.get(a)
+    sp.record(a, 2048, 62170)
+    big = sp.get(a)
+    sp.record(a, 40, 3200)
+    check("cold-speed-big-read-wins", 19 < small < 20 and 32 < big < 34 and sp.get(a) == big and sp.get(b) is None,
+          (small, big, sp.get(a)))
+    check("cold-speed-file-has-no-words", set(json.load(open(sp.file()))["a|u|"]) == {"tps", "n", "t"})
+
+    # all_tools only when a cold read of the whole prompt fits in COLD_READ_S, decided once and traced
+    server = {"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "llama_cpp": True, "context": 65536}
+    plans = {}
+    for name, tps in (("unmeasured", None), ("slow", 33.0), ("fast", 5000.0)):
+        me = fresh()
+        if tps:
+            me.speeds.record(server, 4096, 4096 * 1000 / tps)
+        me.context(server)
+        traces.clear()
+        plans[name] = (me.all_tools(server), [kw for e, kw in traces if e == "all_tools"])
+        if name == "slow":
+            me.speeds.record(server, 20000, 1000)  # (measured fast later in the chat: the list stays as it is)
+            plans["slow-later"] = me.all_tools(server)
+            plans["slow-tools"] = '"name": "use_mail"' in json.dumps(me.tools_now(False, p=server))
+    check("cold-all-tools-off-unmeasured", plans["unmeasured"][0] is False
+          and "no prompt speed" in plans["unmeasured"][1][0]["why"], plans["unmeasured"])
+    slow = plans["slow"][1][0]
+    check("cold-all-tools-off-slow", plans["slow"][0] is False and slow["cold_s"] > 300 and slow["tps"] == 33.0
+          and slow["prompt_tokens"] > 15000 and "over 30 s" in slow["why"] and plans["slow-tools"], slow)
+    check("cold-all-tools-decided-once", plans["slow-later"] is False and len(plans["slow"][1]) == 1)
+    check("cold-all-tools-on-fast", plans["fast"][0] is True and "within 30 s" in plans["fast"][1][0]["why"], plans["fast"])
+
+    # The warm-up: streamed (a proxy cuts a silent request), nothing of the person's, measured and traced
+    srv = FakeLlama(delay=0.3, read=11000, cached=0, ms=330000.0)
+    try:
+        me = fresh()
+        p = srv.provider()
+        me.context(p)
+        traces.clear()
+        ok = me.warm_up(p)
+        body = srv.bodies[-1]
+        warm = [kw for e, kw in traces if e == "warm"]
+        check("cold-warm-streamed", ok and body["stream"] is True and body["max_tokens"] == 1
+              and [m["content"] for m in body["messages"] if m["role"] == "user"] == ["."], body.get("stream"))
+        check("cold-warm-measures", me.speeds.get(p) == 33.3 and me.warmed[core.Speeds.key(p)] == 11000, me.warmed)
+        check("cold-warm-traced", warm and warm[0]["ok"] and warm[0]["read"] == 11000 and warm[0]["tps"] == 33.3
+              and warm[0]["all_tools"] is False and "." not in json.dumps({k: v for k, v in warm[0].items()
+                                                                           if k not in ("tps", "seconds", "host")}), warm)
+    finally:
+        srv.close()
+    cut = FakeLlama(status=524)
+    try:
+        me = fresh()
+        traces.clear()
+        ok = me.warm_up(cut.provider())
+        warm = [kw for e, kw in traces if e == "warm"]
+        check("cold-warm-failure-traced", ok is False and warm and warm[0]["ok"] is False and warm[0]["http"] == 524, warm)
+    finally:
+        cut.close()
+
+    # The first word slow to come: told once, in the person's language, with the minutes left; numbers in the log
+    kept_after = core.FIRST_NOTICE_S
+    core.FIRST_NOTICE_S = 0.2
+    srv = FakeLlama(delay=0.8, read=9000, cached=0, ms=270000.0)
+
+    class NoticeUI(FakeUI):
+        def __init__(self):
+            super().__init__()
+            self.notices, self.arrived = [], 0
+
+        def notice(self, line, lang=None):
+            self.notices.append((line, lang))
+
+        def answer_arrives(self):
+            self.arrived += 1
+    try:
+        ui = NoticeUI()
+        me = fresh(ui)
+        p = srv.provider()
+        me.speeds.record(p, 4096, 4096 * 1000 / 33.0)
+        sess = me.session(p)
+        traces.clear()
+        messages = [{"role": "system", "content": "fixed"}]
+        me.turn(messages, sess, "¿qué tiempo hace mañana en Sevilla?", spoken_lang="es")
+        waits = [kw for e, kw in traces if e == "first_word_wait"]
+        check("cold-notice-said-once-es", len(ui.notices) == 1 and ui.notices[0][1] == "es"
+              and ui.notices[0][0] == "Estoy leyendo las instrucciones; la primera respuesta tarda un poco "
+              "(menos de un minuto).", ui.notices)  # (~1,600 tokens at 33 a second, 8 s waited)
+        check("cold-notice-traced-without-words", waits and waits[0]["said"] and waits[0]["first"] and waits[0]["unread"] > 1000
+              and "Sevilla" not in json.dumps(traces, ensure_ascii=False), waits)
+        reply = [kw for e, kw in traces if e == "reply"]
+        check("cold-reply-traces-read-and-speed", reply and reply[0]["read"] == 9000 and reply[0]["cached"] == 0
+              and reply[0]["prompt_tps"] == 33.3 and reply[0]["all_tools"] is False and ui.arrived == 1, reply)
+        # the next request carries what the server kept: little to read, nothing said
+        ui.notices.clear()
+        me.speeds.record(p, 20000, 20000 * 1000 / 33.0)
+        srv2 = FakeLlama(delay=0.5, read=60, cached=9000, ms=3000.0)
+        sess.provider = dict(p, url=srv2.url)
+        me.speeds.record(sess.provider, 20000, 20000 * 1000 / 33.0)
+        me.turn(messages, sess, "y pasado mañana", spoken_lang="es")
+        srv2.close()
+        check("cold-notice-not-when-little-to-read", ui.notices == [], ui.notices)
+        # in English, a typed turn: the person's usual language
+        ui = NoticeUI()
+        me = fresh(ui)
+        me.usual_language = lambda: "en"
+        sess = me.session(p)
+        me.turn([{"role": "system", "content": "fixed"}], sess, "hello")
+        check("cold-notice-said-en", len(ui.notices) == 1 and ui.notices[0][0].startswith(
+            "I'm reading the instructions; the first answer takes a while") and ui.notices[0][1] == "en", ui.notices)
+    finally:
+        core.FIRST_NOTICE_S = kept_after
+        srv.close()
+    check("cold-notice-line-forms", core.notice_line("es", False, 30) == "Estoy leyendo; la respuesta tarda un poco "
+          "(menos de un minuto)." and core.notice_line("fr", True, None) == "I'm reading the instructions; the first "
+          "answer takes a while." and core.notice_line("en", True, 610) == "I'm reading the instructions; the first "
+          "answer takes a while (about 10 min).", core.notice_line("es", False, 30))
 
 
 def fit_cases(check, agent):

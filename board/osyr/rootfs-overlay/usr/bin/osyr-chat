@@ -621,27 +621,17 @@ def warm_prefix():
 
 
 def warm_remote(p):
-    """The same for the user's own llama.cpp server (their 35B): one request of the fixed prompt
-    (system and tools, the same in every chat and with nothing personal: the memory never goes to
-    a remote provider) and a word, so that the server keeps it and the first question reads only
-    itself. On the 35B of a VPS reading those ~18,000 tokens (every application's tools are in them:
-    Agent.all_tools) takes minutes; this happens while the user types. Only for a llama.cpp server:
-    an API that bills by the token is not sent anything."""
+    """The same for the user's own llama.cpp server (their 35B): Agent.warm_up, the fixed prompt read ahead
+    while the user types or starts to speak (streamed, measured and traced there). Only for a llama.cpp
+    server: an API that bills by the token is not sent anything."""
     try:
         if "llama_cpp" not in p:
             p["llama_cpp"] = aiconf.is_llama_cpp(p)
-        if not p["llama_cpp"]:
-            return
-        body = {"messages": [{"role": "system", "content": system_prompt(False, p)}, {"role": "user", "content": "."}],
-                "tools": tools_now(False, p=p), "max_tokens": 1, "stream": False,
-                "chat_template_kwargs": {"enable_thinking": False}}
-        if p.get("model"):
-            body["model"] = p["model"]
-        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
-                                     headers=aiconf.headers(p))
-        urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p)).read()
-    except (urllib.error.URLError, OSError, ValueError, KeyError):
-        pass
+    except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+        dbg("warm", **pinfo(p), ok=False, error=f"{type(e).__name__}: {e}"[:200])
+        return
+    if p["llama_cpp"]:
+        AGENT.warm_up(p)
 
 
 # --- Conversation mode (talk.py) --------------------------------------------------------
@@ -753,6 +743,18 @@ class Terminal(agent.UI):
         t = talking()
         if t:
             t.discard()  # (a request tried again starts with no half sentence of the one before)
+            t.reading_starts()  # (until the first word, what is heard waits: the request is never cut)
+
+    def answer_arrives(self):
+        t = talking()
+        if t:
+            t.answer_arrives()
+
+    def notice(self, line, lang=None):
+        print(f"\n{DIM}[{line}]{RESET}", flush=True)
+        t = talking()
+        if t:
+            t.notice(line, lang)
 
     def text_ends(self, written):
         if self.bold:
@@ -832,6 +834,9 @@ class Chat(agent.Agent):
 
     def heat(self):
         return heat()
+
+    def usual_language(self):
+        return (voice.usual_language() or "en")[:2]
 
     def trace(self, event, **kw):
         dbg(event, **kw)
@@ -1903,9 +1908,29 @@ def talk_toggle(on=None, by="key", check=False):
     if not ok:
         print(f"Conversation mode could not start: {how}.")
         return
+    warm_for_talk()
     print(f"{DIM}[conversation mode on ({how}): speak when you like; the microphone stays open until "
           f"/talk off, Super+Alt+Space, five minutes without speech or closing the chat]{RESET}")
     TALK.say(talk.words(TALK.speech_lang(), "on"))
+
+
+def warm_for_talk():
+    """Conversation mode turned on before the chat's first question: if the warm-up that started with the chat
+    is not running and did not leave the fixed prompt read (it failed, or the server lost it), it starts again,
+    in the background, so the server is reading while the person begins to speak. Nothing of theirs goes in it.
+    Never after a question: a warm-up then would take the place of the conversation the server keeps."""
+    sess = SESS[0] if SESS else None
+    if sess is None or getattr(sess, "last", None) is not None:
+        return
+    if sess.warm is not None and sess.warm.is_alive():
+        return
+    if not sess.provider.get("local") and agent.core.Speeds.key(sess.provider) in AGENT.warmed:
+        return
+    dbg("warm", started="talk on", **pinfo(sess.provider))
+    sess.start_warm()
+
+
+SESS = []  # the chat's Session, once main() has made it (warm_for_talk)
 
 
 TOGGLE = []  # a Super+Alt+Space that came while a turn was running, done at the prompt
@@ -2185,6 +2210,7 @@ def main():
         n = sum(1 for m in messages if m["role"] == "user")
         print(f"{DIM}[OSYR chat updated; the conversation goes on ({n} earlier questions)]{RESET}\n")
     sess = Session(provider)
+    SESS[:] = [sess]
     dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx)
     digest_question(sess.provider)
     while True:
