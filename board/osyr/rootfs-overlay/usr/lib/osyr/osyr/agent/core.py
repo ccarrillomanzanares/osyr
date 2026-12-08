@@ -96,6 +96,7 @@ class Context:
         self.chars_per_token = 3.0  # adjusted with what the server measures
         self.tools_chars = len(json.dumps(agent.tools))  # the tools of the last request (opened applications too)
         self.measured = False  # chars_per_token measured by the server (until then, a guess: fit() waits)
+        self.sent_chars = self.extra_chars = None  # the last request's messages as sent (sent())
 
     def reply_tokens(self):
         return min(self.agent.max_reply, self.n_ctx // 4)  # in small contexts, a smaller reserve
@@ -112,13 +113,27 @@ class Context:
         return self.n_ctx - min(self.reply_tokens(), max(512, self.n_ctx // 16))
 
     def estimate(self, messages, tools=None):
-        chars = sum(msg_chars(m) for m in messages) + len(self.agent.digest["text"])  # (the note outgoing() adds)
+        # (what outgoing() adds or changes: the note about the last conversation, the memory block,
+        # a remote provider's KEPT_HERE lines; measured on the last request, the note until then)
+        extra = self.extra_chars if self.extra_chars is not None else len(self.agent.digest["text"])
+        chars = sum(msg_chars(m) for m in messages) + extra
         if tools is not None:
             chars += len(json.dumps(tools))
         return int(chars / self.chars_per_token) + 8 * len(messages)
 
+    def sent(self, messages, out):
+        """What the last request really carried: out, the messages as outgoing() made them."""
+        self.sent_chars = sum(msg_chars(m) for m in out)
+        self.extra_chars = self.sent_chars - sum(msg_chars(m) for m in messages)
+
+    def sent_or(self, messages):
+        """The characters of the last request's messages as sent (else of these, as estimate counts them)."""
+        if self.sent_chars is not None:
+            return self.sent_chars
+        return sum(msg_chars(m) for m in messages) + len(self.agent.digest["text"])
+
     def calibrate(self, messages, prompt_tokens):
-        chars = sum(msg_chars(m) for m in messages) + self.tools_chars
+        chars = self.sent_or(messages) + self.tools_chars
         if prompt_tokens and chars > 200:
             self.chars_per_token = max(1.5, min(6.0, chars / prompt_tokens))
             self.measured = True
@@ -421,7 +436,9 @@ class Agent:
         return found[0] if len(found) == 1 else None
 
     def request(self, messages, sess, stream=True):
-        messages = self.outgoing(messages, sess)
+        raw, messages = messages, self.outgoing(messages, sess)
+        if hasattr(sess.ctx, "sent"):
+            sess.ctx.sent(raw, messages)
         # What Claude answered through the Messages API is kept on its message (claude.py), and
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
@@ -462,7 +479,10 @@ class Agent:
         D, R = self.ui.DIM, self.ui.RESET
         tools = self.tools_now(p["local"], sess) if sess.tools else None
         sess.ctx.tools_chars = len(json.dumps(tools or []))  # (what calibrate() counts)
-        b = claude.body(self.outgoing(messages, sess), p, tools)
+        out = self.outgoing(messages, sess)
+        if hasattr(sess.ctx, "sent"):
+            sess.ctx.sent(messages, out)
+        b = claude.body(out, p, tools)
 
         def waiting(err, wait):
             self.trace("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
@@ -995,6 +1015,7 @@ class Agent:
         elif name in self.apps.stubs:
             app = self.apps.stubs[name]
             sess.open_apps.add(app)
+            sess.opened_now = getattr(sess, "opened_now", set()) | {app}
             res = {"ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in self.apps.groups[app]]},
                    "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
         elif name in self.apps.one:
@@ -1009,6 +1030,7 @@ class Agent:
         opened = self.apps.opened_by(res.get("hint"))
         if opened:
             sess.open_apps |= opened
+            sess.opened_now = getattr(sess, "opened_now", set()) | opened
         words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]
         entry = {"tool": name, "ok": res.get("ok"), "code": res.get("code")}
         if words:
@@ -1041,6 +1063,7 @@ class Agent:
         sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
+        sess.opened_now = set()  # applications opened in this turn (a use_ tool, a hint, choose): fit() keeps them
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
         sess.tainted = bool(heard)
@@ -1108,6 +1131,7 @@ class Agent:
                 self.trace("choose", app=chosen)
                 if chosen:
                     sess.open_apps.add(chosen)
+                    sess.opened_now = getattr(sess, "opened_now", set()) | {chosen}
         for _ in range(self.max_steps):
             sess.claude_blocks = None
             if self.voice("interrupted") and len(messages) > start + 1:
@@ -1227,7 +1251,7 @@ class Agent:
             return start, []
         local, done = sess.provider["local"], []
         if told:
-            chars = sum(msg_chars(m) for m in messages) + len(self.digest["text"]) + ctx.tools_chars
+            chars = ctx.sent_or(messages) + ctx.tools_chars  # (the refused request as it was sent)
             ctx.chars_per_token = max(1.0, min(6.0, chars / max(1, told - 8 * len(messages))))
             ctx.measured = True
         if not (ctx.measured or refused):  # (a guess of the tokens would cut what fits)
@@ -1254,10 +1278,9 @@ class Agent:
             calls = [c["function"]["name"] for m in this_turn for c in m.get("tool_calls") or []
                      if isinstance(c, dict) and isinstance(c.get("function"), dict)]
             used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
-            last = next((m for m in reversed(this_turn) if m["role"] == "assistant"), {})
-            just = {self.apps.stubs[c["function"]["name"]] for c in last.get("tool_calls") or []
-                    if c["function"]["name"] in self.apps.stubs}
-            for app in sorted(sess.open_apps - used - just - self.apps.apps_named(messages[start].get("content"))):
+            used |= {self.apps.stubs[n] for n in calls if n in self.apps.stubs}  # (opened by the model in this turn)
+            used |= getattr(sess, "opened_now", set())  # (by a hint or by choose_app, before the model saw them)
+            for app in sorted(sess.open_apps - used - self.apps.apps_named(messages[start].get("content"))):
                 sess.open_apps.discard(app)
                 done.append("closed " + app)
                 if excess() <= 0:

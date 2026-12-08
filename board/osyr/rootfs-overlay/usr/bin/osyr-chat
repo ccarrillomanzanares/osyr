@@ -142,7 +142,7 @@ SYSTEM = (
     "command to type in a terminal, put osyr in front: 'osyr ai list', not 'ai list'. "
     "When the user asks you to remember something about them, save it with the remember tool. "
     "Never answer from memory what is installed or which model runs: look it up with the osyr tool. "
-    "Which apps or programs there are (what to browse the web with, too): 'app list'. Which AI model you are or run on: 'ai status'. "
+    "Which apps or programs there are (what to browse the web with, too): 'app list'. Which AI model you are or run on: 'ai status' (unless this prompt already says it). "
     "What was said or done in an earlier conversation ('last time', 'before'): 'memory chats [words]', "
     "then 'memory chat <n>'."
 )

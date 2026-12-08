@@ -362,6 +362,25 @@ def fit_cases(check, agent):
     start, done = me.fit(messages, 3, sess)
     check("fit-closes-unused-app", "closed music" in done and sess.open_apps == {"notes", "documents"}
           and "use_music" in [t["function"]["name"] for t in me.tools_now(True, sess)], (done, sess.open_apps))
+    # An application opened in this turn stays: by the model's use_ tool (even an earlier answer's), by a
+    # hint or by choose_app (sess.opened_now), before the model has used it
+    for how in ("stub", "now"):
+        sess, messages = setup(full + 512 - 300 - tools_all // 4 // 10)
+        if how == "stub":
+            messages[4]["tool_calls"].append({"id": "m", "type": "function", "function": {"name": "use_music",
+                                                                                          "arguments": "{}"}})
+        else:
+            sess.opened_now = {"music"}
+        start, done = me.fit(messages, 3, sess)
+        check("fit-keeps-app-opened-now-" + how, "music" in sess.open_apps and not any("closed" in d for d in done),
+              (done, sess.open_apps))
+    # The hint that opens an application marks it as opened in this turn
+    hinted = agent.Agent(FakeUI(), named, system="s", tools=named.definitions, handlers={"ask": lambda a, s: {
+        "ok": True, "code": "OK", "data": {}, "hint": "Not in the agenda: look in the notes with notes.find"}})
+    hs = hinted.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+    hs.seen, hs.repeats, hs.refused, hs.opened_now = {}, 0, set(), set()
+    hinted.run_tool({"name": "ask", "arguments": "{}"}, hs)
+    check("fit-hint-marks-opened-now", "notes" in hs.opened_now and "notes" in hs.open_apps, (hs.opened_now, hs.open_apps))
     # Much more: tools in fewer words, then the earlier result cut, the latest kept whole when that is enough
     sess, messages = setup(1)
     sess.open_apps, sess.compact = {"notes", "documents"}, True
@@ -391,6 +410,15 @@ def fit_cases(check, agent):
     check("fit-no-useless-cut", not any("result" in d for d in done)
           and all(len(m["content"]) > 3800 for m in messages if m["role"] == "tool"), done)
 
+    # Measured on what was really sent (outgoing(): the memory block, KEPT_HERE lines), not the raw messages
+    sess, messages = setup(10 ** 6)
+    raw = [{"role": "user", "content": "q" * 400}]
+    sent = [{"role": "system", "content": "m" * 1600}, {"role": "user", "content": "q" * 400}]
+    sess.ctx.tools_chars = 0
+    sess.ctx.sent(raw, sent)
+    sess.ctx.calibrate(raw, 500)
+    check("fit-measures-what-was-sent", abs(sess.ctx.chars_per_token - 4.0) < 0.02 and sess.ctx.extra_chars >= 1600
+          and abs(sess.ctx.estimate(raw) - 508) <= 1, (sess.ctx.chars_per_token, sess.ctx.estimate(raw)))
     # A turn the server refuses as too long ("request (N tokens) exceeds the available context size"):
     # measured with its count, made to fit and sent again, instead of ending in ERROR
     ui = FakeUI()
