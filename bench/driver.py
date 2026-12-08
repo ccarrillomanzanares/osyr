@@ -127,11 +127,79 @@ def setup(variant):
         write_chats(s["chats"])
     if s.get("web"):
         start_web(variant)
+    if s.get("passwords"):
+        start_passwords(s["passwords"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+# --- The password vault (setup.passwords): a real vault file and, when unlocked, the real osyr-vault process -------------
+
+PASSWORDS = []       # [vault.Session] kept by this driver to read the vault for the photograph; zeroed at the end
+PASSWORDS_MASTER = "bench master pw 1"      # the bench's own master password: nobody is ever asked for it
+
+
+def passwords_lib():
+    """The image's osyr.passwords (or the tree's, when this driver runs from a checkout)."""
+    for d in ("/usr/lib/osyr", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "board", "osyr",
+                                           "rootfs-overlay", "usr", "lib", "osyr")):
+        if os.path.isdir(os.path.join(d, "osyr", "passwords")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            from osyr.passwords import cli, vault
+            return vault, cli
+    raise RuntimeError("no osyr.passwords here: setup.passwords needs it")
+
+
+def start_passwords(spec):
+    """setup.passwords = {entries = [{site, url, user, password}], unlocked = true|false}: the vault file made with the
+    entries (a low work factor: the bench never types the master password) and, when unlocked, osyr-vault started
+    on it as `osyr passwords unlock` would start it. Locked: only the file."""
+    vault, cli = passwords_lib()
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.makedirs(run, exist_ok=True)
+    os.chmod(run, 0o700)        # the vault wants a private runtime folder (the session makes it 0755)
+    os.environ["OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK"] = "1"      # no swaylock here to look for
+    s = vault.create(bytearray(PASSWORDS_MASTER.encode()), log_n=10)
+    try:
+        entries = [vault.new_entry(e["site"], e.get("user", ""), e["password"], url=e.get("url")) for e in spec.get("entries", [])]
+        s.change(lambda c: [vault.add(c, e) for e in entries])
+        if spec.get("unlocked", True) and not cli.start_daemon(s):
+            raise RuntimeError("setup.passwords: osyr-vault did not start")
+    finally:
+        s.close()
+    PASSWORDS.append(vault.open_with(bytearray(PASSWORDS_MASTER.encode())))
+
+
+def passwords_photo():
+    """The vault as it stands, with no password in it: {unlocked, entries: [{site, origin, user, length}]}, the length
+    of each password (a generated one is told by its length alone)."""
+    if not PASSWORDS:
+        return {}
+    vault, cli = passwords_lib()
+    try:
+        entries = [dict(vault.public(e), length=len(e.get("password", ""))) for e in PASSWORDS[0].load()["entries"]]
+    except Exception as e:      # a photograph never fails for this
+        return {"error": str(e)}
+    return {"unlocked": (cli.call({"op": "status"}, timeout=5) or {}).get("ok") is True, "entries": entries}
+
+
+def stop_passwords():
+    if PASSWORDS:
+        try:
+            if passwords_lib()[1].call({"op": "lock"}, timeout=5):
+                end = time.time() + 5     # the process leaves within half a second
+                while time.time() < end and passwords_lib()[1].call({"op": "status"}, timeout=1):
+                    time.sleep(0.1)
+                time.sleep(0.6)
+        except Exception:
+            pass
+        for s in PASSWORDS:
+            s.close()
+        PASSWORDS.clear()
 
 
 SITE = []      # the benchmark's web site while a conversation runs (bench/website.py)
@@ -801,7 +869,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "passwords": passwords_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):
@@ -924,6 +992,7 @@ def main():
         json.dump(result, f, ensure_ascii=False)
     for site in SITE:
         site.stop()
+    stop_passwords()
 
 
 if __name__ == "__main__":

@@ -330,6 +330,10 @@ def native():
         report("sync-engine-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_e2e_cases.py"], capture_output=True, text=True)
         report("sync-e2e-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_cases.py"], capture_output=True, text=True)
+        report("passwords-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_kdbx_cases.py"], capture_output=True, text=True)
+        report("passwords-kdbx-cases", p.returncode == 0, cases_detail(p))
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),

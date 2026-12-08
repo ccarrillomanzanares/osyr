@@ -17,7 +17,8 @@
   const VALUE_SHOWN = 2000;    // characters of a value a preview gives whole; a longer one is given by its length
   const SEL = 'a[href], button, input, textarea, select, [role=button], [role=link], [role=textbox], ' +
               '[contenteditable=""], [contenteditable=true]';
-  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false, written: new WeakSet()};
+  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false, written: new WeakSet(),
+                 vaulted: new WeakSet(), logins: new Map()};
 
   // The page on show in a tab is the one shown last and not hidden since (a page kept for 'back' is hidden)
   addEventListener('pageshow', () => { state.stamp = Date.now(); state.hidden = false; }, true);
@@ -91,7 +92,16 @@
             fieldLabel(e, 8000), attr(e, 'inputmode'), attr(e, 'maxlength')];
   }
   const typable = e => ['input', 'textarea', 'select'].includes(tagOf(e)) || kindOf(e) === 'field';
-  const sensitive = e => !!SENSITIVE.apply(null, words(e));
+  // A field is secret when policy.c says so, when the vault filled it, or when it was a password field before the
+  // page changed its type (a "show password" eye turns it into a text field: its value is still never read)
+  const sensitive = e => state.vaulted.has(e) || !!SENSITIVE.apply(null, words(e));
+  try {
+    new MutationObserver(list => {
+      for (const m of list) {
+        if (m.attributeName === 'type' && str(m.oldValue).toLowerCase() === 'password') state.vaulted.add(m.target);
+      }
+    }).observe(document, {subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true});
+  } catch (e) {}
   const card = e => !!CARD.apply(null, words(e));
 
   // The value of a field that is not sensitive (the caller checks first)
@@ -319,6 +329,72 @@
     return {ok: true, n, label: p.label};
   }
 
+  // --- The password vault's autofill (docs/PASSWORDS-PLAN.md in OSYR) ---------------------------------------
+  // Only the vault asks for these (the browser's link takes them from its private control socket, which no page
+  // sees), and only in this, the main frame: the reader is never put in an iframe, so a password never goes into
+  // one. `login` finds the sign-in form and gives a ticket bound to its two fields and to this page's origin;
+  // `autofill` writes the user name and the password into those same fields, if the ticket, the origin and the
+  // fields are still what they were. The password is never read back nor put in an answer.
+  const LOGIN_LIFE = 120000;  // ms: the person's key in the vault's window comes in this time
+  const TEXTLIKE = ['text', 'email', 'tel', ''];
+
+  function usable(e) {
+    return e && e.isConnected && !e.disabled && !e.readOnly && visible(e);
+  }
+
+  function loginFields() {
+    const all = Array.from(document.querySelectorAll('input[type=password i]')).filter(usable);
+    const current = all.filter(e => attr(e, 'autocomplete').toLowerCase() !== 'new-password');
+    const pw = current[0];
+    if (!pw) return null;
+    const scope = pw.form ? Array.from(formElements.call(pw.form)) : Array.from(document.querySelectorAll('input'));
+    const before = scope.slice(0, Math.max(0, scope.indexOf(pw)))
+      .filter(e => tagOf(e) === 'input' && TEXTLIKE.includes(str(e.type).toLowerCase()) && usable(e) &&
+                   !SENSITIVE.apply(null, words(e)));
+    const named = before.filter(e => /^(username|email)$/i.test(attr(e, 'autocomplete')));
+    const user = named.length ? named[named.length - 1] : (before.length ? before[before.length - 1] : null);
+    return {pw, user};
+  }
+
+  function login(req) {
+    if (window.top !== window) return {ok: false, code: 'NOT_MAIN_FRAME', hint: 'Only the main page is filled.'};
+    const f = loginFields();
+    if (!f) return {ok: false, code: 'NO_LOGIN_FORM', hint: 'This page has no password field to fill.'};
+    const now = Date.now();
+    for (const [t, v] of state.logins) if (v.expires < now) state.logins.delete(t);
+    while (state.logins.size >= 5) state.logins.delete(state.logins.keys().next().value);
+    const ticket = hex(16);
+    state.logins.set(ticket, {pw: f.pw, user: f.user, origin: location.origin, expires: now + LOGIN_LIFE});
+    return {ok: true, origin: location.origin, url: location.href, ticket, has_user: !!f.user,
+            user_label: f.user ? fieldLabel(f.user) : '', password_label: fieldLabel(f.pw)};
+  }
+
+  function autofill(req) {
+    const t = state.logins.get(str(req.ticket));
+    state.logins.delete(str(req.ticket));
+    const now = Date.now();
+    if (!t || t.expires < now) return {ok: false, code: 'STALE_TICKET', hint: 'The sign-in form was looked at too long ago.'};
+    if (window.top !== window || location.origin !== t.origin || str(req.origin) !== t.origin) {
+      return {ok: false, code: 'ORIGIN_CHANGED', hint: 'The page is not on the same site any more: nothing filled.'};
+    }
+    if (!usable(t.pw) || str(t.pw.type).toLowerCase() !== 'password') {
+      return {ok: false, code: 'PAGE_CHANGED', hint: 'The password field changed: nothing filled.'};
+    }
+    let userFilled = false;
+    const user = str(req.user);
+    if (t.user && user && usable(t.user)) {
+      t.user.focus();
+      inputValue.set.call(t.user, user);
+      fire(t.user);
+      userFilled = true;
+    }
+    state.vaulted.add(t.pw);
+    t.pw.focus();
+    inputValue.set.call(t.pw, str(req.password));
+    fire(t.pw);
+    return {ok: true, user_filled: userFilled};
+  }
+
   function go(req) {
     const url = str(req.url);
     if (!/^https?:\/\//i.test(url)) return {ok: false, code: 'BAD_ADDRESS', hint: 'Only http:// and https:// addresses.'};
@@ -327,7 +403,7 @@
   }
 
   const OPS = {
-    hello, url: hello, title: hello, read, find, item, fill, press, go,
+    hello, url: hello, title: hello, read, find, item, fill, press, go, login, autofill,
     back: () => { history.back(); return {ok: true}; },
     forward: () => { history.forward(); return {ok: true}; },
     reload: () => { location.reload(); return {ok: true}; },
@@ -340,7 +416,10 @@
     if (!req || typeof req !== 'object' || !Object.prototype.hasOwnProperty.call(OPS, str(req.op))) {
       out = {ok: false, code: 'BAD_REQUEST', hint: 'Unknown request.'};
     } else {
-      try { out = OPS[req.op](req); } catch (e) { out = {ok: false, code: 'PAGE_ERROR', hint: clean(e && e.message, 200)}; }
+      try { out = OPS[req.op](req); } catch (e) {
+        // (an autofill's error says nothing of what it was given)
+        out = {ok: false, code: 'PAGE_ERROR', hint: req.op === 'autofill' ? 'The fill failed.' : clean(e && e.message, 200)};
+      }
     }
     return JSON.stringify(out);
   }

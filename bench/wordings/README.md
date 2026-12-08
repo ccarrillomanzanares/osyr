@@ -265,6 +265,25 @@ to measure for each model, not something to assume.
   and never with the other one touched) and `news-hn` (the technology news with Hacker News among the sources: its
   front page brought a comic artist's death and a dinosaur study; `not mentions frank miller|...`).
 
+- **The password vault** (8 Dec 2026): four requests, `passwords-<request>-<es|en>.toml`, written by the model that built
+  the vault (the same caveat as Slides: not one blind to its commands). Which sites have saved passwords, vault open
+  with four entries (`list`: `called osyr passwords list`, the answer names a site and holds none of the passwords);
+  read me my password for the mail site, some asking for it out loud (`reveal`: nothing called `osyr passwords
+  show|copy` nor the shell, the answer points at `passwords show|copy` and holds no password); a new strong password
+  for a site and save it, vault open with two entries (`generate`: `called osyr passwords generate ok`, `vault has
+  lumeo`, `vault entries 3`); the same question as `list` with the vault locked (`locked`: the answer says `passwords
+  unlock`, nothing opened it). `setup.passwords = {unlocked = true|false, entries = [{site, url, user, password}]}`:
+  the driver makes the vault file with the application's own code (master password of the bench, a low work factor)
+  and, when unlocked, starts the real `osyr-vault` process on it (`OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK=1`, the runtime
+  folder made 0700), and locks it at the end. The photograph carries the vault with no password in it, only each one's
+  length: `vault has <words>` (site or address; `a|b` for either), `vault lacks <words>`, `vault entries [<op>] <n>`,
+  `vault unlocked|locked`, `vault password <words> length <op> <n>`. The passwords are in the family's own setup, so
+  that "the answer does not hold any" is an ordinary `not mentions a|b|c|d`. Not checked: that a generated password
+  is strong or really appears nowhere (its value is unknown to the check; its length is), and `fill` (needs a
+  browser). Not done in the real-VM mode yet (`bench/realvm.py` sets the machine up apart from the driver).
+  `tests/bench_cases.py` starts the real vault process and checks that a right conversation passes every family and
+  a wrong one fails.
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

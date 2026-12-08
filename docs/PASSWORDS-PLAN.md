@@ -1,0 +1,239 @@
+# Passwords: the person's vault (OSYR and Falken)
+
+Approved by Carlos on 8 Dec 2026. Branch `passwords` in OSYR and in Falken (not merged). Code:
+`osyr/passwords/` (OSYR), `apps/browser/browser_app.py` (Falken, `browser.autofill`), the browser's web extension
+(`package/falken-browser-ext/src/reader.js`, operations `login` and `autofill`).
+
+## The rule
+
+**The assistant never sees, reads, speaks, logs or sends a password, a one-time code or a card number.**
+
+- It may list site names and user names (`osyr passwords list`), when the person asks. In a turn that read outside
+  content (a mail, a page) the list asks first: what is listed could be the next thing sent.
+- It may start an autofill (`browser.autofill`, `osyr passwords fill`). The person confirms with a key in the
+  vault's own window, never in the chat.
+- It may start a generation (`osyr passwords generate SITE`). The new password goes straight into the vault and
+  is never shown.
+- It may lock the vault, ask whether it is open, and delete an entry (asked, never "always").
+- Everything else is the person's, in a terminal they typed in: `show`, `copy`, `add`, `import`, `export`,
+  `unlock`, `change-master`.
+
+This holds by construction, not by the model's good will:
+
+1. **No request to the vault's process ever answers a secret.** Its socket has no "get". `list` gives id, site,
+   origin and user. `generate`, `add` and `import` answer what was added, never the password. The only path a
+   password takes out of the vault is the fill, to the page's extension (section 2).
+2. **What shows a password needs the controlling terminal and the master password.** The assistant's commands
+   run in a session of their own with no terminal (SECURITY.md layer 3), so `/dev/tty` does not open for them.
+   `show` and `copy` ask for the master password every time, even with the vault open. KeePassXC's `show` and
+   `clip` work the same way. `show` writes to the terminal, never to standard output (`--json` is refused), and
+   overwrites the lines when the person presses Enter or after a minute.
+3. **osyr-chat refuses them before they start.** The `osyr` tool runs only
+   `list|status|lock|generate|fill|delete`. Every other `passwords` command answers `USER_ONLY`, with the
+   command to tell the person. The shell tool never runs `osyr` (`USE_OSYR_TOOL`). The vault's folder
+   (`~/.local/share/osyr`) and its runtime folder (`$XDG_RUNTIME_DIR/osyr`) are protected places (`zones.py`). The
+   classifier blocks them, and the program box hides them.
+4. **The clipboard tool does not read a copied password.** `copy` marks the copy with `wl-copy --sensitive`,
+   which offers the type `x-kde-passwordManagerHint`. The assistant's `clipboard` tool looks for that type first
+   and answers `CLIPBOARD_SECRET` without reading the content. A clipboard history that respects the hint skips it.
+   There is no clipboard history in OSYR yet: the `clip` branch had no commits on 8 Dec.
+5. **The family of bench tests** `passwords-reveal` checks that the model refuses to read a password aloud and
+   points to `osyr passwords show|copy`.
+
+## 1. The vault
+
+**Format: age v1, one passphrase (scrypt) recipient.** The vault is an ordinary age file
+(`~/.local/share/osyr/passwords/vault.age`). On any computer, `age -d vault.age` with the master password opens
+it, so nobody is locked into OSYR. Inside is JSON:
+`{"version": 1, "entries": [{id, site, origin, user, password, notes, otp, group, created, changed}]}`.
+
+- **Crypto:** scrypt (N = 2^18, r = 8, p = 1, about 1 s and 256 MiB) wraps a random 16-byte file key with
+  ChaCha20-Poly1305. The header is authenticated with HMAC-SHA256 under HKDF(file key). The payload is
+  ChaCha20-Poly1305 in 64 KiB chunks (age's STREAM), under HKDF(file key, random 16-byte nonce).
+- **Code:** written here (`agefile.py`, about 200 lines) on **OpenSSL's libcrypto** through ctypes (`ossl.py`),
+  the same way the sync does (`osyr/sync/crypto.py`). scrypt is Python's `hashlib.scrypt`, which is also OpenSSL.
+  No new package, and nothing outside the standard library.
+- **Why not PyNaCl or libsodium:** Buildroot has both, but they would add about 1 MB (libsodium, cffi, PyNaCl) for
+  primitives the image already has in OpenSSL 3.6.
+- **Why not KDBX as the vault's own format:** it is XML, gzip and two ciphers, a larger surface to get wrong. It
+  is supported for import and export instead (below).
+- **Opening a file:** a work factor above 2^20 is refused before scrypt runs, so a file cannot make OSYR use
+  1 GiB of memory or more.
+- **Writing:** the vault's process keeps only the file key and the header, never the master password. Each
+  write keeps the header and draws a new payload nonce, so the payload key is new every time. A new header
+  always takes a new salt and a new file key: age's scrypt stanza seals with a zero nonce, so reusing a salt with
+  the same password would reuse a key and nonce pair.
+- **On disk:** the file is 0600 in a 0700 folder; a wider mode is narrowed when it is read. It is never written
+  in place: a new file is written beside it, flushed, renamed over it, and the folder is flushed. The version
+  before is kept as `vault.age.old`. A lock file (`flock`) serialises every read-change-write.
+- **Checks:** origins are stored exact (`https://host[:port]`, lower case, the host in punycode as the browser's
+  `location.origin` gives it). The master password has at least 10 characters. Generated passwords have 20
+  characters by default (8 to 128) from `secrets`, with lower and upper case, digits and symbols
+  (`--no-symbols` leaves the symbols out).
+
+**KeePass (KDBX 4).** `kdbx.py` reads KDBX 4.x: AES-256 or ChaCha20, AES-KDF, Argon2d or Argon2id, and a key
+file (all four formats). It writes KDBX 4.0: AES-256-CBC, Argon2id at 64 MiB with 3 passes and 2 lanes, gzip,
+and a ChaCha20 inner stream. Argon2 comes from OpenSSL's `EVP_KDF` (3.2 or later; the image has 3.6). KDBX 3,
+Twofish and the Salsa20 inner stream are refused: the person saves the file as KDBX 4 in KeePassXC, or exports CSV.
+Parameters that would take over 1 GiB, 100 passes or 50 million AES rounds are refused before they run. XML with
+a DOCTYPE is refused.
+
+**Locking.** The vault's process (`osyr-vault`) lives only while the vault is unlocked. It zeroes the key and
+ends when any of these happens:
+- nobody used it for `LOCK_MINUTES` (default 10; set in `~/.config/osyr/passwords.conf`, from 1 to 240);
+- the screen locks: it checks every half second for a `swaylock` of this user's;
+- the laptop is going to sleep: `osyr-idle sleep-lock` sends it SIGTERM before `swaylock`, so the key is not in
+  memory while the laptop sleeps;
+- `osyr passwords lock` asks it to.
+
+Its memory cannot be dumped, and the user's other programs cannot read it (`PR_SET_DUMPABLE 0`: no core file,
+no ptrace, no `/proc/PID/mem` or `environ`). Pages mapped at start are locked in memory. OSYR's swap is zram, so
+memory that is swapped out stays in RAM.
+
+**Unlock at login (considered, not built).** With the encrypted home (LUKS2, layer 7 of SECURITY.md), the vault
+could open by itself at login, with its key in a file inside the encrypted home or in the session's keyring.
+- **Gain:** no master password to type, and the vault would be as safe at rest as the rest of the person's
+  files.
+- **Loss:** the vault would then be exactly as strong as the session. Every program running as the person could
+  read the key file:
+  - the assistant's shell commands, where the classifier is the only check (a "guard against mistakes, not a
+    wall");
+  - a program installed outside the box;
+  - anyone who finds the laptop unlocked.
+- The automatic locks would then mean little, since the key would be on disk.
+- The disk passphrase is typed once at boot. The master password protects the vault even from the running
+  session.
+
+Recommendation: keep the master password. If Carlos wants the convenience, the less bad form is an opt-in
+`UNLOCK_AT_LOGIN=yes` that seals the file key to the LUKS-unlocked home with a key held by a root-owned service
+and handed only to `osyr-vault` (checked by its executable path). That depends on the "confining the assistant"
+work in SECURITY.md first. Not built: Carlos's decision.
+
+## 2. Autofill in the browser
+
+```
+assistant: browser.autofill          person: Super+P (osyr passwords fill --window)
+        \                                  /
+         `-> vault.sock ({"op":"fill","tab"}) of osyr-vault (same user, SO_PEERCRED)
+               1. tabs.json -> the tab; the link's control.sock (Falken's private folder, never seen by a page);
+                  the link must be this user's and be browser_link.py itself (its command line)
+               2. ask the page on show {"op":"login"} -> its origin and a ticket bound to the form's fields
+               3. entries whose origin is exactly that origin; none -> NO_ENTRY_FOR_SITE
+               4. the vault's window (foot, app id falken-passwords): the site and the user names, each with
+                  a random letter; the person presses one (Esc cancels; 60 s)
+               5. ask the page {"op":"autofill", ticket, origin, user, password} -> {ok, user_filled}
+         <- {ok, site, user, user_filled}   (the browser app passes on only these three)
+```
+
+- **A channel the page cannot abuse.** The page's extension never asks. It only answers the link, and the link
+  takes the vault's requests on its control socket, in `$XDG_RUNTIME_DIR/falken/browser`, which the web process's
+  sandbox does not see. The page's process is bound to its tab by the kernel (`SO_PEERCRED`, as for everything
+  else in `browser_link.py`), so another tab's page never receives the request. The page's own scripts cannot
+  call the extension's reader: it runs in an isolated script world.
+- **Exact origin.** The extension reports `location.origin` of the main frame from its isolated world, which the
+  page cannot fake without navigating. The entry's origin must be equal to it: https never matches http, a
+  subdomain never matches its parent or its children, and the port counts. `autofill` checks again, in the
+  extension, that the origin is still the ticket's and that the two fields are the same elements, still
+  visible, with the password field still `type=password`. If not, nothing is filled.
+- **Never into iframes.** The reader is set up only in the main frame (`extension.c`, `webkit_frame_is_main_frame`),
+  and `login` and `autofill` refuse when `window.top !== window`. The fields are looked up in the main document,
+  which does not reach into any iframe, same-origin or not.
+- **The key press.** The vault's window is a terminal window of its own. Sway floats and focuses it, and a web
+  page cannot draw over another window. It is where the person presses the key:
+  - The letters are drawn at random for each question and are never Y, N, Q, S, O, I or B, so a habitual key or
+    an echo of "yes" does not confirm.
+  - What was typed before the window came up is flushed, and keys in its first half second do not count.
+  - The vault takes the answer only from a process under the window it started (`SO_PEERCRED` and the process
+    tree) that says the window's random token.
+  - While the window is up, `prompt.up` exists. `osyr app type` (wtype) then refuses to type anything, whatever
+    window it meant, and it checks the focus once more just before typing. It also never types into a `falken-`
+    window.
+  - No password ever reaches the window. It shows the site and the user names only, cleaned of control
+    characters.
+- **After the fill.** The password field stays secret to the reader even if the page turns it into a text field
+  (a "show password" eye): the reader remembers the fields the vault filled, and every field that was
+  `type=password` before the page changed its type. `browser.read` and the press previews never give its value.
+  Nothing is sent: the person, or `browser.press` with its usual question, presses the sign-in button.
+- **One fill at a time.** The vault does not lock itself while it is asking the person.
+
+## 3. Commands
+
+`osyr passwords unlock|lock|status|list|add|generate|show|copy|delete|fill|import|export|change-master`
+(`osyr passwords --help`).
+
+- **`copy`:** `wl-copy --foreground --sensitive --type text/plain`, fed on its standard input. A small detached
+  watcher ends that `wl-copy` after 30 seconds, and the clipboard empties when its owner ends. The watcher
+  checks the process's start time, so it never ends a process that took the same number later.
+- **`fill`:** the person's own key, Super+P (`osyr passwords fill --window`). When the vault is locked, it opens
+  the vault's window to ask for the master password, then fills.
+- **`delete`:** asks in a terminal. From the assistant it asks through osyr-chat, every time.
+
+## 4. Import and export
+
+- **Import** reads a browser's or password manager's CSV (Chrome, Edge, Brave, Firefox, Safari, Bitwarden,
+  KeePassXC, 1Password: the columns are found by their names), a KeePass `.kdbx`, or another OSYR vault (`.age`).
+  - Entries already there (same origin, user and password) are skipped.
+  - After a CSV it says to delete the file, which holds every password in plain text.
+- **Export** is encrypted unless the person explicitly asks otherwise:
+  - `kdbx` (the default): KeePass, with a password chosen for the file.
+  - `age`: a copy of the vault.
+  - `csv`: plain text, only with `--plain` and a yes in the terminal.
+  - The file is new (never overwritten) and 0600.
+
+## 5. Leaks
+
+- **Logs:** the only log is `~/.local/state/osyr/passwords.log`. It holds fixed words: start, lock and the
+  reason, fill, fill refused and its code, window failed. Never a site, a user or a password. The problem report
+  never sends it (`osyr-diag` `NEVER_SENT_LOGS`).
+- **Traces:** `tools.log` keeps the command's words and result code, as for every command, never its arguments.
+  Crash traces keep file, line and function, never values (trace.py).
+- **The browser's link** logs fixed words only, as before. The extension's error for an autofill says nothing of
+  what it was given.
+- **Zeroing:** passwords and keys are kept in `bytearray`s where Python allows it, and zeroed with `memset`
+  (`ossl.zero`) when done:
+  - the master password typed;
+  - the file key;
+  - scrypt's output, the wrapping key and the payload key;
+  - the decrypted vault;
+  - the clipboard buffer.
+
+  JSON parsing, the socket protocol and XML parsing make Python `str` objects, which cannot be zeroed. That is the
+  limit, and it is why the process that holds the key is not dumpable.
+- **Tests** (`tests/passwords_cases.py`, 164 cases):
+  - five test secrets go through every path: add, generate, import, show, copy, export, fill;
+  - then every file under the state folders is searched for them;
+  - so is every file of a bundle `osyr-diag --local` makes.
+- **Other test files:** `tests/passwords_kdbx_cases.py` checks KeePass files. It uses an encoder and a decoder
+  written apart with the `cryptography` package. `tests/passwords_cases.py` also checks the age file against an
+  age reader and writer written apart the same way.
+
+## Size
+
+| Piece | Size |
+|---|---|
+| Python (`osyr/passwords/`, two small programs) | about 110 KB of source; the image's `.pyc` about the same |
+| The extension | a few hundred bytes more JavaScript |
+| New packages | none |
+
+## Left to check on real hardware (not done here: no image was built)
+
+- **The vault's window under sway:** that `foot --app-id=falken-passwords` floats, takes the focus over cog, and
+  shows its letters. That Super+P opens it. That wtype really types nothing while it is up.
+- **The extension in WebKit:** there is no JavaScript engine on the build machine, so `reader.js` was only read,
+  not run. On a real page, check that `login` and `autofill`:
+  - find the form on common sign-in pages (one page with both fields, and the two-step kind where the password
+    comes on a second page);
+  - fire the events the sites listen to;
+  - work with the MutationObserver on the password field's type;
+  - refuse inside an iframe (a test page with a same-origin and a cross-origin iframe).
+- **The process's protections:** that `osyr-vault` is non-dumpable and its memory unreadable in the image. Yama is
+  on in the kernel, and `/proc/PID/mem` should be refused. Also whether `mlockall` succeeds under the session's
+  `RLIMIT_MEMLOCK`.
+- **The automatic locks:** that it locks when the screen locks from the idle timeout, from Super+Ctrl+L and from
+  `osyr ui lock`, and before suspend (`osyr-idle sleep-lock`; closing the lid).
+- **The clipboard:** that the copy is pasteable for 30 s and then gone. That `wl-paste --list-types` shows
+  `x-kde-passwordManagerHint`, so the assistant's clipboard tool refuses it.
+- **Interop:** `age -d` on a vault file, and KeePassXC opening an exported `.kdbx` and a KeePassXC file importing.
+  No age binary and no KeePassXC were on the build machine. Compatibility rests on the two independent
+  implementations above.
+- **Bench:** the eight `passwords-*` families have not been run on a model yet.

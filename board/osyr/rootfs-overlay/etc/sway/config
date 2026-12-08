@@ -47,6 +47,11 @@ for_window [app_id="^falken-browser\."] move container to workspace number 2, wo
 # The windows of the agent's applications (Falken views: what the user asked to see) open
 # beside what is there and leave the keyboard where it was: the user goes on talking.
 no_focus [app_id="falken-view"]
+# The password vault's own window (osyr passwords: the master password, and the key that confirms an autofill):
+# floating on top, with the keyboard. The assistant never types into a falken- window (osyr app type).
+for_window [app_id="^falken-passwords$"] floating enable, sticky enable, focus
+# Fill the browser's sign-in form from the vault (asks for the master password first when it is locked)
+bindsym $mod+p exec osyr passwords fill --window
 bindsym $mod+Shift+q kill
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaymsg exit

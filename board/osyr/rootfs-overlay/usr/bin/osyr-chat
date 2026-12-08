@@ -473,7 +473,9 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
-             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
+             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close"),
+             # the vault: sites and user names only, and whether it is open (never a password)
+             ("passwords", "list"), ("passwords", "status"), ("passwords", "lock")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
@@ -1063,7 +1065,12 @@ words_of = rules.words_of
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("backup", "restore"))
+             ("backup", "restore"), ("passwords",))
+# The vault's commands the assistant may run (docs/PASSWORDS-PLAN.md): list, generate (straight into the vault),
+# start a fill (the person confirms with a key in the vault's window), lock, status, and delete (asked). Every other
+# one (show, copy, add, import, export, unlock, change-master) shows, takes or moves a password: the person's own,
+# in a terminal.
+PASSWORDS_AGENT = ("list", "status", "lock", "generate", "fill", "delete")
 
 
 def always_key(args):
@@ -1259,6 +1266,15 @@ def _run_osyr_args(args, sess=None, text=None):
         return {"ok": False, "code": "USER_ONLY", "data": {},
                 "hint": "Syncing devices is set up and run by the user in a terminal (osyr sync ...), never by "
                         "the assistant. Tell the user the command if they ask; do not try another way."}
+    words = [a for a in args if not a.startswith("-")]
+    if words[:1] == ["passwords"] and (len(words) < 2 or words[1] not in PASSWORDS_AGENT):
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Passwords are shown, copied, typed, imported and exported only by the user, in a terminal "
+                        "(osyr passwords show|copy|add|import|export|unlock). You never see, read aloud or send a "
+                        "password: tell the user the command. You may list sites and user names (osyr passwords "
+                        "list), make a new one (osyr passwords generate SITE) or fill the browser's sign-in form "
+                        "(osyr passwords fill): the user confirms with a key."}
     err = osyr_cli.validate(args)
     if err:  # unknown or mistyped command: back to the model, without bothering the user
         print(f"{DIM}[not a valid command]{RESET}")
@@ -1298,8 +1314,12 @@ def _run_osyr_args(args, sess=None, text=None):
         refusal = kept_for_later(parsed, text, sess)
         if refusal:
             return refusal
+    # The vault's list (sites and user names) passes when the person asked; in a turn that read outside content
+    # (a mail, a page) it asks: what is listed could be the next thing sent
+    vault_list_tainted = (words[:2] == ["passwords", "list"] and sess is not None
+                          and getattr(sess, "tainted", False))
     # Typing into a program asks its own question (what, where), never "always", and only once
-    if not typing and not is_read_only(args):
+    if not typing and (vault_list_tainted or not is_read_only(args)):
         key = always_key(args)
         undoing = edits.last() if key == "files undo" else None
         if key == "files undo":
@@ -1514,6 +1534,14 @@ def _run_clipboard(args, sess):
         p = subprocess.run(["wl-copy", "--", text], capture_output=True, text=True, env=env, timeout=10)
         return ({"ok": True, "data": {"copied": len(text)}} if p.returncode == 0 else
                 {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": p.stderr.strip()}})
+    # A copy marked as a password (osyr passwords copy, or another password manager: the type
+    # x-kde-passwordManagerHint) is never read for the assistant
+    t = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, env=env, timeout=10)
+    if "x-kde-passwordManagerHint" in t.stdout.split():
+        print(f"{DIM}[clipboard: a password, not read]{RESET}")
+        return {"ok": False, "code": "CLIPBOARD_SECRET", "data": {},
+                "hint": "What is copied is a password: it is never read for you. Tell the user to paste it "
+                        "themselves."}
     p = subprocess.run(["wl-paste", "--no-newline", "--type", "text"], capture_output=True,
                        text=True, env=env, timeout=10)
     if p.returncode != 0:
