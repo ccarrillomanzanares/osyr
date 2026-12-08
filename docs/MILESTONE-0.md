@@ -1184,6 +1184,13 @@ and USB. Security in [SECURITY.md](SECURITY.md) section 9a.
   `scan-feeder`, `scan-add`; checks `printed <words> [copies n] [pages p] [two-sided] [grey] [on <printer>]`,
   `nothing printed`, `print jobs pending <op> <n>`, `print job <n> cancelled`, `scanned pages <op> <n>`,
   `scanned flatbed|feeder` (`bench/verify.py`). Not yet run on a model.
+- **Review fixes (8 Dec)**: a file is checked, asked about and printed or read by its real path (a link named
+  `notes.txt` to a key is refused as the key; `files read` too); `scan read` reads only scans, with the
+  conversation's own model, and a remote one only after the chat's question naming the file; "usb" comes only
+  from a device address on this computer; the lone printer is named in the question; jobs are titled "OSYR";
+  printing never offers "always"; a CUPS error is no longer taken for "no printer" (PRINT_FAILED); mDNS leaves
+  only from Avahi (`/etc/nftables.d/50-osyr-mdns.nft`, written by post-build.sh); ipp-usb and the notice unit
+  fenced by systemd; goipp's licence listed. print_cases 107 (with the chat's gate), new vm-checks.
 - **To check on real hardware**: a network printer found and printing (PDF, photo, note); a USB IPP-over-USB printer
   and its notice; a printer that needs a driver (the other notice); duplex and grey on a real queue; a network
   scanner and a USB multifunction through ipp-usb; that Avahi announces nothing (`avahi-browse -a` from another

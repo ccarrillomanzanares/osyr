@@ -260,13 +260,31 @@ def page(args):
     return scanned(args)
 
 
-def add(args):
-    path = files.resolve(" ".join(args.file))
-    if not os.path.exists(path) and "/" not in " ".join(args.file):
-        same = [p for p in files.by_name(" ".join(args.file)) if p.lower().endswith(".pdf")]
+def resolve(words, pdf_only=False):
+    """(real path, None) or (None, failure): a path or a file's name, links resolved, so that what is
+    checked, asked about and used is what a link points at."""
+    what = " ".join(words) if isinstance(words, list) else words
+    path = files.resolve(what)
+    if not os.path.exists(path) and "/" not in what:
+        same = [p for p in files.by_name(what) if not pdf_only or p.lower().endswith(".pdf")]
         if len(same) == 1:
             path = same[0]
+        elif same:
+            return None, fail("SCAN_SEVERAL_FILES", "Several files fit: give its path.",
+                              {"files": [files.short(x) for x in same[:10]]})
+    path = os.path.realpath(path)
     err = files.check(path)
+    return (None, err) if err else (path, None)
+
+
+def readable(path):
+    """scan read reads only scans: what is in ~/Documents, or a PDF this command made."""
+    docs = os.path.realpath(DOCS)
+    return path.startswith(docs + os.sep) or ours(path)
+
+
+def add(args):
+    path, err = resolve(args.file, pdf_only=True)
     if err:
         return err
     if not ours(path):
@@ -309,14 +327,35 @@ def page_images(path, first, count):
         shutil.rmtree(work, ignore_errors=True)
 
 
+ALLOW_ENV = "OSYR_SCAN_READ_TO"   # set by osyr-chat to the remote provider after the person's yes
+
+
+def reader():
+    """(provider, None) or (None, failure): who reads the page. From the chat, the conversation's own
+    provider (memory.REMOTE_ENV: empty for the local model), and a remote one only when the chat says
+    the person allowed it for this page (ALLOW_ENV); run by hand in a terminal, the active provider."""
+    from . import ai as aiconf
+    from .memory import REMOTE_ENV
+    remote = os.environ.get(REMOTE_ENV)
+    if remote is None:
+        return aiconf.provider(), None
+    if not remote:
+        return aiconf.provider("local"), None
+    if os.environ.get(ALLOW_ENV) != remote:
+        return None, fail("SCAN_READ_NOT_ALLOWED", "The user did not allow sending the page to the provider.",
+                          {"provider": remote})
+    return aiconf.provider(remote), None
+
+
 def read(args):
     from . import look
-    path = files.resolve(" ".join(args.file))
-    if not os.path.exists(path) and "/" not in " ".join(args.file):
-        same = files.by_name(" ".join(args.file))
-        if len(same) == 1:
-            path = same[0]
-    err = files.check(path)
+    path, err = resolve(args.file)
+    if err:
+        return err
+    if not readable(path):
+        return fail("SCAN_READ_NOT_A_SCAN", "Only scans are read this way (files in Documents). For other "
+                    "files: osyr files read", {"file": files.short(path)})
+    provider, err = reader()
     if err:
         return err
     total = pdf_pages(path) if path.lower().endswith(".pdf") else 1
@@ -331,7 +370,7 @@ def read(args):
     texts = []
     for i, png in enumerate(images):
         try:
-            texts.append(look.describe(READ_QUESTION, png).strip())
+            texts.append(look.describe(READ_QUESTION, png, provider).strip())
         except Exception as e:  # the model or its server: the pages read so far are still given
             trace.record("scan read", "fail", "SCAN_READ_FAILED", None, f"page={i + 1} {type(e).__name__}")
             if not texts:

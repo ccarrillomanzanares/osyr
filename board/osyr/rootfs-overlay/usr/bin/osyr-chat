@@ -483,6 +483,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
 # the pages and the paper (CONFIRM_REQUIRED, never an "always": printing spends paper); scanning only
 # adds a new file in ~/Documents, or a page to a PDF it made itself (the "modify" level of the agent's
 # applications); 'scan read' only reads, and asks below when the page would go to a remote provider.
+SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider the person allowed for one scan read)
 UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
@@ -1073,7 +1074,7 @@ words_of = rules.words_of
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("backup", "restore"))
+             ("backup", "restore"), ("print",))   # (printing spends paper and ink: each job is asked)
 
 
 def always_key(args):
@@ -1097,6 +1098,28 @@ def always_key(args):
         else:
             out.append(w)
     return " ".join(out)
+
+
+def scan_read_refused(args, sess):
+    """'scan read' with a remote provider: the page leaves the computer, so the person is asked, naming the
+    file the command will read (resolved as the command resolves it, links followed). Only a yes lets the
+    command use that provider (SCAN_ALLOW_ENV, set here alone and cleared before every command). The
+    refusal to hand back, or None when the command may run."""
+    if not (sess and not sess.provider["local"] and words_of(args)[:2] == ["scan", "read"]):
+        return None
+    from osyr import files as ofiles, scan as oscan
+    try:
+        parsed = osyr_cli.build_parser().parse_args([a for a in args if a != "--json"])
+    except (osyr_cli.UsageError, SystemExit):
+        return None   # (nothing is allowed: the command refuses a remote provider, or the line itself)
+    path, err = oscan.resolve(parsed.file)
+    if err:
+        return None   # (the command fails the same way, before reading anything)
+    if not ask_yes(f'Send the scanned page {ofiles.short(path)} to {sess.provider["name"]} so that it reads its text?'):
+        return {"ok": False, "code": "USER_DECLINED", "data": {},
+                "hint": "The user did not allow sending the scanned page."}
+    os.environ[SCAN_ALLOW_ENV] = sess.provider["name"]
+    return None
 
 
 def is_read_only(args):
@@ -1246,6 +1269,7 @@ def log_app_call(args, res, seconds):
 
 
 def _run_osyr_args(args, sess=None, text=None):
+    os.environ.pop(SCAN_ALLOW_ENV, None)   # (only scan_read_refused sets it, for the one command it asked about)
     if args and args[0] == "osyr":
         args = args[1:]
     args = [a for a in args if a != "--json"]
@@ -1309,10 +1333,9 @@ def _run_osyr_args(args, sess=None, text=None):
         if refusal:
             return refusal
     # Typing into a program asks its own question (what, where), never "always", and only once
-    if (sess and not sess.provider["local"] and words_of(args)[:2] == ["scan", "read"]
-            and not ask_yes(f'Send the scanned page to {sess.provider["name"]} so that it reads its text?')):
-        return {"ok": False, "code": "USER_DECLINED", "data": {},
-                "hint": "The user did not allow sending the scanned page."}
+    refusal = scan_read_refused(args, sess)
+    if refusal:
+        return refusal
     unasked = any(tuple(words_of(args)[:len(u)]) == u for u in UNASKED)
     if not typing and not unasked and not is_read_only(args):
         key = always_key(args)

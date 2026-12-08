@@ -1,7 +1,24 @@
-# OSYR — a notice when a USB printer is plugged in (90-osyr-printers.rules)
+# OSYR — a notice when a USB printer is plugged in (90-osyr-printers.rules). It reads the
+# device's names in /sys and sends one notice to the person's session bus: nothing else.
 [Unit]
 Description=OSYR: notice for USB printer %I
 
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/osyr/osyr-printer-notice %I
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID

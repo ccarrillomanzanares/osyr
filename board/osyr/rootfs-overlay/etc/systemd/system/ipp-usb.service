@@ -1,5 +1,8 @@
 # OSYR — IPP over USB (osyr print, osyr scan): started by udev when such a printer is
 # plugged in (90-osyr-printers.rules); it ends by itself when the last one is unplugged.
+# It runs as root (it opens USB devices and publishes through Avahi, which only root may),
+# so it is fenced in: it writes only its own state and logs, sees no home folder, reaches
+# only USB devices, and speaks only IP (its server on the loopback), D-Bus and netlink.
 [Unit]
 Description=IPP over USB: driverless USB printers and scanners
 After=avahi-daemon.service
@@ -8,3 +11,25 @@ Wants=avahi-daemon.service
 [Service]
 Type=simple
 ExecStart=/usr/sbin/ipp-usb udev
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# (its state folder is made by /etc/tmpfiles.d/osyr-printing.conf; its logs' by LogsDirectory)
+ReadWritePaths=/var/ipp-usb
+LogsDirectory=ipp-usb
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

@@ -24,6 +24,18 @@ os.environ.update(HOME=HOME, USER="osyr", OSYR_DOUBLES_STATE=os.path.join(WORK, 
                   XDG_STATE_HOME=os.path.join(WORK, "state"), XDG_RUNTIME_DIR=WORK,
                   PATH=DOUBLES + os.pathsep + os.environ.get("PATH", ""))
 os.environ.pop("NOTES_DIR", None)
+os.environ.pop("OSYR_CHAT_REMOTE", None)
+os.environ.pop("OSYR_SCAN_READ_TO", None)
+# pdftoppm (poppler, in the image) draws a PDF's pages for scan read: where the computer running the
+# tests has none, a stand-in that writes one PNG page, so that the PDF case always runs
+if not shutil.which("pdftoppm"):
+    fake = os.path.join(WORK, "bin")
+    os.makedirs(fake)
+    with open(os.path.join(fake, "pdftoppm"), "w") as f:
+        f.write("#!/usr/bin/env python3\nimport sys\nopen(sys.argv[-1] + '-1.png', 'wb').write("
+                "b'\\x89PNG\\r\\n\\x1a\\nfake')\n")
+    os.chmod(os.path.join(fake, "pdftoppm"), 0o755)
+    os.environ["PATH"] = fake + os.pathsep + os.environ["PATH"]
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr import files, printing, scan  # noqa: E402
 
@@ -136,14 +148,50 @@ r = pr("lista de la compra")
 check("note-title", r.code == "CONFIRM_REQUIRED" and "Lista de la compra" in r.hint and "a1b2" not in r.hint, r.as_dict())
 check("office-needs-pdf", pr("carta.odt").code == "PRINT_NEEDS_PDF" and "documents export" in pr("carta.odt").hint)
 check("not-found", pr("nada-de-esto.pdf").code == "FILES_NOT_FOUND")
-check("private", pr("~/.ssh/id_ed25519").code in ("FILES_PRIVATE", "FILES_NOT_FOUND"))
+# a key, and a link with a plain name in Documents that points at it: both refused as the key
+os.makedirs(os.path.join(HOME, ".ssh"), mode=0o700)
+KEY = os.path.join(HOME, ".ssh", "id_ed25519")
+with open(KEY, "w") as f:
+    f.write("-----BEGIN OPENSSH PRIVATE KEY-----\nnot a real key\n-----END OPENSSH PRIVATE KEY-----\n")
+os.symlink(KEY, os.path.join(HOME, "Documents", "notes.txt"))
+check("private", pr("~/.ssh/id_ed25519").code == "FILES_PRIVATE", pr("~/.ssh/id_ed25519").as_dict())
+check("private-link-by-name", pr("notes.txt").code == "FILES_PRIVATE", pr("notes.txt").as_dict())
+check("private-link-by-path", pr("~/Documents/notes.txt").code == "FILES_PRIVATE")
+check("by-name-real-path", files.by_name("notes.txt") == [KEY], files.by_name("notes.txt"))
+r = files.read(argparse.Namespace(path="notes.txt", lines=None, start=None, page=None))
+check("files-read-link", r.code == "FILES_PRIVATE", r.as_dict())
+# a link to an ordinary file: the question names the file it points at
+os.makedirs(os.path.join(HOME, "Work"))
+pdf("Plan.pdf", 1)
+os.replace(os.path.join(HOME, "Documents", "Plan.pdf"), os.path.join(HOME, "Work", "Plan.pdf"))
+os.symlink(os.path.join(HOME, "Work", "Plan.pdf"), os.path.join(HOME, "Documents", "Resumen.pdf"))
+r = pr("Resumen.pdf")
+check("link-question-names-target", r.code == "CONFIRM_REQUIRED" and "Work/Plan.pdf" in r.hint
+      and "Resumen" not in r.hint, r.as_dict())
 
 # the USB printer: by part of its name; it has no duplex and the question says USB
 r = pr("Informe.pdf", printer="epson")
-check("usb-printer", r.code == "CONFIRM_REQUIRED" and "(usb)" in r.hint, r.as_dict())
+check("usb-printer", r.code == "CONFIRM_REQUIRED" and "(usb, " in r.hint, r.as_dict())
 check("no-duplex", pr("Informe.pdf", printer="epson", duplex=True).code == "PRINT_NO_DUPLEX")
 check("no-colour", pr("Informe.pdf", color="color").code == "PRINT_NO_COLOUR")
 check("printer-unknown", pr("Informe.pdf", printer="canon").code == "PRINT_PRINTER_NOT_FOUND")
+r, _ = yes("Informe.pdf")
+check("job-title", r.code == "PRINTED" and pending()[-1]["title"] == "OSYR", pending()[-1:])
+
+# "usb" only from where CUPS reaches it: a network printer that calls itself "(USB)" is network
+fake = dict(state()["printers"][0], info="Office printer (USB)", name="Office_USB", default=False)
+machine({"printers": state()["printers"] + [fake]})
+r = printing.list_(argparse.Namespace())
+check("usb-not-from-name", [p["where"] for p in r.data["printers"] if p["name"] == "Office_USB"] == ["network"],
+      r.data)
+
+# the only printer, with no default: used, and named in the question
+machine()
+machine({"default": None, "printers": state()["printers"][1:]})
+r = pr("Informe.pdf")
+check("lone-printer-named", r.code == "CONFIRM_REQUIRED" and "the only printer found" in r.hint
+      and "EPSON_ET_2850_Series_USB" in r.hint, r.as_dict())
+machine()
 
 # no default and two printers: which one?
 machine({"default": None})
@@ -161,6 +209,8 @@ check("no-printer", pr("Informe.pdf").code == "PRINT_NO_PRINTER")
 check("no-printer-list", printing.list_(argparse.Namespace()).code == "PRINT_NO_PRINTER")
 machine({"running": False})
 check("no-service", printing.list_(argparse.Namespace()).code == "PRINT_NO_SERVICE")
+machine({"refusing": True})
+check("cups-error-is-not-no-printer", printing.list_(argparse.Namespace()).code == "PRINT_FAILED")
 
 # the queue and cancelling
 machine()
@@ -212,8 +262,37 @@ from osyr import look  # noqa: E402
 seen = []
 look.describe = lambda q, png, provider=None, usage=None: seen.append(png[:8]) or "Factura de la luz: 42,10 EUR"
 r = scan.read(argparse.Namespace(file=["Factura luz.pdf"], page=None))
-if shutil.which("pdftoppm"):
-    check("scan-read", r.ok and "42,10" in r.data["text"] and r.data["read_by"] == "vision model", r.as_dict())
+check("scan-read", r.ok and "42,10" in r.data["text"] and r.data["read_by"] == "vision model", r.as_dict())
+r = scan.read(argparse.Namespace(file=["notes.txt"], page=None))
+check("scan-read-link-to-key", r.code == "FILES_PRIVATE", r.as_dict())
+r = scan.add(argparse.Namespace(file=["notes.txt"], scanner=None, dpi=200, color=None))
+check("scan-add-link-to-key", r.code in ("FILES_PRIVATE", "FILES_NOT_FOUND"), r.as_dict())
+with open(os.path.join(HOME, "Work", "diario.png"), "wb") as f:
+    f.write(b"\x89PNG\r\n\x1a\nnot a scan")
+r = scan.read(argparse.Namespace(file=["~/Work/diario.png"], page=None))
+check("scan-read-only-scans", r.code == "SCAN_READ_NOT_A_SCAN", r.as_dict())
+
+# who reads it: from the chat, the conversation's provider, and a remote one only with the chat's yes
+from osyr import ai as aiconf  # noqa: E402
+asked = []
+aiconf.provider = lambda name=None: asked.append(name) or {"name": name or "active", "local": name in (None, "local")}
+look.describe = lambda q, png, provider=None, usage=None: seen.append(png[:8]) or f"read by {provider['name']}"
+os.environ["OSYR_CHAT_REMOTE"] = ""
+r = scan.read(argparse.Namespace(file=["Factura luz.pdf"], page=None))
+check("scan-read-chat-local", r.ok and "read by local" in r.data["text"], r.as_dict())
+os.environ["OSYR_CHAT_REMOTE"] = "claude"
+r = scan.read(argparse.Namespace(file=["Factura luz.pdf"], page=None))
+check("scan-read-remote-refused", r.code == "SCAN_READ_NOT_ALLOWED", r.as_dict())
+os.environ["OSYR_SCAN_READ_TO"] = "other"
+check("scan-read-remote-other", scan.read(argparse.Namespace(file=["Factura luz.pdf"], page=None)).code
+      == "SCAN_READ_NOT_ALLOWED")
+os.environ["OSYR_SCAN_READ_TO"] = "claude"
+r = scan.read(argparse.Namespace(file=["Factura luz.pdf"], page=None))
+check("scan-read-remote-allowed", r.ok and "read by claude" in r.data["text"], r.as_dict())
+del os.environ["OSYR_CHAT_REMOTE"], os.environ["OSYR_SCAN_READ_TO"]
+r = scan.read(argparse.Namespace(file=["Factura luz.pdf"], page=None))
+check("scan-read-terminal-active", r.ok and "read by active" in r.data["text"], r.as_dict())
+look.describe = lambda q, png, provider=None, usage=None: seen.append(png[:8]) or "Factura de la luz: 42,10 EUR"
 png = os.path.join(HOME, "Documents", [n for n in os.listdir(os.path.join(HOME, "Documents")) if n.endswith(".png")][0])
 r = scan.read(argparse.Namespace(file=[png], page=None))
 check("scan-read-png", r.ok and seen and seen[-1] == b"\x89PNG\r\n\x1a\n", r.as_dict())
@@ -250,6 +329,77 @@ check("verify nothing printed", verify.state(Run(before, before), "nothing print
 printing.cancel(argparse.Namespace(job="all"))
 number = after["jobs"][-1]["id"].rpartition("-")[2]
 check("verify cancelled", verify.state(Run(before, state()), f"print job {number} cancelled"))
+
+# --- osyr-chat's gate for these commands (what the person is asked, and when) ------------------
+import contextlib  # noqa: E402
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import io  # noqa: E402
+import types  # noqa: E402
+
+loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(ROOT, "board", "osyr", "rootfs-overlay",
+                                                                        "usr", "bin", "osyr-chat"))
+chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+loader.exec_module(chat)
+asked, ran = [], []
+
+
+def gate(command, provider="local", yes=True, reply=None):
+    """Runs one osyr command as the assistant would, the program standing in: (result, questions, runs)."""
+    del asked[:], ran[:]
+
+    def fake_run(argv, **kw):
+        ran.append((list(argv), {k: os.environ.get(k) for k in ("OSYR_CHAT_REMOTE", "OSYR_SCAN_READ_TO")}))
+        return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+            reply(argv) if reply else {"ok": True, "code": "OK", "data": {}, "hint": None}))
+    chat.subprocess.run = fake_run
+    chat.ask_yes = lambda q: asked.append(("yes/no", q)) or yes
+    chat.ask = lambda q, always=None: asked.append(("ask", q, always)) or ("yes" if yes else "no", "")
+    chat.saved_rules = lambda: []
+    sess = types.SimpleNamespace(provider={"local": provider == "local", "name": provider}, said="")
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = chat.run_osyr_args(command.split(), sess)
+    return res, list(asked), list(ran)
+
+
+def confirming(argv):
+    if "--confirm" in argv:
+        return {"ok": True, "code": "PRINTED", "data": {}, "hint": None}
+    return {"ok": False, "code": "CONFIRM_REQUIRED", "confirm": "tok123", "data": {}, "hint": "Print it on HP?"}
+
+
+for cmd in ("print file Informe.pdf", "scan page", "scan add Factura.pdf", "scan read Factura.pdf"):
+    res, q, r = gate(cmd)
+    check(f"chat-unasked {cmd}", not q and len(r) == 1, f"{q} {r}")
+check("chat-unasked-list", [tuple(u) for u in chat.UNASKED] ==
+      [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read")], chat.UNASKED)
+res, q, r = gate("print file Informe.pdf", reply=confirming)
+check("chat-print-asks-once-yes-no", res["code"] == "PRINTED" and [x[0] for x in q] == ["yes/no"]
+      and "--confirm" in r[1][0] and "tok123" in r[1][0], f"{res} {q}")
+res, q, r = gate("print file Informe.pdf", reply=confirming, yes=False)
+check("chat-print-declined", res["code"] == "USER_DECLINED" and len(r) == 1, f"{res} {r}")
+for cmd in ("print cancel all", "print default HP", "print file x.pdf"):
+    check(f"chat-print-never-always {cmd}", chat.always_key(cmd.split()) == "")
+res, q, r = gate("print cancel all")
+check("chat-print-cancel-no-always", q and q[0][0] == "ask" and q[0][2] is None, q)
+for cmd in ("print file Informe.pdf --confirm tok123", "print file Informe.pdf --conf=tok123",
+            "scan read Factura.pdf --confirm x"):
+    res, q, r = gate(cmd)
+    check(f"chat-model-confirm-refused {cmd}", res["code"] == "USAGE" and not r and not q, f"{res} {r}")
+# scan read with a remote provider: asked first, naming the file it resolves to (a link's target)
+pdf("Recibo.pdf", 1)
+os.symlink(os.path.join(HOME, "Documents", "Recibo.pdf"), os.path.join(HOME, "Documents", "Ticket.pdf"))
+res, q, r = gate("scan read Ticket.pdf", provider="claude", yes=False)
+check("chat-scan-read-remote-declined", res["code"] == "USER_DECLINED" and not r and len(q) == 1
+      and "Documents/Recibo.pdf" in q[0][1] and "claude" in q[0][1], f"{res} {q}")
+res, q, r = gate("scan read Ticket.pdf", provider="claude")
+check("chat-scan-read-remote-allowed", len(q) == 1 and r and r[0][1] == {"OSYR_CHAT_REMOTE": "claude",
+      "OSYR_SCAN_READ_TO": "claude"}, f"{res} {q} {r}")
+res, q, r = gate("scan list", provider="claude")
+check("chat-scan-allow-cleared", r and r[0][1]["OSYR_SCAN_READ_TO"] is None, r)
+res, q, r = gate("scan read Ticket.pdf", provider="local")
+check("chat-scan-read-local-not-asked", not q and r and r[0][1] == {"OSYR_CHAT_REMOTE": "",
+      "OSYR_SCAN_READ_TO": None}, f"{q} {r}")
 
 shutil.rmtree(WORK, ignore_errors=True)
 print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")

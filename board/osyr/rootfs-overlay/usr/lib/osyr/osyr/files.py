@@ -185,19 +185,20 @@ def find(args):
 def by_name(name):
     """Files in the home folder called like this: accents and case aside and, if none
     is, with '-', '_' and spaces taken as the same ('shopping_list.txt' for
-    'shopping-list.txt': people and models say the name, not its spelling)."""
+    'shopping-list.txt': people and models say the name, not its spelling). Each as its real path (links
+    resolved): a link with a plain name in Documents that points at a key is checked, and shown, as the key."""
     want = fold(name)
     loose = lambda n: re.sub(r"[-_ ]+", "-", fold(n))  # noqa: E731
     out, near = [], []
     for p in walk(HOME):
         base = os.path.basename(p)
         if fold(base) == want:
-            out.append(p)
+            out.append(os.path.realpath(p))
             if len(out) >= FIND_MAX:
                 break
         elif len(near) < FIND_MAX and loose(base) == loose(name):
-            near.append(p)
-    return out or near
+            near.append(os.path.realpath(p))
+    return list(dict.fromkeys(out or near))
 
 
 def list_(args):
@@ -246,6 +247,7 @@ def read(args):
         elif same:
             return fail("FILES_SEVERAL", "Several files have that name: read one by its path.",
                         {"files": [short(x) for x in same]})
+    p = os.path.realpath(p)   # (a link is checked, read and named as what it points at)
     err = check(p)
     if err:
         return err

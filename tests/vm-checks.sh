@@ -1789,6 +1789,32 @@ ss -ltn 2>/dev/null | grep -q ':631\b' && fail cups-no-port "CUPS listens on TCP
 [ -S /var/run/cups/cups.sock ] && pass cups-socket || fail cups-socket "no /var/run/cups/cups.sock"
 r=$(osyr print list --json 2>/dev/null)
 echo "$r" | grep -q '"code": "PRINT_NO_PRINTER"\|"code": "OK"' && pass print-list || fail print-list "$r"
+# (no printer must be CUPS answering that it has none, not an error taken for it)
+e=$(lpstat -e 2>&1 >/dev/null); rc=$?
+{ [ $rc = 0 ] || echo "$e" | grep -qi 'no destinations'; } && pass cups-answers || fail cups-answers "exit $rc: $e"
+# ipp-usb (when a USB printer has started it) serves on the loopback only
+if systemctl is-active -q ipp-usb; then
+    ss -ltnp 2>/dev/null | grep ipp-usb | grep -v ' 127\.0\.0\.1:\| \[::1\]:' | grep -q . \
+        && fail ipp-usb-loopback "$(ss -ltnp | grep ipp-usb)" || pass ipp-usb-loopback
+else
+    echo "SKIP ipp-usb-loopback: no USB printer plugged in"
+fi
+grep -q '^interface *= *loopback' /etc/ipp-usb/ipp-usb.conf && pass ipp-usb-conf || fail ipp-usb-conf "not loopback"
+# the person's programs cannot announce anything through Avahi, nor send mDNS themselves
+if command -v avahi-publish >/dev/null; then
+    timeout 5 avahi-publish -s osyr-test _http._tcp 8080 >/tmp/avahi-pub.$$ 2>&1
+    grep -qi 'established\|registered' /tmp/avahi-pub.$$ && fail avahi-no-publish "$(cat /tmp/avahi-pub.$$)" \
+        || pass avahi-no-publish
+    rm -f /tmp/avahi-pub.$$
+else
+    python3 -c "
+import subprocess, sys
+p = subprocess.run(['busctl', 'call', 'org.freedesktop.Avahi', '/', 'org.freedesktop.Avahi.Server',
+                    'EntryGroupNew'], capture_output=True, text=True, timeout=10)
+sys.exit(0 if p.returncode != 0 else 1)" && pass avahi-no-publish || fail avahi-no-publish "EntryGroupNew allowed"
+fi
+S nft list chain inet osyr output 2>/dev/null | grep -Eq 'udp dport 5353 meta skuid != ("?avahi"?|[0-9]+) drop' \
+    && pass mdns-only-avahi || fail mdns-only-avahi "no output rule for mDNS"
 grep -q '^publish-addresses=no' /etc/avahi/avahi-daemon.conf && grep -q '^publish-workstation=no' /etc/avahi/avahi-daemon.conf \
     && pass avahi-quiet || fail avahi-quiet "avahi-daemon.conf announces"
 systemctl is-active -q avahi-daemon && pass avahi-running || fail avahi-running "$(systemctl is-active avahi-daemon)"

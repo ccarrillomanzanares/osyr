@@ -44,6 +44,8 @@ def state(s):
 def down(p):
     if p.get("running") is False:
         die("lpstat: Scheduler is not running.", 1)
+    if p.get("refusing"):   # (CUPS running but refusing: not the same as having no printer)
+        die("lpstat: Forbidden", 1)
 
 
 def lpstat(argv):
@@ -138,7 +140,7 @@ def lp(argv):
         job = {"id": f"{name}-{number}", "printer": name, "file": os.path.basename(files[0]),
                "path": os.path.realpath(files[0]), "size": os.path.getsize(files[0]), "copies": opts["copies"],
                "pages": opts.get("pages"), "sides": opts.get("sides"), "color": opts.get("color"),
-               "state": "pending", "time": time.time()}
+               "title": opts.get("title"), "state": "pending", "time": time.time()}
         p["jobs"].append(job)
         print(f"request id is {job['id']} (1 file(s))")
     return 0

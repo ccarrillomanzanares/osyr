@@ -105,8 +105,13 @@ def default_name():
 
 
 def names():
+    """The printers CUPS can print to. Only CUPS saying it has none counts as none: any other error is
+    one (PRINT_FAILED), so a broken service is not taken for a missing printer."""
     rc, out, err = run("lpstat", "-e")
-    return [line.strip() for line in out.splitlines() if line.strip()] if rc == 0 else []
+    if rc != 0 and not re.search(r"no destinations", err, re.I):
+        raise PrintError(fail("PRINT_FAILED", "The printing service gave an error. To report it, the user types "
+                              "/report in the chat.", {"exit": rc}, text="The printing service gave an error."))
+    return [line.strip() for line in out.splitlines() if line.strip()]
 
 
 def attributes(name):
@@ -139,11 +144,12 @@ def options(name):
 
 
 def where(name, attrs):
+    """usb only when CUPS reaches the printer on this computer itself (ipp-usb serves it on the loopback):
+    the device-uri's host. Never from its name or info, which the printer chooses."""
     uri = attrs.get("device-uri", "")
-    if "(USB)" in name or "(USB)" in attrs.get("printer-info", "") or uri.startswith("usb:") \
-            or re.search(r"//(localhost|127\.0\.0\.1|\[::1\])[:/]", uri):
-        return "usb"
-    return "network"
+    m = re.match(r"[a-z]+://(\[[^\]]*\]|[^/:?]*)", uri, re.I)
+    host = (m.group(1) if m else "").strip("[]").lower()
+    return "usb" if host in ("localhost", "127.0.0.1", "::1") else "network"
 
 
 def describe(name, attrs, default):
@@ -177,9 +183,11 @@ def printers():
 def pick(all_printers, wanted):
     """(printer, None) or (None, failure). Without a name: the default, or the only one."""
     if not wanted:
-        mine = [p for p in all_printers if p["default"]] or (all_printers if len(all_printers) == 1 else [])
+        mine = [p for p in all_printers if p["default"]]
         if mine:
             return mine[0], None
+        if len(all_printers) == 1:
+            return dict(all_printers[0], lone=True), None
         return None, fail("PRINT_WHICH", "Ask the user which printer, then add --printer <name>.",
                           {"printers": [short(p) for p in all_printers]},
                           text="Which printer? " + ", ".join(p["model"] for p in all_printers))
@@ -238,11 +246,13 @@ def find_document(what):
         same = files.by_name(what)
         if not same:
             same = notes_titled(what)
+        same = list(dict.fromkeys(os.path.realpath(x) for x in same))
         if len(same) == 1:
             p = same[0]
         elif same:
             return None, fail("PRINT_SEVERAL_FILES", "Several files fit: ask the user which one, then give its path.",
                               {"files": [files.short(x) for x in same[:10]]})
+    p = os.path.realpath(p)   # (what is checked, asked about and printed is what a link points at)
     err = files.check(p)
     if err:
         return None, err
@@ -344,7 +354,7 @@ def shown_name(path):
                 return "the note " + plain(first[2:], 60)
         except OSError:
             pass
-    return '"' + plain(os.path.basename(path), 80) + '"'
+    return '"' + plain(files.short(path), 120) + '"'
 
 
 PAGES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
@@ -439,7 +449,8 @@ def _print_file(args):
         if args.color:
             bits.append("black and white" if args.color == "grey" else "in colour")
         paper = f" That is {'about ' if not exact else ''}{plural(sheets, 'sheet')} of paper." if sheets else ""
-        question = (f'Print {shown_name(path)} on {printer["model"]} ({printer["where"]})? '
+        lone = " the only printer found," if printer.get("lone") else ""
+        question = (f'Print {shown_name(path)} on{lone} {printer["model"]} ({printer["where"]}, {printer["name"]})? '
                     f'{", ".join(bits)}.{paper}')
         trace.record("print file", "ask", "CONFIRM_REQUIRED", None,
                      f"kind={kind} pages={pages or 0} copies={args.copies} printers={len(found)}")
@@ -448,7 +459,8 @@ def _print_file(args):
                        "copies": args.copies, "sheets": sheets, "duplex": bool(args.duplex), "color": args.color},
                       question, confirm=token, text=question)
 
-    argv = ["lp", "-d", printer["name"], "-n", str(args.copies)]
+    # (-t: the job's name, which the printer may show and keep, is not the file's)
+    argv = ["lp", "-d", printer["name"], "-n", str(args.copies), "-t", "OSYR"]
     if args.pages:
         argv += ["-P", args.pages.replace(" ", "")]
     if args.duplex:

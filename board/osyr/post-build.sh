@@ -157,6 +157,20 @@ done
 # resolv.conf managed by systemd-resolved
 ln -sf ../run/systemd/resolve/stub-resolv.conf "$TARGET_DIR/etc/resolv.conf"
 
+# --- Printing and scanning: mDNS leaves only from Avahi (docs/SECURITY.md 9a) -------------
+# Written here and not in the overlay: it names the avahi user (made with the image's users, after
+# this script, by Avahi's package), and a code update would carry an overlay file to images without
+# that user, where the whole firewall would then fail to load.
+if [ -x "$TARGET_DIR/usr/sbin/avahi-daemon" ]; then
+    mkdir -p "$TARGET_DIR/etc/nftables.d"
+    cat > "$TARGET_DIR/etc/nftables.d/50-osyr-mdns.nft" <<'NFT'
+# OSYR (made by the image's build) — mDNS leaves this computer only from Avahi, which announces
+# nothing: no other program can announce the computer or a service on the local network.
+add rule inet osyr output udp dport 5353 meta skuid != "avahi" drop
+add rule inet osyr output udp sport 5353 meta skuid != "avahi" drop
+NFT
+fi
+
 # --- SSH: disabled (preset 10-osyr.preset) and, if enabled, keys only
 if [ -f "$TARGET_DIR/etc/ssh/sshd_config" ]; then
     sed -i -E 's/^#?(PasswordAuthentication|KbdInteractiveAuthentication) .*/\1 no/; s/^#?PermitRootLogin .*/PermitRootLogin no/' \

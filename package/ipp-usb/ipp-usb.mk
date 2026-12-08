@@ -6,8 +6,8 @@
 
 IPP_USB_VERSION = 0.9.34
 IPP_USB_SITE = $(call github,OpenPrinting,ipp-usb,$(IPP_USB_VERSION))
-IPP_USB_LICENSE = BSD-2-Clause
-IPP_USB_LICENSE_FILES = LICENSE
+IPP_USB_LICENSE = BSD-2-Clause (ipp-usb), BSD-2-Clause (vendored goipp)
+IPP_USB_LICENSE_FILES = LICENSE vendor/github.com/OpenPrinting/goipp/LICENSE
 IPP_USB_GOMOD = github.com/OpenPrinting/ipp-usb
 IPP_USB_DEPENDENCIES = host-pkgconf avahi libusb
 # (upstream's Makefile builds with the same tag: no HTTP/2 in the binary)
