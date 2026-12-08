@@ -101,7 +101,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 
 | Tool | Before | Now |
 |---|---|---|
-| osyr-llama, osyr-llama-vision(-proxy), osyr-power, osyr-zram, osyr-firewall, osyr-boot-ok, osyr-update-check, osyr-factory-check, osyr-diskwatch, osyr-automount@, crond | the journal (sent: `journal-boot.txt`, `journal-errors.txt`, `systemd-failed.txt`, `llama.txt`) | unchanged: the journal is their trace |
+| osyr-llama, osyr-llama-vision(-proxy), osyr-power, osyr-zram, osyr-firewall, osyr-boot-ok, osyr-update-check, osyr-factory-check, osyr-growroot, osyr-diskwatch, osyr-automount@, crond | the journal (sent: `journal-boot.txt`, `journal-errors.txt`, `systemd-failed.txt`, `llama.txt`) | unchanged: the journal is their trace |
 | `osyr-sync.service` (user timer) | the journal | the journal and tools.log (`sync now`) |
 | `osyr-install` (from `/install`) | the terminal only | chat.log `slash /install` with its exit code |
 

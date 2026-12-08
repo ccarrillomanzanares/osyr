@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""OSYR — on the USB stick (or the OVA's disk), the system's partition takes the whole device.
+
+Started as root by osyr-growroot.service at every start; it does nothing on an installed disk or
+once the partition already takes the device (see osyr/growroot.py).
+"""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-growroot")
+from osyr import growroot  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(growroot.main())

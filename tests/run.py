@@ -4,7 +4,7 @@
   native  the image's real binaries run on the VPS (fast):
           the agent with the real model using tools, 'look' with
           vision, speech recognition and the chat against an external provider.
-  vm      the image booted in QEMU (snapshot: nothing is modified):
+  vm      the image booted in QEMU on a 16 GiB disk (a qcow2 over it: the image is not modified):
           tests/vm-checks.sh over the serial console, first boot, and from
           outside the audio recorded by QEMU and a screenshot of the session.
 
@@ -47,6 +47,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "output")
 TARGET = os.path.join(OUT, "target")
 IMAGE = os.path.join(OUT, "images", "osyr.img")
+# The vm phase's disk: the image on a device of this size, like a USB stick (osyr-growroot grows into it)
+VM_DISK_GIB = 16
 RESULTS = os.path.join(ROOT, "build", "test-results")
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
 LIB = os.path.join(OVERLAY, "usr", "lib", "osyr")
@@ -305,6 +307,8 @@ def native():
         report("inputrc-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/factory_cases.py"], capture_output=True, text=True)
         report("factory-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/growroot_cases.py"], capture_output=True, text=True)
+        report("growroot-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/notify_cases.py"], capture_output=True, text=True)
         report("notify-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bt_cases.py"], capture_output=True, text=True)
@@ -604,7 +608,7 @@ def serve_repo(tmp):
 
 
 def vm():
-    say("== vm: the image in QEMU (snapshot)" + (f", only {' '.join(ONLY)}" if ONLY else ""))
+    say("== vm: the image in QEMU (16 GiB disk over it)" + (f", only {' '.join(ONLY)}" if ONLY else ""))
     if not os.path.exists(IMAGE):
         report("vm-image", False, "no image: run 'make' first")
         return
@@ -649,8 +653,21 @@ def vm():
         with open(f"{tmp}/hello.txt", "w") as f:
             f.write("hello from the stick\n")
         subprocess.run(["mcopy", "-i", part, f"{tmp}/hello.txt", "::hello.txt"], check=True)
+        # The VM's disk is the image on a 16 GiB device, as on a USB stick: a qcow2 file over it
+        # (osyr.img is never written), larger than the image, so osyr-growroot grows the root
+        # into it at boot ([system] disk-grown). Without qemu-img: the image itself, in snapshot.
+        overlay = f"{tmp}/disk.qcow2"
+        mk = subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-b", IMAGE, "-F", "raw", overlay,
+                             str(VM_DISK_GIB) + "G"], capture_output=True, text=True) \
+            if shutil.which("qemu-img") else None
+        if mk is not None and mk.returncode == 0:
+            disk = f"file={overlay},format=qcow2,if=virtio"
+        else:
+            say(f"INFO no {VM_DISK_GIB} GiB disk for the VM ({(mk.stderr.strip() if mk else 'no qemu-img')[-200:]}): "
+                "the image as it is")
+            disk = f"file={IMAGE},format=raw,if=virtio,snapshot=on"
         qemu = subprocess.Popen(["qemu-system-x86_64", *kvm, "-m", "6G", "-smp", smp,
-                                 "-drive", f"file={IMAGE},format=raw,if=virtio,snapshot=on",
+                                 "-drive", disk,
                                  "-device", "qemu-xhci,id=xhci",
                                  "-drive", f"if=none,id=stick,file={stick},format=raw",
                                  "-device", "usb-storage,bus=xhci.0,drive=stick",

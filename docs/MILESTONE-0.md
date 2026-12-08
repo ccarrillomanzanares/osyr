@@ -1008,3 +1008,22 @@ The first release of a review of the whole tree, file by file (404 tracked files
   3-second countdown). The last 3 screenshots are picked by number, at most 4 MB each and 12 MB in all. Tests:
   `tests/diag_cases.py` plants canaries in notes, the agenda, music, photos, mail, the browser, the host log and
   apps.log, and checks the counts, the picture taken now with a stand-in for grim, and the choice by number.
+
+## The USB stick's room: the root takes the whole device (8 Dec 2026)
+
+- **Found** in the night test (8 Dec): the box had 442 MB free, under its 500 MB minimum (`BOX_DISK_FULL`).
+  Booted from the stick or the OVA, the home folder (and the box) is inside the root, partition 2 of `osyr.img`
+  (7 GiB, fixed in genimage), and nothing grew it: the rest of a 32 or 64 GB stick was never used, and the OVA's
+  disk was the image's 7.3 GB. Only `osyr-install` (its own `/home` partition) and `osyr update image` (its slot,
+  `resize2fs`) used the room.
+- **Now**: `osyr-growroot.service` (`osyr/growroot.py`, enabled by a drop-in of `multi-user.target`, so a code update
+  brings it too) grows partition 2 to the end of the device at every start, before the login, and then its ext4
+  online. Only on the image's own layout (MBR id `0xa105a105`, ESP then root, two partitions) and never with
+  `install.conf`; never shrinks, at most 2 TiB (MBR), ends on a MiB; each step looks at what is there, so a start
+  cut short is finished by the next. One line in the journal says what it did or why not. The `.ova`'s disk is now
+  32 GiB (dynamic VDI: the host keeps only what is written). The image and the `.img.xz` are the same size.
+- **Tests**: `tests/growroot_cases.py` (the plan on tables as sfdisk gives them, the table written by the real
+  sfdisk into a sparse file, the unit); `[system] disk-grown` in the VM, whose disk is now a 16 GiB qcow2 over the
+  image (`VM_DISK_GIB` in `tests/run.py`; the image is still never written). Tried by hand on the VPS: a loop device
+  with the image's layout, ext4 mounted, grown 0.5 to 1.9 GiB online, second run nothing to do.
+

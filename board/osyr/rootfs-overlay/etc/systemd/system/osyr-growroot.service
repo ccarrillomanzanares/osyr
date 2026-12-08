@@ -1,0 +1,10 @@
+[Unit]
+Description=OSYR: on the USB stick, the system's partition takes the whole device
+Documentation=file:/usr/lib/osyr/osyr/growroot.py
+# / is mounted read-write by then; before the login, so the session (and the box) sees the room
+After=systemd-remount-fs.service local-fs.target
+Before=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-growroot
