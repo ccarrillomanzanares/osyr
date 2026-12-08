@@ -1020,7 +1020,9 @@ The first release of a review of the whole tree, file by file (404 tracked files
   brings it too) grows partition 2 to the end of the device at every start, before the login, and then its ext4
   online. Only on the image's own layout (MBR id `0xa105a105`, ESP then root, two partitions) and never with
   `install.conf`; never shrinks, at most 2 TiB (MBR), ends on a MiB; each step looks at what is there, so a start
-  cut short is finished by the next. One line in the journal says what it did or why not. The `.ova`'s disk is now
+  cut short is finished by the next. One line in the journal says what it did or why not. A fake-capacity stick (reports 64 GB, holds 8, wraps past its end) is
+  not grown: before the table it reads, with O_DIRECT and never writing, 4 KiB at 8, 16, 32 GiB... and stops if
+  any equals sector 0 (or a read fails). The `.ova`'s disk is now
   32 GiB (dynamic VDI: the host keeps only what is written). The image and the `.img.xz` are the same size.
 - **Tests**: `tests/growroot_cases.py` (the plan on tables as sfdisk gives them, the table written by the real
   sfdisk into a sparse file, the unit); `[system] disk-grown` in the VM, whose disk is now a 16 GiB qcow2 over the

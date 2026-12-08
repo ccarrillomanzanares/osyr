@@ -98,6 +98,56 @@ steps, _ = growroot.plan(table(), 4 * 1024 * GiB, 2, ROOT_BYTES, ROOT_BYTES)
 check("mbr-cap", steps and START + steps[0][2] <= 2 ** 32 - 1 and steps[0][2] <= 2 ** 32 - 1
       and (START + steps[0][2]) % 2048 == 0, steps)
 
+# --- a stick that lies about its size (reads only) ----------------------------------------------
+MBR = bytes(range(256)) * 16          # the first 4 KiB
+OTHER = b"\0" * 4096
+seen = []
+
+
+def reader(real=None, fail_at=None):
+    """A device of `real` bytes that wraps past them (None: a true one)."""
+    def read(off):
+        seen.append(off)
+        if fail_at is not None and off >= fail_at:
+            raise OSError(5, "Input/output error")
+        if real is not None:
+            off %= real
+        return MBR if off == 0 else OTHER
+    return read
+
+
+check("probe-offsets", list(growroot.probe_offsets(64 * 10 ** 9)) == [8 * GiB, 16 * GiB, 32 * GiB],
+      list(growroot.probe_offsets(64 * 10 ** 9)))
+check("probe-offsets-small", list(growroot.probe_offsets(8 * GiB)) == [], "an 8 GiB device: nothing past it")
+check("fake-64-holds-8", growroot.repeats(reader(real=8 * GiB), 64 * 10 ** 9) == 8 * GiB)
+check("fake-64-holds-16", growroot.repeats(reader(real=16 * GiB), 64 * 10 ** 9) == 16 * GiB)
+seen.clear()
+check("true-64-grown", growroot.repeats(reader(), 64 * 10 ** 9) is None)
+check("true-probes-in-range", all(o % 4096 == 0 and o + 4096 <= 64 * 10 ** 9 for o in seen), seen)
+check("true-16g-vm-grown", growroot.repeats(reader(), 16 * GiB) is None)
+check("read-error-not-grown", growroot.repeats(reader(fail_at=16 * GiB), 64 * 10 ** 9) == 16 * GiB)
+check("short-read-not-grown", growroot.repeats(lambda off: MBR if off == 0 else b"", 64 * 10 ** 9) == 8 * GiB)
+# the real reader on a file (no O_DIRECT needed for the comparison itself)
+_tmp = tempfile.mkdtemp(prefix="osyr-growroot-")
+try:
+    f_ = os.path.join(_tmp, "d")
+    with open(f_, "wb") as f:
+        f.write(MBR)
+        f.truncate(17 * GiB)
+        f.seek(16 * GiB)
+        f.write(MBR)   # a stick that wraps at 16 GiB
+    try:
+        rd, cl = growroot.direct_reader(f_)
+    except OSError:          # a filesystem without O_DIRECT: the plain reader
+        growroot.os.O_DIRECT = 0
+        rd, cl = growroot.direct_reader(f_)
+    try:
+        check("direct-reader-finds-wrap", growroot.repeats(rd, 17 * GiB) == 16 * GiB)
+    finally:
+        cl()
+finally:
+    shutil.rmtree(_tmp, ignore_errors=True)
+
 # --- the table written by the real sfdisk -----------------------------------------------------
 if shutil.which("sfdisk"):
     tmp = tempfile.mkdtemp(prefix="osyr-growroot-")

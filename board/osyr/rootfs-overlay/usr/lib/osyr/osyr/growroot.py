@@ -13,7 +13,9 @@ It does nothing unless all of this holds, so it never touches an installed disk 
     and the root (type 83) last;
   - there is no /etc/osyr/install.conf (written by osyr-install on an installed root);
   - the device has at least 64 MiB more than the partition (never shrinks; a second start finds
-    nothing to do).
+    nothing to do);
+  - the device does not repeat itself: its first 4 KiB, read again at 8, 16, 32 GiB... up to
+    its size, never come back (a fake-capacity stick wraps past its real end; only read).
 Each step looks at what is there, not at a flag, so a start that was cut short is finished by the
 next one: the table written but the kernel not told (it reads the table at the next start), or
 the kernel told but the filesystem not grown.
@@ -24,6 +26,7 @@ it did nothing; a failure ends the unit with an error (systemd-failed.txt in the
 import ctypes
 import fcntl
 import json
+import mmap
 import os
 import re
 import struct
@@ -90,6 +93,55 @@ def plan(table, disk_bytes, partno, kernel_bytes, fs_bytes, installed=False):
     if not steps:
         return [], f"it already takes the device ({gib(size * ss)} on {gib(disk_bytes)})"
     return steps, ""
+
+
+# --- a stick that lies about its size --------------------------------------------------------
+
+PROBE = 4096
+PROBE_FROM = 8 * 1024 ** 3
+
+
+def probe_offsets(disk_bytes):
+    """8 GiB, 16 GiB, 32 GiB... while a 4 KiB read there stays inside the device."""
+    off = PROBE_FROM
+    while off + PROBE <= disk_bytes:
+        yield off
+        off *= 2
+
+
+def repeats(read, disk_bytes):
+    """The offset where the device gives back its own first 4 KiB, or None.
+    A fake-capacity stick reports, say, 64 GB, holds 8 and wraps what lies past its real end
+    back to the start: growing into that would write the new metadata over the MBR, the ESP
+    and the root. Only reads; read(offset) returns PROBE bytes or raises OSError, and a read
+    that fails or comes back short counts as a repeat (the safe side: not grown)."""
+    first = read(0)
+    if len(first) != PROBE:
+        return 0
+    for off in probe_offsets(disk_bytes):
+        try:
+            got = read(off)
+        except OSError:
+            return off
+        if len(got) != PROBE or got == first:
+            return off
+    return None
+
+
+def direct_reader(disk_dev):
+    """read(offset) on the device itself, past the page cache (O_DIRECT, read-only), so what is
+    compared is what the stick gives back now. Returns (read, close)."""
+    fd = os.open(disk_dev, os.O_RDONLY | getattr(os, "O_DIRECT", 0))
+    buf = mmap.mmap(-1, PROBE)   # page-aligned, as O_DIRECT wants
+
+    def read(off):
+        n = os.preadv(fd, [buf], off)
+        return bytes(buf[:n])
+
+    def close():
+        buf.close()
+        os.close(fd)
+    return read, close
 
 
 # --- what is there ---------------------------------------------------------------------------
@@ -178,6 +230,18 @@ def main():
         if not steps:
             print(f"osyr-growroot: {dev}: nothing to do: {why}")
             return 0
+        if any(st[0] == "table" for st in steps):
+            read, close = direct_reader(disk_dev)
+            try:
+                at = repeats(read, disk_bytes)
+            except OSError as e:
+                at, why = 0, e.strerror
+            finally:
+                close()
+            if at is not None:
+                print(f"osyr-growroot: {dev}: the device reports {disk_bytes / 1e9:.0f} GB but repeats itself "
+                      f"at {at / 1e9:.0f} GB: not grown" + (f" ({why})" if why else ""))
+                return 0
         done = []
         before = fs_size(dev)
         for step in steps:
