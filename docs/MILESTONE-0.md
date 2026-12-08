@@ -1125,6 +1125,16 @@ merged nor pushed.
   `tests/contacts_cases.py` (23), `tests/falken_cases.py` (twelve applications), `tests/bench_cases.py` (the `contacts`
   checks: the right action passes each family, a wrong one fails). Ten wordings families `contacts-*` (add, find, mail
   to a contact, ambiguous name, vCard import; es and en; `setup.contacts`), not yet run on a model.
+- **After an independent review (8 Dec)**: a result over 16 MB is refused (`TOO_BIG`) and kept versions are read whatever
+  their size, all of them together capped at 200 MB; photos keep `ENCODING=b`, 8-bit files are read by the line's charset or
+  Windows-1252, `itemN.` groups survive and are renumbered in a merge; an import builds its indexes once (2,000 cards
+  in about a second, was quadratic) and leaves out a card over 200 KB; a person is chosen automatically only from their
+  name (a word in an email, address or note answers `AMBIGUOUS`; words match from their start); `agenda.birthdays`
+  prefers the exact name and takes an id or UID; Mail says "more than one address" only for one card and "several
+  people" otherwise; the prompt note of the application is gone and its description is 130 characters.
+- **Prompt cost** (Qwen3.5-4B tokenizer, llama.cpp b8117 `/apply-template` + `/tokenize`, system prompt and tools, `main`
+  against branch `contacts`): the default form (`named`) 5,857 to 5,964 tokens (+107: `use_contacts`), every tool
+  (`OSYR_APP_TOOLS=each`, 131 to 145 tools) 21,570 to 23,548 (+1,978: Contacts' tools and `agenda_birthdays`).
 - **Not verified yet**: the families on the 4B and the Qwen4, a real phone's export, the window (`contacts.show`) on a
   screen, the image (not built).
 

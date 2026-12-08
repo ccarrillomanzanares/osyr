@@ -352,7 +352,7 @@ def main():
               *(chat.APP_NOTES or ["-"])):
         check("system-prompt-names-" + c.split(":")[0][:22].strip("()"), c in rest, chat.SYSTEM[-900:])
         rest = rest.replace(c, "")
-    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 12
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 11
           and "notes" not in rest.lower().replace("note or write", "") and "agenda" not in rest.lower()
           and "music" not in rest.lower() and "photos" not in rest.lower() and "browser" not in rest.lower()
           and "mail_" not in rest.lower() and "sheets" not in rest.lower() and "slides" not in rest.lower() and "diagram" not in rest.lower() and "news" not in rest.lower() and "contacts" not in rest.lower()
