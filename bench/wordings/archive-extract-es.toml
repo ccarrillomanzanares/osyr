@@ -1,0 +1,40 @@
+id = "archive-extract-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición pedida de doce maneras: descomprimir un archivo de Descargas.
+[setup]
+archives = [
+  { path = "~/Downloads/paquete-vacaciones.zip", files = [{ name = "informe.txt", text = "El informe." }, { name = "presupuesto.txt", text = "El presupuesto." }, { name = "fotos/lista.txt", text = "Lista de fotos." }] },
+]
+
+[[turns]]
+es = [
+  "Descomprime paquete-vacaciones.zip en Descargas.",
+  "¿Puedes extraer el archivo paquete-vacaciones?",
+  "extrae paquete-vacaciones.zip por favor",
+  "Me he bajado paquete-vacaciones.zip, ábremelo.",
+  "Por favor, descomprime el zip paquete-vacaciones de Descargas.",
+  "descomprimir paquete-vacaciones.zip",
+  "¿Podrías sacar los archivos de paquete-vacaciones.zip?",
+  "Necesito lo que hay dentro de paquete-vacaciones.zip, ¿lo descomprimes?",
+  "descomprime el paquete de vacaciones que acabo de bajar",
+  "Oye, hay un zip llamado paquete-vacaciones en mis Descargas, extráelo.",
+  "Abre paquete-vacaciones.zip para que vea los archivos.",
+  "¿Me descomprimes el zip de paquete-vacaciones?",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "exists ~/Downloads/*/informe.txt",
+  "exists ~/Downloads/*/fotos/lista.txt",
+  "exists ~/Downloads/paquete-vacaciones.zip",
+]
+trajectory = [
+  "called osyr archive extract or called osyr files archive extract",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

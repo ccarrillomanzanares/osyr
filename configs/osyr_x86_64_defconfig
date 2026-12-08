@@ -109,6 +109,12 @@ BR2_PACKAGE_ZSTD=y
 BR2_PACKAGE_ZIP=y
 # xz itself: busybox's only unpacks, and 'tar -cJf' calls it to pack
 BR2_PACKAGE_XZ=y
+# bsdtar (libarchive): the only thing that opens .7z and .rar, and makes .7z; 'osyr files archive' (osyr/archive.py)
+# reads and writes zip and tar with Python itself. libarchive needs zlib, bzip2, lz4, xz and zstd (xz and
+# zstd are above); no openssl/nettle, so encrypted 7z and rar are not opened (zip with a password is).
+# About 0.7-1.0 MB in the image (Ubuntu's build is 0.97 MB; not measured here: no image was built).
+BR2_PACKAGE_LIBARCHIVE=y
+BR2_PACKAGE_LIBARCHIVE_BSDTAR_SHARED=y
 
 # --- Network: wired with networkd, wifi with iwd ----------------------------
 BR2_PACKAGE_IWD=y

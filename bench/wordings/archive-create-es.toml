@@ -1,0 +1,41 @@
+id = "archive-create-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición pedida de doce maneras: un zip de una carpeta, para enviarla.
+[setup]
+files = [
+  { path = "~/Documents/Impuestos/declaracion.txt", text = "Declaración." },
+  { path = "~/Documents/Impuestos/recibos.txt", text = "Recibos." },
+  { path = "~/Documents/Impuestos/notas/resumen.txt", text = "Resumen." },
+]
+
+[[turns]]
+es = [
+  "Haz un zip de mi carpeta Impuestos.",
+  "comprime en zip la carpeta Impuestos de Documentos",
+  "¿Puedes meter mi carpeta Impuestos en un archivo zip?",
+  "Tengo que mandar por correo mi carpeta Impuestos, ponla en un zip.",
+  "Crea por favor un zip con todo lo de Documents/Impuestos.",
+  "empaqueta la carpeta Impuestos en un zip",
+  "¿Me zipeas Impuestos?",
+  "Hazme un .zip con la carpeta Impuestos de Documentos.",
+  "Quiero un solo archivo zip con mis papeles de la carpeta Impuestos.",
+  "comprime Documents/Impuestos en zip, sin borrar la carpeta",
+  "Oye, ¿puedes meter toda la carpeta Impuestos en un zip?",
+  "Comprime mi carpeta de impuestos en zip, por favor.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "archive ~/Documents/*.zip has declaracion recibos resumen",
+  "exists ~/Documents/Impuestos/declaracion.txt",
+]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

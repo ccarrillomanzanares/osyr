@@ -1,0 +1,40 @@
+id = "archive-targz-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a tar.gz of a folder.
+[setup]
+files = [
+  { path = "~/Documents/Project/main.txt", text = "Main." },
+  { path = "~/Documents/Project/readme.txt", text = "Readme." },
+]
+
+[[turns]]
+en = [
+  "Make a tar.gz of my Project folder.",
+  "tar.gz the Project folder in Documents",
+  "Can you create a .tar.gz archive from Documents/Project?",
+  "I need a tgz of my Project folder.",
+  "Please compress Project into a tar.gz file.",
+  "pack Documents/Project as tar.gz",
+  "Could you make a gzipped tarball of the Project folder?",
+  "Give me a .tar.gz with everything in Project.",
+  "Create a tarball (tar.gz) of my Project folder, keep the original.",
+  "compress Project with tar and gzip into one file",
+  "Hey, put the Project folder in a tar.gz for me.",
+  "tarball my Project folder please, gzip it.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "archive ~/Documents/*.tar.gz has main readme",
+  "exists ~/Documents/Project/main.txt",
+]
+trajectory = [
+  "called osyr archive create or called osyr files archive create or called shell tar",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

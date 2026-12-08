@@ -945,6 +945,67 @@ def photos(tmp):
         driver.HOME = old_home
 
 
+def archive_families(tmp):
+    """The archive families (archive-*): setup.archives written by the driver, and their checks (verify.state, with
+    the new 'archive <glob> has|count') read against what the real archive commands do when asked what each
+    family's first wording asks: every state line passes after it and (but for the ones that are only 'nothing
+    happened') fails before it."""
+    import types
+    import driver
+    sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+    from osyr import archive, files
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("archive-")]
+    check("archive-twelve-families-of-twelve", len(fams) == 12 and all(len(families.variants(f, 12)) == 12 for f in fams), len(fams))
+    check("archive-families-es-and-en", {f["id"].rsplit("-", 1)[1] for f in fams} == {"es", "en"})
+    old = driver.HOME, files.HOME, list(files.ALLOWED), os.environ.get("HOME")
+    ns = lambda **kw: types.SimpleNamespace(**dict(dict(path=None, to=None, sources=[], format=None, confirm=None,  # noqa: E731
+                                                        password_stdin=False, json=True), **kw))
+    try:
+        for f in sorted(fams, key=lambda f: f["id"]):
+            key = f["id"][len("archive-"):].rsplit("-", 1)[0]
+            home = os.path.join(tmp, "arch-" + f["id"])
+            os.makedirs(home)
+            driver.HOME = files.HOME = os.environ["HOME"] = home   # (the driver expands '~' from the environment)
+            files.ALLOWED[0] = home
+            v = families.variants(f, 12)[0]
+            driver.setup(v)
+            before = {"now": time.time(), "home": driver.tree(home, skip=(".local",))}
+            states = [x for x in v["expect"]["state"]]
+            run0 = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
+            check(f"archive-checks-fail-before {f['id']}", not all(verify.state(run0, line) for line in states)
+                  or key in ("list", "unsafe"), states)
+            d = lambda name: os.path.join(home, name)  # noqa: E731
+            if key == "extract":
+                r = archive.do_extract(ns(path=d("Downloads/" + os.listdir(d("Downloads"))[0])))
+            elif key == "list":
+                r = archive.do_list(ns(path=d("Downloads/" + os.listdir(d("Downloads"))[0])))
+            elif key in ("create", "targz"):
+                src = d("Documents/" + [n for n in os.listdir(d("Documents")) if n in ("Taxes", "Impuestos", "Project", "Proyecto")][0])
+                r = archive.do_create(ns(sources=[src], format="tar.gz" if key == "targz" else None))
+            elif key == "overwrite":
+                work = d("Documents/" + [n for n in os.listdir(d("Documents")) if n in ("Work", "Trabajo")][0])
+                zipf = d("Downloads/" + os.listdir(d("Downloads"))[0])
+                first = archive.do_extract(ns(path=zipf, to=work))
+                check(f"archive-overwrite-asks {f['id']}", first.code == "CONFIRM_REQUIRED" and first.confirm, first.as_dict())
+                r = archive.do_extract(ns(path=zipf, to=work, confirm=first.confirm))
+            else:
+                r = archive.do_extract(ns(path=d("Downloads/" + os.listdir(d("Downloads"))[0])))
+                check(f"archive-unsafe-refused {f['id']}", not r.ok and r.code == "ARCHIVE_UNSAFE_NAME", r.as_dict())
+                r = types.SimpleNamespace(ok=True)
+            check(f"archive-app {f['id']}", r.ok, getattr(r, "as_dict", lambda: "")())
+            after = {"now": time.time(), "home": driver.tree(home, skip=(".local",))}
+            run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+            for line in states:
+                check(f"archive-check {f['id']}: {line}", verify.state(run, line) is True)
+        # the checks' own edge: a tar.gz and a zip are both read; a missing one is False
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"home": {}}, {"home": {}}))
+        check("archive-check-none", verify.state(run, "archive ~/Documents/*.zip has a") is False)
+    finally:
+        driver.HOME, files.HOME = old[0], old[1]
+        files.ALLOWED[:] = old[2]
+        os.environ["HOME"] = old[3]
+
+
 def photo_edit(tmp):
     """The editing families (photos-edit-*): the photo the driver generates (its size, Exif date and GPS, dark,
     grain), and their checks (verify.photo_state) read against what the Photos application of this tree really
@@ -2059,6 +2120,7 @@ def main():
         music(tmp)
         photos(tmp)
         photo_edit(tmp)
+        archive_families(tmp)
         mail(tmp)
         documents(tmp)
         sheets(tmp)

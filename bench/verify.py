@@ -1293,10 +1293,44 @@ def a11y_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def archive_state(run, line):
+    """archive <glob> has <words> | count <n>: an archive under the home folder (zip or tar, as photographed:
+    whole, in base64), by a glob of its path ('~/Documents/*.zip'); with several, any one that holds.
+      has a|b c   its member names have every group of words ('a|b' for either)
+      count <n>   it holds that many files (not folders)"""
+    import base64
+    import io
+    import tarfile
+    import zipfile
+    w = line.split()
+    glob = w[1].removeprefix("~/")
+    cands = [e for k, e in run.after.get("home", {}).items() if fnmatch.fnmatchcase(k, glob) and "b64" in e]
+    for e in cands:
+        data = base64.b64decode(e["b64"])
+        try:
+            if data[:2] == b"PK":
+                names = [n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if not n.endswith("/")]
+            else:
+                names = [m.name for m in tarfile.open(fileobj=io.BytesIO(data)).getmembers() if m.isfile()]
+        except (zipfile.BadZipFile, tarfile.TarError):
+            continue
+        if w[2] == "count" and len(w) == 4:
+            if len(names) == int(w[3]):
+                return True
+        elif w[2] == "has" and len(w) > 3:
+            if all(any(fold(alt) in fold(n) for n in names for alt in group.split("|")) for group in w[3:]):
+                return True
+        else:
+            raise BadAssertion(f"state: {line}")
+    return False
+
+
 def state(run, line):
     w = line.split()
     if w[0] == "a11y":
         return a11y_state(run, line)
+    if w[0] == "archive":
+        return archive_state(run, line)
     if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
         return diagram_state(run, line)
     if w[0] == "photo" or w[:2] == ["no", "photo"]:

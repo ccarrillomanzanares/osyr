@@ -311,6 +311,7 @@ TOOLS = [
             "text files) | files list [folder] | files read <path or name> [--from <n>]: text or PDF, in parts"
             + (" | files undo: put back the previous version of the last file you changed with write or edit"
                if WRITE else "") + "\n"
+            "- zip/unzip: files archive list|extract|create\n"
             "- box install <program>: install a program (a Debian package name, e.g. vlc; the only "
             "way to install software: no apt outside it; it takes minutes) | box search <english words> | "
             "box remove <program> | box list | box run <command>: run an installed program, or a script that needs one (box run python3 <file>) | "
@@ -1273,7 +1274,7 @@ words_of = rules.words_of
 
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
-NO_ALWAYS = (("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
+NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
              ("backup", "restore"))
 
 
@@ -1302,7 +1303,7 @@ def always_key(args):
 
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
-    if words[:2] == ["files", "undo"]:
+    if words[:2] == ["files", "undo"] or words[:3] in (["files", "archive", "extract"], ["files", "archive", "create"]):
         return False
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
@@ -1554,7 +1555,9 @@ def _run_osyr_args(args, sess=None, text=None):
     from osyr import box as obox
     long_box = words[:1] == ["box"] or (words[:2] == ["app", "run"] and obox.remake_due())
     timeout = 3600 if long_box else 1800 if slow else 180
-    for _ in range(2):
+    confirmed = False
+    secret, tries = None, 0   # an archive's password: typed by the person here, given to the command on stdin
+    for _ in range(6):
         try:
             if words[:1] in (["box"], ["app"]):
                 # A command that uses the box runs in a group of its own, so that all of it can
@@ -1582,7 +1585,8 @@ def _run_osyr_args(args, sess=None, text=None):
                 p = subprocess.CompletedProcess(p.args, p.returncode, out, err)
             else:
                 p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL)
+                                   stderr=subprocess.PIPE, timeout=timeout,
+                                   **({"input": secret + "\n"} if secret is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}
@@ -1600,11 +1604,25 @@ def _run_osyr_args(args, sess=None, text=None):
                 and not ask_yes(f'Send the content of {res["data"].get("path")} to {sess.provider["name"]}?')):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow sending this file."}
+        if (res.get("code") in ("ARCHIVE_PASSWORD_REQUIRED", "ARCHIVE_WRONG_PASSWORD") and words[:3] in (
+                ["files", "archive", "extract"], ["files", "archive", "test"]) and tries < 3 and interactive()):
+            # The password is the person's: asked here, without echo, handed to the command on stdin; the
+            # model never sees it, and neither do the history, the log or the traces
+            tries += 1
+            print(f"{DIM}[the archive has a password: type it here, it is not shown to the assistant]{RESET}")
+            secret = ask_secret("Archive password (empty to cancel): ")
+            if not secret:
+                return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": "The user did not give a password."}
+            if "--password-stdin" not in args:
+                args = args + ["--password-stdin"]
+            continue
         if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
+            if confirmed:  # one confirmation per command: the extra rounds are for an archive's password
+                break
             text = res.get("hint") or ""
             if not ask_yes(f"{text}\nConfirm?"):
                 return {"ok": False, "code": "USER_DECLINED", "data": {}}
-            args = args + [CONFIRM_OPTION, res["confirm"]]
+            args, confirmed = args + [CONFIRM_OPTION, res["confirm"]], True
             continue
         return res
     # (asked for a confirmation again after the person gave one: what it carries is for this

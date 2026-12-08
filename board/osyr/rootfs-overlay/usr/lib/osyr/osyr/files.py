@@ -1,5 +1,6 @@
-"""osyr files — find, list and read the user's files (read only), and undo the
-assistant's last change to a file (osyr/edits.py makes the changes).
+"""osyr files — find, list and read the user's files (read only), undo the
+assistant's last change to a file (osyr/edits.py makes the changes) and handle archives
+(osyr/archive.py: list, test, extract, create).
 
 Works in the home folder, on mounted disks and USB sticks, and in /tmp. It
 never reads the hidden places (osyr/zones.py: keys and passwords, and what
@@ -269,7 +270,7 @@ def undo(args):
 
 
 def register(sub):
-    p = sub.add_parser("files", help="find, list and read your files (read only)")
+    p = sub.add_parser("files", help="find, list and read your files; archives (zip, tar, 7z, rar)")
     s = p.add_subparsers(dest="action", required=True)
     f = s.add_parser("find", help="files whose name has these words")
     f.add_argument("words", nargs="+")
@@ -286,3 +287,5 @@ def register(sub):
     r.set_defaults(func=read)
     u = s.add_parser("undo", help="put back the previous version of the last file the assistant changed")
     u.set_defaults(func=undo)
+    from . import archive  # (here: the module reads this one)
+    archive.register(s)

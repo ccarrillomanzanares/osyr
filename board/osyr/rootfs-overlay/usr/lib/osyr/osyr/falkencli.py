@@ -374,7 +374,9 @@ def mail_account(manifest, as_json):
     import subprocess
     env = dict(os.environ)
     env["PYTHONPATH"] = LIB
-    code = subprocess.call([sys.executable, script], env=env)
+    # -I (not the user's own site-packages, no PYTHON* variables): the library's folder is put on the path by the code itself
+    code = subprocess.call([sys.executable, "-I", "-c", "import runpy, sys; sys.path.insert(0, sys.argv[1]); "
+                            "runpy.run_path(sys.argv[2], run_name='__main__')", LIB, script], env=env)
     return Result(code == 0, "OK" if code == 0 else "NOT_SAVED", {},
                   None if code == 0 else "The account was not saved.")
 

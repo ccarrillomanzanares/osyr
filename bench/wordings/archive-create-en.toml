@@ -1,0 +1,41 @@
+id = "archive-create-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a zip of a folder, to send it.
+[setup]
+files = [
+  { path = "~/Documents/Taxes/declaration.txt", text = "Declaration." },
+  { path = "~/Documents/Taxes/receipts.txt", text = "Receipts." },
+  { path = "~/Documents/Taxes/notes/summary.txt", text = "Summary." },
+]
+
+[[turns]]
+en = [
+  "Make a zip of my Taxes folder.",
+  "zip the Taxes folder in Documents",
+  "Can you compress my Taxes folder into a zip file?",
+  "I need to email my Taxes folder, put it in a zip.",
+  "Please create a zip archive with everything in Documents/Taxes.",
+  "pack the Taxes folder into a zip",
+  "Could you zip up Taxes for me?",
+  "Make me a .zip out of the Taxes folder in Documents.",
+  "I want one zip file with my tax papers from the Taxes folder.",
+  "compress Documents/Taxes as a zip, keep the folder",
+  "Hey, can you put the whole Taxes folder in a zip file?",
+  "Zip my taxes folder, please.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "archive ~/Documents/*.zip has declaration receipts summary",
+  "exists ~/Documents/Taxes/declaration.txt",
+]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

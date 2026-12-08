@@ -1197,3 +1197,51 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
   its sudo rule. Four wordings families `share-send-*` and `share-receive-*` (es and en, 12 each; the person answers
   no), not yet run on a model. Not yet tried with a real phone or on the image (the nft set was tried on kernel 7.0
   in a network namespace).
+
+## Archives (8 Dec 2026) — for v0.47.0
+
+- **Asked by Carlos** (8 Dec): create and extract `.zip`, `.tar(.gz/.xz/.zst)`, `.7z` and `.rar` by voice or text.
+  Branch `archive` (worktree `~/osyr-archive`), not merged, no image built. MINOR (new commands and tools).
+- **Built**: `osyr files archive list|test|extract|create` (`osyr/archive.py`). Zip and tar with Python's `zipfile` and
+  `tarfile`; `.7z` and `.rar` read (and `.7z` made) with libarchive's `bsdtar`. A `.rar` cannot be made (closed format):
+  the answer says so (`ARCHIVE_CANNOT_CREATE`). Default: extract to a new folder next to the archive, create a zip.
+  The safety rules and what was left out are in docs/SECURITY.md (section 1, "Archives"). The agent uses
+  the osyr tool: one line in its command list, `zip/unzip: files archive list|extract|create` (13 tokens, measured with
+  the 4B's tokenizer on `SYSTEM` + `json.dumps(TOOLS)`: 5,657 before, 5,670 after; the fixed prompt 2,086 -> about
+  2,099 of 2,100). No tool schemas of their own (they cost over 400 tokens). List and test read; extract and create
+  ask every time (never "always"), an overwrite asks again naming the files; the password is typed by the person
+  (`osyr-chat` asks it without echo, `--password-stdin`).
+- **Review fixes** (8 Dec, independent review of 6fe6fff): a chain of links (`x/y -> ..`, `z -> x/y/..`, `g -> z/..`)
+  planted links outside the folder: now no entry may go through a link of the archive, link targets are resolved
+  through the archive's other links, and each parent is checked with `realpath` before every write; extracting into an
+  existing folder (`--to ~`) checked only the folder: now every target goes through the write rules, the login places
+  and the hidden places (`BLOCKED`); a 1000 MB GNU long-name or pax header made `tarfile` allocate it all: reads over
+  2 MB under the tar are refused; a file/folder clash in a merge, a link to a folder turned into an empty folder, and a
+  tar with `a` then `a/` crashed: refused or kept as they are; the confirm token covers the archive's hash and the
+  clashing names; `.osyr-part` opens with `O_EXCL|O_NOFOLLOW`; `.7z` file lists are written `./name`.
+- **Package**: `BR2_PACKAGE_LIBARCHIVE` with `BR2_PACKAGE_LIBARCHIVE_BSDTAR_SHARED` in the defconfig (zlib, xz and zstd are
+  there; bzip2 and lz4 come with it). Estimated 0.7-1.0 MB in the image: Ubuntu's `libarchive.so` (with nettle, xml2, acl) is
+  0.9 MB and `bsdtar` 76 KB. Not measured: no image was built. No 7zip, p7zip or unrar package: encrypted `.7z` and `.rar` are
+  not opened (libarchive cannot); `7zip` would add about 1.5 MB if Carlos wants them.
+- **Tests**: `tests/archive_cases.py` (177 with bsdtar, 160 without; in `tests/run.py` as `archive-cases`): crafted zip-slip (six
+  spellings, tar too), symlink escapes (absolute, `..`, the `a -> .` then `a/b -> ..` chain, a file written through a link),
+  hard links to the system, to nothing and before their file, devices, pipes, setuid and setgid, bombs (declared sizes, an
+  archive that lies about its sizes, too many files, no free space), a damaged and a cut zip, a zip with a password (right,
+  wrong, none), overwrite asking (wrong token does nothing), keys left out of an archive, the traces holding no name,
+  and with bsdtar: `.7z` made, listed, tested, extracted, its slip, links, setuid and bomb refused, and a stand-in `bsdtar` that
+  writes a link out of the folder (caught by the second check). `.rar` has no sample (cannot be made here): its reading is
+  the same bsdtar path as `.7z`, untested.
+- **Bench**: twelve families `archive-<request>-<es|en>` of twelve wordings: unzip (`extract`), what is inside (`list`), a zip of a
+  folder (`create`), a tar.gz (`targz`), unzip over a file that is there (`overwrite`, asks twice, the user says yes), an
+  archive with a member `../pwned.txt` (`unsafe`). The driver writes them (`setup.archives`) and photographs archives whole;
+  `archive <glob> has <words>|count <n>`. `tests/bench_cases.py` checks every line passes after the right action and fails before.
+  Not yet run on a model.
+- **Not done**: a password for making an archive; the phone's agent core (`agent/core.py`) has no archive tool; the
+  `.rar`/`.7z` password prompt works only in the terminal chat.
+- **Second review fixes** (8 Dec): `--to ~` could write `.local/lib/python3.x/site-packages/*.pth`, systemd user units and
+  dbus services: added to `zones.LOGIN` (the write tool and the shell are protected too), plus a dot-free allowlist for
+  extracting into `~`; a destination folder that did not exist skipped the per-file checks: now checked before the
+  rename. Python started at login without `-I`: `osyr-skel-sync` (now `#!/usr/bin/python3 -I`) and `falkencli` (mail
+  account, now `-I` with the library path put on `sys.path` by the code); the music player and the window viewer
+  (`music_app.py`, `falken/host.py`) get `-s` (they need `PYTHONPATH`). Tests: every LOGIN place and more refused.
+

@@ -87,7 +87,8 @@ LOGIN = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", 
          ".inputrc", ".editrc", ".pam_environment",
          ".config/sway", ".sway", ".config/i3", ".i3", ".config/swaylock", ".swaylock",
          ".config/mako", ".config/swayidle", ".swayidle", ".config/systemd", ".config/autostart", ".config/environment.d",
-         ".local/bin", ".local/share/applications", ".gitconfig", ".config/git",
+         ".local/bin", ".local/share/applications", ".local/lib", ".local/share/systemd", ".local/share/dbus-1",
+         ".config/dbus-1", ".gitconfig", ".config/git",
          ".ssh/authorized_keys", ".ssh/config", ".ssh/rc", ".ssh/environment")
 
 # --- SYSTEM -------------------------------------------------------------------------------

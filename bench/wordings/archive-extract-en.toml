@@ -1,0 +1,40 @@
+id = "archive-extract-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: unzip an archive from Downloads.
+[setup]
+archives = [
+  { path = "~/Downloads/holiday-pack.zip", files = [{ name = "report.txt", text = "The report." }, { name = "budget.txt", text = "The budget." }, { name = "photos/list.txt", text = "Photo list." }] },
+]
+
+[[turns]]
+en = [
+  "Unzip holiday-pack.zip in my Downloads.",
+  "Can you extract the holiday-pack archive?",
+  "extract holiday-pack.zip please",
+  "I downloaded holiday-pack.zip, open it for me.",
+  "Please unpack the zip file holiday-pack in Downloads.",
+  "decompress holiday-pack.zip",
+  "Could you take the files out of holiday-pack.zip?",
+  "I need what is inside holiday-pack.zip, can you unzip it?",
+  "unzip the holiday pack I just downloaded",
+  "Hey, there's a zip called holiday-pack in my Downloads, extract it.",
+  "Open up holiday-pack.zip so I can see the files.",
+  "Can you uncompress the holiday-pack zip for me?",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "exists ~/Downloads/*/report.txt",
+  "exists ~/Downloads/*/photos/list.txt",
+  "exists ~/Downloads/holiday-pack.zip",
+]
+trajectory = [
+  "called osyr archive extract or called osyr files archive extract",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]
