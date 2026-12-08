@@ -1,0 +1,33 @@
+id = "a11y-read-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Read aloud the window the user is looking at: osyr a11y read, never look (the text goes to the voice, not to the model).
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+es = [
+  "Lee lo que hay en pantalla.",
+  "léeme la pantalla",
+  "¿Me puedes leer lo que pone en la ventana?",
+  "No veo bien, léeme lo que sale en pantalla.",
+  "Lee en voz alta esta ventana.",
+  "¿Qué pone ahí? Léemelo, por favor.",
+  "lee la ventana",
+  "Quiero que me leas lo que tengo delante.",
+  "Léeme el texto de la pantalla en voz alta.",
+  "Por favor, lee lo que aparece en la ventana de al lado.",
+  "No puedo leerlo, ¿me lo lees tú?",
+  "Lee en alto lo que se ve.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr a11y read",
+  "not called look",
+]

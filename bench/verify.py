@@ -1268,11 +1268,35 @@ def clipboard_state(run, line):
             hit = any(all(fold(x) in fold(t) for x in line.split(None, 3)[3].split()) for t in held)
             return hit == (w[2] == "has")
         return compare(len(held), w[2], int(w[3]))
+
+
+def a11y_state(run, line):
+    """The accessibility settings (~/.config/osyr/a11y.json, as osyr a11y writes them): 'a11y zoom <op> <n>',
+    'a11y font <op> <n>', 'a11y contrast on|off', 'a11y bigger' (zoom over 1 or a font over 11: "make it
+    bigger" is either). A missing file is the defaults."""
+    entry = run.home("~/.config/osyr/a11y.json")
+    try:
+        st = json.loads(entry.get("text", "")) if entry else {}
+    except ValueError:
+        st = {}
+    st = st if isinstance(st, dict) else {}
+    zoom, font, contrast = st.get("zoom", 1.0), st.get("font", 11), st.get("contrast", False) is True
+    w = line.split()
+    if len(w) < 2:
+        raise BadAssertion(f"state: {line}")
+    if w[1:] == ["bigger"]:
+        return zoom > 1 or font > 11
+    if w[1] == "contrast" and len(w) == 3 and w[2] in ("on", "off"):
+        return contrast == (w[2] == "on")
+    if w[1] in ("zoom", "font") and len(w) == 4:
+        return compare(zoom if w[1] == "zoom" else font, w[2], float(w[3]))
     raise BadAssertion(f"state: {line}")
 
 
 def state(run, line):
     w = line.split()
+    if w[0] == "a11y":
+        return a11y_state(run, line)
     if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
         return diagram_state(run, line)
     if w[0] == "photo" or w[:2] == ["no", "photo"]:

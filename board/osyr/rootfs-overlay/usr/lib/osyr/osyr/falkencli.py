@@ -53,8 +53,10 @@ def host():
     if os.path.exists(FOOT_INI) and "FALKEN_VIEW_CMD" not in os.environ and os.environ.get("WAYLAND_DISPLAY"):
         start = (f"import os, sys; os.environ.setdefault('FALKEN_SIXEL', '1'); sys.path.insert(0, {LIB!r}); "
                  "from falken import view; sys.exit(view.main(sys.argv[1:]))")
+        # (with the person's accessibility options: high contrast, font size; osyr/a11y.py)
+        from . import a11y
         os.environ["FALKEN_VIEW_CMD"] = json.dumps(
-            ["foot", "-c", FOOT_INI, "--log-level=error", "--app-id=falken-view", "--title", "{title}", sys.executable, "-I", "-c", start, "{app}"])
+            [*a11y.foot_command(), "--log-level=error", "--app-id=falken-view", "--title", "{title}", sys.executable, "-I", "-c", start, "{app}"])
     from falken import host as falken_host
     return falken_host
 

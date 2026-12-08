@@ -3,7 +3,8 @@
 set $mod Mod4
 # (each program of the session is given the system's own settings file: one left in the home
 # folder by another program would otherwise replace it whole, the lock included)
-set $term foot -c /etc/xdg/foot/foot.ini
+# (osyr-term: foot -c /etc/xdg/foot/foot.ini with the person's contrast and font size, osyr a11y)
+set $term osyr-term
 font pango:DejaVu Sans Mono 9
 floating_modifier $mod normal
 default_border pixel 1
@@ -118,6 +119,24 @@ bindsym --release $mod+Ctrl+space exec osyr-voice dictate
 
 # Lock the screen by hand
 bindsym $mod+Ctrl+l exec swaylock -f -C /etc/swaylock/config
+
+# --- Accessibility (osyr a11y; docs/ACCESSIBILITY-PLAN.md) -----------------------
+# Read aloud the window you look at, or the selected text; stop reading
+bindsym $mod+r exec osyr a11y read --from-key
+bindsym $mod+Shift+r exec osyr a11y read --selection --from-key
+bindsym $mod+Escape exec osyr a11y stop
+# Zoom: everything bigger, smaller, back to normal
+bindsym $mod+plus exec osyr a11y zoom in
+bindsym $mod+KP_Add exec osyr a11y zoom in
+bindsym $mod+minus exec osyr a11y zoom out
+bindsym $mod+KP_Subtract exec osyr a11y zoom out
+bindsym $mod+0 exec osyr a11y zoom reset
+# The terminals' and the bar's font; high contrast on and off
+bindsym $mod+Ctrl+plus exec osyr a11y font bigger
+bindsym $mod+Ctrl+minus exec osyr a11y font smaller
+bindsym $mod+Ctrl+c exec osyr a11y contrast toggle
+# The zoom, the contrast of open terminals and notifications, back at every start and reload
+exec_always osyr a11y apply
 
 # --- Idle and locking -----------------------------------------------------------
 # Locks after 20 min (osyr ui lock <minutes|off>), turns the screen off 5 min

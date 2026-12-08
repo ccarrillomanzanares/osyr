@@ -5,7 +5,7 @@ import sys
 import time
 
 from . import trace
-from . import ai, app, audio, backup, box, bt, clipboard, disk, doc, falkencli, files, memory, net, remind, share, sys as osyr_sys, ui, update, web
+from . import a11y, ai, app, audio, backup, box, bt, clipboard, disk, doc, falkencli, files, memory, net, remind, share, sys as osyr_sys, ui, update, web
 from .result import REPORT, fail
 from .sync import cli as sync_cli
 
@@ -23,7 +23,7 @@ def build_parser():
     p = Parser(prog="osyr", description="OSYR system command line")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="space", required=True)
-    for space in (ai, app, audio, backup, box, bt, clipboard, disk, doc, files, memory, net, remind, share, sync_cli, osyr_sys, ui,
+    for space in (a11y, ai, app, audio, backup, box, bt, clipboard, disk, doc, files, memory, net, remind, share, sync_cli, osyr_sys, ui,
                   update, web):
         space.register(sub)
     p.spaces = set(sub.choices)
@@ -122,13 +122,14 @@ def main(argv=None):
         result = fail("INTERNAL_ERROR", "A fault in OSYR itself, not something to try again. " + REPORT,
                       {"error": f"{type(e).__name__}: {e}"})
     # Every command leaves a trace (tools.log, sent by osyr-diag): its words, its result code,
-    # how long it took and, when it crashed, where (never its arguments or what it answered)
+    # how long it took and, when it crashed, where (never its arguments or what it answered); a command may
+    # add counts and fixed words of its own (Result.trace: osyr a11y read's source and characters, never the text)
     tool = traced_tool(p, words, application, result, bool(crashed))
     if tool == "clipboard record" and result.ok and not crashed:
         pass  # every copy runs it: only a failure is a trace (and what was skipped is never counted one by one)
     else:
         trace.record(tool, "crash" if crashed else "ok" if result.ok else "fail", result.code,
-                     time.monotonic() - start, crashed)
+                     time.monotonic() - start, crashed or getattr(result, "trace", None))
     return result.emit(as_json)
 
 

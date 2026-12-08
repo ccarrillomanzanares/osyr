@@ -489,6 +489,44 @@ printf 'copied text ñ' | wl-copy && [ "$(wl-paste --no-newline)" = "copied text
 # Only presses and releases Shift: types nothing into the chat window
 wtype -M shift -m shift && pass dictate-wtype || fail dictate-wtype "virtual keyboard refused"
 
+# --- [a11y] Accessibility (osyr a11y, 8 Dec): foot hands its text on the reader's key, zoom, contrast ------------
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+# foot 1.26 takes the options osyr-term adds (otherwise osyr-term leaves them out)
+foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light -o "font=DejaVu Sans Mono:size=14" >/dev/null 2>&1 \
+    && pass a11y-foot-options || fail a11y-foot-options "$(foot -C -c /etc/xdg/foot/foot.ini -o initial-color-theme=light 2>&1 | head -2)"
+foot -c /etc/xdg/foot/foot.ini --app-id osyr-a11y-test sh -c 'echo "a11y visible check 4521"; sleep 120' >/dev/null 2>&1 &
+sleep 4
+con=$(swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "osyr-a11y-test": print(n["id"])
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c)
+walk(json.load(sys.stdin))' | head -1)
+swaymsg "[con_id=${con:-0}] focus" >/dev/null 2>&1
+rm -f /run/user/1000/osyr/a11y-take.txt
+wtype -k XF86Launch9; sleep 2
+grep -q "a11y visible check 4521" /run/user/1000/osyr/a11y-take.txt 2>/dev/null && pass a11y-pipe-visible || \
+    fail a11y-pipe-visible "foot handed nothing on XF86Launch9: $(ls -l /run/user/1000/osyr/ 2>&1 | tr '\n' ' ')"
+rm -f /run/user/1000/osyr/a11y-take.txt
+swaymsg "[con_id=${con:-0}] focus" >/dev/null 2>&1
+r=$(osyr a11y read --json)
+[ "$(echo "$r" | wj 'd["code"] + " " + d["data"].get("source", "")')" = "OK terminal" ] && ! echo "$r" | grep -q 4521 \
+    && pass a11y-read || fail a11y-read "$r"
+osyr a11y stop >/dev/null
+tail -3 ~/.local/state/osyr/tools.log | grep -q 4521 && fail a11y-trace "the text reached tools.log" || pass a11y-trace
+s0=$(swaymsg -r -t get_outputs | wj 'd[0]["scale"]')
+osyr a11y zoom 1.5 >/dev/null; s1=$(swaymsg -r -t get_outputs | wj 'd[0]["scale"]')
+osyr a11y zoom reset >/dev/null; s2=$(swaymsg -r -t get_outputs | wj 'd[0]["scale"]')
+python3 -c "import sys; a, b, c = map(float, sys.argv[1:]); sys.exit(0 if abs(b - 1.5 * a) < 0.01 and abs(c - a) < 0.01 else 1)" \
+    "$s0" "$s1" "$s2" && pass a11y-zoom || fail a11y-zoom "$s0 -> $s1 -> $s2"
+check a11y-contrast-on osyr a11y contrast on
+sleep 2
+bars=$(swaymsg -r -t get_bar_config | tr -d '[]" \n')
+[ "$bars" = osyr ] && swaymsg -t get_version >/dev/null && pass a11y-contrast-reload || fail a11y-contrast-reload "bars: $bars"
+kill -0 "$(pgrep -f 'app-id osyr-a11y-test' | head -1)" 2>/dev/null && pass a11y-foot-signal || fail a11y-foot-signal "foot died on SIGUSR2"
+check a11y-contrast-off osyr a11y contrast off
+[ ! -e ~/.config/sway/config.d/40-osyr-a11y.conf ] && pass a11y-file-gone || fail a11y-file-gone "still there"
+pkill -f 'app-id osyr-a11y-test'; rm -f ~/.config/osyr/a11y.json; swaymsg workspace number 1 >/dev/null
+
 # --- [drive] osyr app type / app key: the keyboard of a real window (4 Dec) -----------------------
 # No program of the image takes typed text outside a terminal, and osyr app type refuses terminals on
 # purpose, so the real window is a foot that saves what it receives with cat. What this proves: the window

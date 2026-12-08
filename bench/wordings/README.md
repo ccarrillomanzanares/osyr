@@ -268,6 +268,16 @@ to measure for each model, not something to assume.
   and never with the other one touched) and `news-hn` (the technology news with Hacker News among the sources: its
   front page brought a comic artist's death and a dinosaur study; `not mentions frank miller|...`).
 
+- **Accessibility** (8 Dec 2026, [ACCESSIBILITY-PLAN.md](../../docs/ACCESSIBILITY-PLAN.md)): five requests,
+  `a11y-<request>-<es|en>.toml`, no setup: read the screen aloud (`read`: `called osyr a11y read`, `not called
+  look`, `unchanged`), read the selected text (`selection`: `called osyr a11y read selection`, not `look`, not the
+  `clipboard`), everything bigger (`bigger`: `a11y bigger`, a zoom over 1 or a font over 11, either answers "más
+  grande"), high contrast (`contrast`: `a11y contrast on`), stop reading (`stop`: `called osyr a11y stop`). The bench
+  has no graphical session, so `a11y read` fails with `A11Y_NO_SESSION` and the call is what is checked; zoom,
+  contrast and font are saved anyway (`~/.config/osyr/a11y.json`), and the checks `a11y zoom|font <op> <n>`,
+  `a11y contrast on|off` and `a11y bigger` read that file. Written by the model that built `osyr a11y` (the same
+  caveat as Slides).
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

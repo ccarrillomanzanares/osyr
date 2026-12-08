@@ -1,0 +1,14 @@
+#!/usr/bin/python3 -I
+"""OSYR — the session's terminal: foot with the system's settings (never a foot.ini left in the home
+folder) and the person's accessibility options, high contrast and font size (osyr a11y), only when foot
+accepts them. Any failure here still opens the plain terminal."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
+try:
+    from osyr import a11y  # noqa: E402
+    cmd = a11y.foot_command()
+except Exception:  # noqa: BLE001 (the terminal opens whatever happens)
+    cmd = ["foot", "-c", "/etc/xdg/foot/foot.ini"]
+os.execvp(cmd[0], cmd + sys.argv[1:])

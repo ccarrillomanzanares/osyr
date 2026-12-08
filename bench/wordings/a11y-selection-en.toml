@@ -1,0 +1,34 @@
+id = "a11y-selection-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Read aloud the text the user selected: osyr a11y read --selection (the selection, not the clipboard, not look).
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+en = [
+  "Read what I've selected.",
+  "read me the selection",
+  "I've highlighted a paragraph, can you read it to me?",
+  "Read the selected text aloud.",
+  "Can you read me what I just selected with the mouse?",
+  "read the marked text",
+  "Read me only the selected part.",
+  "I highlighted a sentence, read it out.",
+  "I want to hear what I have selected.",
+  "Read the selection out loud, please.",
+  "Will you read what I picked with the mouse?",
+  "Say out loud what I've selected.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr a11y read selection",
+  "not called look",
+  "not called clipboard",
+]

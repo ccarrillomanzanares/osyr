@@ -405,6 +405,33 @@ The address is plain `http://` with a long random code in it, not `https://`: a 
 
 OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). While `osyr share` runs it opens one port, only to the home network and only for those minutes (set `share4`; the kernel closes it by itself when the time is up). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
 
+## Accessibility: reading aloud, zoom and contrast
+
+OSYR can read the screen aloud, make everything bigger and switch to high contrast. Ask the assistant in your own words ("read me what is on the screen", "bigger", "high contrast"), use the keys, or type the commands. The settings stay after a restart.
+
+| Keys | What it does |
+|---|---|
+| Super+R | read aloud the window you are using (a terminal, the assistant, an application's window, a web page) |
+| Super+Shift+R | read aloud the text you selected, in any program |
+| Super+Escape | stop reading (holding Super+Space to speak stops it too) |
+| Super+Plus, Super+Minus, Super+0 | zoom: everything bigger, smaller, back to normal |
+| Super+Ctrl+Plus, Super+Ctrl+Minus | a bigger or smaller font in the terminals that open from then on, and in the bar |
+| Super+Ctrl+C | high contrast (white and yellow on black) on or off |
+
+| Command | What it does |
+|---|---|
+| `osyr a11y read`, `osyr a11y read --selection` | read the window, or the selected text, aloud |
+| `osyr a11y stop` | stop reading |
+| `osyr a11y zoom in\|out\|reset\|1.5` | zoom (1 to 3 times) |
+| `osyr a11y contrast on\|off` | high contrast |
+| `osyr a11y font bigger\|smaller\|reset\|14` | the terminals' font size (8 to 32) |
+| `osyr a11y` | the current settings |
+
+- What is read goes straight to the voice: the assistant never gets the text, and nothing read leaves the computer.
+- When you ask the assistant in the chat, it reads the window beside the chat; with the keys, the window you are in.
+- Windows that give no text (programs installed in the box) are read by the local vision model from a picture of the window: it takes a while, and it works only with the local model. Selecting their text and pressing Super+Shift+R is faster.
+- While something is being read, the assistant's spoken answer waits for it rather than cutting it off.
+
 ## Keyboard shortcuts
 
 | Keys | What it does |
@@ -419,6 +446,8 @@ OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftabl
 | Super+Alt+Space | a hands-free conversation with the assistant, on or off |
 | Hold Super+Ctrl+Space | dictate into the window you are using |
 | Super+Ctrl+L | lock the screen |
+| Super+R, Super+Shift+R, Super+Escape | read the window or the selected text aloud, stop reading (see Accessibility) |
+| Super+Plus, Super+Minus, Super+0, Super+Ctrl+C | zoom in, out, back to normal; high contrast (see Accessibility) |
 | Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |
 | Super+Shift+Q | close the window |
 | Super+F | full screen on or off |

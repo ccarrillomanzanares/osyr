@@ -571,20 +571,53 @@ def _trace_speak(event, code, engine, lang, detail):
         pass
 
 
-def speak(text, lang=None, wait=False):
+def reading_file():
+    """The voice group of a screen reading (osyr a11y read), while it lasts."""
+    return os.path.join(runtime_dir(), "osyr", "a11y-reading")
+
+
+def reading():
+    """Is a screen reading (osyr a11y read) being said right now?"""
+    try:
+        g = int(open(reading_file()).read().strip())
+    except (OSError, ValueError):
+        return False
+    return g in _voices()
+
+
+def mark_reading():
+    """The voice just started is a screen reading: the chat's answer does not cut it (speak())."""
+    groups = _voices()
+    if not groups:
+        return
+    try:
+        with open(reading_file() + ".tmp", "w") as f:
+            f.write(str(groups[-1]))
+        os.replace(reading_file() + ".tmp", reading_file())
+    except OSError:
+        pass
+
+
+def speak(text, lang=None, wait=False, limit=2000, reader=False):
     """Reads the text aloud without blocking. By default it cuts off whatever was being
     said (a new answer from the chat). wait=True (notices): waits for it to finish,
     up to WAIT_MAX s, inside the voice's own process, without blocking the caller.
     Returns None, or the code of why it could not start (VOICE_NO_ENGINE, VOICE_NO_PLAYER):
     traced in tools.log and left for take_failure(). How the voice itself ended (its exit
-    code, the tail of its errors) is traced by osyr-speak-done when it finishes; never the text."""
+    code, the tail of its errors) is traced by osyr-speak-done when it finishes; never the text.
+    limit: characters said at most. reader: a screen reading (osyr a11y), which nothing else but another
+    reading, a stop or a press of push to talk cuts: while one is said, a voice that would cut it is skipped
+    (the chat's answer is on the screen) and a notice (wait=True) waits for it as for any voice."""
+    if not wait and not reader and reading():
+        _trace_speak("skip", "VOICE_A11Y_READING", "none", lang_code(lang), "a screen reading is being said")
+        return None
     if recording():
         # (the person holds the key and speaks: the microphone must not hear OSYR. On the A8 laptop the
         # answers to two earlier presses were said into a third one, 8 Dec 2026; the text is on screen)
         _trace_speak("skip", "VOICE_MIC_OPEN", "none", lang_code(lang), "push to talk is recording")
         return None
     voice = lang_code(lang)
-    text = re.sub(r"[*_`#>|]", " ", text)[:2000]  # without markdown marks
+    text = re.sub(r"[*_`#>|]", " ", text)[:limit]  # without markdown marks
     piper = piper_voice(voice)
     if piper and tts_engine(voice)[0] == "espeak":
         piper = None  # (the fast voice: chosen, or Piper measured too slow on this computer)
@@ -625,7 +658,8 @@ def speak(text, lang=None, wait=False):
     # traces how it went (and removes the file).
     cmd = f'{prefix}{{ {cmd}; }} 2>"$OSYR_SPEAK_ERR"; rc=$?; "$OSYR_SPEAK_DONE" "$rc" 2>/dev/null'
     env = dict(os.environ, OSYR_SPEAK_ERR=err, OSYR_SPEAK_DONE=SPEAK_DONE, OSYR_SPEAK_ENGINE=engine,
-               OSYR_SPEAK_LANG=voice, OSYR_SPEAK_T0=repr(time.time()), OSYR_SPOKEN=text,
+               OSYR_SPEAK_LANG=voice, OSYR_SPEAK_T0=repr(time.time()), OSYR_SPOKEN="" if reader else text,
+               OSYR_SPEAK_READER="1" if reader else "",
                OSYR_SPEAK_FAILURE=failure_file())
     # The outer sh leaves the voice in the background and exits at once: it is reaped here
     # and the rest of the group is reaped by the system (otherwise the zombies of an open

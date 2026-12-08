@@ -152,6 +152,7 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 | `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; new system in the other A/B slot (GRUB), file by file or the whole image |
 | `osyr ai` | `status`, `model`, `server` | Local model, remote server, voice |
 | `osyr ui` | `theme`, `keyboard`, `screen` | WarGames theme, keyboard, screenshot |
+| `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.

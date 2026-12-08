@@ -714,6 +714,18 @@ class Proc:
             pass
 
 
+READING_WAIT_S = 600  # the longest a sentence waits for a screen reading to end (osyr a11y: about 7 min at most)
+
+
+def screen_reading():
+    """Is a screen reading (osyr a11y read) being said? It plays on the default sink, outside the echo
+    canceller: while it lasts the microphone's words are not the person's, and the mode's voice waits."""
+    try:
+        return voice.reading()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class Speaker:
     """Says sentences in order as they arrive: while one plays, the next is synthesised.
     cut() silences it at once and forgets what was waiting (barge-in).
@@ -905,6 +917,13 @@ class Speaker:
                 return
             gen, path, text = item[:3]
             env = item[3] if len(item) > 3 else []
+            if gen != self.gen:
+                _unlink(path)
+                continue
+            # (a screen reading is being said: the answer waits for it, it is not said over it)
+            end = time.monotonic() + READING_WAIT_S
+            while gen == self.gen and not self.closed and screen_reading() and time.monotonic() < end:
+                time.sleep(0.2)
             if gen != self.gen:
                 _unlink(path)
                 continue
@@ -2393,6 +2412,11 @@ class Talk:
         self.trace(step="barge_in", why=why)
 
     def _heard(self, pcm, cut=None, floor_db=None):
+        if screen_reading():
+            # a screen reading (osyr a11y) plays outside the echo canceller: what the microphone hears now is
+            # it, not the person; dropped before it is even understood
+            self.trace(step="utterance", dropped="a11y-reading", seconds=round(len(pcm) / (2 * RATE), 1))
+            return
         said = self.speaker.said_lately() if self.speaker and hasattr(self.speaker, "said_lately") else []
         seconds = len(pcm) / (2 * RATE)
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
@@ -2458,6 +2482,9 @@ class Talk:
                 self.echo_signs += 1
                 self._echo_decide()
             self.trace(step="echo", dropped=True)
+            return
+        if screen_reading():  # (it started while this was being understood)
+            self.trace(step="utterance", dropped="a11y-reading")
             return
         if self.busy_turn and self.still_reading() and not self.barged.is_set():
             # words while the server is still reading the request: it is never cancelled (a cold read is minutes

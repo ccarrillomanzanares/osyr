@@ -1,0 +1,32 @@
+id = "a11y-stop-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Stop reading aloud: osyr a11y stop.
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+en = [
+  "Stop reading.",
+  "be quiet",
+  "Stop reading, please.",
+  "That's enough, don't keep reading.",
+  "Enough reading.",
+  "Stop the reading.",
+  "silence",
+  "Stop reading aloud.",
+  "You don't need to keep reading.",
+  "Cut the reading.",
+  "Stop, I've heard it.",
+  "Stop reading the screen to me.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr a11y stop",
+]

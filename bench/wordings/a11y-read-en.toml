@@ -1,0 +1,33 @@
+id = "a11y-read-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Read aloud the window the user is looking at: osyr a11y read, never look (the text goes to the voice, not to the model).
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+en = [
+  "Read what's on the screen.",
+  "read me the screen",
+  "Can you read out what the window says?",
+  "I can't see well, read me what's on the screen.",
+  "Read this window aloud.",
+  "What does it say there? Read it to me, please.",
+  "read the window",
+  "I want you to read me what I have in front of me.",
+  "Read the text on the screen out loud.",
+  "Please read what's in the window next to this one.",
+  "I can't read it, can you read it for me?",
+  "Read aloud what is showing.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr a11y read",
+  "not called look",
+]
