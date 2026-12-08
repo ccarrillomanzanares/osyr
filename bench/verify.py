@@ -827,7 +827,7 @@ def drawio_read(entry):
         return " ".join(html.unescape(re.sub(r"<[^>]+>", "", v)).split())
     parents = {c[0].get("parent") for c in cells.values()}
     title = (meta.get("falken_title") if meta is not None else None) or ""
-    boxes, arrows, places, styles, groups = {}, [], {}, {}, []
+    boxes, arrows, places, styles, groups, edge_styles = {}, [], {}, {}, [], []
 
     def at(cid, depth=0):
         c = cells.get(cid)
@@ -858,10 +858,11 @@ def drawio_read(entry):
             title = title or label
         elif cell.get("edge") == "1":
             arrows.append((cell.get("source"), cell.get("target"), label))
+            edge_styles.append(cell.get("style") or "")
     if not title and root.find("diagram") is not None:
         title = root.find("diagram").get("name") or ""
     return (title, drawn_kind(boxes, arrows, places, styles, cells), drawn_direction(arrows, places),
-            boxes, arrows, styles, groups)
+            boxes, arrows, styles, groups, edge_styles)
 
 
 def drawn_direction(arrows, places):
@@ -903,6 +904,10 @@ def drawn_kind(boxes, arrows, places, styles, cells):
         return "usecase"
     if any("shape=module" in st or "shape=cube" in st for st in every):
         return "component"
+    if any("falkenType=uml.action" in st for st in every):
+        return "activity"
+    if any("falkenType=uml.state" in st for st in every):
+        return "state"
     if any("shape=startState" in st or "shape=endState" in st for st in every):
         if any("swimlane" in st or "shape=line" in st or "rhombus" in st for st in every):
             return "activity"
@@ -943,6 +948,8 @@ def diagram_state(run, line):
       diagram <name> has <words>            some box has every word ('a|b' for either)
       diagram <name> lacks <words>          no box has them all
       diagram <name> edge <a> -> <b>        an arrow goes from a box with the words a to one with the words b
+      diagram <name> edge <a> -> <b> with <parts>   ... drawn with every part in its style ('endArrow=block;'
+                                            'endFill=0;': UML's hollow triangle of inheritance)
       diagram <name> kind <kind>            flowchart, tree, mindmap, sequence, network, timeline, graph,
                                             infrastructure, c4, class, usecase, state, activity, component (seen
                                             in the drawing: drawn_kind)
@@ -985,7 +992,10 @@ def diagram_state(run, line):
         return bool(ds) and all(not any(has(b, rest) for b in d[3].values()) for d in ds)
     if what == "edge" and " -> " in rest:
         a, b = (x.strip() for x in rest.split(" -> ", 1))
-        return any(any(s in d[3] and t in d[3] and has(d[3][s], a) and has(d[3][t], b) for s, t, _ in d[4])
+        b, _, drawn = b.partition(" with ")
+        parts = [p for p in drawn.split() if p]
+        return any(any(s in d[3] and t in d[3] and has(d[3][s], a) and has(d[3][t], b.strip()) and
+                       all(p in st for p in parts) for (s, t, _), st in zip(d[4], d[7]))
                    for d in ds)
     if what == "kind" and rest in KINDS:
         return any(d[1] == rest for d in ds)

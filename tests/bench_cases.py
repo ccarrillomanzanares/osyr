@@ -1370,7 +1370,9 @@ def diagrams(tmp):
                                      f"{w['bank']} -> {w['mail']}"),
         "containers": lambda w: app.new("Shop", f"{w['customer']} -> Web app React\nWeb app React -> API Java\n"
                                         "API Java -> [(Postgres)]"),
-        "classes": lambda w: app.new("Animals", f"Animal -> {w['dog']}\nAnimal -> {w['cat']}"),
+        # (classes, the right way round, but plain associations: not inheritance's hollow triangle)
+        "classes": lambda w: app.new("Animals", f"class Animal\n{w['dog']} --> Animal\n{w['cat']} --> Animal",
+                                     "class"),
         "usecases": lambda w: app.new("Library", f"{w['member']} -> {w['borrow']}\n{w['librarian']} -> Add book"),
         "states": lambda w: app.new("Order", f"{w['new']} -> {w['paid']}\n{w['paid']} -> {w['delivered']}\n"
                                     f"{w['new']} -> {w['cancel']}"),
