@@ -3,13 +3,14 @@ around voice.py (report of 8 Dec 2026 from a 2014 laptop, AMD A8-7410, 4 cores):
 
 - each press's timing, for tools.log: from the key to the recorder running (python's start-up
   included), to the first audio written, and the time held against the audio kept (press_*);
-- one transcription at a time: a press made while the one before is still being understood is
-  recorded, then waits its turn (queue). Two whisper-cli at 4 threads each on 4 cores took 31 s and
+- one transcription at a time, in the order they were asked: a press made while the one before is
+  still being understood is recorded, then waits its turn (queue). Two whisper-cli at 4 threads each on 4 cores took 31 s and
   20 s for 2 s of speech that alone takes 5 s;
 - whisper kept loaded: a whisper-server started when the key goes down (the model loads while the
   person speaks) and ended after IDLE_S without use (serve, run as `osyr-voice serve`); conversation
-  mode's own server is used when it is running. All cores but one, at nice 10: the desktop and the
-  sound server (no realtime priority on that laptop) keep a core.
+  mode's own server is used when it is running (and stops ours when it starts its own). All cores but
+  one, at nice 4 like conversation mode's: the sound server keeps a core, the local model does not
+  starve it.
 """
 import contextlib
 import ctypes
@@ -26,7 +27,10 @@ import time
 from . import voice
 
 IDLE_S = 300        # seconds the loaded model stays after the last press
-NICE = 10
+# whisper's niceness: talk.STT_NICE (not imported: osyr-voice starts pw-record before anything heavy loads).
+# Under the sound server, never under the local model (osyr-llama runs at nice 5: at 10 whisper starved)
+NICE = 4
+STARTING_S = 10     # a keeper asked for this recently is still on its way: wait for it, not whisper-cli
 LOAD_WAIT = 60      # seconds a transcription waits for a server that is still loading its model
 FIRST_WAIT = 1.5    # seconds the key press waits for the recorder's first audio (to trace it)
 LOST_S = 120        # a recording this old when the key goes down again: its release was lost
@@ -43,7 +47,7 @@ def threads():
 
 
 def lower_priority():
-    """preexec_fn for whisper: nice 10, and SIGKILL if the process that started it goes away."""
+    """preexec_fn for whisper: nice NICE, and SIGKILL if the process that started it goes away."""
     try:
         os.nice(NICE)
     except OSError:
@@ -112,7 +116,7 @@ def press_began(pid, from_key=True):
         t0 = now
     age = process_age()
     spawn = round(max(0.0, age - (now - t0)), 2) if age is not None and from_key else None
-    info = {"t0": t0, "spawn_s": spawn, "pid": pid}
+    info = {"t0": t0, "spawn_s": spawn, "pid": pid, "from_key": bool(from_key)}
     try:
         with open(press_path(), "w") as f:
             json.dump(info, f)
@@ -174,9 +178,30 @@ def press_ended(wav, released, stop_s, release_s=None):
 
 
 def lost_recording():
-    """True when the recording running started more than LOST_S ago: its key release never came."""
-    t0 = press_info().get("t0")
-    return isinstance(t0, (int, float)) and time.time() - t0 > LOST_S
+    """True when the recording running was started by the key more than LOST_S ago: its release never
+    came. A recording of the chat's /voice runs until Enter, however long: never taken for lost."""
+    info = press_info()
+    t0 = info.get("t0")
+    return info.get("from_key", True) is True and isinstance(t0, (int, float)) and time.time() - t0 > LOST_S
+
+
+def released_path():
+    return os.path.join(voice.runtime_dir(), "osyr-voice.released")
+
+
+def released_first():
+    """A quick tap: the release's osyr-voice ran before the press's had started the recorder (it found
+    nothing to stop and left this mark). True, and the mark removed, if that release came after this
+    process started."""
+    age = process_age()
+    try:
+        when = os.path.getmtime(released_path())
+    except OSError:
+        return False
+    if age is None or when < time.time() - age - 0.05:
+        return False
+    _unlink(released_path())
+    return True
 
 
 def summary():
@@ -221,6 +246,13 @@ def start(from_key=True):
     if not pid:
         return True
     info = press_began(pid, from_key)
+    if from_key and released_first():
+        # (the key is already up: a recording started now would run until the next press)
+        discard(voice.stop() or voice.paths()["wav"], force=True)
+        _unlink(voice.paths()["wav"])
+        _unlink(press_path())
+        LAST["tap"] = True
+        return False
     LAST["whisper"] = ensure_server()
     LAST["first_s"] = first_audio(voice.paths()["wav"], pid, info["t0"])
     return True
@@ -232,15 +264,21 @@ def stop(from_key=True):
     long that took). The WAV, or None (too short, or no recording)."""
     released, t0 = time.time(), time.monotonic()
     release_s = process_age() if from_key else None
+    _touch(_file("ptt-whisper.used"))  # (the loaded model is about to be needed: not ended idle now)
+    if from_key and not voice.recording() and not os.path.exists(voice.paths()["pid"]):
+        _touch(released_path())  # (a quick tap: the press's osyr-voice may not have started the recorder yet)
     wav = voice.stop()
     if not wav:
         press_ended(voice.paths()["wav"], released, time.monotonic() - t0, release_s)
+        _unlink(voice.paths()["wav"])  # (too short: nothing is left in /run/user)
         return None
     taken = taken_wav()
     try:
         os.replace(wav, taken)
     except OSError:
-        taken = wav
+        press_ended(wav, released, time.monotonic() - t0, release_s)
+        discard(wav, force=True)
+        return None
     press_ended(taken, released, time.monotonic() - t0, release_s)
     return taken
 
@@ -254,25 +292,66 @@ def discard(wav, force=False):
 
 # --- One transcription at a time ------------------------------------------------------------
 
+def _waiting():
+    """The tickets in the queue, oldest first, without those whose process has gone."""
+    out = []
+    for path in glob.glob(os.path.join(folder(), "ptt-queue-*")):
+        parts = os.path.basename(path).split("-")
+        if len(parts) != 4 or not (parts[2].isdigit() and parts[3].isdigit()):
+            continue
+        if not _alive(int(parts[3])):
+            _unlink(path)  # (a process that ended while waiting: never blocks the others)
+            continue
+        out.append(((int(parts[2]), int(parts[3])), path))
+    return [p for _, p in sorted(out)]
+
+
 @contextlib.contextmanager
 def queue(on_wait=None):
-    """Holds the transcription turn; a second one waits (on_wait() is called once when it has to)."""
+    """Holds the transcription turn; others wait, served in the order they came (a ticket each: flock
+    alone wakes waiters in any order). on_wait() is called once when it has to wait. The lock (also what
+    `serve` looks at: never ended idle while it is held) is taken by the ticket first in line."""
+    ticket = _file(f"ptt-queue-{time.time_ns():020d}-{os.getpid()}")
+    with open(ticket, "w"):
+        pass
     f = open(_file("ptt-transcribe.lock"), "a")
     t0 = time.monotonic()
+    told = False
     try:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            if on_wait:
+        while True:
+            line = _waiting()
+            if line and line[0] == ticket:
                 try:
-                    on_wait()
-                except Exception:  # noqa: BLE001 (a notice never costs the text)
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
                     pass
-            fcntl.flock(f, fcntl.LOCK_EX)
+            if not told:
+                told = True
+                if on_wait:
+                    try:
+                        on_wait()
+                    except Exception:  # noqa: BLE001 (a notice never costs the text)
+                        pass
+            time.sleep(0.05)
         LAST["queued_s"] = round(time.monotonic() - t0, 1)
         yield
     finally:
+        _unlink(ticket)
         f.close()
+
+
+def transcribing():
+    """Is a transcription running (the queue's lock held)?"""
+    try:
+        with open(_file("ptt-transcribe.lock"), "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+    except OSError:
+        return False
 
 
 # --- whisper kept loaded ---------------------------------------------------------------------
@@ -303,11 +382,12 @@ def talk_socket():
 
 
 def keeper_running():
-    """Is `osyr-voice serve` running? (it holds a lock for as long as it lives)"""
+    """Is `osyr-voice serve` running? (it holds the lock exclusively for as long as it lives; the probe is a
+    shared lock, so two probes never see each other as a keeper)"""
     try:
         with open(_file("ptt-whisper.lock"), "a") as f:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
                 return True
             return False
@@ -329,6 +409,7 @@ def ensure_server():
         return "talk"  # (conversation mode's model is loaded: not a second one)
     if keeper_running():
         return "warm"
+    _touch(_file("ptt-whisper.starting"))  # (until the keeper holds its lock, server_socket() waits for it)
     try:
         # (through sh and '&': the keeper is nobody's child, never left a zombie in an open chat)
         subprocess.run(["sh", "-c", '"$@" </dev/null >/dev/null 2>&1 &', "sh",
@@ -350,11 +431,36 @@ def server_socket(wait=LOAD_WAIT):
     if healthy(mine):
         return mine, "warm"
     end = time.monotonic() + wait
-    while keeper_running() and time.monotonic() < end:
+    while (keeper_running() or starting()) and time.monotonic() < end:
         if healthy(mine):
             return mine, "loaded"
         time.sleep(0.1)
     return None, "cli"
+
+
+def starting():
+    """Was a keeper asked for less than STARTING_S ago (it may not hold its lock yet)?"""
+    try:
+        return time.time() - os.path.getmtime(_file("ptt-whisper.starting")) < STARTING_S
+    except OSError:
+        return False
+
+
+def stop_server():
+    """Ends our whisper-server (conversation mode loads its own: two models would not fit a small
+    laptop's memory). Not while a press is being understood with it."""
+    if transcribing():
+        return False
+    try:
+        with open(_file("ptt-whisper.json")) as f:
+            pid = int(json.load(f)["pid"])
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"serve" not in f.read().split(b"\0"):
+                return False
+        os.kill(pid, signal.SIGTERM)
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def pcm_of(wav):
@@ -373,6 +479,7 @@ def transcribe_with_server(sock, wav, language):
     from . import talk
     stt = talk.Stt(model=voice.chosen_model() or "-", threads=threads())
     stt.sock = sock
+    _touch(_file("ptt-whisper.used"))  # (never ended idle while this request runs: serve() also checks the queue)
     text, lang = stt.transcribe(pcm_of(wav), language, timeout=300)
     _touch(_file("ptt-whisper.used"))
     return text, lang, stt.last_sure if language == "auto" else None
@@ -383,9 +490,13 @@ def serve():
     One at a time (a lock). Traced in tools.log when it ends (`voice server`)."""
     from . import trace
     lock = open(_file("ptt-whisper.lock"), "a")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    for _ in range(20):  # (a client's probe holds it for an instant: 1 s before taking it for another keeper)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            time.sleep(0.05)
+    else:
         return 0
     model = voice.chosen_model()
     if not model or not os.access(SERVER, os.X_OK):
@@ -394,6 +505,11 @@ def serve():
         signal.signal(sig, lambda *_: sys.exit(0))
     sock = sock_path()
     _unlink(sock)
+    try:
+        with open(_file("ptt-whisper.json"), "w") as f:
+            json.dump({"pid": os.getpid()}, f)
+    except OSError:
+        pass
     errpath = _file("ptt-whisper.err")
     t0 = time.monotonic()
     loaded, why, proc = None, "idle", None
@@ -417,7 +533,7 @@ def serve():
                 idle = time.time() - os.path.getmtime(_file("ptt-whisper.used"))
             except OSError:
                 idle = IDLE_S + 1
-            if idle > IDLE_S:
+            if idle > IDLE_S and not transcribing():  # (never in the middle of a transcription)
                 break
             time.sleep(0.2 if loaded is None else 2)
     except OSError as e:
@@ -430,6 +546,8 @@ def serve():
             except subprocess.TimeoutExpired:
                 proc.kill()
         _unlink(sock)
+        _unlink(_file("ptt-whisper.starting"))
+        _unlink(_file("ptt-whisper.json"))
         tail = ""
         if why != "idle":
             try:

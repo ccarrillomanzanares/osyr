@@ -215,7 +215,7 @@ def whisper(wav, language):
     """One run of whisper.cpp: (text, language it worked in, how sure it was of it or None)."""
     from . import ptt
     # The model already loaded (whisper-server, started at the key press: osyr/ptt.py), else whisper-cli,
-    # which loads it for each press. Both on all cores but one, at nice 10.
+    # which loads it for each press. Both on all cores but one, at nice 4 (ptt.NICE).
     sock, how = ptt.server_socket()
     if sock:
         try:
@@ -336,16 +336,24 @@ def deliver(text, lang):
     pid = alive(p["chat"], "osyr-chat")
     if not pid:
         return False
-    try:  # (one the chat has not read yet, while it was busy, is kept: the new words go after it)
-        with open(p["inbox"]) as f:
+    # One the chat has not read yet (it was busy) is kept: the new words go after it. Taken by renaming it
+    # first (the chat does the same): whoever renames it has it, so nothing is read twice or lost.
+    mine = f"{p['inbox']}.{os.getpid()}"
+    try:
+        os.rename(p["inbox"], mine)
+        with open(mine) as f:
             before = json.load(f)
         if isinstance(before, dict) and isinstance(before.get("text"), str) and before["text"].strip():
             text = before["text"].strip() + " " + text
     except (OSError, ValueError):
         pass
-    with open(p["inbox"] + ".tmp", "w") as f:
+    try:
+        os.unlink(mine)
+    except OSError:
+        pass
+    with open(mine + ".tmp", "w") as f:
         json.dump({"text": text, "lang": lang}, f)
-    os.replace(p["inbox"] + ".tmp", p["inbox"])
+    os.replace(mine + ".tmp", p["inbox"])
     try:
         os.kill(pid, signal.SIGUSR1)
     except OSError:

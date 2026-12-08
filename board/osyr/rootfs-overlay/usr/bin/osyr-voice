@@ -99,8 +99,9 @@ def main():
             notify.send("Voice", "The microphone could not be started (pw-record). /report sends the details.")
             return 1
         if not started:
-            # (one recording at a time: Super+Space and Super+Ctrl+Space together, or a press before the release)
-            outcome("ALREADY_RECORDING")
+            # (one recording at a time: Super+Space and Super+Ctrl+Space together, or a press before the release;
+            # or a quick tap whose release ran first: no recording left running)
+            outcome("RELEASED_FIRST" if ptt.LAST.get("tap") else "ALREADY_RECORDING")
             return 0
         first, spawn = ptt.LAST.get("first_s"), ptt.press_info().get("spawn_s")
         outcome("OK", ", ".join(x for x in (
@@ -158,7 +159,8 @@ def traced():
         return main()
     with trace.timed("voice " + cmd) as t:
         rc = main()
-        t.ok, t.code, t.detail = (OUTCOME["code"] in ("OK", "SHORT", "NOTHING_HEARD", "NOT_RECORDING", "ALREADY_RECORDING"),
+        t.ok, t.code, t.detail = (OUTCOME["code"] in ("OK", "SHORT", "NOTHING_HEARD", "NOT_RECORDING", "ALREADY_RECORDING",
+                                                     "RELEASED_FIRST"),
                                   OUTCOME["code"], OUTCOME["detail"])
     return rc
 

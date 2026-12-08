@@ -1969,13 +1969,21 @@ class TalkKey(Exception):
 
 
 def read_inbox():
+    # (renamed to a name of its own first: a push to talk delivering at this moment takes the inbox the same
+    # way, so its words are either in what is read here or in the next inbox, never in both nor lost)
+    mine = f"{voice.paths()['inbox']}.read-{os.getpid()}"
     try:
-        with open(voice.paths()["inbox"]) as f:
+        os.rename(voice.paths()["inbox"], mine)
+        with open(mine) as f:
             data = json.load(f)
-        os.unlink(voice.paths()["inbox"])
         return data.get("text", "").strip(), data.get("lang")
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return "", None
+    finally:
+        try:
+            os.unlink(mine)
+        except OSError:
+            pass
 
 
 def press_fields():
