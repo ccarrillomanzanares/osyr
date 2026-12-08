@@ -177,14 +177,19 @@ def notified():
 
 
 def keepers():
-    out = []
+    """This run's `osyr-voice serve` processes: found by their environment (this run's FAKE_LOG), not by
+    their command line, which osyr/procname.py rewrites to "<osyr-voice's path> serve" whenever that fits
+    in the original one (it did from ~/osyr, not from a longer worktree path)."""
+    out, mark = [], f"FAKE_LOG={FAKE_LOG}".encode()
     for d in os.listdir("/proc"):
         if d.isdigit():
             try:
                 argv = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
+                env = open(f"/proc/{d}/environ", "rb").read().split(b"\0")
             except OSError:
                 continue
-            if any(a.endswith(b"voice-wrapper.py") for a in argv) and b"serve" in argv:
+            if (b"serve" in argv and mark in env and os.path.basename(argv[0]) != b"sh"
+                    and not any(a.endswith(b"whisper-server") for a in argv)):
                 out.append(int(d))
     return out
 
