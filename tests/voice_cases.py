@@ -1652,10 +1652,14 @@ def ptt_cases():
         seen.clear()
         voice.transcribe_(wavs["short"], "auto")
         check("ptt-known-language-no-auto", len(seen) == 1 and seen[0][seen[0].index("-l") + 1] == "es", seen)
+        # none set: a short clip in the system's language (talk's policy), a long one detected
         voice.prefs = lambda: {}
         seen.clear()
         voice.transcribe_(wavs["short"], "auto")
-        check("ptt-unknown-language-auto", seen and seen[0][seen[0].index("-l") + 1] == "auto", seen)
+        check("ptt-unknown-language-system", seen and seen[0][seen[0].index("-l") + 1] == "es", seen)
+        seen.clear()
+        voice.transcribe_(wavs["long"], "auto")
+        check("ptt-unknown-language-long-auto", seen and seen[0][seen[0].index("-l") + 1] == "auto", seen)
     finally:
         voice.WHISPER, voice.model, voice.subprocess.run, voice.prefs, talk.load_speed = saved
 
