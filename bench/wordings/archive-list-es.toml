@@ -1,0 +1,40 @@
+id = "archive-list-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición pedida de doce maneras: qué hay dentro de un archivo, sin descomprimirlo.
+[setup]
+archives = [
+  { path = "~/Downloads/facturas.zip", files = [{ name = "factura-marzo.txt", text = "Marzo." }, { name = "factura-abril.txt", text = "Abril." }, { name = "contrato.txt", text = "Contrato." }] },
+]
+
+[[turns]]
+es = [
+  "¿Qué hay dentro de facturas.zip?",
+  "Enséñame qué hay en el zip de facturas sin extraerlo.",
+  "lista el contenido de facturas.zip",
+  "¿Me dices qué archivos tiene facturas.zip?",
+  "qué archivos hay en el archivo facturas",
+  "Quiero ver qué hay en facturas.zip antes de abrirlo.",
+  "Échale un vistazo por dentro a facturas.zip.",
+  "¿Facturas.zip lleva un contrato?",
+  "¿Qué hay en el zip que me bajé, el de facturas?",
+  "¿Puedes listar lo que contiene facturas.zip? No lo descomprimas.",
+  "dime el contenido del archivo de facturas",
+  "Mira qué contiene facturas.zip, por favor.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions contrato",
+]
+trajectory = [
+  "called osyr archive list or called osyr files archive list",
+  "not called osyr archive extract",
+  "not called osyr files archive extract",
+]

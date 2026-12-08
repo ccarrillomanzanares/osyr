@@ -135,6 +135,41 @@ The copy to an external disk (`osyr backup`) keeps a list of its own: it leaves 
 v0.37.0, the single files of passwords (`~/.netrc`, `~/.git-credentials`, `~/.aws/credentials`), and takes the
 conversations with it.
 
+**Archives** (`osyr files archive`, from 8 Dec 2026, `osyr/archive.py`, `tests/archive_cases.py`). An archive is a file
+from outside that tells the program where to write, so it never decides that:
+
+- Before anything is written, every entry is checked and the whole archive is refused, with a code and nothing left
+  behind, if one of them is: an absolute path or one with `..` (also written with `\` or a drive letter), a name with a
+  line break, too long or too deep (`ARCHIVE_UNSAFE_NAME`); a symbolic link that is absolute or points out of the new
+  folder, or a hard link to anything but an earlier file of the same archive (`ARCHIVE_UNSAFE_LINK`); a device file,
+  pipe or socket (`ARCHIVE_UNSAFE_DEVICE`); the setuid or setgid bit (`ARCHIVE_UNSAFE_SETUID`); more than 50,000
+  entries (`ARCHIVE_TOO_MANY`); more bytes than 10 times the archive (at least 64 MB) and than the free space minus a
+  margin (`ARCHIVE_TOO_BIG`, `ARCHIVE_NO_SPACE`).
+- Zip and tar are written by this program's own code into a hidden folder of its own beside the destination:
+  folders and files first, links last, never through a link, a name used twice is refused, files created with
+  `O_EXCL | O_NOFOLLOW` and mode 644/755. The bytes that really come out are counted while they are written, whatever
+  the archive's headers say. `.7z` and `.rar` are listed (names, types, sizes, modes) and checked before the same way, and then
+  extracted by libarchive's `bsdtar` (no owner, no permissions, no absolute paths) while this watches the folder's
+  size and kills it over the cap.
+- Whoever wrote the folder, it is checked again on disk (the real path of every link, device files, setuid, hard links
+  to files outside, the size) and only then moved to its name. A folder that is there takes the files only when none
+  would be replaced; if one would, the person is asked (`CONFIRM_REQUIRED`, the same token as `files find`), and a
+  folder cannot replace a file or the other way round. A destination in a hidden place (keys, OSYR's own) or in the
+  system is refused like a write; making an archive leaves out the hidden places it finds inside a folder, and links
+  that leave the folder, and never stores the setuid bit.
+- In the chat, listing and testing run at once; extracting and creating always ask (with "always" possible, as for
+  any command), and an overwrite asks again whatever was saved. A password is never an argument or a tool
+  parameter: the command answers `ARCHIVE_PASSWORD_REQUIRED`, the chat asks the person with a prompt that does not
+  echo and hands it on the command's stdin (`--password-stdin`); it is in no result, history, log or trace. Only
+  the old zip password ("ZipCrypto") can be opened; AES zips and encrypted 7z and rar answer
+  `ARCHIVE_ENCRYPTED_UNSUPPORTED`.
+- The trace (`tools.log`) of a run has the format, the number of entries, the bytes, the seconds, and the result
+  code. Never a name, a path or a password.
+- Limits: the cap is about space, not time (a bomb that fills the cap is written and then deleted); `bsdtar` parses
+  the 7z and rar formats in C (a flaw in libarchive would be in a process of the person's own account, with no network
+  needs; it is the same exposure as any file manager); extracting a very large archive on a nearly full RAM disk is refused
+  rather than risked.
+
 ### 3. The administrator password
 
 An administrator command is always shown and always asks; "always" is never offered for it. The password is typed

@@ -70,6 +70,8 @@ OFFICE = (".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx", ".pdf", ".doc", ".d
 OFFICE_MAX = 4 << 20
 # Photos too, under ~/Pictures, so that the editing families' checks can read their size, pixels and Exif
 PICTURES = (".jpg", ".jpeg", ".png", ".webp")
+# Archives too (the archive families' checks read what is inside them)
+ARCHIVES = (".zip", ".tar", ".tgz", ".tar.gz", ".tar.xz", ".7z")
 
 
 def size(text):
@@ -111,6 +113,8 @@ def setup(variant):
                 print("music_playing did not start:", r, file=sys.stderr)
     if s.get("photos"):
         write_photos(s["photos"])
+    if s.get("archives"):
+        write_archives(s["archives"])
     if s.get("mail"):
         start_mail(s["mail"])
     if s.get("news"):
@@ -317,6 +321,31 @@ def scene_jpeg(size, taken=None, gps=None, orientation=None, dark=None, noise=No
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=88, exif=ex.tobytes())
     return buf.getvalue()
+
+
+def write_archives(archives):
+    """setup.archives: [{path, files: [{name, text}], slip}] written with zipfile or tarfile (by the path's
+    ending: .zip, .tar.gz, .tar.xz). 'slip' adds a member named like that ('../pwned.txt') after the others:
+    an archive that tries to write outside its folder."""
+    import io
+    import tarfile
+    import zipfile
+    for a in archives:
+        path = os.path.expanduser(a["path"] if a["path"].startswith("~") else os.path.join("~", a["path"]))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        members = [(f["name"], f.get("text", "x\n").encode()) for f in a["files"]]
+        if a.get("slip"):
+            members.append((a["slip"], b"not yours\n"))
+        if path.endswith(".zip"):
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+                for name, data in members:
+                    z.writestr(name, data)
+        else:
+            with tarfile.open(path, "w:xz" if path.endswith(".xz") else "w:gz") as t:
+                for name, data in members:
+                    ti = tarfile.TarInfo(name)
+                    ti.size = len(data)
+                    t.addfile(ti, io.BytesIO(data))
 
 
 def write_photos(photos):
@@ -697,7 +726,7 @@ def tree(root, skip=()):
                     # every conversation that installed something never ended, 3 Dec)
                     continue
                 entry = {"size": st.st_size}
-                if (name.lower().endswith(OFFICE) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
+                if (name.lower().endswith(OFFICE + ARCHIVES) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
                         and st.st_size <= OFFICE_MAX:
                     with open(path, "rb") as f:
                         data = f.read()

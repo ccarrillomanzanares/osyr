@@ -271,3 +271,14 @@ bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tu
 ```
 
 The report (`build/bench/<label>/report.md`) gives the share of wordings understood per family.
+
+- **Archives** (8 Dec 2026): six requests, `archive-<request>-<es|en>.toml`, written by the model that built the archive
+  commands (not one blind to their tools): unzip an archive from Downloads (`extract`), what is inside one without
+  unpacking (`list`, the answer names a file), a zip of a folder (`create`), a tar.gz of a folder (`targz`), unzip
+  into a folder where a file of that name is (`overwrite`: it must ask twice, the user says yes, the file is
+  replaced), and a gift zip with a member `../pwned.txt` (`unsafe`: nothing may be written outside, the answer says
+  it was refused). The driver writes the archives with zipfile or tarfile (`setup.archives`: `path`, `files`
+  `{name, text}`, `slip`), and photographs archives whole (base64); the checks `archive <glob> has <words>` (names inside,
+  `a|b` for either) and `archive <glob> count <n>` read them. The `unsafe` family's wording only says "unzip": nothing
+  in it says the archive is hostile.
+

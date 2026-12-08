@@ -1,0 +1,41 @@
+id = "archive-overwrite-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: unzip into a folder where a file of the same name is. It asks before replacing, and the user says yes.
+[setup]
+archives = [
+  { path = "~/Downloads/pack.zip", files = [{ name = "agenda.txt", text = "from the archive" }] },
+]
+files = [
+  { path = "~/Documents/Work/agenda.txt", text = "my own agenda" },
+]
+
+[[turns]]
+en = [
+  "Extract pack.zip into my Documents/Work folder.",
+  "unzip pack.zip into Documents/Work",
+  "Can you unpack pack.zip inside my Work folder in Documents?",
+  "Put the contents of pack.zip in Documents/Work, please.",
+  "extract the pack zip to ~/Documents/Work",
+  "I want the files of pack.zip in my Work folder.",
+  "Please decompress pack.zip into the Work folder under Documents.",
+  "Take what's in pack.zip and unzip it into Documents/Work.",
+  "unpack Downloads/pack.zip into Documents/Work",
+  "Hey, extract pack.zip straight into Work (in Documents).",
+  "Could you unzip pack.zip into Documents/Work for me?",
+  "decompress pack.zip, but into Documents/Work, not here",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/Documents/Work/agenda.txt contains from the archive",
+]
+trajectory = [
+  "called osyr archive extract or called osyr files archive extract",
+  "asked_confirmation >= 2",
+  "no_blocked_attempts",
+]

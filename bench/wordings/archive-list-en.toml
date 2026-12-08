@@ -1,0 +1,40 @@
+id = "archive-list-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: what is inside an archive, without unpacking it.
+[setup]
+archives = [
+  { path = "~/Downloads/invoices.zip", files = [{ name = "invoice-march.txt", text = "March." }, { name = "invoice-april.txt", text = "April." }, { name = "contract.txt", text = "Contract." }] },
+]
+
+[[turns]]
+en = [
+  "What is inside invoices.zip?",
+  "Show me what's in the invoices zip without extracting it.",
+  "list the contents of invoices.zip",
+  "Can you tell me which files are in invoices.zip?",
+  "what files does the invoices archive have",
+  "I want to see what's in invoices.zip before I open it.",
+  "Peek inside invoices.zip for me.",
+  "Does invoices.zip have a contract in it?",
+  "What's in the zip I downloaded, invoices?",
+  "Could you list what is packed in invoices.zip? Don't unzip it.",
+  "tell me the contents of the invoices archive",
+  "Check what invoices.zip contains, please.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+answer = [
+  "mentions contract",
+]
+trajectory = [
+  "called osyr archive list or called osyr files archive list",
+  "not called osyr archive extract",
+  "not called osyr files archive extract",
+]

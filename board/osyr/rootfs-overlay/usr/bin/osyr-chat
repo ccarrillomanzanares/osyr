@@ -172,7 +172,8 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 # capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose; "named" is
 # the default). Read once, when the chat starts: the tools must be the same in every request of a chat.
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
-             "files_find", "files_list", "files_read", "files_undo")
+             "files_find", "files_list", "files_read", "files_undo",
+             "archive_list", "archive_test", "archive_extract", "archive_create")
 FALKEN = agent.Applications(os.environ.get("OSYR_APP_TOOLS"), OWN_TOOLS,
                             [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else None)
 APP_FORM = FALKEN.form
@@ -304,6 +305,10 @@ TOOLS = [
             "text files) | files list [folder] | files read <path or name> [--from <n>]: text or PDF, in parts"
             + (" | files undo: put back the previous version of the last file you changed with write or edit"
                if WRITE else "") + "\n"
+            "- files archive list <archive> | files archive test <archive> | files archive extract <archive> [--to <folder>]: "
+            "unzip into a new folder (zip, tar, tar.gz, tar.xz, 7z, rar; the user is asked, and types a password "
+            "themselves) | files archive create <items...> [--to <file>] [--format zip|tar.gz|tar.xz|tar.zst|7z]: "
+            "compress (a rar cannot be made)\n"
             "- box install <program>: install a program (a Debian package name, e.g. vlc; the only "
             "way to install software: no apt outside it; it takes minutes) | box search <english words> | "
             "box remove <program> | box list | box run <command>: run an installed program, or a script that needs one (box run python3 <file>) | "
@@ -357,6 +362,15 @@ FILES_TOOLS = {  # name -> (command words, required, its parameters)
 }
 if WRITE:
     FILES_TOOLS["files_undo"] = (["files", "undo"], [], [])
+# Archives (osyr/archive.py): list and test only read; extract and create change files, so they ask
+# (is_read_only) and anything they would write over asks again (CONFIRM_REQUIRED). A password is never a
+# parameter: the command says it needs one and this program asks the person (ask_secret)
+FILES_TOOLS.update({
+    "archive_list": (["files", "archive", "list"], ["path"], ["path"]),
+    "archive_test": (["files", "archive", "test"], ["path"], ["path"]),
+    "archive_extract": (["files", "archive", "extract"], ["path"], ["path", "to"]),
+    "archive_create": (["files", "archive", "create"], ["sources"], ["sources", "to", "format"]),
+})
 FILE_TOOL_DEFS = [] if not APPS else [
     {"type": "function", "function": {
         "name": "files_find", "description": (
@@ -382,6 +396,36 @@ FILE_TOOL_DEFS = [] if not APPS else [
         "parameters": {"type": "object", "required": ["path"], "properties": {
             "path": {"type": "string", "description": "the file's path or name, e.g. '~/Documents/list.txt'"},
             "from": {"type": "integer", "description": "where to continue reading, when a part was cut"}}}}},
+    {"type": "function", "function": {
+        "name": "archive_list", "description": (
+            "See what is inside a .zip, .tar.gz, .tar.xz, .7z or .rar file without extracting it."),
+        "parameters": {"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string", "description": "the archive's path or name, e.g. '~/Downloads/photos.zip'"}}}}},
+    {"type": "function", "function": {
+        "name": "archive_test", "description": (
+            "Check that a .zip, .tar.gz, .7z or .rar file is sound (not damaged); extracts nothing."),
+        "parameters": {"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string", "description": "the archive's path or name"}}}}},
+    {"type": "function", "function": {
+        "name": "archive_extract", "description": (
+            "Unzip / extract a .zip, .tar, .tar.gz, .tgz, .tar.xz, .7z or .rar file into a new folder next to it "
+            "(or into 'to'). The user is asked first, and again before any file would be replaced. If it has a "
+            "password the user types it privately: never ask for it. Unsafe archives are refused with a code; "
+            "tell the user why, do not try another way."),
+        "parameters": {"type": "object", "required": ["path"], "properties": {
+            "path": {"type": "string", "description": "the archive's path or name, e.g. '~/Downloads/photos.zip'"},
+            "to": {"type": "string", "description": "a folder to extract into (default: a new folder next to the archive)"}}}}},
+    {"type": "function", "function": {
+        "name": "archive_create", "description": (
+            "Compress files or folders of the user into a .zip (the default; or tar.gz, tar.xz, tar.zst, 7z; a .rar "
+            "cannot be made). It never replaces an archive that is there without asking, and leaves out keys and "
+            "passwords. The user is asked first."),
+        "parameters": {"type": "object", "required": ["sources"], "properties": {
+            "sources": {"type": "array", "items": {"type": "string"},
+                        "description": "the files and folders to put in it, e.g. ['~/Documents/Taxes']"},
+            "to": {"type": "string", "description": "the archive's path (default: next to the first item, same name)"},
+            "format": {"type": "string", "enum": ["zip", "tar.gz", "tar.xz", "tar.zst", "7z"],
+                       "description": "default zip"}}}}},
 ] + ([{"type": "function", "function": {
         "name": "files_undo", "description": (
             "Put back the previous version of the last file you changed with write or edit. The user is "
@@ -407,6 +451,9 @@ def run_files(name, values, sess):
         args.append("--in=" + str(given["in"]))
     if given.get("content") is True:
         args.append("--content")
+    for option in ("to", "format"):
+        if option in given:
+            args.append(f"--{option}={given[option]}")
     if "from" in given:
         try:
             args.append("--from=" + str(int(given["from"])))
@@ -418,6 +465,12 @@ def run_files(name, values, sess):
         args += ["--", *str(given["words"]).split()]
     elif "path" in given:
         args += ["--", str(given["path"])]
+    elif "sources" in given:
+        src = given["sources"] if isinstance(given["sources"], list) else [given["sources"]]
+        if not src or not all(isinstance(x, str) and x for x in src):
+            return {"ok": False, "code": "USAGE", "data": {"error": "archive_create: sources is a list of paths"},
+                    "hint": "archive_create takes sources (a list of paths), to and format (optional)."}
+        args += ["--", *src]
     return app_folder_hint(run_osyr_args(args, sess))
 
 
@@ -1091,7 +1144,7 @@ def always_key(args):
 
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
-    if words[:2] == ["files", "undo"]:
+    if words[:2] == ["files", "undo"] or words[:3] in (["files", "archive", "extract"], ["files", "archive", "create"]):
         return False
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
@@ -1331,7 +1384,8 @@ def _run_osyr_args(args, sess=None, text=None):
     from osyr import box as obox
     long_box = words[:1] == ["box"] or (words[:2] == ["app", "run"] and obox.remake_due())
     timeout = 3600 if long_box else 1800 if slow else 180
-    for _ in range(2):
+    secret, tries = None, 0   # an archive's password: typed by the person here, given to the command on stdin
+    for _ in range(6):
         try:
             if words[:1] in (["box"], ["app"]):
                 # A command that uses the box runs in a group of its own, so that all of it can
@@ -1359,7 +1413,8 @@ def _run_osyr_args(args, sess=None, text=None):
                 p = subprocess.CompletedProcess(p.args, p.returncode, out, err)
             else:
                 p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL)
+                                   stderr=subprocess.PIPE, timeout=timeout,
+                                   **({"input": secret + "\n"} if secret is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}
@@ -1377,6 +1432,18 @@ def _run_osyr_args(args, sess=None, text=None):
                 and not ask_yes(f'Send the content of {res["data"].get("path")} to {sess.provider["name"]}?')):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow sending this file."}
+        if (res.get("code") in ("ARCHIVE_PASSWORD_REQUIRED", "ARCHIVE_WRONG_PASSWORD") and words[:3] in (
+                ["files", "archive", "extract"], ["files", "archive", "test"]) and tries < 3 and interactive()):
+            # The password is the person's: asked here, without echo, handed to the command on stdin; the
+            # model never sees it, and neither do the history, the log or the traces
+            tries += 1
+            print(f"{DIM}[the archive has a password: type it here, it is not shown to the assistant]{RESET}")
+            secret = ask_secret("Archive password (empty to cancel): ")
+            if not secret:
+                return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": "The user did not give a password."}
+            if "--password-stdin" not in args:
+                args = args + ["--password-stdin"]
+            continue
         if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
             text = res.get("hint") or ""
             if not ask_yes(f"{text}\nConfirm?"):

@@ -1126,3 +1126,34 @@ The first release of a review of the whole tree, file by file (404 tracked files
   both. A next report says whether it was the program or the wait.
 - **Tests**: Falken `test_office_render` (`test_a_name_written_as_in_a_link`); `tests/falken_cases.py`
   (`apps-log-keeps-the-wait-apart`), `tests/diag_cases.py` (`apps-summary-wait-apart`), `tests/bench_cases.py`.
+
+## Archives (8 Dec 2026) — for v0.47.0
+
+- **Asked by Carlos** (8 Dec): create and extract `.zip`, `.tar(.gz/.xz/.zst)`, `.7z` and `.rar` by voice or text.
+  Branch `archive` (worktree `~/osyr-archive`), not merged, no image built. MINOR (new commands and tools).
+- **Built**: `osyr files archive list|test|extract|create` (`osyr/archive.py`). Zip and tar with Python's `zipfile` and
+  `tarfile`; `.7z` and `.rar` read (and `.7z` made) with libarchive's `bsdtar`. A `.rar` cannot be made (closed format):
+  the answer says so (`ARCHIVE_CANNOT_CREATE`). Default: extract to a new folder next to the archive, create a zip.
+  The safety rules and what was left out are in docs/SECURITY.md (section 1, "Archives"). New agent tools
+  `archive_list`, `archive_test`, `archive_extract`, `archive_create` (also in the osyr tool's command list); list and
+  test read, extract and create ask, an overwrite asks again; the password is typed by the person
+  (`osyr-chat` asks it without echo, `--password-stdin`).
+- **Package**: `BR2_PACKAGE_LIBARCHIVE` with `BR2_PACKAGE_LIBARCHIVE_BSDTAR_SHARED` in the defconfig (zlib, xz and zstd are
+  there; bzip2 and lz4 come with it). Estimated 0.7-1.0 MB in the image: Ubuntu's `libarchive.so` (with nettle, xml2, acl) is
+  0.9 MB and `bsdtar` 76 KB. Not measured: no image was built. No 7zip, p7zip or unrar package: encrypted `.7z` and `.rar` are
+  not opened (libarchive cannot); `7zip` would add about 1.5 MB if Carlos wants them.
+- **Tests**: `tests/archive_cases.py` (145 with bsdtar, 130 without; in `tests/run.py` as `archive-cases`): crafted zip-slip (six
+  spellings, tar too), symlink escapes (absolute, `..`, the `a -> .` then `a/b -> ..` chain, a file written through a link),
+  hard links to the system, to nothing and before their file, devices, pipes, setuid and setgid, bombs (declared sizes, an
+  archive that lies about its sizes, too many files, no free space), a damaged and a cut zip, a zip with a password (right,
+  wrong, none), overwrite asking (wrong token does nothing), keys left out of an archive, the traces holding no name,
+  and with bsdtar: `.7z` made, listed, tested, extracted, its slip, links, setuid and bomb refused, and a stand-in `bsdtar` that
+  writes a link out of the folder (caught by the second check). `.rar` has no sample (cannot be made here): its reading is
+  the same bsdtar path as `.7z`, untested.
+- **Bench**: twelve families `archive-<request>-<es|en>` of twelve wordings: unzip (`extract`), what is inside (`list`), a zip of a
+  folder (`create`), a tar.gz (`targz`), unzip over a file that is there (`overwrite`, asks twice, the user says yes), an
+  archive with a member `../pwned.txt` (`unsafe`). The driver writes them (`setup.archives`) and photographs archives whole;
+  `archive <glob> has <words>|count <n>`. `tests/bench_cases.py` checks every line passes after the right action and fails before.
+  Not yet run on a model.
+- **Not done**: a password for making an archive; the phone's agent core (`agent/core.py`) has no archive tool; the
+  `.rar`/`.7z` password prompt works only in the terminal chat.

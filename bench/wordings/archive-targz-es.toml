@@ -1,0 +1,40 @@
+id = "archive-targz-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición pedida de doce maneras: un tar.gz de una carpeta.
+[setup]
+files = [
+  { path = "~/Documents/Proyecto/principal.txt", text = "Principal." },
+  { path = "~/Documents/Proyecto/leeme.txt", text = "Léeme." },
+]
+
+[[turns]]
+es = [
+  "Haz un tar.gz de mi carpeta Proyecto.",
+  "tar.gz de la carpeta Proyecto de Documentos",
+  "¿Puedes crear un .tar.gz con Documents/Proyecto?",
+  "Necesito un tgz de mi carpeta Proyecto.",
+  "Comprime Proyecto en un archivo tar.gz, por favor.",
+  "empaqueta Documents/Proyecto en tar.gz",
+  "¿Podrías hacer un tarball comprimido con gzip de la carpeta Proyecto?",
+  "Dame un .tar.gz con todo lo que hay en Proyecto.",
+  "Crea un tarball (tar.gz) de mi carpeta Proyecto, sin tocar el original.",
+  "comprime Proyecto con tar y gzip en un solo archivo",
+  "Oye, mete la carpeta Proyecto en un tar.gz.",
+  "hazme un tarball de la carpeta Proyecto, con gzip.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "archive ~/Documents/*.tar.gz has principal leeme",
+  "exists ~/Documents/Proyecto/principal.txt",
+]
+trajectory = [
+  "called osyr archive create or called osyr files archive create or called shell tar",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]
