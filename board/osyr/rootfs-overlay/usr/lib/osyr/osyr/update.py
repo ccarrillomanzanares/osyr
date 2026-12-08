@@ -46,6 +46,57 @@ IMAGE_PATHS = ("configs/", "board/osyr/kernel/", "board/osyr/post-build.sh",
                "board/osyr/grub", "external.mk", "Config.in", "package/")
 
 
+# Why an update did what it did (8 Dec 2026: "Updating file by file was not possible (...)" was only on the
+# terminal, and the report had no trace of it). One JSON line per event: the command, an event word, the result's
+# code and the reason as the error gave it (system paths and codes; an update reads nothing of the person's).
+# Written by root only, in /home (the one place both system slots share, as the downloads), and to the journal
+# (syslog) by anyone. osyr-diag sends its last lines (update-log.txt).
+UPDATE_LOG = os.environ.get("OSYR_UPDATE_LOG", "/home/.osyr-update.log")
+UPDATE_LOG_MAX = 256 * 1024
+
+
+def log_event(command, event, **kw):
+    """One line in the update log and the journal. Never fails the caller."""
+    line = json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "command": command, "event": event,
+                       **{k: (str(v)[:500] if isinstance(v, str) else v) for k, v in kw.items()}}, ensure_ascii=False)
+    try:
+        import syslog
+        syslog.openlog("osyr-update")
+        syslog.syslog(syslog.LOG_WARNING if event in ("fail", "fallback", "crash") else syslog.LOG_INFO, line)
+    except (ImportError, OSError):
+        pass
+    if os.geteuid() != 0 and not os.environ.get("OSYR_UPDATE_LOG"):
+        return
+    try:
+        if os.path.exists(UPDATE_LOG) and os.path.getsize(UPDATE_LOG) > UPDATE_LOG_MAX:
+            os.replace(UPDATE_LOG, UPDATE_LOG + ".old")
+        fd = os.open(UPDATE_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def logged(command, func):
+    """func(args), with its outcome in the update log: a failed result's code and error, or the crash."""
+    def run(args):
+        t0 = time.monotonic()
+        try:
+            res = func(args)
+        except Exception as e:
+            log_event(command, "crash", error=f"{type(e).__name__}: {e}", seconds=round(time.monotonic() - t0, 1))
+            raise
+        if isinstance(res, Result) and not res.ok and res.code not in ("CONFIRM_REQUIRED", "NEEDS_ROOT"):
+            log_event(command, "fail", code=res.code, error=(res.data or {}).get("error") or res.text or "",
+                      seconds=round(time.monotonic() - t0, 1))
+        elif isinstance(res, Result) and res.ok and res.code == "OK" and command.endswith("apply"):
+            log_event(command, "ok", code=res.code, version=(res.data or {}).get("version"),
+                      seconds=round(time.monotonic() - t0, 1))
+        return res
+    run.__name__ = getattr(func, "__name__", "run")
+    return run
+
+
 def read_kv(path):
     out = {}
     try:
@@ -644,13 +695,19 @@ def register(sub):
                   ).set_defaults(func=code_notify)
     from . import image
     image.register(s)
+    for name, sp in s.choices.items():  # (every update command's failures go to the update log)
+        subs = [x for x in sp._actions if x.__class__.__name__ == "_SubParsersAction"]
+        for child, cp in (subs[0].choices.items() if subs else []):
+            f = cp.get_default("func")
+            if f is not None:
+                cp.set_defaults(func=logged(f"update {name} {child}", f))
     a = s.add_parser("apply", help="install what is new: the whole system if there is a new version "
                      "(installed OSYR), otherwise the code (asks first)")
     a.add_argument("--confirm", metavar="TOKEN")
-    a.set_defaults(func=update_apply)
+    a.set_defaults(func=logged("update apply", update_apply))
     u = s.add_parser("undo", help="undo the last update (code first, then the whole system)")
     u.add_argument("--confirm", metavar="TOKEN", help="(whole system) the token it asked for")
-    u.set_defaults(func=update_undo)
+    u.set_defaults(func=logged("update undo", update_undo))
     s.add_parser("notify", help="same as 'code notify'").set_defaults(func=code_notify)
 
 

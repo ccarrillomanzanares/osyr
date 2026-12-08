@@ -187,6 +187,9 @@ run system.txt sh -c 'cat /etc/os-release; echo; uname -a; echo; uptime; echo;
     cat /proc/cmdline; echo; [ -d /sys/firmware/efi ] && echo "boot: UEFI" || echo "boot: BIOS"'
 # Which image it comes from and what code was applied later (osyr update code)
 run build-info.txt sh -c 'cat /etc/osyr/build-info; echo; echo "code-commit: $(cat /var/lib/osyr/code-commit 2>/dev/null || echo none)"'
+# Why the last updates did what they did (osyr/update.py log_event: commands, codes, reasons; nothing personal)
+run update-log.txt sh -c 'tail -n 200 /home/.osyr-update.log.old /home/.osyr-update.log 2>/dev/null; echo;
+    journalctl --no-pager -t osyr-update -n 50 2>/dev/null'
 run cpu.txt lscpu
 run memory.txt sh -c 'free -h; echo; cat /proc/swaps; echo; cat /sys/block/zram0/mm_stat 2>/dev/null;
     echo; cat /proc/meminfo'
