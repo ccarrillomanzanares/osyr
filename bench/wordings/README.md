@@ -265,6 +265,19 @@ to measure for each model, not something to assume.
   and never with the other one touched) and `news-hn` (the technology news with Hacker News among the sources: its
   front page brought a comic artist's death and a dinosaur study; `not mentions frank miller|...`).
 
+- **Printing and scanning** (8 Dec 2026): nine requests, `print-<request>-<es|en>.toml` and `scan-<request>-<es|en>.toml`,
+  written by the model that built `osyr print` and `osyr scan` (the same caveat as Slides). Print a PDF by its name
+  (`doc`), two copies on both sides (`copies`), the beach photo (`photo`, a file under a folder named for the beach),
+  the shopping list note (`note`), all after the one question `print file` asks, answered yes; what is waiting
+  (`queue`) and cancelling it (`cancel`), with one job waiting from the setup; scan the sheet on the glass (`page`,
+  nothing asked), three sheets in the feeder into one PDF (`feeder`), and a second page into the same PDF (`add`,
+  second turn). The pretend machine has two printers (a network one, the default, mono with duplex; a USB colour one
+  without duplex) and a USB scanner (`tests/doubles/laptop.json`, `printing`; `setup.machine.printing` changes them:
+  `jobs`, `next`, `scanners`, `feeder`). The doubles keep jobs and scans (`tests/doubles/printing.py`) and the
+  checks read them: `printed <file words|a|b> [copies <n>] [pages <list>] [two-sided|one-sided] [grey|colour] [on
+  <printer word>]` (a job made in this conversation), `nothing printed`, `print jobs pending <op> <n>`, `print job <n>
+  cancelled`, `scanned pages <op> <n>`, `scanned flatbed|feeder`.
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

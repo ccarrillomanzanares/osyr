@@ -1250,8 +1250,74 @@ def photo_state(run, line):
     return False
 
 
+PRINT_CHECK = re.compile(r"printed (.+?)((?: (?:copies \d+|pages \S+|two-sided|one-sided|grey|colour|on \S+))*)")
+
+
+def print_state(run, line):
+    """osyr print and osyr scan, as the doubles keep them (tests/doubles/printing.py):
+      printed <file words|a|b> [copies <n>] [pages <list>] [two-sided|one-sided] [grey|colour] [on <printer word>]
+          a job made in this conversation for a file whose name has the words (still waiting or cancelled)
+      nothing printed                     no job made in this conversation
+      print jobs pending <op> <n>         jobs still waiting to print
+      print job <n> cancelled             the job of that number (its id's end) was cancelled
+      scanned pages <op> <n>              sheets scanned in this conversation
+      scanned <flatbed|feeder>            one scan at least from that source"""
+    after = run.after.get("machine", {}).get("printing", {})
+    before = run.before.get("machine", {}).get("printing", {})
+    old = {j["id"] for j in before.get("jobs", [])}
+    new = [j for j in after.get("jobs", []) if j["id"] not in old]
+    if line == "nothing printed":
+        return not new
+    m = re.fullmatch(r"print jobs pending ([<>=!]=?|==) (\d+)", line)
+    if m:
+        return compare(sum(j.get("state") == "pending" for j in after.get("jobs", [])), m[1], int(m[2]))
+    m = re.fullmatch(r"print job (\d+) cancelled", line)
+    if m:
+        return any(j["id"].rpartition("-")[2] == m[1] and j.get("state") == "cancelled" for j in after.get("jobs", []))
+    scans = after.get("scans", [])[len(before.get("scans", [])):]
+    m = re.fullmatch(r"scanned pages ([<>=!]=?|==) (\d+)", line)
+    if m:
+        return compare(sum(x.get("pages", 0) for x in scans), m[1], int(m[2]))
+    if line in ("scanned flatbed", "scanned feeder"):
+        return any((x.get("source") == "ADF") == (line == "scanned feeder") for x in scans)
+    m = PRINT_CHECK.fullmatch(line)
+    if not m:
+        raise BadAssertion(f"state: {line}")
+    words, extra = alternatives(m[1]), m[2].split()
+    for j in new:
+        if not any(t in fold(j.get("file", "")) for t in words):
+            continue
+        ok, i = True, 0
+        while i < len(extra):
+            k = extra[i]
+            if k in ("copies", "pages", "on"):
+                v = extra[i + 1]
+                i += 2
+                if k == "copies":
+                    ok &= int(j.get("copies") or 1) == int(v)
+                elif k == "pages":
+                    ok &= (j.get("pages") or "").replace(" ", "") == v
+                else:
+                    ok &= fold(v) in fold(j.get("printer", ""))
+                continue
+            i += 1
+            if k == "two-sided":
+                ok &= (j.get("sides") or "").startswith("two-sided")
+            elif k == "one-sided":
+                ok &= (j.get("sides") or "one-sided") == "one-sided"
+            elif k == "grey":
+                ok &= j.get("color") == "monochrome"
+            elif k == "colour":
+                ok &= j.get("color") in (None, "color")
+        if ok:
+            return True
+    return False
+
+
 def state(run, line):
     w = line.split()
+    if w[0] in ("printed", "print", "scanned") or line == "nothing printed":
+        return print_state(run, line)
     if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
         return diagram_state(run, line)
     if w[0] == "photo" or w[:2] == ["no", "photo"]:

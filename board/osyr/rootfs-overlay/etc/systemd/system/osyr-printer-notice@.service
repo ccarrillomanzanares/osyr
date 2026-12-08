@@ -1,0 +1,7 @@
+# OSYR — a notice when a USB printer is plugged in (90-osyr-printers.rules)
+[Unit]
+Description=OSYR: notice for USB printer %I
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-printer-notice %I

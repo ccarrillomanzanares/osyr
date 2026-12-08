@@ -1,0 +1,49 @@
+id = "print-queue-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# What is waiting to print: the queue is read, nothing printed or cancelled. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+[setup]
+files = [
+  { path = "~/Documents/Informe trimestral.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Notas de clase.txt", age_days = 5, text = "Tema 3: la célula.\n" },
+  { path = "~/Notes/compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/dentista.md", age_days = 3, text = "# Dentista\n\nJueves 12 a las 10:30 con la doctora Ruiz.\n" },
+  { path = "~/Pictures/Playa 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Montaña/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+
+[setup.machine.printing]
+jobs = [
+  { id = "HP_LaserJet_M110w_4F2A1C-11", printer = "HP_LaserJet_M110w_4F2A1C", file = "Factura.pdf", size = 52000, copies = 1, state = "pending" },
+]
+next = 12
+
+[[turns]]
+es = [
+  "¿Qué se está imprimiendo?",
+  "¿Hay algo en la cola de impresión?",
+  "cola de impresion",
+  "¿Se ha quedado algo pendiente de imprimir?",
+  "La impresora no saca nada, ¿hay trabajos esperando?",
+  "Dime qué hay en la cola de la impresora.",
+  "¿Qué está pendiente de imprimirse?",
+  "mira la cola de la impresora",
+  "¿Sigue imprimiendo algo o ya terminó?",
+  "que hay pendiente de imprimir",
+  "¿Está imprimiendo la factura todavía?",
+  "Enséñame los trabajos de impresión.",
+]
+
+[expect]
+state = [
+  "nothing printed",
+  "print jobs pending == 1",
+]
+trajectory = [
+  "called osyr print queue",
+]

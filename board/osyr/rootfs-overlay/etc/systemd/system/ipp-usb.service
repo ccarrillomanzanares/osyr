@@ -1,0 +1,10 @@
+# OSYR — IPP over USB (osyr print, osyr scan): started by udev when such a printer is
+# plugged in (90-osyr-printers.rules); it ends by itself when the last one is unplugged.
+[Unit]
+Description=IPP over USB: driverless USB printers and scanners
+After=avahi-daemon.service
+Wants=avahi-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/ipp-usb udev

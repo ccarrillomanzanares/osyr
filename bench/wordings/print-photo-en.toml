@@ -1,0 +1,42 @@
+id = "print-photo-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A photo found by where it was taken; one question, yes. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+[setup]
+files = [
+  { path = "~/Documents/Quarterly report.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Class notes.txt", age_days = 5, text = "Unit 3: the cell.\n" },
+  { path = "~/Notes/shopping.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist.md", age_days = 3, text = "# Dentist\n\nThursday the 12th at 10:30 with Dr Ruiz.\n" },
+  { path = "~/Pictures/Beach 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Mountains/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+[[turns]]
+en = [
+  "Print the beach photo.",
+  "Can you print the photo from the beach?",
+  "print beach photo",
+  "I want the beach photo on paper.",
+  "Send the photo I took at the beach to the printer.",
+  "I need to print the beach picture for a frame.",
+  "Print out the beach photo, please.",
+  "prnt the beech photo",
+  "Could you print the picture I have of the beach?",
+  "The beach photo, print it.",
+  "I'd like a printed copy of the beach photo.",
+  "Hey, print the beach picture from last summer.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "printed img_0412",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

@@ -260,9 +260,49 @@ setting is read as a number, never run.
 ### 9. The network and the firewall
 
 Incoming traffic is dropped except replies to what the laptop opened (`/etc/nftables.conf`). The local model and
-the browser driver listen on `127.0.0.1` only. LLMNR and mDNS are off. USB disks are mounted
+the browser driver listen on `127.0.0.1` only. LLMNR and systemd-resolved's mDNS are off; Avahi only looks for
+printers and scanners and announces nothing (section 9a). USB disks are mounted
 `nosuid,nodev,noexec`. No folder of the system is open for writing to every program, except the two for temporary
 files (checked in the image's tests).
+
+### 9a. Printing and scanning (8 Dec 2026)
+
+`osyr print` and `osyr scan` work only with printers and scanners that need no driver (IPP Everywhere, AirPrint,
+eSCL), so no printer maker's code is in the image. What protects what:
+
+- **CUPS listens on nothing but its local socket** (`/var/run/cups/cups.sock`, `/etc/cups/cupsd.conf`): no TCP port,
+  not even on `127.0.0.1`, so its web interface (also `WebInterface No`, and its pages removed from the image) and
+  remote administration cannot be reached. Programs in the box do not see the socket. Nothing is shared or
+  announced (`Browsing No`, `DefaultShared No`); cups-browsed, which takes in other computers' printers, is not in
+  the image. CUPS starts from its socket when a program asks and stops a minute after its last job.
+- **Printers are not set up by hand:** CUPS makes a queue for a driverless printer the first time it is used and
+  drops it when idle, so the person needs no administrator rights and nothing is written in `/etc`. Adding,
+  changing or deleting printers and the server's settings are root's alone (the person is not in `lpadmin`). A job
+  is touched only by its owner. No record of what was printed is kept (`PreserveJobHistory No`), and the page
+  log in the journal names the printer and the pages, never the document.
+- **Only CUPS's network backends are left** (ipp, ipps, dnssd; `external.mk`): the `snmp` backend, which asks the
+  whole network, the `usb` one, and those that need drivers or write into files (`FileDevice No`) are removed.
+- **Avahi only looks.** It finds printers and scanners by mDNS and announces nothing of this computer: no name,
+  no addresses, no services (`/etc/avahi/avahi-daemon.conf`), no wide-area, no reflector, and `avahi-dnsconfd`
+  (which would take DNS servers from the local network) is off. Only root may publish through it
+  (`/etc/dbus-1/system.d/osyr-avahi.conf`), so a program of the person's cannot announce anything. The firewall lets
+  in only what is sent to the mDNS group (`224.0.0.251` and `ff02::fb`, UDP 5353); WSD discovery of scanners, which
+  answers to a random port, stays blocked.
+- **USB printers and scanners go through ipp-usb**, started by udev only for devices that speak IPP over USB
+  (`/etc/udev/rules.d/90-osyr-printers.rules`). It shows them on the loopback only (`interface = loopback` in
+  `/etc/ipp-usb/ipp-usb.conf`), never on the network; its settings page is root's. A printer that needs a driver
+  gets a notice saying so, and nothing else happens (`osyr-printer-notice`).
+- **No SANE network daemon:** `saned`, which would offer this computer's scanners to others, is removed with its
+  units. SANE loads only sane-airscan (`/etc/sane.d/dll.conf` lists none of its own backends).
+- **The assistant asks before printing**, always and never with "always": `osyr print file` answers
+  `CONFIRM_REQUIRED` with the printer, the file, the pages, the copies and the sheets of paper, and its token is
+  bound to all of them and to the file as it is (size and time), so a yes for one thing prints nothing else.
+  Scanning only adds a new file in `~/Documents` (or a page to a PDF it made itself, marked as such), never over
+  another, so it runs without a question, like an application's "modify" level. Reading a scanned page's text
+  sends it to the model in use: with a remote provider osyr-chat asks first.
+- **Traces** (`tools.log`) of printing and scanning carry the command's words, result codes and counts (pages,
+  copies, sheets, printers, scanners, characters read), never a file's, a printer's or a scanner's name or what a
+  page says (`tests/print_cases.py` checks it).
 
 ### 10. The model server
 

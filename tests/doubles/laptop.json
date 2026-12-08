@@ -233,5 +233,41 @@
   "devices/system/cpu/online": "0-3",
   "devices/system/cpu/possible": "0-3",
   "devices/system/cpu/present": "0-3"
+ },
+ "printing": {
+  "printers": [
+   {
+    "name": "HP_LaserJet_M110w_4F2A1C",
+    "model": "HP LaserJet M110w",
+    "uri": "ipp://HP-LaserJet-M110w.local:631/ipp/print",
+    "color": false,
+    "duplex": true,
+    "state": 3,
+    "reasons": "none"
+   },
+   {
+    "name": "EPSON_ET_2850_Series_USB",
+    "info": "EPSON ET-2850 Series (USB)",
+    "model": "EPSON ET-2850 Series",
+    "uri": "ipp://localhost:60000/ipp/print",
+    "color": true,
+    "duplex": false,
+    "state": 3,
+    "reasons": "none"
+   }
+  ],
+  "default": "HP_LaserJet_M110w_4F2A1C",
+  "jobs": [],
+  "next": 12,
+  "scanners": [
+   {
+    "device": "airscan:e0:EPSON ET-2850 Series (USB)",
+    "vendor": "EPSON",
+    "model": "ET-2850 Series (USB)",
+    "feeder": false
+   }
+  ],
+  "feeder": 0,
+  "scans": []
  }
 }

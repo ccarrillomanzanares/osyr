@@ -1781,6 +1781,23 @@ cd /
 rm -rf /tmp/plant2
 sudo -k
 
+# --- [print] Printing and scanning: CUPS only on its socket, Avahi announcing nothing, no saned (SECURITY 9a) ----
+check print-tools sh -c 'command -v lp && command -v lpstat && command -v scanimage && test -x /usr/sbin/ipp-usb'
+lpstat -e >/dev/null 2>&1   # (wakes CUPS from its socket)
+sleep 2
+ss -ltn 2>/dev/null | grep -q ':631\b' && fail cups-no-port "CUPS listens on TCP 631" || pass cups-no-port
+[ -S /var/run/cups/cups.sock ] && pass cups-socket || fail cups-socket "no /var/run/cups/cups.sock"
+r=$(osyr print list --json 2>/dev/null)
+echo "$r" | grep -q '"code": "PRINT_NO_PRINTER"\|"code": "OK"' && pass print-list || fail print-list "$r"
+grep -q '^publish-addresses=no' /etc/avahi/avahi-daemon.conf && grep -q '^publish-workstation=no' /etc/avahi/avahi-daemon.conf \
+    && pass avahi-quiet || fail avahi-quiet "avahi-daemon.conf announces"
+systemctl is-active -q avahi-daemon && pass avahi-running || fail avahi-running "$(systemctl is-active avahi-daemon)"
+systemctl is-enabled -q avahi-dnsconfd 2>/dev/null && fail avahi-dnsconfd "enabled" || pass avahi-dnsconfd
+[ ! -e /usr/sbin/saned ] && [ ! -e /usr/sbin/cups-browsed ] && [ ! -e /usr/lib/cups/backend/snmp ] \
+    && pass print-no-daemons || fail print-no-daemons "saned, cups-browsed or the snmp backend is in the image"
+r=$(osyr scan list --json 2>/dev/null)
+echo "$r" | grep -q '"code": "SCAN_NO_SCANNER"\|"code": "OK"' && pass scan-list || fail scan-list "$r"
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

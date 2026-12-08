@@ -315,6 +315,10 @@ TOOLS = [
             "something in OSYR | doc changes [vX.Y.Z]: which OSYR version this is and what it brought\n"
             "- memory list: what you remember about the user | memory forget <n|all> | "
             "memory chats [words]: earlier conversations, newest first | memory chat <n>: read one\n"
+            "- print list: printers | print file <path, file name or note title> [--printer <name>] [--copies <n>] "
+            "[--pages 1-3] [--grey] [--duplex]: OSYR asks the user first | print queue | print cancel <job|all>\n"
+            "- scan page [--name <name>] [--format png] [--feeder]: scan the paper on the scanner into a new PDF in "
+            "Documents | scan add <pdf>: one more page into it | scan read <file>: its text\n"
             "- web open <address or search words>: open it in the browser and read it | web read [--more] | "
             "web go <n>: follow link n | web click <n>: press button n | web fill <n> <text>: type into field n "
             "(never passwords or card numbers: the user types those) | web back | web status | web close"),
@@ -473,7 +477,13 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
-             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
+             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close"),
+             ("print", "list"), ("print", "queue"), ("scan", "list")]
+# Not asked with the usual "Run ...?" (8 Dec 2026): 'print file' asks its own question, with the printer,
+# the pages and the paper (CONFIRM_REQUIRED, never an "always": printing spends paper); scanning only
+# adds a new file in ~/Documents, or a page to a PDF it made itself (the "modify" level of the agent's
+# applications); 'scan read' only reads, and asks below when the page would go to a remote provider.
+UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
@@ -1299,7 +1309,12 @@ def _run_osyr_args(args, sess=None, text=None):
         if refusal:
             return refusal
     # Typing into a program asks its own question (what, where), never "always", and only once
-    if not typing and not is_read_only(args):
+    if (sess and not sess.provider["local"] and words_of(args)[:2] == ["scan", "read"]
+            and not ask_yes(f'Send the scanned page to {sess.provider["name"]} so that it reads its text?')):
+        return {"ok": False, "code": "USER_DECLINED", "data": {},
+                "hint": "The user did not allow sending the scanned page."}
+    unasked = any(tuple(words_of(args)[:len(u)]) == u for u in UNASKED)
+    if not typing and not unasked and not is_read_only(args):
         key = always_key(args)
         undoing = edits.last() if key == "files undo" else None
         if key == "files undo":
