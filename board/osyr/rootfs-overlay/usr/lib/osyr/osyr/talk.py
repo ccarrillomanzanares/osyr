@@ -1039,6 +1039,22 @@ def stt_threads(cpus=None):
     return max(1, min(4, cpus - 1))
 
 
+# The echo canceller's niceness: the same as PipeWire's own (-11; @audio may lower it that far, limits.d/osyr-audio.conf
+# and the user services' LimitNICE). At 0 it took 50% of a CPU on the laptop and its buffers ran dry: the voice
+# went "tick, tick, tack" (8 Dec 2026). Never realtime.
+AEC_NICE = -11
+
+
+def _aec_child():
+    """preexec_fn for the echo canceller: dies with the chat (SIGTERM) and runs at PipeWire's priority. If the
+    niceness cannot be set it runs as it is (the parent sees it and traces aec_nice_failed)."""
+    _die_with_parent()
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, AEC_NICE)
+    except OSError:
+        pass
+
+
 def _whisper_child():
     """preexec_fn for whisper-server: dies with the chat (SIGKILL) and runs at a lower priority."""
     _kill_with_parent()
@@ -1586,7 +1602,7 @@ class EchoCancel:
         try:
             # (its own session: Ctrl+C in the chat killed it, and the mode went off "echo canceller")
             self.proc = subprocess.Popen(["pipewire", "-c", self.conf_for(source)], stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_die_with_parent,
+                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_aec_child,
                                          start_new_session=True)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
@@ -1594,6 +1610,7 @@ class EchoCancel:
         finally:
             if err is not subprocess.DEVNULL:
                 err.close()
+        self.nice = self.nice_of(self.proc.pid)
         end = time.monotonic() + wait
         while time.monotonic() < end:
             if self.proc.poll() is not None:
@@ -1609,6 +1626,18 @@ class EchoCancel:
         self.why = f"its source and sink did not appear in {wait} s: {err_tail(errpath)}"
         self.stop()
         return False
+
+    @staticmethod
+    def nice_of(pid):
+        """A process's niceness, or None if it cannot be read (it is gone)."""
+        try:
+            return os.getpriority(os.PRIO_PROCESS, pid)
+        except OSError:
+            return None
+
+    def nice_failed(self):
+        """The canceller runs but not at AEC_NICE (its preexec_fn could not set it)."""
+        return getattr(self, "nice", AEC_NICE) not in (AEC_NICE, None)
 
     def alive(self):
         return bool(self.proc) and self.proc.poll() is None
@@ -1901,6 +1930,8 @@ class Talk:
             self.with_aec = self.aec.start(source=source)
             aec_failed = not self.with_aec
             self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""), source=source or "default")
+            if self.with_aec and getattr(self.aec, "nice_failed", lambda: False)():
+                self.trace(step="aec_nice_failed", ok=False, nice=self.aec.nice, wanted=AEC_NICE)
         else:
             missing = getattr(self.aec, "missing", lambda: [])()
             self.trace(step="echo-cancel", ok=False, error="not available: " + (", ".join(missing) or "?"))

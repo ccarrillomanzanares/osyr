@@ -2337,6 +2337,24 @@ def live_cases():
     out = sp_.run(["sh", "-c", "cut -d' ' -f19 /proc/self/stat"], capture_output=True, text=True,
                   preexec_fn=talk._whisper_child).stdout.strip()
     check("live-whisper-nice", out == str(min(19, base + talk.STT_NICE)), (out, base))
+    # the echo canceller at PipeWire's niceness (-11; "tick, tick, tack" at 0, 8 Dec 2026), never realtime; where
+    # the limit does not allow it (this test machine, maybe), it runs as it is and the parent sees it
+    out = sp_.run(["sh", "-c", "cut -d' ' -f19,41 /proc/self/stat"], capture_output=True, text=True,
+                  preexec_fn=talk._aec_child).stdout.split()
+    check("aec-nice-as-pipewire", talk.AEC_NICE == -11 and out[0] in ("-11", str(base)) and out[1] == "0", (out, base))
+    ec = talk.EchoCancel()
+    ec.nice = base
+    check("aec-nice-failed-seen", ec.nice_failed() == (base != -11) and not (setattr(ec, "nice", -11) or ec.nice_failed()))
+    events = []
+    niceless = FakeAec(ok=True)
+    niceless.nice, niceless.nice_failed = 0, lambda: True
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), stt=FakeStt(),
+                  aec=niceless, speaker=FakeSpeaker(), pick=lambda: ("alsa_input.real", "Real Mic", None),
+                  log=lambda **kw: events.append(kw))
+    t.start()
+    t.stop() if hasattr(t, "stop") else None
+    check("aec-nice-failed-traced", any(e.get("step") == "aec_nice_failed" and e.get("nice") == 0
+                                        and e.get("wanted") == -11 for e in events), events)
     check("live-whisper-argv-threads", talk.Stt(model="m", threads=3).argv()[4] == "3")
 
     # realtime priority for PipeWire: limits for the user services and the login session
