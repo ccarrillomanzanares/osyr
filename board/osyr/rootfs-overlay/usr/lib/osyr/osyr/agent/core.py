@@ -1201,8 +1201,20 @@ class Agent:
                 sess.wait_warm()  # so they do not compete for the server's single slot
                 content, calls = self.complete(messages, sess)
             except KeyboardInterrupt:
-                self.ui.say("\n[interrupted]")
-                del messages[start:]
+                # Ctrl+C while the model writes. Before any step, the question is taken back. After steps
+                # (a presentation shown, a file exported), they stay in the conversation, as when the person
+                # speaks over a turn: forgotten, the next question was read without them (run of 8 Dec 2026:
+                # the slides were found and shown, Ctrl+C, and "now make it a PDF" went to the photo before)
+                kept = len(messages) > start + 1
+                self.trace("interrupted", by="key", kept=kept)
+                if not kept:
+                    self.ui.say("\n[interrupted]")
+                    del messages[start:]
+                    return
+                self.ui.say("\n[interrupted; the steps done stay in the conversation]")
+                messages.append({"role": "assistant", "content": "(The user interrupted me; the steps above were "
+                                 "done.)", "provider": sess.provider["name"]})
+                self.save(messages)
                 return
             except claude.Refusal as e:
                 self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(), tools=[], empty=False)

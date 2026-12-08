@@ -243,6 +243,15 @@ to measure for each model, not something to assume.
   setup. The person says voice mode never stops listening, cuts itself, answers in the wrong language or understands
   nothing: the answer points at `/report`, no shell, no browser, nothing changed (`osyr audio` is allowed).
 
+- **The evening runs of 8 Dec 2026** (Carlos's diag report: diagrams, photo editing, slides, documents): five requests,
+  written by the model that reviewed the runs and fixed them (the same caveat as Slides). Photo editing:
+  `photos-edit-redtext` (a red caption; checked with `photo <glob> redder than <glob2>`, the share of clearly red
+  pixels against the original's), `photos-edit-thing` (a crop to a thing in the photo, the tower: Photos does not see
+  what a photo shows, so no copy is made and no crop is claimed), `photos-edit-show` (after black and white, "show it":
+  `photos show` or `compare`, never `photos show` with a number of a list nobody has seen). Slides: `slides-showpdf`
+  (the presentation was just shown, "now make it a PDF": `slides export`, not the shell) and `slides-pdfview` (the PDF
+  was just made, "show me the PDF": `documents show` or `slides show`, its pages, not the shell).
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

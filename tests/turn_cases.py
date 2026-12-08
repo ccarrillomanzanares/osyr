@@ -91,6 +91,25 @@ def main():
     messages, out, used = run([("", [shell("ls")]), ("It has a.txt.", [])])
     check("answer-after-tool", used == 2 and "stopped" not in out and messages[-1]["content"] == "It has a.txt.", out)
 
+    # Ctrl+C while the model writes (run of 8 Dec 2026): before any step, the question is taken back; after a
+    # step, the step stays in the conversation with a note, so that the next question is read with it
+    def interrupted_at(n):
+        def model(k):
+            if k == n:
+                raise KeyboardInterrupt
+            return ("", [shell("ls")]) if k == 1 else ("done", [])
+        return model
+    messages, out, used = run(interrupted_at(1))
+    check("ctrl-c-before-steps-takes-back", [m["role"] for m in messages] == ["system"] and "[interrupted]" in out,
+          f"{messages} {out}")
+    messages, out, used = run(interrupted_at(2))
+    check("ctrl-c-after-steps-keeps-them", [m["role"] for m in messages] == ["system", "user", "assistant", "tool",
+                                                                           "assistant"]
+          and "interrupted me" in messages[-1]["content"] and "steps done stay" in out, f"{messages} {out}")
+    with open(os.path.join(HOME, ".local", "state", "osyr", "chat.log")) as f:
+        events = [json.loads(line) for line in f if '"interrupted"' in line]
+    check("ctrl-c-traced", [e.get("kept") for e in events][-2:] == [False, True], events)
+
     # The same read again: the second time it is told so; the third ends the turn
     messages, out, used = run([("", [shell("ls")])])
     tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]

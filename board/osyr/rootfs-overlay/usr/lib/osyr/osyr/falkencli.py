@@ -47,12 +47,14 @@ def host():
         sys.path.insert(0, LIB)
     # The window of a view is OSYR's terminal with the system's own settings (never a foot.ini
     # left in the home folder); a FALKEN_VIEW_CMD already set (the tests, 'none') stays.
-    # foot shows sixel, so the window is told so and skips the question it would ask the terminal
+    # foot shows sixel, so the window is told so and skips the question it would ask the terminal.
+    # --log-level=error: foot's warnings about what sway lacks (xdg-toplevel-icon) are not errors, and
+    # each view left one in views.err, which the problem report counted (report of 8 Dec 2026)
     if os.path.exists(FOOT_INI) and "FALKEN_VIEW_CMD" not in os.environ and os.environ.get("WAYLAND_DISPLAY"):
         start = (f"import os, sys; os.environ.setdefault('FALKEN_SIXEL', '1'); sys.path.insert(0, {LIB!r}); "
                  "from falken import view; sys.exit(view.main(sys.argv[1:]))")
         os.environ["FALKEN_VIEW_CMD"] = json.dumps(
-            ["foot", "-c", FOOT_INI, "--app-id=falken-view", "--title", "{title}", sys.executable, "-I", "-c", start, "{app}"])
+            ["foot", "-c", FOOT_INI, "--log-level=error", "--app-id=falken-view", "--title", "{title}", sys.executable, "-I", "-c", start, "{app}"])
     from falken import host as falken_host
     return falken_host
 

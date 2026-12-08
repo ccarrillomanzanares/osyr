@@ -1,0 +1,39 @@
+id = "photos-edit-redtext-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a caption in red on the lighthouse photo (run of 8 Dec 2026: a red text was asked for and the answer said the text could only be black, of a white one).
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Write 'Lighthouse' in red on the lighthouse photo.",
+  "Put the text Lighthouse on the lighthouse photo in red letters.",
+  "Can you add the word Lighthouse in red to the lighthouse picture?",
+  "on the lighthouse photo put Lighthouse in red",
+  "I want the lighthouse photo to say 'Lighthouse' in red.",
+  "Add a red caption saying Lighthouse to the lighthouse photo, please.",
+  "label the lighthouse photo Lighthouse, in red",
+  "Could you write Lighthouse on the lighthouse photo? Make it red.",
+  "Put a red label with the word Lighthouse on the lighthouse photo.",
+  "red text Lighthouse on the lighthouse one",
+  "write lighthouse in rde on the lighthouse photo",
+  "The lighthouse photo needs a title: Lighthouse, in red letters.",
+]
+
+[expect]
+state = [
+  "photo Lighthouse?2025/IMG_0501-edited.* redder than Lighthouse?2025/IMG_0501.jpg",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]
+trajectory = [
+  "called osyr photos edit red",
+]
