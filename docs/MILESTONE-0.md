@@ -1167,3 +1167,10 @@ The first release of a review of the whole tree, file by file (404 tracked files
   Not yet run on a model.
 - **Not done**: a password for making an archive; the phone's agent core (`agent/core.py`) has no archive tool; the
   `.rar`/`.7z` password prompt works only in the terminal chat.
+- **Second review fixes** (8 Dec): `--to ~` could write `.local/lib/python3.x/site-packages/*.pth`, systemd user units and
+  dbus services: added to `zones.LOGIN` (the write tool and the shell are protected too), plus a dot-free allowlist for
+  extracting into `~`; a destination folder that did not exist skipped the per-file checks: now checked before the
+  rename. Python started at login without `-I`: `osyr-skel-sync` (now `#!/usr/bin/python3 -I`) and `falkencli` (mail
+  account, now `-I` with the library path put on `sys.path` by the code); the music player and the window viewer
+  (`music_app.py`, `falken/host.py`) get `-s` (they need `PYTHONPATH`). Tests: every LOGIN place and more refused.
+

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """OSYR — brings the shipped ~/.bashrc and ~/.bash_profile up to date, as the user.
 Called by osyr-session; it must never stop the session from starting."""
 import sys

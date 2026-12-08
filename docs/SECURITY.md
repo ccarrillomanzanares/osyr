@@ -160,7 +160,10 @@ from outside that tells the program where to write, so it never decides that:
 - No entry may go through a link of the archive, a link is judged by where it ends once the archive's other links are
   followed, and before every write the real folder must be inside the stage. Into an existing folder (`--to`), every
   target is checked with the write rules, the login places and the hidden places; one that fails refuses the whole
-  archive (`BLOCKED`). Reads over 2 MB under a tar (a huge long-name or pax header) are refused.
+  archive (`BLOCKED`), also when the folder is new (checked before it is renamed into place). Directly in the home folder
+  only names with no dot part are allowed, and a hidden folder of `~` is no destination. `zones.LOGIN` now also holds
+  `.local/lib` (a `.pth` there runs on every plain python3), `.local/share/systemd`, `.local/share/dbus-1` and
+  `.config/dbus-1`. Reads over 2 MB under a tar (a huge long-name or pax header) are refused.
 - In the chat, listing and testing run at once; extracting and creating always ask (never "always"), and an overwrite
   asks again naming the files, with a token that covers the archive and those names. A password is never an argument or a tool
   parameter: the command answers `ARCHIVE_PASSWORD_REQUIRED`, the chat asks the person with a prompt that does not

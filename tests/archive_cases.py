@@ -325,6 +325,34 @@ def main():
         refused(f"extract into ~: {f}", make_zip("home.zip", [("ok.txt", b"x", None, None), (f, b"evil", None, None)]),
                 "BLOCKED", to=HOME)
         check(f"extract into ~: {f} not written", not os.path.exists(os.path.join(HOME, f)))
+    # every place read at login (zones.LOGIN) is refused as a target of --to ~, and so are other dot places
+    from osyr import zones
+    check("zones.LOGIN has the code-starting places of ~/.local and the dbus ones",
+          all(x in zones.LOGIN for x in (".local/lib", ".local/share/systemd", ".local/share/dbus-1", ".config/dbus-1")))
+    pyv = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    extra = [f".local/lib/{pyv}/site-packages/zz.pth", ".local/share/systemd/user/x.service",
+             ".local/share/systemd/user/default.target.wants/x.service", ".local/share/dbus-1/services/x.service",
+             ".config/dbus-1/services/x.service", ".config/systemd/user/x.service", ".local/bin/ls", ".cache/x", ".foo/bar"]
+    for f in list(zones.LOGIN) + extra:
+        member = f if not f.startswith(".ssh/") or True else f
+        refused(f"into ~: {f}", make_zip("login.zip", [("ok.txt", b"x", None, None), (member, b"evil", None, None)]),
+                "BLOCKED", to=HOME)
+        check(f"into ~: {f} not written", not os.path.exists(os.path.join(HOME, f)))
+    # a folder that does not exist yet: the staged files are checked before the rename
+    stage = tempfile.mkdtemp(dir=path())
+    open(os.path.join(stage, "x.desktop"), "w").write("[Desktop Entry]\n")
+    newdest = os.path.join(HOME, ".config", "autostart")
+    r = archive.merge(stage, newdest, ns(path_real=path("proj.zip")))
+    check("a new folder's files are checked before the rename (autostart)", not r.ok and r.code == "BLOCKED"
+          and not os.path.lexists(newdest) and os.path.isdir(stage), r.as_dict() if hasattr(r, "as_dict") else r)
+    shutil.rmtree(stage)
+    for dest in ("~/.local/share", "~/.config/autostart"):
+        r = extract(make_zip("dot.zip", [("applications/f.desktop", b"x", None, None)]), to=dest)
+        check(f"extract --to {dest} (a hidden folder of ~) refused", not r["ok"] and not os.path.exists(
+            os.path.join(HOME, ".local/share/applications/f.desktop")), r)
+    r = extract(make_zip("plain.zip", [("Docs/readme.txt", b"x", None, None)]), to=HOME)
+    check("extract --to ~ still takes plain names", r["ok"] and os.path.exists(os.path.join(HOME, "Docs/readme.txt")), r)
+    shutil.rmtree(os.path.join(HOME, "Docs"))
     # an existing folder: the clashes are named, the token covers the archive and the names
     os.makedirs(path("dst/b.txt"))
     arch = make_zip("mc.zip", [("a.txt", b"1", None, None), ("b.txt", b"2", None, None)])

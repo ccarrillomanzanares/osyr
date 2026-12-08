@@ -749,6 +749,9 @@ def writable(path):
     if blocked:
         return fail("BLOCKED", "Never allowed from the assistant. Tell the user they can do it themselves in a "
                     "terminal.", {"reason": blocked["reason"]})
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(home))
+    if not rel.startswith("..") and any(part.startswith(".") and part != "." for part in rel.split(os.sep)):
+        return fail("BLOCKED", "Hidden folders of the home folder are not extraction targets from the assistant.")
     if zones.login(path, home):
         return fail("BLOCKED", "That place is read when you log in; files are not extracted there from the assistant.")
     err = files.check(os.path.dirname(path) if not os.path.isdir(path) else path)
@@ -826,17 +829,38 @@ def sha_of(path):
     return h.hexdigest()
 
 
+def refuse_targets(stage, dest, home):
+    """None, or the refusal: every path the stage would put under dest is checked with the write rules, the
+    places read at login and the hidden places, whether dest is new or there already. Directly in the home
+    folder, only names that do not start with a dot are allowed (a list of allowed places, not of bad ones)."""
+    in_home = os.path.realpath(dest) == os.path.realpath(home)
+    for base, dirs, names in os.walk(stage):
+        rel = os.path.relpath(base, stage)
+        for n in dirs + names:
+            target = os.path.normpath(os.path.join(dest, rel, n))
+            dotted = in_home and any(part.startswith(".") for part in os.path.normpath(os.path.join(rel, n)).split(os.sep))
+            if (dotted or shellguard.check_write(target, home, home, root=False)
+                    or zones.login(target, home) or zones.hidden(target)):
+                return fail("BLOCKED", "The archive has files for a place that is never written from the assistant "
+                            "(hidden folders, keys, OSYR's own files, what runs at login); nothing was extracted.",
+                            {"files": 1})
+    return None
+
+
 def merge(stage, dest, args):
     """Move the stage to its place. A new folder: one rename. A folder that is there: every target is checked
     first (the zones, the login places, a file against a folder); files that would be replaced need the
     person's yes (CONFIRM_REQUIRED, naming them); returns how many were replaced, or that Result."""
+    home, top = files.HOME, os.path.realpath(dest)
+    bad = refuse_targets(stage, dest, home)
+    if bad:
+        return bad
     if not os.path.lexists(dest):
         os.rename(stage, dest)
         os.chmod(dest, 0o755)
         return 0
     if not os.path.isdir(dest) or os.path.islink(dest):
         return fail("ARCHIVE_EXISTS", "There is a file with that name: give another folder with --to.")
-    home, top = files.HOME, os.path.realpath(dest)
     plan, clash = [], []
     for base, dirs, names in os.walk(stage):
         rel = os.path.relpath(base, stage)
@@ -847,10 +871,6 @@ def merge(stage, dest, args):
         for n in sorted(dirs + names):
             src, target = os.path.join(base, n), os.path.normpath(os.path.join(dest, rel, n))
             is_dir = os.path.isdir(src) and not os.path.islink(src)
-            if shellguard.check_write(target, home, home, root=False) or zones.login(target, home) or zones.hidden(target):
-                return fail("BLOCKED", "The archive has files for a place that is never written from the assistant "
-                            "(keys, OSYR's own files, what runs at login); nothing was extracted.",
-                            {"files": 1})
             if os.path.lexists(target):
                 there_dir = os.path.isdir(target) and not os.path.islink(target)
                 if is_dir and not there_dir or not is_dir and there_dir or (is_dir and os.path.islink(target)):
