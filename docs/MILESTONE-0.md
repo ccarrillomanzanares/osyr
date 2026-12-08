@@ -1139,7 +1139,13 @@ The first release of a review of the whole tree, file by file (404 tracked files
   QR code in a foot window; in a terminal it shows the code there too and waits. Help: "Sending files to your phone".
   A new command: MINOR.
 - **Trace**: tools.log `share send|receive`, counts and sizes only (docs/TRACES.md).
-- **Tests**: `tests/share_cases.py` (100, in the native phase): the home-network rule (public, CGNAT, VPN, /8, two
+- **Independent review** (8 Dec): the helper now opens only a port an `osyr share` of the sudo user is listening
+  on, two at most; `osyr net firewall` lists them; the address left foot's command line (a 0600 file); `.part`
+  files cleaned; the disk floor counts parallel uploads; the receive folder used through one descriptor; the window
+  ends by itself.
+- **Tests**: `tests/share_cases.py` (130, in the native phase; also the helper's open and close against a pretend
+  /proc and nft, the chat asking the command's own question and refusing a `--confirm` from the model, the total
+  limit, the disk floor with two uploads at once, an upload cut off by the end): the home-network rule (public, CGNAT, VPN, /8, two
   networks, a public address given to the tests' own setting), what may be sent (a key, through a link too), the
   server on 127.0.0.1 (wrong and guessed tokens, path traversal, another subnet, HEAD, the download and its end,
   the zip, expiry, guessing stops it, the trace without names or token), receiving (the page needs the token,

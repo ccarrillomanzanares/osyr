@@ -152,7 +152,7 @@ def pick_cases():
 def start(kind, files, allowed="127.0.0.0/8", minutes=10):
     s = share.Share(kind, files, allowed, minutes)
     if kind == "receive":
-        s.inbox = share.ready_inbox()
+        s.inbox_fd = share.ready_inbox()
     srv = share.Server("127.0.0.1", s)
     out = {}
     t = threading.Thread(target=lambda: out.update(why=share.serve(srv, s, "scan it", False)), daemon=True)
@@ -318,6 +318,122 @@ def receive_cases():
     os.rename(inbox + ".old", inbox)
 
 
+# --- Receiving: the limits, several uploads at once, and an upload cut off by the end -----------------
+
+def raw_put(srv, tok, name, length, first):
+    """An upload that sends its headers and the first bytes only, and waits: (socket)."""
+    c = socket.create_connection(srv.server_address[:2], timeout=10)
+    c.sendall(f"PUT /{tok}/up?name={name} HTTP/1.0\r\nContent-Length: {length}\r\n\r\n".encode() + first)
+    return c
+
+
+def answer_of(c):
+    data = b""
+    try:
+        while True:
+            b = c.recv(65536)
+            if not b:
+                break
+            data += b
+    except OSError:
+        pass
+    c.close()
+    head, _, body = data.partition(b"\r\n\r\n")
+    return (int(head.split()[1]) if head else None), body
+
+
+def parts(inbox):
+    return [n for n in os.listdir(inbox) if n.endswith(".part")]
+
+
+def limits_cases():
+    inbox = share.inbox()
+    os.makedirs(inbox, exist_ok=True)
+    # A .part a killed share left behind: removed when the next one starts
+    write(os.path.join(inbox, ".incoming-0123456789abcdef.part"), b"old")
+    fd = share.ready_inbox()
+    os.close(fd)
+    check("stale-part-removed", not parts(inbox), os.listdir(inbox))
+
+    saved = share.RECEIVE_TOTAL_MAX, share.RECEIVE_KEEP_FREE
+    try:
+        # The total of one share
+        share.RECEIVE_TOTAL_MAX = 10
+        s, srv, t, out = start("receive", [])
+        st1, _, _ = request(srv, "PUT", f"/{s.token}/up?name=t1.bin", b"x" * 6)
+        st2, _, b2 = request(srv, "PUT", f"/{s.token}/up?name=t2.bin", b"x" * 6)
+        check("total-limit", st1 == 200 and st2 == 413 and not os.path.exists(os.path.join(inbox, "t2.bin")),
+              f"{st1} {st2} {b2}")
+        share.RECEIVE_TOTAL_MAX = saved[0]
+        # The free-disk floor: what is left over it is 15 bytes
+        st = os.statvfs(inbox)
+        share.RECEIVE_KEEP_FREE = st.f_bavail * st.f_frsize - 15
+        st3, _, _ = request(srv, "PUT", f"/{s.token}/up?name=f1.bin", b"x" * 20)
+        check("disk-floor", st3 == 507 and not os.path.exists(os.path.join(inbox, "f1.bin")), st3)
+        # Two at once: each fits, both together do not; the one under way counts for the second
+        st = os.statvfs(inbox)
+        share.RECEIVE_KEEP_FREE = st.f_bavail * st.f_frsize - 15
+        c1 = raw_put(srv, s.token, "p1.bin", 10, b"ab")
+        time.sleep(0.3)
+        st4, _, _ = request(srv, "PUT", f"/{s.token}/up?name=p2.bin", b"y" * 10)
+        c1.sendall(b"x" * 8)
+        c1.shutdown(socket.SHUT_WR)
+        st5, body5 = answer_of(c1)
+        check("parallel-floor", st4 == 507 and st5 == 200 and os.path.exists(os.path.join(inbox, "p1.bin"))
+              and not os.path.exists(os.path.join(inbox, "p2.bin")), f"{st4} {st5} {body5}")
+        check("pending-back-to-zero", s.pending == 0, s.pending)
+        share.RECEIVE_KEEP_FREE = saved[1]
+        # An upload under way when the share ends: its .part does not stay
+        c2 = raw_put(srv, s.token, "cut.bin", 1000, b"half")
+        time.sleep(0.3)
+        check("part-while-uploading", len(parts(inbox)) == 1, os.listdir(inbox))
+        s.finish("STOPPED")
+        t.join(10)
+        check("cut-at-end-no-part", not parts(inbox) and not os.path.exists(os.path.join(inbox, "cut.bin")),
+              os.listdir(inbox))
+        c2.close()
+        time.sleep(0.3)
+        check("cut-at-end-nothing-later", not parts(inbox) and not os.path.exists(os.path.join(inbox, "cut.bin")),
+              os.listdir(inbox))
+    finally:
+        share.RECEIVE_TOTAL_MAX, share.RECEIVE_KEEP_FREE = saved
+
+
+# --- The chat: the command's own question, and no consent from the model ---------------------------
+
+def chat_cases():
+    import contextlib
+    import importlib.machinery
+    import importlib.util
+    script("osyr", f'exec {sys.executable} -I -c "import sys; sys.path.insert(0, {LIB!r}); '
+                   'from osyr.cli import main; sys.exit(main(sys.argv[1:]))" "$@"\n')
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_share", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_share", loader))
+    loader.exec_module(chat)
+    asked, yes_no = [], []
+    chat.ask = lambda question, always=None: (asked.append((question, always)), ("yes", ""))[1]
+    chat.ask_yes = lambda question: (yes_no.append(question), False)[1]
+    photo = write(os.path.join(HOME, "Pictures", "faro.jpg"), b"lighthouse")
+    os.environ["WAYLAND_DISPLAY"] = "wayland-test"
+    open(FW_LOG, "w").close()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = chat.run_osyr(f"share {photo}")
+        check("chat-asks-the-share-question", asked == [] and len(yes_no) == 1 and "faro.jpg" in yes_no[0]
+              and "127.0.0.0/8" in yes_no[0] and "trust" in yes_no[0], f"{asked} {yes_no}")
+        check("chat-no-declined", res.get("code") == "USER_DECLINED" and not any(fw_lines()), f"{res} {fw_lines()}")
+        check("chat-no-token-to-model", "confirm" not in json.dumps(res) or res.get("confirm") in (None, ""), str(res))
+        yes_no.clear()
+        for cmd in (f"share {photo} --confirm abcdef123456", f"share {photo} --conf=abcdef123456"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = chat.run_osyr(cmd)
+            check(f"chat-model-confirm-refused {cmd.split()[-1][:6]}", res.get("code") == "USAGE" and not yes_no
+                  and not any(fw_lines()), f"{res} {yes_no}")
+        check("chat-share-never-always", all(a is None for _, a in asked), str(asked))
+    finally:
+        os.environ.pop("WAYLAND_DISPLAY", None)
+
+
 # --- The command, as the chat runs it (no terminal: the question comes back, then it detaches) -------
 
 def osyr(*args, env=None):
@@ -354,8 +470,15 @@ def command_cases():
     check("model-gets-no-address", "http" not in json.dumps(r.get("data")), str(r))
     time.sleep(0.5)
     shown = open(FOOT_LOG).read().split("\n")
-    url = next((x for x in shown if x.startswith("http://127.0.0.1:")), "")
-    check("window-shows-url", bool(url) and "--title" in shown, shown[:6])
+    # The address is never on a command line (ps shows it to every program): the window reads it from a
+    # file of the person's own, 0600
+    check("url-not-in-argv", not any("http" in x for x in shown), shown)
+    carrier = next((x for x in shown if x.startswith(RUN) and os.path.isfile(x)), "")
+    url = open(carrier).read() if carrier else ""
+    check("window-shows-url", url.startswith("http://127.0.0.1:") and "--title" in shown
+          and stat.S_IMODE(os.stat(carrier).st_mode) == 0o600, f"{carrier} {url} {shown[:6]}")
+    check("window-closes-by-itself", "sleep" in " ".join(shown) and "infinity" not in " ".join(shown)
+          and any(x.isdigit() and 600 <= int(x) <= 700 for x in shown), shown)
     opened = [x for x in fw_lines() if x.startswith("open ")]
     check("firewall-opened-for-minutes", len(opened) == 1 and opened[0].endswith(" 10"), fw_lines())
     if url:
@@ -364,6 +487,7 @@ def command_cases():
             check("download-from-detached", resp.read() == b"lighthouse")
         time.sleep(1)
         check("detached-closes-port", any(x.startswith("close ") for x in fw_lines()), fw_lines())
+        check("url-file-removed", not os.path.exists(carrier), carrier)
     # Started again, then stopped from another command
     r = osyr("share", photo, env=screen)
     r = osyr("share", photo, "--confirm", r.get("confirm") or "", env=screen)
@@ -379,6 +503,92 @@ def command_cases():
 
 # --- The helper and its sudo rule ---------------------------------------------------------------------
 
+def helper_open_cases(helper):
+    """open and close for real, against a pretend /proc and a pretend nft that keeps the set."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("osyr_share_port", helper)
+    hp = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_share_port", loader))
+    loader.exec_module(hp)
+    proc = os.path.join(TMP, "proc")
+    home_net = {"iface": "wlan0", "addr": "192.168.1.34", "prefix": 24, "network": "192.168.1.0/24"}
+    hp.PROC, hp.home_network = proc, lambda: home_net
+    elems, calls = [], []
+
+    def nft(*args):
+        calls.append(list(args))
+        if args[:2] == ("-j", "list"):
+            return 0, json.dumps({"nftables": [{"set": {"name": "share4", "elem": [
+                {"elem": {"val": {"concat": [{"prefix": {"addr": n.split("/")[0], "len": int(n.split("/")[1])}}, p]},
+                          "timeout": 660}} for n, p in elems]}}]}), ""
+        text = args[-1]
+        net, port = text.strip("{} ").split(" timeout")[0].split(" . ")
+        if args[0] == "add":
+            elems.append((net, int(port)))
+        elif args[0] == "delete":
+            elems.remove((net, int(port)))
+        return 0, "", ""
+    hp.nft = nft
+
+    def pretend(port, uid=1000, addr="192.168.1.34", argv=(b"/usr/bin/osyr", b"share", b"x.jpg"), proc_uid=None):
+        import shutil
+        shutil.rmtree(proc, ignore_errors=True)
+        os.makedirs(os.path.join(proc, "net"))
+        host = "%08X" % int.from_bytes(socket.inet_aton(addr), "little")
+        with open(os.path.join(proc, "net", "tcp"), "w") as f:
+            f.write("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n")
+            f.write(f"   0: {host}:{port:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000  {uid}"
+                    f"        0 99999 1 0000000000000000 100 0 0 10 0\n")
+        pid = os.path.join(proc, "4321")
+        os.makedirs(os.path.join(pid, "fd"))
+        u = proc_uid if proc_uid is not None else uid
+        open(os.path.join(pid, "status"), "w").write(f"Name:\tosyr\nUid:\t{u}\t{u}\t{u}\t{u}\n")
+        open(os.path.join(pid, "cmdline"), "wb").write(b"\0".join(argv) + b"\0\0\0")
+        os.symlink("socket:[99999]", os.path.join(pid, "fd", "5"))
+
+    def run(*argv, sudo_uid="1000"):
+        os.environ.pop("SUDO_UID", None)
+        if sudo_uid is not None:
+            os.environ["SUDO_UID"] = sudo_uid
+        buf = io.StringIO()
+        import contextlib
+        try:
+            with contextlib.redirect_stdout(buf):
+                code = hp.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+        finally:
+            os.environ.pop("SUDO_UID", None)
+        return code, buf.getvalue()
+
+    pretend(40123)
+    code, out = run("open", "40123", "10")
+    check("helper-opens", code == 0 and elems == [("192.168.1.0/24", 40123)]
+          and ["add", "element", "inet", "osyr", "share4", "{ 192.168.1.0/24 . 40123 timeout 660s }"] in calls,
+          f"{code} {out} {calls[-1:]}")
+    code, out = run("close", "40123")
+    check("helper-closes", code == 0 and elems == [], f"{code} {out} {elems}")
+    for name, kw, sudo in (("other-user", {"uid": 1001}, "1000"), ("not-share", {"argv": (b"/usr/bin/python3", b"-m", b"http.server")}, "1000"),
+                           ("not-osyr", {"argv": (b"/tmp/osyr-fake", b"serve")}, "1000"),
+                           ("process-of-another", {"proc_uid": 1001}, "1000"),
+                           ("all-addresses", {"addr": "0.0.0.0"}, "1000"), ("no-sudo-uid", {}, None), ("root", {}, "0")):
+        pretend(40123, **kw)
+        code, out = run("open", "40123", "10", sudo_uid=sudo)
+        check(f"helper-refuses-{name}", code in (2, 7) and elems == [], f"{code} {out}")
+    pretend(40124)
+    code, _ = run("open", "40123", "10")
+    check("helper-refuses-port-not-listening", code == 7 and elems == [], code)
+    # At most two at once
+    elems[:] = [("192.168.1.0/24", 50001), ("192.168.1.0/24", 50002)]
+    pretend(40123)
+    code, out = run("open", "40123", "10")
+    check("helper-two-at-most", code == 6 and len(elems) == 2, f"{code} {out}")
+    code, _ = run("close", "50001")
+    code, out = run("open", "40123", "10")
+    check("helper-after-one-closed", code == 0 and ("192.168.1.0/24", 40123) in elems, f"{code} {out}")
+    check("helper-close-only-its-port", run("close", "40123")[0] == 0 and elems == [("192.168.1.0/24", 50002)], elems)
+
+
 def helper_cases():
     helper = os.path.join(LIB, "osyr-share-port")
     check("helper-isolated-python", open(helper).readline().strip() == "#!/usr/bin/python3 -I")
@@ -393,6 +603,7 @@ def helper_cases():
                             *args], capture_output=True, text=True, timeout=30)
         check(f"helper-refuses {' '.join(args)}", p.returncode == 2 and '"ok": false' in p.stdout,
               f"{p.returncode} {p.stdout} {p.stderr[-200:]}")
+    helper_open_cases(helper)
     rule = [x.strip() for x in open(os.path.join(OVERLAY, "etc", "sudoers.d", "zz-osyr-share"))
             if x.strip() and not x.startswith("#")]
     check("sudo-rule-exact", rule == ["osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-share-port open *, "
@@ -406,8 +617,12 @@ def helper_cases():
     summary = net.firewall_summary(net.parse_ruleset(conf))
     check("firewall-no-open-port-by-default", summary["incoming"]["open_ports"] == []
           and summary["incoming"]["default"] == "blocked", str(summary))
-    chat = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
-    check("chat-never-always", '("backup", "restore"), ("share",))' in chat)
+    live = conf.replace("flags interval, timeout\n", "flags interval, timeout\n        elements = { 192.168.1.0/24 . 40123 "
+                        "timeout 11m expires 9m58s,\n                     192.168.1.0/24 . 40999 timeout 2m }\n")
+    check("firewall-lists-shared", net.shared_ports(live) == [
+        {"proto": "tcp", "port": "40123", "from": "192.168.1.0/24", "by": "osyr share"},
+        {"proto": "tcp", "port": "40999", "from": "192.168.1.0/24", "by": "osyr share"}]
+        and net.shared_ports(conf) == [], str(net.shared_ports(live)))
 
 
 def main():
@@ -416,6 +631,8 @@ def main():
         pick_cases()
         send_cases()
         receive_cases()
+        limits_cases()
+        chat_cases()
         command_cases()
         helper_cases()
     finally:

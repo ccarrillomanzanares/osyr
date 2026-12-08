@@ -218,6 +218,9 @@ class Share:
         self.why = None                           # how it ended: DOWNLOADED, EXPIRED, STOPPED, PROBED...
         self.bad = self.downloads = self.received = self.received_bytes = self.sent_bytes = 0
         self.connections = 0
+        self.inbox_fd = None                      # receive: ~/Downloads/phone, opened once (ready_inbox)
+        self.pending = 0                          # receive: bytes promised to uploads and not written yet
+        self.temps = set()                        # receive: the .part files of uploads under way
 
     def finish(self, why):
         with self.lock:
@@ -226,11 +229,36 @@ class Share:
         self.done.set()
 
     def close(self):
+        """The files and the folder let go of, and the .part files of uploads cut off by the end removed.
+        A request still under way reads or writes through these descriptors: they are closed only when
+        none is (it sees `done` and stops within moments), else left to the end of the process, so that
+        their numbers never become another file's."""
+        if self.inbox_fd is not None:
+            with self.lock:
+                temps, self.temps = list(self.temps), set()
+            for t in temps:
+                try:
+                    os.unlink(t, dir_fd=self.inbox_fd)
+                except OSError:
+                    pass
+        end = time.monotonic() + 5
+        while self.connections and time.monotonic() < end:
+            time.sleep(0.05)
+        if self.connections:
+            return
         for _, fd, _ in self.files:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        self.files = [(n, -1, size) for n, _, size in self.files]
+        if self.inbox_fd is not None:
             try:
-                os.close(fd)
+                os.close(self.inbox_fd)
             except OSError:
                 pass
+            self.inbox_fd = None
 
     @property
     def zip_name(self):
@@ -322,28 +350,54 @@ def safe_name(raw):
     return name if name and name not in (".", "..") else "file"
 
 
-def unique_into(folder, tmp, name):
-    """Moves tmp to folder/name, or 'name (2)'... when that exists (never replaces a file): its name."""
+def unique_into(dfd, tmp, name):
+    """Moves tmp to name in the folder dfd, or 'name (2)'... when that exists (never replaces a file):
+    its name."""
     stem, ext = os.path.splitext(name)
     for i in range(1, 1000):
         cand = name if i == 1 else f"{stem} ({i}){ext}"
         try:
-            os.link(tmp, os.path.join(folder, cand))
+            os.link(tmp, cand, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)
         except FileExistsError:
             continue
-        os.unlink(tmp)
+        os.unlink(tmp, dir_fd=dfd)
         return cand
     raise OSError("no free name")
 
 
+TEMP_PREFIX, TEMP_SUFFIX = ".incoming-", ".part"
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
 def ready_inbox():
-    """~/Downloads/phone, made if it is not there; a link in its place is refused."""
-    h = home()
-    for d in (os.path.join(h, "Downloads"), inbox()):
-        if os.path.islink(d):
-            raise ShareError("SHARE_INBOX", f"{short(d)} is a link: files from the phone are not written there.")
-        os.makedirs(d, mode=0o700, exist_ok=True)
-    return inbox()
+    """~/Downloads/phone, made if it is not there, opened once without following a link (every file
+    is then written through this descriptor: a link put in its place later changes nothing); a link
+    in place of either folder is refused. The .part files a share left behind are removed."""
+    fds = []
+    try:
+        fds.append(os.open(home(), DIR_FLAGS))
+        for d in ("Downloads", "phone"):
+            try:
+                os.mkdir(d, 0o700, dir_fd=fds[-1])
+            except FileExistsError:
+                pass
+            try:
+                fds.append(os.open(d, DIR_FLAGS, dir_fd=fds[-1]))
+            except OSError:
+                where = "~/Downloads" if d == "Downloads" else short(inbox())
+                raise ShareError("SHARE_INBOX", f"{where} is a link or not a folder: files from the phone are "
+                                                "not written there.")
+        dfd = fds.pop()
+    finally:
+        for fd in fds:
+            os.close(fd)
+    for n in os.listdir(dfd):
+        if n.startswith(TEMP_PREFIX) and n.endswith(TEMP_SUFFIX):
+            try:
+                os.unlink(n, dir_fd=dfd)
+            except OSError:
+                pass
+    return dfd
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -539,39 +593,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(413, {"ok": False, "error": "too many files"})
         if length > RECEIVE_FILE_MAX or length > room_total:
             return self.answer(413, {"ok": False, "error": f"too big (at most {human(min(RECEIVE_FILE_MAX, room_total))})"})
-        folder = share.inbox
-        got, final = 0, None
-        try:
-            if shutil.disk_usage(folder).free - length < RECEIVE_KEEP_FREE:
-                raise ShareError("SHARE_DISK_FULL", "not enough room on the computer")
-            tmp = os.path.join(folder, f".incoming-{secrets.token_hex(8)}.part")
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        dfd = share.inbox_fd
+        got, final, tmp = 0, None, None
+        # The room on the disk, counting what the uploads under way have still to write (several at once
+        # must not go under the floor together)
+        with share.lock:
             try:
-                with os.fdopen(fd, "wb") as f:
-                    while got < length:
-                        chunk = self.rfile.read(min(CHUNK, length - got))
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        got += len(chunk)
-                if got == length:
-                    final = unique_into(folder, tmp, name)
-            finally:
+                st = os.fstatvfs(dfd)
+                free = st.f_bavail * st.f_frsize
+            except (OSError, TypeError):
+                free = 0
+            full = free - share.pending - length < RECEIVE_KEEP_FREE
+            if full:
+                share.received_bytes -= length
+            else:
+                share.pending += length
+                tmp = f"{TEMP_PREFIX}{secrets.token_hex(8)}{TEMP_SUFFIX}"
+                share.temps.add(tmp)
+        if full:
+            return self.answer(507, {"ok": False, "error": "not enough room on the computer"})
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                         dir_fd=dfd)
+            with os.fdopen(fd, "wb") as f:
+                while got < length and not share.done.is_set():
+                    chunk = self.rfile.read(min(CHUNK, length - got))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    got += len(chunk)
+                    with share.lock:
+                        share.pending -= len(chunk)
+            if got == length and not share.done.is_set():
+                final = unique_into(dfd, tmp, name)
+        except (OSError, TypeError):
+            final = None
+        finally:
+            with share.lock:
+                share.pending -= length - got
+                share.temps.discard(tmp)
                 if final is None:
-                    try:
-                        os.unlink(tmp)
-                    except OSError:
-                        pass
-        except ShareError as e:
-            final = None
-            with share.lock:
-                share.received_bytes -= length
-            return self.answer(507, {"ok": False, "error": e.text})
-        except OSError:
-            final = None
+                    share.received_bytes -= length
+            if final is None:
+                try:
+                    os.unlink(tmp, dir_fd=dfd)
+                except (OSError, TypeError):
+                    pass
         if final is None:
-            with share.lock:
-                share.received_bytes -= length
             return self.answer(400, {"ok": False, "error": "the file did not arrive whole"})
         with share.lock:
             share.received += 1
@@ -586,26 +654,41 @@ def url_of(server, share):
 
 
 def terminal_qr(url):
+    """The QR code in this terminal. The address goes to qrencode on its standard input: a command
+    line is readable by every program (ps), and the token is the only key."""
     if shutil.which("qrencode"):
-        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", url])
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2"], input=url.encode())
 
 
-def window_qr(url, said):
-    """A window with the QR code and the address (foot, as the chat's mail window); None if there is
-    no screen to show it on."""
+def url_file(url):
+    """The address in a file only the person can read ($XDG_RUNTIME_DIR/osyr/share, 0700, the file
+    0600), for the window: never on a command line."""
+    path = os.path.join(runtime_dir(), f"url-{os.getpid()}-{secrets.token_hex(4)}")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(url)
+    return path
+
+
+def window_qr(url, said, seconds):
+    """A window with the QR code and the address (foot, as the chat's mail window), and the file that
+    carries the address to it; (None, None) if there is no screen to show it on. The window closes by
+    itself after `seconds`, should this program not be there to close it."""
     if not (os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot") and shutil.which("qrencode")):
-        return None
-    script = ('qrencode -t ANSIUTF8 -m 2 "$1"; printf "\\n%s\\n\\n%s\\n" "$1" "$2"; '
-              'exec sleep infinity')
+        return None, None
+    path = url_file(url)
+    script = ('qrencode -t ANSIUTF8 -m 2 < "$1"; printf "\\n%s\\n\\n%s\\n" "$(cat "$1")" "$2"; '
+              'exec sleep "$3"')
     cmd = ["foot", "--title", WINDOW_TITLE, "--window-size-chars=60x36"]
     if os.path.exists("/etc/xdg/foot/foot.ini"):
         cmd[1:1] = ["-c", "/etc/xdg/foot/foot.ini"]
     try:
-        return subprocess.Popen(cmd + ["-e", "sh", "-c", script, "sh", url, said],
+        return subprocess.Popen(cmd + ["-e", "sh", "-c", script, "sh", path, said, str(int(seconds))],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
+                                stderr=subprocess.DEVNULL, start_new_session=True), path
     except OSError:
-        return None
+        os.unlink(path)
+        return None, None
 
 
 def pid_file():
@@ -628,11 +711,11 @@ def serve(server, share, window_text, foreground):
     main = threading.current_thread() is threading.main_thread()
     old = signal.signal(signal.SIGTERM, stop) if main else None   # (osyr share stop)
     pidf = pid_file()
-    win = None
+    win = win_file = None
     try:
         with open(pidf, "w") as f:
             f.write(f"{os.getpid()} {start_time(os.getpid())}\n")
-        win = window_qr(url, window_text)
+        win, win_file = window_qr(url, window_text, max(0, share.deadline - time.monotonic()) + 60)
         if foreground:
             terminal_qr(url)
             print(f"\n{url}\n\n{window_text}\nWaiting... (Ctrl+C to stop)", flush=True)
@@ -657,6 +740,11 @@ def serve(server, share, window_text, foreground):
         if win is not None:
             try:
                 os.killpg(win.pid, signal.SIGTERM)
+            except OSError:
+                pass
+        if win_file:
+            try:
+                os.unlink(win_file)
             except OSError:
                 pass
         share.close()
@@ -725,7 +813,7 @@ def start(kind, args, files):
     try:
         share = Share(kind, files, where["network"], minutes)
         if kind == "receive":
-            share.inbox = ready_inbox()
+            share.inbox_fd = ready_inbox()
         server = Server(where["addr"], share)
         firewall("open", str(server.server_address[1]), str(minutes))
     except (ShareError, OSError) as e:

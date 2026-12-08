@@ -1066,7 +1066,7 @@ words_of = rules.words_of
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
 NO_ALWAYS = (("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
-             ("backup", "restore"), ("share",))
+             ("backup", "restore"))
 
 
 def always_key(args):
