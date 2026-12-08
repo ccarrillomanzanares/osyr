@@ -64,9 +64,13 @@ li.sub:before{content:"– ";color:var(--dim)}
 <li>Push to talk and dictation (Super+Space) are much faster on slow computers too (about 6 seconds instead of 34 for a short sentence on an older laptop).</li>
 <li>Voice conversation is not offered on a computer too slow for it.</li>
 <li>A USB stick or virtual machine now uses all its space: on the first start OSYR grows to fill the device, so there is room for your files and for extra programs (it checks first that the stick really has the space it claims).</li>
-<li>The assistant now looks up what is installed, which model it runs, earlier conversations, how to send a report and how to set up mail, instead of answering from memory.</li></ul>
+<li>The assistant now looks up what is installed, which model it runs, earlier conversations, how to send a report and how to set up mail, instead of answering from memory.</li>
+<li>New <code>osyr mail check</code>: shows each step of reaching your mail (connecting, logging in, reading the list) with how long it took, never any mail.</li>
+<li>The assistant knows the date and time of each of your messages, so "remind me at 8:53" is for today when 8:53 has not passed yet.</li>
+<li>With your own AI server, opening an application (mail, notes...) no longer makes the server re-read the whole conversation: answers come minutes sooner.</li></ul>
 <h3>fixes</h3>
-<ul><li>In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.</li>
+<ul><li>The first time with a big mailbox (Gmail), "anything new?" ran out of time and failed every time: it now answers within seconds with the newest mails and copies the rest in the background. When something is slow it says which step.</li>
+<li>In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.</li>
 <li>A request that opened several applications at once could be too big for a small model and end in an error; it now makes room by itself.</li>
 <li>After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.</li></ul>
 </div>

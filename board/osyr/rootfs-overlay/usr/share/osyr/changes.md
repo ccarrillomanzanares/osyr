@@ -8,7 +8,11 @@
 - Voice conversation is not offered on a computer too slow for it.
 - A USB stick or virtual machine now uses all its space: on the first start OSYR grows to fill the device, so there is room for your files and for extra programs (it checks first that the stick really has the space it claims).
 - The assistant now looks up what is installed, which model it runs, earlier conversations, how to send a report and how to set up mail, instead of answering from memory.
+- New `osyr mail check`: shows each step of reaching your mail (connecting, logging in, reading the list) with how long it took, never any mail.
+- The assistant knows the date and time of each of your messages, so "remind me at 8:53" is for today when 8:53 has not passed yet.
+- With your own AI server, opening an application (mail, notes...) no longer makes the server re-read the whole conversation: answers come minutes sooner.
 ### fixes
+- The first time with a big mailbox (Gmail), "anything new?" ran out of time and failed every time: it now answers within seconds with the newest mails and copies the rest in the background. When something is slow it says which step.
 - In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.
 - A request that opened several applications at once could be too big for a small model and end in an error; it now makes room by itself.
 - After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
