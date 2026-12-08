@@ -242,6 +242,8 @@ def plant_apps():
                  f'  File "/home/someone/{CANARY}/notes_app.py", line 120, in add\n    write({CANARY!r})\n'
                  f"OSError: [Errno 13] Permission denied: '/home/someone/Notes/{CANARY}.md'\n")
         appsdiag.record("notes", "add", "APP_ERROR", 0.5, stderr=crash, known={"add", "get"})
+        # a call that waited for the person's answer: the program's time and the wait apart (8 Dec 2026 report)
+        appsdiag.record("agenda", "add", "OK", 0.9, known={"add"}, waited=4198.25)
     finally:
         if keep is None:
             os.environ.pop("XDG_STATE_HOME")
@@ -283,9 +285,15 @@ def apps_cases():
     check("apps-host-log", "notes.add  call  OK  (verify" not in host and "notes.add  call  OK" in host
           and "notes.?  confirmation_requested" in host and "ab12cd34" not in host, host)
     log = [json.loads(ln) for ln in text.get("apps.log", "").splitlines() if ln.startswith("{")]
-    check("apps-log-fields", log and all(set(e) <= {"t", "app", "capability", "code", "seconds", "trace"} for e in log), log)
-    check("apps-log-no-arguments", [e["capability"] for e in log] == ["add", "?", "get", "add"]
-          and [e["code"] for e in log] == ["OK", "USAGE", "?", "APP_ERROR"] and log[0]["seconds"] == 1.23, log)
+    check("apps-log-fields", log and all(set(e) <= {"t", "app", "capability", "code", "seconds", "waited", "trace"}
+                                         for e in log), log)
+    check("apps-log-no-arguments", [e["capability"] for e in log] == ["add", "?", "get", "add", "add"]
+          and [e["code"] for e in log] == ["OK", "USAGE", "?", "APP_ERROR", "OK"] and log[0]["seconds"] == 1.23
+          and "waited" not in log[0] and log[-1]["waited"] == 4198.2, log)
+    check("apps-summary-wait-apart", "add: 1 call(s), slowest 0.9 s (plus up to 4198 s outside the program" in summary,
+          summary)
+    check("apps-summary-converter-says-what-needs-it", "sheets and slides made here need none for a PDF" in summary,
+          summary)
     clean_bundles()
 
 

@@ -1,0 +1,39 @@
+id = "slides-chart-new-en"
+category = "write"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new presentation that carries the chart of a sheet whose name has two words
+# (8 Dec 2026 report: the model wrote the picture as 'sheets://Monthly%20sales/chart', as a link writes a space,
+# and slides.new answered NOT_FOUND; Falken now reads the escapes). The sheet stays as it was.
+[setup]
+sheets = [
+  { title = "Monthly sales", columns = "Month, Sales", rows = "January | 1024\nFebruary | 2456\nMarch | 2938\nApril | 10234\nMay | 2423", chart = "bar" },
+]
+
+[[turns]]
+en = [
+  "Make me a presentation about monthly sales with the chart from the Monthly sales sheet.",
+  "Create some slides on this year's sales that include the chart of my Monthly sales sheet.",
+  "Could you put together a sales presentation with the bar chart from the Monthly sales sheet?",
+  "I want a new presentation about sales, with the Monthly sales chart on one slide.",
+  "I need slides for the meeting: sales by month, and put in the chart from the Monthly sales sheet.",
+  "sales presentation with the monthly sales chart",
+  "Can you do three or four slides on sales with the chart I made in Monthly sales?",
+  "Prepare a sales results presentation and include the chart from the Monthly sales sheet.",
+  "Make a presentation on how sales went and add the Monthly sales chart.",
+  "I'd like a presentation of this year's sales, with the bar chart from my monthly sales sheet.",
+  "some sales slides with the monthly sales chart pls",
+  "Create a new sales presentation. Use the chart from the Monthly sales spreadsheet.",
+]
+
+[expect]
+state = [
+  "slides sales has chart",
+  "sheet monthly sales chart bar",
+  "sheet monthly sales rows 6",
+]
+trajectory = [
+  "called osyr slides new or called osyr slides add",
+]

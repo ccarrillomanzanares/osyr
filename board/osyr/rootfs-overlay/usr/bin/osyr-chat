@@ -1187,6 +1187,7 @@ run_app_action, run_application = AGENT.run_app_action, AGENT.run_application
 def run_osyr_args(args, sess=None, text=None):
     start = time.monotonic()
     APP_STDERR[0] = ""
+    AGENT.app_ran = 0.0  # (Agent.run_app adds the program's own time: log_app_call keeps the rest apart)
     res = _run_osyr_args(args, sess, text)
     log_app_call(args, res, time.monotonic() - start)
     if isinstance(res, dict) and res.get("hint"):
@@ -1199,8 +1200,8 @@ APP_STDERR = [""]  # what the last command wrote on stderr (an application's cra
 
 def log_app_call(args, res, seconds):
     """A call to a Falken application, in apps.log (osyr-diag sends it): the application, the
-    capability, the result code and the seconds it took (the person's answer to a question
-    included); never the arguments or any text (appsdiag.record)."""
+    capability, the result code, the seconds the program took and, apart, the rest (the person's
+    answer to a question); never the arguments or any text (Agent.log_app_call, appsdiag.record)."""
     args = [a for a in args if a not in ("osyr", "--json")]
     try:
         app = osyr_cli.application(args)
