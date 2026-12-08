@@ -7,7 +7,9 @@ know and what exceeds the context. Like Cloudflare, it rejects the Python user a
 """
 import json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-KEY, HDR, CTX = "secret123", "X-API-Key", 1500
+KEY, HDR, CTX = "secret123", "X-API-Key", 8000
+# (CTX counts characters / 4 of the messages only. It was 1500 until the system prompt alone passed it: 7,200
+# characters with the application notes of v0.43.0, and the chat tests got a 400, 8 Dec night test)
 MODE = sys.argv[2] if len(sys.argv) > 2 else "ctx-in-models"
 class H(BaseHTTPRequestHandler):
     def auth(self):
