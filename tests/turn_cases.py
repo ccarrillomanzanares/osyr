@@ -579,11 +579,19 @@ esac
         check("voice-unsure-of-the-usual-one-is-kept", heard("en", "0.3") == (("Hello, hello.", "en"), ["auto"]))
         json.dump({"heard": "en", "language": "es"}, open(v.PREFS, "w"))
         check("voice-the-language-set-comes-first", heard("en", "0.3")[0] == ("Hola, hola.", "es"))
-        check("voice-in-between-keeps-the-guess", heard("en", "0.6") == (("Hello, hello.", "en"), ["auto"])
-              and v.prefs().get("heard") == "en")
+        # (the language set is given to whisper for any length, never detected over: 30 s of Spanish read with
+        # -l auto took 102 s on the A8 laptop, 8 Dec 2026; conversation mode's policy)
+        check("voice-the-language-set-is-never-detected", heard("en", "0.6") == (("Hola, hola.", "es"), ["es"])
+              and v.prefs().get("heard") == "en", (heard("en", "0.6"), v.prefs()))
         check("voice-short-is-read-once-in-the-usual-language", heard("en", "0.9", short_wav) == (("Hola, hola.", "es"), ["es"]))
         os.remove(v.PREFS)
-        check("voice-short-with-no-usual-language-detects", heard("en", "0.9", short_wav) == (("Hello, hello.", "en"), ["auto"]))
+        # (none set or heard: a short clip is read in the system's language, as conversation mode does; detecting
+        # a few words is where whisper's guess fails, and it costs a second pass)
+        os.environ["LANG"] = "es_ES.UTF-8"
+        check("voice-short-with-no-usual-language-uses-the-systems",
+              heard("en", "0.9", short_wav) == (("Hola, hola.", "es"), ["es"]), heard("en", "0.9", short_wav))
+        check("voice-long-with-no-usual-language-detects", heard("en", "0.9") == (("Hello, hello.", "en"), ["auto"]),
+              heard("en", "0.9"))
     finally:
         v.WHISPER, v.model, v.PREFS = real
 
