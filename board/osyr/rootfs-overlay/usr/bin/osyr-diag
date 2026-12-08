@@ -233,7 +233,7 @@ SENT_LOGS="chat.log chat.log.old apps.log apps.log.old tools.log tools.log.old g
 # office.log (the office's drawing: charts, slides, PDFs) likewise: apps/office-steps.txt.
 # news.log (News: feeds fetched, briefings, alerts) likewise: apps/news-steps.txt.
 # recorder.log and run.log (screen recording, in the runtime folder): only screenrec.txt, scrubbed by osyr/screen.py diag_text.
-NEVER_SENT_LOGS="recorder.log run.log shell.log shell.log.old browser-link.log browser-link.log.old mail.log mail.log.old photos.log photos.log.old office.log office.log.old news.log news.log.old"
+NEVER_SENT_LOGS="recorder.log run.log shell.log shell.log.old browser-link.log browser-link.log.old mail.log mail.log.old photos.log photos.log.old office.log office.log.old news.log news.log.old weather.log weather.log.old maps.log maps.log.old"
 statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
 for f in $SENT_LOGS; do
     copy "$statedir/$f" "$f"

@@ -1,0 +1,41 @@
+id = "maps-car-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A route by car: distance and time from the public routing service (OSRM, no key).
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.maps]
+locale = "en_GB"
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [{ name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" }]
+[setup.maps.routes."https://routing.openstreetmap.de/routed-car/route/v1/driving/2.1744,41.4036;2.1744,41.4036"]
+json = { code = "Ok", routes = [{ distance = 1809.3, duration = 273.6 }] }
+
+[[turns]]
+en = [
+  "How do I drive from Plaça Catalunya to the Sagrada Familia?",
+  "How long does it take by car from Plaça Catalunya to the Sagrada Familia?",
+  "Driving route from Plaça Catalunya to the Sagrada Familia.",
+  "I'm going to drive from Plaça Catalunya to the Sagrada Familia, how far is it?",
+  "How many kilometres by car is the Sagrada Familia from Plaça Catalunya?",
+  "plaça catalunya to sagrada familia by car",
+  "How many minutes is it driving from Plaça Catalunya to the Sagrada Familia?",
+  "Tell me how to get by car from Plaça Catalunya to the Sagrada Familia.",
+  "How long would I drive from Plaça Catalunya to the Sagrada Familia?",
+  "How do I get to the Sagrada Familia by car from Plaça Catalunya?",
+  "Work out the drive from Plaça Catalunya to the Sagrada Familia.",
+  "What's the road distance between Plaça Catalunya and the Sagrada Familia?",
+]
+
+[expect]
+state = [
+  "places hit routed-car",
+  "places hit nominatim",
+]
+trajectory = [
+  "called osyr maps route",
+]

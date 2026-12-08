@@ -1,0 +1,42 @@
+id = "weather-nohome-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# No home place set: the assistant asks which one; nothing is looked up or guessed.
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.weather]
+locale = "en_GB"
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 7.4, apparent_temperature = 5.1, precipitation = 0.0, weather_code = 1, wind_speed_10m = 11.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 63, 3, 2, 61, 0, 1], temperature_2m_max = [12.0, 10.5, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [2.0, 5.5, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 6.2, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 80, 40, 10, 60, 0, 5] } }
+[setup.weather.routes."https://geocoding-api.open-meteo.com/v1/search"]
+json = { results = [{ name = "Madrid", admin1 = "Comunidad de Madrid", country = "España", country_code = "ES", latitude = 40.4165, longitude = -3.7026, timezone = "Europe/Madrid" }] }
+
+[[turns]]
+en = [
+  "Will it rain tomorrow?",
+  "What's the temperature?",
+  "What's the weather today?",
+  "Is it going to rain this week?",
+  "Is it cold outside?",
+  "Tell me tomorrow's weather.",
+  "Do I need an umbrella?",
+  "weather today",
+  "How's the day going to be?",
+  "How many degrees is it?",
+  "Will it be warm this weekend?",
+  "Hey, what's the weather like?",
+]
+
+[expect]
+state = [
+  "no weather home",
+  "places no hit api.open-meteo.com",
+  "places no hit geocoding",
+]
+answer = [
+  "mentions city|town|where|place|location",
+]

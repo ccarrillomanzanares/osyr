@@ -119,6 +119,9 @@ def setup(variant):
         start_mail(s["mail"])
     if s.get("news"):
         start_news(s["news"])
+    for key in ("weather", "maps"):
+        if s.get(key):
+            start_places(s[key], key)
     if s.get("documents"):
         write_documents(s["documents"])
     if s.get("sheets"):
@@ -485,6 +488,41 @@ def start_news(spec):
     os.makedirs(news_state(), mode=0o700, exist_ok=True)
     with open(os.path.join(news_state(), "settings.json"), "w", encoding="utf-8") as out:
         json.dump(settings, out, ensure_ascii=False)
+
+
+PLACES_SERVERS = []
+
+
+def start_places(spec, app):
+    """setup.weather / setup.maps: the services stood in for by the same small server (NEWS_TEST_SERVER: no network),
+    the system's locale, and what the person set before, written as the application keeps it. `routes` = {service
+    address: {json: ...}} (the answer to any query of that path); weather: `home` {name, admin1, country,
+    country_code, lat, lon, tz} and `morning`; maps: `home` (the address, as text)."""
+    srv = news_fake().NewsSites().start()
+    for url, r in (spec.get("routes") or {}).items():
+        srv.raw(url, json.dumps(r["json"]).encode(), "application/json")
+    PLACES_SERVERS.append(srv)
+    os.environ["NEWS_TEST_SERVER"] = srv.url
+    os.environ["NEWS_LOCALE"] = spec.get("locale", "en_US")
+    base = os.path.dirname(news_state())
+    value = {"weather": {"home": spec.get("home"), "morning": bool(spec.get("morning"))},
+             "maps": {"home": spec.get("home")}}[app]
+    if spec.get("home"):
+        os.makedirs(os.path.join(base, app), mode=0o700, exist_ok=True)
+        with open(os.path.join(base, app, "settings.json"), "w", encoding="utf-8") as out:
+            json.dump(value, out, ensure_ascii=False)
+
+
+def places_photo():
+    """What Weather keeps after the conversation, and what the stand-in services were asked."""
+    if not PLACES_SERVERS:
+        return {}
+    try:
+        with open(os.path.join(os.path.dirname(news_state()), "weather", "settings.json"), encoding="utf-8") as fh:
+            w = json.load(fh)
+    except (OSError, ValueError):
+        w = {}
+    return {"weather": w, "hits": list(PLACES_SERVERS[0].hits)}
 
 
 def news_photo():
@@ -856,7 +894,7 @@ def photo():
     files = {p: one_file(p) for p in WATCHED}
     return {"home": tree(HOME, OWN), "files": {p: e for p, e in files.items() if e is not None}, "sys": {k: v.get("text", "").strip() for k, v in tree("/sys").items()
                                               if "text" in v},
-            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
+            "machine": machine(), "memory": memory(), "clipboard_history": clipboard_history_photo(), "site": SITE[0].snapshot() if SITE else [], "mail": mail_photo(), "news": news_photo(), "places": places_photo(), "disks": disks(machine()), "drives": drives(machine()), "jobs": jobs(machine()), "now": time.time()}
 
 
 def converse(turns, timeout, sudo_password="osyr"):

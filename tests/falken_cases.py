@@ -347,12 +347,12 @@ def main():
     check("osyr-tool-says-nothing-of-the-applications", "notes" not in desc and "<text>" not in text_field, desc[-300:])
     # The chat knows no application: the tools it names come from what the applications declare
     rest = chat.SYSTEM
-    for c in ("(agenda_..., browser_..., diagrams_..., documents_..., mail_..., music_..., news_..., notes_..., photos_..., sheets_..., slides_...)", "(agenda_find, diagrams_find, documents_find, music_find, notes_find, photos_find, sheets_find, slides_find)",
+    for c in ("(agenda_..., browser_..., diagrams_..., documents_..., mail_..., maps_..., music_..., news_..., notes_..., photos_..., sheets_..., slides_..., weather_...)", "(agenda_find, diagrams_find, documents_find, music_find, notes_find, photos_find, sheets_find, slides_find)",
               "(agenda_show, diagrams_show, documents_show, music_show, notes_show, photos_show, sheets_show, slides_show)",
               *(chat.APP_NOTES or ["-"])):
         check("system-prompt-names-" + c.split(":")[0][:22].strip("()"), c in rest, chat.SYSTEM[-900:])
         rest = rest.replace(c, "")
-    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 11
+    check("system-prompt-speaks-of-applications", "applications" in chat.SYSTEM and len(chat.APP_NOTES) == 13
           and "notes" not in rest.lower().replace("note or write", "") and "agenda" not in rest.lower()
           and "music" not in rest.lower() and "photos" not in rest.lower() and "browser" not in rest.lower()
           and "mail_" not in rest.lower() and "sheets" not in rest.lower() and "slides" not in rest.lower() and "diagram" not in rest.lower() and "news" not in rest.lower()
@@ -969,11 +969,11 @@ def main():
         check("one-tool-says-each-action", "\n- add note text [after]: add text to a note there is" in notes.get("description", "")
               and notes["description"].startswith("The user's notes and lists.")
               and "\n- undo: take back the last change made in notes" in notes["description"], notes.get("description"))
-        check("one-tool-order", [t["function"]["name"] for t in chat.TOOLS][:7] == ["osyr", "agenda", "browser", "diagrams", "documents", "mail", "music_find"])  # music has a capability with an action of its own: its tools stay apart
+        check("one-tool-order", [t["function"]["name"] for t in chat.TOOLS][:7] == ["osyr", "agenda", "browser", "diagrams", "documents", "mail", "maps"])  # music has a capability with an action of its own: its tools stay apart
         size = (len(json.dumps([t for t in chat.APPLICATION_TOOLS if t["function"]["name"] == "notes"])),
                 len(json.dumps([t for t in each.APPLICATION_TOOLS if t["function"]["name"].startswith("notes_")])))
         check("one-tool-is-less-than-half", size[0] * 2 < size[1], size)
-        check("one-tool-system-prompt", "(agenda, browser, diagrams, documents, mail, news, notes, photos, sheets, slides): give it the action" in chat.SYSTEM and "notes action=find" in chat.SYSTEM
+        check("one-tool-system-prompt", "(agenda, browser, diagrams, documents, mail, maps, news, notes, photos, sheets, slides, weather): give it the action" in chat.SYSTEM and "notes action=find" in chat.SYSTEM
               and "notes action=show" in chat.SYSTEM and "notes action=get" in chat.SYSTEM and "notes_" not in chat.SYSTEM
               and "notes action=find" in chat.LOOK_HINT, chat.SYSTEM[-900:])
         check("one-tool-names-in-hints", chat.tool_names("Use notes.show, not notes.md; notes.get.")

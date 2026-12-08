@@ -540,6 +540,18 @@ What the report sends and never sends about the Falken applications and the scre
 
 **Screen recording** (8 Dec 2026, approved by Carlos). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording with the microphone and never offers "always" for it. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
 
+**Weather and Maps** (8 Dec 2026, not yet released) are the applications that send what the person says to public
+services, so what leaves is fixed: Weather sends Open-Meteo's geocoding the name of a place only when the person sets
+or names one (never the home place by itself, and nothing is looked up by internet address), and the forecast service
+only coordinates rounded to two decimals and unit names; Maps sends Nominatim the text of a place or address the
+person asked for (a User-Agent of `OSYR/1`, at most one request a second across processes, answers kept for a day),
+and the routing servers of the FOSSGIS association (routing.openstreetmap.de) only coordinates. A home address kept by
+Maps is looked up and sent only for a route the person asks from or to home (`from_home` / `to_home`); keeping it sends
+nothing, and no other route carries it (family `maps-private-*`, test `test_home_is_sent_only_for_a_route_asked_from_home`).
+Both fetch through News' network code (public addresses only, 2 MB, a time limit, no https-to-http redirect). Their
+traces, `weather.log` and `maps.log`, keep codes, counts and timings, never a place, an address or a coordinate.
+Opening a place or a route goes through the browser with the address rule: openstreetmap.org is the one site opened.
+
 **The microphone and the voice** (conversation mode, from 7 Dec 2026, next release). The microphone is open only
 while the person holds Super+Space or Super+Ctrl+Space, during `/voice`, or while conversation mode is on; that mode
 is turned on only by the person (Super+Alt+Space or `/talk`), never by the assistant or a tool, the bar shows

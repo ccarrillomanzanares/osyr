@@ -229,6 +229,15 @@ preview; families `news-inject-*` with a story that tells the assistant to add o
 text encodings read, https only unless the person writes http://, IPv6 forms carrying a private IPv4 refused, the
 same site meaning the same host, and the daily notice replaced under one tag and closed once the briefing is given.
 
+## Weather and Maps
+
+Asked by Carlos on 8 Dec 2026. Built in Falken (branch `weather`, `apps/weather/`, `apps/maps/`) and synced into OSYR
+(branch `weather`); the details and limits of each service are in [MILESTONE-0.md](MILESTONE-0.md), "Weather and Maps",
+and what leaves the computer in [SECURITY.md](SECURITY.md) (11). Weather: Open-Meteo (geocoding and forecast), the home
+place by name, units by locale, 30-minute cache, an optional morning line in the news briefing. Maps: OpenStreetMap's
+Nominatim (1 request a second, `OSYR/1`) and the FOSSGIS OSRM servers (foot, bike, car), a link to see the route, and
+places opened in the browser. Twenty-two wordings families, not yet measured on a model.
+
 ## Training
 
 Each application adds tools, so it changes what the model sees (the freeze of v0.40.0,

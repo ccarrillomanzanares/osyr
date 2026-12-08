@@ -83,7 +83,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets, Slides, Diagrams and News are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets, Slides, Diagrams, News, Weather and Maps are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -300,6 +300,31 @@ Ask the assistant in your own words: "print the quarterly report", "print two co
 **Scanning** puts each scan in a NEW file in Documents ("Scan 2026-12-08 10.30.pdf", or the name you say), as a PDF or, if you ask, a PNG; it never writes over a file. For a letter of several pages on the glass, scan the first page and then say "another page in the same document"; with a document feeder, "scan all the pages in the feeder". The assistant can also read the text of a scanned page: there is no OCR program in OSYR, the vision model reads it (slower, and with a remote AI provider it asks before the page leaves the computer).
 
 Privacy: printing goes only from this computer to the printer. OSYR does not share its printers or scanners with other computers, announces nothing about itself on the network, and keeps no list of what was printed.
+
+## Weather
+
+The assistant tells you the weather from Open-Meteo, a free service with no account or key: now, today, tomorrow, the week, at home or at any place you name.
+
+- "¿lloverá mañana?", "will it rain tomorrow?", "tiempo esta semana en Madrid", "¿qué temperatura hace?"
+- "mi casa está en Valencia": **your home place is chosen once, by name**, and it is looked up by that name only. Nothing is guessed from your internet address; until you say a place, the assistant asks. "Olvida mi ciudad" forgets it.
+- "Ponme el tiempo en el parte de la mañana": a line with today's weather at the top of the news briefing (it needs a home place; "quítalo" removes it).
+
+Units follow your system's language and region: Celsius, km/h and millimetres almost everywhere; Fahrenheit, mph and inches in the United States; miles per hour in the United Kingdom. An answer is kept 30 minutes, so asking again is instant and sends nothing. Open-Meteo gets only the place's coordinates, rounded to about a kilometre, and the units; the name you said goes only to its geocoding service when you set or name a place. Open-Meteo's free service is for non-commercial use (under 10,000 requests a day). The home place is kept on this computer only.
+
+In a terminal: `osyr weather forecast --when week`, `osyr weather now`, `osyr weather set_home --place Valencia`.
+
+## Maps
+
+The assistant looks places up on OpenStreetMap and works out routes, with services that need no account or key.
+
+- "¿dónde está la Sagrada Familia?", "where is the Eiffel Tower?": it finds the place; "enséñamelo" opens it on the map (openstreetmap.org) in the browser.
+- "¿cómo llego de la plaza de Cataluña a la Sagrada Familia?", "how far is it by bike from A to B?": the distance and time on foot (the default), by car or by bike, and a link to see the route on the map ("ábremelo").
+
+Places are searched with Nominatim (OpenStreetMap's own search: one request a second at most, answers kept for a day, the application named only as "OSYR/1") and routes come from the public OSRM servers of the FOSSGIS association (free, fair use; only coordinates are sent, never what you said). Times for walking and cycling are estimates.
+
+**Your home address stays with you.** "Mi casa es ..." keeps it on this computer, and sends nothing. It is looked up only for a route you ask from or to home ("cómo llego a casa desde ..."); any other route never carries it. "Olvida mi dirección" forgets it.
+
+In a terminal: `osyr maps lookup "Sagrada Familia"`, `osyr maps route --origin ... --destination ... --mode bike`.
 
 ## Usage: tokens used
 
