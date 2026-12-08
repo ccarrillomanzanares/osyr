@@ -1038,3 +1038,22 @@ The first release of a review of the whole tree, file by file (404 tracked files
   image (`VM_DISK_GIB` in `tests/run.py`; the image is still never written). Tried by hand on the VPS: a loop device
   with the image's layout, ext4 mounted, grown 0.5 to 1.9 GiB online, second run nothing to do.
 
+
+## Photo editing by asking (8 Dec 2026) — for v0.45.0
+
+- **Asked by Carlos** (8 Dec): edit photos by asking the assistant, no mouse editor. Photos (Falken `8755b01`,
+  `46eb588`, `cd0d387`, branch `photo-edit`) gains `edit` and `compare`: crop (halves, thirds, corners, centre,
+  tighter, without a side, square, 16:9...), rotate and straighten, flip, light, contrast, saturation ("less dark"),
+  auto-improve, black and white, sepia, blur a part, a caption, smaller for mail or WhatsApp (pixels, KB, half),
+  JPEG/PNG/WebP, remove the location; several at once. The photo is never written: the copy is
+  `<name>-edited.<ext>` beside it, made again from the photo with every edit, and undo goes back one edit at a time
+  to no copy. Exif is kept (GPS too unless asked), the orientation applied; no Exif thumbnail or maker's notes.
+  `compare` shows before and after in Photos' window. Not done: anything around a face, red-eye (no face finder).
+- **Pillow in the image** (`BR2_PACKAGE_PYTHON_PILLOW`, with the JPEG, WebP, FreeType and zlib the image already
+  has): about 2.4 MB, 0.7 MB in the download. A package: MINOR, v0.45.0. Not built yet in Buildroot here (the shared
+  build tree was left alone); the first image build is its test.
+- **Trace**: `falken/photos.log`, read by `appsdiag.photo_edits()` into `apps/photo-edits.txt`; `summary.txt`
+  counts photos with edits and names the engine (docs/TRACES.md).
+- **Tests**: Falken `tests/test_photo_edit.py` (18); `tests/photos_cases.py`, `tests/falken_cases.py` (the chat's
+  `photos_edit`, `photos_compare`, `photos_undo`); `tests/bench_cases.py` runs each family's ask through the real
+  application. Sixteen wordings families `photos-edit-*` (8 requests, es and en), not yet run on a model.

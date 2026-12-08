@@ -1,0 +1,36 @@
+id = "photos-edit-light-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the lighthouse photo is too dark: more light.
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214], dark = 0.45 },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "La foto del faro está muy oscura, dale más luz.",
+  "aclara la foto del faro",
+  "¿Puedes darle más luz a la foto del faro?",
+  "La foto del faro salió muy oscura, ¿la arreglas?",
+  "más luz en la foto del faro, por favor",
+  "¿Me iluminas un poco la foto del faro?",
+  "Por favor, haz la foto del faro menos oscura.",
+  "oye, la del faro está demasiado oscura, súbele el brillo",
+  "Quiero que la foto del faro sea más clara.",
+  "Sube el brillo de la foto del faro.",
+  "aclarra la foto del faro",
+  "En la foto del faro casi no se ve nada, ponla más clara.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* brighter than Faro?2025/IMG_0501.jpg",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

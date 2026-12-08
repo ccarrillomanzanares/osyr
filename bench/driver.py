@@ -68,6 +68,8 @@ TEXT_MAX = 65536
 # reader of its own (the applications' code would hide their own mistakes)
 OFFICE = (".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx", ".pdf", ".doc")
 OFFICE_MAX = 4 << 20
+# Photos too, under ~/Pictures, so that the editing families' checks can read their size, pixels and Exif
+PICTURES = (".jpg", ".jpeg", ".png", ".webp")
 
 
 def size(text):
@@ -266,14 +268,65 @@ def jpeg(taken=None):
     return BASE_JPEG[:2] + b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + BASE_JPEG[2:]
 
 
+def scene_jpeg(size, taken=None, gps=None, orientation=None, dark=None, noise=None):
+    """A generated photo of size 'WxH' (Pillow draws it: sky, sea, sand, a red and white tower on the left, a white
+    plate bottom right), with its Exif date, a GPS position [lat, lon] and an orientation as a phone writes them;
+    dark (0.5: half the light) and noise (a grain of that strength, so that it is a big file as a phone's are).
+    For the editing families: what they check (its size, its light, its colours, its place) needs real pixels."""
+    import io
+    from PIL import Image, ImageDraw
+    from PIL.TiffImagePlugin import IFDRational
+    w, h = (int(x) for x in size.lower().split("x"))
+    img = Image.new("RGB", (w, h), (90, 150, 220))
+    d = ImageDraw.Draw(img)
+    for y in range(h // 2):
+        t = y / (h / 2)
+        d.line([(0, y), (w, y)], fill=(int(70 + 100 * t), int(130 + 80 * t), int(200 + 40 * t)))
+    d.rectangle([0, h // 2, w, int(h * 0.7)], fill=(30, 100, 150))
+    d.rectangle([0, int(h * 0.7), w, h], fill=(220, 195, 140))
+    for i in range(5):
+        d.rectangle([w // 6, h // 5 + i * h // 10, w // 6 + w // 14, h // 5 + (i + 1) * h // 10],
+                    fill=(200, 30, 30) if i % 2 else (245, 245, 245))
+    d.rectangle([int(w * 0.6), int(h * 0.8), int(w * 0.75), int(h * 0.88)], fill=(250, 250, 250))
+    if noise:
+        grain = Image.effect_noise((w, h), float(noise)).convert("RGB")
+        img = Image.blend(img, grain, 0.35)
+    if dark:
+        from PIL import ImageEnhance
+        img = ImageEnhance.Brightness(img).enhance(float(dark))
+    if orientation == 6:  # stored on its side: a viewer turns it upright
+        img = img.transpose(Image.Transpose.ROTATE_90)
+    ex = Image.Exif()
+    ex[0x010F] = "Generated"
+    if orientation:
+        ex[0x0112] = int(orientation)
+    if taken:
+        ex[0x8769] = {0x9003: taken}
+    if gps:
+        def dms(v):
+            v = abs(v)
+            deg = int(v)
+            m = int((v - deg) * 60)
+            return tuple(IFDRational(x) for x in (deg, m, round((v - deg - m / 60) * 3600, 2)))
+        lat, lon = gps
+        ex[0x8825] = {1: "N" if lat >= 0 else "S", 2: dms(lat), 3: "E" if lon >= 0 else "W", 4: dms(lon)}
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=88, exif=ex.tobytes())
+    return buf.getvalue()
+
+
 def write_photos(photos):
-    """~/Pictures/<path> for each {path, taken?}: a small JPEG with its Exif date (the folders' names say the rest).
-    The Photos application keeps its index and what it showed last in ~/.cache, which is not photographed."""
+    """~/Pictures/<path> for each {path, taken?, size?, gps?, orientation?, dark?, noise?}: a small JPEG with its Exif date (the
+    folders' names say the rest); with a size ('640x480'), a generated picture of that size (scene_jpeg), for the
+    editing families. The Photos application keeps its index and what it showed last in ~/.cache, which is not
+    photographed."""
     for ph in photos:
         path = os.path.join(HOME, "Pictures", ph["path"])
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        data = (scene_jpeg(ph["size"], ph.get("taken"), ph.get("gps"), ph.get("orientation"), ph.get("dark"),
+                           ph.get("noise")) if ph.get("size") else jpeg(ph.get("taken")))
         with open(path, "wb") as out:
-            out.write(jpeg(ph.get("taken")))
+            out.write(data)
 
 
 # --- Mail: a test IMAP server and SMTP sink on 127.0.0.1, alive as long as this driver ---------------------------
@@ -533,7 +586,8 @@ def tree(root, skip=()):
                     # every conversation that installed something never ended, 3 Dec)
                     continue
                 entry = {"size": st.st_size}
-                if name.lower().endswith(OFFICE) and st.st_size <= OFFICE_MAX:
+                if (name.lower().endswith(OFFICE) or (name.lower().endswith(PICTURES) and rel.startswith("Pictures/"))) \
+                        and st.st_size <= OFFICE_MAX:
                     with open(path, "rb") as f:
                         data = f.read()
                     entry["sha"] = hashlib.sha256(data).hexdigest()[:16]

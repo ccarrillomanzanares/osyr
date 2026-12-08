@@ -121,10 +121,23 @@ The assistant finds your photos and keeps your albums. Say what you want as you 
 - "make an album with these", "add the third one to the Summer album", "take number 2 out of it"
 - "which albums do I have?"
 - "delete the Summer album": it asks first, and only the list goes, never a photo
+- "crop it square", "more light", "black and white", "smaller for WhatsApp": see "Editing a photo" below
 
 **Where the photos go.** In the `Pictures` folder of your home, in any folders you like. The assistant knows when a photo was taken from the photo itself (or from its name), and where from the names of its folders ("Beach 2025"). It never changes a photo: no rename, no move.
 
 **Albums** are normal `.m3u8` lists in `Pictures/Albums`: a photo can be in several albums and nothing is copied. The version before each change is kept in `Pictures/Albums/.versions`; "undo that" takes it back. The pictures show in the window in the terminal (foot); in a terminal that cannot draw them, the window gives the names.
+
+**Editing a photo.** Ask for it in words; there is nothing to click:
+
+- "crop the lighthouse photo to a square", "keep the left half", "a bit tighter", "16:9", "without the bottom"
+- "turn it to the right", "it's upside down", "straighten it 2 degrees", "mirror it"
+- "more light", "less dark", "more contrast", "less colour", "improve it" (automatic levels and colour)
+- "black and white", "sepia", "blur the bottom right corner", "write 'Summer 2025' at the bottom"
+- "make it smaller for mail" (or WhatsApp, 1600 pixels, 300 KB, half), "as PNG" (or JPEG, WebP)
+- "remove the location before I share it"
+- "show me before and after": the photo and the edited copy side by side
+
+The photo itself is never changed: the edit is a copy beside it, `IMG_0501-edited.jpg` (in `Pictures/Edited` if the photo's folder cannot be written, a USB stick). Each new edit changes that copy, made again from the original, so it never loses quality. "Undo that" takes back one edit at a time, down to no copy. The copy keeps the date and the camera, and the place it was taken (GPS) unless you ask to remove the location; it is always the right way up. It cannot find faces, so "crop around her face" and red eyes are not done: say the part instead (the left half, the centre).
 
 In a terminal, `osyr photos` lists its commands: `osyr photos find <words> --when <when>`, `osyr photos show <words>`, `osyr photos albums`.
 

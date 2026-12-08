@@ -1,0 +1,36 @@
+id = "photos-edit-shrink-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the lighthouse photo smaller, to send by mail.
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "2000x1500", gps = [36.7213, -4.4214], noise = 50 },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Haz más pequeña la foto del faro para mandarla por correo.",
+  "reduce la foto del faro para el email",
+  "¿Puedes reducir el tamaño de la foto del faro? Pesa demasiado para el correo.",
+  "Tengo que mandar la foto del faro por correo, hazla más ligera por favor.",
+  "foto del faro más pequeña para enviar",
+  "¿Me comprimes la foto del faro para que quepa en un correo?",
+  "Por favor, redimensiona la foto del faro para mandarla por email.",
+  "oye, la del faro pesa mucho para enviarla, hazla más pequeña",
+  "Quiero una copia más pequeña de la foto del faro para adjuntarla a un correo.",
+  "Prepara la foto del faro para el correo, es enorme.",
+  "haz la foto del faro mas pequena para el corrreo",
+  "La foto del faro ocupa varios MB, redúcela para poder enviarla.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* kb <= 600",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

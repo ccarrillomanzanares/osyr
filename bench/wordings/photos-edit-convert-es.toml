@@ -1,0 +1,36 @@
+id = "photos-edit-convert-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the lighthouse photo as a PNG.
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Convierte la foto del faro a PNG.",
+  "la foto del faro en png, porfa",
+  "¿Puedes guardar mi foto del faro como PNG?",
+  "Necesito la foto del faro en formato PNG.",
+  "versión png de la del faro",
+  "¿Me pasas la foto del faro de JPEG a PNG?",
+  "Por favor, exporta la foto del faro como PNG.",
+  "oye, convierte la del faro en un png",
+  "Quiero la foto del faro como .png.",
+  "Haz una copia en PNG de la foto del faro.",
+  "convierte la foto del faro a pgn",
+  "La web solo acepta PNG, convierte la foto del faro.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.png is png",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

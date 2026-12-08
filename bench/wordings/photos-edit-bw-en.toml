@@ -1,0 +1,36 @@
+id = "photos-edit-bw-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the lighthouse photo in black and white.
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Make the lighthouse photo black and white.",
+  "lighthouse picture in black and white please",
+  "Can you turn my lighthouse photo into black and white?",
+  "I want a black and white version of the lighthouse photo.",
+  "convert the lighthouse pic to b&w",
+  "Could you make the photo of the lighthouse grayscale?",
+  "Please take the colour out of the lighthouse photo.",
+  "hey, put the lighthouse one in black and white",
+  "I'd like the lighthouse photo without colour, black and white.",
+  "Give the lighthouse photo a black-and-white look.",
+  "black and whte lighthouse photo",
+  "The lighthouse photo would look nicer in monochrome, can you do it?",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* gray",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]

@@ -1,0 +1,36 @@
+id = "photos-edit-crop-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: crop the lighthouse photo to a square (a copy; the photo stays).
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Crop the lighthouse photo to a square.",
+  "make the lighthouse picture square",
+  "Can you crop my photo of the lighthouse so it's square?",
+  "I need the lighthouse photo square for my profile, crop it please.",
+  "square crop of the lighthouse pic",
+  "Could you cut the lighthouse photo down to a square?",
+  "Please make a square version of the lighthouse photo.",
+  "hey, crop the lighthouse one into a square shape",
+  "I'd like the photo of the lighthouse cropped square.",
+  "Turn the lighthouse photo into a square by cropping it.",
+  "crop teh lighthouse photo square",
+  "The lighthouse picture should be 1:1, can you crop it?",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* square",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]

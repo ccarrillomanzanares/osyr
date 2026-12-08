@@ -220,6 +220,16 @@ BR2_PACKAGE_PYTHON3_READLINE=y
 BR2_PACKAGE_PYTHON3_SQLITE=y
 BR2_PACKAGE_PYTHON3_ZLIB=y
 BR2_PACKAGE_PYTHON3_PYEXPAT=y
+# Photos' editing (crop, light, smaller for mail...): Pillow does the pixels; decoding a JPEG in pure
+# Python is far too slow. Built with the JPEG, WebP, FreeType and zlib the image already has (named here
+# so that Pillow keeps them whatever else changes). About 2.4 MB in the image (0.7 MB in the xz download).
+BR2_PACKAGE_PYTHON_PILLOW=y
+BR2_PACKAGE_JPEG=y
+BR2_PACKAGE_JPEG_TURBO=y
+BR2_PACKAGE_WEBP=y
+BR2_PACKAGE_WEBP_DEMUX=y
+BR2_PACKAGE_WEBP_MUX=y
+BR2_PACKAGE_FREETYPE=y
 
 # --- Local AI ---------------------------------------------------------------
 BR2_PACKAGE_LLAMA_CPP=y

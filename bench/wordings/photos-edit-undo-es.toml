@@ -1,0 +1,39 @@
+id = "photos-edit-undo-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: after making the lighthouse photo black and white, take that back (second turn).
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = ["Pon la foto del faro en blanco y negro."]
+
+[[turns]]
+es = [
+  "Deshaz eso.",
+  "No, déjala en color.",
+  "Quita lo que le acabas de hacer a la foto.",
+  "deshaz lo último",
+  "Uy, no quería eso, déjala como estaba.",
+  "¿Puedes dar marcha atrás? La prefiero en color.",
+  "no, eso no",
+  "Vuelve atrás, por favor.",
+  "cancela lo del blanco y negro",
+  "mejor déjala en color como antes",
+  "dehsaz eso",
+  "Pensándolo mejor, olvida el blanco y negro y deja la foto como estaba.",
+]
+
+[expect]
+state = [
+  "no photo */IMG_0501-edited*",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

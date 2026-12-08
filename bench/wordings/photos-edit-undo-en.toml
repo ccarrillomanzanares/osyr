@@ -1,0 +1,39 @@
+id = "photos-edit-undo-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: after making the lighthouse photo black and white, take that back (second turn).
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = ["Make the lighthouse photo black and white."]
+
+[[turns]]
+en = [
+  "Undo that.",
+  "No, leave it in colour.",
+  "Take back what you just did to the photo.",
+  "undo the last thing",
+  "Oops, I didn't want that, put it back as it was.",
+  "Can you reverse that? I prefer it in colour.",
+  "no not that",
+  "Go back, please.",
+  "cancel the black and white",
+  "actually keep it in colour like before",
+  "udno that",
+  "On second thought, forget the black and white and leave the photo as it was.",
+]
+
+[expect]
+state = [
+  "no photo */IMG_0501-edited*",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]

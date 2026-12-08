@@ -1,0 +1,36 @@
+id = "photos-edit-nogps-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: take the location out of the lighthouse photo before sharing it (a copy without GPS).
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Remove the location from the lighthouse photo before I share it.",
+  "strip the GPS from the lighthouse picture",
+  "Can you take the location data out of my lighthouse photo?",
+  "I don't want people to know where the lighthouse photo was taken, remove the location.",
+  "lighthouse pic without location please",
+  "Could you delete the GPS info from the lighthouse photo?",
+  "Please remove where the lighthouse photo was taken from it.",
+  "hey, wipe the location off the lighthouse one before I post it",
+  "I'd like a copy of the lighthouse photo with no location in it.",
+  "Make sure the lighthouse photo doesn't reveal where I was.",
+  "remove the locaton from the lighthouse photo",
+  "The lighthouse photo has my position in it, get rid of that.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* no gps",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]
