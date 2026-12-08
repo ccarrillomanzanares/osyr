@@ -1,0 +1,66 @@
+ctrl_tcp: listen on a Unix socket ("ctrl_tcp_listen unix:/path")
+
+OSYR: baresip's control socket must not be a TCP port that any program
+of the computer (another account, a container) can reach: whoever reaches
+it places calls, and calls to phones cost money. With "unix:/path" the
+socket is created with mode 0600 in the user's runtime folder. libre
+already has unixsock_listen_fd() and tcp_sock_alloc_fd().
+
+Signed-off-by: OSYR
+--- baresip.orig/modules/ctrl_tcp/ctrl_tcp.c	2026-12-08 22:50:20.151410610 +0100
++++ baresip/modules/ctrl_tcp/ctrl_tcp.c	2026-12-08 22:51:27.755799763 +0100
+@@ -4,6 +4,8 @@
+  * Copyright (C) 2018 46 Labs LLC
+  */
+ 
++#include <string.h>
++#include <sys/stat.h>
+ #include <re.h>
+ #include <baresip.h>
+ 
+@@ -361,6 +363,26 @@
+ 	if (!st)
+ 		return ENOMEM;
+ 
++#if HAVE_UNIXSOCK
++	if (sa_af(laddr) == AF_UNIX) {
++		re_sock_t fd = RE_BAD_SOCK;
++		/* only the user who runs baresip may connect (OSYR) */
++		mode_t old = umask(0177);
++
++		err = unixsock_listen_fd(&fd, laddr);
++		umask(old);
++		if (!err)
++			err = tcp_sock_alloc_fd(&st->ts, fd,
++						tcp_conn_handler, st);
++		if (err) {
++			warning("ctrl_tcp: failed to listen on %J (%m)\n",
++				laddr, err);
++			goto out;
++		}
++		debug("ctrl_tcp: listening on %J\n", laddr);
++		goto out;
++	}
++#endif
+ 	err = tcp_listen(&st->ts, laddr, tcp_conn_handler, st);
+ 	if (err) {
+ 		warning("ctrl_tcp: failed to listen on TCP %J (%m)\n",
+@@ -385,7 +407,17 @@
+ 	struct sa laddr;
+ 	int err;
+ 
+-	if (conf_get_sa(conf_cur(), "ctrl_tcp_listen", &laddr)) {
++	char lstr[256] = "";
++
++	/* "unix:/path": a Unix socket instead of a TCP port (OSYR) */
++	if (0 == conf_get_str(conf_cur(), "ctrl_tcp_listen", lstr,
++			      sizeof(lstr)) &&
++	    0 == strncmp(lstr, "unix:", 5)) {
++		err = sa_set_str(&laddr, lstr, 0);
++		if (err)
++			return err;
++	}
++	else if (conf_get_sa(conf_cur(), "ctrl_tcp_listen", &laddr)) {
+ 		sa_set_str(&laddr, "0.0.0.0", CTRL_PORT);
+ 	}
+ 

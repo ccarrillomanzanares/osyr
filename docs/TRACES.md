@@ -47,6 +47,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | `osyr backup` (run, restore, status) | none | tools.log | yes |
 | `osyr box` (status, install, remove, search, list, run, update, upgrade, **convert**, reset) | none from a terminal | tools.log, with the crash frames | yes |
 | `osyr bt`, `osyr disk`, `osyr files`, `osyr memory`, `osyr doc` | none from a terminal | tools.log | yes |
+| `osyr call` (a call, answer, hangup, mute, hold, dtmf, status, history, account) and `osyr-calld` (the service: start, register, incoming, dial, answer, established, ended, echo-cancel, baresip) | none from a terminal; the service: tools.log only | tools.log: `call <step>`, its code (`OK`, `SIP_486`, `REGISTER_401`, `CALL_NO_ECHO_CANCEL`...) and seconds; never a number, an address or a name (those are in the person's own history, `~/.local/share/osyr/call/history.jsonl`, not sent) | yes in a terminal; the service's errors as desktop notices (registration failed, missed call) |
 | `osyr net` (status, **firewall**, wifi scan/connect/disconnect) | none from a terminal | tools.log | yes |
 | `osyr remind` (add, list, cancel, fire, restore, agenda) | none (`remind restore` at login: nowhere) | tools.log | yes; `restore` at login is only in the log |
 | `osyr sync` (on, add, join, **now**, devices, forget, off) | none; `sync now` from the timer: journal only | tools.log and the journal | yes in a terminal; the timer's only in the logs |

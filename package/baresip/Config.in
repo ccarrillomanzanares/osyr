@@ -1,0 +1,13 @@
+config BR2_PACKAGE_BARESIP
+	bool "baresip"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_PIPEWIRE
+	select BR2_PACKAGE_LIBRE
+	select BR2_PACKAGE_OPUS
+	help
+	  SIP user agent for OSYR's calls (osyr call). Only the modules OSYR
+	  uses: PipeWire audio, Opus and G.711, SRTP, STUN/ICE/TURN, the
+	  command menu and the JSON control socket (on a Unix socket,
+	  0001-ctrl_tcp-listen-on-a-unix-socket.patch).
+
+	  https://github.com/baresip/baresip

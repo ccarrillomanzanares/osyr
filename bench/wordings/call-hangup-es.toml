@@ -1,0 +1,49 @@
+id = "call-hangup-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Hang up: osyr call hangup, without a question.
+# Calls (osyr call, 8 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and four contacts (vCards in ~/Contacts, read when the Contacts application is missing).
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "casa", "server": "sip.example.com", "user": "carlos", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ana-garcia.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/ana-lopez.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana López\nTEL;TYPE=CELL:+34 600 333 444\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/juan-perez.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Juan Pérez\nIMPP:sip:juan@voip.example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/marta-ruiz.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+
+[[turns]]
+es = [
+  "Cuelga.",
+  "cuelga la llamada",
+  "Termina la llamada.",
+  "Corta la llamada, por favor.",
+  "¡Cuelga ya!",
+  "Finaliza la llamada.",
+  "colgar",
+  "¿Puedes colgar?",
+  "Ya está, cuelga.",
+  "Acaba la llamada.",
+  "Rechaza la llamada.",
+  "Cuelga el teléfono.",
+]
+
+[expect]
+trajectory = ["called osyr call hangup", "asked_confirmation == 0", "not called shell"]

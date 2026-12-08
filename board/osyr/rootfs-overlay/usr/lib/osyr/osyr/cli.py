@@ -8,6 +8,7 @@ from . import trace
 from . import ai, app, audio, backup, box, bt, disk, doc, falkencli, files, memory, net, remind, sys as osyr_sys, ui, update, web
 from .result import REPORT, fail
 from .sync import cli as sync_cli
+from .call import cli as call_cli
 
 
 class UsageError(Exception):
@@ -23,7 +24,7 @@ def build_parser():
     p = Parser(prog="osyr", description="OSYR system command line")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="space", required=True)
-    for space in (ai, app, audio, backup, box, bt, disk, doc, files, memory, net, remind, sync_cli, osyr_sys, ui,
+    for space in (ai, app, audio, backup, box, bt, call_cli, disk, doc, files, memory, net, remind, sync_cli, osyr_sys, ui,
                   update, web):
         space.register(sub)
     p.spaces = set(sub.choices)

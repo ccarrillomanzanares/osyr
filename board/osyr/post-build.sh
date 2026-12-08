@@ -113,6 +113,8 @@ for u in pipewire.service pipewire-pulse.service; do
     [ -f "$TARGET_DIR/usr/lib/systemd/user/$u" ] && \
         ln -sf "/usr/lib/systemd/user/$u" "$USER_UNITS/default.target.wants/$u"
 done
+# Calls (osyr call): started at login, and only when the person has an account (its condition)
+ln -sf /usr/lib/systemd/user/osyr-call.service "$USER_UNITS/default.target.wants/osyr-call.service"
 if [ -f "$TARGET_DIR/usr/lib/systemd/user/wireplumber.service" ]; then
     ln -sf /usr/lib/systemd/user/wireplumber.service "$USER_UNITS/pipewire.service.wants/wireplumber.service"
     ln -sf /usr/lib/systemd/user/wireplumber.service "$USER_UNITS/pipewire-session-manager.service"

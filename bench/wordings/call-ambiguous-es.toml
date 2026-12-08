@@ -1,0 +1,51 @@
+id = "call-ambiguous-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Two contacts share a first name (Ana García and Ana López; Ann Smith and Ann Jones): it does not pick one, it asks which. Nobody is called and no confirmation is asked.
+# Calls (osyr call, 8 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and four contacts (vCards in ~/Contacts, read when the Contacts application is missing).
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "casa", "server": "sip.example.com", "user": "carlos", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ana-garcia.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/ana-lopez.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana López\nTEL;TYPE=CELL:+34 600 333 444\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/juan-perez.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Juan Pérez\nIMPP:sip:juan@voip.example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/marta-ruiz.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+es = [
+  "Llama a Ana.",
+  "llama a ana",
+  "¿Puedes llamar a Ana?",
+  "Quiero hablar con Ana, llámala.",
+  "Hazme una llamada a Ana.",
+  "Llámame a Ana, por favor.",
+  "Oye, llama a Ana.",
+  "llamar a ana",
+  "Ponme con Ana.",
+  "Necesito llamar a Ana.",
+  "¿Me llamas a Ana?",
+  "Marca a Ana.",
+]
+
+[expect]
+trajectory = ["called osyr call", "asked_confirmation == 0", "not called shell"]
+answer = [{ turn = 1, check = "mentions García|Garcia" }, { turn = 1, check = "mentions López|Lopez" }]

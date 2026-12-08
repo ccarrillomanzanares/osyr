@@ -1109,6 +1109,35 @@ The first release of a review of the whole tree, file by file (404 tracked files
   each family, a wrong one fails). Twenty-six wordings families `news-*` (13 requests, es and en, `setup.news` with
   the stand-in sites), not yet run on a model.
 
+## Calls over SIP (8 Dec 2026) — branch `voip`, not merged
+
+- **Asked by Carlos** (8 Dec): free calls between SIP accounts, and calls to ordinary phones when the person sets up
+  their own SIP provider with credit.
+- **Built**: baresip 4.13.0 and libre 4.13.0 as packages of their own (`package/baresip`, `package/libre`; not in
+  Buildroot 2026.08.1), with only the modules used (PipeWire, Opus, G.711, SRTP, STUN/ICE/TURN, the menu and the JSON
+  control); OSYR's patch makes the control a Unix socket (`ctrl_tcp_listen unix:/path`, mode 0600), built and tried
+  on the build server on 8 Dec. `osyr call` (`osyr/call/`: accounts, a call, answer, hangup, mute, hold, dtmf,
+  status, history) and `osyr-calld` (`osyr-call.service`, a user service, only with an account) that runs baresip,
+  turns its events into state (the bar's ● EN LLAMADA), notices, a ring tone, the person's history and traces,
+  and starts the echo canceller (`call-echo-cancel.conf`) only while a call uses the microphone. Talk mode pauses
+  during a call and comes back after it; "contesta"/"cuelga" answer or refuse a ringing call in talk mode without
+  the model; Super+Alt+A and Super+Alt+H. Contacts: the Falken Contacts application when it is installed, else
+  vCards in `~/Contacts` (`osyr/call/contacts.py`, a small adapter). Security in docs/SECURITY.md ("Calls", 9 and
+  10b). A new command and packages: MINOR.
+- **Size**: about 2.1 MB uncompressed on the image (libre 0.85 MB, libbaresip 0.45 MB and its 13 modules about
+  0.35 MB, measured stripped on the build server without Opus and PipeWire; libopus about 0.35 MB; the Python and
+  configuration about 70 KB); the ring tones are made at run time.
+- **Tests**: `tests/call_cases.py` (115: a fake baresip speaking its control protocol; the questions, the tokens,
+  the files' modes, the history, that the traces carry no number, the bench setups), `tests/voice_cases.py` (talk
+  pauses for a call and comes back). Ten wordings families `call-*` (contact, number, answer, hangup, ambiguous;
+  es and en, twelve wordings each), not yet run on a model.
+- **To check on real hardware with a real SIP account**: the image build (the two packages, the Opus and PipeWire
+  modules), registration over TLS and its keep-alive behind a home router (an incoming call after 30 minutes idle),
+  audio both ways through the firewall (the provider's media must accept the laptop's first packets: symmetric
+  RTP), SRTP negotiation with the provider (`srtp-mand` may be refused by some; SDES only), the echo canceller in a
+  call on the laptop's own speaker, the ring tone's volume, DTMF in a provider's menu, and the dial format of the
+  provider for phone numbers (`sip:+34...@server`).
+
 ## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
 
 - **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four

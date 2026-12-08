@@ -296,6 +296,9 @@ TOOLS = [
             "- remind add <when> <text>: an alarm on its own, with no appointment (a reminder before an appointment of the agenda is set on the appointment, with the agenda's tools); when = 10m, 1h30m, 18:30, "
             "'tomorrow 9:00' or '2026-10-30 09:00' (quoted if it has spaces)\n"
             "- remind list | remind cancel <id>\n"
+            "- call <name|number|sip:address>: a phone call (the user is asked) | call answer | call hangup | "
+            "call mute|hold [on|off] | call dtmf <digits> | call status | call history (the user adds accounts in "
+            "a terminal; never ask for a SIP password)\n"
             "- disk list: connected USB sticks and external disks (their files: files list <path>) | "
             "disk eject <name>: before unplugging one\n"
             "- backup run <disk>: copy the user's folder to that disk, in the background | "
@@ -472,6 +475,10 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
+             # calls: ending, answering, muting a call the person is in are not asked; a call itself asks with
+             # its own question every time (CALL_ASKS_ITSELF), and an account is the person's (call account add)
+             ("call", "status"), ("call", "history"), ("call", "account", "list"), ("call", "answer"),
+             ("call", "hangup"), ("call", "mute"), ("call", "hold"), ("call", "dtmf"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
@@ -1089,10 +1096,20 @@ def always_key(args):
     return " ".join(out)
 
 
+def call_asks_itself(args):
+    """'call <number|address|contact>': the command asks every time with the number and the account
+    (CONFIRM_REQUIRED, never "always"): no generic question before it."""
+    words = [a for a in args if not a.startswith("-")]
+    from osyr.call import cli as call_cli
+    return words[:1] == ["call"] and len(words) > 1 and words[1] not in call_cli.ACTIONS
+
+
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["files", "undo"]:
         return False
+    if call_asks_itself(args):
+        return True
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
@@ -1253,6 +1270,13 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "Run the command without that option. If it needs a confirmation, the user is asked."}
     if [a for a in args if not a.startswith("-")][:2] == ["mail", "account"]:
         return mail_account_window()
+    if [a for a in args if not a.startswith("-")][:3] == ["call", "account", "add"]:
+        # The SIP password is the person's, typed at a terminal prompt: never through the assistant
+        print(f"{DIM}[not run: a call account is added by the user in a terminal]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "The user adds the account themselves in a terminal (Super+Return): osyr call account add "
+                        "<name> --server <sip server> --user <user>; it asks for the password there. Never ask "
+                        "for the password in the chat."}
     if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
         # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
         print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
@@ -1861,7 +1885,20 @@ def on_voice(signum, frame):
 
 
 def talk_heard(text, lang):
-    """talk.py heard an utterance: it waits in the chat's queue and the prompt is woken up."""
+    """talk.py heard an utterance: it waits in the chat's queue and the prompt is woken up. While a call
+    rings, "contesta" / "cuelga" (and their like, osyr/call/cli.py SPOKEN) answer or refuse it at once."""
+    try:
+        from osyr.call import cli as call_cli, store as calls
+        action = call_cli.spoken_action(text) if calls.in_call() == "ringing" else None
+    except Exception:  # noqa: BLE001 (never in the way of the conversation)
+        action = None
+    if action:
+        dbg("call", spoken=action)
+        r = subprocess.run(["osyr", "call", action, "--json"], capture_output=True, text=True, timeout=30,
+                           stdin=subprocess.DEVNULL)
+        print(f"\n{DIM}[{'answered' if action == 'answer' else 'refused'} the call by voice"
+              + ("" if r.returncode == 0 else f": failed, {(r.stdout or r.stderr).strip()[-120:]}") + f"]{RESET}")
+        return
     HEARD.append((text, lang))
     try:
         os.kill(os.getpid(), signal.SIGUSR1)

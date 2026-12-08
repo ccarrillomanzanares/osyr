@@ -1,0 +1,19 @@
+# OSYR: calls (osyr call). baresip run by osyr-calld, only when the person has a call account
+# (osyr call account add, which also restarts it). No port is open from outside: the registration
+# keeps a connection to the provider open, and calls come in down it (docs/SECURITY.md, "Calls").
+[Unit]
+Description=OSYR calls (baresip)
+ConditionPathExists=%h/.config/osyr/call/accounts.json
+After=pipewire.service wireplumber.service
+Wants=pipewire.service
+
+[Service]
+ExecStart=/usr/lib/osyr/osyr-calld
+Restart=on-failure
+RestartSec=10
+# (no core dump: the process holds the accounts' passwords)
+LimitCORE=0
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

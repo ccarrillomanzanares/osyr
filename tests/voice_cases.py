@@ -737,6 +737,36 @@ class Clock:
         return self.t
 
 
+def call_pause_cases():
+    """A call takes the microphone (osyr call): the mode lets it go, says so, and comes back when the call
+    ends; it does not start while a call uses the microphone."""
+    busy = [False]
+    mics, shown = [], []
+
+    def mic(target):
+        m = FakeMic(b"", gate=threading.Event())
+        mics.append(m)
+        return m
+    t = talk.Talk(lambda text, lang: None, show=shown.append, mic=mic, stt=FakeStt(), aec=FakeAec(),
+                  speaker=FakeSpeaker(), clock=Clock(), tick=0.02, call_busy=lambda: busy[0])
+    ok, _ = t.start()
+    busy[0] = True
+    end = time.monotonic() + 3
+    while t.on and time.monotonic() < end:
+        time.sleep(0.02)
+    check("talk-pauses-for-a-call", not t.on and t.stopped_why == "call" and mics[0].terminated, t.stopped_why)
+    check("talk-says-paused", any("paused: a call" in x for x in shown), shown)
+    ok2, why = t.start()
+    check("talk-not-during-a-call", not ok2 and "call" in why, why)
+    t.stopped_why = "call"
+    busy[0] = False
+    end = time.monotonic() + 4
+    while not (t.on and t.thread and t.thread.ident) and time.monotonic() < end:
+        time.sleep(0.05)
+    check("talk-back-after-the-call", t.on and len(mics) == 2, (t.on, len(mics)))
+    t.stop("off")
+
+
 def mode_cases():
     clock = Clock()
     delivered, shown = [], []
@@ -2528,6 +2558,7 @@ def main():
     stream_cases()
     turn_cases()
     mode_cases()
+    call_pause_cases()
     review_cases()
     stt_cases()
     trace_cases()

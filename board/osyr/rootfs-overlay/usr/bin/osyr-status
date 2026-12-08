@@ -20,6 +20,7 @@ if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
 from osyr import ai as aiconf, audio, net, notify, security, talk, thermal, voice  # noqa: E402
+from osyr.call import store as calls  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
 LLAMA = "http://127.0.0.1:{}/health".format(os.environ.get("OSYR_LLAMA_PORT", "8083"))
@@ -177,6 +178,31 @@ def sound():
     return "VOL MUTE" if v[1] else f"VOL {v[0]}%"
 
 
+CALL_WORDS = {"es": {"active": "● EN LLAMADA", "held": "● EN LLAMADA (en espera)", "calling": "● EN LLAMADA (llamando...)",
+                      "ringing": "● LLAMADA ENTRANTE", "muted": " MIC OFF"},
+              "en": {"active": "● IN CALL", "held": "● IN CALL (on hold)", "calling": "● IN CALL (calling...)",
+                     "ringing": "● INCOMING CALL", "muted": " MIC OFF"}}
+
+
+def call():
+    """● EN LLAMADA while a call uses the microphone (from dialling or answering until it ends), ● LLAMADA
+    ENTRANTE while one rings; in the system's language. The microphone is only open during a call."""
+    try:
+        s = calls.read_state()
+        state = calls.in_call(s)
+    except Exception:  # noqa: BLE001 (the bar never fails for this)
+        return ""
+    if not state:
+        return ""
+    w = CALL_WORDS["es" if os.environ.get("LANG", "en").startswith("es") else "en"]
+    c = s.get("call") or {}
+    text = w[state]
+    if state in ("active", "held") and isinstance(c.get("answered"), (int, float)):
+        secs = max(0, int(time.time() - c["answered"]))
+        text += f" {secs // 60}:{secs % 60:02d}"
+    return text + (w["muted"] if c.get("muted") else "")
+
+
 def mic():
     """● TALK while a chat is in conversation mode (the microphone is open until it is turned
     off; "hearing" while someone speaks, "understanding..." while it is turned into words), ● REC while a
@@ -256,7 +282,7 @@ def mem_free():
 
 
 def line():
-    parts = [mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
+    parts = [call(), mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(), time.strftime("%a %d %b %H:%M")]
     return " | ".join(p for p in parts if p)
 
 

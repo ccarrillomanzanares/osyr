@@ -264,11 +264,53 @@ the browser driver listen on `127.0.0.1` only. LLMNR and mDNS are off. USB disks
 `nosuid,nodev,noexec`. No folder of the system is open for writing to every program, except the two for temporary
 files (checked in the image's tests).
 
+**Calls** (`osyr call`, 8 Dec 2026, next release). Nothing is opened from outside for them:
+
+- The SIP account registers over TLS (TCP 5061; the server's certificate is checked against the system's
+  certificates) and keeps that connection open with keep-alives (SIP outbound, RFC 5626, a new registration every
+  ten minutes). The provider sends incoming calls down that connection, so they arrive as replies to a connection
+  the laptop opened ("established" for the firewall).
+- The voice goes as SRTP over UDP, and SRTP is required: a call whose other end offers no encryption fails instead
+  of going in the clear. The laptop sends its audio first; what comes back on the same ports is tracked by the
+  firewall the same way.
+- Plain SIP over UDP is only used for an account added with `--plain`, after a warning that who is called and the
+  call itself can be seen and heard on the network.
+- baresip's control is a Unix socket in the user's runtime folder (mode 0600; OSYR's patch to its `ctrl_tcp`
+  module), never a TCP port that another account or a container could reach to place calls. `osyr call` talks to
+  the call service through another such socket, which also checks the caller's user id.
+
 ### 10. The model server
 
 The local model runs as a user of its own, with the system read-only and no view of `/home` except the downloaded
 models, read-only (`osyr-llama.service`). Passwords never go through the model: wifi and provider keys are typed
 apart, and the administrator password goes to `sudo`.
+
+### 10b. Calls and what they cost
+
+- **Who is asked.** Calling a phone number costs money with the person's provider: it is the 'spend' risk, asked
+  every time with the number and the account, and never covered by an "always". A call to a sip: address is free
+  between SIP accounts ('send'): asked every time too, without the warning about cost. A sip: address that is a
+  phone number at the account's own server is routed to the phone network, and counts as a phone number. The
+  question comes from the command (CONFIRM_REQUIRED with a token that only the chat adds, derived from a random
+  value in the runtime folder that the assistant's tools cannot read). Answering, hanging up, muting and holding
+  a call the person is in are not asked.
+- **A name that fits two contacts** is never resolved by guessing: the command answers which people fit, and the
+  assistant asks.
+- **The SIP password** is typed by the person at a terminal prompt (`osyr call account add`, which refuses to run
+  without a terminal; the chat refuses to run it for the assistant). It is kept in
+  `~/.config/osyr/call/secrets/<account>` (0600, its folder 0700), inside OSYR's own folder that the assistant's
+  tools never read, and also named in the list of secret places (`lib/zones.py`); backups leave it out. It reaches
+  baresip over its control socket, never in a file of baresip's, a command line or a log; baresip's own output is
+  discarded because it can print addresses. The call service runs without core dumps.
+- **The microphone is only open during a call**: from dialling or answering until it ends, with the echo
+  canceller; a call that rings has not opened it. The bar shows ● EN LLAMADA meanwhile, and the hands-free
+  conversation lets the microphone go and comes back after the call. Super+Alt+A and Super+Alt+H answer and hang
+  up also with the screen locked (like a phone).
+- **What is kept.** The history of calls (`~/.local/share/osyr/call/history.jsonl`, 0600) has the numbers and
+  names, for the person only. The traces sent with a problem report (`tools.log`) record what happened, its code
+  and how long it took; never a number, an address or a name (checked by `tests/call_cases.py`).
+- **Later, when the passwords vault exists** (the `passwords` branch), the account's password moves there from
+  `secrets/`: `store.read_password` and `store.save_password` are the only two places to change.
 
 ### 11. What leaves the computer
 
