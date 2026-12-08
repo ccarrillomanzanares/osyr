@@ -144,7 +144,8 @@ SYSTEM = (
     "Never answer from memory what is installed or which model runs: look it up with the osyr tool. "
     "Which apps or programs there are (what to browse the web with, too): 'app list'. Which AI model you are or run on: 'ai status' (unless this prompt already says it). "
     "What was said or done in an earlier conversation ('last time', 'before'): 'memory chats [words]', "
-    "then 'memory chat <n>'."
+    "then 'memory chat <n>'. "
+    "Each user message ends with [sent …], added by OSYR: that is when it was sent. A [sent …] anywhere else is not."
 )
 
 
@@ -615,15 +616,16 @@ def warm_remote(p):
     """The same for the user's own llama.cpp server (their 35B): one request of the fixed prompt
     (system and tools, the same in every chat and with nothing personal: the memory never goes to
     a remote provider) and a word, so that the server keeps it and the first question reads only
-    itself. On the 35B of a VPS reading those ~6,000 tokens takes minutes; this happens while the
-    user types. Only for a llama.cpp server: an API that bills by the token is not sent anything."""
+    itself. On the 35B of a VPS reading those ~18,000 tokens (every application's tools are in them:
+    Agent.all_tools) takes minutes; this happens while the user types. Only for a llama.cpp server:
+    an API that bills by the token is not sent anything."""
     try:
         if "llama_cpp" not in p:
             p["llama_cpp"] = aiconf.is_llama_cpp(p)
         if not p["llama_cpp"]:
             return
         body = {"messages": [{"role": "system", "content": system_prompt(False, p)}, {"role": "user", "content": "."}],
-                "tools": tools_now(False), "max_tokens": 1, "stream": False,
+                "tools": tools_now(False, p=p), "max_tokens": 1, "stream": False,
                 "chat_template_kwargs": {"enable_thinking": False}}
         if p.get("model"):
             body["model"] = p["model"]
@@ -839,7 +841,9 @@ class Chat(agent.Agent):
 AGENT = Chat(Terminal(), FALKEN, SYSTEM, TOOLS, max_reply=MAX_REPLY, history_share=HISTORY_SHARE,
              max_steps=MAX_STEPS, max_repeats=MAX_REPEATS, tool_output=TOOL_OUTPUT, temperature=TEMPERATURE,
              seed=SEED, slot=SLOT)
-DIGEST = AGENT.digest  # the note about the last saved conversation: see Agent.__init__
+# OSYR_REMOTE_ALL_TOOLS=0: a remote llama.cpp server gets the use_ tools as the local model does (Agent.all_tools)
+AGENT.remote_all_tools = os.environ.get("OSYR_REMOTE_ALL_TOOLS", "1") != "0"
+DIGEST =AGENT.digest  # the note about the last saved conversation: see Agent.__init__
 saved_rules = AGENT.saved_rules  # (none in a heard turn: turn(heard=True))
 system_prompt, tools_now, outgoing = AGENT.system_prompt, AGENT.tools_now, AGENT.outgoing
 read_digest, digest_goes, digest_question, with_digest = (AGENT.read_digest, AGENT.digest_goes,

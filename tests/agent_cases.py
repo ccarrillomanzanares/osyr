@@ -295,6 +295,87 @@ def voice_cases(check, agent, apps, play, tool, remote):
     check("core-spoken-over-tools", len(results) == 1 and "interrupted me" in messages[-1]["content"]
           and ui.voice.count("request") == 1, (results, messages[-1], ui.voice))
     fit_cases(check, agent)
+    cache_cases(check, agent)
+
+
+def cache_cases(check, agent):
+    """The prefix a server keeps from one request to the next (8 Dec 2026: on the VPS's 35B, answers of a
+    few words took 150-350 s right after use_mail opened the Mail application: llama.cpp's template writes
+    the tools before the system prompt and the conversation, so a changed tool list is the whole prompt read
+    again, ~10,000 tokens at ~35 a second). Two turns around the opening of an application, rendered as
+    that template does (tools, then the messages in order): the first request's rendering must be where the
+    second one starts. And the time each question was sent goes at its end, the same in every request."""
+    named = agent.Applications("named")
+    me = agent.Agent(FakeUI(), named, system="fixed", tools=named.definitions)
+    clock = iter(f"[sent Tue 8 Dec 2026, 08:{m:02d} CET]" for m in range(51, 60))
+    kept = agent.core.sent_stamp
+    agent.core.sent_stamp = lambda t=None: next(clock)
+    server = {"local": False, "name": "server", "url": "http://127.0.0.1:1/v1", "llama_cpp": True, "context": 65536}
+
+    def requests(provider, all_tools=True):
+        me.remote_all_tools = all_tools
+        sess = me.session(dict(provider))
+        sess.applications = {("mail", "server")}  # (the person let the server read their mail: F.6, asked elsewhere)
+        script = iter([("Hello.", []), ("", [{"id": "c1", "name": "use_mail", "arguments": "{}"}]),
+                       ("", [{"id": "c2", "name": "mail_recent", "arguments": "{}"}]), ("Nothing new.", [])])
+        sent = []
+
+        def complete(messages, s):
+            sent.append(json.dumps(me.tools_now(s.provider["local"], s)) + "".join(
+                json.dumps({k: v for k, v in m.items() if k not in ("provider", "falken", "sent")})
+                for m in me.outgoing(messages, s)))
+            return next(script)
+        me.complete = complete
+        me.run_application = lambda name, values, s: {"ok": True, "code": "OK", "data": {"mails": []}}
+        messages = [{"role": "system", "content": "fixed"}]
+        me.turn(messages, sess, "hola")
+        me.turn(messages, sess, "¿tengo correo nuevo?")
+        return sent, messages, sess
+
+    def kept_share(sent):
+        """Of each request, the share that the one before it had already sent (the prefix a server keeps)."""
+        out = []
+        for a, b in zip(sent, sent[1:]):
+            n = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+            out.append(round(n / len(a), 3))
+        return out
+
+    try:
+        sent, messages, sess = requests(server)
+        share = kept_share(sent)
+        check("cache-server-prefix-holds-across-an-open", len(sent) == 4 and min(share) == 1.0
+              and '"name": "mail_recent"' in sent[0] and '"name": "use_mail"' not in sent[0], share)
+        check("cache-warm-up-is-the-first-request", sent[0].startswith(json.dumps(me.tools_now(False, p=server))), sent[0][:200])
+        users = [m for m in messages if m["role"] == "user"]
+        check("cache-sent-time-at-the-end", [m["content"] for m in users] == ["hola", "¿tengo correo nuevo?"]
+              and sent[-1].count("[sent Tue 8 Dec 2026, 08:51 CET]") == 1 and sent[-1].count("08:52 CET]") == 1
+              and '"content": "hola\\n\\n[sent Tue 8 Dec 2026, 08:51 CET]"' in sent[-1], sent[-1][-600:])
+        # Before (and with OSYR_REMOTE_ALL_TOOLS=0, and for the local model): the open changes the tools, and
+        # the request after it starts again almost from the beginning
+        before, _, _ = requests(server, all_tools=False)
+        check("cache-use-tools-break-the-prefix", min(kept_share(before)) < 0.5 and '"name": "use_mail"' in before[0],
+              kept_share(before))
+        local, _, _ = requests({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        check("cache-local-keeps-use-tools", '"name": "use_mail"' in local[0] and '"name": "mail_recent"' in local[-1], local[0][:200])
+        small, _, _ = requests(dict(server, context=32768))
+        check("cache-small-server-keeps-use-tools", '"name": "use_mail"' in small[0], small[0][:200])
+        # Tight on room under all_tools: never the shorter descriptions (the list would change from turn to
+        # turn, each change the whole prompt read again); older turns and results go instead
+        me.context(server)  # (the server measured again at 65,536: the 32,768 one above had the same name)
+        full = me.tools_now(False, sess)
+        sess.compact = True
+        same = me.tools_now(False, sess) == full
+        sess.compact = False
+        sess.ctx.measured, sess.ctx.chars_per_token = True, 4.0
+        sess.ctx.n_ctx = sess.ctx.estimate(messages, full)  # (its limit, a little under it: it does not fit)
+        _, done = me.fit(messages, len(messages) - 1, sess)
+        check("cache-all-tools-never-compact", same and not sess.compact and "shorter tool descriptions" not in done
+              and me.tools_now(False, sess) == full, (same, done))
+    finally:
+        agent.core.sent_stamp = kept
+        me.remote_all_tools = True
+    stamp = agent.core.sent_stamp(0)
+    check("cache-sent-stamp-form", re.fullmatch(r"\[sent \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d( \S+)?\]", stamp), stamp)
 
 
 def fit_cases(check, agent):

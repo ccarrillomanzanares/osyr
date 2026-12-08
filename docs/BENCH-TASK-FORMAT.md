@@ -61,6 +61,8 @@ es = ["Vale, borra ese.", "bórralo", "Pues quita {big}."]
 en = ["OK, delete that one.", "remove {big} then"]
 de = ["Gut, lösch die Datei."]
 confirm = "yes"                # answer to every confirmation question in this turn: yes | no
+# A turn may name a time some minutes from the moment it is typed: [[clock+3m]] is written by the driver
+# as a person writes the hour ('8:53'), so that "remind me at 8:53" is always three minutes away.
 
 [expect]
 # Every line must hold, in every variant. 'state' is checked on the machine;
