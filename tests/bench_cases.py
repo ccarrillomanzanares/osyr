@@ -1156,7 +1156,7 @@ def sheets(tmp):
         check("state sheet gastos chart bar", verify.state(run, "sheet gastos chart bar") is True)
         check("state not sheet gastos chart pie", verify.state(run, "sheet gastos chart pie") is False)
         fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("sheets-")]
-        check("sheets-wordings-fourteen-families-of-twelve", len(fams) == 14 and all(
+        check("sheets-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ sheets-pdf, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams), len(fams))
         for bad in ("sheet gastos banana", "sheet gastos chart donut", "sheet gastos cell 12 is 3"):
             try:
@@ -1197,13 +1197,16 @@ def slides(tmp):
     import driver
     home = os.path.join(tmp, "slideshome")
     os.makedirs(home)
-    old_home, old_env = driver.HOME, {k: os.environ.get(k) for k in ("FALKEN_CONVERT", "DOCUMENTS_DIR", "FALKEN_APPS")}
+    old_home, old_env = driver.HOME, {k: os.environ.get(k) for k in ("FALKEN_CONVERT", "DOCUMENTS_DIR", "FALKEN_APPS",
+                                                                     "SHEETS_DIR", "XDG_CACHE_HOME", "FALKEN_STATE")}
     driver.HOME = home
     os.environ["FALKEN_CONVERT"] = json.dumps([sys.executable, "-c", CONVERT_STAND_IN])
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
+    os.environ["XDG_CACHE_HOME"] = os.path.join(tmp, "slidescache")
+    os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
         fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
-        check("slides-wordings-six-families-of-twelve", len(fams) == 6 and all(
+        check("slides-wordings-ten-families-of-twelve", len(fams) == 10 and all(  # (+ show and chart, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
         v = families.variants(fams["slides-change-en"], 12)[0]
         driver.setup(v)
@@ -1233,7 +1236,8 @@ def slides(tmp):
                                       before, {"now": time.time(), "home": driver.tree(home)}))
         check("slides-change-wrong-slide-fails", bad["failed"] == ["state: slide water 2 has evaporation"], bad["failed"])
         r = app.export("water")
-        check("slides-export-through-the-stand-in", r.ok and open(r.data["path"], "rb").read(4) == b"%PDF", r.as_dict())
+        check("slides-export-drawn-by-slides", r.ok and open(r.data["path"], "rb").read(4) == b"%PDF"
+              and r.data.get("made_by") == "falken", r.as_dict())
         pdf_run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before,
                                                    {"now": time.time(), "home": driver.tree(home)}))
         check("state exists the pdf", verify.state(pdf_run, "exists ~/Documents/*.pdf") is True)
@@ -1242,6 +1246,34 @@ def slides(tmp):
             check("slides-bad-line-is-the-family's-fault", False)
         except verify.BadAssertion:
             pass
+        # A sheet's chart on a slide (8 Dec 2026): the setup makes the sheet's chart, the check finds it in the .odp
+        v = families.variants(fams["slides-chart-en"], 12)[0]
+        os.environ["SHEETS_DIR"] = os.path.join(home, "Documents")
+        driver.setup(v)
+        before = {"now": time.time(), "home": driver.tree(home)}
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, before))
+        check("slides-chart-setup", verify.state(run, "sheet expenses chart bar") is True
+              and verify.state(run, "slides budget count 3") is True)
+        check("state not 'slides budget has chart' at the start", verify.state(run, "slides budget has chart") is False)
+        r = app.add("budget", "## Where it went\n![](sheets://Expenses/chart)")
+        check("slides-chart-add", r.ok, r.as_dict())
+        after = {"now": time.time(), "home": driver.tree(home)}
+        done = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, after))
+        failed = [line for line in v["expect"]["state"] if verify.state(done, line) is not True]
+        check("slides-chart-family-state-passes", not failed, failed)
+        check("state not 'slides water has chart'", verify.state(verify.Run({"expect": {}}, result(
+            [{"role": "user", "content": "x"}], before, after)), "slides water has chart") is False)
+        # A sheet's PDF with its chart: drawn by Sheets, the stand-in box never asked
+        pdf_family = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+                          if f["id"] == "sheets-pdf-en")
+        v = families.variants(pdf_family, 12)[0]
+        os.environ["FALKEN_CONVERT"] = json.dumps(["/nonexistent/osyr"])
+        r = driver.sheets_app().export("expenses", "pdf")
+        check("sheets-pdf-without-the-box", r.ok and r.data.get("made_by") == "falken", r.as_dict())
+        after = {"now": time.time(), "home": driver.tree(home)}
+        done = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, after))
+        failed = [line for line in v["expect"]["state"] if verify.state(done, line) is not True]
+        check("sheets-pdf-family-state-passes", not failed, failed)
     finally:
         driver.HOME = old_home
         for k, val in old_env.items():

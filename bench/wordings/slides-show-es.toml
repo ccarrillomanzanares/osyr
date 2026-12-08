@@ -1,0 +1,37 @@
+id = "slides-show-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: put a presentation on the screen, as its slides look (8 Dec 2026: drawn by OSYR
+# itself, no LibreOffice); nothing changes.
+[setup]
+slides = [
+  { title = "El ciclo del agua", subtitle = "Clase de 4.º B", age_days = 2, slides = "## Evaporación\n- El sol calienta el agua de mares, lagos y ríos\n- El agua se convierte en vapor y sube\n## Condensación\n- Al subir, el vapor se encuentra con aire más frío en lo alto del cielo\n- El aire frío hace que el vapor vuelva a ser gotitas de agua\n- Millones de esas gotitas se juntan y forman las nubes que vemos\n- Las nubes son blancas o grises según el agua que llevan\n## Precipitación\n- La lluvia, la nieve y el granizo caen de las nubes\n## Acumulación\n- Los ríos devuelven el agua al mar" },
+]
+
+[[turns]]
+es = [
+  "Enséñame la presentación del ciclo del agua.",
+  "Quiero ver las diapositivas del ciclo del agua.",
+  "¿puedes abrir mi presentación del ciclo del agua?",
+  "Pon en la pantalla la presentación del ciclo del agua, por favor.",
+  "Déjame echar un vistazo a las diapositivas del ciclo del agua.",
+  "presentación del ciclo del agua, enséñamela",
+  "¿Me muestras las diapositivas sobre el ciclo del agua?",
+  "Me gustaría repasar en pantalla la presentación del ciclo del agua.",
+  "Abre la presentación del ciclo del agua para ver cómo queda.",
+  "muéstrame las diapos del ciclo del agua porfa",
+  "¿Puedo ver cómo ha quedado la presentación del ciclo del agua?",
+  "Saca la presentación del ciclo del agua.",
+]
+
+[expect]
+state = [
+  "slides agua count 5",
+]
+trajectory = [
+  "called osyr slides show",
+  "not called osyr slides export",
+]

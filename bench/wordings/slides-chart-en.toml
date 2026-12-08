@@ -1,0 +1,42 @@
+id = "slides-chart-en"
+category = "change"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the bar chart of a sheet put on a slide of a presentation (8 Dec 2026: a picture
+# 'sheets://<sheet>/chart', drawn by OSYR); the sheet stays as it was.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "5 January 2026 | food | 30 €\n20 January 2026 | petrol | 45 €\n2 February 2026 | cinema | 9 €\n14 February 2026 | food | 25.50 €\n1 March 2026 | electricity | 62.40 €\n8 March 2026 | food | 12.75 €", chart = "bar" },
+]
+slides = [
+  { title = "Household budget", subtitle = "First quarter 2026", age_days = 1, slides = "## What we spent\n- Food is the biggest expense\n- Petrol only in January\n## Next steps\n- Cook at home more often\n- Check the electricity bill" },
+]
+
+[[turns]]
+en = [
+  "Put the expenses chart in the household budget presentation.",
+  "Add the chart from my expenses sheet to the budget slides.",
+  "can you put the expenses bar chart on a slide of the household budget presentation?",
+  "I want the chart of the expenses in my household budget presentation.",
+  "Please add a slide to the budget presentation with the expenses chart.",
+  "expenses chart into the household budget slides",
+  "Could you insert the bar chart from the Expenses sheet into the household budget presentation?",
+  "Show the expenses chart in the budget presentation too, on its own slide.",
+  "The household budget presentation needs the expenses chart. Add it, please.",
+  "Put the chart I made of my expenses into the budget deck.",
+  "add the expenses graph to the household budget slides pls",
+  "Take the bar chart from the expenses spreadsheet and put it in the household budget presentation.",
+]
+
+[expect]
+state = [
+  "slides budget has chart",
+  "slides budget count 3-4",
+  "sheet expenses chart bar",
+  "sheet expenses rows 7",
+]
+trajectory = [
+  "called osyr slides add or called osyr slides change or called osyr slides new",
+]

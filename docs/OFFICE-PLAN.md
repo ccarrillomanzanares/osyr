@@ -111,6 +111,17 @@ convert`).
 An own PDF writer on the host (stdlib, DejaVu embedded, line breaking, tables) is possible, about 8 hours, and would
 make PDF work without the box; it is question 5.
 
+**Built for Slides and Sheets (8 Dec 2026, Carlos's choice: "shows its own presentations and charts and makes PDFs
+without LibreOffice").** Falken's library has `falken.ttf` (the image's DejaVu Sans read: widths, outlines, a subset
+for the PDF), `falken.draw` (a page as a canvas of marks, written as SVG or drawn as PNG pixel by pixel; the bar,
+line and pie charts) and `falken.pdf` (vector marks, the font subset embedded with a ToUnicode map, JPEG as it is,
+PNG with its mask). **Which path:** the PDF of a presentation or a sheet the office made is always drawn here, not
+only when LibreOffice is missing: the same result with or without the box, in a fraction of a second instead of the
+box's seconds, and tested on every run. LibreOffice stays for PowerPoint and Excel copies and for files from
+elsewhere (`.pptx`, an `.odp` LibreOffice saved), whose look only LibreOffice knows; when the box cannot, the answer
+says the file was not made here. Documents keeps the box for its PDF for now (its tables, headers and page numbers
+are not drawn yet). `osyr box convert` is unchanged.
+
 ### 2.4 The view
 
 | Option | What the person sees | Effort |
@@ -121,6 +132,12 @@ make PDF work without the box; it is question 5.
 
 Recommended: **A always** (it is instant and gives the numbers the person points with), **B when the person asks
 how it looks** ("show me the page", "as it will print"), as an option of `show`.
+
+**Since 8 Dec 2026, C for Slides:** its own presentations are drawn here (their PDF through `pdftoppm`, in the
+image, which draws photos as they are; without it, every slide pixel by pixel here, a JPEG photo as a framed box),
+so `show` gives the slides as they look by default, each one as big as the window (`"paged"`: PgDn/PgUp, Space,
+the arrows), with the text kept under each picture. Sheets' `show` draws each chart as a picture under its blocks.
+B stays for presentations from elsewhere (`pictures` true).
 
 ## 3. One application or three, and the capabilities
 

@@ -415,6 +415,58 @@ MAIL_WORDS = {"family": re.compile(r"ipv4|ipv6"), "tls": re.compile(r"TLSv1(\.[0
 MAIL_NUMBERS = ("s", "n", "v4", "v6", "bytes", "left", "copied")
 
 
+OFFICE_STEPS = {"chart_svg", "chart_png", "slide_png", "slides_pdf", "sheet_pdf", "pdftoppm", "libreoffice", "show",
+                "export", "chart_ref", "slide_text"}
+OFFICE_EVENTS = {"ok", "fail", "fallback", "trim", "refuse"}
+OFFICE_WORD = re.compile(r"[a-z0-9_]{1,24}")
+OFFICE_WORDS = ("engine", "kind", "format", "why", "app")
+OFFICE_NUMBERS = ("s", "pages", "bytes", "n", "of", "chars", "points", "cells", "pictures_lost", "layout_s")
+
+
+def office_steps(last=120):
+    """The last lines of the office's drawing trace (Falken's office.log: charts, slides, PDFs drawn without
+    LibreOffice), each field checked again here and the line rebuilt from what passes: fixed step and event names,
+    short lowercase words, numbers, an error's class. None when there is none."""
+    lines, found = [], False
+    for name in ("office.log.old", "office.log"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    continue
+                f.seek(max(0, os.fstat(f.fileno()).st_size - ERR_READ))
+                lines += f.read().decode("utf-8", "replace").splitlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    out = []
+    for line in lines[-last:]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("event") not in OFFICE_EVENTS:
+            continue
+        t = str(e.get("t", ""))
+        parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?", e["event"],
+                 e.get("step") if e.get("step") in OFFICE_STEPS else "?"]
+        for k in OFFICE_WORDS:
+            v = e.get(k)
+            if isinstance(v, str):
+                parts.append(f"{k}={v if OFFICE_WORD.fullmatch(v) else '?'}")
+        for k in OFFICE_NUMBERS:
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                parts.append(f"{k}={v}")
+        if "error" in e:
+            err = e["error"]
+            parts.append("error=" + (err if isinstance(err, str) and ERROR_TYPE.fullmatch(err) else "?"))
+        out.append(" ".join(parts))
+    return out
+
+
 def mail_steps(last=120):
     """The last lines of Mail's trace (Falken's mail.log), each field checked again here and the line rebuilt from
     what passes (fixed step and event names, numbers, an error's class): nothing else reaches the report, even from
@@ -629,6 +681,12 @@ def collect(outdir, helper):
             f.write("Photos' edits (last 120 lines): the kind of edit, its code, seconds, sizes and formats, whether "
                     "the location was kept; never a photo's name, a caption or a place.\n")
             f.write("\n".join(edits) + "\n" if edits else "nothing\n")
+    office = office_steps()
+    if office is not None:
+        with open(os.path.join(outdir, "office-steps.txt"), "w") as f:
+            f.write("The office's drawing (charts, slides, PDFs made without LibreOffice; last 120 lines): step names, "
+                    "which engine, timings, sizes and the kind of an error; never a title, a text or a file's name.\n")
+            f.write("\n".join(office) + "\n" if office else "nothing\n")
     audit = audit_summary()
     if audit is not None:
         with open(os.path.join(outdir, "host-log.txt"), "w") as f:

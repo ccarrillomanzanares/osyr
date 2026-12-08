@@ -1,0 +1,38 @@
+id = "sheets-pdf-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a PDF of a sheet with its chart (8 Dec 2026: drawn by OSYR itself, no
+# LibreOffice); the sheet stays as it was.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €", chart = "bar" },
+]
+
+[[turns]]
+es = [
+  "Exporta la hoja de gastos a PDF.",
+  "Necesito mi hoja de cálculo de gastos en PDF, con el gráfico.",
+  "¿puedes guardar la hoja de gastos como pdf?",
+  "Hazme un PDF de los gastos, con el gráfico, para enviarlo.",
+  "hoja de gastos a pdf",
+  "¿Me das la tabla de gastos y su gráfico en un PDF?",
+  "Quiero imprimir mis gastos, guarda la hoja como PDF por favor.",
+  "Convierte la hoja de cálculo de gastos en un archivo PDF, por favor.",
+  "Pásala a PDF: la hoja de gastos.",
+  "pdf de mis gastos porfa",
+  "Sácame la hoja de gastos en un PDF.",
+  "Guarda una copia en PDF de la hoja de gastos con su gráfico de barras.",
+]
+
+[expect]
+state = [
+  "file ~/Documents/gastos is pdf",
+  "sheet gastos chart bar",
+  "sheet gastos rows 7",
+]
+trajectory = [
+  "called osyr sheets export",
+]

@@ -111,6 +111,14 @@ to measure for each model, not something to assume.
   valid PDF, so `export` checks the call and that a PDF is in `~/Documents`. Written by the model that built
   Slides (not one blind to its tools, as the others were): the first measurement should read their failures with
   that in mind.
+- **The office draws for itself** (8 Dec 2026, Carlos's choice: no LibreOffice for the office's own slides, charts
+  and PDFs): three more requests, written by the model that built it (the same caveat as Slides). See a presentation
+  (`slides-show`: `called osyr slides show`, nothing exported), put a sheet's chart on a slide (`slides-chart`: the
+  expenses sheet of `sheets-chart` with its bar chart made by the driver, `setup.sheets` `chart = "bar"`, and a
+  three-slide budget presentation; `slides <name> has chart` opens the `.odp` with `zipfile` and `json` alone and
+  wants a frame with an SVG and a PNG and the chart's numbers in `Charts/<key>.json`), and a PDF of a sheet with its
+  chart (`sheets-pdf`: `file ~/Documents/<name> is pdf`; the stand-in box is never asked, the PDF is drawn by the
+  Sheets application).
 
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,

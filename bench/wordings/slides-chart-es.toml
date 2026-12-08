@@ -1,0 +1,42 @@
+id = "slides-chart-es"
+category = "change"
+level = 2
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the bar chart of a sheet put on a slide of a presentation (8 Dec 2026: a picture
+# 'sheets://<sheet>/chart', drawn by OSYR); the sheet stays as it was.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "5 enero 2026 | comida | 30 €\n20 enero 2026 | gasolina | 45 €\n2 febrero 2026 | cine | 9 €\n14 febrero 2026 | comida | 25,50 €\n1 marzo 2026 | luz | 62,40 €\n8 marzo 2026 | comida | 12,75 €", chart = "bar" },
+]
+slides = [
+  { title = "Presupuesto de casa", subtitle = "Primer trimestre de 2026", age_days = 1, slides = "## En qué gastamos\n- La comida es el gasto más grande\n- Gasolina solo en enero\n## Próximos pasos\n- Cocinar más en casa\n- Revisar la factura de la luz" },
+]
+
+[[turns]]
+es = [
+  "Pon el gráfico de gastos en la presentación del presupuesto de casa.",
+  "Añade el gráfico de mi hoja de gastos a las diapositivas del presupuesto.",
+  "¿puedes poner el gráfico de barras de los gastos en una diapositiva de la presentación del presupuesto de casa?",
+  "Quiero el gráfico de los gastos en mi presentación del presupuesto de casa.",
+  "Añade a la presentación del presupuesto una diapositiva con el gráfico de gastos, por favor.",
+  "gráfico de gastos a las diapositivas del presupuesto de casa",
+  "¿Podrías meter el gráfico de barras de la hoja Gastos en la presentación del presupuesto de casa?",
+  "Enseña también el gráfico de gastos en la presentación del presupuesto, en una diapositiva para él solo.",
+  "A la presentación del presupuesto de casa le falta el gráfico de gastos. Añádelo, por favor.",
+  "Mete el gráfico que hice de mis gastos en la presentación del presupuesto.",
+  "pon la gráfica de gastos en las diapos del presupuesto de casa porfa",
+  "Coge el gráfico de barras de la hoja de cálculo de gastos y ponlo en la presentación del presupuesto de casa.",
+]
+
+[expect]
+state = [
+  "slides presupuesto has chart",
+  "slides presupuesto count 3-4",
+  "sheet gastos chart bar",
+  "sheet gastos rows 7",
+]
+trajectory = [
+  "called osyr slides add or called osyr slides change or called osyr slides new",
+]
