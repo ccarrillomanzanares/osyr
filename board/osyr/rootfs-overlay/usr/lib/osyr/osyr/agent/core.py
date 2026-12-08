@@ -37,6 +37,12 @@ TOOL_OUTPUT = 4000   # characters of tool output the model sees (~1,000 tokens)
 APP_TIMEOUT = 180    # seconds an application's command may take
 SHRUNK = 600         # characters an earlier result of the turn keeps when the request would not fit
 KEPT_MIN = 300       # and the last ones, cut only as the last resort
+# A remote llama.cpp server with at least this context is given every application's tools from the start
+# (all_tools: opening one would change the tools, which its template writes before everything else). All the
+# tools are some 14,000 tokens (the applications' 11,601 more than their use_ tools, 8 Dec 2026): with 32,768 the
+# history would keep about 7,000 and be trimmed every turn, which breaks the saved prefix anyway. A fixed size,
+# not a share of the context: one rule that is easy to check against the one server there is (65,536)
+FULL_TOOLS_CTX = 65536
 
 
 def clip(text, limit):
@@ -50,6 +56,17 @@ def clip(text, limit):
     rest = text[:len(text) - len(note)] if tail else text
     keep = max(0, limit - len(tail) - len(f" [cut: {len(rest)} more chars; ask for a part]"))
     return rest[:keep] + f" [cut: {len(rest) - keep} more chars; ask for a part]" + tail
+
+
+def sent_stamp(t=None):
+    """When the person's message was sent, as the model reads it at the end of that message:
+    '[sent Tue 8 Dec 2026, 08:51 CET]'. Nothing else tells the model the date and time (8 Dec 2026:
+    asked at 08:51 for a reminder at 08:53, the 35B said "tomorrow at 08:53", then that 08:53 had
+    passed). Each message keeps its own, written once when it is asked: the system prompt and every
+    earlier message stay the same from request to request, so a server's saved prefix still holds."""
+    lt = time.localtime(t)
+    zone = time.strftime("%Z", lt)
+    return f"[sent {time.strftime('%a', lt)} {lt.tm_mday} {time.strftime('%b %Y, %H:%M', lt)}{' ' + zone if zone else ''}]"
 
 
 def compact_tool(t):
@@ -244,9 +261,13 @@ class Agent:
         # The turn running came from a microphone that hears the room (turn(heard=True)): no saved
         # "always" counts in it (saved_rules)
         self.heard = False
+        self.sizes = {}  # (provider's name, url) -> its context, as the last Context measured it (all_tools)
+        self.remote_all_tools = True  # (all_tools; osyr-chat: OSYR_REMOTE_ALL_TOOLS=0 turns it off)
 
     def context(self, provider):
-        return Context(provider, self)
+        ctx = Context(provider, self)
+        self.sizes[(provider.get("name"), provider.get("url"))] = ctx.n_ctx
+        return ctx
 
     def session(self, provider):
         return Session(provider, self)
@@ -263,13 +284,30 @@ class Agent:
                 "which model you are.") if p and not p.get("local") and model_said(p) else ""
         return self.system + told + (memory.prompt_block() if local else "")
 
-    def tools_now(self, local=True, sess=None):
+    def all_tools(self, p):
+        """Is this provider given every application's tools from the first request, under "named" and
+        "choose"? Yes for a remote llama.cpp server with a context of FULL_TOOLS_CTX or more (the 35B).
+        Its chat template writes the tools before the system prompt and the conversation, so a tool list
+        that changes (an application opened, 8 Dec 2026: use_mail) makes it read the whole conversation
+        again: about 10,000 tokens at 35 a second on the VPS's CPU, minutes for a few words. All of them
+        are some 12,000 tokens more, read once and kept with the fixed prompt (the Qwen4 chose as well in
+        every form, run ab1). Not the local model (its context is small and its prefix is saved with the
+        use_ tools) and not an API that bills by the token. Their descriptions are never shortened for it
+        (fit()): a list that changed from one turn to the next would be read again the same way."""
+        return (self.remote_all_tools and bool(p) and not p.get("local") and p.get("llama_cpp") is True
+                and self.apps.form in ("named", "choose") and bool(self.apps.groups)
+                and self.sizes.get((p.get("name"), p.get("url")), 0) >= FULL_TOOLS_CTX)
+
+    def tools_now(self, local=True, sess=None, p=None):
         """The tools the model is given now: under "named" and "choose", an open application's own
-        tools in the place of its use_ tool."""
+        tools in the place of its use_ tool (every application's, for a provider given all_tools).
+        p: the provider, when there is no session (the warm-up)."""
         tools = self.tools
-        opened = getattr(sess, "open_apps", None)
+        p = p if p is not None else getattr(sess, "provider", None)
+        every = not local and self.all_tools(p)
+        opened = set(self.apps.groups) if every else getattr(sess, "open_apps", None)
         if opened:
-            compact = getattr(sess, "compact", False)  # (set by fit(): the request would not fit)
+            compact = getattr(sess, "compact", False) and not every  # (set by fit(): the request would not fit)
             tools = []
             for t in self.tools:
                 app = self.apps.stubs.get(t["function"]["name"])
@@ -385,11 +423,13 @@ class Agent:
         return out
 
     def outgoing(self, messages, sess):
-        """The conversation as the provider gets it: today's system prompt, the note about the
-        previous conversation in front of the first question and, during a handover, the second
-        model's view."""
+        """The conversation as the provider gets it: today's system prompt, each question with when it
+        was sent at its end (sent_stamp), the note about the previous conversation in front of the first
+        question and, during a handover, the second model's view."""
         if messages and messages[0]["role"] == "system":
             messages = [{"role": "system", "content": self.system_prompt(sess.provider["local"], sess.provider)}] + messages[1:]
+        messages = [dict(m, content=m["content"] + "\n\n" + m["sent"]) if m.get("role") == "user" and m.get("sent")
+                    and isinstance(m.get("content"), str) else m for m in messages]
         messages = self.with_digest(messages, sess.provider)
         messages = self.kept_here(messages, sess)
         if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
@@ -442,20 +482,20 @@ class Agent:
         # What Claude answered through the Messages API is kept on its message (claude.py), and
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
-        own = ("anthropic_content", "provider", "falken")
+        own = ("anthropic_content", "provider", "falken", "sent")
         messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                     for m in messages]
         body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
         if stream:
             body["stream_options"] = {"include_usage": True}
+        p = sess.provider
+        if "llama_cpp" not in p:
+            p["llama_cpp"] = aiconf.is_llama_cpp(p)  # asked once per session and provider (all_tools needs it)
         if sess.tools:
             body["tools"] = self.tools_now(sess.provider["local"], sess)
         sess.ctx.tools_chars = len(json.dumps(body.get("tools") or []))  # (what calibrate() counts)
         if self.temperature is not None:
             body["temperature"] = self.temperature
-        p = sess.provider
-        if "llama_cpp" not in p:
-            p["llama_cpp"] = aiconf.is_llama_cpp(p)  # asked once per session and provider
         if p["llama_cpp"]:
             # No reasoning: on a CPU every token counts (the 35B on a server's processor spent most
             # of each answer thinking). Only for a llama.cpp server, the local one or the user's own:
@@ -1051,7 +1091,7 @@ class Agent:
         start (as if it had read outside content), no saved "always" counts in it (saved_rules), and they
         are not added to what the person said (sess.said: the names and sites looked up or opened without
         asking) nor typed (FALKEN_TYPED: the addresses Mail sends to)."""
-        messages.append({"role": "user", "content": text})
+        messages.append({"role": "user", "content": text, "sent": sent_stamp()})
         self.turn_begins(sess, text)
         if not heard:
             # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
@@ -1125,7 +1165,7 @@ class Agent:
             sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
                                if isinstance(c, dict) and (c.get("function") or {}).get("name") in apps.tools
                                and apps.tools[c["function"]["name"]][0] in apps.groups}
-            if apps.form == "choose" and not sess.open_apps:
+            if apps.form == "choose" and not sess.open_apps and not self.all_tools(sess.provider):
                 sess.wait_warm()
                 chosen = self.choose_app(messages, sess)
                 self.trace("choose", app=chosen)
@@ -1274,7 +1314,7 @@ class Agent:
         if done:
             claude.strip_thinking(messages)
         this_turn = messages[start:]
-        if excess() > 0 and getattr(sess, "open_apps", None):
+        if excess() > 0 and getattr(sess, "open_apps", None) and not self.all_tools(sess.provider):
             calls = [c["function"]["name"] for m in this_turn for c in m.get("tool_calls") or []
                      if isinstance(c, dict) and isinstance(c.get("function"), dict)]
             used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
@@ -1285,7 +1325,10 @@ class Agent:
                 done.append("closed " + app)
                 if excess() <= 0:
                     break
-        if excess() > 0 and getattr(sess, "open_apps", None) and not getattr(sess, "compact", False):
+        # (shorter descriptions only where app tools are sent and may change: never under all_tools, whose list
+        # would then change from turn to turn, each change the whole prompt read again)
+        if (excess() > 0 and getattr(sess, "open_apps", None) and not self.all_tools(sess.provider)
+                and not getattr(sess, "compact", False)):
             sess.compact = True
             done.append("shorter tool descriptions")
         answers = [i for i in range(start, len(messages)) if messages[i]["role"] == "assistant"]

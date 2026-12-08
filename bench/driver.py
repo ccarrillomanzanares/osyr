@@ -29,6 +29,36 @@ PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 # The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
 # "Password: " on a line of its own (seen in the VM, 1 Dec)
 SUDO = re.compile(rb"(\[sudo\] [^\r\n\[\]]{1,80}|(^|\n)Password): $")
+# A time some minutes from the moment the turn is typed, as a person writes it: '[[clock+3m]]' -> '8:53'
+# (the reminders of 8 Dec 2026: "ponme un recordatorio a las 8:53" at 08:51)
+CLOCK = re.compile(r"\[\[clock([+-]\d+)m\]\]")
+
+
+def clock_words(text, now=None):
+    def one(m):
+        t = time.localtime((now or time.time()) + 60 * int(m.group(1)))
+        return f"{t.tm_hour}:{t.tm_min:02d}"
+    return CLOCK.sub(one, text)
+
+
+MIDNIGHT_MARGIN = 5 * 60  # (the conversation's own minutes after its last clock turn is typed)
+
+
+def before_midnight(turns, now=None):
+    """Seconds to wait before typing the first turn with a clock: a reminder "at 0:05" typed at 23:55 is
+    tomorrow's by the date, and a later "it's for today?" would have no right answer. If the furthest clock
+    of the conversation, with MIDNIGHT_MARGIN, reaches midnight, the conversation waits until 00:00:05
+    (at most that offset plus the margin: 15 minutes for +10m). 0 when nothing needs waiting."""
+    offsets = [int(m) for t in turns for m in CLOCK.findall(t.get("user", ""))]
+    if not offsets:
+        return 0
+    now = now or time.time()
+    lt = time.localtime(now)
+    to_midnight = 86400 - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)
+    if max(offsets) * 60 + MIDNIGHT_MARGIN < to_midnight:
+        return 0
+    return to_midnight + 5
+
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
        ".bash_history", ".python_history", ".local/share/osyr/box/lists",
        ".local/share/falken",
@@ -617,6 +647,7 @@ def converse(turns, timeout, sudo_password="osyr"):
         os.execvp("osyr-chat", ["osyr-chat"])
     out, seen, todo = b"", 0, list(turns)
     asked, current, finished = [], None, False
+    clocked = False  # (the clock turns were checked against midnight: before_midnight)
     end = time.time() + timeout
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.2)
@@ -657,7 +688,14 @@ def converse(turns, timeout, sudo_password="osyr"):
                 break
             current = todo.pop(0)
             asked.append(0)
-            os.write(fd, current["user"].encode() + b"\r")
+            if CLOCK.search(current["user"]) and not clocked:
+                clocked = True
+                wait = before_midnight([current] + todo)
+                if wait:
+                    sys.stderr.write(f"bench driver: waiting {wait} s for midnight to pass (a clock turn)\n")
+                    time.sleep(wait)
+                    end += wait
+            os.write(fd, clock_words(current["user"]).encode() + b"\r")
     try:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)

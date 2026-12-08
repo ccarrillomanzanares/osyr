@@ -133,7 +133,26 @@ def add(args):
     items = load()
     items.append(r)
     save(items)
-    return Result(True, "OK", r, text=f'Reminder {r["id"]} at {r["when"][:16]}: {text}')
+    # The day in words and how long until it, for the model to tell (8 Dec 2026: "08:53" set at 08:51 came
+    # back as 2026-12-08 08:53 and the 35B told the user "tomorrow at 08:53"). Not kept in the list.
+    return Result(True, "OK", {**r, "day": day_of(when), "in": until(when)},
+                  text=f'Reminder {r["id"]} at {r["when"][:16]}: {text}')
+
+
+def day_of(when, now=None):
+    """'today', 'tomorrow' or the date with its weekday ('Fri 2026-12-11')."""
+    now = now or datetime.now()
+    days = (when.date() - now.date()).days
+    return "today" if days == 0 else "tomorrow" if days == 1 else when.strftime("%a %Y-%m-%d")
+
+
+def until(when, now=None):
+    """How long from now: '2 min', '1 h 30 min', '3 days'."""
+    secs = max(0, int((when - (now or datetime.now())).total_seconds()))
+    if secs >= 2 * 86400:
+        return f"{round(secs / 86400)} days"
+    h, m = divmod(round(secs / 60), 60)
+    return f"{h} h" + (f" {m} min" if m else "") if h else f"{max(m, 1)} min"
 
 
 def list_reminders(args):
