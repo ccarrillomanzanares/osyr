@@ -19,7 +19,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-voice")
-from osyr import notify, ptt, trace, voice  # noqa: E402
+from osyr import miclevel, notify, ptt, trace, voice  # noqa: E402
 
 # What tools.log gets of a press (osyr/trace.py): a code, and numbers (the time held against the audio
 # kept, the first audio, waiting, understanding) and fixed words (which whisper, the language): never the words heard
@@ -37,6 +37,7 @@ def stopped():
     running = voice.recording()
     wav = ptt.stop()
     if wav:
+        # (the time held against the audio kept, the first audio, waiting and understanding: osyr/ptt.py)
         outcome("OK", ptt.summary())
     elif had and not running:
         outcome("RECORDER_DIED")
@@ -48,7 +49,18 @@ def stopped():
                     "'osyr audio status' says why; /report sends the details.")
     else:
         outcome("SHORT" if running else "NOT_RECORDING", ptt.summary() if running else None)
+    if wav:
+        mic_review(wav)
     return wav
+
+
+def mic_review(wav):
+    """A recording that clipped lowers the card's gain one step (osyr/miclevel.py), and says so."""
+    try:
+        if miclevel.review_wav(wav, tracer=miclevel.tools_tracer):
+            notify.send("Voice", miclevel.told(voice.usual_language()))
+    except Exception as e:  # noqa: BLE001 (the level never costs the person what they said)
+        trace.record("mic level", "crash", None, None, trace.crash(e))
 
 
 def dictate():

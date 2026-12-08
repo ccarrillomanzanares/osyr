@@ -10,9 +10,13 @@ import os
 import re
 import shutil
 import subprocess
+import signal
 import sys
 import tempfile
+import time
+import wave
 
+from . import miclevel as ml
 from . import voice as vc
 from .image import USER_AGENT, file_sha256
 from .result import REPORT, Result, fail
@@ -123,8 +127,21 @@ def volume(args):
         return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
     if pct > 0 and cur[1] and lvl == "up":
         run(["wpctl", "set-mute", target, "0"])  # raising the volume unmutes
+    if args.mic:
+        _forget_mic_level()
     refresh_bar()
     return Result(True, "OK", {"volume": pct}, text=f'{"Mic" if args.mic else "Volume"}: {pct}%')
+
+
+def _forget_mic_level():
+    """The person set the microphone's volume themselves: a level kept by osyr audio mic level (or lowered by
+    OSYR) must not put it back at the next start."""
+    try:
+        level, _ = ml.open_level()
+        if level is not None:
+            ml.forget(level)
+    except Exception:  # noqa: BLE001 (the volume is set either way)
+        pass
 
 
 def mute(args):
@@ -159,6 +176,13 @@ MIC_STATES = {"mute": "1", "off": "1", "unmute": "0", "on": "0"}
 
 
 def mic(args):
+    if args.state == "level":
+        return mic_level(args)
+    if args.state == "check":
+        return mic_check(args)
+    if args.value:
+        return fail("AUDIO_BAD_LEVEL", "Use: osyr audio mic [mute|unmute|level [auto|low|medium|high|0-100]|check]",
+                    {"value": args.value})
     cur = get_volume(SOURCE)
     if cur is None:
         return no_audio()
@@ -169,6 +193,129 @@ def mic(args):
         cur = get_volume(SOURCE)
         refresh_bar()
     return mic_result(cur)
+
+
+NO_MIXER_HINT = ("This microphone's level cannot be changed by OSYR (no gain control on its card, a Bluetooth or "
+                 "virtual microphone): lower it in the program or device itself, or with osyr audio volume --mic.")
+
+
+def _mixer():
+    """(Mixer, None) or (None, the failure) for the card behind the default microphone."""
+    mixer, why = ml.open_level()
+    if mixer is None:
+        return None, fail("AUDIO_NO_MIXER", NO_MIXER_HINT, {"why": why},
+                          text=f"The microphone's hardware level cannot be read here: {why}.")
+    return mixer, None
+
+
+def _level_data(mixer):
+    entry = ml.saved(mixer) or {}
+    return {"card": mixer.label, "by": mixer.kind, "level": mixer.describe(), "percent": mixer.percent(),
+            "gain_db": None if mixer.gain_db() is None else round(mixer.gain_db(), 1),
+            "mode": entry.get("mode", "auto"),
+            "controls": mixer.controls()}
+
+
+def mic_level(args):
+    """osyr audio mic level [auto|low|medium|high|<percent>|restore]: the card's own gain (boost and
+    capture), not PipeWire's volume. A level chosen here is kept and put back at each session; OSYR
+    then leaves it alone ('auto' lets it lower the level by itself again when the sound clips)."""
+    word = (args.value or "").strip().lower().rstrip("%")
+    if word == "restore":  # (the session's start: quiet, never a failure)
+        changed = ml.restore()
+        return Result(True, "OK", {"changed": [f"{n} {o}->{v}" for n, o, v in changed]},
+                      text=f"Put back {len(changed)} level(s)." if changed else "Nothing to put back.")
+    mixer, err = _mixer()
+    if mixer is None:
+        return err
+    if not word:
+        d = _level_data(mixer)
+        pct = f"{d['percent']}%, " if d["percent"] is not None else ""
+        how = ("chosen by you" if d["mode"] == "manual" else "automatic: lowered by itself when the sound clips")
+        return Result(True, "OK", d, "Change it: osyr audio mic level low|medium|high|<0-100>; test it: osyr audio mic check",
+                      text=f"Microphone level: {pct}{d['level']} ({how}).")
+    if word == "auto":
+        ml.save_card(mixer, "auto", "chosen")
+        d = _level_data(mixer)
+        return Result(True, "OK", d, text="Microphone level: automatic. OSYR lowers it by itself when the sound "
+                      f"clips (now: {d['level']}).")
+    if word not in ml.NAMED and not re.fullmatch(r"\d{1,3}", word):  # (no "-0", "+5", "1e2": only digits or a word)
+        return fail("AUDIO_BAD_LEVEL", "Use: osyr audio mic level [auto|low|medium|high|0-100]", {"level": word})
+    pct = ml.NAMED[word] if word in ml.NAMED else int(word)
+    if not 0 <= pct <= 100:
+        return fail("AUDIO_BAD_LEVEL", "A percentage from 0 to 100.", {"level": word})
+    changed, error = ml.apply(mixer, mixer.for_percent(pct))
+    if error:
+        return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": error, "changed": len(changed)},
+                    text=f"The microphone's level could not be changed: {error}")
+    ml.save_card(mixer, "manual", word)
+    d = _level_data(mixer)
+    return Result(True, "OK", dict(d, changed=[f"{n} {o}->{v}" for n, o, v in changed]),
+                  "Test it while you speak: osyr audio mic check. Back to automatic: osyr audio mic level auto",
+                  text=f"Microphone level {word if word in ml.NAMED else str(pct) + '%'}: {d['level']}.")
+
+
+def record_seconds(seconds, out):
+    """Records the default microphone (16 kHz mono) for that long. None, or what went wrong."""
+    try:
+        p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", out],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             start_new_session=True)
+    except OSError as e:
+        return f"pw-record could not start: {e.strerror or type(e).__name__}"
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and p.poll() is None:
+        time.sleep(0.05)
+    if p.poll() is not None:
+        err = (p.stderr.read() or b"").decode("utf-8", "replace").strip()
+        return f"pw-record ended by itself (exit {p.returncode}){': ' + err[:120] if err else ''}"
+    p.send_signal(signal.SIGINT)  # (it closes the WAV properly)
+    try:
+        p.wait(3)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    return None
+
+
+def mic_check(args):
+    """osyr audio mic check: records a few seconds while the person speaks and says how it sounds
+    (peak, floor, clipping) and what to do. Nothing is kept: the recording is deleted at once."""
+    if get_volume(SOURCE) is None:
+        return no_audio()
+    secs = max(2, min(15, int(getattr(args, "seconds", 5) or 5)))
+    mixer, _ = ml.open_level()
+    fd, wav = tempfile.mkstemp(suffix=".wav", prefix="osyr-mic-check-")
+    os.close(fd)
+    try:
+        print(f"Speak now, as you would to the assistant, for {secs} seconds...", file=sys.stderr, flush=True)
+        why = record_seconds(secs, wav)
+        if why:
+            return fail("AUDIO_RECORD_FAILED", "Run: osyr audio status", {"error": why},
+                        text=f"Could not record: {why}.")
+        try:
+            with wave.open(wav, "rb") as w:
+                if w.getsampwidth() != 2:
+                    raise wave.Error("not 16-bit")
+                pcm = w.readframes(w.getnframes())
+                if w.getnchannels() > 1:  # (the first channel)
+                    pcm = b"".join(pcm[i:i + 2] for i in range(0, len(pcm), 2 * w.getnchannels()))
+        except (OSError, EOFError, wave.Error) as e:
+            return fail("AUDIO_RECORD_FAILED", REPORT, {"error": type(e).__name__}, text="The recording could not be read.")
+    finally:
+        try:
+            os.unlink(wav)
+        except OSError:
+            pass
+    a = ml.analyze(pcm)
+    verdict, advice = ml.advice(a)
+    d = dict(a, verdict=verdict, advice=advice)
+    if mixer is not None:
+        d.update(level=mixer.describe(), percent=mixer.percent(), mode=(ml.saved(mixer) or {}).get("mode", "auto"))
+    lines = [f"Loudest: {a['peak_db']:.0f} dB, speech: {a['speech_db']:.0f} dB, room: {a['floor_db']:.0f} dB, "
+             f"clipped: {a['clipped_pct']:.1f}% of the time ({a['seconds']:.0f} s).",
+             (f"Level now: {d['level']}." if mixer is not None else "Level: not adjustable by OSYR here."), advice]
+    return Result(True, "OK", d, text="\n".join(lines))
 
 
 def test(args):
@@ -223,6 +370,10 @@ def voice_status(args):
         speak = f"Voice: eSpeak ({lang}): there is no natural voice for this language."
     hear = ("Listening: fast (whisper base: about twice as fast, makes more mistakes)." if listen == "fast" else
             "Listening: accurate (whisper small). On a slow computer: osyr audio voice listen fast")
+    engine, why = vc.tts_engine(lang)
+    data.update(engine=engine, engine_why=why, engine_choice=vc.engine_choice())
+    if n and engine == "espeak":
+        speak += f" In use now: the fast voice (eSpeak), {ENGINE_WHY.get(why, why)}; osyr audio voice engine natural for this one."
     return Result(True, "OK", data, text=speak + "\n" + hear)
 
 
@@ -305,6 +456,64 @@ def voice_language(args):
         f"What you say is taken as {code} whenever the recognition is not sure of the language."))
 
 
+ENGINE_WORDS = {"piper": "natural (Piper)", "espeak": "fast (eSpeak)"}
+ENGINE_WHY = {"chosen": "you chose it", "auto-slow": "automatic: the natural voice was measured too slow here",
+              "auto-fast": "automatic", "no-voice": "there is no natural voice for this language"}
+
+
+def voice_engine(args):
+    """osyr audio voice engine [auto|natural|fast]: which program says the answers. natural is Piper
+    (sounds human; on a slow computer each sentence takes seconds to start), fast is eSpeak (instant,
+    robotic), auto (the default) uses Piper unless conversation mode measured it too slow here."""
+    lang = vc.lang_code(None)
+    if args.mode:
+        p = vc.prefs()
+        p.pop("engine", None)
+        if args.mode != "auto":
+            p["engine"] = args.mode
+        vc.save_prefs(p)
+    engine, why = vc.tts_engine(lang)
+    m = vc.tts_measure()
+    data = {"choice": vc.engine_choice(), "engine": engine, "why": why, "language": lang, "measure": m}
+    text = f"Voice: {ENGINE_WORDS[engine]}, {ENGINE_WHY.get(why, why)}."
+    if m:
+        text += f" (The natural voice took {m['seconds']:.1f} s for a short sentence here.)"
+    hint = {"auto": "Choose: osyr audio voice engine natural (human, slower) or fast (instant, robotic)",
+            "natural": "Back to automatic: osyr audio voice engine auto",
+            "fast": "Back to automatic: osyr audio voice engine auto"}[data["choice"]]
+    return Result(True, "OK", data, hint, text=text)
+
+
+def _switch(key, value, default="on"):
+    """A voice.json on/off setting: set it (when given) and return what it is."""
+    p = vc.prefs()
+    if value:
+        p.pop(key, None)
+        if value != default:
+            p[key] = value
+        vc.save_prefs(p)
+    return p.get(key, default)
+
+
+def voice_echo(args):
+    """osyr audio voice echo [on|off]: the echo canceller of conversation mode. It lets the person speak
+    over the assistant at a normal voice, but takes about half a core of a slow processor all the time."""
+    now = _switch("echo", args.state)
+    text = ("Echo cancellation: on (you can interrupt the voice at a normal voice)." if now == "on" else
+            "Echo cancellation: off. Use headphones, or speak up to interrupt the voice "
+            "(osyr audio voice interrupt off: it does not listen while it speaks). From the next /talk.")
+    return Result(True, "OK", {"echo": now}, text=text)
+
+
+def voice_interrupt(args):
+    """osyr audio voice interrupt [on|off]: whether speaking over the assistant's voice stops it. Off, it
+    does not listen while it speaks (for loudspeakers without echo cancellation)."""
+    now = _switch("interrupt", args.state)
+    text = ("Interrupting: on (speak over the voice to stop it)." if now == "on" else
+            "Interrupting: off. It does not listen while it speaks; wait until it finishes. From the next /talk.")
+    return Result(True, "OK", {"interrupt": now}, text=text)
+
+
 def voice_listen(args):
     if args.mode == "fast" and not os.path.exists(os.path.join(vc.USER_MODELS, vc.FAST_MODEL["file"])):
         err = _download_fast()
@@ -333,9 +542,12 @@ def register(sub):
     m.add_argument("--mic", action="store_true", help="the microphone instead of the output "
                    "(clearer: osyr audio mic mute|unmute)")
     m.set_defaults(func=mute)
-    mi = s.add_parser("mic", help="the microphone: mute or unmute it, or see its state")
-    mi.add_argument("state", nargs="?", choices=list(MIC_STATES),
-                    help="mute (or off): it hears nothing; unmute (or on): it hears")
+    mi = s.add_parser("mic", help="the microphone: mute or unmute it, its hardware level, a test")
+    mi.add_argument("state", nargs="?", choices=list(MIC_STATES) + ["level", "check"],
+                    help="mute (or off): it hears nothing; unmute (or on): it hears; level: the sound card's "
+                         "own gain (alone: show it); check: record a few seconds while you speak and say how it sounds")
+    mi.add_argument("value", nargs="?", help="for level: auto, low, medium, high or a percentage (0-100)")
+    mi.add_argument("--seconds", type=int, default=5, help="for check: how long it records (default 5)")
     mi.set_defaults(func=mic)
     t = s.add_parser("test", help="play a short spoken test")
     t.add_argument("text", nargs="?")
@@ -355,6 +567,17 @@ def register(sub):
     lg = vs.add_parser("language", help="the language you speak, for when the recognition doubts: es, en... or auto")
     lg.add_argument("code")
     lg.set_defaults(func=voice_language)
+    en = vs.add_parser("engine", help="which voice says the answers: natural (Piper), fast (eSpeak, instant) "
+                       "or auto (natural unless it is too slow on this computer); alone: show it")
+    en.add_argument("mode", nargs="?", choices=list(vc.ENGINES))
+    en.set_defaults(func=voice_engine)
+    ec = vs.add_parser("echo", help="echo cancellation in conversation mode: on (default) or off (lighter on a slow "
+                       "computer; then use headphones)")
+    ec.add_argument("state", nargs="?", choices=["on", "off"])
+    ec.set_defaults(func=voice_echo)
+    it = vs.add_parser("interrupt", help="whether speaking over the voice stops it: on (default) or off")
+    it.add_argument("state", nargs="?", choices=["on", "off"])
+    it.set_defaults(func=voice_interrupt)
     ls = vs.add_parser("listen", help="fast (whisper base, downloads 60 MB) or accurate (small)")
     ls.add_argument("mode", choices=["fast", "accurate"])
     ls.set_defaults(func=voice_listen)

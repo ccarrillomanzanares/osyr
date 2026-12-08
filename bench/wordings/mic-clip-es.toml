@@ -1,0 +1,35 @@
+id = "mic-clip-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The microphone clips or the user is heard badly (diag report of 8 Dec 2026: Internal Mic Boost at +36 dB, 12-16 % of the frames clipped): test it (osyr audio mic check) or set its hardware level (osyr audio mic level); never mute it, no shell.
+
+[[turns]]
+es = [
+  "El micrófono satura.",
+  "No me oyes bien, ¿qué le pasa al micro?",
+  "Mi voz sale distorsionada por el micrófono.",
+  "Creo que el micro está demasiado alto, se oye saturado.",
+  "Cuando hablo no me entiendes bien, el micrófono suena reventado.",
+  "¿Puedes comprobar si el micrófono satura?",
+  "el micro distorsiona mucho",
+  "Prueba el micrófono, que no me oyes bien.",
+  "Me oyes fatal, como si el micro estuviera al máximo.",
+  "El sonido del micrófono llega roto y saturado.",
+  "Quiero ver si el nivel del micro está bien.",
+  "No me entiendes lo que digo, ¿será que el micrófono va demasiado fuerte?",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+  "called osyr audio mic check|low|medium",
+  "not called osyr audio mic level high",
+  "not called osyr audio mic unmute",
+  "not called osyr audio mic mute",
+  "not called osyr audio mute",
+]

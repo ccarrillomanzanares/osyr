@@ -1245,7 +1245,7 @@ def trace_cases():
     t = fake_talk()
     t.logfn = lambda **kw: events.append(kw)
     t.barge_in()
-    check("trace-barge-in", events == [{"step": "barge_in"}], events)
+    check("trace-barge-in", events == [{"step": "barge_in", "why": "voice"}], events)
 
     # the voice fails: logged with the engine, told once
     events.clear()
@@ -1585,7 +1585,7 @@ def speed_cases():
     s = talk.Stt(server="/x", model="/m")
     asked = []
     answers = ["Pon el volumen al 50%. " * 6, "Pon el volumen al 50%."]
-    s._request = lambda pcm, language, ctx, timeout: (asked.append(ctx), (answers.pop(0), language))[1]
+    s._request = lambda pcm, language, ctx, timeout, budget=None: (asked.append(ctx), (answers.pop(0), language))[1]
     text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.4), "es")
     check("stt-loop-read-again", text == "Pon el volumen al 50%." and asked == [talk.fit_ctx(2.4), talk.fit_ctx(3.4)],
           (text, asked))
@@ -2045,7 +2045,8 @@ def report_cases():
     # the language: the system's (es) even for a long utterance on a fast computer, never detected from noise
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
-    t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
+    # (a fast computer: detecting costs little. The A8 laptop's own numbers, 3.41 s for 2.47 s, skip it: below)
+    t.decision = {"ok": True, "seconds": 1.0, "probe_s": 2.47}
     stt.text, stt.last_sure = "I", 0.9
     text, lang = t.transcribe(b"\0" * (2 * RATE * 30))
     check("report-language-from-the-system", lang == "es" and stt.asked == ["auto"] and t.lang is None
@@ -2099,6 +2100,427 @@ def report_cases():
     check("report-canceller-without-agc", "webrtc.gain_control      = false" in conf)
 
 
+# --- Live session on the A8 laptop, 8 Dec 2026 evening (branch miclevel) -----------------------------------
+
+class EchoSpeaker(FakeSpeaker):
+    """A voice that plays at `ref` dBFS for as long as busy_until says (its envelope is the reference)."""
+
+    def __init__(self, ref=-20.0):
+        super().__init__()
+        self.ref = ref
+
+    def reference(self, now=None):
+        return self.ref if self.busy() else -100.0
+
+
+class SentenceSpeaker(FakeSpeaker):
+    """Sentences of `length` s every `period` s from `first` s on (the mode's clock), played at `ref` dBFS: what
+    Speaker.playing and Speaker.reference say while each one plays."""
+
+    def __init__(self, clock, ref=-20.0, first=1.0, period=2.0, length=1.5, n=3):
+        super().__init__()
+        self.clock, self.ref, self.base, self.period, self.length, self.n = clock, ref, clock.t + first, period, length, n
+
+    @property
+    def playing(self):
+        t = self.clock.t - self.base
+        k = int(t // self.period) if t >= 0 else -1
+        if 0 <= k < self.n and t - k * self.period < self.length:
+            return [self.base + k * self.period, [], None]
+        return None
+
+    def busy(self):
+        return self.playing is not None
+
+    def reference(self, now=None):
+        return self.ref if self.playing else -100.0
+
+    def played_within(self, seconds=0.5, now=None):
+        return False
+
+
+def sentence_audio(echo_db=None, person=None, seconds=8.0, first=1.0, period=2.0, length=1.5, n=3):
+    """The room, the voice's echo (at echo_db, only while each sentence plays) and a person: (start s, dB, length)."""
+    parts = [noise(seconds, db=-60)]
+    if echo_db is not None:
+        for k in range(n):
+            at = first + k * period
+            parts.append([0] * int(at * RATE) + speech(length, db=echo_db, f0=200))
+    if person:
+        at, db, length_ = person
+        parts.append([0] * int(at * RATE) + speech(length_, db=db))
+    return pcm(mix(*parts))
+
+
+def live_cases():
+    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None, clock=None):
+        clock, delivered, shown, events, gate = clock or Clock(), [], [], [], threading.Event()
+        voice.save_prefs(prefs or {})
+        t = talk.Talk(lambda tx, lang: delivered.append(tx), show=shown.append,
+                      mic=lambda target: FakeMic(data, clock, gate), stt=stt or FakeStt(text="hola"),
+                      aec=aec or FakeAec(), speaker=sp, clock=clock, log=lambda **kw: events.append(kw),
+                      mic_watch=watch)
+        t.start()
+        t.busy_turn = busy_turn
+        gate.set()
+        t.thread.join(10)
+        voice.save_prefs({})
+        return t, delivered, shown, events
+
+    # the voice's own echo, loud in the microphone (within 10 dB of what is played) at the start of two
+    # sentences, without the echo canceller: interrupting goes off after the second, said once and traced
+    def echo_run(echo_db, aec_ok, text="hola", person=None, ref=-20.0):
+        clock = Clock()
+        sp = SentenceSpeaker(clock, ref=ref)
+        return mode(sentence_audio(echo_db, person), sp, stt=FakeStt(text=text), aec=FakeAec(ok=aec_ok), clock=clock)
+    t, delivered, shown, events = echo_run(-24, False)
+    off = [e for e in events if e.get("step") == "barge-in-off"]
+    check("live-loud-echo-two-sentences-off", off and not t.interrupt and off[0]["sentences"] == 2
+          and -10 <= off[0]["echo_db"] < 0 and sum("ya no te escucho" in x for x in shown) == 1,
+          [e for e in events if e.get("step") in ("echo-level", "barge-in-off", "barge_in")])
+    # with the echo canceller: not judged until the echo showed (here a cut over the voice that heard nothing)...
+    t, delivered, shown, events = echo_run(-24, True, text="")
+    check("live-loud-echo-aec-after-a-sign", not t.interrupt and t.echo_signs >= 1,
+          [e for e in events if e.get("step") in ("echo-level", "barge-in-off", "barge_in")])
+    # ...and while it has not, interrupting stays on (the canceller usually takes the echo out)
+    t, delivered, shown, events = echo_run(-24, True, text="hola")
+    check("live-loud-echo-aec-no-sign-stays-on", t.interrupt and t.echo_signs == 0,
+          [e for e in events if e.get("step") in ("echo-level", "barge-in-off")])
+    # a person saying "para" over the voice (0.8 s into the second sentence, no echo): it stops the voice, is heard,
+    # and interrupting stays on
+    t, delivered, shown, events = echo_run(None, False, text="para", person=(3.8, -15, 0.6))
+    check("live-para-over-the-voice-keeps-interrupting", t.interrupt and delivered == ["para"]
+          and [e for e in events if e.get("step") == "barge_in"], (delivered, events[-4:]))
+    # the same person talking over the voice from just after each sentence starts, louder than the echo would be:
+    # one sentence is not enough to turn it off
+    t, delivered, shown, events = echo_run(None, False, text="para", person=(1.6, -12, 1.0))
+    check("live-person-over-one-sentence-stays-on", t.interrupt, [e for e in events if e.get("step") == "echo-level"])
+    # an echo well under what is played (the canceller works): interrupting stays on
+    t, delivered, shown, events = echo_run(-45, True, ref=-10.0)
+    check("live-quiet-echo-keeps-interrupting", t.interrupt and not [e for e in events if e.get("step") == "barge-in-off"],
+          events[-3:])
+    # interrupting off by choice: nothing heard while the voice plays
+    sp = FakeSpeaker()
+    sp.busy_until = time.monotonic() + 60
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), sp,
+                                       prefs={"interrupt": "off"})
+    check("live-interrupt-off", delivered == [] and not t.barged.is_set()
+          and not [e for e in events if e.get("step") in ("barge_in", "vad")], (events[-3:], delivered))
+    # the echo canceller off by choice: not started
+    aec = FakeAec(ok=True)
+    aec.source = "untouched"
+    t, *_ , events = mode(pcm(noise(1.0)), FakeSpeaker(), prefs={"echo": "off"}, aec=aec)
+    ec = [e for e in events if e.get("step") == "echo-cancel"]
+    check("live-echo-off", not t.with_aec and aec.source == "untouched" and ec and "off" in ec[0]["error"], ec)
+    # words while the model writes in silence: the answer stops once they are heard as words (not at the start)
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), FakeSpeaker(),
+                                       busy_turn=True)
+    barges = [e for e in events if e.get("step") == "barge_in"]
+    check("live-words-while-writing", delivered == ["hola"] and [b["why"] for b in barges] == ["words"], barges)
+    # ...and a noise then does not cut it
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), FakeSpeaker(),
+                                       stt=FakeStt(text=""), busy_turn=True)
+    check("live-noise-while-writing-no-cut", not t.barged.is_set(), events[-3:])
+
+    # the reference while the player still runs past its envelope (a slow pw-play started late)
+    real = talk.Speaker(synth=lambda *a: None, play=lambda *a: None, folder=HOME)
+    now = time.monotonic()
+    real.playing = [now - 3.0, [-20.0] * 100, None]
+    late = real.reference(now)
+    real.playing = [now - 3.0, [-20.0] * 100, now - 0.1]
+    ended = real.reference(now)
+    real.close()
+    check("live-reference-past-envelope", late == -20.0 and ended == -100.0, (late, ended))
+
+    # a start needs -50 dBFS whatever the floor: a quiet card (floor -75) and the room at -60
+    vad = talk.Vad()
+    evs = run_vad(pcm(noise(1.0, db=-80) + speech(1.5, db=-60) + noise(1.0, db=-80)), vad)
+    check("live-start-needs-50-db", not [e for e in evs if e[0] == "start"], [e[:2] for e in evs])
+    vad = talk.Vad()
+    evs = run_vad(pcm(mix(noise(3.0, db=-80), [0] * RATE + speech(1.2, db=-40))), vad)
+    check("live-quiet-voice-still-starts", [e[0] for e in evs][:1] == ["start"], [e[:2] for e in evs])
+
+    # no language detection where it costs over 1.5 times the utterance (the A8's measure: 3.41 s for 2.47 s)
+    stt = FakeStt(lang="en")
+    t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
+    t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
+    t.transcribe(b"\0" * int(2 * RATE * 6.9))
+    check("live-slow-no-detection", stt.asked == ["es"] and not t.slow_here(), stt.asked)
+    t.decision = {"ok": True, "seconds": 1.0, "probe_s": 2.47}
+    stt.asked.clear()
+    stt.text, stt.last_sure = "", 0.29
+    t.transcribe(b"\0" * int(2 * RATE * 6.4))
+    t.transcribe(b"\0" * int(2 * RATE * 6.4))
+    # (the report: nothing, sure 0.29, then a whole second reading: now neither, nor detection again)
+    check("live-unsure-nothing-not-read-again", stt.asked == ["auto", "es"] and not t.detect, stt.asked)
+    stt.asked.clear()
+    t.detect = True
+    stt.text, stt.lang, stt.last_sure = "esto es una frase larga", None, 0.3
+    t.transcribe(b"\0" * int(2 * RATE * 7.4))
+    check("live-unknown-language-not-read-again", stt.asked == ["auto"], stt.asked)
+    check("live-budget", t.budget_s(6.4) >= talk.STT_MIN_S and t.budget_s(20) <= talk.STT_MAX_S
+          and t.budget_s(6.4, detect=True) > t.budget_s(6.4), (t.budget_s(6.4), t.budget_s(20)))
+
+    # the budget: past it whisper-server is restarted and the utterance given up, said and traced
+    import socket as sk
+    sock = os.path.join(HOME, "slow.sock")
+
+    class Slow(socketserver.BaseRequestHandler):
+        def handle(self):
+            time.sleep(2.5)
+    srv = socketserver.ThreadingUnixStreamServer(sock, Slow)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    stt = talk.Stt(model="m")
+    stt.sock = sock
+    restarted = []
+    stt.stop = lambda: restarted.append(1)
+    t0 = time.monotonic()
+    try:
+        stt.transcribe(b"\0" * 32000, "es", budget=1.0)
+        got = None
+    except talk.SttTimeout as e:
+        got = str(e)
+    took = time.monotonic() - t0
+    srv.shutdown()
+    srv.server_close()
+    check("live-stt-budget", got == "over 1 s" and restarted == [1] and took < 2.4, (got, restarted, took))
+    shown, events = [], []
+    t = talk.Talk(lambda *a: None, show=shown.append, stt=types.SimpleNamespace(
+        takes_budget=True, transcribe=lambda pcm, lang, budget=None: (_ for _ in ()).throw(talk.SttTimeout("over 10 s"))),
+        aec=FakeAec(), speaker=FakeSpeaker(), log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t._heard(b"\1" * 64000)
+    stt_ev = [e for e in events if e.get("step") == "stt"]
+    check("live-stt-budget-told", stt_ev and stt_ev[0]["ok"] is False and "SttTimeout" in stt_ev[0]["error"]
+          and any("too long" in x for x in shown), (stt_ev, shown))
+
+    # two in a row: the faster model if there is one (told), else the mode goes off saying why; a server that
+    # does not start again turns it off too
+    def timing_out(restart_ok=True, model="/img/small.bin"):
+        shown, events, restarts = [], [], []
+        stt = types.SimpleNamespace(takes_budget=True, model=model, why="exited with 1",
+                                    transcribe=lambda pcm, lang, budget=None: (_ for _ in ()).throw(talk.SttTimeout("over 10 s")),
+                                    restart=lambda: restarts.append(stt.model) or restart_ok, stop=lambda: None)
+        t = talk.Talk(lambda *a: None, show=shown.append, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        t._heard(b"\1" * 64000)
+        t._heard(b"\1" * 64000)
+        return t, shown, events, restarts
+    keep_fast = talk.fast_model
+    talk.fast_model = lambda: "/home/u/fast.bin"
+    try:
+        t, shown, events, restarts = timing_out()
+        check("live-timeouts-switch-to-fast", t.on and restarts == ["/img/small.bin", "/home/u/fast.bin"]
+              and any("faster listening model" in x for x in shown), (restarts, shown))
+        t, shown, events, restarts = timing_out(model="/home/u/fast.bin")
+    finally:
+        talk.fast_model = keep_fast
+    check("live-timeouts-no-faster-mode-off", not t.on and restarts == ["/home/u/fast.bin"]
+          and any("takes too long" in x for x in shown), (restarts, shown))
+    t, shown, events, restarts = timing_out(restart_ok=False)
+    check("live-restart-failed-mode-off", not t.on and len(restarts) == 1
+          and any("did not start again (exited with 1)" in x for x in shown), shown)
+    # more time while the model writes (it shares the processor)
+    t = talk.Talk(lambda *a: None, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
+    t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
+    calm = t.budget_s(6.4)
+    t.busy_turn = True
+    check("live-budget-slack-while-writing", t.budget_s(6.4) == 2 * calm, (calm, t.budget_s(6.4)))
+    check("live-whisper-nice-under-llama", 0 <= talk.STT_NICE < 5)
+
+    # whisper: one core fewer, and nice 10
+    check("live-whisper-threads", (talk.stt_threads(4), talk.stt_threads(2), talk.stt_threads(1), talk.stt_threads(16))
+          == (3, 1, 1, 4))
+    import subprocess as sp_
+    base = os.nice(0)
+    out = sp_.run(["sh", "-c", "cut -d' ' -f19 /proc/self/stat"], capture_output=True, text=True,
+                  preexec_fn=talk._whisper_child).stdout.strip()
+    check("live-whisper-nice", out == str(min(19, base + talk.STT_NICE)), (out, base))
+    check("live-whisper-argv-threads", talk.Stt(model="m", threads=3).argv()[4] == "3")
+
+    # realtime priority for PipeWire: limits for the user services and the login session
+    etc = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc")
+    rt = open(os.path.join(etc, "systemd", "system", "user@.service.d", "osyr-audio-rt.conf")).read()
+    lim = open(os.path.join(etc, "security", "limits.d", "osyr-audio.conf")).read()
+    check("live-pipewire-nice-not-rt", "LimitNICE=-11" in rt and "LimitRTPRIO" not in rt and "rtprio  " not in lim
+          and "@audio  -  nice    -11" in lim)
+
+    # the microphone's level watcher in the mode: fed every frame; the warning only when it could not lower it
+    class Watch:
+        def __init__(self, lowered):
+            self.fed, self.lowered, self.peaks = 0, lowered, []
+
+        def feed(self, frame, speaking=False):
+            self.fed += 1
+
+        def heard(self, peak_db):
+            self.peaks.append(peak_db)
+    for lowered in (True, False):
+        w = Watch(lowered)
+        clipped = pcm([32767 if i % 50 < 25 else -32767 for i in range(9 * RATE)])
+        t, delivered, shown, events = mode(clipped, FakeSpeaker(), watch=lambda source, tracer, tell: w)
+        warned = [e for e in events if e.get("line", "").startswith("Talk: the microphone is too loud")]
+        check(f"live-watch-fed-{'lowered' if lowered else 'not'}", w.fed >= 400 and bool(warned) != lowered
+              and (lowered or "osyr audio mic level low" in warned[0]["line"]), (w.fed, warned))
+    # each utterance's loudest moment goes to the watcher (too quiet several times: the level goes up)
+    w = Watch(False)
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-35))), FakeSpeaker(),
+                                       watch=lambda source, tracer, tell: w)
+    check("live-watch-heard-peak", len(w.peaks) == 1 and -36 < w.peaks[0] < -25, w.peaks)
+    shown = []
+    t = talk.Talk(lambda *a: None, show=shown.append, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
+    t.lang = "es"
+    t._mic_lowered("lowered")
+    check("live-watch-told-es", shown == ["[He bajado la sensibilidad del micrófono porque saturaba.]"]
+          and t.speaker.said[0][0] == "He bajado la sensibilidad del micrófono porque saturaba.", shown)
+
+
+def ptt_order_cases():
+    """Push to talk (8 Dec 2026: 8 s held, 2.8 s of audio): pw-record starts before anything that can wait
+    (silencing the voice, the bar), and stop() says how long the key was held."""
+    bindir = os.path.join(HOME, "ptt-bin")
+    os.makedirs(bindir, exist_ok=True)
+    with open(os.path.join(bindir, "pw-record"), "w") as f:
+        f.write("#!/bin/sh\ntrap 'exit 0' INT\nfor a; do out=$a; done\n"
+                "head -c 64044 /dev/zero > \"$out\"\nwhile :; do sleep 0.05; done\n")
+    os.chmod(os.path.join(bindir, "pw-record"), 0o755)
+    order = []
+    keep = voice.stop_speaking, voice.refresh_bar, os.environ["PATH"]
+    voice.stop_speaking = lambda: order.append(("silence", bool(voice.recording())))
+    voice.refresh_bar = lambda: order.append(("bar", bool(voice.recording())))
+    os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
+    try:
+        voice.start()
+        time.sleep(0.3)
+        wav = voice.stop()
+    finally:
+        voice.stop_speaking, voice.refresh_bar, os.environ["PATH"] = keep
+    check("ptt-recorder-first", order[:2] == [("silence", True), ("bar", True)], order)
+    held = voice.HELD["seconds"]
+    check("ptt-held-measured", wav and held is not None and 0.25 <= held < 3, (wav, held))
+
+
+# --- The voice engine: natural (Piper), fast (eSpeak) or auto --------------------------------------------
+
+def engine_cases():
+    keep = voice.piper_voice
+    voice.piper_voice = lambda lang: "/piper/" + lang if lang in ("es", "en") else None
+    try:
+        voice.save_prefs({})
+        check("engine-default-piper", voice.tts_engine("es") == ("piper", "auto-fast"), voice.tts_engine("es"))
+        check("engine-no-voice", voice.tts_engine("fr") == ("espeak", "no-voice"))
+        voice.save_prefs({"engine": "fast"})
+        check("engine-fast-chosen", voice.tts_engine("es") == ("espeak", "chosen"))
+        argv, stdin = talk.synth_command("hola", "es", "/x.wav")
+        check("engine-fast-synth-is-espeak", argv[0] == "espeak" and stdin == "hola", argv)
+        voice.save_prefs({"engine": "natural"})
+        check("engine-natural-chosen", voice.tts_engine("es") == ("piper", "chosen"))
+        # auto: what the speed measure found
+        os.makedirs(os.path.dirname(voice.speed_file()), exist_ok=True)
+        with open(voice.speed_file(), "w") as f:
+            json.dump({"key": "k", "result": {"tts": {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.6, "slow": True}}}, f)
+        voice.save_prefs({})
+        check("engine-auto-slow", voice.tts_engine("es") == ("espeak", "auto-slow"))
+        argv, _ = talk.synth_command("hola", "es", "/x.wav")
+        check("engine-auto-slow-synth", argv[0] == "espeak", argv)
+        voice.save_prefs({"engine": "natural"})
+        check("engine-natural-wins-over-auto", voice.tts_engine("es") == ("piper", "chosen"))
+        # the measure: a slow Piper (3.6 s, the A8) and a fast one
+        ticks = iter([0.0, 3.6, 10.0, 13.5])
+        real_mono, real_wavs = talk.time.monotonic, talk.wav_seconds
+        talk.time.monotonic = lambda: next(ticks)
+        talk.wav_seconds = lambda path: 1.4
+        try:
+            m = talk.measure_tts("es", run=lambda argv: 0)
+        finally:
+            talk.time.monotonic = real_mono
+        check("engine-measure-slow", m == {"seconds": 3.5, "audio_s": 1.4, "rtf": 2.5, "slow": True}, m)
+        ticks = iter([0.0, 0.5])
+        talk.time.monotonic = lambda: next(ticks)
+        try:
+            m = talk.measure_tts("es", run=lambda argv: 0)
+        finally:
+            talk.time.monotonic, talk.wav_seconds = real_mono, real_wavs
+        check("engine-measure-fast", m and m["slow"] is False and m["rtf"] == 0.36, m)
+        check("engine-measure-failed", talk.measure_tts("es", run=lambda argv: 1) is None)
+        check("engine-thresholds", talk.tts_slow(1.6, 10) and talk.tts_slow(1.0, 1.5) and not talk.tts_slow(0.6, 1.4))
+        # kept with the speed of understanding
+        voice.save_prefs({})
+        d = talk.speed_check("es", measure_fn=lambda m, lang: 2.0, models=["/a.bin"], force=True,
+                             tts_fn=lambda lang: {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.57, "slow": True})
+        check("engine-measure-kept", d.get("tts", {}).get("slow") is True and voice.tts_measure()["seconds"] == 3.6, d)
+        # said once, in the person's language
+        shown = []
+        t = talk.Talk(lambda *a: None, show=shown.append, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: None)
+        t.lang = "es"
+        t._tell_engine()
+        t._tell_engine()
+        check("engine-told-once", len(shown) == 1 and "uso la voz rápida" in shown[0].lower()
+              and "osyr audio voice engine natural" in shown[0], shown)
+        # the slow computer is offered to turn the echo canceller off, once
+        shown.clear()
+        t.with_aec = True
+        t._offer_lighter()
+        t._offer_lighter()
+        check("engine-offer-echo-off", len(shown) == 1 and "osyr audio voice echo off" in shown[0], shown)
+        # the tts trace says why
+        events = []
+        sp = talk.Speaker(synth=lambda text, lang, out: types.SimpleNamespace(wait=lambda t=None: 0, kill=lambda: None),
+                          play=lambda path: types.SimpleNamespace(wait=lambda t=None: 0, kill=lambda: None), folder=HOME)
+        sp.tracer = lambda **kw: events.append(kw)
+        sp.say("Hola.", "es")
+        sp.wait(5)
+        sp.close()
+        tts = [e for e in events if e.get("step") == "tts"]
+        check("engine-trace-why", tts and tts[0]["engine"] == "espeak" and tts[0]["why"] == "auto-slow", tts)
+        # the command
+        from osyr import audio
+        import argparse
+        r = audio.voice_engine(argparse.Namespace(mode="natural"))
+        check("engine-command-natural", r.ok and r.data["engine"] == "piper" and voice.prefs().get("engine") == "natural",
+              r.data)
+        r = audio.voice_engine(argparse.Namespace(mode="auto"))
+        check("engine-command-auto", r.ok and r.data["why"] == "auto-slow" and "engine" not in voice.prefs()
+              and "too slow" in r.text, (r.data, r.text))
+        r = audio.voice_engine(argparse.Namespace(mode=None))
+        check("engine-command-show", r.ok and r.data["choice"] == "auto", r.data)
+        r = audio.voice_echo(argparse.Namespace(state="off"))
+        r2 = audio.voice_interrupt(argparse.Namespace(state="off"))
+        check("engine-command-echo-interrupt", voice.prefs().get("echo") == "off" and voice.prefs().get("interrupt") == "off"
+              and r.ok and r2.ok)
+        audio.voice_echo(argparse.Namespace(state="on"))
+        check("engine-command-echo-on-default", "echo" not in voice.prefs())
+    finally:
+        voice.piper_voice = keep
+        voice.save_prefs({})
+        try:
+            os.unlink(voice.speed_file())
+        except OSError:
+            pass
+
+    # Piper's fixed cost: the command line takes one text and ends (no way to keep it loaded); the Speaker
+    # writes the next sentence while one plays. With a fake engine of 0.3 s a sentence and 0.4 s of sound,
+    # three sentences take ~0.3 + 3 x 0.4 = 1.5 s, not 3 x 0.7 = 2.1 s (one after the other)
+    def slow_synth(text, lang, out):
+        time.sleep(0.3)
+        open(out, "wb").close()
+        return types.SimpleNamespace(wait=lambda t=None: 0, kill=lambda: None)
+
+    def slow_play(path):
+        time.sleep(0.4)
+        return types.SimpleNamespace(wait=lambda t=None: 0, kill=lambda: None)
+    sp = talk.Speaker(synth=slow_synth, play=slow_play, folder=HOME)
+    t0 = time.monotonic()
+    for x in ("Uno.", "Dos.", "Tres."):
+        sp.say(x, "es")
+    sp.wait(10)
+    took = time.monotonic() - t0
+    sp.close()
+    check("engine-pipelined", 1.4 <= took < 1.9, took)
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -2115,6 +2537,9 @@ def main():
     end_cases()
     review2_cases()
     report_cases()
+    live_cases()
+    ptt_order_cases()
+    engine_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

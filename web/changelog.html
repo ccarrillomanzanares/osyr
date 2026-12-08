@@ -57,6 +57,21 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.46.0 — 2026-12-08</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The microphone adjusts itself: when your voice comes in too loud (clipped) it lowers its sensitivity, and raises it again if you are too quiet; it tells you once. <code>osyr audio mic check</code> listens for 5 seconds and says whether it hears you well; <code>osyr audio mic level low|medium|high</code> sets it yourself.</li>
+<li>Choose the assistant's voice: <code>osyr audio voice engine natural</code> (Piper) or <code>fast</code>. By default OSYR measures this computer and uses the fast voice where the natural one takes too long, and says so.</li>
+<li><code>osyr audio voice interrupt on|off</code> and <code>osyr audio voice echo on|off</code> for voice conversation.</li>
+<li>Leaving the assistant in the first window offers to open it again (Enter) instead of leaving a bare terminal.</li></ul>
+<h3>fixes</h3>
+<ul><li>Voice conversation no longer cuts its own voice when the laptop's speaker is close to its microphone: if its echo is loud it stops being interruptible for that conversation and says so.</li>
+<li>Voice conversation no longer takes a minute to understand a sentence on slow computers (no language guessing there), and gives up with a message instead of waiting forever.</li>
+<li>Sound no longer stutters while speech is being understood: sound has priority over recognition.</li>
+<li>Tests no longer leave programs running behind them.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.45.0 — 2026-12-08</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
