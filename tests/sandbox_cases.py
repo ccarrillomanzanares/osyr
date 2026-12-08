@@ -588,8 +588,14 @@ def gate_limits(tmp):
         for c in held:
             c.close()
         time.sleep(0.5)
-        check("gate-answers-after-close", http("/v1/models", sock=a_path)[0] == 200 and ga.connections == 0,
-              ga.connections)
+        status = http("/v1/models", sock=a_path)[0]
+        # (the gate counts the connection off just after closing it: the client may read the end first,
+        # 8 Dec night test)
+        for _ in range(40):
+            if ga.connections == 0:
+                break
+            time.sleep(0.05)
+        check("gate-answers-after-close", status == 200 and ga.connections == 0, f"{status} {ga.connections}")
         # One request to the model at a time
         ga.one.acquire()
         check("gate-one-at-a-time", http("/v1/chat/completions", "POST", {"messages": [
