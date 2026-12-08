@@ -859,7 +859,7 @@ def videos(tmp):
         driver.videos_app().stop_player()
         check("state video stopped", verify.state(run_of(photo()), "video stopped") is True)
         fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("videos-")]
-        check("videos-wordings-eighteen-families-of-twelve", len(fams) == 18 and all(
+        check("videos-wordings-twenty-families-of-twelve", len(fams) == 20 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["videos"] for f in fams), len(fams))
     finally:
         driver.HOME, driver.VIDEOS_STATE = old_home, old_state

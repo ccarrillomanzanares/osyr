@@ -1150,3 +1150,14 @@ image not built.
 - **Traces**: `falken/videos.log`, codes and seconds only (docs/TRACES.md); not sent in the report yet (NEVER_SENT_LOGS).
 - **Tests**: Falken `tests/test_videos.py` (17) with a fake mpv; `tests/videos_cases.py` (21); `tests/bench_cases.py`
   (`videos` section); eighteen wordings families `videos-*` (9 requests, es and en, 12 wordings each), not yet run on a model.
+- **Review fixes (8 Dec 2026).** Prompt cost: the manifest description went from 610 to 203 characters and the
+  application's note from 362 to 213; measured with the 4B's tokenizer (llama-server `/tokenize` on Qwen3.5-4B-Q4_K_M,
+  a scratch server on another port) the description went from 141 to 49 tokens and the note from 86 to 47, so
+  227 to 96 (-131 tokens) for what the Videos application adds to the prompt. The bare "pausa/adelanta" claim is out of the description;
+  `videos.control`'s NOT_PLAYING hint points to `music.control` and Music's points back (bench families
+  `videos-vs-music-pause-*`: music plays, videos exist, "pause" must pause the music). The library walk stops after
+  200,000 entries or 5 seconds; the places are read once per call; an id is looked up as it was written before the
+  words are normalised and has 8 hex characters; each player has its own socket (`mpv-<hex>.sock`) and `stop_player`
+  falls back to SIGTERM and SIGKILL. Tests: a case where two videos fit, the walk limit, ids of digits, the places
+  read once, mpv's command line (`--no-config`, `--ytdl=no`, `--load-scripts=no`, `--access-references=no`), a
+  player that will not close; `videos_cases` ends the player with the right path and removes its temporary home.

@@ -9,6 +9,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -170,14 +171,15 @@ def tools():
 def main():
     try:
         commands()
+        tools()
     finally:
-        try:
+        try:   # the player ends and the temporary home goes, whatever happened (an error here is not hidden)
+            sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken"))
             sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken", "apps", "videos"))
             import videos_app
             videos_app.stop_player()
-        except Exception:
-            pass
-    tools()
+        finally:
+            shutil.rmtree(HOME, ignore_errors=True)
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

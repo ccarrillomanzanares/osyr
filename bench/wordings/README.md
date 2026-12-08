@@ -279,4 +279,5 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   application's own `play`, `setup.videos_left` writes the places remembered. mpv is replaced by
   `tests/doubles/fake_mpv.py` (no window, no sound), which writes its state to `~/.videos-bench/mpv-state.json`. The
   checks: `video playing <words>`, `video paused`, `video stopped`, `video at <seconds>` (plus or minus 6),
-  `video subtitles off|<id>`, `video audio <id>`, `video left <words> <seconds>`.
+  `video subtitles off|<id>`, `video audio <id>`, `video left <words> <seconds>`. Two more, `videos-vs-music-pause-<es|en>` (8 Dec: the review's "pausa" claimed by both): music is
+  playing, videos are on the computer and none plays, and "pause" must reach Music (`music paused`).
