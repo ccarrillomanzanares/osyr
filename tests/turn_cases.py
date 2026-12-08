@@ -94,6 +94,30 @@ def main():
     messages, out, used = run([("", [shell("ls")]), ("", [shell("ls")]), ("It has a.txt.", [])])
     check("repeat-then-answer", used == 3 and "stopped" not in out and messages[-1]["content"] == "It has a.txt.", out)
 
+    # Older turns forgotten at the start of a turn: the turn's start is counted after it (8 Dec night
+    # test: IndexError on messages[start]), so a failed turn takes back its own question and no more
+    def drop_first(messages, force=False):
+        users = [i for i, m in enumerate(messages) if m["role"] == "user"]
+        if len(users) < 2:
+            return 0
+        del messages[users[0]:users[1]]
+        return 1
+
+    def fails(n):
+        raise OSError("scripted failure")
+    chat.AGENT.complete = lambda messages, sess: fails(0)
+    sess = types.SimpleNamespace(
+        cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
+        ctx=types.SimpleNamespace(trim=drop_first), wait_warm=lambda: None)
+    messages = [{"role": "system", "content": "test"}, {"role": "user", "content": "old"},
+                {"role": "assistant", "content": "old answer"}, {"role": "user", "content": "kept"},
+                {"role": "assistant", "content": "kept answer"}]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        chat.turn(messages, sess, "new")
+    check("trim-then-turn-start", [m["content"] for m in messages] == ["test", "kept", "kept answer"]
+          and "scripted failure" in out.getvalue(), f"{messages} {out.getvalue()}")
+
     # The problem report is the user's to send: osyr-diag from the shell tool is not run, and
     # the result says to suggest /report (a hint that named it once made a model run it)
     messages, out, used = run([("", [shell("osyr-diag")]), ("Type /report.", [])])

@@ -1017,12 +1017,23 @@ class Agent:
     def _turn(self, messages, sess, spoken_lang):
         D, R = self.ui.DIM, self.ui.RESET
         apps = self.apps
-        start = len(messages) - 1
         if sess.ctx.trim(messages):
             self.ui.say(f"{D}[older messages forgotten to make room]{R}")
             claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
+        # (where this turn starts, counted after the trim: forgetting older turns moves it, and a
+        # position from before it pointed past the end, 8 Dec night test)
+        start = len(messages) - 1
         answer = ""
         stripped = False
+
+        def trimmed(force=False):
+            """Forgets older turns; this turn's start moves back by what was dropped before it."""
+            nonlocal start
+            n = len(messages)
+            dropped = sess.ctx.trim(messages, force=force)
+            start -= n - len(messages)
+            return dropped
+
         if apps.stubs and sess.tools:
             sess.open_apps |= apps.apps_named(messages[start].get("content"))
             # (and those already used in this conversation: a resumed one too)
@@ -1066,7 +1077,7 @@ class Agent:
                     stripped = True
                     self.ui.say(f"{D}[earlier reasoning left out: the conversation changed]{R}")
                     continue
-                if e.too_long and sess.ctx.trim(messages, force=True):
+                if e.too_long and trimmed(force=True):
                     claude.strip_thinking(messages)
                     self.ui.say(f"{D}[older messages forgotten to make room]{R}")
                     continue
@@ -1082,7 +1093,7 @@ class Agent:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
                     continue
-                if e.code == 400 and ("context" in body or "exceed" in body) and sess.ctx.trim(messages, force=True):
+                if e.code == 400 and ("context" in body or "exceed" in body) and trimmed(force=True):
                     self.ui.say(f"{D}[older messages forgotten to make room]{R}")
                     continue
                 if self.kept_after_tools(messages, start, e):
