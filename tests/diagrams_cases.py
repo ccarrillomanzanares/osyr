@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""OSYR — the Diagrams application in OSYR: its capabilities as osyr commands and as the chat's tools.
+
+Usage: tests/diagrams_cases.py     prints the cases that fail; exit code 1 if any.
+The Diagrams application itself (its description language, layouts, draw.io files, pictures, hostile files) is tested
+in the Falken repository (tests/test_diagrams.py). Here: the osyr command line with a description in --description,
+the file it writes read as plain XML, the exports with no other program, and the tools the chat offers. No window
+opens.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
+LIB = os.path.join(OVERLAY, "lib", "osyr")
+HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-diagrams-"))
+for var in ("NOTES_DIR", "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "OSYR_APP_TOOLS", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
+            "WAYLAND_DISPLAY", "FALKEN_CALLER", "DOCUMENTS_DIR", "DOWNLOADS_DIR", "FALKEN_CONVERT"):
+    os.environ.pop(var, None)
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
+                  XDG_CACHE_HOME=os.path.join(HOME, "cache"), PHOTOS_DIR=os.path.join(HOME, "Pictures"),
+                  FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"),
+                  FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
+                  FALKEN_RUNTIME=os.path.join(HOME, "run"), FALKEN_VIEW_CMD="none")
+sys.dont_write_bytecode = True
+sys.path.insert(0, LIB)
+
+FAILED = []
+TOTAL = 0
+DOCS = os.path.join(HOME, "Documents")
+
+
+def check(name, ok, detail=""):
+    global TOTAL
+    TOTAL += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name}: {detail}")
+
+
+def load_chat(**env):
+    env.setdefault("OSYR_APP_TOOLS", "each")
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+        loader.exec_module(module)
+        return module
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def osyr(*args):
+    env = dict(os.environ, PYTHONPATH=LIB)
+    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
+                       timeout=120, env=env)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
+
+
+def boxes(name):
+    """The words of the boxes of a .drawio, read as plain XML (as bench/verify.py does)."""
+    root = ET.parse(os.path.join(DOCS, name + ".drawio")).getroot()
+    cells = list(root.iter("mxCell"))
+    parents = {c.get("parent") for c in cells}
+    return sorted(c.get("value") for c in cells if c.get("vertex") == "1" and c.get("value")
+                  and c.get("id") not in parents and c.get("id") != "title")
+
+
+def commands():
+    r = osyr("diagrams", "new", "Order handling", "--description",
+             "(Start) -> [Take the order]\nTake the order -> {In stock?}\nIn stock? -> [Send it]: yes\n"
+             "In stock? -> [Order it]: no\nSend it -> (End)")
+    check("osyr diagrams new: the description in --description, line ends kept", r.get("ok") and
+          r["data"]["boxes"] == 6 and os.path.exists(os.path.join(DOCS, "order-handling.drawio")), r)
+    check("the file is mxGraph XML with the boxes", r.get("ok") and boxes("order-handling") == sorted(
+        ["Start", "Take the order", "In stock?", "Send it", "Order it", "End"]), boxes("order-handling") if r.get("ok") else r)
+    r = osyr("diagrams", "read", "order")
+    check("osyr diagrams read", r.get("ok") and "In stock?" in r["data"]["description"]
+          and r["data"]["description"].startswith("<diagram-text>"), r)
+    r = osyr("diagrams", "add", "order", "[Pack it]", "--after", "take the order")
+    check("osyr diagrams add after a step", r.get("ok") and "Pack it" in boxes("order-handling"), r)
+    r = osyr("diagrams", "change", "order", "--item", "Send it", "--to", "Ship it")
+    check("osyr diagrams change", r.get("ok") and "Ship it" in boxes("order-handling")
+          and "Send it" not in boxes("order-handling"), r)
+    r = osyr("diagrams", "undo")
+    check("undo puts the words back", r.get("ok") and "Send it" in boxes("order-handling"), r)
+    for fmt, magic in (("pdf", b"%PDF"), ("png", b"\x89PNG"), ("svg", b"<svg")):
+        r = osyr("diagrams", "export", "order", "--format", fmt)
+        with open(r["data"]["path"], "rb") if r.get("ok") else open(os.devnull, "rb") as fh:
+            head = fh.read(4)
+        check(f"osyr diagrams export {fmt}: no other program", r.get("ok") and head == magic, r)
+    r = osyr("diagrams", "show", "order")
+    check("osyr diagrams show without a screen says so", r.get("code") == "NO_VIEW", r)
+    r = osyr("diagrams", "find", "stock")
+    check("osyr diagrams find by the words of a box", r.get("ok") and r["data"]["total"] == 1, r)
+    r = osyr("diagrams", "delete", "order")
+    check("osyr diagrams delete asks first", r.get("code") == "CONFIRM_REQUIRED"
+          and os.path.exists(os.path.join(DOCS, "order-handling.drawio")), r)
+
+
+def tools():
+    chat = load_chat()
+    names = {t["function"]["name"] for t in chat.tools_now(True)}
+    want = {"diagrams_find", "diagrams_read", "diagrams_show", "diagrams_new", "diagrams_add", "diagrams_change",
+            "diagrams_remove", "diagrams_export", "diagrams_delete", "diagrams_undo", "diagrams_hide"}
+    check("the chat offers the diagrams tools (undo and hide too)", want <= names, sorted(names))
+    check("not its plumbing", not names & {"diagrams_state", "diagrams_revert", "diagrams_discard",
+                                           "diagrams_restore", "diagrams_browse", "diagrams_exported"}, sorted(names))
+    for form in ("named", "choose"):
+        chat = load_chat(OSYR_APP_TOOLS=form)
+        first = {t["function"]["name"] for t in chat.tools_now(True)}
+        check(f"{form}: use_diagrams at first, its tools apart", "use_diagrams" in first
+              and not first & {"diagrams_new"}, sorted(first))
+        check(f"{form}: the application the user names", chat.apps_named("draw me a diagram of it") == {"diagrams"},
+              chat.apps_named("draw me a diagram of it"))
+
+
+def main():
+    commands()
+    tools()
+    print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

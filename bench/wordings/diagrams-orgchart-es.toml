@@ -1,0 +1,33 @@
+id = "diagrams-orgchart-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un organigrama nuevo: quién depende de quién.
+[[turns]]
+es = [
+  "Haz un organigrama de mi equipo: Ana es la directora, Luis y Marta dependen de ella y Pedro depende de Luis.",
+  "¿Puedes dibujar nuestro organigrama? Ana arriba, debajo Luis y Marta, y Pedro debajo de Luis.",
+  "organigrama: Ana (directora) > Luis, Marta; Luis > Pedro",
+  "Necesito un esquema de quién depende de quién: Luis y Marta dependen de Ana, la directora; Pedro depende de Luis.",
+  "Dibuja un organigrama con Ana de directora, Luis y Marta por debajo y Pedro por debajo de Luis.",
+  "¿Me haces un diagrama de la jerarquía del equipo? Ana manda, Luis y Marta trabajan para ella y Pedro trabaja para Luis.",
+  "Crea un organigrama de la oficina: directora Ana; a su cargo Luis y Marta; a cargo de Luis, Pedro.",
+  "hazme un organigrama. ana es la jefa, luis y marta debajo, pedro debajo de luis",
+  "Quiero un árbol de nuestro equipo: Ana arriba, luego Luis y Marta, y Pedro colgando de Luis.",
+  "Por favor, dibuja la estructura del equipo: Ana (directora), Luis y Marta a su cargo, Pedro a cargo de Luis.",
+  "Monta un organigrama en el que Ana dirige a Luis y a Marta, y Luis dirige a Pedro.",
+  "Haz un organigrama: Ana está al mando, Luis y Marta son sus responsables de equipo y Pedro está en el equipo de Luis.",
+]
+
+[expect]
+state = [
+  "diagram * edge ana -> luis",
+  "diagram * edge ana -> marta",
+  "diagram * edge luis -> pedro",
+  "diagram * boxes 4",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

@@ -1,0 +1,34 @@
+id = "diagrams-states-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de estados UML nuevo, con eventos.
+[[turns]]
+es = [
+  "Haz un diagrama de estados de un pedido: empieza como Nuevo, pasa a Pagado cuando llega el pago, a Enviado cuando sale, a Entregado cuando lo reciben; Nuevo también puede pasar a Cancelado.",
+  "¿Puedes dibujar una máquina de estados UML de los pedidos? Nuevo -> Pagado (pagar) -> Enviado (enviar) -> Entregado (entregar), y Nuevo -> Cancelado (cancelar).",
+  "Necesito los estados de un pedido en un diagrama de estados: Nuevo, Pagado, Enviado, Entregado y Cancelado, con los eventos entre ellos.",
+  "diagrama de estados: [*] -> Nuevo, Nuevo -> Pagado: pagar, Pagado -> Enviado: enviar, Enviado -> Entregado: entregar, Nuevo -> Cancelado: cancelar",
+  "Dibuja el ciclo de vida de un pedido como máquina de estados: nuevo, pagado, enviado, entregado, o cancelado antes de pagarse.",
+  "Haz un diagrama de estados UML de un pedido que va de Nuevo a Pagado, Enviado y Entregado, con un estado Cancelado, por favor.",
+  "Crea un diagrama de máquina de estados de nuestros pedidos, con el estado inicial, el final y los eventos.",
+  "¿Me esbozas los estados del pedido? Nuevo, luego Pagado al pagarse, Enviado, Entregado; si se cancela un pedido nuevo, queda Cancelado.",
+  "Muestra en un diagrama de estados cómo cambia un pedido: pagar, enviar, entregar o cancelar.",
+  "Necesitamos un diagrama de estados del pedido: Nuevo, Pagado, Enviado, Entregado, Cancelado.",
+  "Haz un diagrama de estados UML: estados del pedido nuevo, pagado, enviado, entregado y cancelado.",
+  "máquina de estados de un pedido porfa: nuevo pagado enviado entregado cancelado",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind state",
+  "diagram * edge nuevo -> pagado",
+  "diagram * has entregado",
+  "diagram * has cancel",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

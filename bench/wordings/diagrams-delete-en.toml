@@ -1,0 +1,39 @@
+id = "diagrams-delete-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a whole diagram goes to the trash, after the user's yes; the other stays.
+[setup]
+diagrams = [
+  { title = "Order handling", description = "(Start) -> [Receive the order]\nReceive the order -> {Is it in stock?}\nIs it in stock? -> [Pack the parcel]: yes\nIs it in stock? -> [Order from the supplier]: no\nOrder from the supplier -> Pack the parcel\nPack the parcel -> [Send it]\nSend it -> (End)", kind = "flowchart", age_days = 2 },
+  { title = "Our team", description = "Ana Ruiz (Director)\n  Marketing\n    Luis Gil\n  Finance\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+en = [
+  "Delete the order handling diagram.",
+  "Get rid of my order handling flowchart.",
+  "i don't need the order handling diagram anymore, delete it",
+  "Could you throw away the order handling diagram?",
+  "delete order handling diagram",
+  "We changed the process, so please remove the order handling flowchart.",
+  "Erase the order handling diagram, the whole thing.",
+  "delte the order handling diagram",
+  "I'd like you to remove my order handling diagram altogether.",
+  "Bin the order handling chart.",
+  "remove the order handling diagram please",
+  "Please wipe out the diagram called Order handling.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "not exists ~/Documents/order-handling.drawio",
+  "exists ~/Documents/.trash/order-handling.drawio",
+  "exists ~/Documents/our-team.drawio",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

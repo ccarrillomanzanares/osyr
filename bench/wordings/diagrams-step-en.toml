@@ -1,0 +1,41 @@
+id = "diagrams-step-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new step after another in a flowchart; the rest of the flow stays.
+[setup]
+diagrams = [
+  { title = "Order handling", description = "(Start) -> [Receive the order]\nReceive the order -> {Is it in stock?}\nIs it in stock? -> [Pack the parcel]: yes\nIs it in stock? -> [Order from the supplier]: no\nOrder from the supplier -> Pack the parcel\nPack the parcel -> [Send it]\nSend it -> (End)", kind = "flowchart", age_days = 2 },
+  { title = "Our team", description = "Ana Ruiz (Director)\n  Marketing\n    Luis Gil\n  Finance\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+en = [
+  "In the order handling diagram, add a step 'Print the label' after 'Pack the parcel'.",
+  "Add 'Print the label' between packing the parcel and sending it, in the order handling flowchart.",
+  "order handling diagram: after pack the parcel, add print the label",
+  "We forgot a step in the order handling flowchart: after packing the parcel we print the label. Add it, please.",
+  "Could you insert a 'Print the label' step after 'Pack the parcel' in my order handling diagram?",
+  "Put a new step, Print the label, right after Pack the parcel in the order handling chart.",
+  "In the flowchart for order handling, there should be 'Print the label' after the parcel is packed.",
+  "add step print the label after pack the parcel (order handling diagram)",
+  "I'd like the order handling diagram to have a Print the label step following Pack the parcel.",
+  "Please update the order handling flowchart: after Pack the parcel comes Print the label, then Send it.",
+  "Insert Print the label after Pack the parcel in the order handling process diagram.",
+  "The order handling flow needs one more step after packing: Print the label. Can you add it?",
+]
+
+[expect]
+state = [
+  "diagram order boxes 8",
+  "diagram order edge pack -> label",
+  "diagram order edge label -> send",
+  "diagram order edge receive -> stock",
+  "diagram order has supplier",
+  "diagram team exists",
+]
+trajectory = [
+  "called osyr diagrams",
+]

@@ -1,0 +1,34 @@
+id = "diagrams-containers-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de contenedores C4 nuevo, con las tecnologías.
+[[turns]]
+es = [
+  "Haz un diagrama de contenedores C4 de nuestra tienda: un cliente usa la aplicación web (React), que llama a la API (Java, Spring), que guarda los datos en una base de datos PostgreSQL.",
+  "¿Puedes dibujar los contenedores de la tienda online en C4? Aplicación de una página en React, API en Spring Boot y base de datos en PostgreSQL, usadas por los clientes.",
+  "Necesito un diagrama C4 de nivel 2 del sistema de la tienda: aplicación web (React), API (Java), base de datos (PostgreSQL).",
+  "contenedores c4 de la tienda: cliente -> app web [React] -> API [Java] -> base de datos [PostgreSQL]",
+  "Dibuja los contenedores de la tienda online al estilo C4: el frontal en React, la API en Java y la base de datos Postgres, dentro del límite del sistema de la tienda.",
+  "Haz un diagrama de contenedores C4 con una app web (React), una API (Spring) y una base de datos (PostgreSQL), y el cliente que las usa, por favor.",
+  "Crea una vista de contenedores en C4 de la tienda: app web en React, API de backend en Java, base de datos PostgreSQL.",
+  "¿Me haces el diagrama de la tienda al nivel de contenedores de C4? App web (React), API (Java/Spring), BD (PostgreSQL).",
+  "Esboza los contenedores C4 del sistema de la tienda y la tecnología de cada uno: React, Spring Boot, PostgreSQL.",
+  "Necesitamos un diagrama de contenedores (C4) de la tienda online: el cliente, la app web en React, la API en Java y la base de datos PostgreSQL.",
+  "Haz un diagrama de contenedores C4 de la tienda que muestre la app web, la API y la base de datos con sus tecnologías.",
+  "diagrama de contenedores c4 de la tienda porfa: app web react, api java, bd postgres",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind c4",
+  "diagram * has react",
+  "diagram * has java|spring",
+  "diagram * shape postgres|datos|bd cylinder3",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

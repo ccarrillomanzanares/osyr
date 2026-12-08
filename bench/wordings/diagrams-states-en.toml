@@ -1,0 +1,34 @@
+id = "diagrams-states-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new UML state diagram with events.
+[[turns]]
+en = [
+  "Make a state diagram of an order: it starts as New, becomes Paid when payment arrives, Shipped when sent, Delivered when received; New can also go to Cancelled.",
+  "Can you draw a UML state machine for orders? New -> Paid (pay) -> Shipped (ship) -> Delivered (deliver), and New -> Cancelled (cancel).",
+  "I need the states of an order in a state diagram: New, Paid, Shipped, Delivered and Cancelled, with the events between them.",
+  "state diagram: [*] -> New, New -> Paid: pay, Paid -> Shipped: ship, Shipped -> Delivered: deliver, New -> Cancelled: cancel",
+  "Draw the life cycle of an order as a state machine: new, paid, shipped, delivered, or cancelled before payment.",
+  "Please make a UML state diagram for an order going from New to Paid, Shipped and Delivered, with a Cancelled state.",
+  "Create a state machine diagram of our orders, with the initial state, the final state and the events.",
+  "Could you sketch the order's states? New, then Paid on payment, Shipped, Delivered; cancelling a new order makes it Cancelled.",
+  "Show in a state diagram how an order changes: pay, ship, deliver, or cancel.",
+  "We need a state chart of the order: New, Paid, Shipped, Delivered, Cancelled.",
+  "Make a UML state diagram: order states new, paid, shipped, delivered and cancelled.",
+  "state machine of an order please: new paid shipped delivered cancelled",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind state",
+  "diagram * edge new -> paid",
+  "diagram * has delivered",
+  "diagram * has cancel",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

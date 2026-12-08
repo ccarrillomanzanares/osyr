@@ -120,6 +120,28 @@ to measure for each model, not something to assume.
   chart (`sheets-pdf`: `file ~/Documents/<name> is pdf`; the stand-in box is never asked, the PDF is drawn by the
   Sheets application).
 
+- **Diagrams** (8 Dec 2026): eight requests, `diagrams-<request>-<es|en>.toml`: a flowchart with a decision from steps
+  the user says (`flowchart`), an org chart of who reports to whom (`orgchart`), a mind map with four named branches
+  (`mindmap`), a step after another in a flowchart (`step`), a box of an org chart renamed (`rename`), a copy as PDF
+  (en) or PNG (es) (`export`), a diagram on the screen (`show`), a whole diagram deleted after the user's yes
+  (`delete`). For the last five the driver writes two diagrams with the Diagrams application's own code
+  (`setup.diagrams`: `title`, `description`, `kind`, `direction`, `age_days`): an order-handling flowchart (seven
+  boxes) and a team org chart (five). `.drawio` files are photographed whole (`b64`) and the checks read them with
+  `xml.etree` alone, not the application's code: `diagram <name> exists|boxes <n>[-<m>]|has <words>|lacks
+  <words>|edge <a> -> <b>|kind <kind>|direction <dir>` and `no diagram <name>` (`*` is any diagram; a box is a cell
+  with words that holds no other cell and is not the title). `tests/bench_cases.py` checks that the right action
+  with the application passes every family's state and a wrong one fails it. Written by the model that built
+  Diagrams (not one blind to its tools): the first measurement should read their failures with that in mind.
+  Ten more requests since the same day, for infrastructure, C4 and UML: a three-tier web application with a
+  firewall and a DMZ (`webapp`), an office network (`office`), a backup server added to an infrastructure diagram
+  that exists (`backup`, setup "Web platform") and that diagram as a PDF (`infraexport`), a C4 context diagram
+  (`context`), a C4 container diagram with technologies (`containers`), a class diagram with inheritance
+  (`classes`), use cases (`usecases`), a state machine (`states`) and an activity diagram with swimlanes
+  (`activity`). Their checks add `kind infrastructure|c4|class|usecase|state|activity|component` (seen in the
+  stencils: `mxgraph.networks`/`aws4`/`azure2`, C4's data, `<hr>` compartments, `umlActor` with ellipses,
+  start/end states with swimlanes, bars or decisions), `group <words>` (a zone or lane by name) and
+  `shape <words|*> <part>` (a box drawn with that draw.io stencil). Same author caveat.
+
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
   `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or

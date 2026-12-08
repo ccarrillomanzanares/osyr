@@ -1,0 +1,37 @@
+id = "diagrams-export-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: una copia en PNG (una imagen) de un diagrama, hecha sin otro programa; el diagrama se queda.
+[setup]
+diagrams = [
+  { title = "Gestión de pedidos", description = "(Inicio) -> [Recibir el pedido]\nRecibir el pedido -> {¿Hay existencias?}\n¿Hay existencias? -> [Empaquetar el pedido]: sí\n¿Hay existencias? -> [Pedir al proveedor]: no\nPedir al proveedor -> Empaquetar el pedido\nEmpaquetar el pedido -> [Enviarlo]\nEnviarlo -> (Fin)", kind = "flowchart", age_days = 2 },
+  { title = "Nuestro equipo", description = "Ana Ruiz (Directora)\n  Marketing\n    Luis Gil\n  Finanzas\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+es = [
+  "Guarda el diagrama de gestión de pedidos como imagen PNG.",
+  "Necesito el diagrama de gestión de pedidos en PNG.",
+  "¿puedes pasar mi diagrama de gestión de pedidos a png?",
+  "Exporta el diagrama de gestión de pedidos a PNG, por favor.",
+  "Hazme una imagen PNG del diagrama de gestión de pedidos para mandarla.",
+  "diagrama de gestión de pedidos en png",
+  "¿Me das una versión en PNG del diagrama de gestión de pedidos?",
+  "Quiero meter el diagrama de gestión de pedidos en una web, guárdalo como PNG.",
+  "Convierte el diagrama de gestión de pedidos en un archivo PNG, por favor.",
+  "Me gustaría tener el diagrama de gestión de pedidos como imagen png.",
+  "png del diagrama de gestión de pedidos porfa",
+  "Sácame el diagrama del proceso de gestión de pedidos en una imagen PNG.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/*.png",
+  "diagram pedidos boxes 7",
+]
+trajectory = [
+  "called osyr diagrams export",
+]

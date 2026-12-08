@@ -1,0 +1,33 @@
+id = "diagrams-classes-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de clases UML nuevo, con herencia.
+[[turns]]
+es = [
+  "Haz un diagrama de clases UML: una clase abstracta Animal con un nombre y un método hablar(), y dos subclases, Perro y Gato.",
+  "¿Puedes dibujar un diagrama de clases en el que Perro y Gato heredan de Animal? Animal tiene un atributo nombre y un método hablar.",
+  "Necesito un diagrama de clases UML de animales: Animal (nombre, hablar()) como padre, y Perro con traer() y Gato con ronronear() como hijos.",
+  "diagrama de clases: Animal <|-- Perro, Animal <|-- Gato; Animal tiene nombre y hablar()",
+  "Dibuja la jerarquía de clases: Animal arriba con nombre y hablar(), Perro y Gato extendiéndola.",
+  "Haz un diagrama UML de las clases Animal, Perro y Gato, donde Perro y Gato son subclases de Animal, por favor.",
+  "Crea un diagrama de clases con herencia: clase base Animal, clases derivadas Perro y Gato.",
+  "¿Me esbozas las clases UML de mis deberes? Animal con un nombre y hablar(); Perro y Gato heredan de ella.",
+  "Muestra en un diagrama de clases UML que Perro y Gato son tipos de Animal, con el atributo nombre y la operación hablar de Animal.",
+  "Necesitamos un diagrama de clases: Animal (abstracta, atributo nombre, método hablar), y Perro y Gato como sus subclases.",
+  "Haz un diagrama de clases UML con Animal como superclase de Perro y Gato.",
+  "clases uml porfa: Animal padre de Perro y Gato",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind class",
+  "diagram * edge perro -> animal",
+  "diagram * edge gato -> animal",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

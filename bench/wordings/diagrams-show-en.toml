@@ -1,0 +1,36 @@
+id = "diagrams-show-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a diagram on the screen; nothing changes.
+[setup]
+diagrams = [
+  { title = "Order handling", description = "(Start) -> [Receive the order]\nReceive the order -> {Is it in stock?}\nIs it in stock? -> [Pack the parcel]: yes\nIs it in stock? -> [Order from the supplier]: no\nOrder from the supplier -> Pack the parcel\nPack the parcel -> [Send it]\nSend it -> (End)", kind = "flowchart", age_days = 2 },
+  { title = "Our team", description = "Ana Ruiz (Director)\n  Marketing\n    Luis Gil\n  Finance\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+en = [
+  "Show me the order handling diagram.",
+  "I want to see the order handling flowchart.",
+  "can I see the order handling diagram?",
+  "Open the order handling diagram, please.",
+  "Put the order handling flowchart on the screen.",
+  "order handling diagram, show it",
+  "Could you show me what the order handling diagram looks like?",
+  "Let me have a look at the order handling chart.",
+  "Display the order handling diagram.",
+  "I'd like to see my order handling flowchart.",
+  "show order handling diagram pls",
+  "Bring up the order handling process diagram so I can look at it.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr diagrams show",
+]

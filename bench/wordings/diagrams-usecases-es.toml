@@ -1,0 +1,34 @@
+id = "diagrams-usecases-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de casos de uso UML nuevo.
+[[turns]]
+es = [
+  "Haz un diagrama de casos de uso del sistema de la biblioteca: un socio puede pedir prestado un libro, devolverlo y buscar en el catálogo; un bibliotecario puede dar de alta libros.",
+  "¿Puedes dibujar un diagrama de casos de uso UML de la biblioteca? Actores Socio y Bibliotecario; casos de uso Prestar libro, Devolver libro, Buscar en el catálogo, Alta de libro.",
+  "Necesito los casos de uso de nuestra app de biblioteca en UML: el socio pide prestado, devuelve y busca, y el bibliotecario da de alta libros nuevos.",
+  "diagrama de casos de uso: Socio -> (Prestar libro), (Devolver libro), (Buscar en el catálogo); Bibliotecario -> (Alta de libro)",
+  "Dibuja un diagrama de casos de uso que muestre lo que hacen los socios y los bibliotecarios con el sistema de la biblioteca.",
+  "Haz un diagrama de casos de uso UML de la biblioteca, por favor: prestar, devolver y buscar para los socios, dar de alta libros para los bibliotecarios.",
+  "Crea el diagrama de casos de uso del sistema de la biblioteca con dos actores, el socio y el bibliotecario.",
+  "¿Me esbozas los casos de uso de la biblioteca? Los socios piden y devuelven libros y buscan en el catálogo; los bibliotecarios dan de alta libros.",
+  "Muestra los casos de uso del sistema de la biblioteca en un diagrama: Prestar libro, Devolver libro, Buscar en el catálogo (socio), Alta de libro (bibliotecario).",
+  "Necesitamos un diagrama de casos de uso UML del sistema de la biblioteca con sus actores y sus casos de uso.",
+  "Haz un diagrama de casos de uso: el socio pide un libro, el socio devuelve un libro, el bibliotecario da de alta un libro.",
+  "casos de uso de la biblioteca porfa: socio prestar/devolver/buscar, bibliotecario alta de libro",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind usecase",
+  "diagram * shape socio umlActor",
+  "diagram * shape bibliotecario umlActor",
+  "diagram * shape prest ellipse",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

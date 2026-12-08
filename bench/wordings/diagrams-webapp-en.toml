@@ -1,0 +1,35 @@
+id = "diagrams-webapp-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new three-tier web application's infrastructure, with a firewall in front and a DMZ.
+[[turns]]
+en = [
+  "Draw the infrastructure of our web app: users come from the internet through a firewall to a load balancer and two web servers in a DMZ, which talk to an app server and a database in the internal network.",
+  "Can you make an infrastructure diagram of a three-tier web application? Internet, firewall, a DMZ with the load balancer and web servers, then the application server and the database.",
+  "I need a network diagram for our web shop: firewall in front, DMZ with a load balancer and two web servers, app server behind, and a PostgreSQL database.",
+  "infrastructure diagram please: internet -> firewall -> load balancer -> 2 web servers (DMZ) -> app server -> database",
+  "Diagram our 3-tier architecture: web tier in a DMZ behind a firewall, an application tier, and a database tier.",
+  "Make me a diagram of the servers of our website: the firewall, the DMZ with the load balancer and web servers, the app server and the database.",
+  "Could you sketch the infrastructure for a classic three-tier web app with a firewall and a DMZ?",
+  "Draw how traffic reaches our web application: from the internet through the firewall into the DMZ (load balancer, web servers), then to the app server and the database on the inside.",
+  "Create an infrastructure diagram: a firewall, a demilitarized zone with two web servers behind a load balancer, an application server and a database server.",
+  "We need an architecture picture for the auditors: internet, firewall, DMZ with web servers, internal zone with app server and database. Can you draw it?",
+  "Please draw the deployment of our web app with its three tiers (web, app, database) and the firewall and DMZ in front.",
+  "make an infra diagram of a web app: firewall, DMZ, load balancer, web servers, app server, db",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind infrastructure",
+  "diagram * shape * firewall",
+  "diagram * group dmz",
+  "diagram * has web",
+  "diagram * has database|db|postgres",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

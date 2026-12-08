@@ -1,0 +1,34 @@
+id = "diagrams-flowchart-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de flujo nuevo con una decisión, con los pasos que dice el usuario.
+[[turns]]
+es = [
+  "Haz un diagrama de flujo de cómo gestionamos un pedido: lo recibimos, miramos si hay existencias, si hay lo empaquetamos y lo enviamos, si no se lo pedimos al proveedor.",
+  "¿Me dibujas un diagrama de flujo? Llega un pedido, comprobamos el stock; si hay, empaquetar y enviar; si no, pedir al proveedor.",
+  "diagrama de flujo porfa: recibir pedido -> comprobar stock -> ¿hay? empaquetar y enviar : pedir al proveedor",
+  "Necesito un diagrama del proceso de pedidos. Primero se recibe el pedido, luego se mira el stock. Si hay se empaqueta y se envía, si no se pide al proveedor.",
+  "Dibuja el proceso de pedidos como un diagrama de flujo: recibir el pedido, comprobar existencias, empaquetar y enviar si hay, pedir al proveedor si no hay.",
+  "¿Puedes hacer un diagrama del proceso de pedidos? Pasos: recibir, comprobar stock y luego o empaquetar y enviar o pedir al proveedor.",
+  "Crea un diagrama de flujo para la gestión de pedidos, con una decisión sobre si hay stock (sí: empaquetar y enviar; no: pedir al proveedor).",
+  "hazme un flujograma de pedidos. recibir pedido, mirar stock, si hay empaquetar y enviar, si no pedir al proveedor",
+  "Quiero un diagrama de flujo que muestre cómo va un pedido: lo recibimos, vemos si hay stock, lo empaquetamos y lo enviamos, o antes lo pedimos al proveedor.",
+  "Por favor, pon nuestro proceso de pedidos en un diagrama de flujo: pedido recibido, stock comprobado, empaquetado y enviado si hay, si no pedido al proveedor.",
+  "Esboza un diagrama de flujo: recibir un pedido, comprobar el stock y los dos caminos (empaquetar y enviar / pedir al proveedor).",
+  "Hazme un diagrama de flujo del circuito de pedidos con una decisión de stock: sí va a empaquetar y enviar, no va a pedir al proveedor.",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has stock|existencias",
+  "diagram * has empaquet|embal",
+  "diagram * has proveedor",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

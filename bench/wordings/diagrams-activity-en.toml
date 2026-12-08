@@ -1,0 +1,34 @@
+id = "diagrams-activity-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new UML activity diagram with swimlanes.
+[[turns]]
+en = [
+  "Make an activity diagram with swimlanes for a purchase: the customer places the order, the shop checks the payment, if it's OK the warehouse packs and ships it, otherwise the shop cancels it.",
+  "Can you draw a UML activity diagram with three lanes (Customer, Shop, Warehouse) for the order process?",
+  "I need an activity diagram in swimlanes: Customer places order; Shop checks payment; Warehouse packs and ships.",
+  "activity diagram with lanes: |Customer| place order |Shop| check payment, paid? |Warehouse| pack, ship",
+  "Draw the order process as a UML activity diagram, one lane for the customer, one for the shop and one for the warehouse.",
+  "Please make an activity diagram of the purchase with swimlanes for the customer, the shop and the warehouse, and a decision on the payment.",
+  "Create a swimlane activity diagram: customer orders, shop validates the payment, warehouse packs and ships.",
+  "Could you sketch the purchase workflow as an activity diagram with swimlanes per department (Customer, Shop, Warehouse)?",
+  "Show in an activity diagram with swimlanes who does what when an order comes in: the customer, the shop, the warehouse.",
+  "We need a UML activity diagram with lanes for Customer, Shop and Warehouse for our order flow.",
+  "Make an activity diagram with swimlanes: place order (Customer), check payment (Shop), pack and ship (Warehouse).",
+  "swimlane activity diagram of the order please: customer, shop, warehouse",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind activity",
+  "diagram * has order",
+  "diagram * has pay",
+  "diagram * has ship",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

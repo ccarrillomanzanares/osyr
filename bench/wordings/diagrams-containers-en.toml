@@ -1,0 +1,34 @@
+id = "diagrams-containers-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new C4 container diagram, with the technologies.
+[[turns]]
+en = [
+  "Make a C4 container diagram of our shop: a customer uses the web app (React), which calls the API (Java, Spring), which stores data in a PostgreSQL database.",
+  "Can you draw the containers of the online shop in C4? Single-page app in React, API in Spring Boot, database in PostgreSQL, used by customers.",
+  "I need a C4 level 2 diagram of the shop system: web application (React), API application (Java), database (PostgreSQL).",
+  "c4 containers for the shop: customer -> web app [React] -> API [Java] -> database [PostgreSQL]",
+  "Draw the online shop's containers, C4 style: the React front end, the Java API and the Postgres database, inside the shop's system boundary.",
+  "Please make a C4 container diagram with a web app (React), an API (Spring) and a database (PostgreSQL), and the customer who uses them.",
+  "Create a container view in C4 of the shop: web app in React, backend API in Java, PostgreSQL database.",
+  "Could you diagram the shop at the C4 container level? Web app (React), API (Java/Spring), DB (PostgreSQL).",
+  "Sketch the C4 containers of our shop system and the technology of each: React, Spring Boot, PostgreSQL.",
+  "We need a container diagram (C4) for the online shop: the customer, the React web app, the Java API, the PostgreSQL database.",
+  "Make a C4 container diagram of the shop showing the web app, the API and the database with their technologies.",
+  "c4 container diagram of the shop please: react web app, java api, postgres db",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind c4",
+  "diagram * has react",
+  "diagram * has java|spring",
+  "diagram * shape postgres|database cylinder3",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

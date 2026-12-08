@@ -1,0 +1,34 @@
+id = "diagrams-office-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new diagram of a small office's network.
+[[turns]]
+en = [
+  "Draw our office network: the internet comes into a router, then a firewall, then a switch with three PCs, a printer and a file server.",
+  "Can you make a network diagram of the office? Router to the internet, firewall, one switch, four laptops, a NAS and the Wi-Fi access point.",
+  "I need a diagram of the small office network: internet, router, firewall, switch, the PCs and the file server.",
+  "office network diagram: internet -> router -> firewall -> switch -> 3 PCs + file server",
+  "Make a picture of how the office is wired: a router to the internet, a firewall, a switch, the desktop computers and the server in the corner.",
+  "Please draw the network of our office with the router, the firewall, the switch, the workstations and the storage server.",
+  "Sketch the LAN of our office: router, firewall, switch, PCs and a NAS for backups.",
+  "Could you diagram our office's network for the new IT guy? Internet, router, firewall, switch, five PCs and the file server.",
+  "Create a diagram of the office network, from the internet connection down to the computers on the switch.",
+  "We have a router, a firewall, a switch, three desktops, a laptop and a file server. Draw our office network, please.",
+  "Draw the office network: a router, a firewall behind it, a switch, and the computers and server connected to the switch.",
+  "make a diagram of the office lan with router, firewall, switch and the pcs",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind infrastructure",
+  "diagram * shape * router",
+  "diagram * shape * switch",
+  "diagram * shape * firewall",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

@@ -1,0 +1,35 @@
+id = "diagrams-webapp-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: la infraestructura nueva de una aplicación web de tres capas, con cortafuegos delante y una DMZ.
+[[turns]]
+es = [
+  "Dibuja la infraestructura de nuestra aplicación web: los usuarios llegan desde internet por un cortafuegos a un balanceador y dos servidores web en una DMZ, que hablan con un servidor de aplicaciones y una base de datos en la red interna.",
+  "¿Puedes hacer un diagrama de infraestructura de una aplicación web de tres capas? Internet, cortafuegos, una DMZ con el balanceador y los servidores web, y luego el servidor de aplicaciones y la base de datos.",
+  "Necesito un diagrama de red de nuestra tienda online: cortafuegos delante, DMZ con un balanceador de carga y dos servidores web, servidor de aplicaciones detrás y una base de datos PostgreSQL.",
+  "diagrama de infraestructura porfa: internet -> firewall -> balanceador -> 2 servidores web (DMZ) -> servidor de aplicaciones -> base de datos",
+  "Haz un diagrama de nuestra arquitectura de tres capas: la capa web en una DMZ detrás de un cortafuegos, la capa de aplicación y la capa de base de datos.",
+  "Hazme un dibujo de los servidores de nuestra web: el cortafuegos, la DMZ con el balanceador y los servidores web, el servidor de aplicaciones y la base de datos.",
+  "¿Me haces un esquema de infraestructura de una aplicación web clásica de tres capas con cortafuegos y DMZ?",
+  "Dibuja cómo llega el tráfico a nuestra aplicación web: desde internet por el cortafuegos a la DMZ (balanceador, servidores web) y de ahí al servidor de aplicaciones y la base de datos de dentro.",
+  "Crea un diagrama de infraestructura: un firewall, una zona desmilitarizada con dos servidores web detrás de un balanceador, un servidor de aplicaciones y un servidor de base de datos.",
+  "Necesitamos un dibujo de la arquitectura para los auditores: internet, cortafuegos, DMZ con servidores web y zona interna con servidor de aplicaciones y base de datos. ¿Lo dibujas?",
+  "Dibuja el despliegue de nuestra aplicación web con sus tres capas (web, aplicación, base de datos) y el cortafuegos y la DMZ delante.",
+  "haz un diagrama de infra de una app web: firewall, DMZ, balanceador, servidores web, servidor de aplicaciones, bd",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind infrastructure",
+  "diagram * shape * firewall",
+  "diagram * group dmz",
+  "diagram * has web",
+  "diagram * has datos|database|db|bd|postgres",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

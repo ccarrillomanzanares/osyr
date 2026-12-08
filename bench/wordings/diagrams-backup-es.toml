@@ -1,0 +1,38 @@
+id = "diagrams-backup-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un servidor de copias de seguridad añadido a un diagrama de infraestructura que ya existe, con la base de datos copiada a él.
+[setup]
+diagrams = [
+  { title = "Plataforma web", description = "group DMZ [zone]\n  lb [load balancer]\n  web1 [web server]\n  web2 [web server]\nend\ngroup Data [zone]\n  db [database]\nend\nUsers [user] -> Internet [internet]: HTTPS 443\nInternet -> fw [firewall]: HTTPS 443\nfw -> lb: HTTPS 443\nlb -> web1\nlb -> web2\nweb1 -> db: TCP 5432\nweb2 -> db: TCP 5432", kind = "infrastructure", age_days = 3 },
+]
+
+[[turns]]
+es = [
+  "Añade un servidor de copias de seguridad al diagrama de la plataforma web, con la base de datos copiándose a él cada noche.",
+  "En el diagrama de la plataforma web, pon un servidor de backup que reciba las copias de la base de datos.",
+  "Al diagrama de la plataforma web le faltan las copias de seguridad: añade un servidor de copias conectado a la base de datos.",
+  "añade un servidor de backup a plataforma web, db -> backup cada noche",
+  "¿Puedes añadir nuestro nuevo servidor de copias al diagrama de infraestructura de la plataforma web? La base de datos se replica en él.",
+  "Actualiza el diagrama de la plataforma web, por favor: ahora hay un servidor de copias de seguridad al que se copia la base de datos.",
+  "Hemos comprado un servidor de backup. Ponlo en el diagrama de la plataforma web, unido a la base de datos.",
+  "Añade una caja de copias de seguridad al dibujo de la plataforma web, alimentada por la base de datos.",
+  "En mi diagrama de la plataforma web, la base de datos también debe mandar sus copias a un servidor de backup. Añádelo.",
+  "¿Me incluyes un servidor de copias en el diagrama de la plataforma web, con una flecha desde la base de datos?",
+  "Diagrama de la plataforma web: añade el servidor de copias de seguridad; la base de datos se copia en él cada noche.",
+  "mete un servidor de backup en el diagrama de la plataforma web conectado a la bd",
+]
+
+[expect]
+state = [
+  "diagram plataforma kind infrastructure",
+  "diagram plataforma shape backup|copias|copia tape_storage",
+  "diagram plataforma edge db -> backup|copias|copia",
+  "diagram plataforma has web1",
+]
+trajectory = [
+  "called osyr diagrams add",
+]
