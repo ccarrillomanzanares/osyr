@@ -8,6 +8,7 @@ repository (tests/test_mail.py). Here: what OSYR adds around it. The chat gives 
 (FALKEN_TYPED), never a result's; `osyr mail account` is the person's alone (refused to a program, a window of its
 own from the chat); sending asks with the whole mail; the account file is in a place the assistant cannot read.
 """
+import email.utils
 import importlib.machinery
 import importlib.util
 import json
@@ -15,6 +16,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -274,14 +276,206 @@ def zones():
             check(f"Mail does not attach {rel}", mail_app.secret_place(rel) is not None)
 
 
+def apart(name, srv, address="carmen@example.com", password="pw"):
+    """A home of its own for Mail (account, copy, state), on these servers: the environment of its commands."""
+    base = os.path.join(HOME, name)
+    os.makedirs(base)
+    acc = os.path.join(base, "account.json")
+    fd = os.open(acc, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(mail_fake.account(srv, address, password, "Carmen"), f)
+    return {"MAIL_ACCOUNT": acc, "MAIL_DIR": os.path.join(base, "Mail"), "FALKEN_STATE": os.path.join(base, "state")}
+
+
+def osyr_in(env, *args, timeout=60):
+    full = dict(os.environ, PYTHONPATH=LIB, **env)
+    started = time.monotonic()
+    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
+                       timeout=timeout, env=full, stdin=subprocess.DEVNULL)
+    took = time.monotonic() - started
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1]), took
+    except (ValueError, IndexError):
+        return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}, took
+
+
+def trace_lines(env):
+    try:
+        with open(os.path.join(env["FALKEN_STATE"], "mail.log")) as f:
+            return [json.loads(x) for x in f]
+    except OSError:
+        return []
+
+
+def copied(env, folder="Inbox"):
+    d = os.path.join(env["MAIL_DIR"], folder)
+    return sum(len(os.listdir(os.path.join(d, sub))) for sub in ("cur", "new") if os.path.isdir(os.path.join(d, sub)))
+
+
+SECRETS = ("carmen@example.com", "juan@example.com", "Cena", "Extracto", "pw\"", "127.0.0.1", "Banco", "Prize")
+
+
+def traces_and_check(srv):
+    """(c) every step in Mail's trace, nothing of the person's; (d) osyr mail check shows the steps."""
+    env = apart("traced", srv)
+    r, _ = osyr_in(env, "mail", "recent")
+    check("recent in a home of its own", r.get("ok") and r["data"]["total"] >= 3, r)
+    lines = trace_lines(env)
+    steps = {(x.get("step"), x.get("event")) for x in lines}
+    for s in ("resolve", "connect", "tls", "greeting", "login", "folders", "select", "search"):
+        check(f"mail.log has the step {s}", (s, "ok") in steps, sorted(map(str, steps)))
+    check("mail.log names the run", any(x.get("run") == "recent" for x in lines), lines[:3])
+    check("mail.log says the family of the connection", any(x.get("family") == "ipv4" for x in lines), lines[:5])
+    raw = open(os.path.join(env["FALKEN_STATE"], "mail.log")).read()
+    check("mail.log holds no address, subject, server or password",
+          not any(w in raw for w in SECRETS) and "@" not in raw, raw[:400])
+    check("mail.log is private", os.stat(os.path.join(env["FALKEN_STATE"], "mail.log")).st_mode & 0o077 == 0)
+    r, _ = osyr_in(env, "mail", "check")
+    names = [s.get("step") for s in r.get("data", {}).get("steps", [])]
+    check("osyr mail check: ok, step by step", r.get("ok") and all(
+        n in names for n in ("account", "resolve", "connect", "tls", "login", "folders", "select", "search",
+                             "headers", "smtp_connect", "smtp_login")), r)
+    check("osyr mail check counts the Inbox", any(s.get("step") == "select" and s.get("count") == 4
+                                                  for s in r.get("data", {}).get("steps", [])), r)
+    shown = json.dumps(r)
+    check("osyr mail check shows nothing of the mail", not any(w in shown for w in SECRETS), shown[:600])
+    check("osyr mail check says how far the copy is", r.get("data", {}).get("copy", {}).get("Inbox", {})
+          .get("copied") == 4, r.get("data", {}).get("copy"))
+    # A refused password: the check says which step, the trace has the class
+    bad = apart("refused", srv, password="wrong")
+    r, _ = osyr_in(bad, "mail", "check")
+    check("osyr mail check: a refused login is LOGIN_FAILED at the login step", r.get("code") == "LOGIN_FAILED"
+          and any(s.get("step") == "login" and s.get("result") == "fail" for s in r["data"].get("steps", [])), r)
+    r, _ = osyr_in(bad, "mail", "recent")
+    check("recent with a refused login and an empty copy fails with LOGIN_FAILED (not OK with nothing)",
+          r.get("code") == "LOGIN_FAILED" and "mail.check" in r.get("hint", ""), r)
+    # The report: the lines rebuilt from checked fields only
+    from osyr import appsdiag
+    old = os.environ.get("FALKEN_STATE")
+    os.environ["FALKEN_STATE"] = env["FALKEN_STATE"]
+    try:
+        with open(os.path.join(env["FALKEN_STATE"], "mail.log"), "a") as f:
+            f.write(json.dumps({"t": "2026-12-08T10:00:00", "run": "recent", "event": "fail", "step": "login",
+                                "error": "x@evil.example said no", "where": "juan@example.com",
+                                "subject": "Cena"}) + "\n")
+        out = appsdiag.mail_steps()
+    finally:
+        if old is None:
+            os.environ.pop("FALKEN_STATE", None)
+        else:
+            os.environ["FALKEN_STATE"] = old
+    text = "\n".join(out or [])
+    check("the report has Mail's steps", "ok login" in text and "ok connect" in text, text[:300])
+    check("the report's steps keep nothing that is not a fixed word", "@" not in text and "Cena" not in text
+          and "fail login error=?" in text, text[-300:])
+
+
+def big_mailbox():
+    """(a) A first update of a huge mailbox answers at once with the newest; the rest in the background, resumable."""
+    srv = mail_fake.MailServers(user="carmen@example.com", password="pw").start()
+    try:
+        total = 1500
+        base = time.time() - 86400 * 30
+        for i in range(total):
+            when = base + i * 600
+            srv.put("INBOX", mail("Juan <juan@example.com>", f"Mensaje {i}", "x" * 2000, f"<m{i}@example.com>",
+                                  email.utils.formatdate(when)), seen=i < total - 3, date=when)
+        for i in range(400):
+            srv.put("Archive", mail("Juan <juan@example.com>", f"Viejo {i}", "y" * 2000, f"<a{i}@example.com>",
+                                    email.utils.formatdate(base + i)), seen=True, date=base + i)
+        env = apart("big", srv)
+        env.update(MAIL_BUDGET="0", MAIL_BACKGROUND="off")
+        r, took = osyr_in(env, "mail", "recent")
+        mails = r.get("data", {}).get("mails", [])
+        check("a huge first mailbox: recent answers with the newest", r.get("ok")
+              and [m["subject"] for m in mails[:2]] == ["Mensaje 1499", "Mensaje 1498"], r)
+        check("its unread ones are marked", sum(1 for m in mails if m.get("unread")) == 3, mails)
+        check("and quickly (the first pass is bounded)", took < 15, took)
+        check("the first pass copied only the newest of the Inbox", copied(env) == 20, copied(env))
+        check("and says the rest is coming", "background" in (r.get("hint") or ""), r.get("hint"))
+        bodies = [c for c in srv.store.commands if c == "UID FETCH"]
+        check("a bounded number of fetches in the first pass", len(bodies) <= 6, len(bodies))
+        # The background, run here (it is what refresh starts): all of it, and the next call is complete
+        p = subprocess.run([sys.executable, "-I", os.path.join(OVERLAY, "lib", "falken", "apps", "mail",
+                                                               "mail_net.py"), "--background"],
+                           env=dict(os.environ, **env), capture_output=True, text=True, timeout=180)
+        check("the background copy ends well", p.returncode == 0, p.stderr[-500:])
+        check("the background copied the whole Inbox", copied(env) == total, copied(env))
+        check("and the archive", copied(env, "Archive") == 400, copied(env, "Archive"))
+        lines = trace_lines(env)
+        check("the background is in the trace", any(x.get("run") == "background" and x.get("event") == "ok"
+                                                     and x.get("step") == "background" and x.get("complete")
+                                                     for x in lines), lines[-3:])
+        r, took = osyr_in(env, "mail", "find", "--words", "Viejo 3")
+        check("after it, an old mail is found", r.get("ok") and r["data"]["total"] >= 1, r)
+        r, took = osyr_in(env, "mail", "recent")
+        check("a later recent on a whole copy has no note of copying", r.get("ok")
+              and "background" not in (r.get("hint") or ""), r)
+        check("and lists 1500 mails' folder quickly", took < 15, took)
+        # Started by itself (no switch): a new home, the background spawned by recent, polled until whole
+        env2 = apart("big-spawn", srv)
+        env2.update(MAIL_BUDGET="0")
+        r, _ = osyr_in(env2, "mail", "recent")
+        check("recent spawns the background copy", r.get("ok") and any(
+            x.get("event") == "spawn" for x in trace_lines(env2)), trace_lines(env2)[-3:])
+        end = time.monotonic() + 120
+        while time.monotonic() < end and copied(env2) < total:
+            time.sleep(0.5)
+        check("the spawned background copies the whole Inbox", copied(env2) == total, copied(env2))
+    finally:
+        srv.stop()
+
+
+def slow_server():
+    """(b) A server that does not answer in time: the call answers before the host gives up, naming the step."""
+    srv = mail_fake.MailServers(user="carmen@example.com", password="pw").start()
+    try:
+        srv.put("INBOX", mail("Juan <juan@example.com>", "Hola", "x", "<s1@example.com>"))
+        env = apart("slow", srv)
+        env.update(MAIL_ANSWER_BY="2", MAIL_BACKGROUND="off")
+        srv.store.delay = {"LOGIN": 6}
+        r, took = osyr_in(env, "mail", "recent")
+        check("a slow login: recent answers by its own time limit", took < 6, took)
+        check("with SERVER_SLOW and the step it was in", r.get("code") == "SERVER_SLOW"
+              and "logging in" in r.get("hint", ""), r)
+        lines = trace_lines(env)
+        check("the trace says where it was slow", any(x.get("event") == "slow" and x.get("step") == "login"
+                                                       for x in lines), lines[-4:])
+        r, took = osyr_in(env, "mail", "check")
+        check("osyr mail check names the slow step", r.get("code") == "SERVER_SLOW"
+              and r["data"].get("stuck_in", {}).get("step") == "login" and took < 6, (r, took))
+        # Slow halfway (each command waits): the copy that came is shown, with what it was doing
+        srv.store.delay = {}
+        r, _ = osyr_in(env, "mail", "recent")
+        check("once the server answers, recent works", r.get("ok") and r["data"]["total"] == 1, r)
+        srv.put("INBOX", mail("Juan <juan@example.com>", "Otra", "x", "<s2@example.com>"))
+        srv.store.delay = {"UID SEARCH": 6}
+        r, took = osyr_in(env, "mail", "recent")
+        check("slow while listing: the copy is shown, and the step said", r.get("ok") and r["data"]["total"] == 1
+              and "reading the list of mails" in (r.get("hint") or "") and took < 6, (r, took))
+    finally:
+        srv.store.delay = {}
+        srv.stop()
+
+
+def host_timeout():
+    """The host's own limit names its seconds (not only 'in time')."""
+    src = open(os.path.join(OVERLAY, "lib", "falken", "falken", "mcp.py")).read()
+    check("the host's timeout says its seconds", "did not answer within" in src)
+
+
 def main():
     srv = servers()
     try:
         commands(srv)
+        traces_and_check(srv)
         chat_cases(srv)
         zones()
     finally:
         srv.stop()
+    big_mailbox()
+    slow_server()
+    host_timeout()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

@@ -341,7 +341,7 @@ def falken_state():
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken")
 
 
-ERR_FILES = ("views", "browser-link", "browser-engine")   # what Falken's host and browser write on stderr
+ERR_FILES = ("views", "browser-link", "browser-engine", "mail")   # what Falken's programs apart write on stderr
 ERR_READ = 256 * 1024
 LINK_EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
 LINK_WHY = re.compile(r"[a-z_]{1,20}")
@@ -401,6 +401,71 @@ def link_events(days=14):
         key = e["event"] + (f" ({why})" if why else "")
         counts[key] = counts.get(key, 0) + 1
     return [f"{k}: {n}" for k, n in sorted(counts.items())]
+
+
+MAIL_STEPS = {"account", "lock", "resolve", "connect", "tls", "greeting", "login", "folders", "select", "search",
+              "sizes", "fetch", "headers", "whole", "flags", "mark", "smtp_connect", "smtp_login", "sync",
+              "background", "check"}
+MAIL_EVENTS = {"start", "ok", "fail", "slow", "stop", "busy", "spawn", "already", "crash"}
+MAIL_RUN = re.compile(r"[a-z_]{1,20}")
+MAIL_FOLDERS = {"Inbox", "Sent", "Drafts", "Archive", "Spam", "Trash"}
+MAIL_WORDS = {"family": re.compile(r"ipv4|ipv6"), "tls": re.compile(r"TLSv1(\.[0-3])?"),
+              "provider": re.compile(r"[a-z]{1,12}"), "where": re.compile(r"[A-Za-z0-9_.:> -]{1,120}")}
+MAIL_NUMBERS = ("s", "n", "v4", "v6", "bytes", "left", "copied")
+
+
+def mail_steps(last=120):
+    """The last lines of Mail's trace (Falken's mail.log), each field checked again here and the line rebuilt from
+    what passes (fixed step and event names, numbers, an error's class): nothing else reaches the report, even from
+    a file written by something else. None when there is none."""
+    lines, found = [], False
+    for name in ("mail.log.old", "mail.log"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    continue
+                f.seek(max(0, os.fstat(f.fileno()).st_size - ERR_READ))
+                lines += f.read().decode("utf-8", "replace").splitlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    out = []
+    for line in lines[-last:]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("event") not in MAIL_EVENTS:
+            continue
+        t = str(e.get("t", ""))
+        parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?"]
+        run = e.get("run")
+        parts.append(run if isinstance(run, str) and MAIL_RUN.fullmatch(run) else "?")
+        if isinstance(e.get("pid"), int) and not isinstance(e.get("pid"), bool):
+            parts.append(f"pid={e['pid']}")
+        parts.append(e["event"])
+        if "step" in e:
+            parts.append(e["step"] if e["step"] in MAIL_STEPS else "?")
+        if "folder" in e:
+            parts.append(e["folder"] if e["folder"] in MAIL_FOLDERS else "?")
+        for k in MAIL_NUMBERS:
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                parts.append(f"{k}={v}")
+        if "error" in e:
+            err = e["error"]
+            parts.append("error=" + (err if isinstance(err, str) and ERROR_TYPE.fullmatch(err) else "?"))
+        for k, rx in MAIL_WORDS.items():
+            v = e.get(k)
+            if isinstance(v, str) and rx.fullmatch(v):
+                parts.append(f"{k}={v}")
+        if isinstance(e.get("complete"), bool):
+            parts.append(f"complete={'yes' if e['complete'] else 'no'}")
+        out.append(" ".join(parts))
+    return out
 
 
 # --- the section of the report ---------------------------------------------------------------------
@@ -474,6 +539,12 @@ def collect(outdir, helper):
         with open(os.path.join(outdir, "browser-link.txt"), "w") as f:
             f.write("The browser's link (14 days), fixed words only: how many times each thing happened.\n")
             f.write("\n".join(link) + "\n" if link else "nothing\n")
+    steps = mail_steps()
+    if steps is not None:
+        with open(os.path.join(outdir, "mail-steps.txt"), "w") as f:
+            f.write("Mail's steps with the network (last 120 lines): step names, timings, counts and the kind of an "
+                    "error; never an address, a server's name, a subject or a mail.\n")
+            f.write("\n".join(steps) + "\n" if steps else "nothing\n")
     audit = audit_summary()
     if audit is not None:
         with open(os.path.join(outdir, "host-log.txt"), "w") as f:

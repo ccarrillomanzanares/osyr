@@ -62,6 +62,9 @@ class Store:
         # Commands to answer badly, for the tests: {"UID MOVE": "NO"}; "BAD"; "DROP" closes the connection there
         # (a network gone halfway). Text after a | narrows it to the commands with it: {"UID FETCH|BODY.PEEK[]": "DROP"}
         self.fail = {}
+        # Seconds to wait before answering, for the tests of a slow server: {"LOGIN": 5}; "*" before every command
+        # (the same narrowing with | as fail)
+        self.delay = {}
         self.capabilities = "IMAP4rev1 AUTH=PLAIN MOVE UIDPLUS SPECIAL-USE"
         self.on_change = None
 
@@ -184,6 +187,10 @@ class IMAPHandler(socketserver.StreamRequestHandler):
             if cmd == "UID":
                 sub, _, args = args.partition(" ")
                 cmd = "UID " + sub.upper()
+            wait = next((v for k, v in dict(self.store.delay).items()
+                         if k.partition("|")[0] in (cmd, "*") and k.partition("|")[2] in args.upper()), 0)
+            if wait:
+                time.sleep(wait)
             with self.store.lock:
                 self.store.commands.append(cmd if cmd != "LOGIN" else "LOGIN")
                 how = next((v for k, v in self.store.fail.items()

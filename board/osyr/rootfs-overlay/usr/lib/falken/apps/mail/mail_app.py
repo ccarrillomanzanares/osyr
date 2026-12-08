@@ -34,6 +34,7 @@ import re
 import secrets
 import stat
 import sys
+import threading
 import time
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
@@ -172,34 +173,106 @@ def account_trouble():
     return None
 
 
-def refresh(roles=net.ROLES, force=False):
-    """(index, a sentence when the copy could not be brought up to date). Never fails for want of a network."""
+REFRESH = {"code": None}  # how the last refresh ended, when it did not (NO_NETWORK, SERVER_SLOW, LOGIN_FAILED, ...)
+STILL_COPYING = ("Mail is still copying the older mails of this mailbox in the background: the newest are here, an "
+                 "older one may not be found for a few minutes.")
+
+
+def update_copy(acc, first, roles, result):
+    """The work of a refresh, in a thread of its own (refresh answers by ANSWER_BY whatever the server does): the
+    newest mails of the folders the call needs, then the rest for BUDGET seconds; each batch saved as it comes."""
+    try:
+        with net.index_lock() as got:
+            if not got:
+                result["busy"] = True
+                return
+            idx = net.load_index()
+            conn = net.imap_login(acc)
+            try:
+                net.sync(acc, idx, first, conn=conn, quick=True, save=net.save_index)
+                idx["checked"] = time.time()
+                net.save_index(idx)
+                result["quick"] = True
+                try:
+                    net.sync(acc, idx, roles, conn=conn, save=net.save_index,
+                             deadline=time.monotonic() + net.number_switch("MAIL_BUDGET", net.BUDGET))
+                except net.Unfinished:
+                    pass
+            finally:
+                net.save_index(idx)
+                net.logout(conn)
+    except BaseException as e:  # (the call says it; the trace has the step and the kind)
+        result["error"] = e
+
+
+def refresh(roles=net.ROLES, force=False, first=("Inbox",)):
+    """(index, a sentence when the copy could not be brought up to date). Never fails for want of a network, and
+    never waits for the server longer than ANSWER_BY: what is not done then is done in the background, and the
+    sentence says in which step the server was slow. REFRESH["code"] says how it ended."""
+    REFRESH["code"] = None
     idx = net.load_index()
     if not net.has_account():
         return idx, None
     if not (force or net.sync_due(idx)):
+        if not net.complete(idx) and idx.get("server"):
+            net.start_background()
+            return idx, STILL_COPYING
         return idx, None
     when = when_text(datetime.fromtimestamp(idx["synced"])) if idx.get("synced") else "never"
     try:
         acc = net.load_account()
-        net.sync(acc, idx, roles)
     except net.MailError as e:
-        if e.code == "NO_NETWORK":
-            return idx, f"No network: this is the copy on this computer (last brought up to date: {when})."
+        REFRESH["code"] = e.code
         return idx, e.hint
-    except net.NET_ERRORS as e:  # the connection broke halfway: what came is kept, the rest comes next time
+    result = {}
+    answer_by = net.number_switch("MAIL_ANSWER_BY", net.ANSWER_BY)
+    started = time.monotonic()
+    worker = threading.Thread(target=update_copy, args=(acc, tuple(first), roles, result), daemon=True)
+    worker.start()
+    worker.join(answer_by)
+    idx = net.load_index()
+    if worker.is_alive():  # the server is slow: the call answers now with the step it is in
+        name, role, took = net.current_step()
+        net.trace("slow", name or "sync", role, time.monotonic() - started)
+        REFRESH["code"] = "SERVER_SLOW"
+        net.start_background()
+        doing = net.step_words(name or "sync", role)
+        return idx, (f"The mail server is slow: after {int(answer_by)} s Mail was still {doing} (for "
+                     f"{int(took)} s). This is the copy on this computer (last brought up to date: {when}); Mail "
+                     "goes on in the background. Tell the user, and try again in a minute.")
+    if result.get("busy"):
+        return idx, ("Mail is bringing the copy up to date in the background: this is the copy on this computer "
+                     "as it is now.")
+    e = result.get("error")
+    if isinstance(e, net.MailError):
+        REFRESH["code"] = e.code
+        if e.code == "NO_NETWORK":
+            return idx, (f"No network: this is the copy on this computer (last brought up to date: {when}). "
+                         f"{e.hint}")
+        return idx, e.hint
+    if isinstance(e, net.NET_ERRORS):  # the connection broke halfway: what came is kept, the rest comes next time
+        REFRESH["code"] = "CONNECTION_BROKE"
+        name = net.LAST_STEP.get("name")
         return idx, (f"The connection to the mail server broke while the copy was brought up to date "
-                     f"({type(e).__name__}): this is the copy on this computer, with what had come (last whole "
-                     f"update: {when}).")
-    finally:
-        try:
-            net.save_index(idx)
-        except OSError:
-            pass
+                     f"({type(e).__name__}{', while ' + net.step_words(name) if name else ''}): this is the copy "
+                     f"on this computer, with what had come (last whole update: {when}).")
+    if e is not None:
+        raise e
+    if not net.complete(idx):
+        net.start_background()
+        return idx, STILL_COPYING
     return idx, None
 
 
-def header_of(role, key, data=None):
+def failed_refresh(note):
+    """The failure to answer when a refresh did not work and the copy has nothing to show instead."""
+    code = REFRESH["code"]
+    if code and code != "CONNECTION_BROKE":
+        return fail(code, note + " To see each step and how long it took: mail.check (osyr mail check).")
+    return None
+
+
+def header_of(role, key, data=None, flags=None):
     data = data if data is not None else net.local_bytes(role, key)
     if data is None:
         return None
@@ -208,7 +281,7 @@ def header_of(role, key, data=None):
             "from": (net.addresses(net.header(msg, "From")) or [("", "")])[0],
             "to": net.addresses(net.header(msg, "To")) + net.addresses(net.header(msg, "Cc")),
             "subject": tx.clean(net.header(msg, "Subject")), "date": date_of(net.header(msg, "Date")),
-            "seen": role in ("Sent", "Drafts") or "S" in net.local_flags(role, key),
+            "seen": role in ("Sent", "Drafts") or "S" in (net.local_flags(role, key) if flags is None else flags),
             "partial": bool(net.header(msg, "X-Falken-Partial"))}
 
 
@@ -223,23 +296,35 @@ def date_of(text):
         return None
 
 
-def folder_mails(role):
-    """Every mail of one folder of the copy, newest first."""
+def folder_mails(role, limit=None):
+    """The mails of one folder of the copy, newest first; with a limit, only that many newest: the others are
+    sorted by their header alone, never read whole (a folder of thousands answers at once)."""
     try:
-        md = net.maildir(role)
-        keys = list(md.iterkeys())
+        net.maildir(role)
+        files = net.local_files(role)
     except OSError:
         return []
+    keys = list(files)
+    if limit is not None and len(keys) > limit:
+        dated = []
+        for k in keys:
+            try:
+                d = date_of(net.header(net.parse(net.head_of(files[k][0])), "Date"))
+            except Exception:  # noqa: BLE001 — one mail Mail cannot read is left out, never the whole folder
+                continue
+            dated.append((d or datetime.min, k))
+        dated.sort(key=lambda x: x[0], reverse=True)
+        keys = [k for _, k in dated[:limit]]
     out = []
     for k in keys:
         try:
-            h = header_of(role, k)
+            h = header_of(role, k, net.read_private(files[k][0]), files[k][1])
         except Exception:  # noqa: BLE001 — one mail Mail cannot read is left out, never the whole folder
             h = None
         if h:
             out.append(h)
     out.sort(key=lambda h: h["date"] or datetime.min, reverse=True)
-    return out
+    return out[:limit] if limit is not None else out
 
 
 def item(h, n):
@@ -930,11 +1015,16 @@ def cap_recent(folder=None, count=None):
     err = account_trouble()
     if err:
         return err
-    idx, note = refresh()
-    if not net.has_account() and not folder_mails(role):
-        return fail("NO_ACCOUNT", NO_ACCOUNT)
+    net.RUN["name"] = "recent"
+    idx, note = refresh(first=(role,))
     n = max(1, min(int(count or 10), MAX_LIST))
-    mails = folder_mails(role)[:n]
+    mails = folder_mails(role, n)
+    if not net.has_account() and not mails:
+        return fail("NO_ACCOUNT", NO_ACCOUNT)
+    if note and not mails:
+        failed = failed_refresh(note)
+        if failed:
+            return failed
     return listing(mails, f"the newest in {role}", note)
 
 
@@ -965,10 +1055,15 @@ def cap_find(sender=None, words=None, when=None, folder=None):
     err = account_trouble()
     if err:
         return err
-    idx, note = refresh()
-    if not net.has_account() and not any(folder_mails(r) for r in net.ROLES):
-        return fail("NO_ACCOUNT", NO_ACCOUNT)
     roles = [role] if role else ["Inbox", "Archive", "Sent"]
+    net.RUN["name"] = "find"
+    idx, note = refresh(first=tuple(roles))
+    if not net.has_account() and not any(net.local_files(r) for r in net.ROLES):
+        return fail("NO_ACCOUNT", NO_ACCOUNT)
+    if note and not any(net.local_files(r) for r in roles):
+        failed = failed_refresh(note)
+        if failed:
+            return failed
     sw, ww = words_of(sender), words_of(words)
     found = []
     for r in roles:
@@ -1032,9 +1127,11 @@ def cap_open(number=None, words=None, screen=False):
     if not h["seen"] and not from_window():
         net.set_local_seen(h["folder"], h["key"], True)
         try:
-            idx = net.load_index()
-            idx["seen_pending"] = list(dict.fromkeys((idx.get("seen_pending") or []) + [h["mid"]]))
-            net.save_index(idx)
+            with net.index_lock() as got:
+                if got:
+                    idx = net.load_index()
+                    idx["seen_pending"] = list(dict.fromkeys((idx.get("seen_pending") or []) + [h["mid"]]))
+                    net.save_index(idx)
         except OSError:
             pass
     data = reading(h)
@@ -1315,6 +1412,16 @@ def uid_of_key(idx, role, key):
 
 
 def move_on_server(acc, moves, mark):
+    """(below, with the copy held)"""
+    net.RUN["name"] = "move"
+    with net.index_lock() as got:
+        if not got:
+            raise net.MailError("BUSY", "Mail is bringing the copy up to date in the background: nothing was changed. "
+                                        "Try again in a few seconds.")
+        return _move_on_server(acc, moves, mark)
+
+
+def _move_on_server(acc, moves, mark):
     """Moves (and marks) the mails on the server, one UID each; each move gets "uid", the mail's UID where it is now
     (None when the server did not say it and the copy cannot tell), and "validity", that folder's UIDVALIDITY."""
     idx = net.load_index()
@@ -1342,7 +1449,7 @@ def move_on_server(acc, moves, mark):
                     dst = "Archive"
                 m["uid"] = net.move_uid(conn, uid, dst)
         net.sync(acc, idx, sorted({m["from"] for m in moves} | {m["to"] for m in moves},
-                                  key=net.ROLES.index), conn=conn)
+                                  key=net.ROLES.index), conn=conn, quick=True)
         net.save_index(idx)
     except net.NET_ERRORS as e:
         raise net.broken(e) from None
@@ -1400,6 +1507,15 @@ def cap_move(numbers=None, to=None, mark=None):
 
 
 def put_back(acc, back):
+    """(below, with the copy held)"""
+    with net.index_lock() as got:
+        if not got:
+            raise net.MailError("BUSY", "Mail is bringing the copy up to date in the background: nothing was changed. "
+                                        "Try again in a few seconds.")
+        return _put_back(acc, back)
+
+
+def _put_back(acc, back):
     """Moves the mails of an undo back, each by the UID kept when it was moved (or one the copy or the server can
     tell apart from any other with its Message-ID), and their read marks as they were. Returns the moves done, for
     an undo of the undo."""
@@ -1424,7 +1540,7 @@ def put_back(acc, back):
                 m["uid"] = net.move_uid(conn, uid, folders[m["to"]])
             done["uid"] = m["uid"]
         net.sync(acc, idx, sorted({m["from"] for m in back} | {m["to"] for m in back}, key=net.ROLES.index),
-                 conn=conn)
+                 conn=conn, quick=True)
         net.save_index(idx)
     except net.NET_ERRORS as e:
         raise net.broken(e) from None
@@ -1501,6 +1617,79 @@ def restore(change):
                       (f" {plural(len(missing), 'mail')} could not be found." if missing else ""),
                   undo={"call": "restore", "args": {"change": cid}})
     return fail("NO_SUCH_CHANGE", "That change is no longer kept.")
+
+
+@app.capability(
+    risk="read", idempotent=True, network=True, name="check",
+    description="when mail does not work or is slow: checks the way to the mail servers step by step (the server's "
+                "name, connecting, the encryption, logging in, the folders, the list of mails, the server that "
+                "sends) and says how long each step took and where it failed, and how far the copy on this computer "
+                "is; never a mail, an address or a subject",
+    params={})
+def cap_check():
+    try:
+        acc = net.load_account()
+    except net.MailError as e:
+        return fail(e.code, e.hint)
+    lines, result = [], {}
+
+    def work():
+        try:
+            net.check_connection(acc, lines)
+        except BaseException as e:  # (said below, with the step it was in)
+            result["error"] = e
+
+    answer_by = net.number_switch("MAIL_ANSWER_BY", net.ANSWER_BY)
+    started = time.monotonic()
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(answer_by)
+    stuck = None
+    if worker.is_alive():
+        name, role, took = net.current_step()
+        stuck = {"step": name or "check", "folder": role, "seconds": round(took, 1)}
+        net.trace("slow", name or "check", role, time.monotonic() - started)
+    steps = []
+    for e in lines:
+        if e.get("event") not in ("ok", "fail") or e.get("step") in ("lock", None):
+            continue
+        s = {"step": e["step"], "result": e["event"]}
+        for k, name in (("folder", "folder"), ("s", "seconds"), ("n", "count"), ("error", "error"),
+                        ("family", "family"), ("v4", "ipv4_addresses"), ("v6", "ipv6_addresses"), ("tls", "tls"),
+                        ("provider", "provider"), ("where", "details"), ("bytes", "bytes")):
+            if k in e:
+                s[name] = e[k]
+        steps.append(s)
+    idx = net.load_index()
+    copy = {r: {"copied": len((idx["folders"].get(r) or {}).get("uids") or {}),
+                "whole": bool((idx["folders"].get(r) or {}).get("complete"))}
+            for r in net.ROLES if (idx.get("server") or {}).get(r)}
+    data = {"steps": steps, "copy": copy, "background_copy_running": net.background_running(),
+            "last_whole_update": when_text(datetime.fromtimestamp(idx["synced"])) if idx.get("synced") else "never"}
+    if stuck:
+        data["stuck_in"] = stuck
+    shown = []
+    for s in steps:
+        line = f"{s['step']}{' (' + s['folder'] + ')' if s.get('folder') else ''}: {s['result']}"
+        if "seconds" in s:
+            line += f" {s['seconds']} s"
+        more = [f"{k} {s[k]}" for k in ("count", "family", "tls", "provider", "details", "error") if k in s]
+        shown.append(line + (" (" + ", ".join(str(m) for m in more) + ")" if more else ""))
+    say = "Mail check, step by step:\n" + "\n".join(shown)
+    if stuck:
+        say += (f"\nStill {net.step_words(stuck['step'], stuck['folder'])} after {stuck['seconds']} s: the mail "
+                "server is slow or does not answer there.")
+        return fail("SERVER_SLOW", say, data, say)
+    e = result.get("error")
+    if e is not None:
+        code = e.code if isinstance(e, net.MailError) else "CONNECTION_BROKE" if isinstance(e, net.NET_ERRORS) \
+            else "INTERNAL"
+        hint = e.hint if isinstance(e, net.MailError) else f"It failed with {type(e).__name__}."
+        return fail(code, say + "\n" + hint, data, say)
+    return ok(data, say=say + "\nThe connection works.",
+              hint="These are steps and timings only: nothing of the user's mail is in them.")
+
+
 
 
 if __name__ == "__main__":
