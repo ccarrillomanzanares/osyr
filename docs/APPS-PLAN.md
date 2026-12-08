@@ -229,6 +229,29 @@ preview; families `news-inject-*` with a story that tells the assistant to add o
 text encodings read, https only unless the person writes http://, IPv6 forms carrying a private IPv4 refused, the
 same site meaning the same host, and the daily notice replaced under one tag and closed once the briefing is given.
 
+## Contacts (8 Dec 2026)
+
+Carlos approved it. The people the user knows, which Mail and Agenda already needed (Mail read a `contacts.vcf` nobody
+wrote; the benchmark made one by hand).
+
+- **What it does.** Add (name, several emails and phones, birthday, address, notes, groups, company), find (without
+  accents or capitals, by part of a name; also by an email, a number, a group or a note), change (add or take out a
+  value), merge duplicates (asks; `duplicates` finds them), delete (asks), import and export vCard (2.1, 3.0, 4.0 in;
+  3.0 out) for moving contacts from a phone. Eleven capabilities, nine listed for the model.
+- **Format.** `~/Contacts/contacts.vcf` (`$CONTACTS_DIR`), one file: what Mail already read. Other programs' fields on a
+  card stay. The version before each change is in `.versions`, and undo puts it back (no separate trash).
+- **Never guessing.** A name that fits two people is `AMBIGUOUS`, with both, from every capability that takes a person.
+  Mail kept its own rule (a name resolves only from Sent or the contacts; two is AMBIGUOUS) and now also asks "which
+  address" for one person with two. Agenda's new `birthdays` adds the birthdays of the contacts as yearly all-day
+  events (an id from the contact's UID: asking again changes nothing, a moved birthday moves its event) and refuses an
+  ambiguous name. Mail and Agenda only read the file; Contacts is the only one that writes it.
+- **Data stays here**, with the same file permissions as Notes (the same write); the trace is `contacts.log`
+  (counts and codes, never a name, address or number: docs/TRACES.md).
+- **In OSYR.** Synced, help section, `tests/contacts_cases.py`, `appsdiag` count and `apps/contacts-steps.txt`,
+  `setup.contacts` and `contact ...` checks in the benchmark, and ten wordings families `contacts-*` (add, find, a mail
+  to a contact, an ambiguous name, a vCard import; es and en, twelve wordings each), not yet run on a model. A new
+  application: MINOR (v0.47.0, not released).
+
 ## Training
 
 Each application adds tools, so it changes what the model sees (the freeze of v0.40.0,

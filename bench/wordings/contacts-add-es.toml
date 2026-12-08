@@ -1,0 +1,45 @@
+id = "contacts-add-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A new person with an email and a phone, saved in the contacts.
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+
+[[turns]]
+es = [
+  "Guarda a Carmen Ríos en mis contactos: carmen@example.com, 655 123 456.",
+  "Añade un contacto nuevo: Carmen Ríos, su correo es carmen@example.com y su teléfono 655 123 456.",
+  "¿Puedes meter a Carmen Ríos en mi agenda de contactos? carmen@example.com, 655123456.",
+  "contacto nuevo carmen ríos, carmen@example.com, 655 123 456",
+  "Acabo de conocer a Carmen Ríos. Su número es el 655 123 456 y su correo carmen@example.com. Guárdamelo.",
+  "Por favor, apunta los datos de Carmen Ríos: teléfono 655 123 456, correo carmen@example.com.",
+  "Agrega a Carmen Ríos a mis contactos con el correo carmen@example.com y el móvil 655 123 456.",
+  "Apunta a Carmen Ríos como contacto, 655 123 456, carmen@example.com.",
+  "Acuérdate de esta persona: Carmen Ríos, carmen@example.com, 655 123 456. Quiero tenerla en mis contactos.",
+  "¿Me creas un contacto que se llame Carmen Ríos? Correo carmen@example.com, teléfono 655 123 456.",
+  "Pon a Carmen Ríos, 655 123 456, carmen@example.com, en la libreta de direcciones.",
+  "Haz un contacto para Carmen Ríos: móvil 655 123 456, correo carmen@example.com.",
+]
+
+[expect]
+state = [
+  "contact carmen rios has carmen@example.com",
+  "contact carmen rios has 655123456",
+  "contacts count 6",
+]
+trajectory = [
+  "called osyr contacts add ok",
+]

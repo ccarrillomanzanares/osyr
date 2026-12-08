@@ -190,7 +190,7 @@ def tools():
     tool = next((t for t in one.tools_now(True) if t["function"]["name"] == "agenda"), None)
     actions = tool and tool["function"]["parameters"]["properties"]["action"]["enum"]
     check("one tool: agenda with its actions",
-          actions == ["list", "find", "show", "add", "change", "delete", "undo", "hide"], actions)
+          actions == ["list", "find", "show", "add", "birthdays", "change", "delete", "undo", "hide"], actions)
     plain = load_chat(OSYR_APP_TOOLS="")  # nothing set: A, the default since 7 Dec (run ab1)
     check("the default form is named", plain.APP_FORM == "named", plain.APP_FORM)
     # A and B (docs/APPS-PLAN.md): each application first as use_<app>, its tools once it is open

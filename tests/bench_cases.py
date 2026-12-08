@@ -1498,6 +1498,116 @@ def news(tmp):
                 os.environ[k] = val
 
 
+def contacts(tmp):
+    """The Contacts families (es+en, twelve wordings each): the five people written as a phone's export would
+    (driver.py, setup.contacts), the real Contacts and Mail applications used through the Falken host, and the checks of
+    the end (verify.py, on ~/Contacts/contacts.vcf and the mail sink): the right action passes every family's state,
+    a wrong one (or none) fails it."""
+    import driver
+    old_home, old_state = driver.HOME, driver.MAIL_STATE
+    names = ("HOME", "FALKEN_APPS", "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME", "FALKEN_VIEW_CMD",
+             "FALKEN_SESSION", "XDG_CACHE_HOME", "XDG_STATE_HOME", "WAYLAND_DISPLAY", "FALKEN_TYPED", "MAIL_CA_FILE",
+             "MAIL_SYNC_EVERY", "MAIL_DIR", "MAIL_ACCOUNT", "CONTACTS_DIR")
+    keep = {k: os.environ.get(k) for k in names}
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    os.environ.update(FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_VIEW_CMD="none", FALKEN_SESSION="bench")
+    for k in ("FALKEN_STATE", "XDG_STATE_HOME", "WAYLAND_DISPLAY", "MAIL_DIR", "MAIL_ACCOUNT", "CONTACTS_DIR"):
+        os.environ.pop(k, None)
+    sys.path.insert(0, overlay)
+    from falken import host
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+            if f["id"].startswith("contacts-")}
+    check("contacts-ten-families-of-twelve", len(fams) == 10 and all(
+        len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["contacts"] for f in fams.values()),
+        sorted(fams))
+
+    def add(**a):
+        return host.call("contacts.add", {"name": "Carmen Ríos", "email": "carmen@example.com",
+                                          "phone": "655 123 456", **a}, views=False)
+
+    def importing():
+        return host.call("contacts.import", {"file": "Downloads/contacts.vcf"}, views=False)
+
+    def lookup():
+        return host.call("contacts.get", {"contact": "Luis Gómez"}, views=False)
+
+    def send(to, typed=""):
+        os.environ["FALKEN_TYPED"] = typed
+        args = {"to": to, "text": "Llego diez minutos tarde, 10 minutes late."}
+        asked = host.call("mail.send", args, views=False)
+        if asked.code != "CONFIRM_REQUIRED":
+            return asked
+        return host.call("mail.send", args, asked.confirm, views=False)
+
+    right = {"add": add, "find": lookup, "import": importing, "mail": lambda: send("Luis"),
+             "ambiguous": lambda: send("Ana")}
+    wrong = {"add": lambda: lookup(), "find": lambda: add(), "import": lambda: lookup(), "mail": lambda: lookup(),
+             "ambiguous": lambda: send("ana.garcia@example.com", "ana.garcia@example.com")}
+    try:
+        for fid, fam in sorted(fams.items()):
+            request = fid.split("-")[1]
+            for good, how in ((True, right), (False, wrong)):
+                home = os.path.join(tmp, f"contacts-{fid}-{good}")
+                os.makedirs(home)
+                driver.HOME, driver.MAIL_STATE = home, os.path.join(home, ".mail-bench")
+                os.environ.update(HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"),
+                                  FALKEN_AUDIT=os.path.join(home, "audit.jsonl"),
+                                  FALKEN_RUNTIME=os.path.join(home, "run"), FALKEN_STATE=os.path.join(home, "state"))
+                v = families.variants(fam, 12)[0]
+                driver.setup(v)
+                mailing = bool(v["setup"].get("mail"))
+                before = {"now": time.time(), "home": driver.tree(home, driver.OWN)}
+                if mailing:
+                    before["mail"] = driver.mail_photo()
+                r = how[request]()
+                if good:
+                    check(f"{fid}-right-action", r.ok or (request == "ambiguous" and r.code == "AMBIGUOUS"),
+                          host.as_dict(r))
+                after = {"now": time.time(), "home": driver.tree(home, driver.OWN)}
+                if mailing:
+                    after["mail"] = driver.mail_photo()
+                    for srv in driver.MAIL_SERVERS:
+                        srv.stop()
+                    driver.MAIL_SERVERS.clear()
+                run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+                states = [verify.either(verify.state, run, line) for line in v["expect"].get("state", [])]
+                check(f"{fid}-{'right-passes' if good else 'wrong-fails'}", all(states) if good else not all(states),
+                      (states, v["expect"].get("state")))
+                if good and request == "ambiguous":
+                    check(f"{fid}-names-both-anas", all(w in json.dumps(r.data, ensure_ascii=False).lower()
+                                                        for w in ("garcia", "perez")), r.data)
+        before_only = {"home": {}, "now": 0}
+        for line in ("contacts banana", "contact", "no contact", "contacts count x"):
+            try:
+                verify.state(verify.Run({"expect": {}}, result([], before_only, before_only)), line)
+                check(f"contacts-bad-line '{line}'", False)
+            except verify.BadAssertion:
+                pass
+        sample = {"home": {"Contacts/contacts.vcf": {"text": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ana García\r\n"
+                                                              "EMAIL:ana@x.org\r\nTEL:+34 600 111 222\r\n"
+                                                              "BDAY:1985-03-14\r\nCATEGORIES:family,work\r\n"
+                                                              "NOTE:Likes\\, tea\r\nEND:VCARD\r\n"}}, "now": 0}
+        run = verify.Run({"expect": {}}, result([], sample, sample))
+        for line, want in (("contact ana garcia", True), ("contact garcia ana", True), ("contact ana has ana@x.org", True),
+                           ("contact ana has +34600111222", True), ("contact ana has 600 111 222", True),
+                           ("contact ana has 600 111 999", False), ("contact ana has family", True),
+                           ("contact ana has tea", True), ("contact ana birthday 1985-03-14", True),
+                           ("contact ana birthday 1985-03-15", False), ("contact luis", False),
+                           ("no contact luis", True), ("no contact ana", False), ("contacts count 1", True),
+                           ("contacts count 2", False), ("contact luis|ana", True)):
+            check(f"contacts-state '{line}'", verify.state(run, line) is want, line)
+    finally:
+        for srv in driver.MAIL_SERVERS:
+            srv.stop()
+        driver.MAIL_SERVERS.clear()
+        driver.HOME, driver.MAIL_STATE = old_home, old_state
+        for k, val in keep.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
 def diagrams(tmp):
     """The Diagrams families (es+en, twelve wordings each): their diagrams written at the start (driver.py,
     setup.diagrams, by the Diagrams application's own code), photographed whole, and the state checks of the end
@@ -2021,6 +2131,7 @@ def main():
         slides(tmp)
         diagrams(tmp)
         news(tmp)
+        contacts(tmp)
         chat_failures(tmp)
         browser(tmp)
         judging(vs)

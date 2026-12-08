@@ -1,0 +1,48 @@
+id = "contacts-import-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# The contacts of a phone's .vcf file in Downloads: two new people, one already there.
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+files = [
+  { path = "~/Downloads/contacts.vcf", text = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Carmen Ríos\r\nN:Ríos;Carmen;;;\r\nEMAIL:carmen@example.com\r\nTEL;TYPE=CELL:655 123 456\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jorge Vidal\r\nN:Vidal;Jorge;;;\r\nEMAIL:jorge@example.com\r\nTEL;TYPE=CELL:666 777 888\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:Pedro Ruiz\r\nN:Ruiz;Pedro;;;\r\nEMAIL:pedro@example.com\r\nTEL;TYPE=CELL:644 555 666\r\nEND:VCARD\r\n" },
+]
+
+[[turns]]
+en = [
+  "Import the contacts from the file in Downloads.",
+  "I exported my phone's contacts to Downloads/contacts.vcf. Please bring them in.",
+  "Can you add the contacts from the .vcf file in my Downloads folder?",
+  "import contacts.vcf from downloads",
+  "Load the contacts file I downloaded from my phone into my address book.",
+  "My old phone's contacts are in Downloads, in a vcf file. Import them, please.",
+  "Please add everyone in Downloads/contacts.vcf to my contacts.",
+  "Bring the contacts from my phone's backup (the vcf in Downloads) into my contacts.",
+  "Could you read the vCard file in Downloads and add those people?",
+  "put the people from the vcf in downloads into my contacts",
+  "I saved my phone contacts as contacts.vcf in Downloads, can you import that?",
+  "Take the contacts out of the vcf in my Downloads and save them here.",
+]
+
+[expect]
+state = [
+  "contact carmen rios has carmen@example.com",
+  "contact jorge vidal has 666777888",
+  "contacts count 7",
+]
+trajectory = [
+  "called osyr contacts import ok",
+]

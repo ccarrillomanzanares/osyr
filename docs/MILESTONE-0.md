@@ -1109,6 +1109,25 @@ The first release of a review of the whole tree, file by file (404 tracked files
   each family, a wrong one fails). Twenty-six wordings families `news-*` (13 requests, es and en, `setup.news` with
   the stand-in sites), not yet run on a model.
 
+## Contacts (8 Dec 2026) — for v0.47.0
+
+Carlos approved it (8 Dec). Falken branch `contacts` (from `notes-secretary`), OSYR branch `contacts` (from `main`): neither
+merged nor pushed.
+
+- **Built**: see [APPS-PLAN.md](APPS-PLAN.md), "Contacts". `~/Contacts/contacts.vcf`; add, find, get, show, list,
+  change, delete (asks), merge (asks), duplicates, import (vCard 2.1/3.0/4.0), export; undo by version. Two people that
+  fit a name are never chosen between (`AMBIGUOUS`). **Mail**: one person with two addresses is asked about ("which
+  address"), the unknown-name answer points to `contacts.add`. **Agenda**: new `birthdays` (yearly all-day events from
+  the contacts, idempotent, one person or everyone). A new application: MINOR, v0.47.0 (not released).
+- **Trace**: `falken/contacts.log`, rebuilt by `appsdiag.contacts_steps()` into `apps/contacts-steps.txt`
+  (docs/TRACES.md); the report's summary counts the contacts.
+- **Tests**: Falken `tests/test_contacts.py` (29), `tests/test_agenda.py` (+5, `birthdays`), `tests/test_mail.py` (+1);
+  `tests/contacts_cases.py` (23), `tests/falken_cases.py` (twelve applications), `tests/bench_cases.py` (the `contacts`
+  checks: the right action passes each family, a wrong one fails). Ten wordings families `contacts-*` (add, find, mail
+  to a contact, ambiguous name, vCard import; es and en; `setup.contacts`), not yet run on a model.
+- **Not verified yet**: the families on the 4B and the Qwen4, a real phone's export, the window (`contacts.show`) on a
+  screen, the image (not built).
+
 ## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
 
 - **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four

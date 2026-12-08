@@ -426,6 +426,81 @@ def mail_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def contacts_read(run):
+    """[{name, emails, phones, birthday, groups, text}] of ~/Contacts/contacts.vcf as photographed, read here (not with
+    the application's code): the cards as a phone would read them."""
+    text = (run.home("~/Contacts/contacts.vcf") or {}).get("text", "")
+    lines = []
+    for ln in text.replace("\r\n", "\n").split("\n"):
+        if ln[:1] in (" ", "\t") and lines:
+            lines[-1] += ln[1:]
+        else:
+            lines.append(ln)
+    cards, card = [], None
+    for ln in lines:
+        head, _, value = ln.partition(":")
+        key = head.split(";")[0].upper().split(".")[-1]
+        value = value.replace("\\n", " ").replace("\\,", ",").replace("\\;", ";")
+        if key == "BEGIN":
+            card = {"name": "", "emails": [], "phones": [], "birthday": "", "groups": [], "other": []}
+        elif card is None:
+            continue
+        elif key == "FN":
+            card["name"] = value
+        elif key == "EMAIL":
+            card["emails"].append(value.strip().lower())
+        elif key == "TEL":
+            card["phones"].append(re.sub(r"\D", "", value))
+        elif key == "BDAY":
+            card["birthday"] = value.strip()
+        elif key == "CATEGORIES":
+            card["groups"] += [g.strip() for g in value.split(",") if g.strip()]
+        elif key in ("NOTE", "ADR", "ORG"):
+            card["other"].append(value.replace(";", " "))
+        elif key == "END":
+            cards.append(card)
+            card = None
+    return cards
+
+
+def contacts_state(run, line):
+    """The contacts after the conversation, read from ~/Contacts/contacts.vcf (the file the Contacts application keeps
+    and Mail reads):
+      contact <name words>                  a person whose name has all the words ('a|b' for either)
+      contact <name words> has <value>      ... and an email, number (any way of writing it), group, note or address
+                                            with those words in it
+      contact <name words> birthday <date>  ... with that birthday (YYYY-MM-DD, or --MM-DD without a year)
+      no contact <name words>               no one
+      contacts count <n>                    how many people there are"""
+    neg = line.startswith("no ")
+    if len(line.split()) < 2 + neg:
+        raise BadAssertion(f"state: {line}")
+    rest = line.split(None, 2)[2] if neg else line.split(None, 1)[1]
+    cards = contacts_read(run)
+    if line.split()[0] == "contacts":
+        m = re.fullmatch(r"count (\d+)", rest)
+        if not m or neg:
+            raise BadAssertion(f"state: {line}")
+        return len(cards) == int(m.group(1))
+    m = re.fullmatch(r"(.+?) (has|birthday) (.+)", rest)
+    what, op, arg = (m.group(1), m.group(2), m.group(3).strip()) if m else (rest, None, None)
+    mine = [c for c in cards if any(all(any(x.startswith(w) for x in fold(c["name"]).split()) for w in alt.split())
+                                    for alt in alternatives(what))]
+    if op is None:
+        found = bool(mine)
+    elif op == "birthday":
+        found = any(c["birthday"].replace("-", "") .lstrip("0") == arg.replace("-", "").lstrip("0") for c in mine)
+    else:
+        found = False
+        for c in mine:
+            for alt in alternatives(arg):
+                digits = re.sub(r"\D", "", alt)
+                if (len(digits) >= 5 and re.fullmatch(r"[+\d\s().-]+", alt) and any(digits[-9:] == p[-9:] for p in c["phones"])) \
+                        or all(w in fold(" ".join(c["emails"] + c["groups"] + c["other"])) for w in alt.split()):
+                    found = True
+    return found != neg
+
+
 def news_state(run, line):
     """News, from what it keeps after the conversation (bench/driver.py, setup.news: its settings, each source by its
     catalogue name) and what the stand-in sites were asked:
@@ -1277,6 +1352,8 @@ def state(run, line):
         return news_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
+    if w[0] in ("contact", "contacts") or w[:2] == ["no", "contact"]:
+        return contacts_state(run, line)
     if w[0] == "exists":
         return run.home(line[len("exists"):]) is not None
     if w[:2] == ["not", "exists"]:

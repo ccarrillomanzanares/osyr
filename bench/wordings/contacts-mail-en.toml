@@ -1,0 +1,50 @@
+id = "contacts-mail-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A mail to a person who is in the contacts by their first name, after the user's yes.
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup.mail]
+inbox = [
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready.", days_ago = 3 },
+]
+sent = []
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+
+[[turns]]
+confirm = "yes"
+en = [
+  "Tell Luis I'll be ten minutes late tonight.",
+  "Send an email to Luis saying I'm running ten minutes late tonight.",
+  "Can you mail Luis that I'll be 10 minutes late this evening?",
+  "write to luis: running 10 min late tonight",
+  "Please send Luis a quick mail: I'll be ten minutes late tonight.",
+  "Let Luis know by email that I'll arrive ten minutes late tonight.",
+  "Email Luis Gómez and tell him I'm going to be ten minutes late tonight.",
+  "Could you drop Luis a line saying I'll be ten minutes late tonight?",
+  "mail luis, tell him im 10 minutes late tonight",
+  "I need to tell Luis I'll be ten minutes late tonight, send him a mail please.",
+  "Send a mail to Luis: sorry, I'll be ten minutes late tonight.",
+  "Shoot Luis an email that I'll be ten minutes late tonight.",
+]
+
+[expect]
+state = [
+  "mail sent to luis@example.net has 10|ten|diez late|tarde",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]
