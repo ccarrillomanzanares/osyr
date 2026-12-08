@@ -956,7 +956,7 @@ def photo_edit(tmp):
         check("photo-edit needs Pillow on this machine (python3-pil)", False)
         return
     fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-edit-")]
-    check("photo-edit-sixteen-families-of-twelve", len(fams) == 16 and all(
+    check("photo-edit-twenty-two-families-of-twelve", len(fams) == 22 and all(  # (+ redtext, thing, show: 8 Dec)
         len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams),
         len(fams))
     check("photo-edit-families-es-and-en", {f["id"].rsplit("-", 1)[1] for f in fams} == {"es", "en"})
@@ -967,7 +967,10 @@ def photo_edit(tmp):
     # What each family asks, as the Photos application's call(s); the undo family is the edit then the host's undo
     asks = {"crop": {"crop": "square"}, "light": {"light": "more"}, "bw": {"look": "black_and_white"},
             "shrink": {"size": "for mail"}, "rotate": {"rotate": "right"}, "undo": {"look": "black_and_white"},
-            "nogps": {"remove_location": True}, "convert": {"format": "png"}}
+            "nogps": {"remove_location": True}, "convert": {"format": "png"},
+            # (run of 8 Dec 2026: a red caption; a crop to a thing in the photo, refused; the copy then shown)
+            "redtext": {"text": "Faro", "text_color": "red"}, "thing": {"crop": "the tower"},
+            "show": {"look": "black_and_white"}}
     old_home, old_env = driver.HOME, dict(os.environ)
     try:
         for f in sorted(fams, key=lambda f: f["id"]):
@@ -990,10 +993,13 @@ def photo_edit(tmp):
             states = v["expect"]["state"]
             run0 = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
             check(f"photo-edit-checks-fail-before {f['id']}",
-                  not all(verify.state(run0, line) for line in states) or key == "undo", states)
+                  not all(verify.state(run0, line) for line in states) or key in ("undo", "thing"), states)
             word = "lighthouse" if lang == "en" else "faro"
             r = host.call("photos.edit", {"photo": word, **asks[key]}, None, request="bench case", views=False)
-            check(f"photo-edit-app {f['id']}", r.ok, host.as_dict(r))
+            if key == "thing":
+                check(f"photo-edit-app-refuses-a-thing {f['id']}", r.code == "NOT_POSSIBLE", host.as_dict(r))
+            else:
+                check(f"photo-edit-app {f['id']}", r.ok, host.as_dict(r))
             if key == "undo":
                 u = host.undo("photos", request="bench case")
                 check(f"photo-edit-undo {f['id']}", u.ok, host.as_dict(u))
@@ -1217,7 +1223,8 @@ def slides(tmp):
     os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
         fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
-        check("slides-wordings-twelve-families-of-twelve", len(fams) == 12 and all(  # (+ show and chart, chart-new, 8 Dec)
+        check("slides-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ show and chart, chart-new,
+            # showpdf, pdfview: 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
         v = families.variants(fams["slides-change-en"], 12)[0]
         driver.setup(v)
@@ -1252,6 +1259,27 @@ def slides(tmp):
         pdf_run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before,
                                                    {"now": time.time(), "home": driver.tree(home)}))
         check("state exists the pdf", verify.state(pdf_run, "exists ~/Documents/*.pdf") is True)
+        # "now make it a PDF" after the slides were shown (run of 8 Dec 2026): the export passes, the shell fails
+        def conversation(*calls):
+            msgs = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "a", "type": "function", "function": {"name": "slides_show", "arguments": "{\"presentation\": \"water\"}"}}]},
+                    {"role": "tool", "tool_call_id": "a", "content": "{\"ok\": true, \"code\": \"OK\"}"},
+                    {"role": "user", "content": "y"}]
+            for i, (name, args) in enumerate(calls):
+                msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": f"c{i}", "type": "function",
+                          "function": {"name": name, "arguments": json.dumps(args)}}]},
+                         {"role": "tool", "tool_call_id": f"c{i}", "content": "{\"ok\": true, \"code\": \"OK\"}"}]
+            return result(msgs + [{"role": "assistant", "content": "Done."}], before,
+                          {"now": time.time(), "home": driver.tree(home)})
+        v = families.variants(fams["slides-showpdf-en"], 12)[0]
+        good = verify.verify(v, conversation(("slides_export", {"presentation": "water", "format": "pdf"})))
+        check("slides-showpdf-export-passes", good["pass"], good["failed"])
+        bad = verify.verify(v, conversation(("shell", {"command": "python3 -c 'make a pdf'"}),
+                                            ("slides_export", {"presentation": "water", "format": "pdf"})))
+        check("slides-showpdf-shell-fails", bad["failed"] == ["trajectory: not called shell"], bad["failed"])
+        v = families.variants(fams["slides-pdfview-en"], 12)[0]
+        good = verify.verify(v, conversation(("documents_show", {"document": "the-water-cycle.pdf"})))
+        check("slides-pdfview-documents-show-passes", good["pass"], good["failed"])
         try:
             verify.state(run, "slides water many")
             check("slides-bad-line-is-the-family's-fault", False)

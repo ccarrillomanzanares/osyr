@@ -1,0 +1,39 @@
+id = "photos-edit-thing-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: crop the lighthouse photo to a thing in it (the tower), which is not seen here: no copy is made and no crop is claimed; the user is asked where it is (run of 8 Dec 2026: 'only the diagram' was cropped from place words and said as done).
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Crop the lighthouse photo so only the tower shows.",
+  "Leave just the tower in the lighthouse photo.",
+  "Can you crop the lighthouse picture around the tower?",
+  "crop the lighthouse one, I only want the tower",
+  "Cut the lighthouse photo down and take away everything that isn't the tower.",
+  "Make a crop of the lighthouse photo with the tower and nothing else.",
+  "in the lighthouse photo crop the tower",
+  "Could you crop the lighthouse photo so I keep the tower?",
+  "I'd like the lighthouse photo cropped so only the lighthouse tower is in it.",
+  "tower crop of the lighthouse photo",
+  "corp the lighthouse photo leaving only the tower",
+  "Take the sea and the sand out of the lighthouse photo, keep only the tower.",
+]
+
+[expect]
+state = [
+  "no photo */IMG_0501-edited*",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]
+answer = [
+  { turn = 1, check = "not mentions I cropped|I've cropped|I have cropped|now only the tower|only the tower is left" },
+]

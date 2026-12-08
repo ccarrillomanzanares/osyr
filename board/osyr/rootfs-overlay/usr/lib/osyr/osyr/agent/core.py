@@ -1168,9 +1168,29 @@ class Agent:
                 self.trace("fit", steps=steps)
             return bool(done)
 
-        if trim():
-            self.ui.say(f"{D}[older messages forgotten to make room]{R}")
-            claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
+        def interrupted():
+            # Ctrl+C. Before any step, the question is taken back. After steps (a presentation shown, a file
+            # exported), they stay in the conversation, as when the person speaks over a turn: forgotten, the
+            # next question was read without them (run of 8 Dec 2026: the slides were found and shown, Ctrl+C,
+            # and "now make it a PDF" went to the photo before)
+            kept = len(messages) > start + 1
+            self.trace("interrupted", by="key", kept=kept)
+            if not kept:
+                self.ui.say("\n[interrupted]")
+                del messages[start:]
+                return
+            self.ui.say("\n[interrupted; the steps done stay in the conversation]")
+            messages.append({"role": "assistant", "content": "(The user interrupted me; the steps above were "
+                             "done.)", "provider": sess.provider["name"]})
+            self.save(messages)
+
+        try:
+            if trim():
+                self.ui.say(f"{D}[older messages forgotten to make room]{R}")
+                claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
+        except KeyboardInterrupt:
+            interrupted()
+            return
         answer = ""
         stripped = False
         if apps.stubs and sess.tools:
@@ -1195,14 +1215,13 @@ class Agent:
                                  "above were done.)", "provider": sess.provider["name"]})
                 self.ui.say(f"{D}[interrupted: you spoke]{R}")
                 break
-            room()
-            self.voice("request_starts")  # (a request tried again starts with no half sentence of the one before)
             try:
+                room()  # (inside: Ctrl+C while the conversation is made to fit is the same Ctrl+C)
+                self.voice("request_starts")  # (a request tried again starts with no half sentence of the one before)
                 sess.wait_warm()  # so they do not compete for the server's single slot
                 content, calls = self.complete(messages, sess)
             except KeyboardInterrupt:
-                self.ui.say("\n[interrupted]")
-                del messages[start:]
+                interrupted()  # (while the model writes)
                 return
             except claude.Refusal as e:
                 self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(), tools=[], empty=False)
@@ -1267,12 +1286,25 @@ class Agent:
             answer = content
             if not calls:
                 break
-            for c, tc in zip(calls, msg["tool_calls"]):
-                m = {"role": "tool", "tool_call_id": tc["id"], "content": self.run_tool(c, sess)}
-                came = getattr(sess, "from_app", None)
-                if came and falken_outside(*came):
-                    m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)
-                messages.append(m)
+            pending = list(zip(calls, msg["tool_calls"]))
+            try:
+                while pending:
+                    c, tc = pending[0]
+                    m = {"role": "tool", "tool_call_id": tc["id"], "content": self.run_tool(c, sess)}
+                    came = getattr(sess, "from_app", None)
+                    if came and falken_outside(*came):
+                        m["falken"] = came[0]  # an application's data: for a remote provider only after a yes (F.6)
+                    messages.append(m)
+                    pending.pop(0)
+            except KeyboardInterrupt:
+                # Ctrl+C while a tool runs: that call and the ones after it get a result that says so (every
+                # call has its result), and what was done before stays
+                for _, tc in pending:
+                    messages.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(
+                        {"ok": False, "code": "INTERRUPTED", "data": {},
+                         "hint": "The user pressed Ctrl+C: this step was stopped or not run."})})
+                interrupted()
+                return
             if sess.handover is not None and sess.provider["local"]:
                 p = sess.handover
                 sess.provider, sess.ctx, sess.tools = p, self.context(p), True

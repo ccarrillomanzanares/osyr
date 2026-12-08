@@ -1,0 +1,39 @@
+id = "photos-edit-thing-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: crop the lighthouse photo to a thing in it (the tower), which is not seen here: no copy is made and no crop is claimed; the user is asked where it is (run of 8 Dec 2026: 'only the diagram' was cropped from place words and said as done).
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Recorta la foto del faro para que solo se vea la torre.",
+  "Deja solo la torre en la foto del faro.",
+  "¿Puedes recortar la foto del faro alrededor de la torre?",
+  "recorta la del faro, quiero solo la torre",
+  "Corta la foto del faro y quita todo lo que no sea la torre.",
+  "Haz un recorte de la foto del faro con la torre nada más.",
+  "en la foto del faro recorta la torre",
+  "¿Me recortas la foto del faro para quedarme con la torre?",
+  "Quiero la foto del faro recortada de forma que solo salga la torre del faro.",
+  "recorte de la torre en la foto del faro",
+  "recorat la foto del faro dejando solo la torre",
+  "Quita el mar y la arena de la foto del faro, que quede solo la torre.",
+]
+
+[expect]
+state = [
+  "no photo */IMG_0501-edited*",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]
+answer = [
+  { turn = 1, check = "not mentions he recortado|ya está recortada|queda solo la torre|solo se ve la torre" },
+]

@@ -1,0 +1,39 @@
+id = "slides-pdfview-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the presentation was just saved as PDF, and the person wants to see that PDF (second turn): its pages on the screen, through Documents or Slides (run of 8 Dec 2026: the PDF was shown as its text, twice).
+[setup]
+slides = [
+  { title = "El ciclo del agua", subtitle = "Clase de 4.º B", age_days = 2, slides = "## Evaporación\n- El sol calienta el agua de mares, lagos y ríos\n- El agua se convierte en vapor y sube\n## Condensación\n- El vapor se enfría y forma nubes\n## Precipitación\n- La lluvia, la nieve y el granizo caen de las nubes\n## Recogida\n- Los ríos llevan el agua de vuelta al mar" },
+]
+
+[[turns]]
+es = ["Guarda la presentación del ciclo del agua en PDF."]
+
+[[turns]]
+es = [
+  "Ábreme el PDF.",
+  "Quiero ver el PDF.",
+  "¿Me enseñas cómo ha quedado el PDF?",
+  "muéstrame el pdf",
+  "Ponme el PDF en pantalla, por favor.",
+  "A ver el PDF que has hecho.",
+  "abre el pdf",
+  "¿Puedo ver el PDF? Quiero verlo como PDF, no como texto.",
+  "Enséñame el PDF de la presentación.",
+  "quiero verlo en pdf",
+  "muestrame el pfd",
+  "Abre el PDF del ciclo del agua para verlo.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/*.pdf",
+]
+trajectory = [
+  "called osyr documents|slides show",
+  "not called shell",
+]

@@ -1159,6 +1159,7 @@ def photo_state(run, line):
       photo <glob> gps | no gps                                   whether its Exif has a GPS position
       photo <glob> gray | color                                   no colour left in it (or some)
       photo <glob> brighter|darker than <glob2>                   its mean light against another photo's
+      photo <glob> redder than <glob2>                           more of it clearly red than of another photo
       photo <glob> unchanged                                      the same bytes as at the start
       no photo <glob>                                             none by that name
     <glob> is a path under Pictures ('*' for any part: '*/IMG_0501-edited.*'); with several, any one that holds."""
@@ -1215,6 +1216,19 @@ def photo_state(run, line):
             rgb = img.convert("RGB").resize((64, 64))
             spread = max(max(px) - min(px) for px in rgb.getdata())
             if (spread <= 24) == (what == "gray"):
+                return True
+        elif re.fullmatch(r"redder than \S+", what):
+            # (a red caption: run of 8 Dec 2026. The share of clearly red pixels, against the photo it came from)
+            other = found(what.split()[2], "before") or found(what.split()[2])
+            img = picture_pixels(body)
+            ref = picture_pixels(data(other[0][1])) if other else None
+            if img is None or ref is None:
+                continue
+
+            def red(x):
+                px = list(x.convert("RGB").getdata())
+                return sum(1 for r, g, b in px if r > 170 and g < 90 and b < 90) / max(1, len(px))
+            if red(img) > red(ref) + 0.002:
                 return True
         elif re.fullmatch(r"(brighter|darker) than \S+", what):
             other = found(what.split()[2])

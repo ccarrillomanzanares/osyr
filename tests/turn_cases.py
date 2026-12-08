@@ -91,6 +91,66 @@ def main():
     messages, out, used = run([("", [shell("ls")]), ("It has a.txt.", [])])
     check("answer-after-tool", used == 2 and "stopped" not in out and messages[-1]["content"] == "It has a.txt.", out)
 
+    # Ctrl+C while the model writes (run of 8 Dec 2026): before any step, the question is taken back; after a
+    # step, the step stays in the conversation with a note, so that the next question is read with it
+    def interrupted_at(n):
+        def model(k):
+            if k == n:
+                raise KeyboardInterrupt
+            return ("", [shell("ls")]) if k == 1 else ("done", [])
+        return model
+    messages, out, used = run(interrupted_at(1))
+    check("ctrl-c-before-steps-takes-back", [m["role"] for m in messages] == ["system"] and "[interrupted]" in out,
+          f"{messages} {out}")
+    messages, out, used = run(interrupted_at(2))
+    check("ctrl-c-after-steps-keeps-them", [m["role"] for m in messages] == ["system", "user", "assistant", "tool",
+                                                                           "assistant"]
+          and "interrupted me" in messages[-1]["content"] and "steps done stay" in out, f"{messages} {out}")
+    with open(os.path.join(HOME, ".local", "state", "osyr", "chat.log")) as f:
+        events = [json.loads(line) for line in f if '"interrupted"' in line]
+    check("ctrl-c-traced", [e.get("kept") for e in events][-2:] == [False, True], events)
+
+    # Ctrl+C while the second of three calls runs (review of 8 Dec 2026: it left turn() and ended the chat with
+    # a traceback): the first result stays, the second and third say INTERRUPTED, and the turn ends kept
+    real_run_tool, ran = chat.AGENT.run_tool, []
+
+    def run_tool(c, sess):
+        ran.append(c)
+        if len(ran) == 2:
+            raise KeyboardInterrupt
+        return real_run_tool(c, sess)
+    chat.AGENT.run_tool = run_tool
+    try:
+        messages, out, used = run([("", [shell("ls"), shell("ls -a"), shell("ls -l")]), ("done", [])])
+    finally:
+        chat.AGENT.run_tool = real_run_tool
+    tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+    check("ctrl-c-in-a-tool-keeps-the-first", len(ran) == 2 and used == 1 and len(tools) == 3 and tools[0].get("ok")
+          and [t.get("code") for t in tools[1:]] == ["INTERRUPTED", "INTERRUPTED"]
+          and "interrupted me" in messages[-1]["content"], f"{tools} {out}")
+    ids = [c["id"] for c in messages[2]["tool_calls"]]
+    check("ctrl-c-in-a-tool-every-call-answered", [m["tool_call_id"] for m in messages if m["role"] == "tool"] == ids,
+          messages)
+
+    # Ctrl+C while older turns are forgotten to make room: no traceback, the question is taken back
+    def trim_interrupted(messages, force=False):
+        raise KeyboardInterrupt
+    chat.AGENT.complete = lambda messages, sess: ("x", [])
+    sess = types.SimpleNamespace(
+        cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
+        ctx=types.SimpleNamespace(trim=trim_interrupted), wait_warm=lambda: None)
+    messages = [{"role": "system", "content": "test"}, {"role": "user", "content": "old"},
+                {"role": "assistant", "content": "old answer"}]
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            chat.turn(messages, sess, "new")
+        escaped = False
+    except KeyboardInterrupt:
+        escaped = True
+    check("ctrl-c-in-trim", not escaped and [m["content"] for m in messages] == ["test", "old", "old answer"]
+          and "[interrupted]" in out.getvalue(), f"{escaped} {messages} {out.getvalue()}")
+
     # The same read again: the second time it is told so; the third ends the turn
     messages, out, used = run([("", [shell("ls")])])
     tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]

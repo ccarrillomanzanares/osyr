@@ -2320,7 +2320,13 @@ def main():
         sess.follow_active()  # changed from another terminal (osyr ai use / pair): without restarting the chat
         if typed:
             digest_question(sess.provider)  # (a provider switched to since the chat started)
-        turn(messages, sess, text, spoken_lang=lang, heard=heard)
+        try:
+            turn(messages, sess, text, spoken_lang=lang, heard=heard)
+        except KeyboardInterrupt:
+            # The last resort: a Ctrl+C the turn did not catch itself (it keeps what was done) never ends
+            # the chat with a traceback; the conversation stays as it was saved
+            print("\n[interrupted]")
+            AGENT.trace("interrupted", by="key", where="chat")
         sess.follow_active()  # the agent may have switched providers
 
     if TALK is not None:
