@@ -107,6 +107,14 @@ VAULT_FILLED_HINT = ("The password vault filled a password in this session: neve
                      "password.")
 
 
+def browser_reached():
+    """The Falken host's count of calls that reached the browser in this session, or None when it cannot be told."""
+    try:
+        return falkencli.host().browser_reached()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def vault_fills_noted():
     try:
         from ..passwords import onscreen
@@ -895,7 +903,9 @@ class Agent:
             os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
         for _ in range(2):
             t0 = time.monotonic()
+            reached_before = browser_reached()
             res, ran = self.exec_app(args, sess, shown)
+            reached_after = browser_reached()
             self.app_ran = getattr(self, "app_ran", 0.0) + (time.monotonic() - t0)  # (log_app_call: the program's own time)
             if not ran:
                 return res
@@ -916,14 +926,19 @@ class Agent:
             # browser cannot hide (encoded by a hostile page, or passed by it to another site). One place, so that
             # no capability can miss it; a remote model gets such a result only if the person says yes, each time
             # (docs/PASSWORDS-PLAN.md)
-            if application == "browser" and vault_fills_noted():
+            # (the browser reached through another application too: news.open puts the page in its result. Not
+            # known: taken as reached)
+            reached = (application == "browser" or reached_before is None or reached_after is None
+                       or reached_after != reached_before)
+            if reached and vault_fills_noted():
                 if not isinstance(res.get("data"), dict):
                     res["data"] = {}
                 res["data"]["vault_filled"] = True
                 res["hint"] = " ".join(filter(None, [res.get("hint"), VAULT_FILLED_HINT]))
                 if sess and not sess.provider["local"] and not self.ui.ask_yes(
                         "The password vault filled a password in this session: what the browser answers could show "
-                        f"it. Send it to {sess.provider['name']}?"):
+                        f"it{'' if application == 'browser' else f' (through {application})'}. "
+                        f"Send it to {sess.provider['name']}?"):
                     sess.from_app = None
                     return {"ok": False, "code": "USER_DECLINED", "data": {},
                             "hint": "The user did not allow sending what the browser answered (the password vault "

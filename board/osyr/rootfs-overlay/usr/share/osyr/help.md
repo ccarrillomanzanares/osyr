@@ -377,8 +377,8 @@ copying a password is something you do yourself, in a terminal:
 - `osyr passwords show bank` / `osyr passwords copy bank`: see a password (Enter hides it), or copy it for 30
   seconds. Both ask for the master password every time.
 - **Super+P** on a sign-in page: fill your user name and password. Then press the page's sign-in button.
-  After a fill, until you log out, the assistant does not look at the screen while a tab shows that site, and
-  with a remote model it asks you before sending anything the browser answers. `osyr passwords forget-fills`
+  After a fill, until you log out, the assistant does not look at the screen while the browser has any tab
+  open, and with a remote model it asks you before sending anything the browser answers (also through News). `osyr passwords forget-fills`
   ends that sooner.
 - `osyr passwords import passwords.csv`: bring in the passwords your browser exported, or a KeePass `.kdbx` file.
   Delete the CSV afterwards: it holds every password in plain text.

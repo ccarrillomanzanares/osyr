@@ -52,7 +52,11 @@ This holds by construction, not by the model's good will:
    - `show` is showing one (a marker `shown.PID` in the vault's runtime folder while it shows; one whose process
      ended is removed);
    - a window of the vault is open (`prompt.up`, or a window with app id `falken-passwords` in sway's tree);
-   - a tab of the browser shows a page of a site the vault filled a password into in this session, until the tab
+   - the vault filled a password in this session (`filled`) and the browser has any tab running, whatever site
+     it shows: a page can move its tab to another origin with the password encoded. Until the browser closes,
+     the person logs out, or `osyr passwords forget-fills`. A list of tabs that cannot be read counts as a tab
+     running. (Before 9 Dec this was per site, as below; the link's `exposed` stays, but look no longer depends
+     on it.) Per site, as it was: a tab of the browser shows a page of a site the vault filled, until the tab
      leaves that site or closes. The page's DOM cannot prove the password is not drawn (a canvas, a placeholder,
      an image, a frame, what the site stored and shows after a navigation), so the whole site counts. The vault
      writes the site to `filled` (one origin a line) and the link keeps it, both before the page gets the
@@ -204,9 +208,12 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   has the password (the person signed in to it); what is at stake is the assistant, or a remote provider, seeing
   it. So one rule, in one place: **after any fill in this login session, every result of the Falken browser
   carries `vault_filled`**, whatever the tab, the origin or the capability, with a hint never to repeat what could
-  be a password. The agent's core sets it (`run_app`, for the application `browser`), from the vault's list
-  `filled` in `$XDG_RUNTIME_DIR` (so a restart of the browser's link forgets nothing); no capability of the
-  browser can miss it. With a remote provider, the person is asked before any browser result is sent while it is
+  be a password. That includes every result of another application whose call reached the browser (`news.open`
+  opens the story with `browser.open` and puts the page in its result): the Falken host adds a byte to
+  `$XDG_RUNTIME_DIR/falken/browser-reached` for every call to the browser, nested ones included, before it runs,
+  and the core compares its size before and after each call; when it cannot be read, the result is marked. The
+  agent's core sets the mark (`run_app`), from the vault's list `filled` in `$XDG_RUNTIME_DIR` (so a restart of
+  the browser's link forgets nothing); no capability can miss it. With a remote provider, the person is asked before any browser result is sent while it is
   set, every time. It lasts until the person logs out, or clears it with `osyr passwords forget-fills` (their own,
   in a terminal; the assistant cannot run it). The link also reads `filled` when it starts, so `exposed` keeps
   refusing a picture of the screen on a filled site after a restart.
@@ -265,7 +272,7 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   is copied, and JSON parsing, the socket protocol and XML parsing make Python `str` objects. None of those can
   be zeroed. That is the limit, and it is why the process that holds the key is not dumpable, and why every
   `passwords` command starts with `secure.harden(lock_memory=False)` (not dumpable, no core file).
-- **Tests** (`tests/passwords_cases.py`, 222 cases):
+- **Tests** (`tests/passwords_cases.py`, 228 cases):
   - five test secrets go through every path: add, generate, import, show, copy, export, fill;
   - then every file under the state folders is searched for them;
   - so is every file of a bundle `osyr-diag --local` makes.

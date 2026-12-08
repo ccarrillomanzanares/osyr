@@ -79,7 +79,7 @@ def core_cases(check):
                         "print(' '.join(m for m in ('termios', 'readline', 'pty', 'tty', 'getpass', 'curses') "
                         "if m in sys.modules))", LIB], capture_output=True, text=True)
     check("core-imports-without-a-terminal", p.returncode == 0 and p.stdout.strip() == "", p.stdout + p.stderr)
-    from osyr import agent
+    from osyr import agent, falkencli
     apps = agent.Applications("each")
     check("core-builds-the-tools", "notes_add" in apps.tools and "notes_delete" in apps.tools
           and agent.Applications("named").stubs.get("use_notes") == "notes", sorted(apps.tools)[:5])
@@ -155,6 +155,15 @@ def core_cases(check):
     res, ui = vault_page(["yes"], remote)
     check("core-vault-filled-page-sent-after-yes", res.get("ok") and res["data"]["text"] == "the page"
           and res["data"]["vault_filled"] is True, (res, ui.asked))
+    def nested(args, sess, shown):   # (an application whose call reaches the browser, as news.open does)
+        falkencli.host().note_browser_reached()
+        return {"ok": True, "code": "OK", "data": {"page": {"text": "the page"}}}, True
+    ui = FakeUI(["no"])
+    me = agent.Agent(ui, apps)
+    me.exec_app, me.application_allowed = nested, (lambda application, sess: True)
+    res = me.run_app("news", ["news", "open"], me.session(remote))
+    check("core-vault-filled-nested-browser-call-asked", res.get("code") == "USER_DECLINED"
+          and "password vault" in (ui.asked or [""])[0], (res, ui.asked))
     res, ui = vault_page([], remote, "notes")
     check("core-vault-filled-other-app-untouched", res.get("ok") and "vault_filled" not in res["data"]
           and not ui.asked, (res, ui.asked))

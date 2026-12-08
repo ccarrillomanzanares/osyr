@@ -378,13 +378,15 @@ a one-time code or a card number:
   assistant's keyboard tool does not type into. The password goes from the vault to the page's extension through
   the browser link's private socket, and never through the assistant.
 - The assistant does not look at the screen (the look tool, `osyr ai look`, `osyr ui screenshot`) while a
-  password may be on it: shown in a terminal, in the vault's window, or while any tab shows the site the vault
-  filled (until the tab leaves it or the browser closes; when unsure, it does not look).
+  password may be on it: shown in a terminal, in the vault's window, or, after a fill, while the browser has
+  any tab open (until it closes, the person logs out or runs `osyr passwords forget-fills`; when unsure, it
+  does not look).
 - A plain copy of a filled password that a page makes, whole or a piece of 4 characters or more, is replaced by
   `[hidden]` in what the browser tells the assistant. Only plain copies: a hostile page of the filled site can
   still write the password encoded (reversed, base64...) for the assistant to read. The site already has it;
   what is at stake is the assistant, or a remote provider, seeing it. So after any fill, until logout (or
-  `osyr passwords forget-fills`), every result of the browser is marked, and a remote provider gets one only
+  `osyr passwords forget-fills`), every result of the browser is marked (also an application's that reached
+  the browser, such as News), and a remote provider gets one only
   after the person says yes, each time. A local model can still read a password the site writes back encoded.
 - Export is encrypted (KeePass or age) unless the person asks for plain text and confirms.
 - A test sends five test secrets through every path, then searches every log a problem report collects, and a

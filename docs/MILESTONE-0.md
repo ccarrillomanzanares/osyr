@@ -1096,7 +1096,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 ## Passwords: the person's vault (8 Dec 2026)
 
 - **Asked by Carlos** (8 Dec), security-critical: a password manager for OSYR and Falken where the assistant never
-  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`8fafdc8`,
+  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`d4f6d92`,
   `browser.autofill`); neither merged.
 - **Built**: see [PASSWORDS-PLAN.md](PASSWORDS-PLAN.md).
   - The vault is an age file (scrypt and ChaCha20-Poly1305 on OpenSSL's libcrypto, no new package).
@@ -1126,9 +1126,12 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **Third check** (9 Dec): one rule in one place: after any fill in the session, every browser result carries
   `vault_filled` (agent core `run_app`, from the vault's `filled`), and a remote model gets it only after a yes;
   the link reads `filled` at start; new person-only `osyr passwords forget-fills`.
+- **Fourth check** (9 Dec): a result is marked whenever its call reached the browser, nested ones too (the
+  Falken host counts browser calls in `browser-reached`; news.open); after a fill, look refuses while the browser
+  has any tab.
 - **Trace**: `~/.local/state/osyr/passwords.log` (fixed words only; never sent by the report).
 - **Tests**:
-  - `tests/passwords_cases.py` (222): RFC vectors, an age reader and writer made apart with `cryptography`, the
+  - `tests/passwords_cases.py` (228): RFC vectors, an age reader and writer made apart with `cryptography`, the
     daemon, the terminal-only commands on a pty, an end-to-end fill through Falken's real link and the stand-in
     page, and test secrets searched for in every state file and in an `osyr-diag --local` bundle.
   - `tests/passwords_kdbx_cases.py`: KeePass, against an encoder and decoder made apart.

@@ -880,7 +880,7 @@ def browser_results(calls, local=True, answers=()):
         me.application_allowed = lambda application, sess: True
         sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"} if local else
                           {"local": False, "name": "Claude", "url": "https://api.example/v1"})
-        out.append((me.run_app("browser", list(args), sess), ui.asked))
+        out.append((me.run_app(args[0], list(args), sess), ui.asked))
     return out
 
 
@@ -956,10 +956,18 @@ def fill_cases():
     check("the chat's look tool says why, without the password", r.get("code") == "LOOK_PASSWORD_ON_SCREEN"
           and SECRETS[2] not in json.dumps(r), r)
     host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
-    check("once the tab leaves the filled site, look may look again", onscreen.reason() is None, onscreen.reason())
+    check("after a fill, look does not look while the browser has any tab, on any site (a page can move its tab "
+          "with the password)", onscreen.reason() == "browser", onscreen.reason())
     host.call("browser.open", {"target": "https://shop.example/"}, None, request="test")
     check("back on any page of the site, it does not", onscreen.reason() == "browser", onscreen.reason())
     tabs_file = os.path.join(RUN, "falken", "browser", "tabs.json")
+    kept = open(tabs_file).read()
+    with open(tabs_file, "w") as fh:
+        fh.write("{not json")
+    check("a list of tabs that cannot be read counts as a tab running", onscreen.reason() == "browser",
+          onscreen.reason())
+    with open(tabs_file, "w") as fh:
+        fh.write(kept)
     link_sock = os.path.join(RUN, "falken", "browser", "control.sock")
     host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
     os.rename(link_sock, link_sock + ".away")
@@ -982,6 +990,21 @@ def fill_cases():
           and len(asked) == 1 and "password vault" in asked[0], got)
     got = browser_results([["browser", "tabs"]], local=False, answers=["yes"])
     check("... sent after a yes", got[0][0].get("ok") and got[0][0]["data"].get("vault_filled"), got)
+    # news.open opens the story with browser.open and puts the page in its own result: marked too
+    news_state = os.path.join(os.environ["FALKEN_STATE"], "news")
+    os.makedirs(news_state, mode=0o700, exist_ok=True)
+    with open(os.path.join(news_state, "last.json"), "w") as fh:
+        json.dump({"items": [{"n": 1, "title": "A story", "source": "Search", "source_key": "search",
+                              "link": "https://duckduckgo.com/", "site": ["duckduckgo.com"]}]}, fh)
+    got = browser_results([["news", "open", "--number=1"]], local=True)
+    check("news.open after a fill: its result (with the page) is marked vault_filled",
+          isinstance(got[0][0].get("data"), dict) and got[0][0]["data"].get("vault_filled") is True, got)
+    got = browser_results([["news", "open", "--number=1"]], local=False, answers=["no"])
+    check("... and a remote model is asked first", got[0][0].get("code") == "USER_DECLINED"
+          and any("password vault" in q for q in got[0][1]), got)
+    got = browser_results([["notes", "list"]], local=False, answers=["yes"])
+    check("an application that does not reach the browser is not marked", "vault_filled" not in json.dumps(got)
+          and not any("password vault" in q for q in got[0][1]), got)
     host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
     # the person pressed Esc
     prompt_answers("cancel")
@@ -1065,6 +1088,14 @@ def fill_cases():
                     pass
     except (OSError, ValueError):
         pass
+    from osyr.passwords import onscreen
+    with open(os.path.join(RUN, "osyr", "passwords", "filled"), "a") as fh:
+        fh.write('"https://shop.example"\n')
+    end = time.time() + 10
+    while time.time() < end and onscreen.reason() is not None:
+        time.sleep(0.2)
+    check("with a fill noted and every tab closed, look may look", onscreen.reason() is None, onscreen.reason())
+    os.unlink(os.path.join(RUN, "osyr", "passwords", "filled"))
 
 
 def extension_cases():

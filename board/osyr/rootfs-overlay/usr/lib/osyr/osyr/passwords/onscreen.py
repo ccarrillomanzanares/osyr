@@ -5,11 +5,10 @@ The screen may hold a password while:
 - `osyr passwords show` shows one in a terminal (a marker shown.PID in the vault's runtime folder, there while it
   shows; one whose process has ended is not counted),
 - a window of the vault (app id falken-passwords: its key prompt, `fill --window`) is open, or its prompt is up,
-- a tab of the browser shows a page of a site the vault filled a password into in this session (the list
-  "filled", written before the page gets the password): until the tab leaves that site or closes. The page's DOM
-  cannot prove the password is not drawn (a canvas, an image, a frame), so the whole site counts. Fails closed: a
-  tab with no page linked, a page that does not answer, or a browser's link that cannot be reached while tabs
-  run, count as showing it.
+- the vault filled a password in this session (the list "filled", written before the page gets the password)
+  and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
+  and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
+  `osyr passwords forget-fills`. Fails closed: a list of tabs that cannot be read counts as a tab running.
 
 reason() gives None, or a short word for why; the caller refuses then. Cheap when nothing was ever filled.
 """
@@ -80,43 +79,32 @@ def vault_window():
     return False
 
 
-def live_tabs(b):
-    """The tabs tabs.json lists whose process still runs (its start time too, when the list has it)."""
-    from .daemon import start_time
+def browser_open():
+    """Whether the Falken browser has a tab running: True also when that cannot be told (its folder is not a
+    private one of this user's, or its list of tabs cannot be read). False only when there is no browser folder,
+    no list, or every tab in it has ended."""
+    from .daemon import Browser, start_time
+    b = Browser()
+    if not os.path.lexists(b.dir) and not os.path.lexists(os.path.dirname(b.dir)):
+        return False   # the browser never ran in this session
+    if not b.private():
+        return True
+    path = os.path.join(b.dir, "tabs.json")
+    if not os.path.lexists(path):
+        return False
     try:
-        with open(os.path.join(b.dir, "tabs.json"), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             st = json.load(fh)
     except (OSError, ValueError):
-        return []
-    out = []
-    for t in (st.get("tabs") or []) if isinstance(st, dict) else []:
-        if not isinstance(t, dict) or isinstance(t.get("pid"), bool) or not isinstance(t.get("pid"), int):
-            continue
-        if not alive(t["pid"]):
-            continue
-        if t.get("start") is not None and start_time(t["pid"]) not in (None, t.get("start")):
-            continue
-        out.append(t.get("id"))
-    return out
-
-
-def browser_shows_filled_site(origins):
-    """After a fill: whether a tab may show a page of a site the vault filled. The DOM cannot prove a password is
-    not drawn (a canvas, an image, a frame, what the site stored and shows after a navigation), so the whole
-    site counts, until the tab leaves it or closes. The browser's link answers ("exposed"); it fails closed: a tab
-    with no page linked, a page that does not answer, or a link that cannot be reached while tabs run, count as
-    showing it."""
-    from .daemon import Browser, Refused
-    b = Browser()
-    if not b.private():
-        return False   # (no browser folder: no browser)
-    if not live_tabs(b):
-        return False   # the browser is closed
-    try:
-        r = b.request({"op": "exposed", "origins": origins}, timeout=15)
-    except Refused:
         return True
-    return r.get("exposed") is not False
+    if not isinstance(st, dict) or not isinstance(st.get("tabs") or [], list):
+        return True
+    for t in st.get("tabs") or []:
+        if not isinstance(t, dict) or isinstance(t.get("pid"), bool) or not isinstance(t.get("pid"), int):
+            return True
+        if alive(t["pid"]) and (t.get("start") is None or start_time(t["pid"]) in (None, t.get("start"))):
+            return True
+    return False
 
 
 def fills_noted():
@@ -144,8 +132,7 @@ def reason():
         return "show"
     if vault_window():
         return "window"
-    from .daemon import filled_origins
-    if os.path.exists(os.path.join(d, "filled")) and browser_shows_filled_site(filled_origins()):
+    if fills_noted() and browser_open():
         return "browser"
     return None
 
@@ -153,7 +140,7 @@ def reason():
 TEXT = {"prompt": "a window of the password vault is open",
         "show": "a password is shown in a terminal (osyr passwords show)",
         "window": "a window of the password vault is open",
-        "browser": "the browser shows a site the password vault filled a password into"}
+        "browser": "the password vault filled a password in this session and the browser is open"}
 
 
 def why(code):
