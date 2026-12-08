@@ -848,7 +848,7 @@ class Agent:
         elif not args or args[0] not in {v[0] for v in self.apps.tools.values()}:
             res = {"ok": False, "code": "USAGE", "data": {"error": f"no application {args[0] if args else ''}"}}
         else:
-            self.app_stderr = ""
+            self.app_stderr, self.app_ran = "", 0.0
             res = self.run_app(args[0], args, sess, text, shown)
             self.log_app_call(args[0], args, res, time.monotonic() - start, getattr(self, "app_stderr", ""))
         if isinstance(res, dict) and res.get("hint"):
@@ -881,7 +881,9 @@ class Agent:
         if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
             os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
         for _ in range(2):
+            t0 = time.monotonic()
             res, ran = self.exec_app(args, sess, shown)
+            self.app_ran = getattr(self, "app_ran", 0.0) + (time.monotonic() - t0)  # (log_app_call: the program's own time)
             if not ran:
                 return res
             if sess:
@@ -938,15 +940,22 @@ class Agent:
 
     def log_app_call(self, app, args, res, seconds, stderr=""):
         """A call to a Falken application, in apps.log (osyr-diag sends it): the application, the
-        capability, the result code and the seconds it took (the person's answer to a question
-        included); never the arguments or any text (appsdiag.record)."""
+        capability, the result code and the seconds the program took; the rest of the call's time (the
+        person's answer to a question, or anything else outside the program) apart, as "waited";
+        never the arguments or any text (appsdiag.record). (8 Dec 2026: one sheets.new counted 4199 s
+        with no way to tell where they went.)"""
         from .. import appsdiag
+        ran = getattr(self, "app_ran", None)
+        self.app_ran = None
+        waited = 0.0
+        if ran is not None and 0 <= ran <= seconds:
+            seconds, waited = ran, seconds - ran
         words = words_of([a for a in args if a not in ("osyr", "--json")])
         capability = words[1] if len(words) > 1 else "help"
         known = {"undo", "hide", "help"} | {t["name"] for i in falkencli.described() if i["name"] == app
                                             for t in i["tools"]}
         code = res.get("code") if isinstance(res, dict) else None
-        appsdiag.record(app, capability, code, seconds, stderr, known)
+        appsdiag.record(app, capability, code, seconds, stderr, known, waited=waited)
 
     def remember(self, args, sess):
         """The remember tool where there is no osyr command (the laptop runs 'osyr memory add'): the

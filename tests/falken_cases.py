@@ -808,6 +808,27 @@ def main():
         check(f"confirm-never-reaches-the-model-{answer}", len(asked) == 1 and tools and not any(
             t.get("confirm") or t.get("code") == "CONFIRM_REQUIRED" or "--confirm" in json.dumps(t) for t in tools),
             (tools, asked))
+    # The time a call waits for the person's answer is kept apart from the program's own (8 Dec 2026
+    # report: a sheets.new counted 4199 s in apps.log and the summary's "slowest" could not say whose)
+    osyr("notes", "create", "slow answer")
+    real_ask = chat.ask_yes
+    chat.ask_yes = lambda question: (time.sleep(1.6), True)[1]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = chat.run_osyr_args(["notes", "delete", "slow answer"],
+                                   types.SimpleNamespace(provider={"local": True, "name": "local"}))
+    finally:
+        chat.ask_yes = real_ask
+    from osyr import appsdiag
+    with open(appsdiag.log_path()) as fh:
+        last = json.loads(fh.readlines()[-1])
+    check("apps-log-keeps-the-wait-apart", r.get("ok") and last["capability"] == "delete" and last.get("waited", 0) >= 1.5
+          and last["seconds"] < last["waited"] + 60 and note("slow-answer") is None, (r, last))
+    with contextlib.redirect_stdout(io.StringIO()):
+        chat.run_osyr_args(["notes", "show", "nothing-here"], types.SimpleNamespace(provider={"local": True, "name": "local"}))
+    with open(appsdiag.log_path()) as fh:
+        last = json.loads(fh.readlines()[-1])
+    check("apps-log-no-wait-no-field", last["capability"] == "show" and "waited" not in last, last)
     real = chat.run_osyr_args
     chat.run_osyr_args = lambda args, sess=None, text=None: {
         "ok": False, "code": "CONFIRM_REQUIRED", "data": {"will": "x"}, "confirm": "tok123",

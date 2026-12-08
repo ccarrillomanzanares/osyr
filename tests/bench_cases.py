@@ -1206,7 +1206,7 @@ def slides(tmp):
     os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
         fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
-        check("slides-wordings-ten-families-of-twelve", len(fams) == 10 and all(  # (+ show and chart, 8 Dec)
+        check("slides-wordings-twelve-families-of-twelve", len(fams) == 12 and all(  # (+ show and chart, chart-new, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
         v = families.variants(fams["slides-change-en"], 12)[0]
         driver.setup(v)
@@ -1263,6 +1263,21 @@ def slides(tmp):
         check("slides-chart-family-state-passes", not failed, failed)
         check("state not 'slides water has chart'", verify.state(verify.Run({"expect": {}}, result(
             [{"role": "user", "content": "x"}], before, after)), "slides water has chart") is False)
+        # A new presentation with the chart of a two-word sheet, written as a link writes it (8 Dec 2026 report)
+        for fid, written in (("slides-chart-new-en", "sheets://Monthly%20sales/chart"),
+                             ("slides-chart-new-es", "sheets://Ventas%20mensuales/chart")):
+            v = families.variants(fams[fid], 12)[0]
+            driver.setup(v)
+            before = {"now": time.time(), "home": driver.tree(home)}
+            title = "Sales by month" if fid.endswith("en") else "Ventas del año"
+            r = app.new(title, slides="## " + title + "\n![](" + written + ")\n- 1\n## Next\n- 2")
+            check(f"{fid}-escaped-name-found", r.ok, r.as_dict())
+            after = {"now": time.time(), "home": driver.tree(home)}
+            done = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, after))
+            failed = [line for line in v["expect"]["state"] if verify.state(done, line) is not True]
+            check(f"{fid}-family-state-passes", not failed, failed)
+            start = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, before))
+            check(f"{fid}-not-at-the-start", verify.state(start, v["expect"]["state"][0]) is False)
         # A sheet's PDF with its chart: drawn by Sheets, the stand-in box never asked
         pdf_family = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
                           if f["id"] == "sheets-pdf-en")

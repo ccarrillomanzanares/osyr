@@ -7,6 +7,8 @@
 - New Diagrams application: ask for a flowchart, an org chart, a mind map, a timeline, a system infrastructure diagram (servers, databases, firewalls, networks and zones, with protocols and ports), a C4 diagram (context, containers, components) or a UML diagram (classes, sequence, use cases, states, activity, components and deployment). The assistant lays it out, shows it and exports it to PDF, PNG or SVG. Files are saved in draw.io format, so draw.io opens them.
 - Photo editing by asking: crop, straighten, rotate, more light or contrast, black and white, sepia, blur a part, add a caption, make it smaller to send, change the format, remove the location. The original is never changed and every step can be undone.
 - Presentations are shown as real slides on the screen (arrow keys to move), a sheet's chart can be put on a slide, and PDFs of presentations and sheets are made without LibreOffice.
+### fixes
+- The problem report keeps the time an application took apart from the time it waited for your answer, so a slow application stands out.
 
 ## v0.44.0 — 2026-12-08
 ### changes

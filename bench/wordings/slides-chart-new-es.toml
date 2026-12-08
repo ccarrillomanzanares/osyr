@@ -1,0 +1,39 @@
+id = "slides-chart-new-es"
+category = "write"
+level = 2
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a new presentation that carries the chart of a sheet whose name has two words
+# (8 Dec 2026 report: the model wrote the picture as 'sheets://Ventas%20mensuales/chart', as a link writes a space,
+# and slides.new answered NOT_FOUND; Falken now reads the escapes). The sheet stays as it was.
+[setup]
+sheets = [
+  { title = "Ventas mensuales", columns = "Mes, Ventas", rows = "Enero | 1024\nFebrero | 2456\nMarzo | 2938\nAbril | 10234\nMayo | 2423", chart = "bar" },
+]
+
+[[turns]]
+es = [
+  "Hazme una presentación sobre las ventas mensuales con el gráfico de la hoja Ventas mensuales.",
+  "Crea unas diapositivas de las ventas del año que lleven el gráfico de mi hoja Ventas mensuales.",
+  "¿Puedes preparar una presentación de ventas con el gráfico de barras de la hoja Ventas mensuales?",
+  "Quiero una presentación nueva sobre las ventas, con el gráfico de Ventas mensuales en una diapositiva.",
+  "Necesito diapositivas para la reunión: las ventas por mes, y pon el gráfico de la hoja Ventas mensuales.",
+  "presentación de ventas con el gráfico de ventas mensuales",
+  "¿Me haces tres o cuatro diapositivas de las ventas con el gráfico que hice en Ventas mensuales?",
+  "Prepara una presentación de resultados de ventas e incluye el gráfico de la hoja Ventas mensuales.",
+  "Haz una presentación sobre cómo fueron las ventas y mete el gráfico de Ventas mensuales.",
+  "Me gustaría una presentación de las ventas de este año, con el gráfico de barras de mi hoja de ventas mensuales.",
+  "unas diapos de ventas con la gráfica de ventas mensuales porfa",
+  "Crea una presentación nueva de ventas. Usa el gráfico de la hoja de cálculo Ventas mensuales.",
+]
+
+[expect]
+state = [
+  "slides ventas has chart",
+  "sheet ventas mensuales chart bar",
+  "sheet ventas mensuales rows 6",
+]
+trajectory = [
+  "called osyr slides new or called osyr slides add",
+]

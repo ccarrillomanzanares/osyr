@@ -74,9 +74,11 @@ def trace(stderr):
     return " > ".join(frames[-6:]) + f" ; {kind or '?'}"
 
 
-def record(app, capability, code, seconds, stderr="", known=None):
+def record(app, capability, code, seconds, stderr="", known=None, waited=0.0):
     """One call of the assistant to an application, in apps.log. `known`: the capabilities the
-    application declares (a word the model wrote that is not one of them is kept as '?')."""
+    application declares (a word the model wrote that is not one of them is kept as '?').
+    seconds: what the program took; waited: the rest of the call (the person's answer to a
+    question), kept apart when it is a second or more, so that the slowest is the program's."""
     if not (isinstance(app, str) and WORD.fullmatch(app)):
         return
     if not (isinstance(capability, str) and WORD.fullmatch(capability)) or \
@@ -85,6 +87,11 @@ def record(app, capability, code, seconds, stderr="", known=None):
     code = code if isinstance(code, str) and CODE.fullmatch(code) else "?"
     entry = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "app": app, "capability": capability, "code": code,
              "seconds": round(float(seconds), 2)}
+    try:
+        if float(waited) >= 1:
+            entry["waited"] = round(float(waited), 1)
+    except (TypeError, ValueError):
+        pass
     t = trace(stderr)
     if t:
         entry["trace"] = t
@@ -319,12 +326,13 @@ def actions(days=14):
         if not isinstance(e, dict) or str(e.get("t", "")) < since:
             continue
         key = (str(e.get("app")), str(e.get("capability")))
-        s = stats.setdefault(key, {"calls": 0, "codes": {}, "max_s": 0.0})
+        s = stats.setdefault(key, {"calls": 0, "codes": {}, "max_s": 0.0, "max_waited": 0.0})
         s["calls"] += 1
         if e.get("code") not in ("OK", None):
             s["codes"][str(e.get("code"))] = s["codes"].get(str(e.get("code")), 0) + 1
         try:
             s["max_s"] = max(s["max_s"], float(e.get("seconds") or 0))
+            s["max_waited"] = max(s["max_waited"], float(e.get("waited") or 0))
         except (TypeError, ValueError):
             pass
         if e.get("trace"):
@@ -740,7 +748,8 @@ def collect(outdir, helper):
         if app in OFFICE and not office_done:
             office_done = True
             for k, v in converter().items():
-                lines.append(f"  {k}: {v}  (LibreOffice for documents, sheets and slides)")
+                lines.append(f"  {k}: {v}  (LibreOffice: documents' PDF, Word, Excel and PowerPoint copies, "
+                             "and PDFs of slides not made here; sheets and slides made here need none for a PDF)")
         mine = {cap: s for (a, cap), s in stats.items() if a == app}
         if mine:
             calls = sum(s["calls"] for s in mine.values())
@@ -748,7 +757,10 @@ def collect(outdir, helper):
             lines.append(f"  assistant calls (14 days): {calls}, not OK: {failed}")
             for cap, s in sorted(mine.items()):
                 codes = ", ".join(f"{c} x{n}" for c, n in sorted(s["codes"].items()))
-                lines.append(f"    {cap}: {s['calls']} call(s), slowest {s['max_s']:.1f} s" + (f"; {codes}" if codes else ""))
+                waited = s.get("max_waited") or 0
+                lines.append(f"    {cap}: {s['calls']} call(s), slowest {s['max_s']:.1f} s"
+                             + (f" (plus up to {waited:.0f} s outside the program, such as waiting for the person's answer)"
+                                if waited >= 1 else "") + (f"; {codes}" if codes else ""))
     errors += program_errors()
     with open(os.path.join(outdir, "errors.txt"), "w") as f:
         f.write("Application errors: where in the code (file:line function) and the kind of error; never its message.\n")

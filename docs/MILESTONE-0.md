@@ -1108,3 +1108,21 @@ The first release of a review of the whole tree, file by file (404 tracked files
   `tests/falken_cases.py` (eleven applications), `tests/bench_cases.py` (the `news` checks: the right action passes
   each family, a wrong one fails). Twenty-six wordings families `news-*` (13 requests, es and en, `setup.news` with
   the stand-in sites), not yet run on a model.
+
+## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
+
+- **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four
+  `APP_ERROR` (36 s, "did not answer in time") were the big first mailbox that v0.44.0 already bounds: its first call
+  answered in 16 s and the copy in the background finished (609 s, `complete=yes`). `NO_ACCOUNT` x2 were on 7 Dec,
+  before the account was set. Sheets' `NOT_CONVERTED` and Slides' `CONVERT_NOT_INSTALLED` (PDF) were v0.43.0
+  needing LibreOffice; v0.45.0 draws both PDFs itself (checked on the same case: a two-word sheet with a bar chart,
+  and a deck made by `slides.new` with that chart).
+- **Slides' `NOT_FOUND`**: the model wrote the chart as `![](sheets://Valores%20mensuales/chart)`, as a link writes a
+  space. Falken `28a48b1`: a picture's name that names nothing as it is is tried once more with its %-escapes read.
+  Bench families `slides-chart-new-es`/`-en` (a new deck with a two-word sheet's chart).
+- **`sheets.new` slowest 4199 s**: apps.log counted the whole call, and the chat's own steps around the program
+  (questions to the person) with it, so where the 70 minutes went cannot be told from the report (the program itself
+  is cut at 180 s). apps.log now keeps the program's time in `seconds` and the rest in `waited`; the summary shows
+  both. A next report says whether it was the program or the wait.
+- **Tests**: Falken `test_office_render` (`test_a_name_written_as_in_a_link`); `tests/falken_cases.py`
+  (`apps-log-keeps-the-wait-apart`), `tests/diag_cases.py` (`apps-summary-wait-apart`), `tests/bench_cases.py`.
