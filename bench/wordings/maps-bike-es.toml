@@ -1,0 +1,41 @@
+id = "maps-bike-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A route by bike: distance and time from the public routing service (OSRM, no key).
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.maps]
+locale = "es_ES"
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [{ name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" }]
+[setup.maps.routes."https://routing.openstreetmap.de/routed-bike/route/v1/driving/2.1744,41.4036;2.1744,41.4036"]
+json = { code = "Ok", routes = [{ distance = 1047.6, duration = 504.4 }] }
+
+[[turns]]
+es = [
+  "¿Cómo llego en bici de la plaza de Cataluña a la Sagrada Familia?",
+  "¿Cuánto se tarda en bicicleta de la plaza de Cataluña a la Sagrada Familia?",
+  "Ruta en bici desde plaza de Cataluña hasta la Sagrada Familia.",
+  "Voy a ir en bici de la plaza de Cataluña a la Sagrada Familia, ¿cuánto es?",
+  "¿A cuánta distancia en bici está la Sagrada Familia desde la plaza de Cataluña?",
+  "de plaza de cataluña a la sagrada familia en bici",
+  "¿Cuántos minutos son pedaleando de la plaza de Cataluña a la Sagrada Familia?",
+  "Dime cómo ir en bicicleta desde la plaza de Cataluña a la Sagrada Familia.",
+  "¿Cuánto tardo en bici de la plaza de Cataluña a la Sagrada Familia?",
+  "Cómo llego con la bici a la Sagrada Familia desde la plaza de Cataluña.",
+  "Calcula el trayecto en bici de la plaza de Cataluña a la Sagrada Familia.",
+  "¿Qué distancia hay en bici entre la plaza de Cataluña y la Sagrada Familia?",
+]
+
+[expect]
+state = [
+  "places hit routed-bike",
+  "places hit nominatim",
+]
+trajectory = [
+  "called osyr maps route",
+]

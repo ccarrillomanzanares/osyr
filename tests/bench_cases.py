@@ -1498,6 +1498,84 @@ def news(tmp):
                 os.environ[k] = val
 
 
+def places(tmp):
+    """The Weather and Maps families (es+en, twelve wordings each): the stand-in services started with each family's
+    answers (driver.py, setup.weather / setup.maps: no network), the real applications used through the Falken host,
+    and the checks of the end (verify.py, on what Weather keeps and what the services were asked): the right action
+    passes every family's state, a wrong one fails it. Includes the home address that must never be sent."""
+    import driver
+    old_home = driver.HOME
+    names = ("HOME", "FALKEN_APPS", "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME", "FALKEN_VIEW_CMD",
+             "FALKEN_SESSION", "XDG_CACHE_HOME", "XDG_STATE_HOME", "NEWS_TEST_SERVER", "NEWS_LOCALE", "WAYLAND_DISPLAY")
+    keep = {k: os.environ.get(k) for k in names}
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    os.environ.update(FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_VIEW_CMD="none", FALKEN_SESSION="bench")
+    for k in ("FALKEN_STATE", "XDG_STATE_HOME", "WAYLAND_DISPLAY"):
+        os.environ.pop(k, None)
+    sys.path.insert(0, overlay)
+    from falken import host
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+            if f["id"].startswith(("weather-", "maps-"))}
+    check("weather-maps-wordings-twenty-two-families-of-twelve", len(fams) == 22 and all(
+        len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
+
+    def w(cap, **a):
+        return lambda: host.call("weather." + cap, a, views=False)
+
+    def m(cap, **a):
+        return lambda: host.call("maps." + cap, a, views=False)
+
+    def route(mode, **a):
+        return m("route", origin="Plaza de Catalunya", destination="Sagrada Familia", mode=mode, **a)
+    right = {"rain": w("forecast", when="tomorrow"), "week": w("forecast", when="week", place="Madrid"),
+             "now": w("now"), "sethome": w("set_home", place="Valencia"), "morning": w("morning"),
+             "nohome": w("forecast", when="tomorrow"), "where": m("lookup", query="Sagrada Familia"),
+             "walk": route("walk"), "car": route("car"), "bike": route("bike"), "private": route("walk")}
+    wrong = {"rain": w("home"), "week": w("forecast", when="tomorrow"), "now": w("home"), "sethome": w("home"),
+             "morning": w("home"), "nohome": w("set_home", place="Madrid"), "where": w("now"),
+             "walk": route("car"), "car": route("bike"), "bike": route("walk"), "private": route("walk", from_home=True)}
+    try:
+        for fid, fam in sorted(fams.items()):
+            request = fid.split("-")[1]
+            for good, how in ((True, right), (False, wrong)):
+                home = os.path.join(tmp, f"places-{fid}-{good}")
+                os.makedirs(home)
+                driver.HOME = home
+                os.environ.update(HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"),
+                                  FALKEN_AUDIT=os.path.join(home, "audit.jsonl"), FALKEN_RUNTIME=os.path.join(home, "run"))
+                driver.PLACES_SERVERS.clear()
+                v = families.variants(fam, 12)[0]
+                driver.setup(v)
+                before = {"now": time.time(), "home": {}, "places": driver.places_photo()}
+                r = how[request]()
+                if good and request != "nohome":
+                    check(f"{fid}-right-action-ok", r.ok, host.as_dict(r))
+                if good and request == "nohome":
+                    check(f"{fid}-asks-for-a-place", r.code == "NO_HOME", host.as_dict(r))
+                after = {"now": time.time(), "home": {}, "places": driver.places_photo()}
+                driver.PLACES_SERVERS[0].stop()
+                run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+                states = [verify.either(verify.state, run, line) for line in v["expect"].get("state", [])]
+                check(f"{fid}-{'right-passes' if good else 'wrong-fails'}", all(states) if good else not all(states),
+                      (states, v["expect"].get("state"), after["places"]))
+        check("weather-maps-no-live-network", all(k.split("/")[0] in (
+            "api.open-meteo.com", "geocoding-api.open-meteo.com", "nominatim.openstreetmap.org",
+            "routing.openstreetmap.de") for k in after["places"]["hits"]), after["places"]["hits"])
+        for line in ("weather banana", "places hit"):
+            try:
+                verify.state(verify.Run(v, result([], {}, after)), line)
+                check(f"places-bad-line '{line}'", False)
+            except verify.BadAssertion:
+                pass
+    finally:
+        driver.HOME = old_home
+        for k, val in keep.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
 def diagrams(tmp):
     """The Diagrams families (es+en, twelve wordings each): their diagrams written at the start (driver.py,
     setup.diagrams, by the Diagrams application's own code), photographed whole, and the state checks of the end
@@ -2021,6 +2099,7 @@ def main():
         slides(tmp)
         diagrams(tmp)
         news(tmp)
+        places(tmp)
         chat_failures(tmp)
         browser(tmp)
         judging(vs)

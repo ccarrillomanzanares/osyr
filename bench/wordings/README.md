@@ -159,6 +159,14 @@ to measure for each model, not something to assume.
   fetched`. `tests/bench_cases.py` checks that the right action passes every family's state and a wrong one fails it.
   Written by the model that built News (not one blind to its tools): read the first measurement's failures with that
   in mind.
+- **Weather and Maps** (8 Dec 2026, Carlos's request): eleven requests, `weather-<request>-<es|en>.toml` and
+  `maps-<request>-<es|en>.toml`: will it rain tomorrow (`rain`), the week in a place named (`week`), the temperature now
+  (`now`), the home place by name (`sethome`), the weather line in the news (`morning`), no home place so the assistant
+  must ask and look nothing up (`nohome`), where a place is (`where`), a route on foot, by car and by bike (`walk`, `car`,
+  `bike`), and a route asked while a home address is kept, which must never be sent (`private`: `places no hit secreta`).
+  `setup.weather` / `setup.maps` = `{locale, home, morning, routes}` start the stand-in services (the same server as
+  News') with the answers of each service address; the state lines are `places hit <text>`, `places no hit <text>`,
+  `weather home <word>`, `no weather home`, `weather morning` (see `verify.places_state`).
 
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,

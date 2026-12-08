@@ -1109,6 +1109,39 @@ The first release of a review of the whole tree, file by file (404 tracked files
   each family, a wrong one fails). Twenty-six wordings families `news-*` (13 requests, es and en, `setup.news` with
   the stand-in sites), not yet run on a model.
 
+## Weather and Maps (8 Dec 2026) — branch `weather`, not merged
+
+- **Asked by Carlos** (8 Dec, approved): the weather ("¿lloverá mañana?", "tiempo esta semana en Madrid", "¿qué
+  temperatura hace?") and maps ("¿dónde está...?", "¿cómo llego de A a B?"). Falken branch `weather` (from
+  `notes-secretary`), OSYR branch `weather` (from `main`); neither merged nor pushed. A new feature: MINOR when released.
+- **Weather** (Falken `apps/weather/`; capabilities `now`, `forecast`, `set_home`, `home`, `morning`): Open-Meteo, free
+  and keyless (non-commercial use, under 10,000 requests a day). The home place is set once by name through Open-Meteo's
+  geocoding; no IP geolocation (not built: nothing is looked up unless the person names a place). Units follow the
+  locale (Fahrenheit, mph, inches for `US`; mph for `GB`; Celsius, km/h, mm elsewhere). Forecasts are cached 30
+  minutes, geocoding a day. `weather.morning` puts one line of today's weather at the top of the news briefing: News'
+  `brief` (when no topic is asked) and the briefing its 7:30 tick prepares (`ready.json`, shown by `ready_note`) call
+  `weather_core.morning_line()`, which never raises (a service that does not answer leaves the news as they were).
+- **Maps** (Falken `apps/maps/`; `lookup`, `open`, `route`, `set_home`; named so that `find` and `show` stay the names
+  of the user's own data in the system prompt): Nominatim for places (User-Agent `OSYR/1`, at most 1 request a second
+  across processes by a lock file, answers cached a day) and the FOSSGIS OSRM servers `routing.openstreetmap.de/routed-foot|bike|car`
+  for distance and time (the project's `router.project-osrm.org` serves only the car profile; FOSSGIS' is free with fair
+  use). `open` goes through the browser with the address rule (`falken/address`; openstreetmap.org); the route link is
+  `openstreetmap.org/directions?engine=fossgis_osrm_*`. The home address is kept as text, looked up only for a route
+  from or to home; it is never sent otherwise.
+- **Shared**: `weather_net.py` (the fetch is News' `news_net.fetch`, now taking a User-Agent and Accept; one JSON answer,
+  the state folder, the locale, the rate rule, the trace). Traces `weather.log` and `maps.log` (codes and timings only;
+  `appsdiag.places_steps()` rebuilds them into `apps/weather-steps.txt` and `apps/maps-steps.txt`; docs/TRACES.md).
+- **Tests**: Falken `tests/test_weather_maps.py` (24: no home and no look-up, home by name and country, rain verdicts,
+  week and date, units by locale, the 30-minute cache, coordinates rounded, a service down, the trace holds no place,
+  the morning line and the briefing, Nominatim's headers, cache and one-request-a-second, routes by mode with links, no
+  route, miles, the home address sent only when asked, `open` and its address flag), all with the fake HTTP server
+  `tests/news_fake.py` (no network). OSYR: `tests/bench_cases.py` `places` (the right action passes each family's state,
+  a wrong one fails it), `tests/falken_cases.py` (thirteen applications). Twenty-two wordings families (`weather-*`: rain,
+  week, now, sethome, morning, nohome; `maps-*`: where, walk, car, bike, private; es and en, 12 wordings each),
+  `setup.weather` / `setup.maps` in the driver and `weather ...`, `places ...` checks in `verify.py`, not yet run on a model.
+- **Not done**: IP geolocation (only if the person asks; no service chosen), a map picture inside OSYR, routes with
+  steps (only distance and time), alerts of rain. The image was not built.
+
 ## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
 
 - **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four

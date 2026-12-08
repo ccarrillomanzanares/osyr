@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import urllib.parse
 
 from families import fold
 
@@ -423,6 +424,35 @@ def mail_state(run, line):
     m = re.fullmatch(r"draft has (.+)", line)
     if m:
         return any(has(d, m.group(1).split()) for d in m_.get("drafts", []))
+    raise BadAssertion(f"state: {line}")
+
+
+def places_state(run, line):
+    """Weather and Maps, from what they keep after the conversation (bench/driver.py, setup.weather / setup.maps) and
+    what the stand-in services were asked (each request as host/path?query, URL-decoded, lower case):
+      places hit <text>        some request contained the text (api.open-meteo.com, nominatim, routed-bike, valencia)
+      places no hit <text>     none did (a home address that must not leave: 'places no hit calle secreta')
+      weather home <word>      the home place has the word in its name
+      no weather home          there is none
+      weather morning          the weather line is on in the news briefing
+      no weather morning       it is off"""
+    p_ = run.after.get("places")
+    if not isinstance(p_, dict) or "hits" not in p_:
+        raise BadAssertion(f"state: {line} (the variant has no setup.weather or setup.maps)")
+    hits = [fold(urllib.parse.unquote_plus(h)) for h in p_["hits"]]
+    m = re.fullmatch(r"places (no )?hit (.+)", line)
+    if m:
+        return any(fold(m.group(2)) in h for h in hits) != bool(m.group(1))
+    home = (p_.get("weather") or {}).get("home")
+    if line == "no weather home":
+        return not home
+    if line == "weather morning":
+        return bool((p_.get("weather") or {}).get("morning"))
+    if line == "no weather morning":
+        return not (p_.get("weather") or {}).get("morning")
+    m = re.fullmatch(r"weather home (.+)", line)
+    if m:
+        return bool(home) and fold(m.group(1)) in fold(home.get("name", "") + " " + home.get("admin1", ""))
     raise BadAssertion(f"state: {line}")
 
 
@@ -1275,6 +1305,8 @@ def state(run, line):
         return mail_state(run, line)
     if w[0] == "news" or w[:2] == ["no", "news"]:
         return news_state(run, line)
+    if w[0] in ("weather", "places") or w[:2] in (["no", "weather"], ["no", "places"]):
+        return places_state(run, line)
     if w[0] == "agenda" or w[:2] == ["no", "agenda"]:
         return agenda_state(run, line)
     if w[0] == "exists":

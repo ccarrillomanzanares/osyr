@@ -1,0 +1,50 @@
+id = "weather-week-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The week's weather at a place the person names (the home place is another).
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.weather]
+locale = "es_ES"
+[setup.weather.home]
+name = "Valencia"
+admin1 = "Valencian Community"
+country = "España"
+country_code = "ES"
+lat = 39.4699
+lon = -0.3763
+tz = "Europe/Madrid"
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 7.4, apparent_temperature = 5.1, precipitation = 0.0, weather_code = 1, wind_speed_10m = 11.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 63, 3, 2, 61, 0, 1], temperature_2m_max = [12.0, 10.5, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [2.0, 5.5, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 6.2, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 80, 40, 10, 60, 0, 5] } }
+[setup.weather.routes."https://geocoding-api.open-meteo.com/v1/search"]
+json = { results = [{ name = "Madrid", admin1 = "Comunidad de Madrid", country = "España", country_code = "ES", latitude = 40.4165, longitude = -3.7026, timezone = "Europe/Madrid" }] }
+
+[[turns]]
+es = [
+  "Tiempo esta semana en Madrid.",
+  "¿Qué tiempo va a hacer en Madrid esta semana?",
+  "Dime el tiempo de Madrid para los próximos días.",
+  "¿Cómo va a estar la semana en Madrid?",
+  "Previsión semanal de Madrid.",
+  "madrid tiempo semana",
+  "¿Qué tal el tiempo en Madrid toda la semana?",
+  "Quiero saber el tiempo de Madrid de lunes a domingo.",
+  "¿Qué me espera de tiempo en Madrid esta semana?",
+  "Me voy a Madrid esta semana, ¿qué tiempo hará?",
+  "¿Cuál es la previsión para Madrid los próximos siete días?",
+  "Cuéntame el tiempo de la semana en Madrid.",
+]
+
+[expect]
+state = [
+  "places hit name=madrid",
+  "places hit api.open-meteo.com/v1/forecast",
+  "weather home valencia",
+]
+trajectory = [
+  "called osyr weather forecast",
+]

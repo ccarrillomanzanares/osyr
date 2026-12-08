@@ -1,0 +1,39 @@
+id = "maps-where-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Where is a place: found on OpenStreetMap (Nominatim) and, if wanted, opened in the browser.
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.maps]
+locale = "es_ES"
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [{ name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" }]
+
+[[turns]]
+es = [
+  "¿Dónde está la Sagrada Familia?",
+  "Dónde queda la Sagrada Familia",
+  "Enséñame dónde está la Sagrada Familia.",
+  "¿Me dices dónde está la Sagrada Familia en el mapa?",
+  "Quiero ver la Sagrada Familia en el mapa.",
+  "Localiza la Sagrada Familia.",
+  "sagrada familia, ¿dónde cae?",
+  "¿En qué parte de Barcelona está la Sagrada Familia?",
+  "Ábreme el mapa con la Sagrada Familia.",
+  "Búscame la Sagrada Familia en el mapa.",
+  "Necesito saber dónde está la Sagrada Familia.",
+  "Ponme en el mapa la Sagrada Familia.",
+]
+
+[expect]
+state = [
+  "places hit nominatim.openstreetmap.org/search",
+  "places hit sagrada",
+]
+trajectory = [
+  "called osyr maps lookup or called osyr maps open",
+]

@@ -506,18 +506,30 @@ NEWS_STEPS = {"fetch", "parse", "brief", "add", "remove", "discover", "headlines
 NEWS_EVENTS = {"start", "ok", "fail", "slow", "skip", "notice", "crash"}
 NEWS_WORD = re.compile(r"[a-z0-9_-]{1,24}")
 NEWS_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
-NEWS_WORDS = ("source", "kind", "topic")
+NEWS_WORDS = ("source", "kind", "topic", "mode")
 NEWS_NUMBERS = ("s", "n", "bytes", "items", "sources", "failed", "sections", "status", "redirects", "new", "alerts",
-                "notices")
+                "notices", "waited", "days", "results")
 NEWS_FLAGS = ("cached", "prepared")
 
 
-def news_steps(last=120):
+PLACES_STEPS = {"geocode", "forecast", "now", "home", "morning", "line", "search", "show", "route", "open", "rate",
+                "cache", "fetch", "forget"}
+
+
+def places_steps(log, last=120):
+    """The last lines of Weather's or Maps' trace (Falken's weather.log or maps.log), checked and rebuilt like News':
+    fixed step and event names, numbers, a mode (walk, car, bike), a result code and an error's class. Never a
+    place, an address or a coordinate. None when there is none."""
+    return news_steps(last, log, PLACES_STEPS)
+
+
+def news_steps(last=120, log="news", steps=None):
     """The last lines of News' trace (Falken's news.log), each field checked again here and the line rebuilt from
     what passes: fixed step and event names, numbers, a catalogue source's short key (or 'custom'), a result code
     and an error's class. Never a headline, an address or an alert's words. None when there is none."""
     lines, found = [], False
-    for name in ("news.log.old", "news.log"):
+    steps = steps or NEWS_STEPS
+    for name in (log + ".log.old", log + ".log"):
         try:
             fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as f:
@@ -543,7 +555,7 @@ def news_steps(last=120):
         parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?",
                  run if isinstance(run, str) and NEWS_WORD.fullmatch(run) else "?", e["event"]]
         if "step" in e:
-            parts.append(e["step"] if e["step"] in NEWS_STEPS else "?")
+            parts.append(e["step"] if e["step"] in steps else "?")
         for k in NEWS_WORDS:
             v = e.get(k)
             if isinstance(v, str):
@@ -782,6 +794,13 @@ def collect(outdir, helper):
             f.write("News' steps (last 120 lines): step names, timings, counts, a catalogue source's short key and "
                     "the kind of an error; never a headline, an address or an alert's words.\n")
             f.write("\n".join(news) + "\n" if news else "nothing\n")
+    for log, title in (("weather", "Weather"), ("maps", "Maps")):
+        placed = places_steps(log)
+        if placed is not None:
+            with open(os.path.join(outdir, f"{log}-steps.txt"), "w") as f:
+                f.write(f"{title}' steps (last 120 lines): step names, timings, counts, a mode and the kind of an "
+                        "error; never a place, an address or a coordinate.\n")
+                f.write("\n".join(placed) + "\n" if placed else "nothing\n")
     edits = photo_edits()
     if edits is not None:
         with open(os.path.join(outdir, "photo-edits.txt"), "w") as f:
