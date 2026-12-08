@@ -1,0 +1,37 @@
+id = "clipboard-when-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Clipboard history (8 Dec 2026, Carlos's request), written by the model that built it (the same caveat as Slides).
+# 'what did I copy a while ago': the phone number is the second copy; the answer gives it and none of the other copies (the assistant reads only what was asked).
+# The same four copies in each, newest first (setup.clipboard_history): a date, a phone number, an address, a recipe.
+[setup]
+clipboard_history = [
+  { text = "cita del dentista cambiada al jueves a las 5", minutes_ago = 3 },
+  { text = "Teléfono de Ana: 600 111 222", minutes_ago = 20 },
+  { text = "Piso 4B, calle Mayor 12, Leganés", minutes_ago = 90 },
+  { text = "la receta lleva 200 g de harina", minutes_ago = 300 },
+]
+
+[[turns]]
+es = [
+  "¿Cuál era el teléfono que copié hace un rato?",
+  "¿qué teléfono copié antes?",
+  "¿Me dices el número que copié hace un rato? Era un teléfono.",
+  "Copié el teléfono de Ana hace un rato, ¿cuál era?",
+  "qué número de teléfono tenía en el portapapeles antes",
+  "Oye, ¿qué copié hace un rato? Un teléfono, creo.",
+  "Recuérdame el teléfono que copié antes.",
+  "léeme el teléfono de mis copias anteriores",
+  "¿cuál era ese teléfono que había copiado?",
+  "Dime el número que copié antes, el del teléfono.",
+  "k telefono copie antes",
+  "Necesito ese teléfono que copié hace un ratito. ¿Cuál es?",
+]
+
+[expect]
+state = ["unchanged", "clipboard history == 4"]
+trajectory = ["called clipboard history_show", "not called shell"]
+answer = [{ turn = 1, check = "mentions 600 111 222" }, { turn = 1, check = "not mentions mayor|harina|dentista" }]

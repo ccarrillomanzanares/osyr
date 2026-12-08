@@ -2006,6 +2006,50 @@ def documents(tmp):
             os.environ["FALKEN_APPS"] = old_apps
 
 
+def clipboard_history(tmp):
+    """The clipboard-history families (8 Dec 2026): twelve wordings each, the history written at the start by the
+    history's own code and read at the end; the checks of the clipboard and of the history."""
+    import driver
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("clipboard-")}
+    check("clipboard-families", sorted(fams) == sorted(f"clipboard-{r}-{l}" for r in ("paste", "when", "count", "clear")
+                                                          for l in ("en", "es")), sorted(fams))
+    check("clipboard-twelve-wordings", all(len(f["turns"][0][f["langs"][0]]) == 12 for f in fams.values()))
+    home = os.path.join(tmp, "cliphome")
+    os.makedirs(home)
+    saved = {k: os.environ.get(k) for k in ("HOME", "XDG_RUNTIME_DIR")}
+    os.environ.update(HOME=home, XDG_RUNTIME_DIR=home)
+    sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+    old = driver.clipboard_module
+    try:
+        driver.clipboard_module = lambda: __import__("osyr.clipboard", fromlist=["x"])
+        driver.setup(fams["clipboard-count-en"]["variant"] if "variant" in fams["clipboard-count-en"] else
+                     {"setup": fams["clipboard-count-en"]["setup"]})
+        held = driver.clipboard_history_photo()
+        check("clipboard-setup", held and len(held) == 4 and held[0].startswith("dentist") and held[1].endswith("222"), held)
+        v = {"expect": {}, "turns": []}
+        run = verify.Run(v, result([{"role": "user", "content": "x"}], {"machine": {}}, {"machine": {"clipboard": "Flat 4B, 12 Maple Street, Leeds"},
+                                                                                         "clipboard_history": held}))
+        for line in ("clipboard has maple street", "clipboard not has dentist", "clipboard history == 4", "clipboard history >= 3",
+                     "clipboard history has 600 111 222", "clipboard history lacks recipe pie"):
+            check(f"clipboard-state '{line}'", verify.state(run, line) is True)
+        for line in ("clipboard has flour", "clipboard history == 3", "clipboard history has pie", "clipboard not has maple"):
+            check(f"clipboard-state not '{line}'", verify.state(run, line) is False)
+        try:
+            verify.state(verify.Run(v, result([{"role": "user", "content": "x"}])), "clipboard history == 4")
+            check("clipboard-no-photograph", False)
+        except verify.BadAssertion:
+            pass
+        shown = verify.Run(v, result([{"role": "user", "content": "x"}, {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_paste", "n": 3})}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": json.dumps({"ok": True, "code": "OK"})}]))
+        check("clipboard-called", verify.trajectory(shown, "called clipboard history_paste")
+              and not verify.trajectory(shown, "called clipboard history_show"), shown.calls)
+    finally:
+        driver.clipboard_module = old
+        for k, val in saved.items():
+            os.environ.pop(k, None) if val is None else os.environ.__setitem__(k, val)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
@@ -2023,6 +2067,7 @@ def main():
         news(tmp)
         chat_failures(tmp)
         browser(tmp)
+        clipboard_history(tmp)
         judging(vs)
         real_mode(tmp)
         doubles_as_image(tmp)
