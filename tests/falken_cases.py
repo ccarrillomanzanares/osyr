@@ -323,6 +323,51 @@ def main():
     check("tool-delete-asks", tools_[0].get("ok") and note("ana-s-doors") is None and len(asked) == 1
           and "trash" in asked[0][0], (tools_, asked))
 
+    # --- Photos: editing by asking (a copy beside the photo; the photo never written) -----------------------
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+        print("SKIP photo editing: Pillow (python3-pil) is not on this machine; the image has it")
+    if Image is not None:
+        pics = os.path.join(HOME, "Pictures", "Lighthouse 2025")
+        os.makedirs(pics, exist_ok=True)
+        photo_path = os.path.join(pics, "IMG_0501.jpg")
+        ex = Image.Exif()
+        ex[0x8769] = {0x9003: "2025:08:12 18:03:00"}
+        Image.new("RGB", (160, 120), (40, 60, 90)).save(photo_path, "JPEG", exif=ex.tobytes())
+        with open(photo_path, "rb") as f:
+            mark = f.read()
+        copy_path = os.path.join(pics, "IMG_0501-edited.jpg")
+        offered = {t["function"]["name"] for t in chat.tools_now(True)}
+        check("photo-edit-tools-offered", {"photos_edit", "photos_compare"} <= offered
+              and not offered & {"photos_edit_revert", "photos_edited"}, sorted(n for n in offered if n.startswith("photos")))
+        edit_tool = next(t for t in chat.tools_now(True) if t["function"]["name"] == "photos_edit")["function"]
+        props = edit_tool["parameters"]["properties"]
+        check("photo-edit-tool-takes-words", props["crop"]["type"] == "string" and props["light"]["type"] == "string"
+              and props["look"]["enum"] == ["black_and_white", "sepia"] and edit_tool["parameters"]["required"] == [],
+              edit_tool)
+        tools_, asked, _ = turn([("", [tool("photos_edit", photo="lighthouse", crop="square", light="more")]), ("Done.", [])])
+        check("photo-edit-runs-without-a-question", tools_[0].get("ok") and not asked and os.path.exists(copy_path)
+              and Image.open(copy_path).size == (120, 120), (tools_, asked))
+        check("photo-edit-hint-names-the-tool", "photos_compare" in (tools_[0].get("hint") or ""), tools_[0].get("hint"))
+        with open(photo_path, "rb") as f:
+            check("photo-edit-the-photo-is-never-written", f.read() == mark)
+        tools_, asked, _ = turn([("", [tool("photos_edit", look="black_and_white")]), ("Done.", [])])
+        check("photo-edit-the-photo-being-edited", tools_[0].get("ok") and Image.open(copy_path).mode == "L", tools_)
+        tools_, asked, _ = turn([("", [tool("photos_compare")]), ("Done.", [])])
+        check("photo-compare-is-a-view", tools_[0].get("code") in ("OK", "NO_VIEW"), tools_)
+        tools_, asked, _ = turn([("", [tool("photos_undo")]), ("Done.", [])])
+        check("photo-edit-undo-one-step", tools_[0].get("ok") and Image.open(copy_path).mode == "RGB" and not asked, tools_)
+        tools_, asked, _ = turn([("", [tool("photos_undo")]), ("Done.", [])])
+        check("photo-edit-undo-to-no-copy", tools_[0].get("ok") and not os.path.exists(copy_path), tools_)
+        tools_, asked, _ = turn([("", [tool("photos_edit", photo="lighthouse", crop="around the face")]), ("Done.", [])])
+        check("photo-edit-no-faces", tools_[0].get("code") == "NOT_POSSIBLE" and "Faces" in tools_[0].get("hint", ""), tools_)
+        r = osyr("photos", "edit", "lighthouse", "--rotate", "right", "--remove_location")
+        check("cli-photos-edit", r.get("ok") and r["data"]["size"] == "120x160" and r["data"]["location"] == "none", r)
+        r = osyr("photos", "undo")
+        check("cli-photos-edit-undo", r.get("ok") and not os.path.exists(copy_path), r)
+
     # --- The osyr command ---------------------------------------------------------------
     check("cli-knows-the-application", cli.application(["notes", "list"]) == "notes" and cli.application(["net", "status"]) is None
           and cli.application(["nothing"]) is None and cli.application([]) is None)

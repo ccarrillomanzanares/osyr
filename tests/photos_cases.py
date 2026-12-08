@@ -137,9 +137,10 @@ def tools():
     chat = load_chat()
     names = {t["function"]["name"] for t in chat.tools_now(True)}
     want = {"photos_find", "photos_show", "photos_albums", "photos_album_add", "photos_album_remove",
-            "photos_album_delete", "photos_undo"}
-    check("the chat offers the six photos tools (and undo)", want <= names, sorted(names))
-    check("not its plumbing", not names & {"photos_state", "photos_revert"}, sorted(names))
+            "photos_album_delete", "photos_edit", "photos_compare", "photos_undo"}
+    check("the chat offers the eight photos tools (and undo)", want <= names, sorted(names))
+    check("not its plumbing", not names & {"photos_state", "photos_revert", "photos_edited", "photos_edit_revert"},
+          sorted(names))
     for form in ("named", "choose"):
         chat = load_chat(OSYR_APP_TOOLS=form)
         first = {t["function"]["name"] for t in chat.tools_now(True)}
@@ -148,8 +149,57 @@ def tools():
               chat.apps_named("open my photos"))
 
 
+def edits():
+    """Editing as osyr commands (the copy, the photo untouched, undo) and what the problem report reads of it:
+    apps/photo-edits.txt rebuilt from photos.log, never a name, a caption or a place."""
+    try:
+        from PIL import Image
+    except ImportError:
+        print("SKIP photo editing: Pillow (python3-pil) is not on this machine; the image has it")
+        return
+    folder = os.path.join(os.environ["PHOTOS_DIR"], "Faro 2025")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "IMG_0501.jpg")
+    Image.new("RGB", (200, 100), (30, 60, 90)).save(path, "JPEG")
+    mark = open(path, "rb").read()
+    r = osyr("photos", "edit", "faro", "--crop", "la mitad izquierda", "--text", "Faro secreto")
+    copy = os.path.join(folder, "IMG_0501-edited.jpg")
+    check("osyr photos edit: a copy beside the photo", r.get("ok") and os.path.exists(copy)
+          and Image.open(copy).size == (100, 100) and open(path, "rb").read() == mark, r)
+    r = osyr("photos", "edit", "--size", "half", "--format", "webp")
+    check("osyr photos edit: the photo being edited, smaller and webp", r.get("ok")
+          and os.path.exists(os.path.join(folder, "IMG_0501-edited.webp")) and not os.path.exists(copy), r)
+    r = osyr("photos", "compare")
+    check("osyr photos compare without a screen says so", r.get("code") == "NO_VIEW", r)
+    r = osyr("photos", "edit", "faro", "--crop", "alrededor de la cara")
+    check("osyr photos edit: no face finder, said", r.get("code") == "NOT_POSSIBLE", r)
+    osyr("photos", "undo")
+    r = osyr("photos", "undo")
+    check("undo, one edit at a time, to no copy", r.get("ok") and
+          sorted(os.listdir(folder)) == ["IMG_0501.jpg"], (r, os.listdir(folder)))
+    # The report's side
+    from osyr import appsdiag
+    log = os.path.join(appsdiag.falken_state(), "photos.log")
+    raw = open(log).read()
+    check("photos.log holds no name or caption", "IMG_0501" not in raw and "Faro" not in raw and "secreto" not in raw, raw)
+    with open(log, "a") as f:  # a line someone else wrote, with a name in every field
+        f.write(json.dumps({"t": "2026-12-08T10:00:00", "event": "edit", "code": "OK", "ops": "crop,IMG_9999.jpg",
+                            "format": "/home/ana/x.jpg", "where": "/home/ana/Fotos/x.py:1", "w": "IMG_9999"}) + "\n")
+        f.write(json.dumps({"event": "IMG_9999", "code": "OK"}) + "\n")
+    lines = appsdiag.photo_edits()
+    joined = "\n".join(lines)
+    check("apps/photo-edits.txt: the edits, rebuilt", any(" edit OK ops=crop,text" in x for x in lines)
+          and any(" revert OK" in x for x in lines) and any("compare NO_VIEW" in x or "compare OK" in x for x in lines), lines)
+    check("apps/photo-edits.txt: nothing of the person's", "IMG_9999" not in joined and "ana" not in joined
+          and "Faro" not in joined and "ops=crop,?" in joined, joined)
+    found = appsdiag.checks("photos")
+    check("the report counts the photos with edits and names the engine", found.get("photos_with_edits") == 1
+          and str(found.get("editing_engine", "")).startswith("pillow"), found)
+
+
 def main():
     commands()
+    edits()
     tools()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0

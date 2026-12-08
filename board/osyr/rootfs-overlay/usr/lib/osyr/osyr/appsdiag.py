@@ -196,7 +196,8 @@ def checks(app):
         d = os.path.abspath(os.environ.get("PHOTOS_DIR") or os.path.join(h, "Pictures"))
         albums = os.path.join(d, "Albums")
         return {"photos": count_files(d, PICTURES, skip=("Albums",)),
-                "albums": count_files(albums, PLAYLISTS, False)}
+                "albums": count_files(albums, PLAYLISTS, False),
+                "photos_with_edits": edit_histories(), "editing_engine": picture_engine()}
     if app == "mail":
         account = os.environ.get("MAIL_ACCOUNT") or os.path.join(h, ".config", "osyr", "mail", "account.json")
         return {"account_configured": "yes" if is_file(account) else "no"}
@@ -468,6 +469,83 @@ def mail_steps(last=120):
     return out
 
 
+PHOTO_EVENTS = {"edit", "revert", "compare"}
+PHOTO_OPS = {"crop", "rotate", "straighten", "flip", "light", "contrast", "saturation", "auto", "look", "blur", "text",
+             "size", "format", "remove_location", "start_over", "undo"}
+PHOTO_WORDS = {"format": {"jpeg", "png", "webp"}, "from_format": {"jpeg", "png", "webp", "gif", "bmp", "tiff", "mpo", "?"},
+               "gps": {"kept", "removed", "none"}}
+PHOTO_NUMBERS = ("s", "w", "h", "kb", "steps")
+PHOTO_TEXT = {"where": re.compile(r"[A-Za-z0-9_.:> -]{1,160}"), "engine": re.compile(r"[A-Za-z0-9_. -]{1,30}")}
+
+
+def photo_edits(last=120):
+    """The last lines of Photos' editing trace (Falken's photos.log), rebuilt here from what passes the checks:
+    the event, its code, the kinds of edit, sizes, formats, whether the location was kept, an error's kind and
+    where. Never a name, a caption or a place (the application writes none; a line written by something else
+    loses whatever is not one of these). None when there is none."""
+    lines, found = [], False
+    for name in ("photos.log.old", "photos.log"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    continue
+                f.seek(max(0, os.fstat(f.fileno()).st_size - ERR_READ))
+                lines += f.read().decode("utf-8", "replace").splitlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    out = []
+    for line in lines[-last:]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("event") not in PHOTO_EVENTS:
+            continue
+        t = str(e.get("t", ""))
+        code = e.get("code")
+        parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?", e["event"],
+                 code if isinstance(code, str) and CODE.fullmatch(code) else "?"]
+        ops = e.get("ops")
+        if isinstance(ops, str) and ops:
+            parts.append("ops=" + ",".join(o if o in PHOTO_OPS else "?" for o in ops.split(",")[:20]))
+        for k in PHOTO_NUMBERS:
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                parts.append(f"{k}={v}")
+        for k, allowed in PHOTO_WORDS.items():
+            if e.get(k) in allowed:
+                parts.append(f"{k}={e[k]}")
+        if "error" in e:
+            err = e["error"]
+            parts.append("error=" + (err if isinstance(err, str) and ERROR_TYPE.fullmatch(err) else "?"))
+        for k, rx in PHOTO_TEXT.items():
+            v = e.get(k)
+            if isinstance(v, str) and rx.fullmatch(v):
+                parts.append(f"{k}={v}")
+        out.append(" ".join(parts))
+    return out
+
+
+def picture_engine():
+    """Pillow's version, as the image's Python finds it, or 'missing' (photo editing needs it)."""
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", "import PIL; print(PIL.__version__)"], capture_output=True,
+                           text=True, timeout=10)
+        v = r.stdout.strip()
+        return f"pillow {v}" if r.returncode == 0 and re.fullmatch(r"[0-9][0-9.a-z]{0,20}", v) else "missing"
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+def edit_histories():
+    """How many photos have edits kept (Falken's photos/edits), or None."""
+    return count_files(os.path.join(falken_state(), "photos", "edits"), {".json"}, recursive=False)
+
+
 # --- the section of the report ---------------------------------------------------------------------
 
 def is_socket(entry):
@@ -545,6 +623,12 @@ def collect(outdir, helper):
             f.write("Mail's steps with the network (last 120 lines): step names, timings, counts and the kind of an "
                     "error; never an address, a server's name, a subject or a mail.\n")
             f.write("\n".join(steps) + "\n" if steps else "nothing\n")
+    edits = photo_edits()
+    if edits is not None:
+        with open(os.path.join(outdir, "photo-edits.txt"), "w") as f:
+            f.write("Photos' edits (last 120 lines): the kind of edit, its code, seconds, sizes and formats, whether "
+                    "the location was kept; never a photo's name, a caption or a place.\n")
+            f.write("\n".join(edits) + "\n" if edits else "nothing\n")
     audit = audit_summary()
     if audit is not None:
         with open(os.path.join(outdir, "host-log.txt"), "w") as f:
