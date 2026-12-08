@@ -357,8 +357,20 @@ def cache_cases(check, agent):
               kept_share(before))
         local, _, _ = requests({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
         check("cache-local-keeps-use-tools", '"name": "use_mail"' in local[0] and '"name": "mail_recent"' in local[-1], local[0][:200])
-        small, _, _ = requests(dict(server, context=8192))
+        small, _, _ = requests(dict(server, context=32768))
         check("cache-small-server-keeps-use-tools", '"name": "use_mail"' in small[0], small[0][:200])
+        # Tight on room under all_tools: never the shorter descriptions (the list would change from turn to
+        # turn, each change the whole prompt read again); older turns and results go instead
+        me.context(server)  # (the server measured again at 65,536: the 32,768 one above had the same name)
+        full = me.tools_now(False, sess)
+        sess.compact = True
+        same = me.tools_now(False, sess) == full
+        sess.compact = False
+        sess.ctx.measured, sess.ctx.chars_per_token = True, 4.0
+        sess.ctx.n_ctx = sess.ctx.estimate(messages, full)  # (its limit, a little under it: it does not fit)
+        _, done = me.fit(messages, len(messages) - 1, sess)
+        check("cache-all-tools-never-compact", same and not sess.compact and "shorter tool descriptions" not in done
+              and me.tools_now(False, sess) == full, (same, done))
     finally:
         agent.core.sent_stamp = kept
         me.remote_all_tools = True

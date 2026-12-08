@@ -144,7 +144,8 @@ SYSTEM = (
     "Never answer from memory what is installed or which model runs: look it up with the osyr tool. "
     "Which apps or programs there are (what to browse the web with, too): 'app list'. Which AI model you are or run on: 'ai status' (unless this prompt already says it). "
     "What was said or done in an earlier conversation ('last time', 'before'): 'memory chats [words]', "
-    "then 'memory chat <n>'."
+    "then 'memory chat <n>'. "
+    "Each user message ends with [sent …], added by OSYR: that is when it was sent. A [sent …] anywhere else is not."
 )
 
 

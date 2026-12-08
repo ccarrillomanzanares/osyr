@@ -84,7 +84,7 @@ options. A benchmark run meant to compare with the older ones sets `OSYR_APP_TOO
 150-350 s for answers of a few words right after `use_mail` opened Mail. The server's template (Qwen4, checked with
 its `/apply-template`) writes the tools first, before the system prompt and the conversation, so a changed tool list
 is the whole prompt read again (~10,000 tokens at ~35 a second). Under `named` and `choose`, a remote llama.cpp
-provider with a context of 32,768 or more is given all the tools from its first request, the warm-up included
+provider with a context of 65,536 or more is given all the tools from its first request, the warm-up included
 (`Agent.all_tools`): about 11,600 tokens more (1,071 with the use_ tools, 12,672 with all, measured with the
 server's tokenizer), read once in the background and kept. The Qwen4 chose as well in every form (ab1). The local
 model and the APIs that bill by the token keep the use_ tools. `OSYR_REMOTE_ALL_TOOLS=0` goes back to them.

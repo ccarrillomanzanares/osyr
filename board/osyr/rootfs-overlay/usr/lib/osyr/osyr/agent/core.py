@@ -38,8 +38,11 @@ APP_TIMEOUT = 180    # seconds an application's command may take
 SHRUNK = 600         # characters an earlier result of the turn keeps when the request would not fit
 KEPT_MIN = 300       # and the last ones, cut only as the last resort
 # A remote llama.cpp server with at least this context is given every application's tools from the start
-# (all_tools): opening one would change the tools, which its template writes before everything else
-FULL_TOOLS_CTX = 32768
+# (all_tools: opening one would change the tools, which its template writes before everything else). All the
+# tools are some 14,000 tokens (the applications' 11,601 more than their use_ tools, 8 Dec 2026): with 32,768 the
+# history would keep about 7,000 and be trimmed every turn, which breaks the saved prefix anyway. A fixed size,
+# not a share of the context: one rule that is easy to check against the one server there is (65,536)
+FULL_TOOLS_CTX = 65536
 
 
 def clip(text, limit):
@@ -289,9 +292,11 @@ class Agent:
         again: about 10,000 tokens at 35 a second on the VPS's CPU, minutes for a few words. All of them
         are some 12,000 tokens more, read once and kept with the fixed prompt (the Qwen4 chose as well in
         every form, run ab1). Not the local model (its context is small and its prefix is saved with the
-        use_ tools) and not an API that bills by the token."""
-        return (self.remote_all_tools and bool(p) and not p.get("local") and p.get("llama_cpp") is True and self.apps.form in ("named", "choose")
-                and bool(self.apps.groups) and self.sizes.get((p.get("name"), p.get("url")), 0) >= FULL_TOOLS_CTX)
+        use_ tools) and not an API that bills by the token. Their descriptions are never shortened for it
+        (fit()): a list that changed from one turn to the next would be read again the same way."""
+        return (self.remote_all_tools and bool(p) and not p.get("local") and p.get("llama_cpp") is True
+                and self.apps.form in ("named", "choose") and bool(self.apps.groups)
+                and self.sizes.get((p.get("name"), p.get("url")), 0) >= FULL_TOOLS_CTX)
 
     def tools_now(self, local=True, sess=None, p=None):
         """The tools the model is given now: under "named" and "choose", an open application's own
@@ -299,9 +304,10 @@ class Agent:
         p: the provider, when there is no session (the warm-up)."""
         tools = self.tools
         p = p if p is not None else getattr(sess, "provider", None)
-        opened = set(self.apps.groups) if not local and self.all_tools(p) else getattr(sess, "open_apps", None)
+        every = not local and self.all_tools(p)
+        opened = set(self.apps.groups) if every else getattr(sess, "open_apps", None)
         if opened:
-            compact = getattr(sess, "compact", False)  # (set by fit(): the request would not fit)
+            compact = getattr(sess, "compact", False) and not every  # (set by fit(): the request would not fit)
             tools = []
             for t in self.tools:
                 app = self.apps.stubs.get(t["function"]["name"])
@@ -1319,7 +1325,10 @@ class Agent:
                 done.append("closed " + app)
                 if excess() <= 0:
                     break
-        if excess() > 0 and getattr(sess, "open_apps", None) and not getattr(sess, "compact", False):
+        # (shorter descriptions only where app tools are sent and may change: never under all_tools, whose list
+        # would then change from turn to turn, each change the whole prompt read again)
+        if (excess() > 0 and getattr(sess, "open_apps", None) and not self.all_tools(sess.provider)
+                and not getattr(sess, "compact", False)):
             sess.compact = True
             done.append("shorter tool descriptions")
         answers = [i for i in range(start, len(messages)) if messages[i]["role"] == "assistant"]
