@@ -18,6 +18,7 @@ import sys
 import tempfile
 import termios
 import time
+import signal
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -83,6 +84,19 @@ def status_cases():
     st.write("Hola, ")
     st.set("Escribiendo…")
     check("status-not-in-the-middle-of-a-line", out.getvalue() == "Hola, ", repr(out.getvalue()))
+    out = io.StringIO()
+    st = chatline.StatusLine(out, dim="", reset="", width=80)
+    st.set("Usando Notas…")
+    st.pause()
+    mark = len(out.getvalue())
+    st.set("Escribiendo…")
+    st.type("ho")
+    st.write("Run 'ls'? [y/N] ")
+    during = out.getvalue()[mark:]
+    st.write("y\n")
+    st.resume()
+    check("status-paused-draws-nothing", during == "Run 'ls'? [y/N] " and out.getvalue().endswith("Escribiendo… · > ho"),
+          repr(out.getvalue()))
     check("status-off-without-terminal", not chatline.enabled(io.StringIO(), io.StringIO(), {"TERM": "xterm"}))
 
 
@@ -92,6 +106,9 @@ def typeahead_cases():
     done = ta.feed("hola qué\x7f\x7f\x7fque tal\r".encode())
     done += ta.feed(b"\x1b[Aotra\x17linea\x15borrada\rmedio")
     check("typeahead-keys", done == ["hola que tal", "borrada"] and ta.buf == "medio", (done, ta.buf))
+    ta2 = chatline.TypeAhead(lambda line: None, fd=-1)
+    ta2.feed(b"\x1bab\x1bOPx\x1b[1;5Cy\x1b[3~z")
+    check("typeahead-lone-esc-keeps-keys", ta2.buf == "abxyz", ta2.buf)
     check("typeahead-utf8-split", ta.feed("\xa0".encode()[:0]) == [] and ta.feed("ñ".encode()[:1]) == []
           and ta.feed("ñ".encode()[1:]) == [] and ta.buf == "medioñ", ta.buf)
     # On a real terminal (a pty): the line typed during the turn arrives, Ctrl+C still interrupts (ISIG), and
@@ -106,8 +123,13 @@ def typeahead_cases():
     end = time.time() + 3
     while not got and time.time() < end:
         time.sleep(0.02)
-    with ta.paused():
+    os.write(master, b"s")
+    end = time.time() + 2
+    while ta.buf != "s" and time.time() < end:
+        time.sleep(0.02)
+    with ta.paused() as given:
         paused = termios.tcgetattr(slave)
+    check("typeahead-pause-gives-the-half-line-to-the-question", given == "s" and ta.buf == "", (given, ta.buf))
     os.write(master, b"medio")
     time.sleep(0.3)
     left = ta.stop()
@@ -135,7 +157,11 @@ def chat_cases():
         stops = []
         chat.os = types.SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith("__")})
         chat.os.kill = lambda pid, sig: stops.append(sig)
+        chat.on_typed_line("/stop")  # (no turn running: nothing, a SIGINT at the prompt would close the chat)
+        stopped_idle = list(stops)
+        chat.TURN_RUNNING.append(True)
         chat.on_typed_line("/stop")
+        chat.TURN_RUNNING.clear()
         halted = []
         chat.TALK = types.SimpleNamespace(on=True, halting=False, halt=lambda by: halted.append(by))
         chat.on_typed_line("/talk off")
@@ -144,7 +170,7 @@ def chat_cases():
     finally:
         sys.stdout = real
     import signal
-    check("chat-stop-runs-at-once", stops == [signal.SIGINT])
+    check("chat-stop-runs-at-once", stops == [signal.SIGINT] and stopped_idle == [], (stops, stopped_idle))
     check("chat-talk-off-runs-at-once", halted == ["key"] and chat.TALK_OFF == [True])
     chat.TALK_OFF.clear()
     check("chat-typed-shown-queued", "[queued (1): sent after this answer]" in shown.getvalue()
@@ -161,6 +187,45 @@ def chat_cases():
     # Not on a terminal (the bench's dumb pty, a pipe): the turn runs as always, no status line, no type-ahead
     with chat.during_turn():
         check("chat-no-status-without-terminal", chat.STATUS == [] and chat.TYPEAHEAD == [])
+    # A Ctrl+C (or /stop) in the turn, and another SIGINT arriving while the turn's end is cleaned up: everything is
+    # restored all the same (review of 8 Dec 2026), and Ctrl+C works again afterwards
+    class FakeTA:
+        def __init__(self, on_line, on_change=None):
+            self.started = self.stopped = 0
+
+        def start(self, buf=""):
+            self.started += 1
+
+        def stop(self):
+            self.stopped += 1
+            return "medio"
+    real_enabled, real_ta, real_out = chatline.enabled, chatline.TypeAhead, sys.stdout
+    chatline.enabled, chatline.TypeAhead = (lambda *a, **k: True), FakeTA
+    real_hide = chatline.StatusLine.hide
+    fired = []
+
+    def hide_once(self):
+        if not fired:
+            fired.append(1)
+            raise KeyboardInterrupt  # (as a signal delivered in the middle of the cleanup)
+        return real_hide(self)
+    chatline.StatusLine.hide = hide_once
+    handler = signal.getsignal(signal.SIGINT)
+    interrupted = False
+    try:
+        with chat.during_turn():
+            inside = (chat.TURN_RUNNING == [True], isinstance(sys.stdout, chatline.StatusLine))
+            raise KeyboardInterrupt
+    except KeyboardInterrupt:
+        interrupted = True
+    finally:
+        chatline.enabled, chatline.TypeAhead, chatline.StatusLine.hide = real_enabled, real_ta, real_hide
+        restored = sys.stdout is real_out
+        sys.stdout = real_out
+    check("chat-cleanup-survives-a-sigint", interrupted and inside == (True, True) and fired and restored
+          and chat.STATUS == [] and chat.TYPEAHEAD == [] and chat.TURN_RUNNING == [] and chat.PREFILL == ["medio"]
+          and signal.getsignal(signal.SIGINT) is handler, (inside, restored, chat.STATUS, chat.PREFILL))
+    chat.PREFILL.clear()
     # The status line's estimate: llama.cpp's own progress first, else the measured speed
     chat.WAIT.clear()
     chat.WAIT.update(unread=3300, tps=33.0, first=True, lang="es", t0=time.monotonic() - 50, progress=None)

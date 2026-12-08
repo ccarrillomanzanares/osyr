@@ -676,11 +676,20 @@ def keyboard():
 def _keyboard_free():
     st = STATUS[0] if STATUS else None
     if st:
-        st.hide()
-    with TYPEAHEAD[0].paused():
-        yield
-    if st and STATE:
-        status_refresh()
+        st.pause()  # (nothing drawn over the question, the password or the shell until it is done)
+    try:
+        with TYPEAHEAD[0].paused() as given:
+            # what was being typed when the question came was typed for it: it starts the question's own line
+            if given:
+                readline.set_startup_hook(lambda: readline.insert_text(given))
+            try:
+                yield
+            finally:
+                if given:
+                    readline.set_startup_hook(None)
+    finally:
+        if st:
+            st.resume()
 
 
 def status_lang():
@@ -728,9 +737,12 @@ def on_typed_line(line):
     """A line typed during a turn: a few commands run at once, everything else waits for the turn's end."""
     words = line.strip()
     if words == "/stop":
-        dbg("queue", what="stop")
-        print(f"{DIM}[stopping]{RESET}")
-        os.kill(os.getpid(), signal.SIGINT)  # (the same as Ctrl+C: what was done stays)
+        with TURN_LOCK:
+            # (only while the turn runs: a SIGINT after it never reaches the prompt, where it would close the chat)
+            if TURN_RUNNING:
+                dbg("queue", what="stop")
+                print(f"{DIM}[stopping]{RESET}")
+                os.kill(os.getpid(), signal.SIGINT)  # (the same as Ctrl+C: what was done stays)
         return
     if words in ("/talk", "/talk off") and TALK is not None and TALK.on and not TALK.halting:
         dbg("queue", what="talk off")
@@ -762,20 +774,44 @@ def during_turn():
             if STATE.get("state") == "reading":
                 status_refresh()
     ticker = threading.Thread(target=tick, daemon=True)
-    ta.start(PREFILL.pop() if PREFILL else "")
-    ticker.start()
     try:
+        with TURN_LOCK:
+            TURN_RUNNING.append(True)
+        ta.start(PREFILL.pop() if PREFILL else "")
+        ticker.start()
         yield
     finally:
-        stop.set()
-        left = ta.stop()
-        st.typed = ""
-        st.hide()
-        STATUS.clear()
-        TYPEAHEAD.clear()
-        STATE.clear()
-        sys.stdout = real
-        PREFILL[:] = [left] if left else []
+        with TURN_LOCK:
+            TURN_RUNNING.clear()  # (no /stop signal from here on)
+        for _ in range(3):  # (a SIGINT already on its way when the turn ended: the cleanup is done all the same)
+            try:
+                turn_cleanup(stop, ta, st, real)
+                break
+            except KeyboardInterrupt:
+                continue
+
+
+TURN_LOCK = threading.Lock()
+TURN_RUNNING = []  # [True] while a turn runs with the type-ahead (/stop interrupts only then)
+
+
+def turn_cleanup(stop, ta, st, real):
+    """The terminal as it was after a turn: every step tried, whatever another one did, with Ctrl+C held off."""
+    try:
+        prev = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except (ValueError, OSError):
+        prev = None
+    try:
+        for step in (stop.set, lambda: PREFILL.__setitem__(slice(None), [b for b in [ta.stop()] if b]),
+                     lambda: setattr(st, "typed", ""), st.hide, STATUS.clear, TYPEAHEAD.clear, STATE.clear,
+                     lambda: setattr(sys, "stdout", real)):
+            try:
+                step()
+            except Exception as e:  # noqa: BLE001 (the next steps still run; the failure is in the log)
+                dbg("queue", what="cleanup failed", error=type(e).__name__)
+    finally:
+        if prev is not None:
+            signal.signal(signal.SIGINT, prev)
 
 
 class confirm_aloud:

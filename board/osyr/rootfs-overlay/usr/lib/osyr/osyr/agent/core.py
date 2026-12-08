@@ -119,6 +119,16 @@ class Speeds:
         return tps
 
 
+def answers(chunk):
+    """Has this streamed chunk anything of the answer (text, a tool call, reasoning)? A role alone, a null content,
+    the prompt's progress, usage or timings are not: the server is still reading."""
+    for c in chunk.get("choices") or []:
+        d = c.get("delta") or {}
+        if d.get("content") or d.get("tool_calls") or d.get("reasoning_content") or d.get("reasoning"):
+            return True
+    return False
+
+
 def notice_line(lang, first, seconds):
     """The words said when the first word is slow to come (wait_notice)."""
     w = NOTICES.get((lang or "en")[:2], NOTICES["en"])
@@ -714,7 +724,7 @@ class Agent:
         every = self.all_tools(p)
         key = Speeds.key(p)
         body = {"messages": [{"role": "system", "content": self.system_prompt(False, p)}, {"role": "user", "content": "."}],
-                "tools": self.tools_now(False, p=p), "max_tokens": 1, "stream": True,
+                "tools": self.tools_now(False, p=p), "max_tokens": 1, "stream": True, "return_progress": True,
                 "stream_options": {"include_usage": True}, "chat_template_kwargs": {"enable_thinking": False}}
         if p.get("model"):
             body["model"] = p["model"]
@@ -804,11 +814,11 @@ class Agent:
                     if data == "[DONE]":
                         break
                     chunk = json.loads(data)
-                    if chunk.get("prompt_progress") and not any((c.get("delta") or {}) for c in chunk.get("choices") or []):
-                        # (llama.cpp's return_progress: how much of the prompt it has read, while it reads)
+                    if chunk.get("prompt_progress"):
+                        # (llama.cpp's return_progress: how much of the prompt it has read, while it reads. Each of
+                        # these chunks also carries {"role": "assistant", "content": null}, from the very first at 0%)
                         self.voice("progress", chunk["prompt_progress"])
-                        continue
-                    if not getattr(sess, "arrived", True):
+                    if not getattr(sess, "arrived", True) and answers(chunk):
                         sess.arrived = True  # (the server answers: wait_notice says nothing now)
                         self.voice("answer_arrives")
                     usage = chunk.get("usage") or usage

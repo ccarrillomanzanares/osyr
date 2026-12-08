@@ -428,6 +428,11 @@ class FakeLlama:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
+                # (as llama.cpp with return_progress: a chunk at 0% at once, with the role and a null content)
+                self.wfile.write(b"data: " + json.dumps({"choices": [{"index": 0, "delta": {"role": "assistant",
+                                 "content": None}}], "prompt_progress": {"total": read + cached, "cache": cached,
+                                 "processed": 0, "time_ms": 0}}).encode() + b"\n\n")
+                self.wfile.flush()
                 t.sleep(delay)
                 timings = {"prompt_n": read, "cache_n": cached, "prompt_ms": ms,
                            "prompt_per_second": read * 1000 / ms, "predicted_n": 2}
@@ -511,6 +516,7 @@ def cold_cases(check, agent):
         body = srv.bodies[-1]
         warm = [kw for e, kw in traces if e == "warm"]
         check("cold-warm-streamed", ok and body["stream"] is True and body["max_tokens"] == 1
+              and body.get("return_progress") is True
               and [m["content"] for m in body["messages"] if m["role"] == "user"] == ["."], body.get("stream"))
         check("cold-warm-measures", me.speeds.get(p) == 33.3 and me.warmed[core.Speeds.key(p)] == 11000, me.warmed)
         check("cold-warm-traced", warm and warm[0]["ok"] and warm[0]["read"] == 11000 and warm[0]["tps"] == 33.3
@@ -601,14 +607,25 @@ def cold_cases(check, agent):
             self.seen.append(("reading", info["first"], info["lang"]))
     ui = ProgressUI()
     me = fresh(ui)
-    lines = [b'data: {"choices": [], "prompt_progress": {"total": 22000, "cache": 0, "processed": 2048, "time_ms": 62000}}\n',
-             b"\n", b'data: {"choices": [{"delta": {"role": "assistant"}}]}\n',
+    # (the real shape, llama.cpp server-task.cpp: every progress chunk, the first at 0% too, carries the role and a
+    # null content; review of 8 Dec 2026)
+    def progress_chunk(done):
+        return json.dumps({"choices": [{"index": 0, "finish_reason": None, "delta": {"role": "assistant", "content": None}}],
+                           "object": "chat.completion.chunk",
+                           "prompt_progress": {"total": 22000, "cache": 0, "processed": done, "time_ms": done * 30}}).encode()
+    lines = [b"data: " + progress_chunk(0) + b"\n", b"\n", b"data: " + progress_chunk(2048) + b"\n", b"\n",
+             b'data: {"choices": [{"delta": {"role": "assistant", "content": null}}]}\n',
              b'data: {"choices": [{"delta": {"content": "Hola."}}]}\n', b"data: [DONE]\n"]
     me.request = lambda messages, s: io_.BytesIO(b"".join(lines))
     sess = me.session({"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "llama_cpp": True})
     me.turn([{"role": "system", "content": "fixed"}], sess, "hola", spoken_lang="es")
-    check("cold-progress-is-not-the-answer", ui.seen == [("reading", True, "es"), ("progress", 2048), ("arrives",)]
+    check("cold-progress-is-not-the-answer", ui.seen == [("reading", True, "es"), ("progress", 0), ("progress", 2048),
+                                                          ("arrives",)]
           and ui.pieces[:1] == ["Hola."], (ui.seen, ui.pieces))
+    check("cold-answers-what-counts", not core.answers({"choices": [{"delta": {"role": "assistant", "content": None}}]})
+          and not core.answers({"choices": [], "usage": {}}) and core.answers({"choices": [{"delta": {"content": "x"}}]})
+          and core.answers({"choices": [{"delta": {"tool_calls": [{"index": 0}]}}]})
+          and core.answers({"choices": [{"delta": {"reasoning_content": "h"}}]}))
     check("cold-notice-line-forms", core.notice_line("es", False, 30) == "Estoy leyendo; la respuesta tarda un poco "
           "(menos de un minuto)." and core.notice_line("fr", True, None) == "I'm reading the instructions; the first "
           "answer takes a while." and core.notice_line("en", True, 610) == "I'm reading the instructions; the first "

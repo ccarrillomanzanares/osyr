@@ -131,6 +131,7 @@ class StatusLine:
         self.typed = ""
         self.hidden = True
         self.shown = False
+        self.paused = False  # something else has the terminal (a question, a password, the shell): nothing drawn
         self.at_bol = True
         self.width = width
 
@@ -164,6 +165,18 @@ class StatusLine:
             self._erase()
             self._draw()
 
+    def pause(self):
+        """A question, a password or the shell has the terminal: nothing is drawn until resume()."""
+        with self.lock:
+            self._erase()
+            self.paused = True
+            self.real.flush()
+
+    def resume(self):
+        with self.lock:
+            self.paused = False
+            self._draw()
+
     def hide(self):
         """Away until set() again (what is being typed comes back after the next finished line)."""
         with self.lock:
@@ -179,6 +192,8 @@ class StatusLine:
         return t
 
     def _draw(self):
+        if self.paused:
+            return
         t = self.line()
         if (self.hidden and not self.typed) or not t or not self.at_bol:
             return
@@ -251,16 +266,19 @@ class TypeAhead:
 
     @contextlib.contextmanager
     def paused(self):
-        """Something else reads the terminal now (a question, a password, the shell): the terminal as it was."""
+        """Something else reads the terminal now (a question, a password, the shell): the terminal as it was.
+        Yields the line left half typed, taken out of the type-ahead: it was being typed for the question that is
+        now asked (the caller puts it in the question's own line)."""
         if not self.running:
-            yield
+            yield ""
             return
         with self.lock:
             self.held = True
             self._restore()
+            given, self.buf = self.buf, ""
             self.on_change("")
         try:
-            yield
+            yield given
         finally:
             with self.lock:
                 if self.running:
@@ -295,10 +313,17 @@ class TypeAhead:
         done = []
         for ch in self.decoder.decode(data):
             if self.escape is not None:
-                self.escape += ch
-                if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
+                # ESC [ ... final (arrows, Home, Delete...) or ESC O x; a lone ESC ends at the next key, which counts
+                if self.escape == "" and ch not in "[O":
                     self.escape = None
-                continue
+                elif self.escape == "O":
+                    self.escape = None
+                    continue
+                else:
+                    self.escape += ch
+                    if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
+                        self.escape = None
+                    continue
             if ch == "\x1b":
                 self.escape = ""
             elif ch in "\r\n":
