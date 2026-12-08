@@ -98,6 +98,8 @@ DISK_PROGS = {"mke2fs", "mkswap", "wipefs", "fdisk", "sfdisk", "parted", "sgdisk
               "mkdosfs", "mkntfs", "pvcreate", "pvremove", "vgremove", "lvremove", "zpool", "badblocks"}
 BOOT_PROGS = {"grub-install", "grub-mkconfig", "grub-editenv", "grub-reboot", "grub-set-default", "bootctl",
               "mkinitcpio", "dracut", "kexec", "flashrom", "fwupdmgr", "depmod"}
+CLIPBOARD_READERS = {"wl-paste", "xclip", "xsel", "cliphist"}
+SCREEN_CAPTURERS = {"grim", "osyr-screenshot", "wf-recorder", "slurp"}
 PRIV_PROGS = {"su", "visudo", "vipw", "vigr", "pkexec", "doas", "setcap", "newgrp", "sg"}
 # Programs that write the content of some argument to a destination argument
 WRITERS = {"cp", "mv", "install", "ln", "rsync", "scp", "tee", "touch", "mkdir", "truncate", "dd", "shred",
@@ -1796,6 +1798,15 @@ def classify_simple(c, cwd, home):
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")
+    if prog in CLIPBOARD_READERS:
+        # The clipboard tool reads it in one go with its state, and never a copy marked as a password
+        # (x-kde-passwordManagerHint: osyr passwords copy, any password manager)
+        return block("the clipboard is read with the clipboard tool, which never reads a copied password",
+                     "USE_OSYR_TOOL", "Use the clipboard tool to read what is copied.")
+    if prog in SCREEN_CAPTURERS:
+        # The look tool does not look while a password may be on the screen (passwords/onscreen.py)
+        return block("the screen is looked at with the look tool, which does not look while a password is on it",
+                     "USE_OSYR_TOOL", "Use the look tool to see the screen.")
     if prog in PRIV_PROGS or (c.root and prog in ("su", "login")):
         return block("it changes who you are or what programs are allowed to do; "
                      "ask for the exact command with sudo instead")

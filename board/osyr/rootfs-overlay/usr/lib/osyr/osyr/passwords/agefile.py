@@ -61,13 +61,16 @@ def unb64(text):
 
 
 def hkdf(ikm, salt, info, length=32):
-    prk = hmac.new(bytes(salt) or bytes(32), bytes(ikm), hashlib.sha256).digest()
-    out, block, i = b"", b"", 1
+    """HKDF-SHA256 (RFC 5869), as a bytearray. (Python's hmac makes its own bytes for the key and each block,
+    which cannot be zeroed: the gap the plan names.)"""
+    prk = hmac.new(bytes(salt) or bytes(32), ikm, hashlib.sha256).digest()
+    out, block, i = bytearray(), b"", 1
     while len(out) < length:
         block = hmac.new(prk, block + info + bytes([i]), hashlib.sha256).digest()
         out += block
         i += 1
-    return out[:length]
+    del out[length:]
+    return out
 
 
 def scrypt_key(password, salt, log_n):
@@ -78,7 +81,11 @@ def scrypt_key(password, salt, log_n):
 
 
 def header_mac(file_key, header_until_dashes):
-    return hmac.new(hkdf(file_key, b"", b"header"), header_until_dashes, hashlib.sha256).digest()
+    key = hkdf(file_key, b"", b"header")
+    try:
+        return hmac.new(key, header_until_dashes, hashlib.sha256).digest()
+    finally:
+        ossl.zero(key)
 
 
 def new_header(password, log_n=LOG_N):
@@ -158,7 +165,7 @@ def log_n_of(data):
 def seal_payload(file_key, plaintext):
     """The payload (nonce and chunks) of plaintext (bytes or a bytearray) under this file key."""
     nonce = os.urandom(16)
-    key = bytearray(hkdf(file_key, nonce, b"payload"))
+    key = hkdf(file_key, nonce, b"payload")
     out = [nonce]
     try:
         n = len(plaintext)
@@ -179,7 +186,7 @@ def open_payload(file_key, payload):
     """The plaintext (a bytearray) of a payload; AgeError("DAMAGED") for anything changed, cut or added."""
     if len(payload) < 16 + TAG:
         raise AgeError("DAMAGED", "the payload is cut")
-    key = bytearray(hkdf(file_key, payload[:16], b"payload"))
+    key = hkdf(file_key, payload[:16], b"payload")
     out = bytearray()
     try:
         body = memoryview(payload)[16:]

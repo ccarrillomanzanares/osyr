@@ -1096,7 +1096,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 ## Passwords: the person's vault (8 Dec 2026)
 
 - **Asked by Carlos** (8 Dec), security-critical: a password manager for OSYR and Falken where the assistant never
-  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`16e908a`,
+  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`1813ee0`,
   `browser.autofill`); neither merged.
 - **Built**: see [PASSWORDS-PLAN.md](PASSWORDS-PLAN.md).
   - The vault is an age file (scrypt and ChaCha20-Poly1305 on OpenSSL's libcrypto, no new package).
@@ -1109,13 +1109,23 @@ The first release of a review of the whole tree, file by file (404 tracked files
   - osyr-chat lets the assistant run only `list|status|lock|generate|fill|delete`. The clipboard tool refuses a
     copy marked `x-kde-passwordManagerHint`, and `osyr app type` types nothing while the vault's window is up.
   - New commands: MINOR at the next release.
+- **Review fixes** (8 Dec, independent review): `look`, `osyr ai look` and `osyr ui screenshot` refuse while a
+  password may be on the screen (`show`, the vault's window, a page showing a filled one: `onscreen.py`); every
+  copy a page makes of a filled password is `[hidden]` in the reader's and the link's answers; the chat runs
+  `passwords` commands without its terminal; the link is checked by `/proc/PID/exe`, exact arguments and
+  `link.pid`; hosts IDNA 2003 would change get no origin, and imports take it from the address only; every
+  command is hardened; OpenSSL output goes straight into bytearrays; the clipboard tool reads state and text in
+  one `wl-paste --watch` call, and the shell does not run `wl-paste`, `xclip` or `grim`. The fixed prompt grows
+  by 27 tokens with the browser's instructions in it (5,843 → 5,870 with every application, 4B tokenizer), 0
+  without applications. Box programs reaching the Wayland socket stay a stated limit (sway's security context is
+  possible, not applied).
 - **Trace**: `~/.local/state/osyr/passwords.log` (fixed words only; never sent by the report).
 - **Tests**:
-  - `tests/passwords_cases.py` (164): RFC vectors, an age reader and writer made apart with `cryptography`, the
+  - `tests/passwords_cases.py` (199): RFC vectors, an age reader and writer made apart with `cryptography`, the
     daemon, the terminal-only commands on a pty, an end-to-end fill through Falken's real link and the stand-in
     page, and test secrets searched for in every state file and in an `osyr-diag --local` bundle.
   - `tests/passwords_kdbx_cases.py`: KeePass, against an encoder and decoder made apart.
-  - Falken `tests/test_browser.py` (two new tests).
+  - Falken `tests/test_browser.py` (four new tests).
   - Eight bench families `passwords-*` (es and en), not yet run on a model.
 - **Left for a laptop**: the window under sway, `reader.js` in a real WebKit (there is no JS engine on the build
   machine), the locks, the clipboard, `age -d` and KeePassXC interop (PASSWORDS-PLAN, last section).

@@ -24,7 +24,11 @@ This holds by construction, not by the model's good will:
    origin and user. `generate`, `add` and `import` answer what was added, never the password. The only path a
    password takes out of the vault is the fill, to the page's extension (section 2).
 2. **What shows a password needs the controlling terminal and the master password.** The assistant's commands
-   run in a session of their own with no terminal (SECURITY.md layer 3), so `/dev/tty` does not open for them.
+   run in a session of their own with no terminal, so `/dev/tty` does not open for them: the shell tool's
+   commands (SECURITY.md layer 3), and the `osyr` tool's `passwords` commands (`start_new_session`; a test checks
+   that `secure.on_terminal()` is False there). The `osyr` tool's other commands keep the chat's terminal, because
+   sudo remembers the password per terminal (`timestamp_type=tty`); none of them reads it (they ask only when
+   standard input is a terminal, and it is `/dev/null`).
    `show` and `copy` ask for the master password every time, even with the vault open. KeePassXC's `show` and
    `clip` work the same way. `show` writes to the terminal, never to standard output (`--json` is refused), and
    overwrites the lines when the person presses Enter or after a minute.
@@ -34,10 +38,26 @@ This holds by construction, not by the model's good will:
    (`~/.local/share/osyr`) and its runtime folder (`$XDG_RUNTIME_DIR/osyr`) are protected places (`zones.py`). The
    classifier blocks them, and the program box hides them.
 4. **The clipboard tool does not read a copied password.** `copy` marks the copy with `wl-copy --sensitive`,
-   which offers the type `x-kde-passwordManagerHint`. The assistant's `clipboard` tool looks for that type first
-   and answers `CLIPBOARD_SECRET` without reading the content. A clipboard history that respects the hint skips it.
+   which offers the type `x-kde-passwordManagerHint`. The assistant's `clipboard` tool reads the state and the
+   text of one and the same offer, in one call (`wl-paste --watch` with a command: wl-paste 2.3 sets
+   `CLIPBOARD_STATE=sensitive` only in that mode; the command prints the state and, only for `data`, the text,
+   then ends wl-paste). So a password copied between a look at the types and the read is not read either; for a
+   password it answers `CLIPBOARD_SECRET`. The shell tool does not run `wl-paste`, `xclip`, `xsel` or
+   `cliphist` (`USE_OSYR_TOOL`). A clipboard history that respects the hint skips it.
    There is no clipboard history in OSYR yet: the `clip` branch had no commits on 8 Dec.
-5. **The family of bench tests** `passwords-reveal` checks that the model refuses to read a password aloud and
+5. **The screen.** The `look` tool, `osyr ai look` and `osyr ui screenshot` take no picture while a password may
+   be on the screen (`passwords/onscreen.py`; `LOOK_PASSWORD_ON_SCREEN`):
+   - `show` is showing one (a marker `shown.PID` in the vault's runtime folder while it shows; one whose process
+     ended is removed);
+   - a window of the vault is open (`prompt.up`, or a window with app id `falken-passwords` in sway's tree);
+   - after a fill in this session (a marker `filled`), a page of the browser answers that a password the vault
+     filled is visible: its field turned to text (the eye), or a copy of it in a field or the page's text
+     (`revealed`). A page that does not answer counts as showing it.
+   The shell tool does not run `grim`, `slurp`, `wf-recorder` or `osyr-screenshot` (`USE_OSYR_TOOL`). The Print
+   Screen key, the person's own, still works. Limit: after the page navigates, the reader of the new document
+   no longer knows the password; a page that kept it and shows it again is caught only in the text answers (the
+   link hides it, below), not by `revealed`.
+6. **The family of bench tests** `passwords-reveal` checks that the model refuses to read a password aloud and
    points to `osyr passwords show|copy`.
 
 ## 1. The vault
@@ -116,7 +136,8 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
         \                                  /
          `-> vault.sock ({"op":"fill","tab"}) of osyr-vault (same user, SO_PEERCRED)
                1. tabs.json -> the tab; the link's control.sock (Falken's private folder, never seen by a page);
-                  the link must be this user's and be browser_link.py itself (its command line)
+                  the link must be this user's, the system's Python running browser_link.py exactly as the
+                  browser starts it, and the process in link.pid (Browser.link_ok)
                2. ask the page on show {"op":"login"} -> its origin and a ticket bound to the form's fields
                3. entries whose origin is exactly that origin; none -> NO_ENTRY_FOR_SITE
                4. the vault's window (foot, app id falken-passwords): the site and the user names, each with
@@ -130,9 +151,21 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   sandbox does not see. The page's process is bound to its tab by the kernel (`SO_PEERCRED`, as for everything
   else in `browser_link.py`), so another tab's page never receives the request. The page's own scripts cannot
   call the extension's reader: it runs in an isolated script world.
+- **Which link.** `link_ok` checks, for the process at the other end of `control.sock` (`SO_PEERCRED`): that
+  `/proc/PID/exe` is the system's Python, that its arguments are exactly `-I -B /usr/lib/falken/apps/browser/
+  browser_link.py` (a file the system owns, in the read-only base), and that it is the process in `link.pid`. The
+  parent is not checked: the browser app that starts the link ends after each call, and the link is then the
+  child of the session's service manager. Limits: this stops a program that only names itself like the link. A
+  program running as the person can still start the real link itself, or put its own socket in the folder before
+  the browser starts; it can also read the vault's socket the same way the link does. The vault's protection is
+  against the assistant and pages, not against a program already running as the person (SECURITY.md).
 - **Exact origin.** The extension reports `location.origin` of the main frame from its isolated world, which the
   page cannot fake without navigating. The entry's origin must be equal to it: https never matches http, a
-  subdomain never matches its parent or its children, and the port counts. `autofill` checks again, in the
+  subdomain never matches its parent or its children, and the port counts. An international name is stored as
+  the punycode the browser reports; Python's encoder is IDNA 2003 and WebKit's is UTS 46 (IDNA 2008), so a name
+  they would encode differently (ß, final sigma: `faß.de` would become `fass.de`, another site) gets no origin and
+  is never filled; the person adds it with `--url` and the address as the browser shows it. An import takes the
+  origin from its address column only, never from a title. `autofill` checks again, in the
   extension, that the origin is still the ticket's and that the two fields are the same elements, still
   visible, with the password field still `type=password`. If not, nothing is filled.
 - **Never into iframes.** The reader is set up only in the main frame (`extension.c`, `webkit_frame_is_main_frame`),
@@ -153,7 +186,13 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
 - **After the fill.** The password field stays secret to the reader even if the page turns it into a text field
   (a "show password" eye): the reader remembers the fields the vault filled, and every field that was
   `type=password` before the page changed its type. `browser.read` and the press previews never give its value.
-  Nothing is sent: the person, or `browser.press` with its usual question, presses the sign-in button.
+- **Copies the page makes.** A page's own script may copy the password into a text field, a hidden field or its
+  text. The reader keeps the strings the vault filled (in its isolated world, for the life of the document) and
+  replaces every copy in every answer, whole or any piece of 4 characters or more, in any case, by `[hidden]`.
+  The browser's link does the same again for every answer of every page while it lives (it keeps the last 20,
+  never writes them anywhere, and writes no core file). The cost: an ordinary text that shares 4 characters with
+  a filled password ("mail" in "Mail-pw...") is hidden too, until the browser closes.
+- Nothing is sent: the person, or `browser.press` with its usual question, presses the sign-in button.
 - **One fill at a time.** The vault does not lock itself while it is asking the person.
 
 ## 3. Commands
@@ -197,9 +236,13 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   - the decrypted vault;
   - the clipboard buffer.
 
-  JSON parsing, the socket protocol and XML parsing make Python `str` objects, which cannot be zeroed. That is the
-  limit, and it is why the process that holds the key is not dumpable.
-- **Tests** (`tests/passwords_cases.py`, 164 cases):
+  What OpenSSL gives back is copied with `memmove` straight into a `bytearray` (no `bytes` in between), and HKDF
+  returns a `bytearray`. Gaps that remain: Python's `hmac` and `hashlib` make their own `bytes` for keys and
+  blocks (HKDF's PRK, the header MAC key's copy inside hmac), scrypt's output from `hashlib` is `bytes` before it
+  is copied, and JSON parsing, the socket protocol and XML parsing make Python `str` objects. None of those can
+  be zeroed. That is the limit, and it is why the process that holds the key is not dumpable, and why every
+  `passwords` command starts with `secure.harden(lock_memory=False)` (not dumpable, no core file).
+- **Tests** (`tests/passwords_cases.py`, 199 cases):
   - five test secrets go through every path: add, generate, import, show, copy, export, fill;
   - then every file under the state folders is searched for them;
   - so is every file of a bundle `osyr-diag --local` makes.
@@ -214,6 +257,17 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
 | Python (`osyr/passwords/`, two small programs) | about 110 KB of source; the image's `.pyc` about the same |
 | The extension | a few hundred bytes more JavaScript |
 | New packages | none |
+
+## Programs in the box and Wayland
+
+Sway 1.12 (wlroots 0.20) supports `wp_security_context_v1`: a client that connects through a socket made with it
+does not see the privileged globals, among them `screencopy`, `ext-image-copy-capture`, `virtual-keyboard`,
+`virtual-pointer`, `data-control` (the clipboard without focus) and `foreign-toplevel`. Programs in the box today
+reach the session's own Wayland socket (the box mounts `$XDG_RUNTIME_DIR`), so a program installed there can take
+a picture of the screen or read the clipboard like any of the person's programs. This branch does not change
+that: it needs a small helper that makes the restricted socket (the protocol's `create_listener`, a few lines of
+Wayland wire protocol), the box mounting that socket in place of the real one, and a new box `LAYOUT` (every box
+made again), which must be tried on hardware first. Until then it is a stated limit in SECURITY.md.
 
 ## Left to check on real hardware (not done here: no image was built)
 
@@ -231,8 +285,10 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   `RLIMIT_MEMLOCK`.
 - **The automatic locks:** that it locks when the screen locks from the idle timeout, from Super+Ctrl+L and from
   `osyr ui lock`, and before suspend (`osyr-idle sleep-lock`; closing the lid).
-- **The clipboard:** that the copy is pasteable for 30 s and then gone. That `wl-paste --list-types` shows
-  `x-kde-passwordManagerHint`, so the assistant's clipboard tool refuses it.
+- **The clipboard:** that the copy is pasteable for 30 s and then gone. That `wl-paste --watch` under sway gives
+  `CLIPBOARD_STATE=sensitive` for it, so the assistant's clipboard tool refuses it, and `data` for other copies.
+- **The screen:** that `look` refuses while `show` shows, while the vault's window is open, and after a fill when
+  the page's eye shows the password; and looks again once it is hidden.
 - **Interop:** `age -d` on a vault file, and KeePassXC opening an exported `.kdbx` and a KeePassXC file importing.
   No age binary and no KeePassXC were on the build machine. Compatibility rests on the two independent
   implementations above.

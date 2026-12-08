@@ -18,7 +18,7 @@
   const SEL = 'a[href], button, input, textarea, select, [role=button], [role=link], [role=textbox], ' +
               '[contenteditable=""], [contenteditable=true]';
   const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false, written: new WeakSet(),
-                 vaulted: new WeakSet(), logins: new Map()};
+                 vaulted: new WeakSet(), logins: new Map(), secrets: []};
 
   // The page on show in a tab is the one shown last and not hidden since (a page kept for 'back' is hidden)
   addEventListener('pageshow', () => { state.stamp = Date.now(); state.hidden = false; }, true);
@@ -389,10 +389,69 @@
       userFilled = true;
     }
     state.vaulted.add(t.pw);
+    const secret = str(req.password);
+    if (secret && !state.secrets.includes(secret)) state.secrets = state.secrets.concat([secret]).slice(-20);
     t.pw.focus();
     inputValue.set.call(t.pw, str(req.password));
     fire(t.pw);
     return {ok: true, user_filled: userFilled};
+  }
+
+  // Every copy of a filled password, whole or a piece of PIECE characters or more, in any case, is replaced by
+  // HIDDEN in every answer, for the life of the document: the page's own script may copy it into a text field (a
+  // "show password" eye), a hidden field or its text. (The browser's link does the same again, in Python.)
+  const PIECE = 4, HIDDEN = '[hidden]';
+
+  function hideIn(text) {
+    if (!state.secrets.length || !text) return text;
+    let low = text.toLowerCase();
+    if (low.length !== text.length) low = text;
+    const spans = [];
+    for (const s of state.secrets) {
+      const sl = s.toLowerCase().length === s.length ? s.toLowerCase() : s;
+      const size = Math.min(sl.length, PIECE);
+      for (let i = 0; i + size <= sl.length; i++) {
+        const piece = sl.slice(i, i + size);
+        for (let at = low.indexOf(piece); at >= 0; at = low.indexOf(piece, at + 1)) spans.push([at, at + size]);
+      }
+    }
+    if (!spans.length) return text;
+    spans.sort((a, b) => a[0] - b[0]);
+    let out = '', last = 0, start = spans[0][0], end = spans[0][1];
+    for (const [a, b] of spans.slice(1)) {
+      if (a <= end) { end = Math.max(end, b); continue; }
+      out += text.slice(last, start) + HIDDEN;
+      last = end; start = a; end = b;
+    }
+    return out + text.slice(last, start) + HIDDEN + text.slice(end);
+  }
+
+  function hideAll(v) {
+    if (!state.secrets.length) return v;
+    if (typeof v === 'string') return hideIn(v);
+    if (Array.isArray(v)) return v.map(hideAll);
+    if (v && typeof v === 'object') {
+      const o = {};
+      for (const k of Object.keys(v)) o[hideIn(k)] = hideAll(v[k]);
+      return o;
+    }
+    return v;
+  }
+
+  // Whether a password the vault filled can be seen on the page now: its field shown as text (the eye), or a copy
+  // of it in a field or in the text. The vault asks before the screen is looked at (osyr's look tool).
+  function revealed() {
+    if (!state.secrets.length) return {ok: true, revealed: false};
+    for (const e of document.querySelectorAll('input, textarea')) {
+      if (!visible(e)) continue;
+      if (state.vaulted.has(e) && str(e.type).toLowerCase() !== 'password') return {ok: true, revealed: true};
+      if (str(e.type).toLowerCase() !== 'password') {
+        const v = tagOf(e) === 'input' ? inputValue.get.call(e) : areaValue.get.call(e);
+        if (hideIn(str(v)) !== str(v)) return {ok: true, revealed: true};
+      }
+    }
+    const text = str(document.body ? document.body.innerText : '');
+    return {ok: true, revealed: hideIn(text) !== text};
   }
 
   function go(req) {
@@ -403,7 +462,7 @@
   }
 
   const OPS = {
-    hello, url: hello, title: hello, read, find, item, fill, press, go, login, autofill,
+    hello, url: hello, title: hello, read, find, item, fill, press, go, login, autofill, revealed,
     back: () => { history.back(); return {ok: true}; },
     forward: () => { history.forward(); return {ok: true}; },
     reload: () => { location.reload(); return {ok: true}; },
@@ -421,7 +480,7 @@
         out = {ok: false, code: 'PAGE_ERROR', hint: req.op === 'autofill' ? 'The fill failed.' : clean(e && e.message, 200)};
       }
     }
-    return JSON.stringify(out);
+    return JSON.stringify(hideAll(out));
   }
 
   Object.defineProperty(globalThis, '__falken', {value: Object.freeze({handleLine}), writable: false,

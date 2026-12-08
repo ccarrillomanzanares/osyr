@@ -277,14 +277,32 @@ def origin(url):
         return ""
     if p.scheme.lower() not in ("http", "https") or not host or any(c in host for c in " \\/@"):
         return ""
-    try:
-        host = host.encode("idna").decode("ascii")
-    except UnicodeError:
+    host = ascii_host(host)
+    if not host:
         return ""
     scheme = p.scheme.lower()
     if port and not (scheme == "https" and port == 443) and not (scheme == "http" and port == 80):
         return f"{scheme}://{host.lower()}:{port}"
     return f"{scheme}://{host.lower()}"
+
+
+def ascii_host(host):
+    """The host as the browser puts it in location.origin, or "" when that is not certain. An ASCII name is
+    itself (a punycode one, xn--..., included). A name with other letters is taken only when Python's encoding
+    (IDNA 2003) gives back exactly that name: IDNA 2003 maps some letters that WebKit (UTS 46, IDNA 2008) keeps,
+    such as ß and ς ("faß.de" would become fass.de, another site), and those are refused: give the address as
+    the browser shows it."""
+    import unicodedata
+    h = host.lower().rstrip(".")
+    if h.isascii():
+        return h
+    h = unicodedata.normalize("NFC", h)
+    try:
+        enc = h.encode("idna").decode("ascii")
+        back = enc.encode("ascii").decode("idna")
+    except UnicodeError:
+        return ""
+    return enc if back == h else ""
 
 
 def site_name(text):
@@ -306,12 +324,15 @@ def clean(value, limit=FIELD_MAX):
     return v
 
 
-def new_entry(site, user, password, notes="", otp="", group="", url=None):
+def new_entry(site, user, password, notes="", otp="", group="", url=None, origin_from_site=True):
+    """origin_from_site: the site given is an address too (osyr passwords add bank.example); an import takes the
+    origin from its address column only, never from a title."""
     s = clean(site, 1000).strip()
     if not s and not url:
         raise VaultError("BAD_ENTRY", "Say which site it is for.")
     t = now()
-    return {"id": secrets.token_hex(6), "site": site_name(s or url), "origin": origin(url or s),
+    where = origin(url) if url else origin(s) if origin_from_site else ""
+    return {"id": secrets.token_hex(6), "site": site_name(s or url), "origin": where,
             "user": clean(user).strip(), "password": clean(password), "notes": clean(notes, NOTES_MAX),
             "otp": clean(otp), "group": clean(group, 200), "created": t, "changed": t}
 

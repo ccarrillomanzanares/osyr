@@ -1378,8 +1378,13 @@ def _run_osyr_args(args, sess=None, text=None):
                     raise
                 p = subprocess.CompletedProcess(p.args, p.returncode, out, err)
             else:
+                # The vault's commands run in a session of their own, without the chat's terminal: none of them
+                # can then read the person's typing or write on the screen (secure.on_terminal() is False). The
+                # others keep it: sudo remembers the password per terminal (timestamp_type=tty), and an
+                # administrator command needs the one typed in the chat (security.verify)
                 p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL)
+                                   stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL,
+                                   start_new_session=words[:1] == ["passwords"])
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}
@@ -1511,6 +1516,10 @@ def _run_look(question, sess, used=None):
                 "data": {"error": f"HTTP {e.code}" + (f": {why}" if why else "")}}
     except (looker.EmptyAnswer, claude.ClaudeError) as e:  # Claude's error message, or its refusal
         return {"ok": False, "code": "LOOK_MODEL_FAILED", "data": {"error": str(e)}}
+    except looker.PasswordOnScreen as e:
+        return {"ok": False, "code": "LOOK_PASSWORD_ON_SCREEN", "data": {"error": str(e)},
+                "hint": "A password may be on the screen: OSYR does not look then. Tell the user to hide it and "
+                        "ask again; do not ask them what it shows."}
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "code": "LOOK_NO_SCREEN", "data": {"error": str(e)}}
 
@@ -1525,6 +1534,14 @@ def run_clipboard(args, sess):
         return {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": str(e)}}
 
 
+# wl-paste runs the command with the copy on its stdin and its state in CLIPBOARD_STATE ("sensitive" for a copy
+# marked as a password; "nil" for nothing): only with --watch, which then waits for the next copy, so the command
+# ends it. The first line out is the state; the text follows only when it is not a password.
+CLIP_READ = ["wl-paste", "--no-newline", "--type", "text", "--watch", "sh", "-c",
+             'printf "%s\\n" "${CLIPBOARD_STATE:-sensitive}"; [ "$CLIPBOARD_STATE" = data ] && cat; kill "$PPID"']
+CLIP_WAIT = 5
+
+
 def _run_clipboard(args, sess):
     env = dict(os.environ)
     env.setdefault("WAYLAND_DISPLAY", "wayland-1")
@@ -1535,19 +1552,23 @@ def _run_clipboard(args, sess):
         return ({"ok": True, "data": {"copied": len(text)}} if p.returncode == 0 else
                 {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": p.stderr.strip()}})
     # A copy marked as a password (osyr passwords copy, or another password manager: the type
-    # x-kde-passwordManagerHint) is never read for the assistant
-    t = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, env=env, timeout=10)
-    if "x-kde-passwordManagerHint" in t.stdout.split():
+    # x-kde-passwordManagerHint) is never read for the assistant. Its state and its text come from one offer, in
+    # one call (CLIP_READ): a password copied between a look at the types and the read is not read either
+    try:
+        p = subprocess.run(CLIP_READ, capture_output=True, text=True, env=env, timeout=CLIP_WAIT)
+        state, _, text = p.stdout.partition("\n")
+    except subprocess.TimeoutExpired:   # nothing copied as text: wl-paste --watch waits for a copy
+        state, text = "nil", ""
+    except OSError as e:
+        return {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": str(e)}}
+    if state == "sensitive":
         print(f"{DIM}[clipboard: a password, not read]{RESET}")
         return {"ok": False, "code": "CLIPBOARD_SECRET", "data": {},
                 "hint": "What is copied is a password: it is never read for you. Tell the user to paste it "
                         "themselves."}
-    p = subprocess.run(["wl-paste", "--no-newline", "--type", "text"], capture_output=True,
-                       text=True, env=env, timeout=10)
-    if p.returncode != 0:
-        return {"ok": False, "code": "CLIPBOARD_EMPTY", "data": {"error": p.stderr.strip()},
+    if state != "data":
+        return {"ok": False, "code": "CLIPBOARD_EMPTY", "data": {},
                 "hint": "Tell the user to copy the text first (Ctrl+C)."}
-    text = p.stdout
     print(f"{DIM}[clipboard: {len(text)} characters]{RESET}")
     if not sess.provider["local"] and not ask_yes(
             f'Send what you copied ({len(text)} characters) to {sess.provider["name"]}?'):

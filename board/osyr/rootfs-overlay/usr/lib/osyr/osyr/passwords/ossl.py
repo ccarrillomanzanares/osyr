@@ -4,13 +4,14 @@ The laptop's image has libcrypto (OpenSSL 3.6), as the sync does (osyr/sync/cryp
 
   chacha20_poly1305_seal(key32, nonce12, plaintext, aad=b"") -> ciphertext || tag(16)
   chacha20_poly1305_open(key32, nonce12, blob, aad=b"")       -> bytearray     any failure: BadData
-  chacha20(key32, nonce12, data, counter=0)                   -> bytes  (the bare stream: KeePass's inner stream)
-  aes256_cbc(key32, iv16, data, encrypt)                      -> bytes  (PKCS#7 padding)
-  aes256_ecb_rounds(key32, block32, rounds)                   -> bytes  (KeePass's AES-KDF)
-  argon2(kind, password, salt, iterations, memory_kib, lanes, length=32, version=0x13) -> bytes
+  chacha20(key32, nonce12, data, counter=0)                   -> bytearray  (the bare stream: KeePass's inner one)
+  aes256_cbc(key32, iv16, data, encrypt)                      -> bytearray  (PKCS#7 padding)
+  aes256_ecb_rounds(key32, block32, rounds)                   -> bytearray  (KeePass's AES-KDF)
+  argon2(kind, password, salt, iterations, memory_kib, lanes, length=32, version=0x13) -> bytearray
   zero(buffer)                                                 writes zeros over a bytearray or a ctypes buffer
 
-Plaintext comes back as a bytearray, so that the caller can zero it when done (`zero`). Python's own str and bytes
+Everything that can be secret comes back as a bytearray, copied there from OpenSSL's buffer (which is zeroed),
+so that the caller can zero it when done (`zero`). Python's own str and bytes
 cannot be zeroed: the vault keeps secrets in bytearrays as long as it can, and says where it cannot (the plan).
 """
 import ctypes
@@ -113,6 +114,15 @@ def zero(buf):
         pass
 
 
+def _copy_out(buf, n):
+    """The first n bytes of a ctypes buffer, copied straight into a new bytearray (no bytes object in between,
+    which could not be zeroed)."""
+    out = bytearray(n)
+    if n:
+        ctypes.memmove((ctypes.c_char * n).from_buffer(out), buf, n)
+    return out
+
+
 def _ptr(b):
     """A pointer to the bytes of b without a copy when it is a bytearray (bytes are passed as they are)."""
     if isinstance(b, bytearray):
@@ -161,7 +171,7 @@ def _cipher(cipher, key, iv, data, encrypt, padding=True, aead=None):
         if lib.EVP_CipherFinal_ex(ctx, ctypes.byref(out, total), ctypes.byref(fin)) != 1:
             raise BadData("does not open (changed, or the wrong key)")
         total += fin.value
-        result = bytearray(out.raw[:total])
+        result = _copy_out(out, total)
         if aead is not None and encrypt:
             tag = ctypes.create_string_buffer(TAG)
             if lib.EVP_CIPHER_CTX_ctrl(ctx, _CTRL_AEAD_GET_TAG, TAG, tag) != 1:
@@ -197,7 +207,7 @@ def chacha20(key, nonce, data, counter=0):
     if len(nonce) != 12:
         raise ValueError("the nonce must be 12 bytes")
     iv = counter.to_bytes(4, "little") + bytes(nonce)
-    return bytes(_cipher(_load().EVP_chacha20(), key, iv, data, True))
+    return _cipher(_load().EVP_chacha20(), key, iv, data, True)
 
 
 def aes256_cbc(key, iv, data, encrypt):
@@ -205,7 +215,7 @@ def aes256_cbc(key, iv, data, encrypt):
     _check(key)
     if len(iv) != 16:
         raise ValueError("the IV must be 16 bytes")
-    return bytes(_cipher(_load().EVP_aes_256_cbc(), key, iv, data, encrypt))
+    return _cipher(_load().EVP_aes_256_cbc(), key, iv, data, encrypt)
 
 
 def aes256_ecb_rounds(key, block, rounds):
@@ -230,7 +240,7 @@ def aes256_ecb_rounds(key, block, rounds):
             if update(ctx, dst, ref, src, 32) != 1:
                 raise BadData("cipher failed")
             src, dst = dst, src
-        return src.raw[:32]
+        return _copy_out(src, 32)
     finally:
         ctypes.memset(a, 0, 32)
         ctypes.memset(b, 0, 48)
@@ -285,7 +295,7 @@ def argon2(kind, password, salt, iterations, memory_kib, lanes, length=32, versi
     try:
         if lib.EVP_KDF_derive(ctx, out, length, arr) != 1:
             raise BadData("Argon2 failed (parameters out of range, or not enough memory)")
-        return out.raw[:length]
+        return _copy_out(out, length)
     finally:
         ctypes.memset(out, 0, length)
         for b in copies:

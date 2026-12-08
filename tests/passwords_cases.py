@@ -48,7 +48,8 @@ for var in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "FALKEN_VAULT_
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
                   XDG_STATE_HOME=os.path.join(HOME, ".local", "state"),
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"), LC_ALL="C.UTF-8",
-                  OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK="1", OSYR_TEST_PASSWORDS_ANY_LINK="1",
+                  OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK="1",
+                  OSYR_TEST_PASSWORDS_LINK=os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py"),
                   FALKEN_APPS=os.path.join(FALKEN, "apps"), FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"),
                   FALKEN_STATE=os.path.join(HOME, ".local", "state", "falken"), FALKEN_RUNTIME=os.path.join(RUN, "fr"),
                   FALKEN_VIEW_CMD="none", FALKEN_BROWSER_COG=FAKE, WAYLAND_DISPLAY="wayland-test",
@@ -116,6 +117,8 @@ def on_terminal(args, answers, extra=None, timeout=60):
                 out += chunk
             while todo and todo[0][0].encode() in out.split(b"\n")[-1] + out[-200:]:
                 prompt, answer = todo.pop(0)
+                if callable(answer):
+                    answer = answer()
                 out += b"<<" + prompt.encode() + b">>"  # (so that the same prompt twice is answered twice)
                 time.sleep(0.05)
                 os.write(fd, answer.encode() + b"\n")
@@ -168,6 +171,10 @@ def unlock_here(session=None):
 # --- primitives -------------------------------------------------------------------------------------------------
 
 def primitive_cases():
+    check("HKDF and the cipher give bytearrays, which can be zeroed",
+          isinstance(agefile.hkdf(b"k" * 16, b"", b"header"), bytearray)
+          and isinstance(ossl.chacha20(bytes(32), bytes(12), b"abc"), bytearray))
+    check("no bytes copy of OpenSSL's output (.raw) is made", ".raw[" not in open(ossl.__file__).read())
     check("libcrypto loads", ossl.available())
     pt = (b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen "
           b"would be it.")
@@ -293,6 +300,19 @@ def age_cases():
 # --- the vault file ----------------------------------------------------------------------------------------------
 
 def vault_cases():
+    check("an ASCII or a plain international host gets its punycode origin",
+          vault.origin("Bücher.example") == "https://xn--bcher-kva.example" and vault.origin("FASS.de") ==
+          "https://fass.de" and vault.origin("xn--fa-hia.de") == "https://xn--fa-hia.de")
+    check("a host IDNA 2003 would change (ß, final sigma) gets no origin: never filled on the wrong site",
+          vault.origin("faß.de") == "" and vault.origin("https://ςa.gr/login") == "")
+    e = vault.new_entry("bank.example", "u", "p", origin_from_site=False)
+    check("an import takes the origin from its address column only, never from the title", e["origin"] == "", e)
+    e = vault.new_entry("My bank", "u", "p", url="https://bank.example/in", origin_from_site=False)
+    check("... and from the address when there is one", e["origin"] == "https://bank.example", e)
+    src = open(pcli.__file__).read()
+    check("every passwords command starts hardened (not dumpable)",
+          src.count("set_defaults(func=hardened(") >= 10 and "set_defaults(func=" not in
+          src.replace("set_defaults(func=hardened(", ""))
     s = vault.create(pw(), log_n=10)
     st = os.stat(vault.path())
     check("the vault file is 0600", stat.S_IMODE(st.st_mode) == 0o600, oct(st.st_mode))
@@ -374,16 +394,25 @@ def daemon_cases():
     check("status: open, 2 entries", st and st.get("unlocked") and st.get("entries") == 2, st)
     pid = daemon_pid()
     check("its name is osyr-vault", open(f"/proc/{pid}/comm").read().strip() == "osyr-vault")
+    def denied(path):
+        try:
+            with open(path, "rb") as fh:
+                fh.read(1)
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+    probe = subprocess.Popen(["sleep", "30"])
     try:
-        open(f"/proc/{pid}/mem", "rb").read(1)
-        check("its memory cannot be read by the user's other programs", False)
-    except OSError:
-        pass
-    try:
-        open(f"/proc/{pid}/environ", "rb").read()
-        check("its environment cannot be read either (not dumpable)", False)
-    except OSError:
-        pass
+        check("(control) a dumpable program of the same user: its memory map can be read",
+              not denied(f"/proc/{probe.pid}/maps"))
+    finally:
+        probe.kill()
+        probe.wait()
+    check("its memory map cannot be read by the user's other programs (not dumpable)", denied(f"/proc/{pid}/maps"))
+    check("its environment cannot be read either", denied(f"/proc/{pid}/environ"))
+    check("nor its memory", denied(f"/proc/{pid}/mem"))
     ls = ask({"op": "list"})
     check("list: sites and users, never a password",
           ls and len(ls["entries"]) == 2 and not any(x in json.dumps(ls) for x in SECRETS)
@@ -463,7 +492,19 @@ def command_cases():
           r.get("ok") and "password" not in json.dumps(r["data"]), r)
     r, _ = osyr("passwords", "show", "sesame")
     check("unlocked or not, show is the person's only", r.get("code") == "USER_ONLY", r)
-    code, out = on_terminal(["passwords", "show", "sesame"], [("Master password:", MASTER), ("Enter hides", "")])
+    seen = []
+
+    def while_shown():
+        from osyr.passwords import onscreen
+        seen.append(onscreen.reason())
+        return ""
+    code, out = on_terminal(["passwords", "show", "sesame"], [("Master password:", MASTER),
+                                                             ("Enter hides", while_shown)])
+    check("while show shows it, nothing looks at the screen for the assistant (marker shown.PID)",
+          seen == ["show"], seen)
+    from osyr.passwords import onscreen as _on
+    check("... and once hidden, the marker is gone", _on.reason() is None and not any(
+        f.startswith("shown.") for f in os.listdir(os.path.join(RUN, "osyr", "passwords"))))
     check("show in the terminal: after the master password, and hidden again",
           code == 0 and SECRETS[0] in out and "Hidden again" in out and "\x1b[2K" in out, out)
     code, out = on_terminal(["passwords", "show", "sesame"], [("Master password:", "wrong one"),
@@ -540,7 +581,8 @@ def chat_cases():
           '("passwords", "list"), ("passwords", "status"), ("passwords", "lock")]' in src
           and "vault_list_tainted" in src)
     check("the clipboard tool never reads a copy marked as a password",
-          '"x-kde-passwordManagerHint" in t.stdout.split()' in src and "CLIPBOARD_SECRET" in src)
+          "CLIP_READ = " in src and "--list-types" not in src.split("def _run_clipboard")[1].split("\ndef ")[0]
+          and "CLIPBOARD_SECRET" in src)
     check('"always" never covers a vault command', '("backup", "restore"), ("passwords",))' in src)
     import importlib.machinery
     import importlib.util
@@ -591,6 +633,179 @@ f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
 '''
 
 
+def doubles_path(extra_bin=None):
+    """PATH with the tree's doubles (wl-paste, swaymsg...) first, and their own state file."""
+    state = os.path.join(TMP, "doubles.json")
+    return dict(PATH=os.pathsep.join(([extra_bin] if extra_bin else []) + [os.path.join(ROOT, "tests", "doubles"),
+                                                                           os.environ["PATH"]]),
+                OSYR_DOUBLES_STATE=state), state
+
+
+def load_chat():
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_pw2", os.path.join(OVERLAY, "bin", "osyr-chat"))
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_pw2", loader))
+    loader.exec_module(chat)
+    return chat
+
+
+def clipboard_cases():
+    chat = load_chat()
+    env, state = doubles_path()
+    laptop = json.load(open(os.path.join(ROOT, "tests", "doubles", "laptop.json")))
+    sess = type("S", (), {"provider": {"local": True, "name": "local"}})()
+    saved = dict(os.environ)
+    os.environ.update(env)
+    try:
+        with open(state, "w") as fh:
+            json.dump(dict(laptop, clipboard=SECRETS[0], clipboard_sensitive=True), fh)
+        r = chat._run_clipboard({"action": "get"}, sess)
+        check("the clipboard tool never reads a copy marked as a password (its state, in the same call)",
+              r.get("code") == "CLIPBOARD_SECRET" and SECRETS[0] not in json.dumps(r), r)
+        with open(state, "w") as fh:
+            json.dump(dict(laptop, clipboard="plain words"), fh)
+        r = chat._run_clipboard({"action": "get"}, sess)
+        check("... and reads an ordinary copy", r.get("ok") and r["data"]["text"] == "plain words", r)
+        with open(state, "w") as fh:
+            json.dump({k: v for k, v in laptop.items() if k != "clipboard"}, fh)
+        r = chat._run_clipboard({"action": "get"}, sess)
+        check("... and says when nothing is copied", r.get("code") == "CLIPBOARD_EMPTY", r)
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    from osyr import shellguard
+    for cmd in ("wl-paste", "wl-paste -n | cat", "sh -c 'wl-paste --type text'", "grim /tmp/x.png", "xclip -o"):
+        c = shellguard.classify(cmd, HOME, HOME)
+        check(f"the shell does not run '{cmd}' (the clipboard and look tools do it)", c["class"] == "block", c)
+
+
+def session_cases():
+    """The chat runs the vault's commands without its terminal: none can read the person's typing."""
+    tool = os.path.join(TMP, "osyr-bin")
+    os.makedirs(tool, exist_ok=True)
+    with open(os.path.join(tool, "osyr"), "w") as fh:
+        fh.write(f"#!{sys.executable}\nimport json, sys\nsys.path.insert(0, {LIB!r})\n"
+                 "from osyr.passwords import secure\n"
+                 "print(json.dumps({'ok': True, 'code': 'OK', 'data': {'tty': secure.on_terminal()}}))\n")
+    os.chmod(os.path.join(tool, "osyr"), 0o755)
+    child = os.path.join(TMP, "chat-child.py")
+    with open(child, "w") as fh:
+        fh.write(f"import importlib.machinery, importlib.util, json, sys\nsys.path.insert(0, {LIB!r})\n"
+                 f"l = importlib.machinery.SourceFileLoader('c', {os.path.join(OVERLAY, 'bin', 'osyr-chat')!r})\n"
+                 "c = importlib.util.module_from_spec(importlib.util.spec_from_loader('c', l)); l.exec_module(c)\n"
+                 "for w in (['passwords', 'status'], ['ui', 'brightness']):\n"
+                 "    r = c._run_osyr_args(w)\n"
+                 "    print('RESULT', w[0], json.dumps(r.get('data', r)), flush=True)\n")
+    pid, fd = pty.fork()
+    if pid == 0:
+        env = dict(os.environ, PATH=tool + os.pathsep + os.environ["PATH"], PYTHONPATH=LIB)
+        os.execve(sys.executable, [sys.executable, "-B", child], env)
+    out = b""
+    end = time.time() + 60
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.2)
+        if r:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                break
+            out += chunk
+    os.close(fd)
+    os.waitpid(pid, 0)
+    text = out.decode("utf-8", "replace")
+    check("a vault command run by the chat has no terminal (secure.on_terminal() is False)",
+          'RESULT passwords {"tty": false}' in text, text[-600:])
+    check("... while another osyr command keeps it (sudo's per-terminal password)",
+          'RESULT ui {"tty": true}' in text, text[-600:])
+
+
+def screen_cases():
+    from osyr import look
+    from osyr.passwords import onscreen
+    d = os.path.join(RUN, "osyr", "passwords")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    check("nothing of the vault on the screen: look may look", onscreen.reason() is None, onscreen.reason())
+    open(os.path.join(d, "prompt.up"), "w").close()
+    try:
+        look.capture()
+        check("look refuses while the vault's window asks for its key", False)
+    except look.PasswordOnScreen:
+        pass
+    os.unlink(os.path.join(d, "prompt.up"))
+    probe = subprocess.Popen(["sleep", "30"])
+    open(os.path.join(d, f"shown.{probe.pid}"), "w").close()
+    check("look refuses while show shows a password", onscreen.reason() == "show")
+    probe.kill()
+    probe.wait()
+    check("... and a marker left by a show that ended counts for nothing (and is removed)",
+          onscreen.reason() is None and not os.path.exists(os.path.join(d, f"shown.{probe.pid}")))
+    bindir = os.path.join(TMP, "sway-bin")
+    os.makedirs(bindir, exist_ok=True)
+    with open(os.path.join(bindir, "swaymsg"), "w") as fh:
+        fh.write("#!/bin/sh\necho '{\"nodes\": [{\"nodes\": [], \"floating_nodes\": "
+                 "[{\"app_id\": \"falken-passwords\"}]}]}'\n")
+    os.chmod(os.path.join(bindir, "swaymsg"), 0o755)
+    saved = os.environ["PATH"]
+    os.environ["PATH"] = bindir + os.pathsep + saved
+    try:
+        check("look refuses while a window of the vault is open (sway's tree)", onscreen.reason() == "window")
+    finally:
+        os.environ["PATH"] = saved
+    from osyr import ui
+    os.environ["PATH"] = bindir + os.pathsep + saved
+    try:
+        r = ui.screenshot(None)
+        check("osyr ui screenshot refuses then too", r.code == "UI_PASSWORD_ON_SCREEN", r.data)
+    finally:
+        os.environ["PATH"] = saved
+
+
+def link_cases():
+    """The vault sends to the browser's link only: the system's Python running the link's file, started as the
+    browser starts it, the process that wrote link.pid."""
+    stub = os.path.join(TMP, "link-stub.py")
+    with open(stub, "w") as fh:
+        fh.write("import time\ntime.sleep(30)\n")
+    b = daemon.Browser()
+    b.dir = os.path.join(TMP, "linkdir")
+    os.makedirs(b.dir, exist_ok=True)
+    saved = os.environ.get("OSYR_TEST_PASSWORDS_LINK")
+    os.environ["OSYR_TEST_PASSWORDS_LINK"] = stub
+    procs = []
+    try:
+        def start(argv):
+            p = subprocess.Popen(argv)
+            procs.append(p)
+            time.sleep(0.3)
+            return p
+        good = start([sys.executable, "-I", "-B", stub])
+        with open(os.path.join(b.dir, "link.pid"), "w") as fh:
+            fh.write(str(good.pid))
+        check("the link, started as the browser starts it, is accepted", b.link_ok(good.pid))
+        other = start([sys.executable, "-I", "-B", stub])
+        check("another process running the same file but not the one in link.pid is refused",
+              not b.link_ok(other.pid))
+        loose = start([sys.executable, "-B", stub, "-I"])
+        with open(os.path.join(b.dir, "link.pid"), "w") as fh:
+            fh.write(str(loose.pid))
+        check("one started otherwise (without -I first) is refused", not b.link_ok(loose.pid))
+        sh = start(["sh", "-c", "sleep 30", "-I", "-B", stub])
+        with open(os.path.join(b.dir, "link.pid"), "w") as fh:
+            fh.write(str(sh.pid))
+        check("another program (not Python) is refused", not b.link_ok(sh.pid))
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+        if saved is None:
+            os.environ.pop("OSYR_TEST_PASSWORDS_LINK", None)
+        else:
+            os.environ["OSYR_TEST_PASSWORDS_LINK"] = saved
+
+
 def fill_cases():
     sys.path.insert(0, FALKEN)
     try:
@@ -629,7 +844,24 @@ def fill_cases():
     filled = [json.loads(line) for line in open(os.environ["FAKE_SENT"] + ".filled")]
     check("the page got the user name (and the password)", filled and filled[-1]["user"] == "ana@example.org", filled)
     r = host.call("browser.read", {}, None, request="test")
-    check("browser.read never shows the filled password", r.ok and SECRETS[2] not in json.dumps(host.as_dict(r)))
+    said = json.dumps(host.as_dict(r))
+    r2 = host.call("browser.find", {"words": "typed"}, None, request="test")
+    said += json.dumps(host.as_dict(r2))
+    check("browser.read and find never show the filled password, nor a copy the page made (any case, a piece)",
+          r.ok and not any(x in said for x in (SECRETS[2], SECRETS[2].upper(), SECRETS[2][:5])) and "[hidden]" in said,
+          said[-800:])
+    from osyr import look
+    from osyr.passwords import onscreen
+    check("after a fill, the browser says the password is shown on the page: look does not look",
+          onscreen.reason() == "browser", onscreen.reason())
+    try:
+        look.capture()
+        check("look.capture refuses then", False)
+    except look.PasswordOnScreen:
+        pass
+    r = load_chat()._run_look("what is on the screen?", type("S", (), {"provider": {"local": True}})())
+    check("the chat's look tool says why, without the password", r.get("code") == "LOOK_PASSWORD_ON_SCREEN"
+          and SECRETS[2] not in json.dumps(r), r)
     check("nothing was sent by the fill", not os.path.exists(os.environ["FAKE_SENT"]) or
           open(os.environ["FAKE_SENT"]).read() == "")
     # the person pressed Esc
@@ -710,6 +942,8 @@ def extension_cases():
     check("a field the vault filled stays secret, also after its type changes",
           "state.vaulted.add(t.pw)" in js and "attributeOldValue: true" in js
           and "const sensitive = e => state.vaulted.has(e) ||" in js)
+    check("every answer of the reader hides each copy of a filled password (whole or a piece, any case)",
+          "return JSON.stringify(hideAll(out));" in js and "const PIECE = 4" in js and "revealed," in js)
     check("an autofill's error says nothing of what it was given", "req.op === 'autofill' ? 'The fill failed.'" in js)
     check("the reader never answers a password back", "password:" not in js.split("function autofill")[1]
           .split("function go")[0].split("return")[-1])
@@ -749,7 +983,8 @@ def leak_cases():
 def main():
     try:
         for cases in (primitive_cases, age_cases, vault_cases, daemon_cases, command_cases, chat_cases,
-                      extension_cases, fill_cases, leak_cases):
+                      clipboard_cases, session_cases, screen_cases, link_cases, extension_cases, fill_cases,
+                      leak_cases):
             try:
                 cases()
             except Exception as e:  # noqa: BLE001

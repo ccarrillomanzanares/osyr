@@ -377,6 +377,10 @@ a one-time code or a card number:
   iframe. The person presses a random letter in the vault's own window, which a page cannot draw over and the
   assistant's keyboard tool does not type into. The password goes from the vault to the page's extension through
   the browser link's private socket, and never through the assistant.
+- The assistant does not look at the screen (the look tool, `osyr ai look`, `osyr ui screenshot`) while a
+  password may be on it: shown in a terminal, in the vault's window, or on a page after a fill (its field shown
+  as text, or copied by the page). Every copy of a filled password that a page makes, whole or a piece of 4
+  characters or more, is replaced by `[hidden]` in what the browser tells the assistant.
 - Export is encrypted (KeePass or age) unless the person asks for plain text and confirms.
 - A test sends five test secrets through every path, then searches every log a problem report collects, and a
   real report bundle, for them.
@@ -384,7 +388,9 @@ a one-time code or a card number:
 Limits: Python cannot zero its strings, so a password may linger in the memory of the vault's process (not
 dumpable) until it is reused. A program of the person's that runs outside the box can still do what the person
 can, such as watch the screen while a password is shown, or read the page's fields after a fill. The
-autofill's JavaScript has not yet been run in a real WebKit (the plan lists what to check on a laptop).
+autofill's JavaScript has not yet been run in a real WebKit (the plan lists what to check on a laptop). A
+program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
+sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
 ## Priorities
 

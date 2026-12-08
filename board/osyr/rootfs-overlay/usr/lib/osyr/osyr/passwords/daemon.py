@@ -192,13 +192,18 @@ class Refused(Exception):
 
 # --- The browser, through Falken's browser link ---------------------------------------------------------------
 
-LINK_PROGRAMS = ("/usr/lib/falken/apps/browser/browser_link.py",)
+LINK_PROGRAM = "/usr/lib/falken/apps/browser/browser_link.py"
+
+
+def link_program():
+    # (tests only: the tree's copy of the link)
+    return os.environ.get("OSYR_TEST_PASSWORDS_LINK") or LINK_PROGRAM
 
 
 class Browser:
     """The Falken browser's link (apps/browser/browser_link.py): its control socket, in the application's private
-    folder $XDG_RUNTIME_DIR/falken/browser, which no page's sandbox sees. The link must be this user's and be the
-    link program itself (its command line), or nothing is sent to it."""
+    folder $XDG_RUNTIME_DIR/falken/browser, which no page's sandbox sees. Nothing is sent to it unless it is this
+    user's and is the link program as the browser application starts it (link_ok)."""
 
     def __init__(self):
         base = os.environ.get("XDG_RUNTIME_DIR") or ""
@@ -228,14 +233,21 @@ class Browser:
         return ids, st.get("current")
 
     def link_ok(self, pid):
-        if os.environ.get("OSYR_TEST_PASSWORDS_ANY_LINK") == "1":
-            return True
+        """The process at the other end is the link: the system's Python (/proc/PID/exe), started exactly as the
+        browser application starts it (python3 -I -B <the link's file>, which the system owns), and the one that
+        wrote link.pid. (Its parent is not checked: the application that starts it ends after each call, and the
+        link is then a child of the session's service manager.) Limits in docs/PASSWORDS-PLAN.md: a program of
+        the person's own can still start the real link itself, or stand in front of the folder before it."""
         try:
+            exe = os.path.realpath(f"/proc/{pid}/exe")
             with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                words = fh.read().split(b"\0")
-        except OSError:
+                argv = [a.decode("utf-8", "replace") for a in fh.read().split(b"\0")[:-1]]
+            with open(os.path.join(self.dir, "link.pid")) as fh:
+                wrote = int(fh.read().strip() or 0)
+        except (OSError, ValueError):
             return False
-        return any(w.decode("utf-8", "replace") in LINK_PROGRAMS for w in words) and b"-I" in words
+        pythons = {os.path.realpath(p) for p in ("/usr/bin/python3", sys.executable) if p}
+        return exe in pythons and argv[1:4] == ["-I", "-B", link_program()] and wrote == pid
 
     def request(self, req, timeout=PAGE_WAIT):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -458,7 +470,7 @@ class Vault:
                     raise vault.VaultError("BAD_ENTRY", "Nothing to import.")
                 made = [vault.new_entry(i.get("site") or i.get("url") or i.get("title"), i.get("user"),
                                         i.get("password"), i.get("notes") or "", i.get("otp") or "",
-                                        i.get("group") or "", i.get("url"))
+                                        i.get("group") or "", i.get("url"), origin_from_site=False)
                         for i in items if isinstance(i, dict)]
                 with self.lock:
                     added = self.session.change(lambda c: merge(c, made))
@@ -522,6 +534,12 @@ class Vault:
             raise Refused(page_code(done.get("code"), "NOT_FILLED"),
                           "The page changed before the fill: nothing was filled.")
         note("fill")
+        # From now on, a picture of the screen for the assistant first asks the browser whether a password the
+        # vault filled is shown (onscreen.py)
+        try:
+            os.close(os.open(os.path.join(runtime(), "filled"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+        except OSError:
+            pass
         return {"ok": True, "site": site, "user": users[choice], "user_filled": bool(done.get("user_filled"))}
 
 

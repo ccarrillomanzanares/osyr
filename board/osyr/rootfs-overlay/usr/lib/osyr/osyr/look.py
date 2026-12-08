@@ -39,11 +39,24 @@ def screen_width(env):
         return None
 
 
+class PasswordOnScreen(RuntimeError):
+    """A password may be on the screen (passwords/onscreen.py): no picture is taken."""
+
+
+def guard():
+    from .passwords import onscreen
+    code = onscreen.reason()
+    if code:
+        raise PasswordOnScreen(onscreen.why(code))
+
+
 def capture(path=None):
-    """PNG of the screen (bytes), scaled down to MAX_WIDTH. path: use that file instead."""
+    """PNG of the screen (bytes), scaled down to MAX_WIDTH. path: use that file instead. Refused (PasswordOnScreen)
+    while a password may be on the screen."""
     if path:
         with open(path, "rb") as f:
             return f.read()
+    guard()
     env = wayland_env()
     width = screen_width(env)
     scale = min(1.0, MAX_WIDTH / width) if width else 0.75
@@ -184,6 +197,9 @@ def look(args):
     question = args.question or "Describe what is on the screen."
     try:
         png = capture(args.file)
+    except PasswordOnScreen as e:
+        return fail("LOOK_PASSWORD_ON_SCREEN", "The screen is not looked at while a password may be on it. Try again "
+                    "once it is hidden.", {"error": str(e)}, text=f"Not looking at the screen: {e}.")
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
         return fail("LOOK_NO_SCREEN", "Run it inside the graphical session.", {"error": str(e)},
                     text=f"Could not capture the screen: {e}")

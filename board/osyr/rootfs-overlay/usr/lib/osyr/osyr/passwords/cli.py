@@ -267,7 +267,9 @@ def add(args):
     out = with_vault({"op": "add", "site": args.site, "user": args.user or "", "url": args.url,
                       "password": text}, create=True)
     del text
-    return as_result(out, lambda o: f"Added: {o['entry']['site']} ({o['entry']['user'] or 'no user name'}).")
+    return as_result(out, lambda o: f"Added: {o['entry']['site']} ({o['entry']['user'] or 'no user name'})." + (
+        "" if o["entry"]["origin"] else " It is not filled in the browser: no address of it is certain. Add it "
+                                        "again with --url and the address as the browser shows it."))
 
 
 def generate(args):
@@ -311,6 +313,10 @@ def show(args):
         if err:
             return err
         tty = secure.terminal()
+        # While it is shown, nothing takes a picture of the screen for the assistant (onscreen.py)
+        from .daemon import runtime
+        marker = os.path.join(runtime(), f"shown.{os.getpid()}")
+        os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
         try:
             secure.say(tty, f"{entry['site']}  {entry.get('user') or ''}\n")
             secure.say(tty, f"  {entry['password']}\n")
@@ -323,6 +329,10 @@ def show(args):
             secure.say(tty, "\r\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\r")
         finally:
             os.close(tty)
+            try:
+                os.unlink(marker)
+            except OSError:
+                pass
         entry = None
         return Result(data={"shown": True}, text="Hidden again.")
     finally:
@@ -575,52 +585,62 @@ def change_master(args):
     return Result(data={"changed": True}, text="The master password is changed; the vault is locked.")
 
 
+def hardened(fn):
+    """Every passwords command runs with its memory not dumpable and not readable by the user's other programs:
+    it may hold the master password, the file key or a password (secure.harden; no mlockall here)."""
+    def run(args):
+        secure.harden(lock_memory=False)
+        return fn(args)
+    run.__name__ = fn.__name__
+    return run
+
+
 def register(sub):
     p = sub.add_parser("passwords", help="your password vault (shown and copied only in your own terminal)")
     s = p.add_subparsers(dest="action", required=True)
     u = s.add_parser("unlock", help="open the vault with its master password, typed here")
     u.add_argument("--fill", action="store_true", help="then fill the browser's sign-in form")
-    u.set_defaults(func=unlock)
-    s.add_parser("lock", help="lock the vault now").set_defaults(func=lock)
-    s.add_parser("status", help="locked or open").set_defaults(func=status)
+    u.set_defaults(func=hardened(unlock))
+    s.add_parser("lock", help="lock the vault now").set_defaults(func=hardened(lock))
+    s.add_parser("status", help="locked or open").set_defaults(func=hardened(status))
     ls = s.add_parser("list", help="the sites and user names in the vault (never a password)")
     ls.add_argument("words", nargs="*")
-    ls.set_defaults(func=list_)
+    ls.set_defaults(func=hardened(list_))
     a = s.add_parser("add", help="add a password, typed here")
     a.add_argument("site")
     a.add_argument("--user")
     a.add_argument("--url")
-    a.set_defaults(func=add)
+    a.set_defaults(func=hardened(add))
     g = s.add_parser("generate", help="make a new strong password, straight into the vault")
     g.add_argument("site")
     g.add_argument("--user")
     g.add_argument("--url")
     g.add_argument("--length", type=int, default=vault.GEN_LENGTH)
     g.add_argument("--no-symbols", action="store_true")
-    g.set_defaults(func=generate)
+    g.set_defaults(func=hardened(generate))
     sh = s.add_parser("show", help="show a password in this terminal (after the master password)")
     sh.add_argument("words", nargs="+")
-    sh.set_defaults(func=show)
+    sh.set_defaults(func=hardened(show))
     c = s.add_parser("copy", help=f"copy a password for {COPY_SECONDS} seconds (after the master password)")
     c.add_argument("words", nargs="+")
-    c.set_defaults(func=copy)
+    c.set_defaults(func=hardened(copy))
     d = s.add_parser("delete", help="delete an entry by its id (see list)")
     d.add_argument("id")
     d.add_argument("--yes", action="store_true", help=argparse_suppress())
-    d.set_defaults(func=delete)
+    d.set_defaults(func=hardened(delete))
     f = s.add_parser("fill", help="fill the browser's sign-in form (you confirm with a key)")
     f.add_argument("--tab", help=argparse_suppress())
     f.add_argument("--window", action="store_true", help=argparse_suppress())
-    f.set_defaults(func=fill)
+    f.set_defaults(func=hardened(fill))
     i = s.add_parser("import", help="import a browser's CSV or a KeePass (.kdbx) file")
     i.add_argument("file")
-    i.set_defaults(func=import_)
+    i.set_defaults(func=hardened(import_))
     e = s.add_parser("export", help="export the vault (KeePass or age, encrypted; CSV only with --plain)")
     e.add_argument("file")
     e.add_argument("--format", choices=("kdbx", "age", "csv"))
     e.add_argument("--plain", action="store_true", help="write the passwords in plain text (CSV)")
-    e.set_defaults(func=export)
-    s.add_parser("change-master", help="change the master password").set_defaults(func=change_master)
+    e.set_defaults(func=hardened(export))
+    s.add_parser("change-master", help="change the master password").set_defaults(func=hardened(change_master))
 
 
 def argparse_suppress():
