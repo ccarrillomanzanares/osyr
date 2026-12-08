@@ -6,7 +6,11 @@
 - Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (`/talk check` measures again). The bar shows when it heard you and while it is understanding.
 - Push to talk and dictation (Super+Space) are much faster on slow computers too (about 6 seconds instead of 34 for a short sentence on an older laptop).
 - Voice conversation is not offered on a computer too slow for it.
+- A USB stick or virtual machine now uses all its space: on the first start OSYR grows to fill the device, so there is room for your files and for extra programs (it checks first that the stick really has the space it claims).
+- The assistant now looks up what is installed, which model it runs, earlier conversations, how to send a report and how to set up mail, instead of answering from memory.
 ### fixes
+- In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.
+- A request that opened several applications at once could be too big for a small model and end in an error; it now makes room by itself.
 - After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
 
 ## v0.43.0 — 2026-12-07
