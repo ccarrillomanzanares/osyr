@@ -1,14 +1,24 @@
 config BR2_PACKAGE_WF_RECORDER
 	bool "wf-recorder"
 	depends on BR2_PACKAGE_WAYLAND
-	depends on BR2_PACKAGE_FFMPEG
-	depends on BR2_PACKAGE_LIBDRM
+	depends on BR2_PACKAGE_FFMPEG_ARCH_SUPPORTS
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_7 # C++17
+	depends on BR2_TOOLCHAIN_HAS_THREADS
 	depends on BR2_PACKAGE_HAS_LIBGBM
 	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	select BR2_PACKAGE_FFMPEG
 	select BR2_PACKAGE_FFMPEG_SWSCALE
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_LIBVPX	# ffmpeg's VP8 encoder (libvpx) is built when libvpx is there
+	select BR2_PACKAGE_OPUS		# and its Opus encoder
 	help
 	  Screen recording on Wayland (sway). Used by 'osyr screen record'.
 	  It writes with the image's ffmpeg libraries (VP8 through libvpx,
 	  Opus sound) and takes the sound from PulseAudio (PipeWire).
 
 	  https://github.com/ammen99/wf-recorder
+
+comment "wf-recorder needs a toolchain with C++ (GCC >= 7) and threads"
+	depends on BR2_PACKAGE_FFMPEG_ARCH_SUPPORTS
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_GCC_AT_LEAST_7 || !BR2_TOOLCHAIN_HAS_THREADS

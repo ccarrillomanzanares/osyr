@@ -44,10 +44,8 @@ elif "get_tree" in a:
 FFMPEG = '''#!/usr/bin/env python3
 import os, shutil, sys
 a = sys.argv[1:]
-if "-encoders" in a:
-    print(" V....D libvpx               libvpx VP8\\n" + ("" if os.environ.get("FAKE_NO_X264") else " V....D libx264              libx264 H.264\\n"))
-    sys.exit(0)
 if os.environ.get("FAKE_REMUX_FAILS"):
+    open(a[-1], "wb").write(b"partial")      # a copy that fails leaves a piece behind
     sys.exit(1)
 shutil.copy(a[a.index("-i") + 1], a[-1])
 '''
@@ -62,9 +60,9 @@ for name in ("wf-recorder", "slurp", "pactl"):
 ENV = dict(os.environ, HOME=HOME, PATH=BIN + ":" + os.environ["PATH"], XDG_RUNTIME_DIR=RUN, XDG_STATE_HOME=os.path.join(HOME, "state"),
            WAYLAND_DISPLAY="wayland-test", OSYR_SCREENREC_PROGRAM=os.path.join(LIB, "osyr-screenrec"),
            FAKE_SWAY_LOG=os.path.join(HOME, "sway.log"), OSYR_FAKE_REC_LOG=os.path.join(HOME, "rec.log"),
-           OSYR_FAKE_PACTL_LOG=os.path.join(HOME, "pactl.log"), OSYR_FAKE_PACTL_COUNT=os.path.join(HOME, "pactl.count"),
+           OSYR_FAKE_PACTL_LOG=os.path.join(HOME, "pactl.log"), OSYR_FAKE_PACTL_MODULES=os.path.join(HOME, "pactl.modules"), OSYR_FAKE_PACTL_COUNT=os.path.join(HOME, "pactl.count"),
            PYTHONDONTWRITEBYTECODE="1")
-for k in ("FAKE_BAR_FAILS", "FAKE_NO_X264", "FAKE_REMUX_FAILS", "OSYR_FAKE_REC_FAIL", "OSYR_FAKE_SLURP_CANCEL"):
+for k in ("FAKE_BAR_FAILS", "FAKE_REMUX_FAILS", "OSYR_FAKE_REC_FAIL", "OSYR_FAKE_SLURP_CANCEL"):
     ENV.pop(k, None)
 
 FAILED, TOTAL = [], 0
@@ -141,8 +139,33 @@ def tool_log():
         return ""
 
 
+BAR_PROC = []
+
+
+def recbar(on=True):
+    """osyr-recbar, the band's own program, as sway would run it (its heartbeat is what the recording waits for)."""
+    for p in BAR_PROC:
+        p.kill()
+        p.wait()
+    BAR_PROC.clear()
+    if on:
+        BAR_PROC.append(subprocess.Popen([os.path.join(LIB, "osyr-recbar")], env=ENV, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL))
+
+
+def last_bar():
+    return [x for x in lines("sway.log") if x.startswith("bar")][-1:]
+
+
+def alive(pid):
+    from osyr import screen
+    return screen.recorder_alive(pid)
+
+
 def main():
     from osyr import screen
+    os.environ.update(XDG_RUNTIME_DIR=RUN)
+    recbar()
     # --- the frame rate comes from the CPU, and the format from what ffmpeg can encode ---
     fps = {k: screen.pick_fps(*k) for k in ((1, True), (4, False), (2, True), (4, True), (8, True), (16, True))}
     check("fps-from-cpu", fps == {(1, True): 10, (4, False): 10, (2, True): 10, (4, True): 15, (8, True): 24, (16, True): 30}, fps)
@@ -162,7 +185,9 @@ def main():
           and e["data"]["bytes"] > 0, e)
     check("only-the-video-is-left", len(videos()) == 1 and videos()[0].endswith(".webm"), videos())
     sway = lines("sway.log")
-    check("band-shown-then-hidden", [x for x in sway if x.startswith("bar")] == ["bar osyr-rec mode dock", "bar osyr-rec mode invisible"], sway)
+    bars = [x for x in sway if x.startswith("bar")]
+    check("band-shown-then-hidden", bars[0] == "bar osyr-rec mode dock" and bars[-1] == "bar osyr-rec mode invisible"
+          and sway.index("bar osyr-rec mode dock") < len(sway), sway)
     c = (recorder_calls() or [[]])[0]
     check("recorder-low-cpu", flag(c, "-c") == "libvpx" and "deadline=realtime" in c and flag(c, "-m") == "matroska"
           and flag(c, "-r") == str(screen.pick_fps(*screen.cpu())) and not any(x.startswith("--audio") for x in c), c)
@@ -209,8 +234,8 @@ def main():
     r = osyr("screen", "record", "start", "--format", "mp4")
     check("mp4-is-not-available", not r["ok"] and r["code"] == "SCREEN_NO_MP4" and "webm" in r["hint"] and not recorder_calls(), r)
     r, s, e = start_stop(env={"FAKE_REMUX_FAILS": "1"})
-    check("remux-fails-keeps-the-recording", e["ok"] and e["data"]["path"].endswith(".mkv") and len(videos()) == 1
-          and not videos()[0].startswith("."), (e, videos()))
+    check("remux-fails-keeps-the-recording-and-no-piece", e["ok"] and e["data"]["path"].endswith(".mkv") and len(videos()) == 1
+          and not videos()[0].startswith(".") and "converted" in (e["data"].get("note") or ""), (e, videos()))
 
     # --- one at a time, the limit's range ---
     reset()
@@ -231,7 +256,7 @@ def main():
     reset()
     r = osyr("screen", "record", "start", env={"OSYR_FAKE_REC_FAIL": "no screencopy"})
     check("recorder-fails-band-off", not r["ok"] and r["code"] == "SCREEN_START_FAILED"
-          and lines("sway.log")[-1] == "bar osyr-rec mode invisible" and osyr("screen", "record", "status")["data"]["recording"] is False, (r, lines("sway.log")))
+          and last_bar() == ["bar osyr-rec mode invisible"] and osyr("screen", "record", "status")["data"]["recording"] is False, (r, lines("sway.log")))
 
     # --- it stops by itself: the time limit and a nearly full disk (the program run with its own settings) ---
     for why, tweak in (("limit", {"limit": 2}), ("disk", {"min_free": 1 << 60})):
@@ -247,17 +272,90 @@ def main():
         st = json.load(open(os.path.join(RUN, "osyr", "screenrec", "state.json")))
         check(f"auto-stop-{why}", p.returncode == 0 and st["phase"] == "done" and st["reason"] == why and os.path.exists(spec["final"])
               and not os.path.exists(spec["raw"]) and time.time() - t0 < 30, (p.returncode, p.stderr[-200:], st.get("reason"), st.get("phase")))
-        check(f"auto-stop-{why}-band-off", lines("sway.log")[-1] == "bar osyr-rec mode invisible", lines("sway.log"))
-    # a recorder that dies by itself ends the recording with what it wrote
-    # (the program that watches it is gone: the state is cleaned, and the red band goes off)
+        time.sleep(1.5)
+        check(f"auto-stop-{why}-band-off", last_bar() == ["bar osyr-rec mode invisible"], lines("sway.log"))
+    def state():
+        return json.load(open(os.path.join(RUN, "osyr", "screenrec", "state.json")))
+
+    # the program that watches is killed: the recorder is told to finish, the sound modules go, the band stays
+    # until the recorder is gone, and what was recorded is kept
+    reset()
+    a = osyr("screen", "record", "start", "--sound", "--mic")
+    st = state()
+    check("state-has-recorder-and-modules", a["ok"] and st["child"] and len(st["modules"]) == 3 and st["pid"] > 0, st)
+    os.kill(st["pid"], 9)
+    time.sleep(0.5)
+    r = osyr("screen", "record", "status")
+    time.sleep(1.5)
+    check("killed-program-ends-the-recorder", r["data"]["recording"] is False and not alive(st["child"]), (r, alive(st["child"])))
+    check("killed-program-unloads-the-mix", open(ENV["OSYR_FAKE_PACTL_MODULES"]).read().strip() == "", open(ENV["OSYR_FAKE_PACTL_MODULES"]).read())
+    check("killed-program-keeps-the-video", len(videos()) == 1 and videos()[0].startswith("osyr-screen-") and videos()[0].endswith(".mkv"), videos())
+    check("killed-program-band-off-after", last_bar() == ["bar osyr-rec mode invisible"], lines("sway.log"))
+    r = osyr("screen", "record", "stop")
+    check("stop-after-crash-says-where-it-is", r["ok"] and r["data"]["path"].endswith(".mkv") and r["data"]["reason"] == "crashed", r)
+    # leftover modules of an earlier crash are unloaded before new ones are loaded
+    reset()
+    open(ENV["OSYR_FAKE_PACTL_MODULES"], "w").write("7\tmodule-null-sink\tsink_name=osyr-rec-mix\n")
+    r, s2, e = start_stop("--sound", "--mic")
+    pl = lines("pactl.log")
+    check("leftover-modules-unloaded-first", r["ok"] and pl.index("unload-module 7") < pl.index([x for x in pl if x.startswith("load-module")][0]), pl)
+    check("mix-never-the-default-output", any("priority.session=-1" in x for x in pl if x.startswith("load-module module-null-sink")), pl)
+
+    # the recorder dies by itself: the recording ends with what it wrote and says why
     reset()
     a = osyr("screen", "record", "start")
-    st = json.load(open(os.path.join(RUN, "osyr", "screenrec", "state.json")))
-    os.kill(st["pid"], 9)
-    time.sleep(0.3)
+    st = state()
+    os.kill(st["child"], 9)
+    time.sleep(3)
     r = osyr("screen", "record", "status")
-    check("dead-program-is-not-recording", a["ok"] and r["data"]["recording"] is False and lines("sway.log")[-1] == "bar osyr-rec mode invisible", (r, lines("sway.log")))
-    subprocess.run(["pkill", "-f", os.path.join(BIN, "wf-recorder")])
+    check("recorder-dies-by-itself", a["ok"] and r["data"]["recording"] is False and state()["reason"] == "recorder_ended"
+          and state()["phase"] == "done" and len(videos()) == 1 and last_bar() == ["bar osyr-rec mode invisible"], (r, state(), videos()))
+    # a hidden .mkv left by an earlier crash is made visible at the next start
+    reset()
+    os.makedirs(os.path.join(HOME, "Videos"))
+    open(os.path.join(HOME, "Videos", ".osyr-screen-19990101-000000.mkv"), "wb").write(b"x" * 100)
+    r = osyr("screen", "record", "start")
+    time.sleep(0.5)
+    osyr("screen", "record", "stop")
+    check("leftover-recording-recovered", r["ok"] and r["data"]["recovered"] == 1 and "osyr-screen-19990101-000000.mkv" in videos()
+          and ".osyr-screen-19990101-000000.mkv" not in videos(), (r["data"], videos()))
+    # a stop that comes while it is starting never launches the recorder
+    reset()
+    spec = {"format": "webm", "fps": 10, "threads": 2, "small": True, "limit": 60, "sound": False, "mic": False, "output": None,
+            "geometry": None, "min_free": 1 << 20, "raw": os.path.join(HOME, "Videos", ".osyr-screen-s.mkv"), "final": os.path.join(HOME, "Videos", "osyr-screen-s.webm")}
+    os.makedirs(os.path.join(HOME, "Videos"), exist_ok=True)
+    try:
+        os.unlink(os.path.join(RUN, "osyr", "screenrec", "heartbeat"))
+    except OSError:
+        pass
+    pr = subprocess.Popen([os.path.join(LIB, "osyr-screenrec"), json.dumps(spec)], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.15)
+    pr.terminate()
+    pr.wait(timeout=30)
+    check("stop-while-starting-no-recorder", not recorder_calls() and not videos(), (recorder_calls(), videos()))
+    # no heartbeat of the band: it does not start; and when it stops in the middle, the recording ends
+    reset()
+    recbar(False)
+    try:
+        os.unlink(os.path.join(RUN, "osyr", "screenrec", "heartbeat"))
+    except OSError:
+        pass
+    t0 = time.time()
+    r = osyr("screen", "record", "start")
+    check("no-heartbeat-no-recording", not r["ok"] and r["code"] == "SCREEN_START_FAILED" and not recorder_calls(), (r, recorder_calls()))
+    recbar()
+    reset()
+    a = osyr("screen", "record", "start")
+    recbar(False)
+    time.sleep(10)
+    st = state()
+    check("heartbeat-lost-stops-the-recording", a["ok"] and st["phase"] == "done" and st["reason"] == "no_band" and st["saved"], st)
+    recbar()
+    time.sleep(1.5)
+    # the report's piece: no paths
+    open(os.path.join(RUN, "osyr", "screenrec", "recorder.log"), "w").write("failed to open /home/x/Videos/secret.mkv: \"my window\" bad\n")
+    d = screen.diag_text()
+    check("diag-text-scrubbed", "secret" not in d and "/home" not in d and "my window" not in d and "phase=" in d, d)
 
     # --- the bar text and the key ---
     reset()
@@ -294,7 +392,8 @@ def main():
     tool = chat.TOOLS[0]["function"]["description"]
     check("tool-describes-it", "screen record start" in tool and "--mic" in tool and "asked each time" in tool)
 
-    print(tool_log()[-600:]) if os.environ.get("SHOW_LOG") else None
+    recbar(False)
+    recbar(False)
     shutil.rmtree(HOME, ignore_errors=True)
     print(f"{TOTAL - len(FAILED)}/{TOTAL} screenrec cases pass")
     return 1 if FAILED else 0

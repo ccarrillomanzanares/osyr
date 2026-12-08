@@ -204,6 +204,10 @@ run dmi.txt sh -c 'cd /sys/class/dmi/id 2>/dev/null &&
     for f in sys_vendor product_name product_version board_name bios_vendor bios_version bios_date; do
         printf "%s: %s\n" "$f" "$(cat $f 2>/dev/null)"; done'
 
+# --- Screen recording: the phase, the reason and the last lines of the recorder, with paths and names taken out
+# (osyr/screen.py diag_text); never the folder, the file, the area or the window
+run screenrec.txt python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import screen; print(screen.diag_text())'
+
 # --- Graphics ----------------------------------------------------------------
 run graphics.txt sh -c 'ls -l /dev/dri; echo;
     for c in /sys/class/drm/card* /sys/class/drm/renderD*; do

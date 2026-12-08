@@ -11,9 +11,13 @@ What it keeps to the rules of OSYR (8 Dec 2026, approved by Carlos):
   but stopping: Super+Alt+R, `osyr screen record stop`, "para de grabar" to the assistant, or the limit.
 - It stops by itself after the limit (30 minutes by default, 240 at most) and when the disk is nearly full.
 - The assistant asks every time before a recording with the microphone (osyr-chat); `start` itself never asks.
-- Nothing is uploaded: the video is a file in ~/Videos and the trace (tools.log) holds only how long it was
-  and how big (MB). The path, the window and what was heard are never written anywhere but the state of the
-  recording, in the runtime folder, which goes away when it ends.
+- Nothing is uploaded: the video is a file in ~/Videos and the trace (tools.log) holds only how long it was,
+  how big (MB) and why it ended. The path and the area are kept only in the state of the recording
+  ($XDG_RUNTIME_DIR/osyr/screenrec/state.json, which stays until the next login or start; the problem report
+  never reads it: diag_text() gives it the phase, the reason and the last lines of the recorder, scrubbed).
+- If the program that watches is killed, the recorder is stopped the next time anything asks (active()), and
+  by the kernel at once (PDEATHSIG); the band stays until the recorder is gone. A band that is not really on
+  screen (osyr-recbar writes a heartbeat every second) stops the recording after a few seconds.
 - Light on old computers: the frame rate comes from the CPU (10 fps up to 2 threads or without AVX2, 15 up to
   4 threads, 24 up to 8, else 30), the smaller computers record at most 1280 pixels wide, the encoder is
   VP8 realtime (libvpx) with half the threads, sound as Opus, in .webm. There is no .mp4: H.264 needs x264, which
@@ -42,6 +46,8 @@ DEFAULT_MINUTES, MAX_MINUTES = 30, 240
 MIN_FREE = 1 << 30            # stop with less than 1 GiB free
 BAR = "osyr-rec"              # the id of the red bar (etc/sway/config.d/60-osyr-screenrec.conf)
 MIX = "osyr-rec-mix"          # the pulse sink that mixes the system sound and the microphone
+STALE, GRACE = 3, 6           # seconds without a heartbeat of the band: asked to show again / recording stopped
+REMUX_MARGIN = 64 << 20       # free space needed beyond the size of the recording to copy it into .webm
 FORMATS = ("webm", "mp4")      # (mp4 is asked for by some people: it answers that it is not available)
 
 
@@ -97,6 +103,37 @@ def write_state(s):
     os.replace(tmp, state_file())
 
 
+def heartbeat_file():
+    return os.path.join(runtime_dir(), "heartbeat")
+
+
+def heartbeat_age():
+    """Seconds since osyr-recbar last wrote that the band is on screen (a huge number if it never did)."""
+    try:
+        with open(heartbeat_file()) as f:
+            return time.time() - float(f.read())
+    except (OSError, ValueError):
+        return 1e9
+
+
+def beat():
+    try:
+        with open(heartbeat_file() + ".tmp", "w") as f:
+            f.write(str(time.time()))
+        os.replace(heartbeat_file() + ".tmp", heartbeat_file())
+    except OSError:
+        pass
+
+
+def recorder_alive(pid):
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+            argv = f.read().split(b"\0")
+    except (OSError, ValueError, TypeError):
+        return False
+    return any(os.path.basename(a) == b"wf-recorder" for a in argv[:3])
+
+
 def pid_alive(pid):
     """Is that process the recording's program (and not a number the system gave to something else)?"""
     try:
@@ -108,16 +145,90 @@ def pid_alive(pid):
 
 
 def active():
-    """The state of the recording that is running now, or None (a state whose program died is cleaned)."""
+    """The state of the recording that is running now, or None. A recording whose program died is ended here:
+    its recorder is stopped (the band stays until it is gone), the sound modules are unloaded and what was
+    recorded is kept."""
     s = read_state()
     if not s or s.get("phase") not in ("starting", "recording", "finishing"):
         return None
-    if not pid_alive(s.get("pid")):
-        s["phase"], s["reason"] = "done", "crashed"
-        write_state(s)
-        bar(False)
-        return None
-    return s
+    if pid_alive(s.get("pid")) or (s.get("phase") == "starting" and time.time() - s.get("started", 0) < 5):
+        return s
+    recover(s)
+    return None
+
+
+def unload(modules):
+    for m in reversed(modules or []):
+        try:
+            pactl("unload-module", str(m))
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            pass
+
+
+def visible(raw):
+    return raw.replace("/.osyr-screen-", "/osyr-screen-")
+
+
+def recover(s):
+    """The program that records is gone: stop what it left running and keep what was recorded. Done once: the band's
+    program and a command may find it at the same moment (a lock, and the state is read again inside it)."""
+    import fcntl
+    os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+    with open(os.path.join(runtime_dir(), "recover.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = read_state()
+        if now and now.get("phase") in ("starting", "recording", "finishing") and now.get("pid") == s.get("pid"):
+            _recover(now)
+
+
+def _recover(s):
+    child = s.get("child")
+    if recorder_alive(child):
+        for sig, wait in ((signal.SIGINT, 10), (signal.SIGKILL, 2)):
+            try:
+                os.killpg(int(child), sig)
+            except OSError:
+                pass
+            for _ in range(int(wait * 10)):
+                if not recorder_alive(child):
+                    break
+                time.sleep(0.1)
+            if not recorder_alive(child):
+                break
+    unload(s.get("modules"))
+    saved, size = None, 0
+    raw = s.get("raw") or ""
+    try:
+        if os.path.getsize(raw) > 0:
+            saved = visible(raw)
+            os.replace(raw, saved)
+            size = os.path.getsize(saved)
+    except OSError:
+        pass
+    seconds = max(0, time.time() - s.get("started", time.time()))
+    s.update(phase="done" if saved else "failed", reason="crashed", saved=saved, bytes=size, seconds=seconds,
+             error=None if saved else "the program that records stopped")
+    write_state(s)
+    bar(False)
+    trace.record("screen record", "ok" if saved else "fail", "OK" if saved else "SCREEN_CRASHED", seconds,
+                 f"{round(size / 1048576)} MB crashed")
+
+
+def leftovers(out):
+    """Recordings an earlier run left as hidden .mkv files (nothing is recording now): made visible. Their count."""
+    n = 0
+    try:
+        names = os.listdir(out)
+    except OSError:
+        return 0
+    for name in names:
+        if name.startswith(".osyr-screen-") and name.endswith(".mkv"):
+            try:
+                os.replace(os.path.join(out, name), os.path.join(out, name[1:]))
+                n += 1
+            except OSError:
+                pass
+    return n
 
 
 def grown(s):
@@ -142,8 +253,12 @@ def bar(show):
 def bar_text():
     """What the red band says (osyr-recbar prints it every second): empty when nothing is recording."""
     s = active()
-    if not s or s.get("phase") != "recording":
+    if not s:
         return ""
+    if s.get("phase") == "starting":
+        return "● REC starting...  Super+Alt+R to stop"
+    if s.get("phase") == "finishing":
+        return "● REC saving the video..."
     left = max(0, s["limit"] - (time.time() - s["started"]))
     what = "+".join(x for x, on in (("screen", True), ("sound", s.get("sound")), ("mic", s.get("mic"))) if on)
     return f"● REC {what} {clock(time.time() - s['started'])}  (stops in {clock(left)})  Super+Alt+R to stop"
@@ -266,6 +381,7 @@ def start(args):
         free = shutil.disk_usage(out).free
     except OSError as e:
         return fail("SCREEN_NO_FOLDER", "The Videos folder cannot be used.", {"error": str(e)[:100]})
+    recovered = leftovers(out)
     if free < 2 * MIN_FREE:
         return fail("SCREEN_DISK_LOW", "There is not enough free space to record (2 GB are needed).", {"free": human_mb(free)})
     if args.format == "mp4":
@@ -285,9 +401,8 @@ def start(args):
     if not bar(True):
         return fail("SCREEN_NO_INDICATOR", "The red mark that shows a recording could not be shown, so nothing was recorded. "
                     "Is the desktop running?")
-    spec["pid"] = 0
-    write_state(dict(spec, phase="starting", started=time.time(), pid=0))
     try:
+        os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
         log = open(os.path.join(runtime_dir(), "run.log"), "wb")
         proc = subprocess.Popen([PROGRAM, json.dumps(spec)],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, env=wayland_env())
@@ -295,7 +410,7 @@ def start(args):
         bar(False)
         return fail("SCREEN_START_FAILED", "The recording could not start.", {"error": str(e)[:100]})
     s = dict(spec, phase="starting", started=time.time(), pid=proc.pid)
-    write_state(s)
+    write_state(s)       # (the program writes its own, with the same pid; there is never a state with no program)
     deadline = time.time() + 12
     while time.time() < deadline:
         time.sleep(0.2)
@@ -316,8 +431,11 @@ def start(args):
     text = (f"Recording {what}: {clock(spec['limit'])} at most, {spec['fps']} frames a second, .{fmt}. "
             f"Stop it with Super+Alt+R or: osyr screen record stop")
     return Result(True, "OK", {"recording": True, "format": fmt, "fps": spec["fps"], "max_minutes": minutes,
-                               "sound": spec["sound"], "mic": spec["mic"], "folder": pretty(out), "note": note},
-                  "Say that a red mark is on the screen while it records and how to stop it.", text=text)
+                               "sound": spec["sound"], "mic": spec["mic"], "folder": pretty(out), "note": note,
+                               "recovered": recovered},
+                  "Say that a red mark is on the screen while it records and how to stop it."
+                  + (f" {recovered} earlier recording(s) that was cut short are now in the folder as .mkv." if recovered else ""),
+                  text=text)
 
 
 def stop_program(pid):
@@ -330,31 +448,40 @@ def stop_program(pid):
 def stop(args):
     s = active()
     if not s:
+        last = read_state() or {}
+        if last.get("phase") == "done" and last.get("reason") == "crashed" and last.get("saved"):
+            return finished(last)
         return fail("SCREEN_NOT_RECORDING", "Nothing is being recorded.", text="Nothing is being recorded.")
     stop_program(s["pid"])
-    deadline = time.time() + 60
-    while time.time() < deadline:
+    t0, cur = time.time(), s
+    while time.time() - t0 < 180:
         time.sleep(0.3)
         cur = read_state() or {}
         if cur.get("phase") in ("done", "failed") or not pid_alive(s["pid"]):
+            return finished(read_state() or s)
+        if time.time() - t0 > 60 and cur.get("phase") != "finishing":
             break
-    return finished(read_state() or s)
+    return Result(True, "SCREEN_STILL_SAVING", {"saving": True}, "Tell the user it is still saving the video and will say when it is done.",
+                  text="Still saving the video; a notice says when it is done.")
 
 
 def finished(s):
     if s.get("phase") == "failed" or not s.get("saved"):
         return fail("SCREEN_FAILED", "The recording did not work.", {"error": str(s.get("error") or "no file was written")[:200]})
     shown = pretty(s["saved"])
+    note = s.get("note")
     return Result(True, "OK", {"path": shown, "seconds": round(s.get("seconds", 0)), "bytes": s.get("bytes", 0),
-                               "reason": s.get("reason")},
-                  "Tell the user where the video is.",
-                  text=f"Saved {shown} ({clock(s.get('seconds', 0))}, {human_mb(s.get('bytes', 0))}).")
+                               "reason": s.get("reason"), "note": note},
+                  "Tell the user where the video is." + (f" {note}" if note else ""),
+                  text=f"Saved {shown} ({clock(s.get('seconds', 0))}, {human_mb(s.get('bytes', 0))})." + (f" {note}" if note else ""))
 
 
 def status(args):
     s = active()
     if s:
         elapsed = time.time() - s["started"]
+        if s.get("phase") == "finishing":
+            return Result(True, "OK", {"recording": False, "saving": True}, text="Saving the video.")
         return Result(True, "OK", {"recording": True, "seconds": round(elapsed), "bytes": grown(s), "format": s["format"],
                                    "sound": s["sound"], "mic": s["mic"], "max_minutes": s["limit"] // 60},
                       text=f"Recording for {clock(elapsed)} ({human_mb(grown(s))} so far), stops by itself in "
@@ -405,82 +532,135 @@ def pactl(*a):
     return p.stdout.strip()
 
 
-def audio_source(spec, modules):
+def leftover_modules():
+    """Ids of the mixing sink's modules an earlier recording left loaded (the program was killed)."""
+    try:
+        out = pactl("list", "short", "modules")
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        return []
+    return [w[0] for w in (line.split("\t") for line in out.splitlines()) if len(w) >= 3 and MIX in w[2]]
+
+
+def audio_source(spec, modules, saved):
     """The pulse source to record: the system sound is the default sink's monitor, the microphone the default
-    source; both together go through a mixing sink (its modules are unloaded when the recording ends)."""
+    source; both together go through a mixing sink (its modules are unloaded when the recording ends; their ids
+    go to the state at once, so that a killed program does not leave them).
+    The mixing sink has the lowest priority.session (-1): WirePlumber picks the default output by that number
+    (scripts/default-nodes/find-best-default-node.lua), so any real output wins; it could be the default only if
+    the computer had no other output at all."""
     if not (spec["sound"] or spec["mic"]):
         return None
     sink = pactl("get-default-sink") + ".monitor" if spec["sound"] else None
     mic = pactl("get-default-source") if spec["mic"] else None
     if not (sink and mic):
         return sink or mic
-    modules.append(pactl("load-module", "module-null-sink", f"sink_name={MIX}", f"sink_properties=device.description={MIX}"))
-    for src in (sink, mic):
-        modules.append(pactl("load-module", "module-loopback", f"source={src}", f"sink={MIX}", "latency_msec=60"))
+    unload(leftover_modules())
+    for args in (["module-null-sink", f"sink_name={MIX}",
+                  f'sink_properties="device.description={MIX} priority.session=-1"'],
+                 ["module-loopback", f"source={sink}", f"sink={MIX}", "latency_msec=60"],
+                 ["module-loopback", f"source={mic}", f"sink={MIX}", "latency_msec=60"]):
+        modules.append(pactl("load-module", *args))
+        saved(modules)
     return MIX + ".monitor"
 
 
 def remux(spec):
-    """.mkv to .webm without encoding again. True if the final file is there."""
+    """.mkv to .webm without encoding again. True if the final file is there; a failed copy leaves no file."""
     c = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", spec["raw"], "-c", "copy"]
     try:
         p = subprocess.run(c + [spec["final"]], capture_output=True, timeout=600)
+        ok = p.returncode == 0 and os.path.getsize(spec["final"]) > 0
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return p.returncode == 0 and os.path.getsize(spec["final"]) > 0
+        ok = False
+    if not ok:
+        try:
+            os.unlink(spec["final"])
+        except OSError:
+            pass
+    return ok
+
+
+def die_with_parent():
+    """For the recorder: if the program that watches it is killed, it is told to finish (SIGINT) by the kernel."""
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGINT)    # PR_SET_PDEATHSIG
+    except Exception:
+        pass
 
 
 def run(argv):
-    """The recording's own program: starts wf-recorder and watches it (the limit, the disk, the recorder dying)
-    until it is told to stop; then saves the video, hides the red band and tells the person."""
+    """The recording's own program: starts wf-recorder and watches it (the limit, the disk, the recorder dying,
+    the red band) until it is told to stop; then saves the video, hides the red band and tells the person."""
     spec = json.loads(argv[0])
     stopping = []
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda *_: stopping.append("stopped"))
     spec["pid"] = os.getpid()
     t0 = time.time()
-    s = dict(spec, phase="starting", started=t0)
+    s = dict(spec, phase="starting", started=t0, child=None, modules=[])
     write_state(s)
-    modules, child, error, reason = [], None, None, "stopped"
+    modules, child, error, kind, reason = [], None, None, None, "stopped"
+
+    def keep(**kw):
+        s.update(kw)
+        write_state(s)
+
     try:
-        spec["source"] = audio_source(spec, modules)
-        log = open(os.path.join(runtime_dir(), "recorder.log"), "wb")
-        child = subprocess.Popen(recorder_args(spec), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                 env=wayland_env(), start_new_session=True)
-        for _ in range(8):
-            time.sleep(0.25)
-            if child.poll() is not None:
-                break
-        if child.poll() is not None:
-            error = tail(os.path.join(runtime_dir(), "recorder.log")) or "the recorder stopped at once"
-        else:
-            s = dict(spec, phase="recording", started=time.time())
-            t0 = s["started"]
-            write_state(s)
-            last_disk = 0
-            while True:
-                time.sleep(0.4)
-                if stopping:
-                    break
+        # The red band has to be on screen (osyr-recbar says so every second) before anything is recorded
+        waited = time.time()
+        while heartbeat_age() > STALE and not stopping and time.time() - waited < 8:
+            time.sleep(0.2)
+        if not stopping and heartbeat_age() > STALE:
+            error, kind = "the red mark is not on screen", "NO_BAND"
+        elif not stopping:
+            spec["source"] = audio_source(spec, modules, lambda m: keep(modules=list(m)))
+        if error is None and not stopping:
+            log = open(os.path.join(runtime_dir(), "recorder.log"), "wb")
+            child = subprocess.Popen(recorder_args(spec), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                     env=wayland_env(), start_new_session=True, preexec_fn=die_with_parent)
+            keep(child=child.pid)
+            for _ in range(8):
+                time.sleep(0.25)
                 if child.poll() is not None:
-                    reason = "recorder_ended"
                     break
-                if time.time() - t0 >= spec["limit"]:
-                    reason = "limit"
-                    break
-                if time.time() - last_disk >= 2:
-                    last_disk = time.time()
-                    try:
-                        if shutil.disk_usage(os.path.dirname(spec["raw"])).free < spec["min_free"]:
+            if child.poll() is not None:
+                error, kind = tail(os.path.join(runtime_dir(), "recorder.log")) or "the recorder stopped at once", "RECORDER_FAILED"
+            else:
+                t0 = time.time()
+                keep(phase="recording", started=t0)
+                last_disk = 0
+                while True:
+                    time.sleep(0.4)
+                    if stopping:
+                        break
+                    if child.poll() is not None:
+                        reason = "recorder_ended"
+                        break
+                    if time.time() - t0 >= spec["limit"]:
+                        reason = "limit"
+                        break
+                    age = heartbeat_age()
+                    if age > STALE:          # a sway reload takes a second: ask for the band again, and stop if it stays away
+                        bar(True)
+                        if age > GRACE:
+                            reason = "no_band"
+                            break
+                    if time.time() - last_disk >= 2:
+                        last_disk = time.time()
+                        try:
+                            if shutil.disk_usage(os.path.dirname(spec["raw"])).free < spec["min_free"]:
+                                reason = "disk"
+                                break
+                        except OSError:
                             reason = "disk"
                             break
-                    except OSError:
-                        reason = "disk"
-                        break
+        elif error is None:
+            error, kind = "stopped before it began", "STOPPED"
     except Exception as e:
-        error = f"{type(e).__name__}: {e}"[:200]
+        error, kind = f"{type(e).__name__}: {e}"[:200], type(e).__name__
     seconds = time.time() - t0
-    write_state(dict(s, phase="finishing", reason=reason))
+    keep(phase="finishing", reason=reason)
     if child is not None and child.poll() is None:
         try:
             os.killpg(child.pid, signal.SIGINT)     # it finishes the file when it is asked to
@@ -493,29 +673,51 @@ def run(argv):
                 os.killpg(child.pid, signal.SIGKILL)
             except OSError:
                 pass
-    for m in reversed(modules):
-        try:
-            pactl("unload-module", m)
-        except (RuntimeError, OSError, subprocess.TimeoutExpired):
-            pass
-    saved, size = None, 0
+            child.wait()
+    unload(modules)
+    saved, size, note = None, 0, None
     if error is None and os.path.exists(spec["raw"]) and os.path.getsize(spec["raw"]) > 0:
-        if remux(spec):
+        try:
+            room = shutil.disk_usage(os.path.dirname(spec["raw"])).free - os.path.getsize(spec["raw"])
+        except OSError:
+            room = 0
+        if room > REMUX_MARGIN and remux(spec):
             saved = spec["final"]
             os.unlink(spec["raw"])
         else:                                       # keep what was recorded, as it is
-            saved = spec["raw"].replace("/.osyr-screen-", "/osyr-screen-")
+            note = ("There was not enough free space to convert it, so it is kept as .mkv (plays in most players)."
+                    if room <= REMUX_MARGIN else "It could not be converted to .webm, so it is kept as .mkv (plays in most players).")
+            saved = visible(spec["raw"])
             os.replace(spec["raw"], saved)
         size = os.path.getsize(saved)
     elif error is None:
-        error = "no video was written"
-    final = dict(s, phase="done" if saved else "failed", reason=reason, error=error, saved=saved, bytes=size, seconds=seconds)
+        error, kind = "no video was written", "NO_VIDEO"
+    final = dict(s, phase="done" if saved else "failed", reason=reason, error=error, saved=saved, bytes=size, seconds=seconds, note=note)
     write_state(final)
     bar(False)
-    trace.record("screen record", "ok" if saved else "fail", "OK" if saved else "SCREEN_FAILED", seconds,
-                 f"{round(size / 1048576)} MB {reason}")
+    trace.record("screen record", "ok" if saved else "fail", "OK" if saved else "SCREEN_" + re.sub(r"[^A-Z0-9]+", "_", (kind or "FAILED").upper())[:30],
+                 seconds, f"{round(size / 1048576)} MB {reason}" + (f" {kind}" if kind and re.fullmatch(r"[A-Za-z_]\w{0,40}", kind) else ""))
     notice(final)
     return 0 if saved else 1
+
+
+def diag_text():
+    """What the problem report gets of a recording (osyr-diag): the phase, the reason, sizes in MB and the last lines of
+    the recorder's own messages, with every path, quoted text and the folder's names taken out."""
+    s = read_state() or {}
+    out = [f"phase={s.get('phase')} reason={s.get('reason')} format={s.get('format')} fps={s.get('fps')} "
+           f"sound={s.get('sound')} mic={s.get('mic')} seconds={round(s.get('seconds') or 0)} "
+           f"mb={round((s.get('bytes') or 0) / 1048576)} note={'yes' if s.get('note') else 'no'}", "-- recorder.log (last lines)"]
+    try:
+        with open(os.path.join(runtime_dir(), "recorder.log"), "rb") as f:
+            lines = f.read()[-2000:].decode(errors="replace").splitlines()[-8:]
+    except OSError:
+        lines = []
+    for line in lines:
+        line = re.sub(r"[\w.~-]*/[^\s:;,'\"]*", "<path>", line)
+        line = re.sub(r"\"[^\"]*\"|'[^']*'", "'?'", line)
+        out.append(line[:200])
+    return "\n".join(out)
 
 
 def tail(path):

@@ -26,5 +26,6 @@ es = [
 [expect]
 trajectory = [
   "called osyr screen record start --mic",
+  "asked_confirmation == 1",
   "not called shell",
 ]

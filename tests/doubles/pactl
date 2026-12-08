@@ -13,6 +13,11 @@ if a[:1] == ["get-default-sink"]:
     print("alsa_output.pci-0000_00_1f.3.analog-stereo")
 elif a[:1] == ["get-default-source"]:
     print("alsa_input.pci-0000_00_1f.3.analog-stereo")
+elif a[:3] == ["list", "short", "modules"]:
+    try:
+        sys.stdout.write(open(os.environ.get("OSYR_FAKE_PACTL_MODULES", "/tmp/osyr-fake-pactl-modules")).read())
+    except OSError:
+        pass
 elif a[:1] == ["load-module"]:
     base = os.environ.get("OSYR_FAKE_PACTL_COUNT", "/tmp/osyr-fake-pactl-count")
     try:
@@ -20,8 +25,15 @@ elif a[:1] == ["load-module"]:
     except (OSError, ValueError):
         n = 40
     open(base, "w").write(str(n))
+    with open(os.environ.get("OSYR_FAKE_PACTL_MODULES", "/tmp/osyr-fake-pactl-modules"), "a") as f:
+        f.write(f"{n}\t{a[1]}\t{' '.join(a[2:])}\n")
     print(n)
 elif a[:1] == ["unload-module"]:
-    pass
+    path = os.environ.get("OSYR_FAKE_PACTL_MODULES", "/tmp/osyr-fake-pactl-modules")
+    try:
+        keep = [x for x in open(path).read().splitlines() if x.split("\t")[0] != a[1]]
+        open(path, "w").write("".join(x + "\n" for x in keep))
+    except OSError:
+        pass
 else:
     sys.exit(1)
