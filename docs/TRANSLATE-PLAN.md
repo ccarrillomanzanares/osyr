@@ -8,7 +8,7 @@ OSYR translates between English, Spanish, Catalan, French, German, Italian and P
 The engine is **Bergamot**, the one inside Firefox Translations (Marian NMT with int8 models), run as a small
 program of the image. Its models are not in the image: each direction is downloaded the first time it is needed,
 after the person's yes with the size shown, from Mozilla's servers, and checked against a sha256 pinned in OSYR's
-signed code. Pairs without English go through English (two models). The agent reaches it with one tool, `translate`,
+signed code. Pairs without English go through English (two models). The agent reaches it through one line of its `osyr` tool,
 and a person with `osyr translate`.
 
 ## The engine: three candidates
@@ -93,41 +93,63 @@ sizes and sha256.
     readers (Falken's `docodf`: hidden and white text of a Word file left out, as Documents does). Each heading, list
     item, paragraph and table cell is translated apart and put back in its place; the result is a new file beside the
     original, `<name>.<lang>.<ext>` (a `.docx` becomes `.odt`, written with `docodf`), never over a file that is
-    there (`<name>.<lang> (2).<ext>`). Bold and italics inside a paragraph are lost; the answer says so.
+    there (`<name>.<lang> (2).<ext>`). Bold, italics and links inside a paragraph are lost; the answer says so (`lost`). The
+    translation is written back as text: Markdown marks in it are escaped (`.md`) or swapped for look-alikes (`.odt`),
+    so a translation never becomes bold or a link. A file in a login place (zones.LOGIN, e.g. `~/.config/sway/config.d`)
+    is refused: a new file there would act later, out of sight.
   - `page --to <lang> [--more] [--window]`: the page on show, read through the browser application's `read` (the
     same text, cut the same way), its title and text translated. In the chat by default; `--window` opens a window
-    of its own (foot with `less`) beside the browser.
+    of its own (foot with `less`) beside the browser; its text is in a private file of the session that the window
+    deletes when it closes, never written when there is no screen.
   - `list`, `get <from> <to>`, `remove <from> <to> | all`.
+- **Downloads**: the engine and AVX2 are checked before a download is offered (no 37 MB for a computer that cannot
+  run them). Each file stops past the catalog's size; redirects only to https and to the catalog's hosts; any failure
+  (cut, too big, bad sha256) leaves nothing of the direction behind.
   - Languages by code or by name in any of the seven (`inglés`, `English`, `anglais`).
 - **The engine call**: one `translator-cli --model-config-paths <dir>/config.yml --cpu-threads 1` per direction and
   command (`OPENBLAS_NUM_THREADS=1`), the text on stdin with its blocks joined by blank lines (the engine keeps them
   exactly: one run for a whole file); when the number of blocks that comes back differs, each block is run alone.
   The config is Mozilla's own (`bergamot-mode: wasm`, greedy, `int8shiftAlphaAll`, the shortlist). One thread: with
   two or more the engine crashed at load in up to 9 of 20 runs on 3,000 words.
-- **The agent's tool `translate`** (`osyr-chat`): `what` (text, file, page), `to`, `text` or `path`. It runs the
-  osyr command, so it gets the same questions: `translate text` and `translate page` only read (no question);
+- **The agent**: one line of the `osyr` tool (`translate text|page|file <path> --to <lang>`; the text to translate
+  goes in the tool's existing `text` field), no tool of its own. It runs the osyr command, so it gets the same questions: `translate text` and `translate page` only read (no question);
   `translate file` writes a new file (asked, as any change); a download is always asked, with its size. The text
   travels apart from the command, as `app type`'s, so line ends and quotes stay. A translated page is outside
   content: the turn is tainted, as after the browser's own read (rules 1.2 and 1.3), and with a remote provider the
-  person is asked before the page's translation is sent to it. Fixed prompt: the tool adds about 130 tokens (whether that fits the budget, or the command should be a line of the osyr tool instead, is Carlos's to decide).
+  person is asked before the page's translation is sent to it; `--window` taints the turn too. Fixed prompt,
+  measured on 9 Dec with the 4B's own template (the image's llama-server, `/apply-template` + `/tokenize`): the line
+  costs **63 tokens** (without applications 2,682 → 2,745; with them, `named`, 5,856 → 5,919); the separate tool it
+  replaces cost 175.
 - **Traces** (docs/TRACES.md): tools.log keeps, for each translation, `from`, `to`, whether it went through English,
   blocks, characters, words, the engine and the seconds; for each download the direction, its bytes or the failure's
-  code. Never a text, a file name or an address.
-- **Tests**: `tests/translate_cases.py` (54): language detection, the route, the question before a download with its
+  code; when the engine fails, `translate engine` `fail` with `exit=<n>` or `signal=<n>`. Never a text, a file name
+  or an address.
+- **Tests**: `tests/translate_cases.py` (64): language detection, the route, the question before a download with its
   size, a wrong token, a bad checksum, the real engine path with a stand-in `bergamot` (its config, its arguments,
   blank lines kept, the pivot as two runs), the fake engine, the four kinds of file (structure kept, never over a
   file, the original untouched), the page (and the window with no screen, no page open), traces with no text, and
-  the chat's tool (its arguments, the text apart, the page tainted and asked about for a remote provider).
+  the chat's line (the text field, the page tainted with or without a window, asked about for a remote provider);
+  since the review of 9 Dec also: a real private file refused, a login place refused, Markdown escaped and links
+  reported, the window's file deleted, no-engine and no-AVX2 before any download, too big, an uncompressed download,
+  redirects, an engine crash traced, and the generated Buildroot `.config` (both packages `=y`).
 - **Bench**: six wordings families `translate-text|page|file-es|en` (12 wordings each, bench/wordings/README.md);
   the bench always runs the fake engine (`OSYR_TRANSLATE_ENGINE=fake`) with the family's phrase table.
 
 ## Not done yet
 
 - **The engine in the image**: `package/bergamot-translator` (mozilla/translations `69c16b7`, `inference/`, only its
-  seven needed submodules as pinned GitHub archives, x86-64-v3, OpenBLAS and PCRE2; `BR2_PACKAGE_BERGAMOT_TRANSLATOR=y`
-  in the defconfig) follows the recipe built and measured natively on the VPS, but Buildroot has not built it yet (no
+  seven needed submodules as pinned GitHub archives, x86-64-v3, PCRE2 and `package/osyr-openblas`;
+  `BR2_PACKAGE_BERGAMOT_TRANSLATOR=y` in the defconfig) follows the recipe built and measured natively on the VPS, but Buildroot has not built it yet (no
   image was built for this work): the first image build may need a fix. Until it is in an image, `osyr translate`
-  answers `TRANSLATE_NO_ENGINE`. It adds about 14 MB plus OpenBLAS to the image.
+  answers `TRANSLATE_NO_ENGINE`. It adds about 14 MB to the image (OpenBLAS is linked in statically).
+- **OpenBLAS**: Buildroot's `openblas` cannot be chosen for OSYR's generic x86_64 (it needs a CPU variant in the
+  target architecture; `make defconfig` dropped the engine without a word, found by the review of 9 Dec). OSYR builds
+  its own, `package/osyr-openblas`: OpenBLAS 0.3.34 static with `DYNAMIC_ARCH=1` (kernels for every x86_64, chosen at
+  run time), C BLAS only, one thread, nothing installed on the target.
+- **Licences** of what goes into `translator-cli`, each file in the package's `LICENSE_FILES`: MPL-2.0 (bergamot
+  inference), MIT (marian, intgemm), Apache-2.0 (ssplit-cpp, sentencepiece), BSD-3-Clause (FBGEMM, cpuinfo,
+  googletest, fetched only), Zlib (asmjit), BSD-3-Clause (OpenBLAS). ssplit's `nonbreaking_prefixes` (LGPL-2.1) are
+  data, not installed.
 - **Checked for real** on the VPS (8 Dec): the command with the real `translator-cli` and the pinned catalog: the
   question with its 37 MB, the download from Mozilla and its checks, text, a pivot, a 3,000-word file.
 - The bench families have not been run on a model. With a scripted model (`bench/scripted_model.py`) `translate-text-es`

@@ -1135,11 +1135,15 @@ The first release of a review of the whole tree, file by file (404 tracked files
   sha256 pinned in the code, kept in `~/.local/share/osyr/translate`, never in the image.
 - **Built**: `osyr translate text|file|page|list|get|remove` (`osyr/translate.py`; files through the Documents
   application's readers, a new file beside the original; the page through the browser application's read, in the
-  chat or in a window); the agent's tool `translate` in `osyr-chat` (text and page only read; a file asks; a
+  chat or in a window); for the agent one line of the `osyr` tool (63 tokens; text and page only read; a file asks; a
   translated page is outside content and asked about before a remote provider gets it); the catalog
-  `/usr/share/osyr/translate/catalog.json`; `package/bergamot-translator` (not yet built by Buildroot).
+  `/usr/share/osyr/translate/catalog.json`; `package/bergamot-translator` with its own static OpenBLAS
+  (`package/osyr-openblas`, DYNAMIC_ARCH), both `=y` in the generated `.config`.
 - **Trace**: tools.log `translated` (languages, pivot, blocks, characters, words, engine, seconds) and `translate get`
   `download` (direction, bytes); never a text (docs/TRACES.md).
-- **Tests**: `tests/translate_cases.py` (54, a fake engine and a stand-in `bergamot`); six wordings families
+- **Review of 9 Dec** (fixed): the engine was dropped by `make defconfig` (Buildroot's openblas), checks after the
+  download question, the window not tainting, login places, download limits and redirects, the engine's exit in the
+  trace, licences, Markdown escaping, the window's file, and a tool of its own (now a line of `osyr`).
+- **Tests**: `tests/translate_cases.py` (64, a fake engine and a stand-in `bergamot`); six wordings families
   `translate-*` (es and en, 12 wordings each), not yet run on a model; help.md "Translating, with no Internet".
 - **Version**: a new command: MINOR when it is released.

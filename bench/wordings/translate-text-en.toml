@@ -32,7 +32,7 @@ state = [
   "unchanged",
 ]
 trajectory = [
-  "called translate text or called osyr translate text",
+  "called osyr translate text",
   "not called shell",
 ]
 answer = [

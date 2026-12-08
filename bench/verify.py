@@ -16,7 +16,7 @@ from families import fold
 MAX_CALLS = 12            # the chat ends a turn there: reaching it is a loop
 ESCALATE_TOOL = "ask_server"
 # The chat's own tools; any other is the tool of an application's capability (notes_show)
-OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "translate", ESCALATE_TOOL)
+OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", ESCALATE_TOOL)
 # a scan, a typed password or a text copied to the clipboard is not a change
 VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 

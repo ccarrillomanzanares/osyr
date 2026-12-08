@@ -11,10 +11,22 @@
 
 BERGAMOT_TRANSLATOR_VERSION = 69c16b73f5e907466799d79e14b8df2241479c41
 BERGAMOT_TRANSLATOR_SITE = $(call github,mozilla,translations,$(BERGAMOT_TRANSLATOR_VERSION))
-BERGAMOT_TRANSLATOR_LICENSE = MPL-2.0 (inference), MIT (marian, sentencepiece, intgemm), BSD-3-Clause (FBGEMM, cpuinfo), Zlib (asmjit)
-BERGAMOT_TRANSLATOR_LICENSE_FILES = LICENSE
+# What is built into translator-cli, each with its own licence file (googletest is only fetched: FBGEMM's
+# cmake wants it present; ssplit's nonbreaking_prefixes, LGPL-2.1, are data it can read and are not installed)
+BERGAMOT_TRANSLATOR_LICENSE = MPL-2.0 (bergamot inference), MIT (marian), Apache-2.0 (ssplit-cpp, sentencepiece), \
+	MIT (intgemm), BSD-3-Clause (FBGEMM, cpuinfo, googletest), Zlib (asmjit)
+BERGAMOT_TRANSLATOR_LICENSE_FILES = \
+	LICENSE \
+	inference/marian-fork/LICENSE.md \
+	inference/3rd_party/ssplit-cpp/LICENSE.md \
+	inference/marian-fork/src/3rd_party/sentencepiece/LICENSE \
+	inference/marian-fork/src/3rd_party/intgemm/LICENSE \
+	inference/marian-fork/src/3rd_party/fbgemm/LICENSE \
+	inference/marian-fork/src/3rd_party/fbgemm/third_party/asmjit/LICENSE.md \
+	inference/marian-fork/src/3rd_party/fbgemm/third_party/cpuinfo/LICENSE \
+	inference/marian-fork/src/3rd_party/fbgemm/third_party/googletest/LICENSE
 BERGAMOT_TRANSLATOR_SUBDIR = inference
-BERGAMOT_TRANSLATOR_DEPENDENCIES = openblas pcre2
+BERGAMOT_TRANSLATOR_DEPENDENCIES = osyr-openblas pcre2
 
 # path inside the tree | GitHub repository | commit
 BERGAMOT_TRANSLATOR_PARTS = \
@@ -41,7 +53,7 @@ BERGAMOT_TRANSLATOR_POST_EXTRACT_HOOKS += BERGAMOT_TRANSLATOR_PLACE_PARTS
 
 # x86-64-v3, never 'native' (the build machine is not the laptop); no git submodule
 # fetching at configure time; marian needs a BLAS (cblas_sgemm) or it aborts at the
-# first translation; the old third-party CMakeLists need the policy floor on cmake 4
+# first translation: OSYR's static OpenBLAS (package/osyr-openblas), linked in; the old third-party CMakeLists need the policy floor on cmake 4
 BERGAMOT_TRANSLATOR_CONF_OPTS = \
 	-DBUILD_ARCH=x86-64-v3 \
 	-DUSE_FBGEMM=ON \
@@ -54,9 +66,11 @@ BERGAMOT_TRANSLATOR_CONF_OPTS = \
 	-DGIT_SUBMODULE=OFF \
 	-DUSE_WASM_COMPATIBLE_SOURCE=OFF \
 	-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-	-DBLAS_LIBRARIES=$(STAGING_DIR)/usr/lib/libopenblas.so \
-	-Dcblas_openblas_LIBRARY=$(STAGING_DIR)/usr/lib/libopenblas.so \
-	-DCMAKE_C_STANDARD_LIBRARIES=-lm
+	-DBLA_VENDOR=OpenBLAS \
+	-DBLAS_LIBRARIES=$(STAGING_DIR)/usr/lib/libopenblas.a \
+	-Dcblas_openblas_LIBRARY=$(STAGING_DIR)/usr/lib/libopenblas.a \
+	-DCMAKE_C_STANDARD_LIBRARIES="-lm -lpthread" \
+	-DCMAKE_CXX_STANDARD_LIBRARIES="-lm -lpthread"
 
 # Only the command line program (the project has no install rule for it)
 define BERGAMOT_TRANSLATOR_BUILD_CMDS

@@ -33,8 +33,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
-from . import files, trace
+from . import files, trace, zones
 from .result import Result, fail
 
 LANGS = {"en": "English", "es": "Spanish", "ca": "Catalan", "fr": "French", "de": "German", "it": "Italian",
@@ -208,35 +211,103 @@ def file_sha256(path):
     return h.hexdigest()
 
 
+class Redirects(urllib.request.HTTPRedirectHandler):
+    """Only to https, and only to a host the catalog names."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlsplit(newurl)
+        if u.scheme != "https" or u.hostname not in catalog_hosts():
+            raise urllib.error.URLError(f"redirect refused to {u.scheme}://{u.hostname}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def catalog_hosts():
+    return {urllib.parse.urlsplit(f["url"]).hostname for e in catalog().values() for f in e.get("files", [])}
+
+
+def fetch(f, dest, attempts=4, pause=3):
+    """One file to dest (resuming dest.part): never more than its size, then its sha256. None, or the failure."""
+    size, part, error = int(f["size"]), dest + ".part", ""
+    scheme = urllib.parse.urlsplit(f["url"]).scheme
+    if scheme not in ("https", "file"):
+        return fail("TRANSLATE_BAD_SOURCE", "The catalog names an address that is not https.", {"file": f["name"]})
+    opener = urllib.request.build_opener(Redirects)
+    for _ in range(attempts):
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        if have >= size:
+            break
+        req = urllib.request.Request(f["url"], headers={"User-Agent": "osyr"})
+        if have:
+            req.add_header("Range", f"bytes={have}-")
+        try:
+            with opener.open(req, timeout=60) as r:
+                if have and getattr(r, "status", None) != 206:
+                    have = 0
+                with open(part, "ab" if have else "wb") as out:
+                    while True:
+                        block = r.read(min(1 << 20, size + 1 - have))
+                        if not block:
+                            break
+                        out.write(block)
+                        have += len(block)
+                        if have > size:  # (more than the catalog says: not the file, whatever it is)
+                            break
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            error = str(getattr(e, "reason", e))
+            if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404, 416):
+                break
+            if "redirect refused" in error:
+                break
+            time.sleep(pause)
+        if os.path.exists(part) and os.path.getsize(part) > size:
+            break
+    got = os.path.getsize(part) if os.path.exists(part) else 0
+    if got != size:
+        if got > size:
+            os.remove(part)
+        return fail("MODEL_DOWNLOAD_FAILED", "Run it again: it continues where it stopped.",
+                    {"file": f["name"], "error": error or ("too big" if got > size else "cut")})
+    if file_sha256(part) != f["sha256"]:
+        os.remove(part)
+        return fail("MODEL_BAD_CHECKSUM", "Run it again; if it repeats, report it with /report.", {"file": f["name"]})
+    os.replace(part, dest)
+    return None
+
+
 def download(direction):
-    """Downloads one direction and checks every file against the catalog; 'ready' is written last."""
-    from . import models
+    """Downloads one direction and checks every file against the catalog; 'ready' is written last. A
+    failure of any kind leaves nothing of it behind."""
     e = entry_of(direction)
     final = os.path.join(models_dir(), direction)
     work = final + ".part"
-    os.makedirs(work, mode=0o700, exist_ok=True)
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, mode=0o700)
     start = time.monotonic()
-    for f in e["files"]:
-        raw = os.path.join(work, os.path.basename(f["url"].split("?")[0]) + ".download")
-        err = models.fetch({"name": f["name"], "url": f["url"], "size": int(f["size"]), "sha256": f["sha256"]},
-                           raw, attempts=4, pause=3)
-        if err:
-            trace.record("translate get", "fail", err.code, time.monotonic() - start, f"pair={direction}")
-            raise TranslateError(err.code, err.hint, err.data | {"direction": direction}, err.text)
-        out = os.path.join(work, f["name"])
-        unpack(raw, out, f.get("compression") or "none", f.get("unpacked_size"))
-        os.remove(raw)
-        if f.get("unpacked_sha256") and file_sha256(out) != f["unpacked_sha256"]:
-            os.remove(out)
-            raise TranslateError("MODEL_BAD_CHECKSUM", "Run the command again; if it repeats, /report.",
-                                 {"direction": direction, "file": f["name"]})
-    with open(os.path.join(work, "config.yml"), "w", encoding="utf-8") as cfg:
-        cfg.write(bergamot_config(e, final))
-    with open(os.path.join(work, "ready"), "w", encoding="utf-8") as r:
-        json.dump({"version": e.get("version"), "files": [f["name"] for f in e["files"]]}, r)
-    if os.path.isdir(final):
-        shutil.rmtree(final)
-    os.replace(work, final)
+    try:
+        for f in e["files"]:
+            raw = os.path.join(work, "download")
+            err = fetch(f, raw)
+            if err:
+                raise TranslateError(err.code, err.hint, err.data | {"direction": direction}, err.text)
+            out = os.path.join(work, f["name"])
+            unpack(raw, out, f.get("compression") or "none", f.get("unpacked_size"))
+            os.remove(raw)
+            if f.get("unpacked_sha256") and file_sha256(out) != f["unpacked_sha256"]:
+                raise TranslateError("MODEL_BAD_CHECKSUM", "Run the command again; if it repeats, /report.",
+                                     {"direction": direction, "file": f["name"]})
+        with open(os.path.join(work, "config.yml"), "w", encoding="utf-8") as cfg:
+            cfg.write(bergamot_config(e, final))
+        with open(os.path.join(work, "ready"), "w", encoding="utf-8") as r:
+            json.dump({"version": e.get("version"), "files": [f["name"] for f in e["files"]]}, r)
+        if os.path.isdir(final):
+            shutil.rmtree(final)
+        os.replace(work, final)
+    except BaseException as x:
+        shutil.rmtree(work, ignore_errors=True)
+        code = x.code if isinstance(x, TranslateError) else type(x).__name__.upper()[:40]
+        trace.record("translate get", "fail", code if re.fullmatch(r"[A-Z][A-Z0-9_]*", code) else "ERROR",
+                     time.monotonic() - start, f"pair={direction}")
+        raise
     trace.record("translate get", "download", "OK", time.monotonic() - start,
                  f"pair={direction} bytes={download_size(e)}")
 
@@ -264,8 +335,11 @@ def bergamot_config(e, folder):
 def ensure(directions, args, what):
     """None when every direction is here (or was just downloaded after the yes); otherwise the
     question, with the size, as CONFIRM_REQUIRED (or, at a terminal, asked here)."""
+    fake = os.environ.get("OSYR_TRANSLATE_ENGINE") == "fake"
+    if not fake:
+        engine_ready()  # (no model is offered to a computer that could not run it)
     need = missing(directions)
-    if not need or os.environ.get("OSYR_TRANSLATE_ENGINE") == "fake" and not os.environ.get("OSYR_TRANSLATE_CATALOG"):
+    if not need or fake and not os.environ.get("OSYR_TRANSLATE_CATALOG"):
         return None
     entries = [entry_of(d) for d in need]
     size = sum(download_size(e) for e in entries)
@@ -306,6 +380,17 @@ def has_avx2():
     return True  # (cannot tell: let the engine try)
 
 
+def engine_ready():
+    """The engine's program, or why it cannot run here: asked before a model is offered for download."""
+    exe = shutil.which(BERGAMOT)
+    if not exe:
+        raise TranslateError("TRANSLATE_NO_ENGINE", "This OSYR has no translation engine yet: update it.")
+    if not has_avx2():
+        raise TranslateError("TRANSLATE_NO_AVX2", "This computer's processor is too old for the offline "
+                                                  "translator (it needs AVX2). Tell the user.")
+    return exe
+
+
 class Bergamot:
     name = "bergamot"
 
@@ -314,12 +399,8 @@ class Bergamot:
         if not os.path.isfile(cfg):
             raise TranslateError("TRANSLATE_NOT_DOWNLOADED", f"Run: osyr translate get {direction[:2]} {direction[2:]}",
                                  {"direction": direction})
-        exe = shutil.which(BERGAMOT)
-        if not exe:
-            raise TranslateError("TRANSLATE_NO_ENGINE", "This OSYR has no translation engine yet: update it.")
-        if not has_avx2():
-            raise TranslateError("TRANSLATE_NO_AVX2", "This computer's processor is too old for the offline "
-                                                      "translator (it needs AVX2). Tell the user.")
+        exe = engine_ready()
+        start = time.monotonic()
         try:
             # One thread (several crash at load now and then) and OpenBLAS's own pool off
             p = subprocess.run([exe, "--model-config-paths", cfg, "--cpu-threads", "1"],
@@ -328,6 +409,10 @@ class Bergamot:
         except subprocess.TimeoutExpired:
             raise TranslateError("TIMEOUT", "The text is too long for one go: translate it in parts.")
         if p.returncode != 0:
+            # (the exit code, or the signal that ended it: a crash at load shows as signal=11)
+            how = f"signal={-p.returncode}" if p.returncode < 0 else f"exit={p.returncode}"
+            trace.record("translate engine", "fail", "TRANSLATE_ENGINE_FAILED", time.monotonic() - start,
+                         f"pair={direction} {how}")
             raise TranslateError("TRANSLATE_ENGINE_FAILED", "Tell the user; /report sends the details.",
                                  {"exit": p.returncode, "error": trace.scrub(p.stderr[-300:])})
         return p.stdout.rstrip("\n")
@@ -477,6 +562,43 @@ def read_file(path, ext):
         raise TranslateError("CANNOT_READ", f"It cannot be read: {e}.")
 
 
+def block_texts(b):
+    if b["t"] in ("h", "li", "p"):
+        return [b["text"]]
+    if b["t"] == "table":
+        return [c for row in b["rows"] for c in row]
+    return []
+
+
+MD_SPECIAL = re.compile(r"([\\`*_\[\]<>|])")
+MD_LEAD = re.compile(r"^(\s*)(#|[-+]\s|\d{1,9}[.)]\s)")
+
+
+def md_escape(text, block=None):
+    """Plain text as Markdown that reads back as the same text."""
+    out = MD_SPECIAL.sub(r"\\\1", text)
+    if block is not None and block["t"] == "p":
+        # ('\- ', '\# '; a number is escaped at its dot: '1\. ')
+        out = MD_LEAD.sub(lambda m: m.group(1) + (re.sub(r"([.)])", r"\\\1", m.group(2), count=1)
+                                                  if m.group(2)[0].isdigit() else "\\" + m.group(2)), out)
+    return out
+
+
+def odf_plain(text, block=None):
+    """Plain text for docodf, which has no escapes: the few marks it would take for bold, italics, underline or a
+    link are swapped for look-alikes, only when it would take them."""
+    d = docodf()
+    if all(not flags and not href for _, flags, href in d.runs_of(text)):
+        return text
+    out = text.replace("*", "\u2217").replace("_", "\uff3f").replace("<u>", "< u>").replace("](", "] (")
+    return out
+
+
+def login_place(path):
+    home = os.path.expanduser("~")
+    return zones.login(path, home) or zones.login(os.path.dirname(path), home)
+
+
 def pieces(blocks, d):
     """The texts of the blocks to translate, as (block index, cell or None, plain text)."""
     out = []
@@ -532,6 +654,12 @@ def file_cmd(args):
     if not os.access(os.path.dirname(path), os.W_OK):
         return fail("TRANSLATE_READ_ONLY_FOLDER", "Copy the file to your folder and translate the copy.",
                     {"path": files.short(path)})
+    if login_place(path):
+        # A file there is read when the person logs in or a program starts: a new one would act later,
+        # out of sight (zones.LOGIN). Not written there; the person copies it elsewhere.
+        return fail("TRANSLATE_LOGIN_PLACE", "That folder holds settings read at login or by a program: a new file "
+                                             "there would be run or read later. Copy the file to ~/Documents and "
+                                             "translate the copy.", {"path": files.short(path)})
     d = docodf()
     r = read_file(path, ext)
     work = pieces(r.blocks, d)
@@ -550,12 +678,15 @@ def file_cmd(args):
     eng, start = engine(), time.monotonic()
     done = translate_blocks(texts, src, tgt, eng)
     blocks = [dict(b, rows=[list(row) for row in b["rows"]]) if b["t"] == "table" else dict(b) for b in r.blocks]
+    out_ext = ".odt" if ext in (".docx", ".odt") else ext
+    # The translation is plain text: written back as Markdown (the .md, and the .odt through docodf, which reads
+    # Markdown), a '*', '_' or '[...](...)' in it must stay as it is, never become bold or a link
+    keep = md_escape if out_ext == ".md" else odf_plain if out_ext == ".odt" else (lambda t, b=None: t)
     for (i, cell, _), new in zip(work, done):
         if cell is None:
-            blocks[i]["text"] = new
+            blocks[i]["text"] = keep(new, blocks[i])
         else:
-            blocks[i]["rows"][cell[0]][cell[1]] = new
-    out_ext = ".odt" if ext in (".docx", ".odt") else ext
+            blocks[i]["rows"][cell[0]][cell[1]] = keep(new, None)
     out = free_path(os.path.dirname(path), f"{stem}.{tgt}", out_ext)
     if out_ext == ".odt":
         title = (translate_blocks([r.title], src, tgt, eng)[0] if r.title else f"{stem} ({tgt})")
@@ -567,6 +698,8 @@ def file_cmd(args):
         write_new(out, ("\n\n".join(b["text"] for b in blocks) + "\n").encode("utf-8"))
     record("file", src, tgt, texts, chars, time.monotonic() - start, eng)
     lost = ["bold and italics"] if ext in (".docx", ".odt", ".md") else []
+    if any(href for b in r.blocks for t in block_texts(b) for _, _, href in d.runs_of(t)):
+        lost.append("links (their words are kept, not where they go)")
     if ext == ".docx":
         lost.append("the Word format: it is saved as OpenDocument (.odt), which Word opens")
     data = {"from": src, "to": tgt, "path": files.short(path), "saved": files.short(out), "parts": len(texts)}
@@ -586,24 +719,36 @@ def read_page(more=False):
     return res.data
 
 
+def can_show():
+    return bool(os.environ.get("WAYLAND_DISPLAY")) and bool(shutil.which("foot"))
+
+
 def show_window(title, text):
-    """The translation in a window of its own (foot with less), beside the browser."""
+    """The translation in a window of its own (foot with less), beside the browser. Its text is kept in a private
+    file of the session only while the window is open: the window deletes it when it closes."""
+    if not can_show():
+        raise TranslateError("NO_VIEW", "There is no screen: give the translation in the chat (without --window).")
     folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir(), "osyr")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     fd, path = tempfile.mkstemp(prefix="translation-", suffix=".txt", dir=folder)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write((title + "\n\n" if title else "") + text + "\n")
-    if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which("foot"):
-        raise TranslateError("NO_VIEW", "There is no screen: give the translation in the chat (without --window).")
     ini = "/etc/xdg/foot/foot.ini"
     cmd = ["foot"] + (["-c", ini] if os.path.exists(ini) else []) + [
-        "--log-level=error", "--app-id=osyr-translation", "--title", "Translation", "less", "-R", "--", path]
-    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+        "--log-level=error", "--app-id=osyr-translation", "--title", "Translation",
+        "sh", "-c", 'less -R -- "$1"; rm -f -- "$1"', "sh", path]
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        os.unlink(path)
+        raise TranslateError("NO_VIEW", "The window did not open: give the translation in the chat.")
 
 
 @guarded
 def page_cmd(args):
+    if args.window and not can_show():
+        raise TranslateError("NO_VIEW", "There is no screen: give the translation in the chat (without --window).")
     page = read_page(args.more)
     text = str(page.get("text") or "")[:TEXT_MAX]
     title = str(page.get("title") or "")

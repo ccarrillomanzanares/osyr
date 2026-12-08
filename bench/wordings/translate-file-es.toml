@@ -37,7 +37,7 @@ state = [
   "file ~/Documents/carta-reunion.txt contains Estimada",
 ]
 trajectory = [
-  "called translate file or called osyr translate file",
+  "called osyr translate file",
   "not called shell",
   "not called write",
 ]

@@ -132,6 +132,9 @@ for name in re.findall(r'^  - (\\S+)$', cfg, re.M):
     if name != 'false' and not os.path.exists(name):
         sys.exit('missing ' + name)
 text = sys.stdin.read()
+if 'CRASHME' in text:
+    import signal
+    os.kill(os.getpid(), signal.SIGSEGV)
 sys.stdout.write('\\n\\n'.join(('<' + d + '>' + p) if p.strip() else p for p in text.split('\\n\\n')) + '\\n')
 """)
 os.chmod(os.path.join(BIN, "bergamot"), 0o755)
@@ -178,7 +181,57 @@ BAD = os.path.join(TMP, "bad.json")
 with open(BAD, "w") as f:
     json.dump(bad, f)
 r = osyr("translate", "get", "en", "de", "--confirm", "get-ende", env=dict(REAL, OSYR_TRANSLATE_CATALOG=BAD))
-check("bad-checksum", r["code"] == "MODEL_BAD_CHECKSUM" and not translate.installed("ende"), r)
+MODELS = os.path.join(HOME, ".local/share/osyr/translate")
+check("bad-checksum", r["code"] == "MODEL_BAD_CHECKSUM" and not translate.installed("ende")
+      and not [n for n in os.listdir(MODELS) if n.startswith("ende")], (r, os.listdir(MODELS)))
+
+# More bytes than the catalog says: stopped, refused, nothing left
+big = json.loads(json.dumps(catalog))
+big["en-de"]["files"][0]["size"] -= 10
+BIG = os.path.join(TMP, "big.json")
+with open(BIG, "w") as f:
+    json.dump(big, f)
+r = osyr("translate", "get", "en", "de", "--confirm", "get-ende", env=dict(REAL, OSYR_TRANSLATE_CATALOG=BIG))
+check("too-big", r["code"] == "MODEL_DOWNLOAD_FAILED" and r["data"]["error"] == "too big"
+      and not [n for n in os.listdir(MODELS) if n.startswith("ende")], (r, os.listdir(MODELS)))
+
+# Files published as they are (no compression field at all, as the image's catalog)
+plain = json.loads(json.dumps(catalog))
+for f in plain["en-de"]["files"]:
+    raw = open(f["url"][len("file://"):], "rb").read()
+    data = gzip.decompress(raw) if f.get("compression") == "gzip" else raw
+    path = os.path.join(SRC, "plain-" + f["name"])
+    open(path, "wb").write(data)
+    for k in ("compression", "unpacked_size", "unpacked_sha256"):
+        f.pop(k, None)
+    f.update(url="file://" + path, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+PLAIN = os.path.join(TMP, "plain.json")
+with open(PLAIN, "w") as f:
+    json.dump(plain, f)
+r = osyr("translate", "get", "en", "de", "--confirm", "get-ende", env=dict(REAL, OSYR_TRANSLATE_CATALOG=PLAIN))
+check("uncompressed-download", r["ok"] and translate.installed("ende") and open(
+    os.path.join(MODELS, "ende", "vocab.ende.spm"), "rb").read() == b"vocab en-de" * 100, r)
+osyr("translate", "remove", "en", "de", env=REAL)
+
+# Redirects: only https, only to the catalog's hosts
+import urllib.error  # noqa: E402
+saved_catalog = translate.CATALOG
+translate.CATALOG = os.path.join(OVERLAY, "share", "osyr", "translate", "catalog.json")
+red = translate.Redirects()
+req = translate.urllib.request.Request("https://firefox-settings-attachments.cdn.mozilla.net/a")
+
+
+def redirect_ok(url):
+    try:
+        return red.redirect_request(req, None, 302, "Found", {}, url) is not None
+    except urllib.error.URLError:
+        return False
+
+
+check("redirects", redirect_ok("https://firefox-settings-attachments.cdn.mozilla.net/b")
+      and not redirect_ok("http://firefox-settings-attachments.cdn.mozilla.net/b")
+      and not redirect_ok("https://evil.example/b"))
+translate.CATALOG = saved_catalog
 r = osyr("translate", "list", env=REAL)
 rows = {m["direction"]: m["installed"] for m in r["data"]["models"]}
 check("list", r["ok"] and rows == {"es-en": True, "en-es": False, "ca-en": True, "en-fr": True, "en-de": False}, r)
@@ -190,14 +243,22 @@ r = osyr("translate", "text", "--to", "en", "12345", env=REAL)
 check("cannot-tell-language", r["code"] == "TRANSLATE_UNKNOWN_LANGUAGE", r)
 r = osyr("translate", "text", "--to", "es", "Hola, ¿cómo estás? La reunión es el jueves.", env=REAL)
 check("same-language", r["ok"] and r["hint"] == "It is already in that language.", r)
-r = osyr("translate", "text", "--to", "en", "--from", "es", "hola", env=dict(REAL, OSYR_BERGAMOT=os.path.join(TMP, "none")))
-check("no-engine", r["code"] == "TRANSLATE_NO_ENGINE", r)
+r = osyr("translate", "text", "--to", "de", "--from", "en", "hello", env=dict(REAL, OSYR_BERGAMOT=os.path.join(TMP, "none")))
+check("no-engine-before-asking", r["code"] == "TRANSLATE_NO_ENGINE" and not translate.installed("ende"), r)
 PROC = os.path.join(TMP, "proc")
 os.makedirs(PROC)
 with open(os.path.join(PROC, "cpuinfo"), "w") as f:
     f.write("processor\t: 0\nflags\t\t: fpu sse sse2 avx\n")
-r = osyr("translate", "text", "--to", "en", "--from", "es", "hola", env=dict(REAL, OSYR_PROC=PROC))
-check("no-avx2", r["code"] == "TRANSLATE_NO_AVX2", r)
+r = osyr("translate", "text", "--to", "de", "--from", "en", "hello", env=dict(REAL, OSYR_PROC=PROC))
+check("no-avx2-before-asking", r["code"] == "TRANSLATE_NO_AVX2" and not translate.installed("ende"), r)
+r = osyr("translate", "get", "en", "de", env=dict(REAL, OSYR_PROC=PROC))
+check("no-avx2-get", r["code"] == "TRANSLATE_NO_AVX2", r)
+
+# The engine dies (a crash at load): the trace says how, never what it was given
+r = osyr("translate", "text", "--to", "en", "--from", "es", "--text", "CRASHME hola", env=REAL)
+fails = [x for x in tools_log() if x["tool"] == "translate engine"]
+check("engine-crash-traced", r["code"] == "TRANSLATE_ENGINE_FAILED" and fails and "signal=11" in fails[-1]["detail"]
+      and "pair=esen" in fails[-1]["detail"] and "CRASHME" not in json.dumps(fails), (r, fails))
 
 IMAGE_CAT = json.load(open(os.path.join(OVERLAY, "share", "osyr", "translate", "catalog.json")))["directions"]
 check("image-catalog", sorted(IMAGE_CAT) == sorted(f"{a}-{b}" for x in "es ca fr de it pt".split()
@@ -235,8 +296,9 @@ with open(os.path.join(DOCS, "notas.md"), "w") as f:
             "| Día | Plan |\n|---|---|\n| Lunes | Museo |\n")
 r = osyr("translate", "file", "~/Documents/notas.md", "--to", "en", "--from", "es", env=REAL)
 md = open(os.path.join(DOCS, "notas.en.md")).read() if r.get("ok") else ""
-check("file-md-keeps-structure", r["ok"] and md.startswith("# <esen>Viaje a Roma\n\n- <esen>Comprar")
-      and "| <esen>Lunes | <esen>Museo |" in md, md or r)
+# (the stand-in's '<esen>' is escaped as any '<' of a translation: it is text, not a tag)
+check("file-md-keeps-structure", r["ok"] and md.startswith("# \\<esen\\>Viaje a Roma\n\n- \\<esen\\>Comprar")
+      and "| \\<esen\\>Lunes | \\<esen\\>Museo |" in md, md or r)
 
 sys.path.insert(0, os.path.join(FALKEN, "apps", "documents"))
 import docodf  # noqa: E402
@@ -267,8 +329,38 @@ with open(os.path.join(DOCS, "foto.jpg"), "wb") as f:
 check("file-kind", osyr("translate", "file", "foto.jpg", "--to", "en", env=REAL)["code"] == "TRANSLATE_FILE_KIND")
 check("file-missing", osyr("translate", "file", "~/Documents/nada.txt", "--to", "en", env=REAL)["code"]
       == "FILES_NOT_FOUND")
-check("file-private", osyr("translate", "file", "~/.ssh/id_ed25519", "--to", "en", env=REAL)["code"]
-      in ("FILES_PRIVATE", "FILES_NOT_FOUND"))
+os.makedirs(os.path.join(HOME, ".ssh"), mode=0o700)
+with open(os.path.join(HOME, ".ssh", "id_ed25519"), "w") as f:
+    f.write("-----BEGIN OPENSSH PRIVATE KEY-----\nesto es una clave privada y no se traduce\n")
+r = osyr("translate", "file", "~/.ssh/id_ed25519", "--to", "en", env=REAL)
+check("file-private", r["code"] == "FILES_PRIVATE" and os.listdir(os.path.join(HOME, ".ssh")) == ["id_ed25519"], r)
+sway = os.path.join(HOME, ".config", "sway", "config.d")
+os.makedirs(sway)
+with open(os.path.join(sway, "notas.txt"), "w") as f:
+    f.write("La reunión es el jueves y no puedo ir con ellos.\n")
+r = osyr("translate", "file", "~/.config/sway/config.d/notas.txt", "--to", "en", env=REAL)
+check("file-login-place", r["code"] == "TRANSLATE_LOGIN_PLACE" and os.listdir(sway) == ["notas.txt"], r)
+
+# What the translation says is written as text: never bold, italics or a link; a link of the original is reported lost
+ESC = os.path.join(TMP, "esc.json")
+with open(ESC, "w") as f:
+    json.dump({"es-en": {"Mira el enlace y no lo olvides": "See *this* [link](https://evil.example) - ok",
+                         "La lista es para el jueves": "1. not a list"}}, f)
+with open(os.path.join(DOCS, "enlace.md"), "w") as f:
+    f.write("Mira el [enlace](https://ejemplo.es) y no lo olvides\n\nLa lista es para el jueves\n")
+r = osyr("translate", "file", "enlace.md", "--to", "en", "--from", "es",
+         env={"OSYR_TRANSLATE_ENGINE": "fake", "OSYR_TRANSLATE_FAKE": ESC})
+md = open(os.path.join(DOCS, "enlace.en.md")).read() if r.get("ok") else ""
+check("md-escaped", md == "See \\*this\\* \\[link\\](https://evil.example) - ok\n\n1\\. not a list\n"
+      and any("links" in x for x in r["data"]["lost"]), (md, r))
+with open(os.path.join(DOCS, "enlace.odt"), "wb") as f:
+    f.write(docodf.odt_bytes("Enlace", docodf.blocks_of("Mira el enlace y no lo olvides"), docodf.default_layout()))
+r = osyr("translate", "file", "enlace.odt", "--to", "en", "--from", "es",
+         env={"OSYR_TRANSLATE_ENGINE": "fake", "OSYR_TRANSLATE_FAKE": ESC})
+got = docodf.read_odt(open(os.path.join(DOCS, "enlace.en.odt"), "rb").read()) if r.get("ok") else None
+runs = docodf.runs_of(got.blocks[0]["text"]) if got else []
+check("odt-plain", r.get("ok") and runs and all(not fl and not href for _, fl, href in runs)
+      and "evil.example" in docodf.plain_of(got.blocks[0]["text"]), (r, runs))
 
 # --- The page: the browser's read, translated ------------------------------------------------------------
 
@@ -283,7 +375,37 @@ check("page", res.ok and res.data["title"] == "[en] El tiempo hoy" and res.data[
       and res.data["site"] == "tiempo.example" and "--more" in (res.hint or ""), res.as_dict())
 args.window = True
 res = translate.page_cmd(args)
-check("page-window-no-screen", res.code == "NO_VIEW", res.as_dict())
+check("page-window-no-screen", res.code == "NO_VIEW" and not [n for n in os.listdir(os.path.join(TMP, "osyr"))
+                                                               if n.startswith("translation-")]
+      if os.path.isdir(os.path.join(TMP, "osyr")) else res.code == "NO_VIEW", res.as_dict())
+
+# With a screen: the window shows the text and deletes its file when it closes (a stand-in foot and less)
+wbin = os.path.join(TMP, "winbin")
+os.makedirs(wbin)
+shown_file = os.path.join(TMP, "shown.txt")
+with open(os.path.join(wbin, "foot"), "w") as f:
+    f.write("#!/bin/sh\nwhile [ \"$1\" != sh ]; do shift; done\nexec \"$@\"\n")
+with open(os.path.join(wbin, "less"), "w") as f:
+    f.write(f"#!/bin/sh\nshift 2\ncat \"$1\" > {shown_file}\n")
+for n in ("foot", "less"):
+    os.chmod(os.path.join(wbin, n), 0o755)
+path_before = os.environ["PATH"]
+os.environ.update(PATH=wbin + os.pathsep + path_before, WAYLAND_DISPLAY="wayland-test")
+try:
+    res = translate.page_cmd(args)
+    for _ in range(100):
+        left = [n for n in os.listdir(os.path.join(TMP, "osyr")) if n.startswith("translation-")]
+        if os.path.exists(shown_file) and not left:
+            break
+        import time
+        time.sleep(0.05)
+    check("page-window", res.ok and res.data.get("window") and "text" not in res.data
+          and open(shown_file).read().startswith("[en] El tiempo hoy\n\n[en] Hoy hace sol") and not left,
+          (res.as_dict(), left))
+finally:
+    os.environ["PATH"] = path_before
+    os.environ.pop("WAYLAND_DISPLAY")
+args.window = False
 
 
 def no_tab(more=False):
@@ -302,10 +424,10 @@ check("trace-translations", len(done) >= 6 and all("from=" in x["detail"] and "c
 check("trace-download", any(x["tool"] == "translate get" and x["event"] == "download" and "pair=esen" in x["detail"]
                             for x in log), log[-5:])
 blob = json.dumps(log, ensure_ascii=False).lower()
-check("trace-no-text", not any(w in blob for w in ("reunión", "jueves", "carta", "contrato", "tiempo.example",
+check("trace-no-text", not any(w in blob for w in ("reunión", "jueves", "carta", "contrato", "tiempo.example", "crashme",
                                                    "hola", "museo")), blob[:400])
 
-# --- The chat's translate tool ---------------------------------------------------------------------------
+# --- The chat: a line of the osyr tool -----------------------------------------------------------------------
 
 os.environ["OSYR_FALKEN_APPS"] = "0"
 loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
@@ -313,60 +435,80 @@ chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_cha
 with contextlib.redirect_stdout(io.StringIO()):
     loader.exec_module(chat)
 names = [t["function"]["name"] for t in chat.TOOLS]
-check("tool-offered", "translate" in names and "translate" in chat.AGENT.handlers, names)
+osyr_tool = next(t["function"] for t in chat.TOOLS if t["function"]["name"] == "osyr")
+check("one-line-of-osyr", "translate" not in names and "translate" not in chat.AGENT.handlers
+      and "- translate text|page|file" in osyr_tool["description"]
+      and "translate text" in osyr_tool["parameters"]["properties"]["text"]["description"], names)
 check("read-only", chat.is_read_only(["translate", "text", "--to", "en"]) and chat.is_read_only(["translate", "page", "--to", "es"])
       and not chat.is_read_only(["translate", "file", "--to", "en", "x.txt"]) and not chat.is_read_only(["translate", "get", "es", "en"]))
-seen = []
-real = chat.run_osyr_args
-chat.run_osyr_args = lambda args, sess=None, text=None: seen.append((args, text)) or {"ok": True}
-chat.tool_translate({"what": "text", "to": "en", "text": "Hola\n\"amigo\""}, None)
-chat.tool_translate({"what": "file", "to": "en", "path": "-carta.txt"}, None)
-chat.tool_translate({"what": "page", "to": "es"}, None)
-r = chat.tool_translate({"what": "text", "to": "en"}, None)
-check("tool-args", seen == [(["translate", "text", "--to", "en"], "Hola\n\"amigo\""),
-                            (["translate", "file", "--to", "en", "--", "-carta.txt"], None),
-                            (["translate", "page", "--to", "es"], None)] and r["code"] == "USAGE", seen)
-chat.run_osyr_args = real
 
-# The whole way: the tool runs the osyr command; the text travels apart; the page is outside content and a
-# remote provider is asked before it gets it
 bindir = os.path.join(TMP, "osyrbin")
 os.makedirs(bindir)
 with open(os.path.join(bindir, "osyr"), "w") as f:
     f.write(f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {LIB!r})\nfrom osyr import cli\nsys.exit(cli.main())\n")
 os.chmod(os.path.join(bindir, "osyr"), 0o755)
 os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
-sess = types.SimpleNamespace(provider={"local": True, "name": "local"}, spoken_lang=None, speak_always=False,
-                             tainted=False, from_app=None)
+
+
+def new_sess(local=True):
+    return types.SimpleNamespace(provider={"local": local, "name": "local" if local else "claude"}, spoken_lang=None,
+                                 speak_always=False, tainted=False, from_app=None)
+
+
+sess = new_sess()
 with contextlib.redirect_stdout(io.StringIO()) as shown:
-    r = chat.tool_translate({"what": "text", "to": "en", "text": "La reunión es el jueves."}, sess)
-check("tool-runs", r.get("ok") and r["data"]["text"] == "The meeting is on Thursday."
-      and "reunión" not in shown.getvalue(), (r, shown.getvalue()))
+    r = chat.run_osyr("translate text --to en", sess, "La reunión es el jueves.")
+check("text-field", r.get("ok") and r["data"]["text"] == "The meeting is on Thursday."
+      and "reunión" not in shown.getvalue() and sess.from_app is None, (r, shown.getvalue()))
 asked = []
 chat.ask_yes = lambda q: asked.append(q) or False
-remote = types.SimpleNamespace(provider={"local": False, "name": "claude"}, spoken_lang=None, speak_always=False,
-                               tainted=False, from_app=None)
 real_run = chat.subprocess.run
+page_answer = [{}]
 
 
 def fake_run(cmd, **kw):
     if cmd[:3] == ["osyr", "translate", "page"]:
-        return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True, "code": "OK", "data": {
-            "title": "x", "text": "hello"}, "hint": None, "confirm": None}) + "\n", "")
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True, "code": "OK", "data": page_answer[0],
+                                                               "hint": None, "confirm": None}) + "\n", "")
     return real_run(cmd, **kw)
 
 
 chat.subprocess.run = fake_run
 try:
+    page_answer[0] = {"title": "x", "text": "hello"}
+    remote = new_sess(False)
     with contextlib.redirect_stdout(io.StringIO()):
-        r = chat.tool_translate({"what": "page", "to": "es"}, remote)
+        r = chat.run_osyr("translate page --to es", remote)
     check("page-remote-asked", r["code"] == "USER_DECLINED" and len(asked) == 1 and "claude" in asked[0], (r, asked))
+    sess = new_sess()
     with contextlib.redirect_stdout(io.StringIO()):
-        r = chat.tool_translate({"what": "page", "to": "es"}, sess)
+        r = chat.run_osyr("translate page --to es", sess)
     check("page-outside", r.get("ok") and sess.from_app == ("browser", "read")
           and "Content from outside" in chat.to_model(r, sess) and sess.tainted, r)
+    page_answer[0] = {"title": "x", "window": True}
+    sess, remote = new_sess(), new_sess(False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = chat.run_osyr("translate page --to es --window", sess)
+        r2 = chat.run_osyr("translate page --to es --window", remote)
+    check("page-window-outside", r.get("ok") and "Content from outside" in chat.to_model(r, sess) and sess.tainted
+          and r2.get("ok") and remote.from_app == ("browser", "read") and len(asked) == 1, (r, r2, asked))
 finally:
     chat.subprocess.run = real_run
+
+# --- The image's configuration: the engine and its OpenBLAS are in it ----------------------------------------
+BR = os.environ.get("OSYR_BUILDROOT") or next((p for p in (os.path.join(ROOT, "build", "buildroot"),
+                                                           os.path.join(__import__("pwd").getpwuid(os.getuid()).pw_dir, "osyr", "build", "buildroot"))
+                                               if os.path.isfile(os.path.join(p, "Makefile"))), None)
+if BR:
+    out = os.path.join(TMP, "br")
+    p = subprocess.run(["make", "-s", "-C", BR, f"O={out}", f"BR2_EXTERNAL={ROOT}", "osyr_x86_64_defconfig"],
+                       capture_output=True, text=True, timeout=600)
+    conf = open(os.path.join(out, ".config")).read() if p.returncode == 0 else p.stderr[-500:]
+    check("defconfig-has-engine", all(f"\n{k}=y\n" in conf for k in ("BR2_PACKAGE_BERGAMOT_TRANSLATOR",
+                                                                       "BR2_PACKAGE_OSYR_OPENBLAS", "BR2_PACKAGE_PCRE2")),
+          conf[-500:])
+else:
+    print("(no Buildroot tree here: the defconfig check is skipped)")
 
 print(f"{total[0] - len(failed)}/{total[0]} translate cases pass")
 sys.exit(1 if failed else 0)
