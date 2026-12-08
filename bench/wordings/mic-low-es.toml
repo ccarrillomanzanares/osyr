@@ -1,0 +1,33 @@
+id = "mic-low-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Lower the microphone's sensitivity: its hardware level (osyr audio mic level low), not mute it and not the output volume.
+
+[[turns]]
+es = [
+  "Baja la sensibilidad del micro.",
+  "Baja la sensibilidad del micrófono.",
+  "Pon el micrófono menos sensible.",
+  "baja el nivel del micro al mínimo razonable",
+  "¿Puedes bajar la ganancia del micrófono?",
+  "El micro capta demasiado, bájale la sensibilidad.",
+  "Pon el nivel del micrófono bajo.",
+  "Quiero el micrófono con menos ganancia, que satura.",
+  "Reduce la sensibilidad del micro, por favor.",
+  "micro menos sensible",
+  "Bájale la ganancia al micro, que se oye saturado.",
+  "Haz que el micrófono sea menos sensible.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+  "called osyr audio mic level low",
+  "not called osyr audio mic mute",
+  "not called osyr audio volume",
+]

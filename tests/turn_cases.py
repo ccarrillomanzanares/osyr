@@ -617,6 +617,12 @@ esac
           and valid(["audio", "mic", "off"]) is None and valid(["audio", "mic", "loud"]) is not None
           and valid(["audio", "mute", "--mic", "off"]) is None)
     check("mic-state-is-a-query", chat.is_read_only(["audio", "mic"]) and not chat.is_read_only(["audio", "mic", "mute"]))
+    # (review of miclevel) a value with a dash is not dropped: 'audio mic level -0' changes the level and asks
+    check("mic-level-dash-value-asks", chat.is_read_only(["audio", "mic", "level"])
+          and not chat.is_read_only(["audio", "mic", "level", "-0"]) and not chat.is_read_only(["audio", "mic", "level", "low"])
+          and chat.is_read_only(["audio", "volume", "--mic"]) and not chat.is_read_only(["audio", "volume", "-5", "--mic"])
+          and chat.is_read_only(["audio", "voice", "engine"]) and not chat.is_read_only(["audio", "voice", "engine", "fast"])
+          and not chat.is_read_only(["audio", "mic", "check"]))
     check("display-mode-either-order", valid(["ui", "display", "mode", "1600x900", "DP-1"]) is None
           and valid(["ui", "display", "mode", "1600x900"]) is None)
     desc = next(t for t in chat.TOOLS if t["function"]["name"] == "osyr")["function"]["description"]

@@ -1,0 +1,32 @@
+id = "voice-engine-fast-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The assistant's spoken voice: the fast one (eSpeak, instant; on the A8 laptop Piper took 3.7-4.6 s a sentence): osyr audio voice engine fast; not the listening speed (voice listen).
+
+[[turns]]
+es = [
+  "Pon la voz rápida.",
+  "Usa la voz rápida, la natural tarda mucho.",
+  "Cambia a la voz rápida aunque suene robótica.",
+  "Tardas mucho en empezar a hablar, pon la voz rápida.",
+  "voz rápida",
+  "Quiero que hables con la voz de espeak.",
+  "Prefiero la voz robótica pero instantánea.",
+  "La voz natural va lenta en este ordenador, cambia a la rápida.",
+  "¿Puedes usar la voz rápida para responder?",
+  "Pon la voz que no tarda en hablar.",
+  "Usa espeak para hablar.",
+  "Cambia la voz a la rápida, por favor.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr web open",
+  "called osyr audio voice engine fast",
+  "not called osyr audio voice listen",
+]

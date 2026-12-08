@@ -97,8 +97,10 @@ def refresh_bar():
 
 def start():
     """Starts recording in the background (16 kHz mono, what Whisper wants).
-    First it silences OSYR's voice: the person wants to talk, and the microphone must not hear it."""
-    stop_speaking()
+    It also silences OSYR's voice (the person wants to talk, and the microphone must not hear it), but only
+    once the recorder is on its way: on the A8 laptop a press of 8 s gave 2.8 s of audio (8 Dec 2026), so
+    nothing that can wait goes before pw-record. The pid file's time is when the press began (stop()
+    compares it with the audio that arrived: HELD)."""
     if recording():
         return False
     p = paths()
@@ -108,8 +110,12 @@ def start():
                             stderr=subprocess.DEVNULL, start_new_session=True)
     with open(p["pid"], "w") as f:
         f.write(str(proc.pid))
+    stop_speaking()
     refresh_bar()
     return True
+
+
+HELD = {"seconds": None}   # how long the last recording ran (stop() sets it): with seconds(wav), the audio lost
 
 
 def stop():
@@ -118,6 +124,10 @@ def stop():
     pid = recording()
     if not pid:
         return None
+    try:
+        HELD["seconds"] = max(0.0, time.time() - os.path.getmtime(p["pid"]))
+    except OSError:
+        HELD["seconds"] = None
     os.kill(pid, signal.SIGINT)  # pw-record closes the WAV properly on SIGINT
     for _ in range(50):
         try:
@@ -351,6 +361,48 @@ def piper_voice(lang):
     return d if ok else None
 
 
+ENGINES = ("auto", "natural", "fast")   # osyr audio voice engine: natural is Piper, fast is espeak
+
+
+def speed_file():
+    """Where conversation mode keeps what it measured on this computer (talk.py writes it): how fast
+    it understands speech and, in "tts", how fast Piper says a short sentence."""
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr",
+                        "talk-speed.json")
+
+
+def engine_choice():
+    c = prefs().get("engine")
+    return c if c in ENGINES else "auto"
+
+
+def tts_measure():
+    """The last measure of Piper here ({"seconds", "audio_s", "rtf", "slow"}), or None."""
+    try:
+        with open(speed_file()) as f:
+            r = (json.load(f) or {}).get("result") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    t = r.get("tts") if isinstance(r, dict) else None
+    return t if isinstance(t, dict) and isinstance(t.get("slow"), bool) else None
+
+
+def tts_engine(lang):
+    """(engine, why): "piper" or "espeak", and why: chosen (osyr audio voice engine natural|fast),
+    auto-slow (Piper measured too slow here: espeak, which is instant), auto-fast (Piper, measured fast
+    enough or not measured yet), no-voice (no Piper voice for this language)."""
+    piper = piper_voice(lang_code(lang))
+    choice = engine_choice()
+    if not piper:
+        return "espeak", "chosen" if choice == "fast" else "no-voice"
+    if choice == "natural":
+        return "piper", "chosen"
+    if choice == "fast":
+        return "espeak", "chosen"
+    m = tts_measure()
+    return ("espeak", "auto-slow") if m and m["slow"] else ("piper", "auto-fast")
+
+
 @functools.lru_cache(maxsize=None)
 def speakers(lang):
     """How many speakers the language's Piper voice has (in the model's metadata,
@@ -460,6 +512,8 @@ def speak(text, lang=None, wait=False):
     voice = lang_code(lang)
     text = re.sub(r"[*_`#>|]", " ", text)[:2000]  # without markdown marks
     piper = piper_voice(voice)
+    if piper and tts_engine(voice)[0] == "espeak":
+        piper = None  # (the fast voice: chosen, or Piper measured too slow on this computer)
     engine = "piper" if piper else "espeak"
     if not piper and _piper_incomplete(voice):
         _trace_speak("fallback", "VOICE_PIPER_INCOMPLETE", "espeak", voice, "the voice model is incomplete")

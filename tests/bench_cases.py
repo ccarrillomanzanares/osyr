@@ -56,6 +56,17 @@ def result(messages, before=None, after=None, asked=(1,), finished=True):
             "before": before or {}, "after": after or {}}
 
 
+
+def alternatives():
+    """'called' words with alternatives (mic-clip families: check, or level low or medium)."""
+    for args, want in (("audio mic check", True), ("audio mic level low", True), ("audio mic level medium", True),
+                       ("audio mic level high", False), ("audio mic unmute", False)):
+        r = verify.Run({"variant": {"turns": [{}]}}, result([{"role": "assistant", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "osyr", "arguments": json.dumps({"args": args})}}]}]))
+        check(f"called-alternatives-{args.replace(' ', '-')}",
+              verify.trajectory(r, "called osyr audio mic check|low|medium") == want, args)
+    check("has-word-alternatives", verify.has_word("check|low", "audio mic check") and not verify.has_word("check|low", "x"))
+
 def drawing(tmp):
     path = os.path.join(tmp, "t-delete.toml")
     with open(path, "w") as f:
@@ -1900,6 +1911,7 @@ def documents(tmp):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
+        alternatives()
         agenda(tmp)
         reminders_today()
         music(tmp)
