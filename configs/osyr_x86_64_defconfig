@@ -170,6 +170,9 @@ BR2_PACKAGE_ESPEAK=y
 BR2_PACKAGE_ESPEAK_AUDIO_BACKEND_NONE=y
 BR2_PACKAGE_GRIM=y
 
+# --- Translation with no Internet (docs/TRANSLATE-PLAN.md): the engine; models downloaded on use
+BR2_PACKAGE_BERGAMOT_TRANSLATOR=y
+
 # --- Desktop: lock, idle, notifications, multiple displays ---------------------
 BR2_PACKAGE_SWAYLOCK=y
 BR2_PACKAGE_SWAYIDLE=y

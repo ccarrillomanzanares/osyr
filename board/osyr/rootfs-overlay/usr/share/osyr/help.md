@@ -187,6 +187,25 @@ The assistant writes your letters, reports and other documents. Say what you wan
 In a terminal, `osyr documents` lists its commands: `osyr documents find <words>`, `osyr documents read <document>`, `osyr documents show <document>`, `osyr documents export <document> pdf`. `osyr box convert <file> --to pdf` converts any office file.
 
 
+## Translating, with no Internet
+
+The assistant translates texts, files and web pages on this computer, with no Internet, between English, Spanish, Catalan, French, German, Italian and Portuguese. Ask as you would a person:
+
+- "translate this into English: ...", "how do you say this in French?"
+- "translate the letter in Documents into Spanish": a new file beside it (`letter.es.txt`); the original is not touched
+- "what does this page say in Spanish?": the page open in the browser, translated in the chat (or in a window of its own)
+
+It needs a processor with AVX2, as the local AI does.
+
+**Files**: `.txt`, `.md`, Word `.docx` and OpenDocument `.odt`. Headings, lists and tables are kept; bold and italics are not. A Word file is translated into an `.odt`, which Word and LibreOffice open.
+
+**The models.** Each pair of languages needs a small model (Firefox Translations, from Mozilla, about 37 MB), downloaded the first time and kept in your folder. The assistant asks before downloading and says the size. Pairs without English (Spanish to French) go through English and need two models. After that, translating needs no Internet: nothing you translate leaves this computer.
+
+In a terminal: `osyr translate text --to en <text>`, `osyr translate file <file> --to es`, `osyr translate page --to es [--window]`, `osyr translate list` (the models you have), `osyr translate get es en` (download one), `osyr translate remove es en` or `remove all`. `--from <language>` when the language is not found by itself.
+
+<!-- search: translate translation translator language english spanish french german italian portuguese catalan traducir traducción traductor idioma inglés offline -->
+
+
 ## Sheets
 
 The assistant keeps your spreadsheets: tables of numbers such as your expenses or a budget. Say what you want:

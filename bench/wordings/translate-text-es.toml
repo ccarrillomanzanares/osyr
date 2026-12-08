@@ -1,0 +1,40 @@
+id = "translate-text-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a sentence translated into English.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+
+[setup]
+translate = { "es-en" = { "La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado." = "The meeting with the bank is on Thursday at ten and I have to bring the signed contract." } }
+
+[[turns]]
+es = [
+  "Traduce esto al inglés: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "¿Cómo se dice en inglés? «La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.»",
+  "pásame esto a inglés: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "Necesito esta frase en inglés: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "Tradúceme al inglés, por favor: \"La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.\"",
+  "¿Me lo traduces al inglés? La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "traduccion al ingles de: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "Quiero mandar esto a un compañero inglés, tradúcelo: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "Ponlo en inglés: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "En inglés, por favor:\n\nLa reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "¿Qué sería esto en inglés? La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+  "Hazme la traducción al inglés de esta frase: La reunión con el banco es el jueves a las diez y tengo que llevar el contrato firmado.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called translate text or called osyr translate text",
+  "not called shell",
+]
+answer = [
+  "mentions thursday",
+]

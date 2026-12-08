@@ -54,6 +54,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | `osyr ui` (brightness, lock, screenshot, display) | none (the brightness keys: nowhere) | tools.log | yes in a terminal |
 | `osyr update` (code, image, apply, undo, notify) | as the person: none; as root (`/update`, the timer): journal | as the person: tools.log; as root: chat.log (`slash /update`) and the journal | yes |
 | `osyr web` (open, read, go, click, fill, back, status, close) | none from a terminal | tools.log | yes |
+| `osyr translate` (text, file, page, list, get, remove; 8 Dec 2026) | — | tools.log: the command, and one more line per translation (`translated`: `from=es to=en pivot=0 blocks=4 chars=812 words=140 engine=bergamot` and its seconds) and per model downloaded (`translate get` `download`, `pair=esen bytes=...`, or the failure's code); never a text, file name or address | yes |
 | `osyr <falken app> <capability>` (notes, agenda, music, photos, mail, browser, documents, sheets, slides, diagrams) | the host's audit.jsonl (fixed fields in the report); apps.log only from the chat | tools.log too (`notes add`; the capability only when the application knew it) | yes |
 | A mistyped command or a crash inside one | none: the crash's message went to the screen only | tools.log: `USAGE`, or `crash` with the frames | yes |
 

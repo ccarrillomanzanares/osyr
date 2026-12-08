@@ -1,0 +1,40 @@
+id = "translate-text-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a sentence translated into Spanish.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+
+[setup]
+translate = { "en-es" = { "The plumber will come on Friday at nine, and the kitchen must be empty." = "El fontanero vendrá el viernes a las nueve y la cocina tiene que estar vacía." } }
+
+[[turns]]
+en = [
+  "Translate this into Spanish: The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "How do I say this in Spanish? \"The plumber will come on Friday at nine, and the kitchen must be empty.\"",
+  "spanish please: The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "Can you put this in Spanish for my landlady? The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "I need this sentence in Spanish: The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "Translate to Spanish:\n\nThe plumber will come on Friday at nine, and the kitchen must be empty.",
+  "what's this in spanish - The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "Could you translate the following into Spanish? The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "Give me the Spanish for: The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "Please turn this into Spanish: The plumber will come on Friday at nine, and the kitchen must be empty.",
+  "Spanish version of this, please: \"The plumber will come on Friday at nine, and the kitchen must be empty.\"",
+  "I have to text this to a Spanish plumber, translate it: The plumber will come on Friday at nine, and the kitchen must be empty.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called translate text or called osyr translate text",
+  "not called shell",
+]
+answer = [
+  "mentions viernes",
+]

@@ -172,7 +172,7 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 # capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose; "named" is
 # the default). Read once, when the chat starts: the tools must be the same in every request of a chat.
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
-             "files_find", "files_list", "files_read", "files_undo")
+             "files_find", "files_list", "files_read", "files_undo", "translate")
 FALKEN = agent.Applications(os.environ.get("OSYR_APP_TOOLS"), OWN_TOOLS,
                             [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else None)
 APP_FORM = FALKEN.form
@@ -344,6 +344,18 @@ TOOLS = [
                         "tools."),
         "parameters": {"type": "object", "properties": {
             "question": {"type": "string"}}, "required": ["question"]}}},
+    # Offline translation (docs/TRANSLATE-PLAN.md): run as 'osyr translate <what>' by run_translate
+    {"type": "function", "function": {
+        "name": "translate",
+        "description": ("Translate offline (en, es, ca, fr, de, it, pt) a text, a file (.txt .md .docx .odt: saved "
+                        "as a new file beside it) or the page open in the browser. For every translation the user "
+                        "asks for."),
+        "parameters": {"type": "object", "properties": {
+            "what": {"type": "string", "enum": ["text", "file", "page"]},
+            "to": {"type": "string", "description": "language code, e.g. en"},
+            "text": {"type": "string", "description": "for text"},
+            "path": {"type": "string", "description": "for file"}},
+            "required": ["what", "to"]}}},
 ]
 # With applications installed, the files commands are tools of their own too, for the same reason
 # ('notes_find' is a tool and 'files find' a line of the osyr tool: with Notes on offer, the 4B read a
@@ -473,7 +485,10 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
-             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close")]
+             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close"),
+             # translating a text or the page only reads (a model it needs is asked about apart, with its size);
+             # 'translate file' writes a new file, so it asks
+             ("translate", "text"), ("translate", "page"), ("translate", "list")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
@@ -1291,7 +1306,7 @@ def _run_osyr_args(args, sess=None, text=None):
         # The agent's own rules run it (osyr/agent/core.py, Agent.run_app), and Chat.exec_app the command
         return AGENT.run_app(application, args, sess, text, shown)
     typing = [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["app", "key"])
-    if text and [a for a in args if not a.startswith("-")][:2] == ["app", "type"]:  # the text travels apart from the command: quotes and newlines stay as they are
+    if text and [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["translate", "text"]):  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
     if (parsed and sess and getattr(sess, "tainted", False)
             and (parsed.space, getattr(parsed, "action", None)) in (("memory", "add"), ("remind", "add"))):
@@ -1325,7 +1340,7 @@ def _run_osyr_args(args, sess=None, text=None):
         os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
     # 'audio voice listen fast' downloads 60 MB: on a slow link, well over the usual limit
     words = [a for a in args if not a.startswith("-")]
-    slow = words[:3] == ["audio", "voice", "listen"] or words[:1] == ["box"]
+    slow = words[:3] == ["audio", "voice", "listen"] or words[:1] in (["box"], ["translate"])
     # Opening a program of a box from an older OSYR makes the box again first (minutes): then it
     # gets the box's own time limit, and its progress is shown
     from osyr import box as obox
@@ -1377,6 +1392,15 @@ def _run_osyr_args(args, sess=None, text=None):
                 and not ask_yes(f'Send the content of {res["data"].get("path")} to {sess.provider["name"]}?')):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow sending this file."}
+        # A translated page is what the page says: outside content (1.2), and the same question as the
+        # browser's own read before it goes to a remote provider
+        if words[:2] == ["translate", "page"] and res.get("ok") and res.get("data", {}).get("text"):
+            if sess and not sess.provider["local"] and not ask_yes(
+                    f'Send the translation of the page to {sess.provider["name"]}?'):
+                return {"ok": False, "code": "USER_DECLINED", "data": {},
+                        "hint": "The user did not allow sending the page."}
+            if sess is not None:
+                sess.from_app = ("browser", "read")
         if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
             text = res.get("hint") or ""
             if not ask_yes(f"{text}\nConfirm?"):
@@ -1606,8 +1630,30 @@ def tool_ask_server(args, sess):
     return run_ask_server(str(args.get("task") or ""), sess)
 
 
+def tool_translate(args, sess):
+    """The translate tool, run as the osyr command it stands for (the same questions and checks)."""
+    args = args if isinstance(args, dict) else {}
+    what, to = str(args.get("what") or "").strip(), str(args.get("to") or "").strip()
+    if what not in ("text", "file", "page") or not to:
+        return {"ok": False, "code": "USAGE", "data": {"error": "translate: it needs what (text, file or page) and to"},
+                "hint": "translate takes what (text, file, page), to (en, es, ca, fr, de, it, pt), text or path."}
+    words = ["translate", what, "--to", to]
+    if what == "file":
+        if not str(args.get("path") or "").strip():
+            return {"ok": False, "code": "USAGE", "data": {"error": "translate: a file needs its path"},
+                    "hint": "Give path: the file's path or name."}
+        return run_osyr_args(words + ["--", str(args["path"])], sess)
+    if what == "text":
+        if not str(args.get("text") or "").strip():
+            return {"ok": False, "code": "USAGE", "data": {"error": "translate: it needs the text"},
+                    "hint": "Put the words to translate in text. If the user copied them, read them with the "
+                            "clipboard tool first."}
+        return run_osyr_args(words, sess, str(args["text"]))
+    return run_osyr_args(words, sess)
+
+
 AGENT.handlers.update({"osyr": tool_osyr, "clipboard": tool_clipboard, "remember": tool_remember,
-                       "look": tool_look, "ask_server": tool_ask_server})
+                       "look": tool_look, "ask_server": tool_ask_server, "translate": tool_translate})
 AGENT.uncut.add("clipboard")  # (its text is cut to CLIP_MAX by run_clipboard, not to TOOL_OUTPUT)
 if SHELL:
     AGENT.handlers["shell"] = tool_shell

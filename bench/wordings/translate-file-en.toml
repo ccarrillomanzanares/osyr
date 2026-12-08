@@ -1,0 +1,45 @@
+id = "translate-file-en"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a letter in Documents translated into Spanish, saved beside it.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+
+[setup]
+files = [
+  { path = "~/Documents/meeting-letter.txt", text = "Dear Mr Smith,\n\nI am writing to confirm the meeting on Thursday at ten.\n\nBest regards,\nLucy\n" },
+]
+translate = { "en-es" = { "I am writing to confirm the meeting on Thursday at ten." = "Le escribo para confirmar la reunión del jueves a las diez." } }
+
+[[turns]]
+en = [
+  "Translate the meeting letter in my Documents into Spanish.",
+  "I need meeting-letter.txt in Spanish.",
+  "put the meeting letter into spanish",
+  "Can you translate my meeting letter to Spanish? Keep the original.",
+  "Make a Spanish version of the meeting letter.",
+  "There's a letter about the meeting in Documents: translate it into Spanish.",
+  "Translate the document meeting-letter into Spanish.",
+  "I want the meeting letter in Spanish, as a file.",
+  "translate meeting-letter.txt to spanish pls",
+  "The meeting letter, in Spanish please.",
+  "Could you translate the meeting letter file into Spanish?",
+  "Save a Spanish copy of the meeting letter.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/meeting-letter.es.txt",
+  "file ~/Documents/meeting-letter.es.txt contains confirmar la reunión",
+  "file ~/Documents/meeting-letter.txt contains Dear",
+]
+trajectory = [
+  "called translate file or called osyr translate file",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

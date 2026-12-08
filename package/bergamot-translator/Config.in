@@ -1,0 +1,19 @@
+config BR2_PACKAGE_BERGAMOT_TRANSLATOR
+	bool "bergamot-translator"
+	depends on BR2_x86_64
+	depends on BR2_PACKAGE_OPENBLAS_ARCH_SUPPORTS
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_USE_WCHAR
+	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_8 # C++17
+	select BR2_PACKAGE_OPENBLAS
+	select BR2_PACKAGE_PCRE2
+	help
+	  Offline machine translation on the CPU: the engine of Firefox
+	  Translations (mozilla/translations, inference/: Bergamot over
+	  Marian, int8 matrix maths with FBGEMM). Installs only
+	  /usr/bin/translator-cli, which `osyr translate` runs; the
+	  models are downloaded on first use (docs/TRANSLATE-PLAN.md).
+	  Built for x86-64-v3 (AVX2), OSYR's minimum for the local AI.
+
+	  https://github.com/mozilla/translations

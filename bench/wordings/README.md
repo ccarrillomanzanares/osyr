@@ -265,6 +265,16 @@ to measure for each model, not something to assume.
   and never with the other one touched) and `news-hn` (the technology news with Hacker News among the sources: its
   front page brought a comic artist's death and a dinosaur study; `not mentions frank miller|...`).
 
+- **Translation with no Internet** (8 Dec 2026, [TRANSLATE-PLAN.md](../../docs/TRANSLATE-PLAN.md)): three requests,
+  `translate-<request>-<es|en>.toml`: a sentence into English / Spanish (`text`), what the page open in the browser says
+  in the other language (`page`, second turn after opening `http://bench.site/weather`, English, or `/tiempo`,
+  Spanish; the answer must carry the page's temperature), and a letter in Documents translated into a new file beside
+  it (`file`: `exists ~/Documents/carta-reunion.en.txt` with the translated sentence, the original kept, no `write`).
+  The engine is the fake one the driver always sets (`OSYR_TRANSLATE_ENGINE=fake`: no model, no download), answering
+  from `setup.translate` = `{"es-en" = {"source" = "translation"}}` (punctuation and case aside) and else `[to] text`.
+  Each checks `called translate <what> or called osyr translate <what>` and no shell. Written by the model that built
+  the translation (not one blind to its tools): read the first failures with that in mind.
+
 ```
 bench/run.py --model models/Qwen3.5-4B-Q4_K_M.gguf --tasks bench/wordings --variants 12 --runs 1 --jobs 3 --label wordings-4B
 bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tuning half

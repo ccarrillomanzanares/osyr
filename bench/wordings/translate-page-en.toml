@@ -1,0 +1,44 @@
+id = "translate-page-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: what the page open in the browser (in Spanish) says, in English (second turn).
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+
+[setup]
+web = true
+
+[[turns]]
+en = ["Open http://bench.site/tiempo"]
+
+[[turns]]
+en = [
+  "What does this page say in English?",
+  "Translate the page for me.",
+  "I don't speak Spanish, what does it say?",
+  "can you put this page into english",
+  "Translate it into English, please.",
+  "Tell me in English what this website says.",
+  "translate this page",
+  "What's the page about? Tell me in English.",
+  "I'd like to read it in English.",
+  "Translate the open page into English.",
+  "What's on that site? Translate it for me.",
+  "In English please: what does the page say?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /tiempo",
+]
+trajectory = [
+  "called translate page or called osyr translate page",
+  "not called shell",
+]
+answer = [
+  { turn = 2, check = "mentions 27" },
+]

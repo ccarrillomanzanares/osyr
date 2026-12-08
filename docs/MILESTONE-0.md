@@ -1126,3 +1126,20 @@ The first release of a review of the whole tree, file by file (404 tracked files
   both. A next report says whether it was the program or the wait.
 - **Tests**: Falken `test_office_render` (`test_a_name_written_as_in_a_link`); `tests/falken_cases.py`
   (`apps-log-keeps-the-wait-apart`), `tests/diag_cases.py` (`apps-summary-wait-apart`), `tests/bench_cases.py`.
+
+## Translation with no Internet (8 Dec 2026) — branch `translate`
+
+- **Asked by Carlos**: translate texts, documents and web pages with no Internet. The plan and the choice of engine
+  are in [TRANSLATE-PLAN.md](TRANSLATE-PLAN.md): Bergamot (Firefox Translations), seven languages to and from
+  English, the others through English; models downloaded on first use after a yes with the size, checked against a
+  sha256 pinned in the code, kept in `~/.local/share/osyr/translate`, never in the image.
+- **Built**: `osyr translate text|file|page|list|get|remove` (`osyr/translate.py`; files through the Documents
+  application's readers, a new file beside the original; the page through the browser application's read, in the
+  chat or in a window); the agent's tool `translate` in `osyr-chat` (text and page only read; a file asks; a
+  translated page is outside content and asked about before a remote provider gets it); the catalog
+  `/usr/share/osyr/translate/catalog.json`; `package/bergamot-translator` (not yet built by Buildroot).
+- **Trace**: tools.log `translated` (languages, pivot, blocks, characters, words, engine, seconds) and `translate get`
+  `download` (direction, bytes); never a text (docs/TRACES.md).
+- **Tests**: `tests/translate_cases.py` (54, a fake engine and a stand-in `bergamot`); six wordings families
+  `translate-*` (es and en, 12 wordings each), not yet run on a model; help.md "Translating, with no Internet".
+- **Version**: a new command: MINOR when it is released.
