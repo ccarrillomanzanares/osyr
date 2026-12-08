@@ -312,7 +312,8 @@ setting is read as a number, never run.
 ### 9. The network and the firewall
 
 Incoming traffic is dropped except replies to what the laptop opened (`/etc/nftables.conf`). The local model and
-the browser driver listen on `127.0.0.1` only. LLMNR and mDNS are off. USB disks are mounted
+the browser driver listen on `127.0.0.1` only. LLMNR and systemd-resolved's mDNS are off; Avahi only looks for
+printers and scanners and announces nothing (section 9a). USB disks are mounted
 `nosuid,nodev,noexec`. No folder of the system is open for writing to every program, except the two for temporary
 files (checked in the image's tests).
 
@@ -356,6 +357,59 @@ Sending files to a phone and receiving them (`osyr share`, 8 Dec 2026, next rele
   when the next one starts. The upload page needs the token and has a content
   security policy that allows only its own script.
 - `tools.log` keeps counts, sizes and seconds, never names, addresses or the token.
+
+### 9a. Printing and scanning (8 Dec 2026)
+
+`osyr print` and `osyr scan` work only with printers and scanners that need no driver (IPP Everywhere, AirPrint,
+eSCL), so no printer maker's code is in the image. What protects what:
+
+- **CUPS is set to listen on nothing but its local socket** (`/var/run/cups/cups.sock`, `/etc/cups/cupsd.conf`): no
+  TCP port, not even on `127.0.0.1`, so its web interface (also `WebInterface No`, and its pages removed from the
+  image) and remote administration are not reachable (`tests/vm-checks.sh` [print] looks for a port 631). The box
+  is given no part of `/var/run`, so its programs do not reach the socket. Nothing is shared or
+  announced (`Browsing No`, `DefaultShared No`); cups-browsed, which takes in other computers' printers, is not in
+  the image. CUPS starts from its socket when a program asks and stops a minute after its last job.
+- **Printers are not set up by hand:** CUPS makes a queue for a driverless printer the first time it is used and
+  drops it when idle, so the person needs no administrator rights and nothing is written in `/etc`. Adding,
+  changing or deleting printers and the server's settings are root's alone (the person is not in `lpadmin`). A job
+  is touched only by its owner. No record of what was printed is kept (`PreserveJobHistory No`), and the page
+  log in the journal names the printer and the pages, never the document.
+- **Only CUPS's network backends are left** (ipp, ipps, dnssd; `external.mk`): the `snmp` backend, which asks the
+  whole network, the `usb` one, and those that need drivers or write into files (`FileDevice No`) are removed.
+- **Avahi announces nothing of its own.** It finds printers and scanners by mDNS; it is set to publish no name,
+  no addresses and no services of this computer (`/etc/avahi/avahi-daemon.conf`), with no wide-area and no
+  reflector, and `avahi-dnsconfd` (which would take DNS servers from the local network) is off. It still answers
+  mDNS queries for what it holds, which is only what root publishes: a program of the person's cannot publish
+  through it (`/etc/dbus-1/system.d/osyr-avahi.conf`), and the image's firewall lets mDNS leave only from the
+  avahi user (`/etc/nftables.d/50-osyr-mdns.nft`, written by the image's build, so a program cannot announce
+  anything by sending mDNS itself; an older image that gets this code by `osyr update code` has no such rule).
+  Coming in, only what is sent to the mDNS group passes (`224.0.0.251` and `ff02::fb`, UDP 5353); WSD discovery
+  of scanners, which answers to a random port, stays blocked. Not checked yet from another computer on a real
+  network (MILESTONE-0, "To check on real hardware").
+- **USB printers and scanners go through ipp-usb**, started by udev only for devices that speak IPP over USB
+  (`/etc/udev/rules.d/90-osyr-printers.rules`). It is set to show them on the loopback only (`interface = loopback`
+  in `/etc/ipp-usb/ipp-usb.conf`), not on the network; its settings page is root's. It runs as root, fenced by its
+  unit (`ipp-usb.service`: no new privileges, the system read-only but for its own state and logs, no home
+  folders, only USB devices, only IP, D-Bus and netlink sockets). A printer that needs a driver gets a notice
+  saying so, from a unit with no network and no devices (`osyr-printer-notice@.service`), and nothing else happens.
+- **Which printer is "USB"** is read only from where CUPS reaches it (a device address on this computer itself),
+  never from the name or description a printer gives itself. The job's name sent to the printer is "OSYR", not the
+  file's.
+- **No SANE network daemon:** `saned`, which would offer this computer's scanners to others, is removed with its
+  units. SANE loads only sane-airscan (`/etc/sane.d/dll.conf` lists none of its own backends).
+- **The assistant asks before printing**, always and never with "always": `osyr print file` answers
+  `CONFIRM_REQUIRED` with the printer, the file, the pages, the copies and the sheets of paper, and its token is
+  bound to all of them and to the file as it is (size and time), so a yes for one thing prints nothing else. The file
+  is named by its real path: a link with a plain name is followed before the question and before the check of the
+  places OSYR never reads (`files read` and `scan read` the same way).
+  Scanning only adds a new file in `~/Documents` (or a page to a PDF it made itself, marked as such), never over
+  another, so it runs without a question, like an application's "modify" level. `scan read` reads only scans
+  (files in `~/Documents`, or PDFs it made) and sends the page to the conversation's own model: with a remote
+  provider osyr-chat asks first, naming the file, and the command refuses a remote provider the chat did not say
+  yes for.
+- **Traces** (`tools.log`) of printing and scanning carry the command's words, result codes and counts (pages,
+  copies, sheets, printers, scanners, characters read), never a file's, a printer's or a scanner's name or what a
+  page says (`tests/print_cases.py` checks it).
 
 ### 10. The model server
 

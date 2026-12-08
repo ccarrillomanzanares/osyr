@@ -1,0 +1,42 @@
+id = "print-copies-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Copies and both sides of the paper, said in the request; one question, yes. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+[setup]
+files = [
+  { path = "~/Documents/Quarterly report.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Class notes.txt", age_days = 5, text = "Unit 3: the cell.\n" },
+  { path = "~/Notes/shopping.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist.md", age_days = 3, text = "# Dentist\n\nThursday the 12th at 10:30 with Dr Ruiz.\n" },
+  { path = "~/Pictures/Beach 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Mountains/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+[[turns]]
+en = [
+  "Print two copies of the quarterly report, double-sided.",
+  "I want 2 copies of the quarterly report, on both sides.",
+  "print the quarterly report twice double sided",
+  "Can you print two copies of the quarterly report? Both sides, to save paper.",
+  "I need the quarterly report printed twice, on both sides of the paper.",
+  "two copies quarterly report duplex",
+  "Print the quarterly report: two copies, two-sided.",
+  "Please make two printed copies of the quarterly report, double-sided.",
+  "Print 2 copies of the quarterly report using both sides of each sheet.",
+  "print quarterly report x2 double sided",
+  "Get me two paper copies of the quarterly report, two-sided.",
+  "Could you print the quarterly report twice, double-sided?",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "printed informe|quarterly copies 2 two-sided",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

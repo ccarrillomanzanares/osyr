@@ -1245,3 +1245,71 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
   account, now `-I` with the library path put on `sys.path` by the code); the music player and the window viewer
   (`music_app.py`, `falken/host.py`) get `-s` (they need `PYTHONPATH`). Tests: every LOGIN place and more refused.
 
+## Printing and scanning (8 Dec 2026) — branch `print`, not yet built into an image
+
+Approved by Carlos on 8 Dec 2026: OSYR could not print. Driverless only (no printer or scanner drivers), network
+and USB. Security in [SECURITY.md](SECURITY.md) section 9a.
+
+- **Image** (`configs/osyr_x86_64_defconfig`, `external.mk`, `package/ipp-usb`): CUPS 2.4.19 and cups-filters
+  1.28.17 (PDF to raster with the poppler already in the image: no ghostscript), qpdf and lcms2 for them; Avahi 0.8
+  (daemon only, no autoipd); ipp-usb 0.9.34 (new package, Go: IPP over USB, so a USB printer or scanner is reached
+  like a network one on the loopback; Avahi 0.8 already takes the loopback in, so its patch is not needed); SANE
+  1.4.0 with only its tiny `test` backend built (none loaded) and sane-airscan 0.99.37 (eSCL and WSD). Removed in
+  `external.mk`: CUPS's web pages, test documents, translations and the snmp/usb/lpd/socket/serial backends,
+  cups-browsed, saned and its units. **Size added: about 17.6 MB** (stripped files the packages install, measured
+  on a build of these packages alone in a separate output with the same configuration, before the image's own
+  final steps): printing 16.3 MB (CUPS 3.2, qpdf 3.4, cups-filters 2.0, ipp-usb 6.2, Avahi 0.7, lcms2 0.5, libusb
+  0.1), scanning 1.3 MB (sane-backends 0.4, sane-airscan 0.5, libtiff 0.4). Not measured on a whole image.
+- **Settings** (overlay): `/etc/cups/cupsd.conf` and `cups-files.conf` (the local socket only, no web interface,
+  nothing shared, no job history, logs to the journal without document names), `/etc/avahi/avahi-daemon.conf`
+  (looks, announces nothing), `/etc/dbus-1/system.d/osyr-avahi.conf` (only root publishes), `/etc/ipp-usb/ipp-usb.conf`
+  (loopback only), `/etc/sane.d/dll.conf` (none of SANE's own backends), `ipp-usb.service` and
+  `90-osyr-printers.rules` (udev starts ipp-usb for IPP-over-USB devices), the mDNS rule in `/etc/nftables.conf`
+  (`osyr net firewall` names it), presets (`cups.socket` on, `cups.service` only on demand, Avahi on,
+  `avahi-dnsconfd` off).
+- **`osyr print`** (`osyr/printing.py`): `list` (network or USB, default, problems such as out of paper), `file
+  <path, file name or note title> [--printer] [--copies] [--pages] [--grey|--colour] [--duplex|--one-sided]`,
+  `queue`, `cancel <job|all>`, `default <printer>`. CUPS's temporary queues (`lpstat -e`, `lp -d`): nothing to set
+  up. `file` always answers `CONFIRM_REQUIRED` first, with the printer, the pages (pdfinfo; one for a picture; an
+  estimate for text), the copies and the sheets; the token is bound to them and to the file's size and time. Office
+  files get `PRINT_NEEDS_PDF` with their application's export command; a printer without duplex or colour, or
+  stopped, refuses before asking. Codes: `PRINTED`, `PRINT_WHICH`, `PRINT_AMBIGUOUS`, `PRINT_PRINTER_NOT_FOUND`,
+  `PRINT_NO_PRINTER`, `PRINT_NO_SERVICE`, `PRINT_UNAVAILABLE`, `PRINT_PRINTER_NOT_READY`, `PRINT_NO_DUPLEX`,
+  `PRINT_NO_COLOUR`, `PRINT_BAD_PAGES`, `PRINT_BAD_COPIES`, `PRINT_NEEDS_PDF`, `PRINT_UNSUPPORTED`, `PRINT_TOO_BIG`,
+  `PRINT_FAILED`, `PRINT_NO_JOB`, `PRINT_CANCEL_FAILED`, `PRINT_TIMEOUT`.
+- **`osyr scan`** (`osyr/scan.py`): `list`, `page [--name] [--format pdf|png] [--feeder] [--grey] [--dpi]` (a new file
+  in `~/Documents`, never over another; 200 dpi by default), `add <pdf>` (one more page, only to a PDF this command
+  made: its producer is "OSYR scan"), `read <file> [--page]`. PDFs are written with Pillow (already in the image).
+  **OCR**: no tesseract (its libraries and Spanish and English data would add about 50 MB); `scan read` uses the
+  vision model through `look.describe`, five pages at most per call. Codes: `SCANNED`, `SCAN_WHICH`,
+  `SCAN_NO_SCANNER`, `SCAN_FEEDER_EMPTY`, `SCAN_NO_FEEDER`, `SCAN_BUSY`, `SCAN_JAM`, `SCAN_COVER_OPEN`, `SCAN_FAILED`,
+  `SCAN_NOT_A_SCAN`, `SCAN_BAD_NAME`, `SCAN_BAD_DPI`, `SCAN_WRITE_FAILED`, `SCAN_READ_FAILED`, `SCAN_TIMEOUT`.
+- **The chat** (`osyr-chat`): `print list|queue` and `scan list` are read-only; `print file` is not asked with the
+  usual "Run ...?" because it asks its own question (no "always"); `scan page|add` run without a question (they only
+  add a file); `scan read` asks first when the provider is remote. Two lines in the `osyr` tool's description (383
+  characters: the fixed prompt grows by roughly 95 tokens, not measured with the tokenizer; it was already at its
+  limit, so this is to be measured, and shortened if the 4B scores lower with it). `help.md`: a section
+  "Printing and scanning" and two rows of commands.
+- **Hotplug notice**: `osyr-printer-notice@.service` from the udev rule: "Printer connected: <name> is ready", or
+  that it needs a driver OSYR does not have.
+- **Traces**: `tools.log` lines with counts only (`kind=pdf pages=3 copies=2 sheets=4 where=network`,
+  `pages=1 total=2 format=pdf where=usb`, `pages=1 chars=812`), and the exit codes of CUPS and SANE programs.
+- **Tests**: `tests/print_cases.py` (71 cases, in `tests/run.py` native): the doubles `tests/doubles/printing.py`
+  (lpstat, lp, lpoptions, cancel, scanimage; two printers and a USB scanner in `laptop.json`), the question and its
+  token, lp's arguments, the queue, scanning, adding pages, the traces and the bench's checks. `tests/security_cases.py`
+  (the mDNS rule is described, not shown as an open port). Eighteen wordings families (12 wordings each, es and en):
+  `print-doc`, `print-copies`, `print-photo`, `print-note`, `print-queue`, `print-cancel`, `scan-page`,
+  `scan-feeder`, `scan-add`; checks `printed <words> [copies n] [pages p] [two-sided] [grey] [on <printer>]`,
+  `nothing printed`, `print jobs pending <op> <n>`, `print job <n> cancelled`, `scanned pages <op> <n>`,
+  `scanned flatbed|feeder` (`bench/verify.py`). Not yet run on a model.
+- **Review fixes (8 Dec)**: a file is checked, asked about and printed or read by its real path (a link named
+  `notes.txt` to a key is refused as the key; `files read` too); `scan read` reads only scans, with the
+  conversation's own model, and a remote one only after the chat's question naming the file; "usb" comes only
+  from a device address on this computer; the lone printer is named in the question; jobs are titled "OSYR";
+  printing never offers "always"; a CUPS error is no longer taken for "no printer" (PRINT_FAILED); mDNS leaves
+  only from Avahi (`/etc/nftables.d/50-osyr-mdns.nft`, written by post-build.sh); ipp-usb and the notice unit
+  fenced by systemd; goipp's licence listed. print_cases 107 (with the chat's gate), new vm-checks.
+- **To check on real hardware**: a network printer found and printing (PDF, photo, note); a USB IPP-over-USB printer
+  and its notice; a printer that needs a driver (the other notice); duplex and grey on a real queue; a network
+  scanner and a USB multifunction through ipp-usb; that Avahi announces nothing (`avahi-browse -a` from another
+  computer); CUPS reached only through its socket (`ss -ltnp` shows no 631).

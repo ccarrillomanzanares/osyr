@@ -44,3 +44,42 @@ endef
 ifeq ($(BR2_PACKAGE_FALKEN_BROWSER_EXT),y)
 COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
 endif
+
+# Printing (osyr print, docs/SECURITY.md "Printing"). ipp-usb publishes a USB printer on the
+# loopback only; Avahi 0.8 already takes the loopback in (the patch in ipp-usb's avahi/ folder is
+# for older versions), so nothing is patched.
+
+# CUPS keeps only what driverless printing uses: its web pages, the backends that look for
+# printers by other means (snmp asks the whole network, usb would fight ipp-usb for the
+# printer, lpd, socket and serial need drivers) and cups-filters' daemon for other
+# computers' shared printers go. What is left: ipp/ipps and dnssd (IPP Everywhere and AirPrint).
+define CUPS_OSYR_DRIVERLESS_ONLY
+	rm -rf $(TARGET_DIR)/usr/share/cups/doc-root $(TARGET_DIR)/usr/share/cups/templates \
+		$(TARGET_DIR)/usr/share/cups/examples $(TARGET_DIR)/usr/share/doc/cups \
+		$(TARGET_DIR)/usr/share/cups/ipptool
+	# (CUPS's own translations, 0.4 MB a language: OSYR runs its programs in English and says it itself)
+	rm -f $(TARGET_DIR)/usr/share/locale/*/cups_*.po
+	rm -f $(addprefix $(TARGET_DIR)/usr/lib/cups/backend/,usb snmp lpd socket serial parallel)
+endef
+CUPS_POST_INSTALL_TARGET_HOOKS += CUPS_OSYR_DRIVERLESS_ONLY
+define CUPS_FILTERS_OSYR_DRIVERLESS_ONLY
+	rm -f $(TARGET_DIR)/usr/sbin/cups-browsed $(TARGET_DIR)/usr/lib/systemd/system/cups-browsed.service \
+		$(TARGET_DIR)/etc/cups/cups-browsed.conf
+	rm -f $(addprefix $(TARGET_DIR)/usr/lib/cups/backend/,beh implicitclass parallel serial)
+	rm -rf $(TARGET_DIR)/usr/share/doc/cups-filters
+endef
+CUPS_FILTERS_POST_INSTALL_TARGET_HOOKS += CUPS_FILTERS_OSYR_DRIVERLESS_ONLY
+
+# Scanning (osyr scan): SANE gives libsane, its loader and scanimage; the scanners themselves
+# are sane-airscan's (eSCL and WSD). Of SANE's own backends only the tiny "test" one is built
+# (an empty list would build all ~90): /etc/sane.d/dll.conf of the overlay loads none of them.
+# saned, which would share this computer's scanners on the network, goes with its units.
+SANE_BACKENDS_CONF_ENV += BACKENDS="test"
+define SANE_BACKENDS_OSYR_NO_SANED
+	rm -f $(TARGET_DIR)/usr/sbin/saned $(TARGET_DIR)/usr/lib/systemd/system/saned.socket \
+		$(TARGET_DIR)/usr/lib/systemd/system/saned@.service $(TARGET_DIR)/etc/sane.d/saned.conf
+	rm -f $(TARGET_DIR)/usr/lib/sane/libsane-test.so*
+	rm -rf $(TARGET_DIR)/usr/share/doc/sane-backends
+endef
+SANE_BACKENDS_POST_INSTALL_TARGET_HOOKS += SANE_BACKENDS_OSYR_NO_SANED
+SANE_BACKENDS_TARGET_FINALIZE_HOOKS += SANE_BACKENDS_OSYR_NO_SANED

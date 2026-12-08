@@ -36,3 +36,14 @@ disable pipewire-pulse.service
 disable pipewire-pulse.socket
 disable wireplumber.service
 disable wireplumber@.service
+
+# Printing and scanning (osyr print, osyr scan; docs/SECURITY.md). CUPS starts from its
+# socket when a program asks, never at boot. Avahi runs, only looking (it announces nothing:
+# /etc/avahi/avahi-daemon.conf). cups-browsed and saned are not in the image.
+enable cups.socket
+disable cups.service
+disable cups.path
+enable avahi-daemon.service
+enable avahi-daemon.socket
+# (avahi-dnsconfd would take DNS servers from what the local network announces)
+disable avahi-dnsconfd.service

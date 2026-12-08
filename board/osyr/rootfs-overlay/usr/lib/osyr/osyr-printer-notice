@@ -1,0 +1,68 @@
+#!/usr/bin/python3 -I
+"""OSYR — a notice when a USB printer is plugged in, in the style of osyr-diskwatch.
+
+Started by osyr-printer-notice@<usb device>.service (90-osyr-printers.rules), as root. A printer
+that speaks IPP over USB (USB class 7/1/4, or HP's own 255/9/1) works with no driver: ipp-usb
+shows it to CUPS and the notice says so. Any other printer needs a driver OSYR does not have,
+and the notice says that instead of leaving the person to find out when printing fails.
+
+The printer's name comes from the device itself: only letters, digits and a few signs are kept.
+Nothing is written to a log here (the journal has the unit's start).
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-printer-notice")
+from osyr import notify  # noqa: E402
+
+SYS = os.environ.get("OSYR_SYSFS", "/sys")
+
+
+def read(dev, name):
+    try:
+        with open(os.path.join(SYS, "bus/usb/devices", dev, name), errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def clean(text):
+    return " ".join(re.sub(r"[^\w .,()+-]", " ", text).split())[:40]
+
+
+def interfaces(dev):
+    """{(class, subclass, protocol)} of the device's interfaces, from sysfs."""
+    out = set()
+    base = os.path.join(SYS, "bus/usb/devices")
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return out
+    for n in names:
+        if n.startswith(dev + ":"):
+            out.add(tuple(read(n, k).lower() for k in ("bInterfaceClass", "bInterfaceSubClass", "bInterfaceProtocol")))
+    return out
+
+
+def main(dev):
+    if not re.fullmatch(r"[0-9]+-[0-9.]+", dev or ""):
+        return 2
+    name = clean(f'{read(dev, "manufacturer")} {read(dev, "product")}') or "A USB printer"
+    found = interfaces(dev)
+    driverless = ("07", "01", "04") in found or (read(dev, "idVendor") == "03f0" and ("ff", "09", "01") in found)
+    if driverless:
+        notify.send_to_user("Printer connected", f"{name} is ready. Ask the assistant to print something, "
+                            "or run: osyr print list")
+    else:
+        notify.send_to_user("Printer connected", f"{name} needs a driver, and OSYR prints only on printers that "
+                            "need none (IPP Everywhere, AirPrint). If it also has wifi or a network cable, "
+                            "connect it that way and try again.", "normal")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else ""))

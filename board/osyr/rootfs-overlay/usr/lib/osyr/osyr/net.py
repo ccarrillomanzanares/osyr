@@ -600,6 +600,9 @@ def describe_rule(rule):
         return "allow", "replies to connections opened from this computer"
     if re.search(r"udp sport 67 udp dport 68|udp sport 547 udp dport 546", bare):
         return "allow", "DHCP replies (the router giving this computer its address)"
+    if re.search(r"\bip6? daddr (224\.0\.0\.251|ff02::fb) udp dport 5353\b", bare):
+        # only what is sent to the mDNS group: printers and scanners answering Avahi (osyr print, osyr scan)
+        return "allow", "mDNS answers on the local network (finding printers and scanners)"
     if "dport" not in bare and re.search(r"ipv6-icmp|icmpv6", bare):
         return "allow", "IPv6 control messages (ICMPv6)"
     if "dport" not in bare and re.search(r"\bicmp\b", bare):

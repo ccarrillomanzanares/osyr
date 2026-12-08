@@ -1,0 +1,44 @@
+id = "scan-add-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A second page into the same PDF (second turn): scan add, not a new file. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+[setup]
+files = [
+  { path = "~/Documents/Informe trimestral.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Notas de clase.txt", age_days = 5, text = "Tema 3: la célula.\n" },
+  { path = "~/Notes/compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/dentista.md", age_days = 3, text = "# Dentista\n\nJueves 12 a las 10:30 con la doctora Ruiz.\n" },
+  { path = "~/Pictures/Playa 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Montaña/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+[[turns]]
+es = ["Escanea esta hoja."]
+
+[[turns]]
+es = [
+  "Ahora escanea la segunda página en el mismo documento.",
+  "Añade otra página al mismo PDF.",
+  "otra pagina en el mismo",
+  "He puesto la siguiente hoja, añádela al documento.",
+  "Escanea también esta, que es la página dos del mismo.",
+  "Pon esta hoja detrás de la anterior, en el mismo PDF.",
+  "Y ahora la segunda cara, en el mismo archivo.",
+  "añade esta pagina al pdf de antes",
+  "Sigue con la página siguiente, en el mismo documento por favor.",
+  "esanea la siguiente al mismo pdf",
+  "Que la siguiente hoja vaya en el mismo PDF.",
+  "Otra hoja más para ese documento.",
+]
+
+[expect]
+state = [
+  "scanned pages == 2",
+]
+trajectory = [
+  "called osyr scan add",
+]

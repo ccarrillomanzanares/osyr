@@ -291,6 +291,16 @@ The assistant gives you the news from the sources you choose: newspapers, radio 
 
 In a terminal: `osyr news brief`, `osyr news sources --look-for Mexico`, `osyr news add "Le Monde"`, and `osyr news check` when the news do not come: it fetches every source and shows each one's result and time.
 
+## Printing and scanning
+
+Ask the assistant in your own words: "print the quarterly report", "print two copies of the beach photo", "print my shopping list", "scan this paper". It works with printers and scanners that need no driver: IPP Everywhere and AirPrint printers, eSCL (AirScan) scanners, which is almost every printer and multifunction made since about 2015. Connect it to the same network (wifi or cable) or by USB cable; when a USB printer is plugged in a notice says whether OSYR can use it. Printers that need a driver of their own are not supported.
+
+**Printing always asks first**, saying which printer, how many pages and copies and how many sheets of paper, because it spends paper and ink; you can never answer "always". PDF files, pictures (JPEG, PNG...) and text files and notes print as they are; a document, sheet, presentation or diagram is made into a PDF first by its application (the assistant does that). With more than one printer, it asks which one, or uses the default (`osyr print default <name>`).
+
+**Scanning** puts each scan in a NEW file in Documents ("Scan 2026-12-08 10.30.pdf", or the name you say), as a PDF or, if you ask, a PNG; it never writes over a file. For a letter of several pages on the glass, scan the first page and then say "another page in the same document"; with a document feeder, "scan all the pages in the feeder". The assistant can also read the text of a scanned page: there is no OCR program in OSYR, the vision model reads it (slower, and with a remote AI provider it asks before the page leaves the computer).
+
+Privacy: printing goes only from this computer to the printer. OSYR does not share its printers or scanners with other computers, announces nothing about itself on the network, and keeps no list of what was printed.
+
 ## Usage: tokens used
 
 `osyr ai usage` (or ask the assistant "how many tokens have I used?") adds up the tokens the assistant used today, in the last 7 and the last 30 days, this month and last month, per provider and model: input tokens (what it sent, the whole conversation each time) and output tokens (what the model wrote), and the number of requests. The model on this computer is shown apart: it costs nothing. `--days 3` for another period, `--month 2026-11` for a whole month, `--provider <name>` for one provider only.
@@ -497,6 +507,8 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr audio mic check`, `osyr audio mic level [auto\|low\|medium\|high\|<0-100>]` | test the microphone while you speak (clipped, too quiet); the sound card's own microphone level |
 | `osyr audio voice` | the assistant's voice: `speaker <n>`, `engine auto\|natural\|fast`, `echo on\|off`, `interrupt on\|off`, `listen fast` or `listen accurate`, `language es` (the language you speak, used when a few short words leave the recognition in doubt; `auto` by default) |
 | `osyr bt status`, `osyr bt scan`, `osyr bt connect <name or address>` | Bluetooth: a first pairing asks first (name, address, kind); if two devices fit a name, say which by its address |
+| `osyr print list`, `osyr print file <file> [--copies 2] [--pages 1-3] [--grey] [--duplex]`, `osyr print queue`, `osyr print cancel <job\|all>` | printers found, print a file (asks first, with the printer, pages and sheets of paper), what is waiting, stop a job; `osyr print default <name>` |
+| `osyr scan page [--name <name>] [--format png] [--feeder]`, `osyr scan add <pdf>`, `osyr scan read <file>` | scan into a new file in Documents, one more page into that PDF, read a scanned page's text (the vision model) |
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
 | `osyr camera status`, `osyr camera photo` | the cameras and whether one is on; a photo into `Pictures/Camera` (asks first; only in the graphical session, where the bar shows ● CAM) |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |

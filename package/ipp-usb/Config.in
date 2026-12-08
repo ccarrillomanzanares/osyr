@@ -1,0 +1,15 @@
+config BR2_PACKAGE_IPP_USB
+	bool "ipp-usb"
+	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
+	depends on BR2_PACKAGE_HOST_GO_TARGET_CGO_LINKING_SUPPORTS
+	depends on BR2_PACKAGE_AVAHI_DAEMON
+	depends on BR2_PACKAGE_DBUS # avahi-client
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_HOST_GO
+	select BR2_PACKAGE_LIBUSB
+	help
+	  IPP over USB: makes a USB printer that speaks IPP Everywhere
+	  look like a network printer on this computer's loopback, so
+	  that CUPS prints to it with no driver (osyr print).
+
+	  https://github.com/OpenPrinting/ipp-usb

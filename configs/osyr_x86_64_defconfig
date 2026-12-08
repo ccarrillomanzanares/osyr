@@ -304,3 +304,23 @@ BR2_PACKAGE_SHARED_MIME_INFO=y
 BR2_PACKAGE_PODMAN=y
 BR2_PACKAGE_CRUN=y
 BR2_PACKAGE_PODMAN_NET_PASST=y
+# Printing (osyr print): driverless only, IPP Everywhere and AirPrint, no printer
+# drivers. CUPS on its local socket alone (no network port, no web interface,
+# nothing shared); cups-filters turns documents, pictures and text into what the
+# printer takes (PDF or raster with poppler: no ghostscript). Avahi only finds
+# printers on the network: it announces nothing (/etc/avahi/avahi-daemon.conf).
+# USB printers through ipp-usb (IPP over USB, package/ipp-usb), seen by CUPS as
+# printers on this computer's own loopback.
+BR2_PACKAGE_CUPS=y
+BR2_PACKAGE_CUPS_FILTERS=y
+BR2_PACKAGE_AVAHI=y
+BR2_PACKAGE_AVAHI_DAEMON=y
+# BR2_PACKAGE_AVAHI_AUTOIPD is not set
+BR2_PACKAGE_IPP_USB=y
+# Scanning (osyr scan): driverless only too. sane-airscan speaks eSCL (AirScan) and
+# WSD, the scanners of almost every multifunction printer since about 2015; USB ones
+# reach it through ipp-usb. SANE's own backends are left out (external.mk builds only
+# its small test backend, which no configuration loads) and saned, the daemon that
+# would share the scanners with other computers, is removed. No OCR program: the
+# vision model reads scanned text (osyr scan read).
+BR2_PACKAGE_SANE_AIRSCAN=y

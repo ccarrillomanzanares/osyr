@@ -154,6 +154,7 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 | `osyr ui` | `theme`, `keyboard`, `screen` | WarGames theme, keyboard, screenshot |
 | `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
+| `osyr print`, `osyr scan` | `print list`, `print file`, `print queue`; `scan page`, `scan add`, `scan read` | Driverless printers and scanners, network and USB (8 Dec 2026; printing always asks first) |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.
 
