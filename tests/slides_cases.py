@@ -104,8 +104,8 @@ def commands():
     r = osyr("slides", "undo")
     check("undo puts the slide back", r.get("ok") and pages("the-water-cycle")[0].startswith("The water cycle"), r)
     r = osyr("slides", "export", "water")
-    check("osyr slides export: a PDF through the box", r.get("ok")
-          and open(os.path.join(DOCS, "the-water-cycle.pdf"), "rb").read(4) == b"%PDF", r)
+    check("osyr slides export: a PDF drawn by Slides (no box)", r.get("ok") and r["data"].get("made_by") == "falken"
+          and open(os.path.join(DOCS, "the-water-cycle.pdf"), "rb").read(8) == b"%PDF-1.7", r)
     r = osyr("slides", "show", "water")
     check("osyr slides show without a screen says so", r.get("code") == "NO_VIEW", r)
     r = osyr("slides", "delete", "water")

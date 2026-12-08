@@ -1025,6 +1025,32 @@ The first release of a review of the whole tree, file by file (404 tracked files
   `tests/falken_cases.py` (ten applications), and sixteen wordings families in es and en (192 conversations). Not yet
   measured with a model.
 
+## The office draws for itself (8 Dec 2026)
+
+- **Chosen by Carlos** (8 Dec): OSYR shows its own presentations and charts and makes their PDFs without LibreOffice;
+  PowerPoint, Excel and Word copies may still need it in the box. Falken branch `office-render`, OSYR branch
+  `office-render` (not merged).
+- **Built**: `falken.ttf`, `falken.draw`, `falken.pdf` (standard library only; [OFFICE-PLAN.md](OFFICE-PLAN.md) 2.3
+  and 2.4). A sheet's chart goes on a slide as the picture `sheets://<sheet>/chart` (what a model already wrote, and
+  got NOT_FOUND): SVG and PNG in the `.odp`, LibreOffice and PowerPoint show it, the numbers kept in
+  `Charts/<key>.json`. `slides show` shows the slides as they look (paged view: PgDn/PgUp); `slides export pdf` and
+  `sheets export pdf` (tables and charts) are drawn here. Each step writes Falken's `office.log`, read field by
+  field into the report's `apps/office-steps.txt` ([TRACES.md](TRACES.md)).
+- **Tests**: Falken `tests/test_office_render.py` (font, drawing, an independent PDF structure reader, charts on
+  slides, a forged chart, the paged view) and the slides and sheets suites; OSYR `office_cases` in
+  `tests/falken_cases.py`, `traces-office` in `tests/diag_cases.py`, and three bench requests in both languages
+  (`slides-show`, `slides-chart`, `sheets-pdf`; `slides <name> has chart` in `bench/verify.py`).
+- **Independent review** (8 Dec), five problems and one minor, all fixed with a test each: lines broke in cubic
+  time (a 1,500-character point took 18 s; now milliseconds, and a slide read from a file is cut before it is
+  drawn); a PNG could unpack without limit (now to the size its header says); a sheet's PDF and charts had no
+  ceiling (now only filled cells are laid out, 50,000 cells or 300 pages at most, `TOO_BIG` past them; charts
+  average to 200 points); a chart on a slide lost its points after 200 without a word (now averaged, and said);
+  16-bit, interlaced and big transparent PNGs became grey boxes in the PDF (now carried; one that still cannot be
+  goes to LibreOffice, or is named). The chart cache keeps 64 pictures; axis labels are a bit larger.
+- **Image**: about 0.2 MB more (66 KB of new Python, its compiled copies, and the changes; no new package: DejaVu,
+  poppler and Python were already there). It changes
+  what the image does, so it goes out in v0.45.0.
+
 ## The USB stick's room: the root takes the whole device (8 Dec 2026)
 
 - **Found** in the night test (8 Dec): the box had 442 MB free, under its 500 MB minimum (`BOX_DISK_FULL`).
@@ -1045,3 +1071,22 @@ The first release of a review of the whole tree, file by file (404 tracked files
   image (`VM_DISK_GIB` in `tests/run.py`; the image is still never written). Tried by hand on the VPS: a loop device
   with the image's layout, ext4 mounted, grown 0.5 to 1.9 GiB online, second run nothing to do.
 
+
+## Photo editing by asking (8 Dec 2026) — for v0.45.0
+
+- **Asked by Carlos** (8 Dec): edit photos by asking the assistant, no mouse editor. Photos (Falken `8755b01`,
+  `46eb588`, `cd0d387`, branch `photo-edit`) gains `edit` and `compare`: crop (halves, thirds, corners, centre,
+  tighter, without a side, square, 16:9...), rotate and straighten, flip, light, contrast, saturation ("less dark"),
+  auto-improve, black and white, sepia, blur a part, a caption, smaller for mail or WhatsApp (pixels, KB, half),
+  JPEG/PNG/WebP, remove the location; several at once. The photo is never written: the copy is
+  `<name>-edited.<ext>` beside it, made again from the photo with every edit, and undo goes back one edit at a time
+  to no copy. Exif is kept (GPS too unless asked), the orientation applied; no Exif thumbnail or maker's notes.
+  `compare` shows before and after in Photos' window. Not done: anything around a face, red-eye (no face finder).
+- **Pillow in the image** (`BR2_PACKAGE_PYTHON_PILLOW`, with the JPEG, WebP, FreeType and zlib the image already
+  has): about 2.4 MB, 0.7 MB in the download. A package: MINOR, v0.45.0. Not built yet in Buildroot here (the shared
+  build tree was left alone); the first image build is its test.
+- **Trace**: `falken/photos.log`, read by `appsdiag.photo_edits()` into `apps/photo-edits.txt`; `summary.txt`
+  counts photos with edits and names the engine (docs/TRACES.md).
+- **Tests**: Falken `tests/test_photo_edit.py` (18); `tests/photos_cases.py`, `tests/falken_cases.py` (the chat's
+  `photos_edit`, `photos_compare`, `photos_undo`); `tests/bench_cases.py` runs each family's ask through the real
+  application. Sixteen wordings families `photos-edit-*` (8 requests, es and en), not yet run on a model.

@@ -126,6 +126,13 @@ One application or two is decided when it is written (they share the way they fi
   `FALKEN_SIXEL=1` (foot shows sixel; no question to the terminal at each start). **Not verified yet:** pictures in a
   real foot window (only the Falken tests and the headless view have run), and whether the 4B picks the right one
   of the six tools (the families have not been run on it).
+  **Editing (8 Dec 2026, Carlos: editing by asking, no mouse editor).** Two capabilities more, `edit` and
+  `compare` (see "What photo editing decided" in Falken's `reference/README.md`): crop, rotate, straighten, flip,
+  light, contrast, saturation, auto-improve, black and white, sepia, blur a part, a caption, smaller for mail or
+  WhatsApp, JPEG/PNG/WebP and remove the location, said in words; the copy is `<name>-edited.<ext>` beside the photo,
+  made again from it each time, undo one edit at a time. Pillow does the pixels: `BR2_PACKAGE_PYTHON_PILLOW` in the
+  defconfig (v0.45.0, about 2.4 MB). Faces are not found (no cropping around one, no red-eye). Every call leaves a
+  line in `falken/photos.log` (docs/TRACES.md). Sixteen wordings families (`photos-edit-*`), not yet run on a model.
 - **View with pictures.** The Falken view draws text in a terminal (foot). foot shows pictures (sixel): the view
   learns to draw an image, scaled by ffmpeg, which is in the image. This is a change to the Falken reference host,
   so it goes into the Falken repository too.

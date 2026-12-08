@@ -1,0 +1,36 @@
+id = "photos-edit-crop-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: crop the lighthouse photo to a square (a copy; the photo stays).
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Recorta la foto del faro en cuadrado.",
+  "hazme la foto del faro cuadrada",
+  "¿Puedes recortar la foto del faro para que quede cuadrada?",
+  "Necesito la foto del faro cuadrada para el perfil, recórtala por favor.",
+  "recorte cuadrado de la foto del faro",
+  "¿Me cortas la foto del faro en formato cuadrado?",
+  "Por favor, haz una versión cuadrada de la foto del faro.",
+  "oye, recorta la del faro en cuadrado",
+  "Quiero la foto del faro recortada en cuadrado.",
+  "Convierte la foto del faro en un cuadrado recortándola.",
+  "recorta la foto del faro cuadrda",
+  "La foto del faro tiene que ser 1:1, ¿la recortas?",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* square",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

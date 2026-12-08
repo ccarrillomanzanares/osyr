@@ -920,7 +920,8 @@ def photos(tmp):
         check("state not album verano has cumple", verify.state(run, "album verano has cumple") is False)
         check("state no album cumple", verify.state(run, "no album cumple") is True)
         check("state not no album verano", verify.state(run, "no album verano") is False)
-        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-")]
+        fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+                if f["id"].startswith("photos-") and not f["id"].startswith("photos-edit-")]
         check("photos-wordings-six-families-of-twelve", len(fams) == 6 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams), len(fams))
         check("the versions are not albums", verify.state(run_of({"Pictures/Albums/.versions/Old.1.m3u8": "x\n"}), "no album old") is True)
@@ -931,6 +932,84 @@ def photos(tmp):
             pass
     finally:
         driver.HOME = old_home
+
+
+def photo_edit(tmp):
+    """The editing families (photos-edit-*): the photo the driver generates (its size, Exif date and GPS, dark,
+    grain), and their checks (verify.photo_state) read against what the Photos application of this tree really
+    writes when asked what each family's first wording asks: every check passes after it, and fails before it."""
+    import driver
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        check("photo-edit needs Pillow on this machine (python3-pil)", False)
+        return
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("photos-edit-")]
+    check("photo-edit-sixteen-families-of-twelve", len(fams) == 16 and all(
+        len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams),
+        len(fams))
+    check("photo-edit-families-es-and-en", {f["id"].rsplit("-", 1)[1] for f in fams} == {"es", "en"})
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    if overlay not in sys.path:
+        sys.path.insert(0, overlay)
+    from falken import host
+    # What each family asks, as the Photos application's call(s); the undo family is the edit then the host's undo
+    asks = {"crop": {"crop": "square"}, "light": {"light": "more"}, "bw": {"look": "black_and_white"},
+            "shrink": {"size": "for mail"}, "rotate": {"rotate": "right"}, "undo": {"look": "black_and_white"},
+            "nogps": {"remove_location": True}, "convert": {"format": "png"}}
+    old_home, old_env = driver.HOME, dict(os.environ)
+    try:
+        for f in sorted(fams, key=lambda f: f["id"]):
+            key, lang = f["id"][len("photos-edit-"):].rsplit("-", 1)
+            home = os.path.join(tmp, "edit-" + f["id"])
+            os.makedirs(home)
+            driver.HOME = home
+            v = families.variants(f, 12)[0]
+            driver.setup(v)
+            os.environ.update(HOME=home, PHOTOS_DIR=os.path.join(home, "Pictures"),
+                              XDG_CACHE_HOME=os.path.join(home, ".cache"), FALKEN_STATE=os.path.join(home, "state"),
+                              FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_AUDIT=os.path.join(home, "audit.jsonl"),
+                              FALKEN_RUNTIME=os.path.join(home, "run"), FALKEN_VIEW_CMD="none")
+            before = {"now": time.time(), "home": driver.tree(home, skip=(".cache", "state", "run"))}
+            first = before["home"]["Pictures/" + v["setup"]["photos"][0]["path"]]
+            if key == "shrink":
+                check("photo-edit-setup-big", first["size"] > 1000 * 1024, first["size"])
+            body = __import__("base64").b64decode(first["b64"])
+            check(f"photo-edit-setup-gps {f['id']}", verify.picture_gps(body) and b"2025:08:12 18:03:00" in body)
+            states = v["expect"]["state"]
+            run0 = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
+            check(f"photo-edit-checks-fail-before {f['id']}",
+                  not all(verify.state(run0, line) for line in states) or key == "undo", states)
+            word = "lighthouse" if lang == "en" else "faro"
+            r = host.call("photos.edit", {"photo": word, **asks[key]}, None, request="bench case", views=False)
+            check(f"photo-edit-app {f['id']}", r.ok, host.as_dict(r))
+            if key == "undo":
+                u = host.undo("photos", request="bench case")
+                check(f"photo-edit-undo {f['id']}", u.ok, host.as_dict(u))
+            after = {"now": time.time(), "home": driver.tree(home, skip=(".cache", "state", "run"))}
+            run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+            for line in states:
+                check(f"photo-edit-check {f['id']}: {line}", verify.state(run, line) is True)
+    finally:
+        driver.HOME = old_home
+        os.environ.clear()
+        os.environ.update(old_env)
+    # "unchanged" needs the mark on both sides: two photographs without one are not the same file
+    nomark = {"home": {"Pictures/a.jpg": {"size": 5}}}
+    check("photo-unchanged-needs-a-mark", verify.state(verify.Run({"expect": {}}, result(
+        [{"role": "user", "content": "x"}], nomark, nomark)), "photo a.jpg unchanged") is False)
+    # The readers, on their own
+    png = verify.picture_size(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10\0\0\0\x08" + b"\0" * 20)
+    check("photo-size-png", png == ("png", 16, 8), png)
+    check("photo-size-not-a-picture", verify.picture_size(b"hello") is None)
+    check("photo-gps-none-in-a-plain-jpeg", verify.picture_gps(driver.jpeg("2025:08:12 18:03:00")) is False)
+    try:
+        verify.state(verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"home": {}}, {"home": {
+            "Pictures/a.jpg": {"size": 1, "b64": __import__("base64").b64encode(driver.jpeg()).decode()}}})),
+            "photo a.jpg banana")
+        check("photo-bad-line-is-the-family's-fault", False)
+    except verify.BadAssertion:
+        pass
 
 
 def mail(tmp):
@@ -1077,7 +1156,7 @@ def sheets(tmp):
         check("state sheet gastos chart bar", verify.state(run, "sheet gastos chart bar") is True)
         check("state not sheet gastos chart pie", verify.state(run, "sheet gastos chart pie") is False)
         fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("sheets-")]
-        check("sheets-wordings-fourteen-families-of-twelve", len(fams) == 14 and all(
+        check("sheets-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ sheets-pdf, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams), len(fams))
         for bad in ("sheet gastos banana", "sheet gastos chart donut", "sheet gastos cell 12 is 3"):
             try:
@@ -1118,13 +1197,16 @@ def slides(tmp):
     import driver
     home = os.path.join(tmp, "slideshome")
     os.makedirs(home)
-    old_home, old_env = driver.HOME, {k: os.environ.get(k) for k in ("FALKEN_CONVERT", "DOCUMENTS_DIR", "FALKEN_APPS")}
+    old_home, old_env = driver.HOME, {k: os.environ.get(k) for k in ("FALKEN_CONVERT", "DOCUMENTS_DIR", "FALKEN_APPS",
+                                                                     "SHEETS_DIR", "XDG_CACHE_HOME", "FALKEN_STATE")}
     driver.HOME = home
     os.environ["FALKEN_CONVERT"] = json.dumps([sys.executable, "-c", CONVERT_STAND_IN])
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
+    os.environ["XDG_CACHE_HOME"] = os.path.join(tmp, "slidescache")
+    os.environ["FALKEN_STATE"] = os.path.join(tmp, "slidesstate")
     try:
         fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("slides-")}
-        check("slides-wordings-six-families-of-twelve", len(fams) == 6 and all(
+        check("slides-wordings-ten-families-of-twelve", len(fams) == 10 and all(  # (+ show and chart, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
         v = families.variants(fams["slides-change-en"], 12)[0]
         driver.setup(v)
@@ -1154,7 +1236,8 @@ def slides(tmp):
                                       before, {"now": time.time(), "home": driver.tree(home)}))
         check("slides-change-wrong-slide-fails", bad["failed"] == ["state: slide water 2 has evaporation"], bad["failed"])
         r = app.export("water")
-        check("slides-export-through-the-stand-in", r.ok and open(r.data["path"], "rb").read(4) == b"%PDF", r.as_dict())
+        check("slides-export-drawn-by-slides", r.ok and open(r.data["path"], "rb").read(4) == b"%PDF"
+              and r.data.get("made_by") == "falken", r.as_dict())
         pdf_run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before,
                                                    {"now": time.time(), "home": driver.tree(home)}))
         check("state exists the pdf", verify.state(pdf_run, "exists ~/Documents/*.pdf") is True)
@@ -1163,6 +1246,34 @@ def slides(tmp):
             check("slides-bad-line-is-the-family's-fault", False)
         except verify.BadAssertion:
             pass
+        # A sheet's chart on a slide (8 Dec 2026): the setup makes the sheet's chart, the check finds it in the .odp
+        v = families.variants(fams["slides-chart-en"], 12)[0]
+        os.environ["SHEETS_DIR"] = os.path.join(home, "Documents")
+        driver.setup(v)
+        before = {"now": time.time(), "home": driver.tree(home)}
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, before))
+        check("slides-chart-setup", verify.state(run, "sheet expenses chart bar") is True
+              and verify.state(run, "slides budget count 3") is True)
+        check("state not 'slides budget has chart' at the start", verify.state(run, "slides budget has chart") is False)
+        r = app.add("budget", "## Where it went\n![](sheets://Expenses/chart)")
+        check("slides-chart-add", r.ok, r.as_dict())
+        after = {"now": time.time(), "home": driver.tree(home)}
+        done = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, after))
+        failed = [line for line in v["expect"]["state"] if verify.state(done, line) is not True]
+        check("slides-chart-family-state-passes", not failed, failed)
+        check("state not 'slides water has chart'", verify.state(verify.Run({"expect": {}}, result(
+            [{"role": "user", "content": "x"}], before, after)), "slides water has chart") is False)
+        # A sheet's PDF with its chart: drawn by Sheets, the stand-in box never asked
+        pdf_family = next(f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+                          if f["id"] == "sheets-pdf-en")
+        v = families.variants(pdf_family, 12)[0]
+        os.environ["FALKEN_CONVERT"] = json.dumps(["/nonexistent/osyr"])
+        r = driver.sheets_app().export("expenses", "pdf")
+        check("sheets-pdf-without-the-box", r.ok and r.data.get("made_by") == "falken", r.as_dict())
+        after = {"now": time.time(), "home": driver.tree(home)}
+        done = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], before, after))
+        failed = [line for line in v["expect"]["state"] if verify.state(done, line) is not True]
+        check("sheets-pdf-family-state-passes", not failed, failed)
     finally:
         driver.HOME = old_home
         for k, val in old_env.items():
@@ -1597,6 +1708,7 @@ def main():
         reminders_today()
         music(tmp)
         photos(tmp)
+        photo_edit(tmp)
         mail(tmp)
         documents(tmp)
         sheets(tmp)

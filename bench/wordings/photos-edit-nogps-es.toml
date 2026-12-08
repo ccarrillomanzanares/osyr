@@ -1,0 +1,36 @@
+id = "photos-edit-nogps-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: take the location out of the lighthouse photo before sharing it (a copy without GPS).
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Playa 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Playa 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Cumple de Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+es = [
+  "Quita la ubicación de la foto del faro antes de compartirla.",
+  "bórrale el GPS a la foto del faro",
+  "¿Puedes quitar los datos de ubicación de mi foto del faro?",
+  "No quiero que se sepa dónde hice la foto del faro, quítale la ubicación.",
+  "la del faro sin ubicación, porfa",
+  "¿Me borras la información GPS de la foto del faro?",
+  "Por favor, elimina de la foto del faro dónde se hizo.",
+  "oye, quítale la localización a la del faro antes de subirla",
+  "Quiero una copia de la foto del faro sin la ubicación.",
+  "Asegúrate de que la foto del faro no diga dónde estaba yo.",
+  "quita la ubicacion de la foto del faor",
+  "La foto del faro lleva mi posición, quítasela.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.* no gps",
+  "photo Faro?2025/IMG_0501.jpg unchanged",
+]

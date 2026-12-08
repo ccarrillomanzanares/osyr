@@ -1,0 +1,36 @@
+id = "photos-edit-convert-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the lighthouse photo as a PNG.
+[setup]
+photos = [
+  { path = "Lighthouse 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+en = [
+  "Convert the lighthouse photo to PNG.",
+  "lighthouse picture as png please",
+  "Can you save my lighthouse photo as a PNG file?",
+  "I need the lighthouse photo in PNG format.",
+  "png version of the lighthouse pic",
+  "Could you change the lighthouse photo from JPEG to PNG?",
+  "Please export the lighthouse photo as PNG.",
+  "hey, turn the lighthouse one into a png",
+  "I'd like the photo of the lighthouse as a .png.",
+  "Make a PNG copy of the lighthouse photo.",
+  "convert the lighthouse photo to pgn",
+  "The website only takes PNG, convert the lighthouse photo.",
+]
+
+[expect]
+state = [
+  "photo */IMG_0501-edited.png is png",
+  "photo Lighthouse?2025/IMG_0501.jpg unchanged",
+]

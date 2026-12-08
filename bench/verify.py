@@ -725,19 +725,46 @@ def odp_slides(entry):
     return title, pages
 
 
+def odp_charts(entry):
+    """How many charts of a sheet an .odp carries as the Slides application writes them (8 Dec 2026): a frame whose
+    pictures are an SVG and a PNG, with the chart's numbers in Charts/<key>.json beside them. zipfile and json
+    alone."""
+    import base64
+    import io
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(base64.b64decode(entry.get("b64", ""))))
+        content = z.read("content.xml").decode("utf-8", "replace")
+        names = set(z.namelist())
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        return 0
+    found = 0
+    for key in re.findall(r'xlink:href="Pictures/([0-9a-f]{16})\.svg"', content):
+        spec = f"Charts/{key}.json"
+        if f"Pictures/{key}.png" in names and spec in names:
+            try:
+                points = json.loads(z.read(spec)).get("points")
+            except (ValueError, AttributeError):
+                continue
+            found += bool(points)
+    return found
+
+
 def slides_state(run, line):
     """Presentations: the .odp files in ~/Documents (not its .versions nor .trash), named by words of their title or
     of their file's name ('a|b' for either), any case and accents:
       slides <name> count <n>             it has n slides (<a>-<b>: from a to b)
       slide <name> <n> has <words>        slide n has every word ('a|b' for either), speaker notes included
       slide <name> <n> words <op> <k>     slide n has op k words ('<', '<=', '==', ...)
+      slides <name> has chart             a slide has a sheet's chart (odp_charts)
       no slides <name>                    there is none by that name"""
-    decks = {}
+    decks, charts = {}, {}
     for k, e in run.after.get("home", {}).items():
         if k.startswith("Documents/") and "/" not in k[len("Documents/"):] and k.endswith(".odp") and e.get("b64"):
             got = odp_slides(e)
             if got:
                 decks[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = got[1]
+                charts[fold(k[len("Documents/"):-len(".odp")]) + " " + fold(got[0])] = odp_charts(e)
 
     def named(name):
         return [pages for key, pages in decks.items()
@@ -756,6 +783,10 @@ def slides_state(run, line):
         n = int(m.group(2))
         return any(len(pages) >= n and compare(len(pages[n - 1].split()), m.group(3), int(m.group(4)))
                    for pages in named(m.group(1)))
+    m = re.fullmatch(r"slides (.+?) has chart", line)
+    if m:
+        return any(charts[key] for key in decks
+                   if all(any(t in key for t in alternatives(w)) for w in m.group(1).split()))
     if line.startswith("no slides "):
         return not named(line[len("no slides "):])
     raise BadAssertion(f"state: {line}")
@@ -929,10 +960,177 @@ def diagram_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+# --- Photos: the edited copies, read from the photograph's bytes ------------------------------------------------
+# Their size and format are read by hand from the file's own header, the Exif GPS by hand too (not with the
+# application's code: it would hide its own mistakes); their pixels (gray, brighter) with Pillow, which the editing
+# needs on that machine anyway.
+
+def picture_size(data):
+    """(format, width, height) of a JPEG, PNG or WebP's bytes, from its header; None if it is not one."""
+    import struct
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        return ("png",) + struct.unpack(">II", data[16:24])
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        kind = data[12:16]
+        if kind == b"VP8 ":
+            w, h = struct.unpack("<HH", data[26:30])
+            return "webp", w & 0x3FFF, h & 0x3FFF
+        if kind == b"VP8L":
+            b = int.from_bytes(data[21:25], "little")
+            return "webp", (b & 0x3FFF) + 1, ((b >> 14) & 0x3FFF) + 1
+        if kind == b"VP8X":
+            return "webp", int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
+        return None
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                return None
+            marker = data[i + 1]
+            if marker == 0xFF:
+                i += 1
+                continue
+            size = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                h, w = struct.unpack(">HH", data[i + 5:i + 9])
+                return "jpeg", w, h
+            i += 2 + size
+    return None
+
+
+def picture_gps(data):
+    """Whether a picture's Exif block has a GPS position (IFD0 points to a GPS directory with a latitude)."""
+    import struct
+    block = None
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 4 <= len(data) and data[i] == 0xFF and data[i + 1] not in (0xDA, 0xD9):
+            size = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if data[i + 1] == 0xE1 and data[i + 4:i + 10] == b"Exif\0\0":
+                block = data[i + 10:i + 2 + size]
+                break
+            i += 2 + size
+    elif data[:8] == b"\x89PNG\r\n\x1a\n":
+        at = data.find(b"eXIf")
+        if at > 0:
+            block = data[at + 4:at + 4 + struct.unpack(">I", data[at - 4:at])[0]]
+    elif data[:4] == b"RIFF":
+        at = data.find(b"EXIF", 12)
+        if at > 0:
+            block = data[at + 8:at + 8 + struct.unpack("<I", data[at + 4:at + 8])[0]]
+            block = block[6:] if block[:6] == b"Exif\0\0" else block
+    if not block or block[:2] not in (b"II", b"MM"):
+        return False
+    e = "<" if block[:2] == b"II" else ">"
+    try:
+        def entries(off):
+            n = struct.unpack(e + "H", block[off:off + 2])[0]
+            return {struct.unpack(e + "H", block[off + 2 + 12 * k:off + 4 + 12 * k])[0]:
+                    block[off + 2 + 12 * k:off + 14 + 12 * k] for k in range(min(n, 256))}
+        ifd0 = entries(struct.unpack(e + "I", block[4:8])[0])
+        if 0x8825 not in ifd0:
+            return False
+        gps = entries(struct.unpack(e + "I", ifd0[0x8825][8:12])[0])
+        return 2 in gps
+    except (struct.error, IndexError):
+        return False
+
+
+def picture_pixels(data):
+    try:
+        import io
+        from PIL import Image
+        return Image.open(io.BytesIO(data))
+    except Exception:  # noqa: BLE001 (no Pillow, or not a picture: the check fails)
+        return None
+
+
+def photo_state(run, line):
+    """The photos under ~/Pictures as photographed (whole, in base64):
+      photo <glob> size <w>x<h> | square | portrait | landscape   its size, read from its header
+      photo <glob> side|width|height|kb <op> <n>                  the longest side, a side, the file's size in KB
+      photo <glob> is jpeg|png|webp                               its format, from its first bytes
+      photo <glob> gps | no gps                                   whether its Exif has a GPS position
+      photo <glob> gray | color                                   no colour left in it (or some)
+      photo <glob> brighter|darker than <glob2>                   its mean light against another photo's
+      photo <glob> unchanged                                      the same bytes as at the start
+      no photo <glob>                                             none by that name
+    <glob> is a path under Pictures ('*' for any part: '*/IMG_0501-edited.*'); with several, any one that holds."""
+    import base64
+
+    def found(glob, when="after"):
+        photo = run.after if when == "after" else run.before
+        return [(k, e) for k, e in sorted(photo.get("home", {}).items())
+                if fnmatch.fnmatchcase(k, "Pictures/" + glob) and isinstance(e, dict) and "size" in e]
+
+    def data(e):
+        return base64.b64decode(e["b64"]) if e.get("b64") else b""
+
+    if line.startswith("no photo "):
+        return not found(line[len("no photo "):].strip())
+    m = re.fullmatch(r"photo (\S+) (.+)", line)
+    if not m:
+        raise BadAssertion(f"state: {line}")
+    glob, what = m.group(1), m.group(2).strip()
+    got = found(glob)
+    if what == "unchanged":
+        before = dict(found(glob, "before"))
+        # (a mark on both sides: two photographs without one, a file too big to be read, are not "the same")
+        return bool(got) and all(e.get("sha") and before.get(k, {}).get("sha") == e["sha"] for k, e in got)
+    for _, e in got:
+        body = data(e)
+        size = picture_size(body)
+        if size is None:
+            continue
+        fmt, w, h = size
+        if re.fullmatch(r"size (\d+)x(\d+)", what):
+            a, b = (int(x) for x in what[5:].split("x"))
+            if (w, h) == (a, b):
+                return True
+        elif what in ("square", "portrait", "landscape"):
+            if (what == "square" and abs(w - h) <= 1) or (what == "portrait" and h > w) or \
+                    (what == "landscape" and w > h):
+                return True
+        elif re.fullmatch(r"(side|width|height|kb) (==|!=|<=|>=|<|>) \d+", what):
+            k, op, n = what.split()
+            v = {"side": max(w, h), "width": w, "height": h, "kb": e["size"] / 1024}[k]
+            if compare(v, op, int(n)):
+                return True
+        elif what.startswith("is "):
+            if fmt == what[3:].strip():
+                return True
+        elif what in ("gps", "no gps"):
+            if picture_gps(body) == (what == "gps"):
+                return True
+        elif what in ("gray", "color"):
+            img = picture_pixels(body)
+            if img is None:
+                continue
+            rgb = img.convert("RGB").resize((64, 64))
+            spread = max(max(px) - min(px) for px in rgb.getdata())
+            if (spread <= 24) == (what == "gray"):
+                return True
+        elif re.fullmatch(r"(brighter|darker) than \S+", what):
+            other = found(what.split()[2])
+            img = picture_pixels(body)
+            ref = picture_pixels(data(other[0][1])) if other else None
+            if img is None or ref is None:
+                continue
+            from PIL import ImageStat
+            a, b = (ImageStat.Stat(x.convert("L")).mean[0] for x in (img, ref))
+            if (a > b + 5) if what.startswith("brighter") else (a < b - 5):
+                return True
+        else:
+            raise BadAssertion(f"state: {line}")
+    return False
+
+
 def state(run, line):
     w = line.split()
     if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
         return diagram_state(run, line)
+    if w[0] == "photo" or w[:2] == ["no", "photo"]:
+        return photo_state(run, line)
     if w[0] in ("slides", "slide") or w[:2] == ["no", "slides"]:
         return slides_state(run, line)
     if w[0] == "sheet" or w[:2] == ["no", "sheet"]:
