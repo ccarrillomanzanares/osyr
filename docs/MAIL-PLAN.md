@@ -287,3 +287,21 @@ What changed (`mail_net.py`, `mail_app.py`):
 - Sets instead of lists, the flags of a folder from one listing, and `recent` sorts by the headers alone and reads
   whole only the mails it shows.
 
+**After the independent review (8 Dec 2026)**, each with a case in `tests/mail_cases.py` that failed before:
+
+- The background always copies at least one batch (and one chunk of read marks) per slice, and stops after 5
+  slices in a row that moved nothing (`NO_PROGRESS`): a slow link no longer makes it loop without copying.
+- Mails are written through the Maildir's `tmp/`; left-over `.tmp` files (in `cur/` from before, in `tmp/` and of
+  the index after 10 minutes) are swept at each update, so a process killed halfway no longer hides a mail.
+- The 18 s answer is counted from the call's start, and the reading of the copy is bounded too: dates are kept by
+  key (`dates-<folder>.json`, numbers only), mails are read newest first and only as far as needed, and `find`
+  stops at 24 s saying how far it searched. 10,000 mails: first `recent` 5 s, later 0.7 s, a `find` with no match 7.5 s.
+- A call reads the read marks of the newest mails only; the background reads all of them in turns that go on
+  where they stopped (`flags_from`), so a big healthy copy no longer ends as `SERVER_SLOW`.
+- The background stops when the account changes or is removed.
+- Opening a mail appends its id to `seen-pending.txt`, merged by the next update, and marks the copy under its lock
+  when it comes within 3 s: a read mark is no longer lost, nor a mail doubled.
+- A big mail the server never gives whole is kept by its header after 3 tries, so it no longer restarts the
+  background at every call.
+- Also: the background waits a second for its lock (a caller only looking may hold it), `mail.log` and `mail.err`
+  rotate safely between processes, and a FIFO in a mail's place is refused without waiting.

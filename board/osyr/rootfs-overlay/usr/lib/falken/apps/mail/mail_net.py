@@ -61,7 +61,9 @@ CONNECT_TIMEOUT = 8            # seconds for one address of the server to accept
 QUICK_N = 20                   # the newest mails of a folder, copied first
 QUICK_WHOLE = 1024 * 1024      # in that first pass a bigger mail comes with its header only; its whole later
 BUDGET = 8.0                   # seconds a call goes on copying after the newest mails; the rest in the background
-ANSWER_BY = 20.0               # seconds after which a call answers whatever the server is doing (the host waits 30)
+ANSWER_BY = 18.0               # seconds after a call began at which it answers whatever the server is doing
+LOCAL_UNTIL = 24.0             # and by when its reading of the copy stops (the host waits 30 s for the whole call)
+OPEN_WAIT = 3.0                # seconds opening a mail waits for the copy to mark it read at once
 LOCK_WAIT = 10.0               # seconds a call waits for the copy while the background is writing it
 SLICE = 6.0                    # seconds the background holds the copy at a time (a call waits for it at most this)
 # What a connection can raise when it breaks halfway (imaplib.IMAP4.abort is an IMAP4.error)
@@ -161,7 +163,8 @@ def real_dir(path, mode=0o700):
 def read_private(path, single_link=False):
     """The bytes of a regular file opened without following a link; with single_link, only a file that has no
     other name (a hard link can give a hidden file a name in a visible place)."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    # (O_NONBLOCK: a FIFO put in a mail's place must not hang Mail; it is refused just below)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as fh:
         st = os.fstat(fh.fileno())
         if not stat.S_ISREG(st.st_mode):
@@ -171,9 +174,11 @@ def read_private(path, single_link=False):
         return fh.read()
 
 
-def write_private(path, data, mode=0o600):
-    """Writes through a new file nobody could have planted, then puts it in its place."""
-    tmp = f"{path}.{secrets.token_hex(6)}.tmp"
+def write_private(path, data, mode=0o600, tmp_dir=None):
+    """Writes through a new file nobody could have planted, then puts it in its place. tmp_dir: where that new file
+    is made (a Maildir's tmp/: a file left half-written in cur/ by a process killed would be taken for a mail)."""
+    name = f"{os.path.basename(path)}.{secrets.token_hex(6)}.tmp"
+    tmp = os.path.join(tmp_dir, name) if tmp_dir else f"{path}.{secrets.token_hex(6)}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -233,6 +238,7 @@ STEPS = {
     "sync": "bringing the copy up to date",
     "background": "copying the mailbox in the background",
     "check": "checking the connection",
+    "sweep": "clearing what a stopped copy left",
 }
 EVENTS = ("start", "ok", "fail", "slow", "stop", "busy", "spawn", "already", "crash")
 ERROR_CLASS = re.compile(r"[A-Za-z_][\w.]{0,60}")
@@ -296,20 +302,35 @@ def trace(event, step=None, role=None, seconds=None, n=None, error=None, **extra
     with _trace_lock:
         try:
             real_dir(os.path.dirname(path))
-            try:
-                if os.lstat(path).st_size > TRACE_MAX:
-                    os.replace(path, path + ".old")
-            except FileNotFoundError:
-                pass
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK |
-                         os.O_CLOEXEC, 0o600)
-            try:
-                if stat.S_ISREG(os.fstat(fd).st_mode):
-                    os.write(fd, (json.dumps(entry) + "\n").encode())
-            finally:
-                os.close(fd)
+            append_rotating(path, (json.dumps(entry) + "\n").encode())
         except OSError:
             pass
+
+
+def append_rotating(path, data, most=TRACE_MAX):
+    """Appends to a log of Mail's, moved to .old past `most` bytes. Several processes write it (calls, the
+    background): the move is done holding a lock on the file, and only when the name is still that file, so two
+    of them never both move it (the second would lose .old)."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return
+        if st.st_size > most:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                try:
+                    now = os.lstat(path)
+                except FileNotFoundError:  # (moved by another just now: this line goes to .old, as its last)
+                    now = None
+                if now and (now.st_ino, now.st_dev) == (st.st_ino, st.st_dev) and os.fstat(fd).st_size > most:
+                    os.replace(path, path + ".old")
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        if data:
+            os.write(fd, data)
+    finally:
+        os.close(fd)
 
 
 # The other fields a line may have (each a number, a yes/no or a fixed word)
@@ -432,6 +453,7 @@ def start_background():
     fd = subprocess.DEVNULL
     try:
         real_dir(os.path.dirname(err))
+        append_rotating(err, b"")  # (moved to mail.err.old past 256 KB, as mail.log)
         fd = os.open(err, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                      0o600)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -902,13 +924,43 @@ def add_local(role, data, seen, key=None):
         return md.add(msg)
     if not re.fullmatch(r"u\d+-\d+", key):
         raise ValueError("not a key of the copy")
-    try:
-        md._lookup(key)
+    if key in local_files(role):  # (the real file: a left-over .tmp is not one)
         return key
-    except KeyError:
-        pass
-    write_private(os.path.join(folder_path(role), "cur", key + ":2," + ("S" if seen else "")), data)
+    write_private(os.path.join(folder_path(role), "cur", key + ":2," + ("S" if seen else "")), data,
+                  tmp_dir=os.path.join(folder_path(role), "tmp"))
     return key
+
+
+STALE = 600  # seconds after which a half-written file is a left-over of a process that was stopped
+
+
+def sweep(role=None):
+    """Removes what a process stopped halfway left: .tmp files in a folder of the copy (in cur/ and new/ from
+    before 8 Dec 2026; in tmp/ older than STALE seconds) and the index's own. Never a file being written now."""
+    now = time.time()
+    places = [(state_dir(), lambda n: n.startswith("index.json.") and n.endswith(".tmp"), STALE)]
+    if role:  # (in cur/ and new/ a .tmp is always a left-over: none is written there any more)
+        places += [(os.path.join(folder_path(role), "cur"), lambda n: n.endswith(".tmp"), 0),
+                   (os.path.join(folder_path(role), "new"), lambda n: n.endswith(".tmp"), 0),
+                   (os.path.join(folder_path(role), "tmp"), lambda n: True, STALE)]
+    removed = 0
+    for d, match, age in places:
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            try:
+                st = os.lstat(p)
+                if match(n) and stat.S_ISREG(st.st_mode) and now - st.st_mtime >= age:
+                    os.remove(p)
+                    removed += 1
+            except OSError:
+                pass
+    if removed:
+        trace("ok", "sweep", role, n=removed)
+    return removed
 
 
 def server_key(validity, uid):
@@ -981,15 +1033,23 @@ def window_start():
     return time.strftime("%d-%b-%Y", time.gmtime(t))
 
 
-def sync(acc, idx, roles=ROLES, conn=None, quick=False, deadline=None, save=None):
+def sync(acc, idx, roles=ROLES, conn=None, quick=False, deadline=None, save=None, at_least_one=False,
+         full_flags=None, merge=False):
     """Brings the copy up to date with the server; returns the connection's folders. With quick, only the newest
     QUICK_N mails of each folder (the big ones by their header); with a deadline (time.monotonic()), it stops
-    between two batches once it has passed (Unfinished), what was copied kept; `save` is called with the index
-    after every batch, so that a stop of any kind loses none of it."""
+    between two batches once it has passed (Unfinished), what was copied kept (at_least_one: not before a first
+    batch, so that a slow link still moves on); `save` is called with the index after every batch, so that a stop of
+    any kind loses none of it. full_flags: the read marks of every mail copied, in turns that go on where the last
+    one stopped (the background's; a call reads those of the newest only). Without a deadline, it is the default.
+    merge: the mails opened meanwhile (seen-pending.txt) taken into the index first."""
     own = conn is None
     if own:
         conn = imap_login(acc)
+    if full_flags is None:
+        full_flags = deadline is None and not quick
     try:
+        if merge:  # (only by those that save the index whatever happens: the merged file is gone)
+            merge_seen_pending(idx)
         with step("folders") as s:
             folders = server_folders(conn)
             s.n = len(folders)
@@ -998,13 +1058,239 @@ def sync(acc, idx, roles=ROLES, conn=None, quick=False, deadline=None, save=None
             name = folders.get(role)
             if not name:
                 continue
-            sync_folder(conn, idx, role, name, quick=quick, deadline=deadline, save=save)
+            sync_folder(conn, idx, role, name, quick=quick, deadline=deadline, save=save, at_least_one=at_least_one,
+                        full_flags=full_flags)
         if not quick and set(roles) >= set(ROLES) and complete(idx):
             idx["synced"] = time.time()
         return folders
     finally:
         if own:
             logout(conn)
+
+
+# --- Mails opened here, to be marked read on the server ------------------------------------------------------------
+
+def seen_pending_path():
+    return os.path.join(state_dir(), "seen-pending.txt")
+
+
+def add_seen_pending(mid):
+    """A mail opened here: its Message-ID appended to a file of its own (no need to wait for the copy, which the
+    background may hold); the next update merges it into the index and marks it read there and on the server."""
+    if not isinstance(mid, str) or "\n" in mid or len(mid) > 998:
+        return
+    real_dir(state_dir())
+    fd = os.open(seen_pending_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK |
+                 os.O_CLOEXEC, 0o600)
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            os.write(fd, (mid + "\n").encode("utf-8", "replace"))
+    finally:
+        os.close(fd)
+
+
+def merge_seen_pending(idx):
+    """The opened mails of seen-pending.txt into the index (the caller holds the copy): the file is first moved
+    aside, so an opening written meanwhile goes to a new file and is merged next time."""
+    path = seen_pending_path()
+    aside = f"{path}.{os.getpid()}.merging"
+    try:
+        os.replace(path, aside)
+    except OSError:
+        return
+    try:
+        mids = [m for m in read_private(aside).decode("utf-8", "replace").splitlines() if m.strip()]
+    except OSError:
+        mids = []
+    finally:
+        try:
+            os.remove(aside)
+        except OSError:
+            pass
+    if mids:
+        idx["seen_pending"] = list(dict.fromkeys((idx.get("seen_pending") or []) + mids))
+
+
+def sync_folder(conn, idx, role, name, quick=False, deadline=None, save=None, at_least_one=False, full_flags=False):
+    """One folder of the copy brought up to date, newest mails first. Its index entry says whether it is whole
+    ("complete"); a quick pass or a deadline leaves it unfinished, and the next pass goes on from there."""
+    sweep(role)
+    pending = set(idx.get("seen_pending") or [])
+    quick_n = number_switch("MAIL_QUICK_N", QUICK_N)
+    with step("select", role):
+        validity = select(conn, name, readonly=not pending)
+    f = idx["folders"].get(role)
+    if not f or f.get("uidvalidity") != validity:
+        for u in (f or {}).get("uids", {}).values():
+            remove_local(role, u["key"])
+        try:  # files of an older numbering the index never heard of (an update cut short)
+            for k in list(local_files(role)):
+                if re.fullmatch(r"u\d+-\d+", k) and not k.startswith(f"u{validity}-"):
+                    remove_local(role, k)
+        except OSError:
+            pass
+        f = {"uidvalidity": validity, "uids": {}}
+        idx["folders"][role] = f
+    with step("search", role) as s:
+        typ, data = conn.uid("SEARCH", "SINCE", window_start())
+        if typ != "OK":
+            raise MailError("SERVER_ERROR", "The mail server did not list the mails.")
+        there = sorted({int(x) for x in (data[0] or b"").split()} if data else set())
+        s.n = len(there)
+    there_set = set(there)
+    known = f["uids"]
+    # Mails opened here since the last time: marked read on the server too, and in the copy (where the call that
+    # opened them may not have been able to wait for it)
+    if pending:
+        mark = [u for u, v in known.items() if v.get("mid") in pending and int(u) in there_set]
+        if mark:
+            with step("mark", role) as s:
+                s.n = len(mark)
+                conn.uid("STORE", ",".join(mark), "+FLAGS.SILENT", "(\\Seen)")
+            for u in mark:
+                set_local_seen(role, known[u]["key"], True)
+        marked = {known[u]["mid"] for u in mark}
+        idx["seen_pending"] = [m for m in pending if m not in marked]
+    for u in list(known):
+        if int(u) not in there_set:
+            remove_local(role, known[u]["key"])
+            del known[u]
+    files = local_files(role)
+    try:  # a file written by an update cut short, of a mail gone from the server since
+        for k in list(files):
+            m = re.fullmatch(rf"u{validity}-(\d+)", k)
+            if m and int(m.group(1)) not in there_set and m.group(1) not in known:
+                remove_local(role, k)
+    except OSError:
+        pass
+    for u, e in list(known.items()):  # an index line whose file is gone (removed by hand): copied again
+        if e.get("key") not in files:
+            del known[u]
+    new = [u for u in reversed(there) if str(u) not in known]   # newest first
+    left = []
+    if quick and len(new) > quick_n:
+        new, left = new[:quick_n], new[quick_n:]
+    moved = {"batches": 0}
+
+    def out_of_time():
+        if deadline is None or time.monotonic() <= deadline:
+            return False
+        return not (at_least_one and moved["batches"] == 0)
+
+    def saved():
+        if save:
+            save(idx)
+
+    def stop(what):
+        f["complete"] = False
+        trace("stop", what, role, left=sum(1 for x in there if str(x) not in known), copied=len(known))
+        saved()
+        raise Unfinished()
+
+    if left:
+        f["complete"] = False
+    limit = QUICK_WHOLE if quick else MAX_WHOLE
+    for c in range(0, len(new), BATCH_MAILS * 4):  # a few batches at a time, so that a deadline is kept
+        chunk = new[c:c + BATCH_MAILS * 4]
+        if out_of_time():
+            stop("fetch")
+        with step("sizes", role, quiet=c > 0) as s:
+            sizes = fetch(conn, chunk, "(UID FLAGS RFC822.SIZE)")
+            s.n = len(chunk)
+        whole = [u for u in chunk if sizes.get(u, {}).get("size", 0) <= limit]
+        ws = set(whole)
+        big = [u for u in chunk if u not in ws]
+        if big:  # the big ones by their header first (cheap), so that the newest are all listed at once
+            with step("headers", role) as s:
+                got = fetch(conn, big, "(UID FLAGS BODY.PEEK[HEADER])")
+                s.n = len(big)
+            for u in big:
+                keep_new(idx, role, validity, known, u, got.get(u),
+                         "later" if sizes.get(u, {}).get("size", 0) <= MAX_WHOLE else True)
+            moved["batches"] += 1
+            saved()
+        for batch in batches(whole, sizes):  # never more than MAX_BATCH bytes of mail in memory at once
+            if out_of_time():
+                stop("fetch")
+            with step("fetch", role, quiet=True) as s:
+                got = fetch(conn, batch, "(UID FLAGS BODY.PEEK[])")
+                s.n = len(batch)
+                s.extra = {"bytes": sum(sizes.get(u, {}).get("size", 0) for u in batch)}
+            for u in batch:
+                keep_new(idx, role, validity, known, u, got.get(u), False)
+            moved["batches"] += 1
+            saved()
+    # The big mails copied by their header in a quick pass: whole now (not in another quick pass). One the server
+    # does not give whole after LATER_TRIES tries keeps its header only, for good (it no longer keeps the copy
+    # from being whole, nor starts the background at every call)
+    later = [int(u) for u, e in known.items() if e.get("partial") == "later"] if not quick else []
+    if later:
+        later.sort(reverse=True)
+        if out_of_time():
+            stop("whole")
+        with step("sizes", role) as s:
+            sizes = fetch(conn, later, "(UID FLAGS RFC822.SIZE)")
+            s.n = len(later)
+        for u in later:
+            if sizes.get(u, {}).get("size", 0) > MAX_WHOLE:
+                known[str(u)]["partial"] = True
+        later = [u for u in later if known[str(u)].get("partial") == "later"]
+        for batch in batches(later, sizes):
+            if out_of_time():
+                stop("whole")
+            with step("whole", role, quiet=True) as s:
+                got = fetch(conn, batch, "(UID FLAGS BODY.PEEK[])")
+                s.n = len(batch)
+            here = local_files(role)
+            for u in batch:
+                if not replace_whole(role, known, u, got.get(u), here):
+                    e = known.get(str(u))
+                    if e is not None:
+                        e["tries"] = int(e.get("tries") or 0) + 1
+                        if e["tries"] >= LATER_TRIES:
+                            e["partial"] = True
+                            trace("fail", "whole", role, n=1, error="GIVEN_UP")
+            moved["batches"] += 1
+            saved()
+    f["complete"] = not left and not any(e.get("partial") == "later" for e in known.values())
+    # Read marks of the mails already copied (read elsewhere, on the phone): a quick pass or a call reads those of
+    # the newest only; the background all of them, a chunk at a time from where it stopped (f["flags_from"])
+    new_set = set(new)
+    old = sorted((int(u) for u in known if int(u) not in new_set), reverse=True)
+    if not full_flags:
+        old = old[:quick_n]
+    else:
+        start = f.get("flags_from")
+        if start is not None:
+            old = [u for u in old if u < int(start)]
+    for c in range(0, len(old), 500):
+        if deadline is not None and time.monotonic() > deadline and not (at_least_one and c == 0):
+            break  # (f["flags_from"] already says where the next turn goes on)
+        chunk = old[c:c + 500]
+        with step("flags", role, quiet=True) as s:
+            flags = fetch(conn, chunk, "(UID FLAGS)")
+            s.n = len(chunk)
+        here = local_flags_of(role)
+        for u, v in flags.items():
+            e = known.get(str(u))
+            if e and ("S" in here.get(e["key"], "")) != ("\\Seen" in v["flags"]):
+                set_local_seen(role, e["key"], "\\Seen" in v["flags"])
+        if full_flags:
+            f["flags_from"] = chunk[-1]
+    else:
+        if full_flags:
+            f["flags_from"] = None  # (a whole turn done: the next one starts from the newest)
+            f["flags_done_at"] = time.time()
+    saved()
+    return f["complete"]
+
+
+LATER_TRIES = 3
+
+
+def flags_done(idx, role, since):
+    """Whether a whole turn of read marks of a folder was done since `since` (time.time())."""
+    return float((idx["folders"].get(role) or {}).get("flags_done_at") or 0) >= since
 
 
 def logout(conn):
@@ -1039,7 +1325,7 @@ def local_flags_of(role):
 def head_of(path, most=65536):
     """The header of a mail of the copy (its first bytes up to the empty line), for sorting by date without
     reading every mail whole."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as fh:
         if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
             raise OSError("not a regular file")
@@ -1049,139 +1335,6 @@ def head_of(path, most=65536):
         if i >= 0:
             return data[:i + len(sep)]
     return data
-
-
-def sync_folder(conn, idx, role, name, quick=False, deadline=None, save=None):
-    """One folder of the copy brought up to date, newest mails first. Its index entry says whether it is whole
-    ("complete"); a quick pass or a deadline leaves it unfinished, and the next pass goes on from there."""
-    pending = set(idx.get("seen_pending") or [])
-    quick_n = number_switch("MAIL_QUICK_N", QUICK_N)
-    with step("select", role):
-        validity = select(conn, name, readonly=not pending)
-    f = idx["folders"].get(role)
-    if not f or f.get("uidvalidity") != validity:
-        for u in (f or {}).get("uids", {}).values():
-            remove_local(role, u["key"])
-        try:  # files of an older numbering the index never heard of (an update cut short)
-            for k in list(maildir(role).iterkeys()):
-                if re.fullmatch(r"u\d+-\d+", k) and not k.startswith(f"u{validity}-"):
-                    remove_local(role, k)
-        except OSError:
-            pass
-        f = {"uidvalidity": validity, "uids": {}}
-        idx["folders"][role] = f
-    with step("search", role) as s:
-        typ, data = conn.uid("SEARCH", "SINCE", window_start())
-        if typ != "OK":
-            raise MailError("SERVER_ERROR", "The mail server did not list the mails.")
-        there = sorted({int(x) for x in (data[0] or b"").split()} if data else set())
-        s.n = len(there)
-    there_set = set(there)
-    known = f["uids"]
-    # Mails opened here since the last time: marked read on the server too
-    if pending:
-        mark = [u for u, v in known.items() if v.get("mid") in pending and int(u) in there_set]
-        if mark:
-            with step("mark", role) as s:
-                s.n = len(mark)
-                conn.uid("STORE", ",".join(mark), "+FLAGS.SILENT", "(\\Seen)")
-        marked = {known[u]["mid"] for u in mark}
-        idx["seen_pending"] = [m for m in pending if m not in marked]
-    for u in list(known):
-        if int(u) not in there_set:
-            remove_local(role, known[u]["key"])
-            del known[u]
-    try:  # a file written by an update cut short, of a mail gone from the server since
-        for k in list(local_flags_of(role)):
-            m = re.fullmatch(rf"u{validity}-(\d+)", k)
-            if m and int(m.group(1)) not in there_set and m.group(1) not in known:
-                remove_local(role, k)
-    except OSError:
-        pass
-    new = [u for u in reversed(there) if str(u) not in known]   # newest first
-    left = []
-    if quick and len(new) > quick_n:
-        new, left = new[:quick_n], new[quick_n:]
-    def out_of_time():
-        return deadline is not None and time.monotonic() > deadline
-
-    def saved():
-        if save:
-            save(idx)
-
-    def stop(what):
-        f["complete"] = False
-        trace("stop", what, role, left=sum(1 for x in there if str(x) not in known), copied=len(known))
-        saved()
-        raise Unfinished()
-
-    if left:
-        f["complete"] = False
-    limit = QUICK_WHOLE if quick else MAX_WHOLE
-    for c in range(0, len(new), BATCH_MAILS * 4):  # a few batches at a time, so that a deadline is kept
-        chunk = new[c:c + BATCH_MAILS * 4]
-        if out_of_time():
-            stop("fetch")
-        with step("sizes", role, quiet=c > 0) as s:
-            sizes = fetch(conn, chunk, "(UID FLAGS RFC822.SIZE)")
-            s.n = len(chunk)
-        whole = [u for u in chunk if sizes.get(u, {}).get("size", 0) <= limit]
-        ws = set(whole)
-        big = [u for u in chunk if u not in ws]
-        if big:  # the big ones by their header first (cheap), so that the newest are all listed at once
-            with step("headers", role) as s:
-                got = fetch(conn, big, "(UID FLAGS BODY.PEEK[HEADER])")
-                s.n = len(big)
-            for u in big:
-                keep_new(idx, role, validity, known, u, got.get(u),
-                         "later" if sizes.get(u, {}).get("size", 0) <= MAX_WHOLE else True)
-            saved()
-        for batch in batches(whole, sizes):  # never more than MAX_BATCH bytes of mail in memory at once
-            if out_of_time():
-                stop("fetch")
-            with step("fetch", role, quiet=True) as s:
-                got = fetch(conn, batch, "(UID FLAGS BODY.PEEK[])")
-                s.n = len(batch)
-                s.extra = {"bytes": sum(sizes.get(u, {}).get("size", 0) for u in batch)}
-            for u in batch:
-                keep_new(idx, role, validity, known, u, got.get(u), False)
-            saved()
-    # The big mails copied by their header in a quick pass: whole now (not in another quick pass)
-    later = [int(u) for u, e in known.items() if e.get("partial") == "later"] if not quick else []
-    if later:
-        later.sort(reverse=True)
-        if out_of_time():
-            stop("whole")
-        with step("sizes", role) as s:
-            sizes = fetch(conn, later, "(UID FLAGS RFC822.SIZE)")
-            s.n = len(later)
-        for batch in batches(later, sizes):
-            if out_of_time():
-                stop("whole")
-            with step("whole", role, quiet=True) as s:
-                got = fetch(conn, batch, "(UID FLAGS BODY.PEEK[])")
-                s.n = len(batch)
-            for u in batch:
-                replace_whole(role, known, u, got.get(u))
-            saved()
-    f["complete"] = not left and not any(e.get("partial") == "later" for e in known.values())
-    # Flags of the mails already copied (read elsewhere, on the phone): in a quick pass, of the newest only; left
-    # for the next pass when the time is up (they do not make the copy whole or not)
-    new_set = set(new)
-    old = sorted((int(u) for u in known if int(u) not in new_set), reverse=True)
-    if quick:
-        old = old[:quick_n]
-    if old and not out_of_time():
-        with step("flags", role, quiet=True) as s:
-            flags = fetch(conn, old, "(UID FLAGS)")
-            s.n = len(old)
-        here = local_flags_of(role)
-        for u, v in flags.items():
-            e = known.get(str(u))
-            if e and ("S" in here.get(e["key"], "")) != ("\\Seen" in v["flags"]):
-                set_local_seen(role, e["key"], "\\Seen" in v["flags"])
-    saved()
-    return f["complete"]
 
 
 def batches(uids, sizes):
@@ -1234,21 +1387,19 @@ def entry_of(role, key, data):
     return entry
 
 
-def replace_whole(role, known, u, g):
-    """The whole of a mail first copied by its header (a quick pass): in place of that file, its flags kept."""
+def replace_whole(role, known, u, g, here):
+    """The whole of a mail first copied by its header (a quick pass): in place of that file, its flags kept
+    (`here`: the folder's files, local_files). False when the server did not give it, or its file is gone."""
     e = known.get(str(u))
-    if not e or not g or g["data"] is None:
-        return
-    md = maildir(role)
-    try:
-        rel = md._lookup(e["key"])
-    except KeyError:
-        return
-    write_private(os.path.join(folder_path(role), rel), g["data"])
+    if not e or not g or g["data"] is None or e.get("key") not in here:
+        return False
+    path = here[e["key"]][0]
+    write_private(path, g["data"], tmp_dir=os.path.join(folder_path(role), "tmp"))
     mid = e["mid"]
     e.clear()
-    e.update(entry_of(role, os.path.basename(rel).split(":")[0], g["data"]))
+    e.update(entry_of(role, os.path.basename(path).split(":")[0], g["data"]))
     e["mid"] = mid  # (the name the rest of Mail knows it by)
+    return True
 
 
 def broken(e):
@@ -1371,6 +1522,22 @@ def resolve_host(host):
 # --- The background copy -------------------------------------------------------------------------------------------
 
 BACKGROUND_ORDER = ("Inbox", "Sent", "Archive", "Drafts", "Spam", "Trash")
+NO_PROGRESS = 5
+
+
+def account_mark(acc):
+    """What makes an account the same one (never written anywhere): the background stops when it changes."""
+    return hashlib.sha256(json.dumps([acc.get(k) for k in ("address", "username", "password", "imap_host",
+                                                           "imap_port")]).encode()).hexdigest()
+
+
+def progress_of(idx, role):
+    """How far a folder of the copy is: mails copied, whole or not, where the read marks are."""
+    f = idx["folders"].get(role) or {}
+    uids = f.get("uids") or {}
+    return (len(uids), sum(1 for e in uids.values() if e.get("partial") == "later"),
+            sum(int(e.get("tries") or 0) for e in uids.values()), f.get("flags_from"),
+            f.get("flags_done_at"), f.get("complete"))
 
 
 def background():
@@ -1378,20 +1545,30 @@ def background():
     holding the copy only SLICE seconds at a time so that a call can come in between; one at a time. Every step is
     in the trace; a crash leaves its frames there too (and its traceback in mail.err)."""
     RUN["name"] = "background"
-    with held("background.lock", 0) as got:
+    # (a second's wait: a call that only looked whether one runs may hold the lock for that instant)
+    with held("background.lock", 1.0) as got:
         if not got:
             trace("already", "background")
             return 0
         started = time.monotonic()
+        began = time.time()
         trace("start", "background")
         conn = None
         try:
             acc = load_account()
+            same = account_mark(acc)
             conn = imap_login(acc)
             slice_ = number_switch("MAIL_SLICE", SLICE)
             for role in BACKGROUND_ORDER:
-                waits = 0
+                waits = idle = 0
                 while True:
+                    try:  # the account changed or was removed since: this copy is not to go on
+                        now_acc = load_account()
+                    except MailError:
+                        now_acc = None
+                    if now_acc is None or account_mark(now_acc) != same:
+                        trace("stop", "background", error="ACCOUNT_CHANGED")
+                        return 0
                     with index_lock(LOCK_WAIT * 6) as got:
                         if not got:
                             waits += 1
@@ -1400,15 +1577,22 @@ def background():
                                 raise MailError("BUSY", "The copy stayed busy.")
                             continue
                         idx = load_index()
+                        before = progress_of(idx, role)
                         try:
-                            sync(acc, idx, (role,), conn=conn, deadline=time.monotonic() + slice_, save=save_index)
-                            done = True
+                            sync(acc, idx, (role,), conn=conn, deadline=time.monotonic() + slice_, save=save_index,
+                                 at_least_one=True, full_flags=True, merge=True)
+                            done = not (idx.get("server") or {}).get(role) or (
+                                (idx["folders"].get(role) or {}).get("complete") and flags_done(idx, role, began))
                         except Unfinished:
                             done = False
                         finally:
                             save_index(idx)
+                        after = progress_of(idx, role)
                     if done:
                         break
+                    idle = idle + 1 if after == before else 0
+                    if idle >= NO_PROGRESS:  # slices in a row that moved nothing: not a loop for ever
+                        raise MailError("NO_PROGRESS", "The copy did not move on.")
                     time.sleep(0.3)  # a call waiting for the copy comes in here
             with index_lock(LOCK_WAIT * 6) as got:
                 if got:

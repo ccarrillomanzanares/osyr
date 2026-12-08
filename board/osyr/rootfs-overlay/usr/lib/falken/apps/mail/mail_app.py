@@ -173,6 +173,18 @@ def account_trouble():
     return None
 
 
+CALL = {"start": time.monotonic()}  # when the call being answered began (each capability that waits sets it)
+
+
+def begin_call():
+    CALL["start"] = time.monotonic()
+
+
+def call_deadline(seconds):
+    """time.monotonic() at `seconds` after the call began (the host gives the whole call 30 s, local work too)."""
+    return CALL["start"] + seconds
+
+
 REFRESH = {"code": None}  # how the last refresh ended, when it did not (NO_NETWORK, SERVER_SLOW, LOGIN_FAILED, ...)
 STILL_COPYING = ("Mail is still copying the older mails of this mailbox in the background: the newest are here, an "
                  "older one may not be found for a few minutes.")
@@ -189,7 +201,7 @@ def update_copy(acc, first, roles, result):
             idx = net.load_index()
             conn = net.imap_login(acc)
             try:
-                net.sync(acc, idx, first, conn=conn, quick=True, save=net.save_index)
+                net.sync(acc, idx, first, conn=conn, quick=True, save=net.save_index, merge=True)
                 idx["checked"] = time.time()
                 net.save_index(idx)
                 result["quick"] = True
@@ -229,7 +241,8 @@ def refresh(roles=net.ROLES, force=False, first=("Inbox",)):
     started = time.monotonic()
     worker = threading.Thread(target=update_copy, args=(acc, tuple(first), roles, result), daemon=True)
     worker.start()
-    worker.join(answer_by)
+    # (counted from the call's beginning: what was done before, and the copy read after, are in the host's 30 s)
+    worker.join(max(0.5, call_deadline(answer_by) - time.monotonic()))
     idx = net.load_index()
     if worker.is_alive():  # the server is slow: the call answers now with the step it is in
         name, role, took = net.current_step()
@@ -237,7 +250,7 @@ def refresh(roles=net.ROLES, force=False, first=("Inbox",)):
         REFRESH["code"] = "SERVER_SLOW"
         net.start_background()
         doing = net.step_words(name or "sync", role)
-        return idx, (f"The mail server is slow: after {int(answer_by)} s Mail was still {doing} (for "
+        return idx, (f"The mail server is slow: after {int(time.monotonic() - started)} s Mail was still {doing} (for "
                      f"{int(took)} s). This is the copy on this computer (last brought up to date: {when}); Mail "
                      "goes on in the background. Tell the user, and try again in a minute.")
     if result.get("busy"):
@@ -296,35 +309,71 @@ def date_of(text):
         return None
 
 
-def folder_mails(role, limit=None):
-    """The mails of one folder of the copy, newest first; with a limit, only that many newest: the others are
-    sorted by their header alone, never read whole (a folder of thousands answers at once)."""
+def dates_path(role):
+    return os.path.join(net.state_dir(), f"dates-{role}.json")
+
+
+def dated_keys(role, files):
+    """The keys of a folder of the copy, newest first, by the Date of each mail. The dates are kept in the state
+    folder by key (a number each, nothing else of the mail), so that a folder of thousands is sorted without
+    reading them: only a mail not seen before has its header read."""
+    cache = net.load_json(dates_path(role), {})
+    if not isinstance(cache, dict):
+        cache = {}
+    changed = False
+    for k, (path, _) in files.items():
+        if k in cache:
+            continue
+        try:
+            d = date_of(net.header(net.parse(net.head_of(path)), "Date"))
+            cache[k] = d.timestamp() if d else None
+        except Exception:  # noqa: BLE001 — a header Mail cannot read: the mail goes last, never the folder lost
+            cache[k] = None
+        changed = True
+    for k in [k for k in cache if k not in files]:
+        del cache[k]
+        changed = True
+    if changed:
+        try:
+            net.save_json(dates_path(role), cache)
+        except OSError:
+            pass
+    return sorted(files, key=lambda k: cache.get(k) if isinstance(cache.get(k), (int, float)) else float("-inf"),
+                  reverse=True)
+
+
+CUT = {"role": None}  # the folder a search stopped in when its time was up (mails_of with a deadline)
+
+
+def mails_of(role, deadline=None):
+    """The mails of one folder of the copy, newest first, each read when it is reached: a search that finds what it
+    wants early reads no more. With a deadline (time.monotonic()) it stops there and says so in CUT."""
     try:
         net.maildir(role)
         files = net.local_files(role)
     except OSError:
-        return []
-    keys = list(files)
-    if limit is not None and len(keys) > limit:
-        dated = []
-        for k in keys:
-            try:
-                d = date_of(net.header(net.parse(net.head_of(files[k][0])), "Date"))
-            except Exception:  # noqa: BLE001 — one mail Mail cannot read is left out, never the whole folder
-                continue
-            dated.append((d or datetime.min, k))
-        dated.sort(key=lambda x: x[0], reverse=True)
-        keys = [k for _, k in dated[:limit]]
-    out = []
-    for k in keys:
+        return
+    for k in dated_keys(role, files):
+        if deadline is not None and time.monotonic() > deadline:
+            CUT["role"] = role
+            return
         try:
             h = header_of(role, k, net.read_private(files[k][0]), files[k][1])
         except Exception:  # noqa: BLE001 — one mail Mail cannot read is left out, never the whole folder
             h = None
         if h:
-            out.append(h)
+            yield h
+
+
+def folder_mails(role, limit=None):
+    """The mails of one folder of the copy, newest first (at most `limit`)."""
+    out = []
+    for h in mails_of(role):
+        out.append(h)
+        if limit is not None and len(out) >= limit:
+            break
     out.sort(key=lambda h: h["date"] or datetime.min, reverse=True)
-    return out[:limit] if limit is not None else out
+    return out
 
 
 def item(h, n):
@@ -377,8 +426,14 @@ def find_again(ref):
 
 
 def by_mid(mid, roles=net.ROLES):
+    idx = net.load_index()
+    for role in roles:  # (the index knows the copy's mails by their Message-ID: no folder read whole)
+        key = net.key_of(idx, role, mid)
+        h = header_of(role, key) if key else None
+        if h and h["mid"] == mid:
+            return h
     for role in roles:
-        for h in folder_mails(role):
+        for h in mails_of(role):
             if h["mid"] == mid:
                 return h
     return None
@@ -1015,6 +1070,7 @@ def cap_recent(folder=None, count=None):
     err = account_trouble()
     if err:
         return err
+    begin_call()
     net.RUN["name"] = "recent"
     idx, note = refresh(first=(role,))
     n = max(1, min(int(count or 10), MAX_LIST))
@@ -1056,6 +1112,7 @@ def cap_find(sender=None, words=None, when=None, folder=None):
     if err:
         return err
     roles = [role] if role else ["Inbox", "Archive", "Sent"]
+    begin_call()
     net.RUN["name"] = "find"
     idx, note = refresh(first=tuple(roles))
     if not net.has_account() and not any(net.local_files(r) for r in net.ROLES):
@@ -1066,8 +1123,12 @@ def cap_find(sender=None, words=None, when=None, folder=None):
             return failed
     sw, ww = words_of(sender), words_of(words)
     found = []
+    CUT["role"] = None
+    until = call_deadline(net.LOCAL_UNTIL)
     for r in roles:
-        for h in folder_mails(r)[:MAX_FIND_SCAN]:
+        for n_, h in enumerate(mails_of(r, until)):
+            if n_ >= MAX_FIND_SCAN:
+                break
             if ranges and not (h["date"] and any(lo <= h["date"].date() < hi for lo, hi, _ in ranges)):
                 continue
             if sw:
@@ -1090,6 +1151,10 @@ def cap_find(sender=None, words=None, when=None, folder=None):
     what = ", ".join(x for x in [f"from {tx.shown(sender, 40)}" if sw else "",
                                  f"'{tx.shown(' '.join(ww), 40)}'" if ww else "",
                                  ranges[0][2] if ranges else "", role or "all folders"] if x)
+    if CUT["role"]:
+        cut = (f"Only the newest mails were searched in the time there was (it stopped in {CUT['role']}): an "
+               "older one may not have been looked at. Narrow it with a date or a folder.")
+        note = (note + " " + cut) if note else cut
     r = listing(found, what, note)
     if not found:
         r.hint = (note + " " if note else "") + "Nothing found. Try fewer words, only the sender, or another date."
@@ -1104,11 +1169,12 @@ def cap_find(sender=None, words=None, when=None, folder=None):
                                                                          "there is no number"},
             "screen": {"type": "boolean", "description": "true only when the user asks to see it on the screen"}})
 def cap_open(number=None, words=None, screen=False):
+    begin_call()
     if (number is None or not str(number).strip()) and words and str(words).strip():
         ws = words_of(words)
         h = None
         for r in ("Inbox", "Archive", "Sent", "Drafts"):
-            for x in folder_mails(r):
+            for x in mails_of(r, call_deadline(net.LOCAL_UNTIL)):
                 hw = re.findall(r"[a-z0-9]+", tx.fold(x["subject"] + " " + x["from"][0] + " " + x["from"][1]))
                 if ws and all(word_in(w, hw) for w in ws):
                     h = x
@@ -1125,13 +1191,13 @@ def cap_open(number=None, words=None, screen=False):
         h = got[0]
     remember_opened(h)
     if not h["seen"] and not from_window():
-        net.set_local_seen(h["folder"], h["key"], True)
+        # Read here: marked in the copy now if the copy is free within a moment (the background writes it a few
+        # seconds at a time), and always kept in seen-pending.txt, which the next update merges: never lost
         try:
-            with net.index_lock() as got:
+            net.add_seen_pending(h["mid"])
+            with net.index_lock(net.OPEN_WAIT) as got:
                 if got:
-                    idx = net.load_index()
-                    idx["seen_pending"] = list(dict.fromkeys((idx.get("seen_pending") or []) + [h["mid"]]))
-                    net.save_index(idx)
+                    net.set_local_seen(h["folder"], h["key"], True)
         except OSError:
             pass
     data = reading(h)
@@ -1627,6 +1693,7 @@ def restore(change):
                 "is; never a mail, an address or a subject",
     params={})
 def cap_check():
+    begin_call()
     try:
         acc = net.load_account()
     except net.MailError as e:
@@ -1643,7 +1710,7 @@ def cap_check():
     started = time.monotonic()
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
-    worker.join(answer_by)
+    worker.join(max(0.5, call_deadline(answer_by) - time.monotonic()))
     stuck = None
     if worker.is_alive():
         name, role, took = net.current_step()

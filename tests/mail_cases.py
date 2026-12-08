@@ -23,6 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
 LIB = os.path.join(OVERLAY, "lib", "osyr")
 DOUBLES = os.path.join(ROOT, "tests", "doubles")
+MAIL_NET = os.path.join(OVERLAY, "lib", "falken", "apps", "mail", "mail_net.py")
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-mail-"))
 for var in ("NOTES_DIR", "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "OSYR_APP_TOOLS", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
             "WAYLAND_DISPLAY", "FALKEN_CALLER", "FALKEN_TYPED", "FALKEN_SESSION", "MAIL_DIR", "MAIL_ACCOUNT",
@@ -464,6 +465,167 @@ def host_timeout():
     check("the host's timeout says its seconds", "did not answer within" in src)
 
 
+def run_background(env, timeout=180):
+    return subprocess.run([sys.executable, "-I", MAIL_NET, "--background"], env=dict(os.environ, **env),
+                          capture_output=True, text=True, timeout=timeout)
+
+
+def review_cases():
+    """The independent review of 8 Dec 2026: each problem it found, as a case that failed before the fix."""
+    srv = mail_fake.MailServers(user="carmen@example.com", password="pw").start()
+    try:
+        for i in range(200):
+            srv.put("INBOX", mail("J <j@example.com>", f"M {i}", "x" * 500, f"<r{i}@example.com>",
+                                  email.utils.formatdate(time.time() - 86400 * 20 + i * 60)))
+        # 1. A slow link and a short slice: the background still moves on (one batch at least each slice)
+        env = apart("rev-slice", srv)
+        env.update(MAIL_SLICE="1")
+        srv.store.delay = {"UID SEARCH": 1.5}
+        p = run_background(env)
+        srv.store.delay = {}
+        check("review 1: a slice shorter than the server's answers still copies", p.returncode == 0
+              and copied(env) == 200, (copied(env), p.returncode, p.stderr[-300:], trace_lines(env)[-3:]))
+        # 2. A half-written file left in cur/ by a process killed (as Mail wrote before): not taken for the mail
+        env = apart("rev-tmp", srv)
+        cur = os.path.join(env["MAIL_DIR"], "Inbox", "cur")
+        os.makedirs(cur)
+        os.makedirs(os.path.join(env["MAIL_DIR"], "Inbox", "new"))
+        os.makedirs(os.path.join(env["MAIL_DIR"], "Inbox", "tmp"))
+        with open(os.path.join(cur, "u1-200:2,.0123456789ab.tmp"), "wb") as f:
+            f.write(b"From: half")
+        r, _ = osyr_in(dict(env, MAIL_BACKGROUND="off"), "mail", "recent")
+        check("review 2: the newest mail is there despite a left-over .tmp of its name", r.get("ok")
+              and r["data"]["mails"] and r["data"]["mails"][0]["subject"] == "M 199", r)
+        check("review 2: and the left-over is swept", not [n for n in os.listdir(cur) if n.endswith(".tmp")],
+              os.listdir(cur))
+        src = open(MAIL_NET).read()
+        check("review 2: the copy writes through the Maildir's tmp/", 'tmp_dir=os.path.join(folder_path(role), "tmp")'
+              in src)
+        # 5. The account changes while the background copies: it stops
+        env = apart("rev-account", srv)
+        env.update(MAIL_SLICE="0.5")
+        srv.store.delay = {"UID SEARCH": 0.6}
+        bg = subprocess.Popen([sys.executable, "-I", MAIL_NET, "--background"], env=dict(os.environ, **env),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        time.sleep(2)
+        os.remove(env["MAIL_ACCOUNT"])
+        try:
+            bg.wait(30)
+        except subprocess.TimeoutExpired:
+            bg.kill()
+        srv.store.delay = {}
+        check("review 5: the background stops when the account is removed", bg.returncode == 0 and any(
+            x.get("error") == "ACCOUNT_CHANGED" for x in trace_lines(env)), (bg.returncode, trace_lines(env)[-3:]))
+        # 6. A mail opened while the background holds the copy: its read mark is not lost
+        env = apart("rev-seen", srv)
+        env["MAIL_BACKGROUND"] = "off"
+        r, _ = osyr_in(env, "mail", "recent")
+        import fcntl
+        lock = os.open(os.path.join(env["FALKEN_STATE"], "mail", "index.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            r, took = osyr_in(env, "mail", "open", "--number", "1")
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            os.close(lock)
+        check("review 6: opening does not wait long for a busy copy", r.get("ok") and took < 10, (took, r.get("code")))
+        r, _ = osyr_in(env, "mail", "recent")
+        newest = [m for m in srv.folder("INBOX") if m["msg"]["Subject"] == "M 199"]
+        check("review 6: the read mark reaches the server at the next update", newest
+              and "\\Seen" in newest[0]["flags"], newest[:1])
+        check("review 6: and the copy", r.get("ok") and not r["data"]["mails"][0].get("unread"), r["data"]["mails"][:1])
+        # 7. A big mail the server never gives whole: given up after a few tries, the copy whole, no background
+        srv.store.no_body = set()
+        big = srv.put("INBOX", mail("J <j@example.com>", "Grande", "z" * (1200 * 1024), "<big@example.com>",
+                                    email.utils.formatdate(time.time() - 3600)))
+        srv.store.no_body.add(big)
+        env = apart("rev-later", srv)
+        env["MAIL_BACKGROUND"] = "off"
+        r, _ = osyr_in(env, "mail", "recent")
+        check("review 7: the big mail is listed by its header", r.get("ok")
+              and r["data"]["mails"][0]["subject"] == "Grande", r)
+        p = run_background(env)
+        idx = json.load(open(os.path.join(env["FALKEN_STATE"], "mail", "index.json")))
+        e = next((v for v in idx["folders"]["Inbox"]["uids"].values() if v["mid"] == "<big@example.com>"), {})
+        check("review 7: given up after its tries, kept by its header", p.returncode == 0 and e.get("partial") is True
+              and e.get("tries") == 3, (e, p.stderr[-300:]))
+        r, _ = osyr_in(env, "mail", "recent")
+        check("review 7: and the copy counts as whole (no background at every call)",
+              "background" not in (r.get("hint") or ""), r.get("hint"))
+        srv.store.no_body = set()
+        # 4. A whole, big, healthy copy: a call reads the read marks of the newest only (no false SERVER_SLOW)
+        env = apart("rev-flags", srv)
+        env["MAIL_BACKGROUND"] = "off"
+        osyr_in(env, "mail", "recent")
+        run_background(env)
+        before = len(srv.store.commands)
+        r, took = osyr_in(env, "mail", "recent")
+        flags = sum(1 for c in srv.store.commands[before:] if c == "UID FETCH")
+        check("review 4: a call on a whole copy fetches little", r.get("ok") and flags <= 2 and took < 10,
+              (flags, took, r.get("code")))
+        srv.put("INBOX", mail("J <j@example.com>", "Nuevo", "x", "<new@example.com>"))
+        idx_before = json.load(open(os.path.join(env["FALKEN_STATE"], "mail", "index.json")))
+        srv.store.boxes["INBOX"].msgs[0]["flags"].discard("\\Seen")  # read marks changed on the phone, oldest
+        p = run_background(env)
+        idx = json.load(open(os.path.join(env["FALKEN_STATE"], "mail", "index.json")))
+        check("review 4: the background reads all read marks, in a turn it finishes",
+              p.returncode == 0 and idx["folders"]["Inbox"].get("flags_from") is None
+              and idx["folders"]["Inbox"].get("flags_done_at", 0) > idx_before["folders"]["Inbox"].get(
+                  "flags_done_at", 0), idx["folders"]["Inbox"].get("flags_from"))
+    finally:
+        srv.store.delay = {}
+        srv.stop()
+    # Smaller points: mail.log rotation by one process only, mail.err rotated, a FIFO never read
+    sys.path.insert(0, os.path.dirname(MAIL_NET))
+    import mail_net as net
+    d = tempfile.mkdtemp(dir=HOME)
+    log = os.path.join(d, "mail.log")
+    with open(log, "wb") as f:
+        f.write(b"x" * (net.TRACE_MAX + 10))
+    net.append_rotating(log, b"one\n")
+    net.append_rotating(log, b"two\n")
+    check("mail.log moves to .old once, past its size", os.path.getsize(log + ".old") > net.TRACE_MAX
+          and open(log).read() == "two\n", (os.listdir(d), open(log).read()[:20]))
+    fifo = os.path.join(d, "fifo")
+    os.mkfifo(fifo)
+    for fn in (net.read_private, net.head_of):
+        try:
+            fn(fifo)
+            hung = "read"
+        except OSError:
+            hung = "refused"
+        check(f"{fn.__name__} refuses a FIFO without waiting", hung == "refused", hung)
+    check("mail.err is rotated", "append_rotating(err, b\"\")" in open(MAIL_NET).read())
+
+
+def ten_thousand():
+    """Review 3: the local work of a call is bounded too: 10,000 mails in the copy, recent and find answer in time."""
+    env = {"MAIL_ACCOUNT": os.path.join(HOME, "none.json"), "MAIL_DIR": os.path.join(HOME, "tenk", "Mail"),
+           "FALKEN_STATE": os.path.join(HOME, "tenk", "state")}
+    cur = os.path.join(env["MAIL_DIR"], "Inbox", "cur")
+    for sub in ("cur", "new", "tmp"):
+        os.makedirs(os.path.join(env["MAIL_DIR"], "Inbox", sub))
+    base = time.time() - 86400 * 100
+    for i in range(10000):
+        data = mail("J <j@example.com>", f"Asunto {i}", ("texto " * 300) + f"palabra{i}", f"<t{i}@example.com>",
+                    email.utils.formatdate(base + i * 600)).encode()
+        with open(os.path.join(cur, f"u1-{i + 1}:2,S"), "wb") as f:
+            f.write(data)
+    r, took = osyr_in(env, "mail", "recent")
+    check("10k mails: the first recent answers in time", r.get("ok") and took < 20
+          and r["data"]["mails"][0]["subject"] == "Asunto 9999", (took, r.get("code")))
+    print(f"  (10k: first recent {took:.1f} s)")
+    r, took = osyr_in(env, "mail", "recent")
+    check("10k mails: a later recent is quick (dates kept)", r.get("ok") and took < 6, took)
+    print(f"  (10k: later recent {took:.1f} s)")
+    r, took = osyr_in(env, "mail", "find", "--words", "nadaparecido", "--folder", "Inbox")
+    check("10k mails: find answers within the call's time", took < 28 and r.get("ok"), (took, r.get("code")))
+    print(f"  (10k: find with no match {took:.1f} s)")
+    r, took = osyr_in(env, "mail", "find", "--words", "palabra9990", "--folder", "Inbox")
+    check("10k mails: find of a recent one is quick", r.get("ok") and r["data"]["total"] == 1 and took < 10,
+          (took, r.get("data", {}).get("total")))
+
+
 def main():
     srv = servers()
     try:
@@ -476,6 +638,8 @@ def main():
     big_mailbox()
     slow_server()
     host_timeout()
+    review_cases()
+    ten_thousand()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

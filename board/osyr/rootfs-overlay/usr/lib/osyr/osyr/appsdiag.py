@@ -405,7 +405,7 @@ def link_events(days=14):
 
 MAIL_STEPS = {"account", "lock", "resolve", "connect", "tls", "greeting", "login", "folders", "select", "search",
               "sizes", "fetch", "headers", "whole", "flags", "mark", "smtp_connect", "smtp_login", "sync",
-              "background", "check"}
+              "background", "check", "sweep"}
 MAIL_EVENTS = {"start", "ok", "fail", "slow", "stop", "busy", "spawn", "already", "crash"}
 MAIL_RUN = re.compile(r"[a-z_]{1,20}")
 MAIL_FOLDERS = {"Inbox", "Sent", "Drafts", "Archive", "Spam", "Trash"}

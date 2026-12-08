@@ -65,6 +65,8 @@ class Store:
         # Seconds to wait before answering, for the tests of a slow server: {"LOGIN": 5}; "*" before every command
         # (the same narrowing with | as fail)
         self.delay = {}
+        # uids whose whole the server does not give (a FETCH of BODY[] leaves them out), for the tests
+        self.no_body = set()
         self.capabilities = "IMAP4rev1 AUTH=PLAIN MOVE UIDPLUS SPECIAL-USE"
         self.on_change = None
 
@@ -283,6 +285,8 @@ class IMAPHandler(socketserver.StreamRequestHandler):
                     hdr = m["data"].split(b"\r\n\r\n", 1)[0] + b"\r\n\r\n"
                     self.send((head + f" BODY[HEADER] {{{len(hdr)}}}\r\n").encode() + hdr + b")\r\n")
                 elif "BODY.PEEK[]" in items or "BODY[]" in items or "RFC822" in items.replace("RFC822.SIZE", ""):
+                    if u in self.store.no_body:
+                        continue
                     self.send((head + f" BODY[] {{{len(m['data'])}}}\r\n").encode() + m["data"] + b")\r\n")
                     if "BODY[]" in items and "PEEK" not in items and not self.readonly:
                         m["flags"].add("\\Seen")
