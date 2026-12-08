@@ -746,8 +746,8 @@ def write_clipboard_history(items):
     (osyr/clipboard.py), where the chat's clipboard tool reads it."""
     clip = clipboard_module()
     now = time.time()
-    with clip.Locked():
-        clip.save([{"t": int(now - float(i.get("minutes_ago", 1)) * 60), "text": i["text"]} for i in items])
+    with clip.Locked() as lk:
+        lk.save([{"t": int(now - float(i.get("minutes_ago", 1)) * 60), "text": i["text"]} for i in items])
 
 
 def clipboard_history_photo():

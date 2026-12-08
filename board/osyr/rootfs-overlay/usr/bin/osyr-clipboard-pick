@@ -10,8 +10,8 @@ notify.send("Clipboard", sys.argv[1])' "The clipboard history is empty."
 fi
 choice=$(printf '%s\n' "$lines" | wmenu -l 12 -p "Clipboard:" -f "DejaVu Sans Mono 10" \
     -N 000000 -n 00ff66 -S 00ff66 -s 000000) || exit 0
-n=${choice%%:*}
-case "$n" in ''|*[!0-9]*) exit 0 ;; esac
-out=$(osyr clipboard history paste "$n" 2>&1) && exit 0
+id=${choice%%:*}
+case "$id" in ''|*[!0-9a-f]*) exit 0 ;; esac
+out=$(osyr clipboard history paste --id "$id" 2>&1) && exit 0
 python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import notify
 notify.send("Clipboard", sys.argv[1][-200:])' "$out"

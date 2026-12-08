@@ -123,9 +123,12 @@ def main(argv=None):
                       {"error": f"{type(e).__name__}: {e}"})
     # Every command leaves a trace (tools.log, sent by osyr-diag): its words, its result code,
     # how long it took and, when it crashed, where (never its arguments or what it answered)
-    trace.record(traced_tool(p, words, application, result, bool(crashed)),
-                 "crash" if crashed else "ok" if result.ok else "fail", result.code,
-                 time.monotonic() - start, crashed)
+    tool = traced_tool(p, words, application, result, bool(crashed))
+    if tool == "clipboard record" and result.ok and not crashed:
+        pass  # every copy runs it: only a failure is a trace (and what was skipped is never counted one by one)
+    else:
+        trace.record(tool, "crash" if crashed else "ok" if result.ok else "fail", result.code,
+                     time.monotonic() - start, crashed)
     return result.emit(as_json)
 
 

@@ -31,7 +31,7 @@ os.makedirs(FAKE)
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_STATE_HOME=os.path.join(TMP, "state"),
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
                   PATH=BIN + ":" + os.environ["PATH"], FAKE_CLIP=FAKE, WAYLAND_DISPLAY="wayland-test")
-os.environ.pop("XDG_RUNTIME_DIR_UNUSED", None)
+open(os.path.join(RUN, "wayland-test"), "w").close()    # the session's socket, for the service
 sys.path.insert(0, LIB)
 from osyr import clipboard, cli  # noqa: E402
 
@@ -53,18 +53,25 @@ def script(name, body):
 
 
 script("wl-paste", """#!/usr/bin/env python3
-import os, subprocess, sys
+import json, os, subprocess, sys
 d = os.environ["FAKE_CLIP"]
 rd = lambda n, default="": open(os.path.join(d, n)).read() if os.path.exists(os.path.join(d, n)) else default
 a = sys.argv[1:]
 if "--list-types" in a:
+    if os.path.exists(os.path.join(d, "types-fail")): sys.exit(1)
     sys.stdout.write(rd("types", "text/plain;charset=utf-8\\nUTF8_STRING\\n")); sys.exit(0)
 if "--watch" in a:
     cmd = a[a.index("--watch") + 1:]
     open(os.path.join(d, "watch-runs"), "a").write("x")
+    if os.path.exists(os.path.join(d, "watch-script")):
+        for it in json.loads(rd("watch-script")):
+            env = dict(os.environ, CLIPBOARD_STATE=it.get("state", "data"))
+            open(os.path.join(d, "types"), "w").write(it.get("types", "text/plain\\n"))
+            subprocess.run(cmd, input=it.get("text", "").encode(), env=env)
+        sys.exit(0)
     if os.path.exists(os.path.join(d, "watch-exit")):
         sys.exit(int(rd("watch-exit")))
-    p = subprocess.run(cmd, input=rd("text").encode()); sys.exit(0 if len(sys.argv) else p.returncode)
+    p = subprocess.run(cmd, input=rd("text").encode(), env=dict(os.environ, CLIPBOARD_STATE=rd("state", "data"))); sys.exit(0)
 if not os.path.exists(os.path.join(d, "text")):
     sys.stderr.write("Nothing is copied\\n"); sys.exit(1)
 sys.stdout.write(rd("text"))
@@ -86,13 +93,18 @@ exec python3 -I -c 'import sys; sys.path.insert(0, "{LIB}"); from osyr.cli impor
 """)
 
 
-def copy(text, types="text/plain;charset=utf-8\nUTF8_STRING\n", app="foot"):
+def copy(text, types="text/plain;charset=utf-8\nUTF8_STRING\n", app="foot", state="data"):
     """What the watcher's record sees when something is copied."""
     for n, v in (("types", types), ("app", app)):
         with open(os.path.join(FAKE, n), "w") as f:
             f.write(v)
+    env = dict(os.environ)
+    if state is None:
+        env.pop("CLIPBOARD_STATE", None)
+    else:
+        env["CLIPBOARD_STATE"] = state
     r = subprocess.run(["osyr", "--json", "clipboard", "record"], input=text if isinstance(text, bytes) else text.encode(),
-                       capture_output=True)
+                       capture_output=True, env=env)
     try:
         return json.loads(r.stdout)["code"]
     except ValueError:
@@ -159,6 +171,48 @@ def never_cases():
                                          or "manager" in t for t in texts()), texts())
 
 
+def closed_cases():
+    """Fail closed, wl-paste 2.3.0's CLIPBOARD_STATE, and a folder that already exists."""
+    reset()
+    open(os.path.join(FAKE, "types-fail"), "w").close()
+    check("list-types-fails-closed", copy("an ordinary text") == "SKIPPED_UNKNOWN" and texts() == [], texts())
+    check("list-types-empty-closed", (os.unlink(os.path.join(FAKE, "types-fail")), copy("an ordinary text", types="\n"))[1]
+          == "SKIPPED_UNKNOWN" and texts() == [], texts())
+    check("state-sensitive", copy("an ordinary text", state="sensitive") == "SKIPPED_SENSITIVE")
+    check("state-nil", copy("", state="nil") == "SKIPPED_EMPTY")
+    check("state-clear", copy("an ordinary text", state="clear") == "SKIPPED_EMPTY")
+    check("state-unset", copy("an ordinary text", state=None) == "SKIPPED_UNKNOWN")
+    check("state-nothing-kept", texts() == [], texts())
+    check("state-data", copy("an ordinary text") == "OK" and texts() == ["an ordinary text"], texts())
+    # a folder that exists with other permissions is put right
+    reset()
+    os.makedirs(os.path.join(RUN, "osyr"))
+    os.chmod(os.path.join(RUN, "osyr"), 0o755)
+    copy("one text")
+    check("existing-dir-chmod", stat.S_IMODE(os.stat(os.path.join(RUN, "osyr")).st_mode) == 0o700,
+          oct(os.stat(os.path.join(RUN, "osyr")).st_mode))
+    # a text cut inside a character by the size limit is too big, not "not text"
+    check("too-big-mid-character", copy("é" * 300001) == "SKIPPED_TOO_BIG" and copy("😀" * 100001) == "SKIPPED_TOO_BIG")
+    check("big-but-kept", copy("é" * 60000) == "OK")
+    # control characters never reach the menu
+    copy("red\x1b[31mtext\x07 and\x00 more")
+    menu = subprocess.run(["osyr", "clipboard", "history", "menu"], capture_output=True, text=True).stdout
+    check("menu-printable", "\x1b" not in menu and "\x07" not in menu and "\x00" not in menu and "red" in menu, repr(menu))
+
+
+def id_cases():
+    reset()
+    for t in ("alpha text", "beta text", "gamma text"):
+        copy(t)
+    ids = {l.split(": ", 1)[1]: l.split(": ", 1)[0] for l in subprocess.run(
+        ["osyr", "clipboard", "history", "menu"], capture_output=True, text=True).stdout.splitlines()}
+    copy("delta text")         # the list moves while the menu is open
+    code, r = run("clipboard", "history", "paste", "--id", ids["alpha text"])
+    check("paste-by-id", code == 0 and open(os.path.join(FAKE, "text")).read() == "alpha text", r)
+    code, r = run("clipboard", "history", "paste", "--id", "000000000000")
+    check("paste-by-id-gone", r.get("code") == "CLIPBOARD_NO_ENTRY", r)
+
+
 def command_cases():
     reset()
     for t in ("alpha", "beta", "gamma"):
@@ -187,7 +241,7 @@ def command_cases():
     check("empty-list", run("clipboard", "history", "list")[1]["data"]["entries"] == [])
     copy("one")
     menu = subprocess.run(["osyr", "clipboard", "history", "menu"], capture_output=True, text=True).stdout
-    check("menu", menu == "1: one\n", menu)
+    check("menu", menu == f"{clipboard.entry_id('one')}: one\n" and len(clipboard.entry_id("one")) == 12, menu)
     # a paste puts the entry first, as the next copy of the same text would
     copy("two")
     run("clipboard", "history", "paste", "2")
@@ -202,6 +256,7 @@ def disk_cases():
     disk = os.path.join(HOME, ".local", "share", "osyr", "clipboard-history.json")
     check("keep-on", code == 0 and os.path.exists(disk) and stat.S_IMODE(os.stat(disk).st_mode) == 0o600
           and not os.path.exists(os.path.join(RUN, "osyr", "clipboard-history.json")), r)
+    check("one-lock", not os.path.exists(os.path.join(os.path.dirname(disk), "clipboard-history.lock")))
     check("keep-dir-0700", stat.S_IMODE(os.stat(os.path.dirname(disk)).st_mode) == 0o700)
     copy("kept on disk")
     check("keep-on-reads", texts() == ["kept on disk", "kept in memory"], texts())
@@ -236,6 +291,48 @@ def watch_cases():
     check("watch-restarts", os.path.getsize(os.path.join(FAKE, "watch-runs")) >= 2, "no second wl-paste")
     p.terminate()
     p.wait(timeout=10)
+    time.sleep(1)       # (a record the watcher had just started finishes)
+
+
+def watch_script_cases():
+    """The service with a fake wl-paste --watch that sends several copies, a sensitive one and a clear."""
+    reset()
+    for n in ("types", "app", "watch-exit", "watch-runs", "text", "types-fail"):
+        try:
+            os.unlink(os.path.join(FAKE, n))
+        except OSError:
+            pass
+    with open(os.path.join(FAKE, "watch-script"), "w") as f:
+        json.dump([{"text": "first copy"}, {"text": "hunter two", "state": "sensitive"}, {"text": "", "state": "clear"},
+                   {"text": "second copy"}, {"text": "", "state": "nil"}, {"text": "first copy"}, {"text": "third copy"}], f)
+    # (the fake leaves after the script; the real one is started again two seconds later: one round is enough)
+    p = subprocess.Popen(["osyr", "clipboard", "watch"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t = time.time()
+    while time.time() - t < 10 and "third copy" not in texts():
+        time.sleep(0.2)
+    p.terminate()
+    p.wait(timeout=10)
+    os.unlink(os.path.join(FAKE, "watch-script"))
+    check("watch-script", texts() == ["third copy", "first copy", "second copy"], texts())
+    # the service stops when the session's socket is gone
+    env = dict(os.environ, WAYLAND_DISPLAY="no-such-socket")
+    r = subprocess.run(["osyr", "--json", "clipboard", "watch"], capture_output=True, text=True, env=env, timeout=10)
+    check("watch-no-session", r.returncode != 0 and "CLIPBOARD_NO_SESSION" in r.stdout, r.stdout + r.stderr)
+    sock = os.path.join(RUN, "wayland-gone")
+    open(sock, "w").close()
+    env = dict(os.environ, WAYLAND_DISPLAY="wayland-gone")
+    with open(os.path.join(FAKE, "watch-exit"), "w") as f:
+        f.write("1")
+    q = subprocess.Popen(["osyr", "--json", "clipboard", "watch"], stdout=subprocess.PIPE, text=True, env=env)
+    time.sleep(1.5)
+    os.unlink(sock)
+    try:
+        out, _ = q.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        q.kill()
+        out = ""
+    os.unlink(os.path.join(FAKE, "watch-exit"))
+    check("watch-stops-when-session-gone", "SESSION_GONE" in out, out)
 
 
 def trace_cases():
@@ -250,8 +347,9 @@ def trace_cases():
     except OSError:
         lines = []
     tools = [(x["tool"], x["code"]) for x in lines]
-    check("trace-actions", ("clipboard record", "OK") in tools and ("clipboard record", "SKIPPED_SENSITIVE") in tools
-          and ("clipboard history paste", "OK") in tools and ("clipboard history delete", "OK") in tools, tools)
+    check("trace-actions", ("clipboard history paste", "OK") in tools and ("clipboard history delete", "OK") in tools
+          and ("clipboard history list", "OK") in tools, tools)
+    check("trace-record-not-per-copy", not [t for t in tools if t[0] == "clipboard record"], tools)
     raw = open(os.path.join(os.environ["XDG_STATE_HOME"], "osyr", "tools.log")).read() if lines else ""
     check("trace-no-text", SECRET not in raw and "Hidden-Pass" not in raw and "copied" not in raw, raw[-300:])
 
@@ -272,6 +370,13 @@ out["show"] = chat.run_clipboard({"action": "history_show", "n": 2}, local)
 out["paste"] = chat.run_clipboard({"action": "history_paste", "n": 1}, local)
 out["none"] = chat.run_clipboard({"action": "history_show", "n": 9}, local)
 out["remote"] = chat.run_clipboard({"action": "history_show", "n": 1}, remote)
+out["findremote"] = chat.run_clipboard({"action": "history_list", "contains": "dentist"}, remote)
+out["redact"] = chat.redact_clipboard([
+    {"role": "user", "content": "x"},
+    {"role": "assistant", "tool_calls": [{"id": "a", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_show", "n": 1})}},
+                                         {"id": "b", "function": {"name": "clipboard", "arguments": json.dumps({"action": "history_list"})}}]},
+    {"role": "tool", "tool_call_id": "a", "content": json.dumps({"data": {"text": "SECRET-TEXT"}})},
+    {"role": "tool", "tool_call_id": "b", "content": json.dumps({"data": {"entries": []}})}])
 out["osyr"] = chat.run_osyr("clipboard history list", local)
 out["asked"] = asked
 print(json.dumps(out))
@@ -300,12 +405,16 @@ def chat_cases():
         check(f"chat-paste-{answer}", r["paste"]["ok"] and "text" not in r["paste"]["data"]
               and open(os.path.join(FAKE, "text")).read() == "the first thing copied", r["paste"])
         check(f"chat-no-entry-{answer}", r["none"]["code"] == "CLIPBOARD_NO_ENTRY", r["none"])
-        check(f"chat-remote-asks-{answer}", len(r["asked"]) == 1 and (r["remote"]["ok"] == (answer == "yes"))
+        check(f"chat-remote-asks-{answer}", r["asked"][0].startswith("Send that copy") and (r["remote"]["ok"] == (answer == "yes"))
               and (answer == "yes" or r["remote"]["code"] == "USER_DECLINED"), (r["asked"], r["remote"]))
+        check(f"chat-contains-remote-asks-{answer}", len(r["asked"]) == 2 and (r["findremote"]["ok"] == (answer == "yes")), r["findremote"])
+        check(f"chat-redacted-{answer}", "SECRET-TEXT" not in json.dumps(r["redact"]) and "entries" in r["redact"][3]["content"],
+              r["redact"])
         check(f"chat-osyr-refused-{answer}", r["osyr"]["code"] == "USER_ONLY", r["osyr"])
 
 
-for case in (keeping_cases, never_cases, command_cases, disk_cases, watch_cases, trace_cases, chat_cases):
+for case in (keeping_cases, never_cases, closed_cases, id_cases, command_cases, disk_cases, watch_cases,
+             watch_script_cases, trace_cases, chat_cases):
     try:
         case()
     except Exception as e:  # a case that breaks is a failure, not the end of the others

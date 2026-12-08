@@ -17,11 +17,13 @@ numbers and ages, and the text of one entry only when the person asked for it (o
 `osyr clipboard` commands are refused to the assistant for the same reason.
 
 Traces (tools.log, through osyr's command line) hold the command's words and its result code, never a text;
-the codes of `record` say what was done: OK, SKIPPED_PAUSED, SKIPPED_SENSITIVE, SKIPPED_EMPTY, SKIPPED_NOT_TEXT,
-SKIPPED_TOO_BIG.
+`record` runs on every copy and is not traced unless it crashes (nothing counts the copies, least of all the
+skipped passwords). Codes of `record`: OK, SKIPPED_PAUSED, SKIPPED_SENSITIVE, SKIPPED_EMPTY, SKIPPED_UNKNOWN,
+SKIPPED_NOT_TEXT, SKIPPED_TOO_BIG.
 """
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -89,23 +91,37 @@ def private_dir(path):
 
 
 class Locked:
-    """The history held for one reader or writer at a time (the watcher and the commands run together)."""
+    """The history held for one reader or writer at a time (the watcher and the commands run together).
+    One lock in the runtime folder whatever the setting; the store's path is worked out once, under the
+    lock, so a switch of `keep` cannot split an operation between the two places."""
 
     def __enter__(self):
-        d = os.path.dirname(store_path())
-        private_dir(d)
-        self.fd = os.open(os.path.join(d, "clipboard-history.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        private_dir(run_dir())
+        self.fd = os.open(os.path.join(run_dir(), "clipboard-history.lock"), os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(self.fd, fcntl.LOCK_EX)
+        self.path = store_path()
+        private_dir(os.path.dirname(self.path))
         return self
+
+    def load(self):
+        return load(self.path)
+
+    def save(self, items):
+        save(items, self.path)
 
     def __exit__(self, *exc):
         os.close(self.fd)
 
 
-def load():
+def entry_id(text):
+    """A stable name for an entry (the picker pastes by it: the list may change while the menu is open)."""
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def load(path=None):
     """The entries, newest first: [{"t": seconds, "text": str}]."""
     try:
-        with open(store_path()) as f:
+        with open(path or store_path()) as f:
             items = json.load(f)
     except (OSError, ValueError):
         return []
@@ -113,8 +129,8 @@ def load():
             if isinstance(e, dict) and isinstance(e.get("text"), str)][:MAX_ENTRIES]
 
 
-def save(items):
-    path = store_path()
+def save(items, path=None):
+    path = path or store_path()
     tmp = f"{path}.{os.getpid()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -123,8 +139,8 @@ def save(items):
 
 
 def entries():
-    with Locked():
-        return load()
+    with Locked() as lk:
+        return lk.load()
 
 
 # --- what is not kept --------------------------------------------------------------------------
@@ -178,16 +194,28 @@ def clip_types():
 
 # --- the commands ------------------------------------------------------------------------------
 
-def record(args=None, stdin=None, types=None, app=None, clock=None):
-    """Keep what wl-paste --watch hands over on the standard input (the copy), unless it must not be kept."""
+def record(args=None, stdin=None, types=None, app=None, clock=None, state=None):
+    """Keep what wl-paste --watch hands over on the standard input (the copy), unless it must not be kept.
+    wl-paste 2.3.0 sets CLIPBOARD_STATE in the child: `data`, `sensitive` (the offer carries
+    x-kde-passwordManagerHint), `nil` or `clear`. Anything but `data` is skipped, and so is a copy whose
+    types cannot be listed (it fails closed)."""
     if is_paused():
         return Result(code="SKIPPED_PAUSED")
-    kinds = clip_types() if types is None else types
-    if kinds is not None and not any(t in TEXT_TYPES or t.startswith("text/") for t in kinds):
-        return Result(code="SKIPPED_NOT_TEXT")
-    if kinds and sensitive_type(kinds):
+    state = os.environ.get("CLIPBOARD_STATE") if state is None else state
+    if state == "sensitive":
         return Result(code="SKIPPED_SENSITIVE")
+    if state != "data":
+        return Result(code="SKIPPED_EMPTY" if state in ("nil", "clear") else "SKIPPED_UNKNOWN")
+    kinds = clip_types() if types is None else types
+    if not kinds:
+        return Result(code="SKIPPED_UNKNOWN")
+    if sensitive_type(kinds):
+        return Result(code="SKIPPED_SENSITIVE")
+    if not any(t in TEXT_TYPES or t.startswith("text/") for t in kinds):
+        return Result(code="SKIPPED_NOT_TEXT")
     raw = (stdin if stdin is not None else sys.stdin.buffer).read(MAX_CHARS * 4 + 1)
+    if len(raw) > MAX_CHARS * 4:    # (cut where it was, maybe inside a character: too big, not "not text")
+        return Result(code="SKIPPED_TOO_BIG")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -198,10 +226,10 @@ def record(args=None, stdin=None, types=None, app=None, clock=None):
         return Result(code="SKIPPED_TOO_BIG")
     if looks_secret(text) or MANAGERS.search(focused_app() if app is None else app):
         return Result(code="SKIPPED_SENSITIVE")
-    with Locked():
-        items = [e for e in load() if e["text"] != text]
+    with Locked() as lk:
+        items = [e for e in lk.load() if e["text"] != text]
         items.insert(0, {"t": int(clock if clock is not None else time.time()), "text": text})
-        save(items)
+        lk.save(items)
     return Result(code="OK", data={"entries": min(len(items), MAX_ENTRIES)})
 
 
@@ -217,7 +245,8 @@ def ago(seconds):
 
 
 def one_line(text, n=PREVIEW):
-    t = " ".join(text.split())
+    t = "".join(c if c.isprintable() else " " for c in " ".join(text.split()))
+    t = " ".join(t.split())
     return t if len(t) <= n else t[:n - 1] + "…"
 
 
@@ -240,9 +269,9 @@ def list_cmd(args=None):
 
 
 def menu_cmd(args=None):
-    """The picker's lines: 'N: text' (the picker reads the number back)."""
+    """The picker's lines: 'ID: text' (the picker reads the id back: a position could move while the menu is open)."""
     items = entries()
-    rows = [f"{i}: {one_line(e['text'])}" for i, e in enumerate(items, 1)]
+    rows = [f"{entry_id(e['text'])}: {one_line(e['text'])}" for e in items]
     return Result(data={"count": len(rows)}, text="\n".join(rows) if rows else None)
 
 
@@ -267,32 +296,37 @@ def number(args):
 
 def paste_cmd(args):
     items = entries()
-    e = entry_of(number(args), items)
+    want = getattr(args, "id", None)
+    if want:
+        e = next((x for x in items if entry_id(x["text"]) == want), None)
+    else:
+        e = entry_of(number(args), items)
+    label = want or args.n
     if e is None:
         return fail("CLIPBOARD_NO_ENTRY", f"There are {len(items)} entries: use a number from 1 to {len(items)}." if items
-                    else "The history is empty.", {"count": len(items)}, text=f"No entry {args.n}.")
+                    else "The history is empty.", {"count": len(items)}, text=f"No entry {label}.")
     ok, err = put(e["text"])
     if not ok:
         return fail("CLIPBOARD_FAILED", "The clipboard could not be set (is this a graphical session?).",
                     {"error": err}, text=err or "wl-copy failed")
-    return Result(data={"pasted": args.n, "characters": len(e["text"])},
-                  text=f"Entry {args.n} is on the clipboard: press Ctrl+V.")
+    return Result(data={"pasted": label, "characters": len(e["text"])},
+                  text=f"Entry {label} is on the clipboard: press Ctrl+V.")
 
 
 def delete_cmd(args):
-    with Locked():
-        items = load()
+    with Locked() as lk:
+        items = lk.load()
         if entry_of(number(args), items) is None:
             return fail("CLIPBOARD_NO_ENTRY", f"There are {len(items)} entries.", {"count": len(items)},
                         text=f"No entry {args.n}.")
         del items[number(args) - 1]
-        save(items)
+        lk.save(items)
     return Result(data={"entries": len(items)}, text=f"Entry {args.n} deleted ({len(items)} left).")
 
 
 def clear_cmd(args=None):
-    with Locked():
-        save([])
+    with Locked() as lk:
+        lk.save([])
     return Result(data={"entries": 0}, text="The clipboard history is clear.")
 
 
@@ -311,29 +345,30 @@ def pause_cmd(args):
 
 def keep_cmd(args):
     on = args.state == "on"
-    old = entries()
-    path = config_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    try:
-        with open(path) as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        cfg = {}
-    if not isinstance(cfg, dict):
-        cfg = {}
-    cfg["keep"] = on
-    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(cfg, f)
-    os.replace(path + ".tmp", path)
-    # the entries move with the setting: off, they leave the disk
-    with Locked():
-        save(old)
-    other = os.path.join(run_dir() if on else data_dir(), "clipboard-history.json")
-    try:
-        os.unlink(other)
-    except OSError:
-        pass
+    with Locked() as lk:          # (the watcher's record waits here: a copy is never written to the place being left)
+        old, was = lk.load(), lk.path
+        path = config_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            with open(path) as f:
+                cfg = json.load(f)
+        except (OSError, ValueError):
+            cfg = {}
+        if not isinstance(cfg, dict):
+            cfg = {}
+        cfg["keep"] = on
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(cfg, f)
+        os.replace(path + ".tmp", path)
+        now = store_path()
+        if now != was:            # the entries move with the setting: off, they leave the disk
+            private_dir(os.path.dirname(now))
+            save(old, now)
+            try:
+                os.unlink(was)
+            except OSError:
+                pass
     return Result(data={"keep": on}, text=("The history is kept on disk, across logins." if on else
                                           "The history is kept only until you log out."))
 
@@ -345,6 +380,15 @@ def status_cmd(args=None):
                        f"{'kept on disk' if keep_on_disk() else 'lost at logout'}.")
 
 
+def session_alive():
+    """Is the Wayland socket there ($XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, or the absolute path)?"""
+    name = os.environ.get("WAYLAND_DISPLAY")
+    if not name:
+        return False
+    path = name if os.path.isabs(name) else os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), name)
+    return os.path.exists(path)
+
+
 def watch_cmd(args=None):
     """The service: wl-paste --watch, started again if it stops. One at a time per session."""
     private_dir(run_dir())
@@ -353,8 +397,8 @@ def watch_cmd(args=None):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return Result(code="ALREADY_RUNNING")
-    if not os.environ.get("WAYLAND_DISPLAY"):
-        return fail("CLIPBOARD_NO_SESSION", "Needs a Wayland session.", text="No WAYLAND_DISPLAY.")
+    if not session_alive():
+        return fail("CLIPBOARD_NO_SESSION", "Needs a Wayland session.", text="No Wayland session.")
     tries = 0
     while True:
         started = time.monotonic()
@@ -363,6 +407,8 @@ def watch_cmd(args=None):
         except OSError as e:
             trace.record("clipboard watch", "fail", "NO_WL_PASTE", None, type(e).__name__)
             return fail("CLIPBOARD_FAILED", "wl-paste is not installed.", text="wl-paste is not installed.")
+        if not session_alive():     # sway is gone: nothing to watch, and nothing to start again
+            return Result(code="SESSION_GONE")
         trace.record("clipboard watch", "fail", f"EXIT_{code}", time.monotonic() - started)
         tries = 0 if time.monotonic() - started > 60 else tries + 1
         time.sleep(WATCH_BACKOFF[min(tries, len(WATCH_BACKOFF) - 1)])
@@ -378,7 +424,8 @@ def register(sub):
     a.add_parser("list", help="the entries, newest first (1 is the last copy)").set_defaults(func=list_cmd)
     a.add_parser("menu", help=argparse.SUPPRESS).set_defaults(func=menu_cmd)
     x = a.add_parser("paste", help="put entry N back on the clipboard")
-    x.add_argument("n")
+    x.add_argument("n", nargs="?")
+    x.add_argument("--id", help=argparse.SUPPRESS)
     x.set_defaults(func=paste_cmd)
     x = a.add_parser("delete", help="delete entry N")
     x.add_argument("n")

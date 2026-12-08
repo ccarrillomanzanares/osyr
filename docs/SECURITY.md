@@ -286,7 +286,13 @@ password or a key (this can skip an odd word that is not one). `osyr clipboard h
 assistant never runs `osyr clipboard` (refused as `USER_ONLY`); its clipboard tool lists the history as numbers,
 ages and sizes only, and gives the text of one entry only when the person asked what it said, to a remote
 provider only after the same question as for the clipboard. Putting an entry back on the clipboard returns no text.
-Traces (`tools.log`) hold the command and its result code, never a copy. Not covered: a program that reads the
+Traces (`tools.log`) hold the command and its result code, never a copy; `osyr clipboard record`, which runs on
+every copy, is not traced unless it crashes, so that nothing counts the copies one by one (a skipped password is
+never recorded anywhere). The service takes the sensitive flag from `CLIPBOARD_STATE`, which wl-paste sets for each
+copy, and keeps nothing unless it is `data`; if the types of the copy cannot be listed it keeps nothing. What the
+assistant read through `clipboard` (`get`, `history_show`) is replaced in the saved conversation by a note, but the
+assistant's own answer may repeat it, and a conversation given to a remote provider while it was read already
+carried it. With a remote provider, a search (`history_list` with `contains`) is asked first, like a read. Not covered: a program that reads the
 clipboard itself can read it anyway (Wayland lets the focused one), and the history is plain text in the
 person's session: whoever has the unlocked session has it.
 

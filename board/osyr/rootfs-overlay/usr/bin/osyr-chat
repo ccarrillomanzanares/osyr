@@ -1525,6 +1525,11 @@ def run_clipboard_history(args, sess):
     if action == "history_list":
         now = time.time()
         word = str(args.get("contains") or "").strip().lower()
+        if word and not sess.provider["local"] and not ask_yes(
+                f'Let {sess.provider["name"]} look for "{word[:40]}" in your earlier copies? '
+                "It is told which ones match, not what they say."):
+            return {"ok": False, "code": "USER_DECLINED", "data": {},
+                    "hint": "The user did not allow searching the clipboard history."}
         rows = [{"n": i, "ago": clipboard_history.ago(now - e["t"]), "characters": len(e["text"])}
                 for i, e in enumerate(items, 1) if not word or word in e["text"].lower()]
         print(f"{DIM}[clipboard: history, {len(rows)} of {len(items)} entries]{RESET}")
@@ -1716,9 +1721,31 @@ def private_chats():
         pass
 
 
+def redact_clipboard(messages):
+    """What the clipboard tool read (get, history_show) is not kept in the saved conversation: the copy may
+    be a secret that the person never meant to keep. Returns the messages with those results replaced."""
+    reads = set()
+    for m in messages:
+        for c in (m.get("tool_calls") or []) if m.get("role") == "assistant" else []:
+            fn = c.get("function", {})
+            if fn.get("name") != "clipboard":
+                continue
+            try:
+                action = json.loads(fn.get("arguments") or "{}").get("action")
+            except (ValueError, AttributeError):
+                action = None
+            if action in ("get", "history_show"):
+                reads.add(c.get("id"))
+    if not reads:
+        return messages
+    return [dict(m, content="[the clipboard text is not kept in saved conversations]")
+            if m.get("role") == "tool" and m.get("tool_call_id") in reads else m for m in messages]
+
+
 def save(messages):
     if len(messages) < 2:
         return
+    messages = redact_clipboard(messages)
     private_chats()
     session_is(SESSION_FILE or os.path.join(CHATS, time.strftime("%Y%m%d-%H%M%S") + ".json"))
     tmp = SESSION_FILE + ".tmp"
