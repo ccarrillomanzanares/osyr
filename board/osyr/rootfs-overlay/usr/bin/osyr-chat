@@ -2060,7 +2060,10 @@ def news_ready():
     try:
         from osyr import remind
         app = remind.news_app()
-        return app.ready_note() if app is not None else []
+        lines = app.ready_note() if app is not None else []
+        if lines:  # (given: its notice, if it is still on the screen, is closed)
+            remind.notify.close(remind.NEWS_DAILY_NOTICE)
+        return lines
     except Exception as e:  # (the chat opens anyway)
         dbg("news_ready", error=type(e).__name__)
         return []

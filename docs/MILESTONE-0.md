@@ -1097,8 +1097,8 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 - **Asked by Carlos** (8 Dec): the news from the sources each person chooses, as a short spoken briefing, with a daily
   briefing ("el parte", 07:30 the suggested time) and alerts on a topic; a section "Tecnología e IA" on by default;
-  nothing about Spain hard-wired. Falken branch `news` (`7f91013`, `8dc5670`), OSYR branch `news` (not merged).
-- **Built**: see [APPS-PLAN.md](APPS-PLAN.md), "News". 143 feeds in the catalogue (a data file), all fetched live on
+  nothing about Spain hard-wired. Falken branch `news` (`7f91013`, `8dc5670`, `ca0192f` after the review), OSYR branch `news` (not merged).
+- **Built**: see [APPS-PLAN.md](APPS-PLAN.md), "News". 142 feeds in the catalogue (a data file), all fetched live on
   8 Dec 2026; the first use proposes a set from the locale and asks. The minute timer of the Agenda's reminders
   (`osyr remind agenda`) runs News' `tick`: the daily briefing prepared at its time or at the next start or wake the
   same day, one notice that stays until closed, never spoken unasked; `osyr-chat` shows it at once when it opens;
@@ -1106,5 +1106,5 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **Trace**: `falken/news.log`, rebuilt by `appsdiag.news_steps()` into `apps/news-steps.txt` (docs/TRACES.md).
 - **Tests**: Falken `tests/test_news.py` (34, with `tests/news_fake.py`: no network); `tests/news_cases.py` (32),
   `tests/falken_cases.py` (eleven applications), `tests/bench_cases.py` (the `news` checks: the right action passes
-  each family, a wrong one fails). Twenty-four wordings families `news-*` (12 requests, es and en, `setup.news` with
+  each family, a wrong one fails). Twenty-six wordings families `news-*` (13 requests, es and en, `setup.news` with
   the stand-in sites), not yet run on a model.

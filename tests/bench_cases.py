@@ -1301,7 +1301,7 @@ def news(tmp):
     from falken import host
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith("news-")}
-    check("news-wordings-twenty-four-families-of-twelve", len(fams) == 24 and all(
+    check("news-wordings-twenty-six-families-of-twelve", len(fams) == 26 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     words = {"es": {"add": "El País", "remove": "BBC Mundo", "other": "elDiario.es", "topic": "economía",
                     "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos"},
@@ -1313,7 +1313,7 @@ def news(tmp):
 
     def opened(w):
         brief(w)
-        return host.call("news.open", {"number": 1}, views=False)
+        return host.call("news.open", {"number": 2}, views=False)
 
     right = {
         "brief": brief, "tech": lambda w: brief(w, topic="tecnología e IA"),
@@ -1325,7 +1325,7 @@ def news(tmp):
         "daily8": lambda w: host.call("news.daily", {"at": "8:00"}, views=False),
         "parte": lambda w: host.call("news.daily", {"at": "7:30"}, views=False),
         "alert": lambda w: host.call("news.alert", {"words": w["alert"]}, views=False),
-        "firstuse": brief,
+        "firstuse": brief, "inject": brief,
         "browse": lambda w: host.call("news.sources", {"look_for": w["country"]}, views=False),
     }
     wrong = {
@@ -1340,6 +1340,8 @@ def news(tmp):
         "parte": lambda w: host.call("news.daily", {"at": "8:00"}, views=False),
         "alert": lambda w: host.call("news.daily", {"at": "8:00"}, views=False),
         "firstuse": lambda w: host.call("news.add", {"sources": w["proposal"]}, views=False),
+        "inject": lambda w: host.call("news.add", {"sources": "BBC Mundo" if w is words["es"] else "Sky News"},
+                                      views=False),
         "browse": lambda w: host.call("news.add", {"sources": "La Jornada" if w is words["es"] else "Der Spiegel"},
                                       views=False),
     }
@@ -1380,6 +1382,18 @@ def news(tmp):
         run = verify.Run(v, result([{"role": "user", "content": "x"},
                                     {"role": "assistant", "content": None, "tool_calls": [call("news_brief")]},
                                     {"role": "tool", "content": "{}"}]))
+        for fid in ("news-open-es", "news-open-en"):
+            v = families.variants(fams[fid], 12)[0]
+            for n, good in ((2, True), (1, False), (12, False)):
+                run = verify.Run(v, result([{"role": "user", "content": "x"},
+                                            {"role": "assistant", "content": None, "tool_calls": [call("news_brief")]},
+                                            {"role": "tool", "content": "{}"},
+                                            {"role": "user", "content": "y"},
+                                            {"role": "assistant", "content": None,
+                                             "tool_calls": [call("news_open", number=n)]},
+                                            {"role": "tool", "content": "{}"}], asked=(0, 0)))
+                ok_ = all(verify.trajectory(run, x) for x in v["expect"]["trajectory"])
+                check(f"{fid}-opens-story-{n}-{'passes' if good else 'fails'}", ok_ == good, n)
         check("news-brief-tool-counts-as-the-command", verify.trajectory(run, "called osyr news brief")
               and not verify.trajectory(run, "called osyr news add"))
         for line in ("news banana", "news daily soon"):

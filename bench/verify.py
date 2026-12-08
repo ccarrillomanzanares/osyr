@@ -112,10 +112,18 @@ class Run:
     def called(self, tool, words):
         """An application's own tool counts as the osyr command it stands for: 'notes_show' with
         its arguments is 'osyr notes show ...'."""
-        return any((t == tool and all(fold(w) in fold(a) for w in words))
+        return any((t == tool and all(has_word(w, a) for w in words))
                    or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
-                       and all(fold(w) in fold(t.replace("_", " ") + " " + a) for w in words))
+                       and all(has_word(w, t.replace("_", " ") + " " + a) for w in words))
                    for t, a, _, _ in self.calls)
+
+
+def has_word(w, text):
+    """A word of a 'called' line is in a call's text: a number as a whole number ('2' is not in '12', '8' is in
+    '08:00'), anything else as part of it."""
+    if w.isdigit():
+        return re.search(rf"(?<!\d)0*{int(w)}(?!\d)", text) is not None
+    return fold(w) in fold(text)
 
 
 def processes(sysm):

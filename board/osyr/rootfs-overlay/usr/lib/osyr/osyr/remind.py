@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
 
@@ -260,25 +261,61 @@ def news_app():
     return falken_app("news")
 
 
+NEWS_TICK_LIMIT = 45  # seconds News' tick may take (within the agenda's minute: its reminders never wait on News)
+NEWS_DAILY_NOTICE = "osyr-news-daily"  # the daily notice's tag: replaced, never piled up, closed once seen
+
+NEWS_CHILD = """
+import json, sys
+sys.path.insert(0, sys.argv.pop(1))
+from osyr import remind
+app = remind.news_app()
+if app is None:
+    print(json.dumps(None))
+else:
+    clock = None if sys.argv[1] == "-" else float(sys.argv[1])
+    print(json.dumps({"notices": app.tick(clock), "seen": bool(app.daily_seen())}))
+"""
+
+
 def news_tick(clock=None):
     """News' daily briefing and alerts, when due: each notice shown on the screen (the daily one stays until it is
-    closed), never spoken. A failure is traced and costs the Agenda's reminders nothing."""
+    closed, and is closed once the briefing was given), never spoken. News runs in a process of its own, ended
+    after NEWS_TICK_LIMIT seconds: a site that hangs cannot hold the Agenda's minute. A failure is traced."""
     from . import trace
     started = time.monotonic()
     try:
-        app = news_app()
-        if app is None:
+        if news_app_path() is None:
             return 0
-        notices = app.tick(None if clock is None else clock.timestamp())
+        lib = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        p = subprocess.run([sys.executable, "-I", "-c", NEWS_CHILD, lib,
+                            "-" if clock is None else str(clock.timestamp())],
+                           capture_output=True, text=True, timeout=NEWS_TICK_LIMIT)
+        if p.returncode != 0:
+            raise RuntimeError("news tick: " + (p.stderr.strip().splitlines() or ["exit %d" % p.returncode])[-1][:300])
+        got = json.loads(p.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        trace.record("news", "fail", "TICK_TIMEOUT", time.monotonic() - started, f"over {NEWS_TICK_LIMIT} s")
+        return 0
     except Exception as e:  # (the agenda's minute goes on; tools.log has where it broke)
         trace.record("news", "crash", "TICK_FAILED", time.monotonic() - started, trace.crash(e))
         return 0
+    if got is None:
+        return 0
+    notices = got.get("notices") or []
     for n in notices:
         notify.send(n["title"], n["body"], "critical" if n.get("stay") else "normal",
-                    timeout_ms=0 if n.get("stay") else 15000)
+                    timeout_ms=0 if n.get("stay") else 15000, replace=n.get("replace"))
+    if got.get("seen") and not any(n.get("replace") == NEWS_DAILY_NOTICE for n in notices):
+        notify.close(NEWS_DAILY_NOTICE)
     if notices:
         trace.record("news", "ok", "NOTICE", time.monotonic() - started, f"{len(notices)} notices")
     return len(notices)
+
+
+def news_app_path():
+    from .falkencli import LIB
+    path = os.path.join(os.environ.get("FALKEN_APPS") or os.path.join(LIB, "apps"), "news", "news_app.py")
+    return path if os.path.isfile(path) else None
 
 
 def agenda_tick(args=None, clock=None):

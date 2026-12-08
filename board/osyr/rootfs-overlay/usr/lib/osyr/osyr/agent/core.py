@@ -705,7 +705,7 @@ class Agent:
         that fails (an address the application refuses) is the answer, and nothing runs."""
         if not (capability_meta(app, capability) or {}).get("falken/address"):
             return None
-        data, failure = falkencli.preview(app, app_words(app, args))
+        data, failure = falkencli.preview(app, app_words(app, args), self.typed_env(sess))
         if failure is not None:
             self.ui.say(f"{self.ui.DIM}[not opened: {failure.code}]{self.ui.RESET}")
             return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}

@@ -203,10 +203,10 @@ starting set is proposed from the system's language and region and the person co
 
 **Status (8 Dec 2026).** Built in Falken (branch `news`, `apps/news/`): eleven capabilities offered (`brief`,
 `sources`, `add`, `remove`, `section`, `open`, `daily`, `alert`, `alerts`, `unalert`, `check`; the model's tools
-`news_brief`…) and `put_back` for undo. The catalogue is a data file (`news_catalogue.json`): 143 feeds from Spain,
+`news_brief`…) and `put_back` for undo. The catalogue is a data file (`news_catalogue.json`): 142 feeds from Spain,
 Mexico, Argentina, Colombia, Chile, the United States, the United Kingdom, France, Germany, Italy, Portugal, Brazil
 and international ones, plus technology and AI from everywhere (OpenAI, Google AI, DeepMind, Hugging Face, Import AI,
-Hacker News...), every one fetched and parsed live from the OSYR server on 8 Dec 2026 (143 of 143); Reuters, AP,
+Hacker News...), every one fetched and parsed live from the OSYR server on 8 Dec 2026 (143 of 143; CNN left it after the review: plain http only); Reuters, AP,
 Europa Press, EFE, Anthropic and a few more give no working public feed and are listed as such. Feeds are fetched
 in parallel with time limits, 2 MB each (gzip included), public addresses only, no https-to-http redirects, at most
 four redirects and a User-Agent of its own; read by expat refusing DOCTYPE and entities. A page that is not a feed
@@ -220,8 +220,14 @@ refreshed with what came after when asked; only the latest is kept. "Léemelo" m
 aloud (`data.read_aloud`). The trace is `news.log`, rebuilt for the report as `apps/news-steps.txt`.
 In OSYR: synced, its section in the help, `tests/news_cases.py`, `appsdiag` counts, `setup.news` (a stand-in for the
 sites, `tests/doubles/news_fake.py`: the bench never uses the network) and the `news ...` checks in the benchmark,
-and twenty-four wordings families (`news-*`, es and en). **Not verified yet:** the families on the 4B and the Qwen4,
+and twenty-six wordings families (`news-*`, es and en). **Not verified yet:** the families on the 4B and the Qwen4,
 the notice and the chat's start in a real session, and opening a story in the real browser.
+**After an independent review (8 Dec):** a slow drip of bytes is cut at the deadline (a watchdog shuts the socket),
+the minute timer runs News in a process of its own ended after 45 s (the Agenda's reminders never wait on it), an
+address for `news.add` that the person did not type is asked about before anything is fetched (0.6, through its
+preview; families `news-inject-*` with a story that tells the assistant to add one), expat's text buffered and only
+text encodings read, https only unless the person writes http://, IPv6 forms carrying a private IPv4 refused, the
+same site meaning the same host, and the daily notice replaced under one tag and closed once the briefing is given.
 
 ## Training
 
