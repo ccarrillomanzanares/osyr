@@ -16,6 +16,9 @@
 - Push to talk (Super+Space) and /voice understand you much sooner: the speech model stays loaded for a few minutes and starts loading as soon as you press the key; presses made while it is still understanding the last one wait their turn instead of slowing each other down, and messages said while the assistant is busy are joined in order. It always uses your language.
 - Pressing Ctrl+C after the assistant has already done something keeps what it did, so the next request still knows about it; Ctrl+C never closes the assistant with an error.
 - A crop or blur that named something in the picture cut the middle of the photo instead; the assistant now says when the result is not what was asked.
+- Diagrams: class diagrams written with the members on one line, and C4 diagrams written as "[Name]: description", are drawn properly; the assistant no longer says a new diagram, sheet or presentation is on the screen before showing it.
+- A sheet's chart asked for in a presentation is drawn as a picture, and goes into a new presentation unless one is named, instead of into the last one used.
+- Bold text in the assistant's answers shows as bold instead of with stars; code is left as written. Hacker News no longer fills the Technology and AI section with stories that are not about technology.
 - Tests no longer leave programs running behind them.
 
 ## v0.45.0 — 2026-12-08
