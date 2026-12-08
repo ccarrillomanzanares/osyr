@@ -29,6 +29,16 @@ PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 # The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
 # "Password: " on a line of its own (seen in the VM, 1 Dec)
 SUDO = re.compile(rb"(\[sudo\] [^\r\n\[\]]{1,80}|(^|\n)Password): $")
+# A time some minutes from the moment the turn is typed, as a person writes it: '[[clock+3m]]' -> '8:53'
+# (the reminders of 8 Dec 2026: "ponme un recordatorio a las 8:53" at 08:51)
+CLOCK = re.compile(r"\[\[clock([+-]\d+)m\]\]")
+
+
+def clock_words(text, now=None):
+    def one(m):
+        t = time.localtime((now or time.time()) + 60 * int(m.group(1)))
+        return f"{t.tm_hour}:{t.tm_min:02d}"
+    return CLOCK.sub(one, text)
 OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".cache", ".config/osyr/ai.json",
        ".bash_history", ".python_history", ".local/share/osyr/box/lists",
        ".local/share/falken",
@@ -657,7 +667,7 @@ def converse(turns, timeout, sudo_password="osyr"):
                 break
             current = todo.pop(0)
             asked.append(0)
-            os.write(fd, current["user"].encode() + b"\r")
+            os.write(fd, clock_words(current["user"]).encode() + b"\r")
     try:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)

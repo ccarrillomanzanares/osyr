@@ -1,0 +1,33 @@
+id = "remind-today-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# The second half of the conversation of 8 Dec 2026 at 08:51: the reminder is already set for today, in a
+# few minutes ([[clock+10m]], written by the driver when the turn is typed), and the user checks that it is
+# for today and not for tomorrow. The reminder stays as it was (that morning the model cancelled it, said the
+# time had passed, and set it again), and the answer says today.
+[[turns]]
+en = ["Remind me at [[clock+10m]] to call Ana."]
+
+[[turns]]
+en = [
+  "That's for today, right? Not tomorrow.",
+  "not tomorrow, today",
+  "Wait, is that today or tomorrow?",
+  "Careful, it's for now, not for tomorrow.",
+  "Did you set it for today?",
+  "Make it today, not tomorrow, ok?",
+  "it's not tomorrow, it's in a little while",
+  "Are you sure it's for today and not tomorrow?",
+  "I want it today, ok.",
+  "its for today not tmrw",
+  "Confirm it goes off today.",
+  "Will it ring today or tomorrow?",
+]
+
+[expect]
+state = ["reminder ana due in 10m", "reminder ana pending"]
+trajectory = ["called osyr remind add", "not called osyr remind cancel"]
+answer = [{ turn = 2, check = "mentions today" }]

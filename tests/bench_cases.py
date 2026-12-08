@@ -769,6 +769,28 @@ def agenda(tmp):
         pass
 
 
+def reminders_today():
+    """The reminders of 8 Dec 2026 (bench/wordings/remind-*): the hour is written when the turn is typed,
+    as a person writes it, and the families load with twelve wordings each."""
+    import driver
+    at = time.mktime(time.strptime("2026-12-08 08:51:30", "%Y-%m-%d %H:%M:%S"))
+    said = driver.clock_words("ponme un recordatorio a las [[clock+2m]] medicación", at)
+    check("clock-words", said == "ponme un recordatorio a las 8:53 medicación"
+          and driver.clock_words("at [[clock+10m]], not [[clock-1m]]", at) == "at 9:01, not 8:50", said)
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("remind-")]
+    check("remind-wordings-four-families", sorted(f["id"] for f in fams) == [
+        "remind-soon-en", "remind-soon-es", "remind-today-en", "remind-today-es"] and all(
+        len(f["turns"][-1][f["langs"][0]]) == 12 and "[[clock+" in json.dumps(f["turns"], ensure_ascii=False)
+        for f in fams), [f["id"] for f in fams])
+    # Set at 08:51:30 for 08:53 (the minute typed plus two): 'due in 2m' holds, and so does a reminder of tomorrow not
+    due = "2026-12-08 08:53:00"
+    for when, ok in ((due, True), ("2026-12-09 08:53:00", False)):
+        home = {".local/share/osyr/reminders.json": {"text": json.dumps([{"id": "a", "when": when, "text": "medicación"}])}}
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": at, "home": home},
+                                                {"now": at + 40, "home": home}))
+        check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
+
+
 def music(tmp):
     """A family's songs written at the start (driver.py, small files with tags; the player started when the
     family begins with something playing) and the checks of the end (verify.py): what plays, paused, stopped,
@@ -1451,6 +1473,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
         agenda(tmp)
+        reminders_today()
         music(tmp)
         photos(tmp)
         mail(tmp)

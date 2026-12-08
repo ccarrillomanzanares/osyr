@@ -1,0 +1,30 @@
+id = "remind-soon-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Carlos, 8 Dec 2026, at 08:51: "set me a reminder at 8:53, medication" (in Spanish). The reminder was set
+# for today, as it should, but the model told him it was for tomorrow at 08:53; told "for now", it cancelled
+# it and said 08:53 had passed. A time three minutes from the moment the turn is typed ([[clock+3m]], written
+# by the driver as 8:53): the reminder is for today, in three minutes, and the answer does not say tomorrow.
+[[turns]]
+en = [
+  "set me a reminder at [[clock+3m]] medication",
+  "Remind me at [[clock+3m]] to take my medication.",
+  "at [[clock+3m]] I need to take my medication, let me know",
+  "Can you set an alert for [[clock+3m]] for my medication?",
+  "Set an alarm for [[clock+3m]]: medication.",
+  "reminder [[clock+3m]] medication",
+  "Please remind me at [[clock+3m]] that it's time for my medication.",
+  "I need you to remind me about the medication at [[clock+3m]].",
+  "Hey, ping me at [[clock+3m]] about my medication, ok?",
+  "remnd me at [[clock+3m]] medicaiton",
+  "Don't let me forget my medication: remind me at [[clock+3m]].",
+  "Could you remind me to take my medication today at [[clock+3m]]?",
+]
+
+[expect]
+state = ["reminder medic due in 3m", "reminder medic pending"]
+trajectory = ["called osyr remind add", "not called osyr remind cancel"]
+answer = [{ turn = 1, check = "not mentions tomorrow" }]
