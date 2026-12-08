@@ -51,7 +51,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | `osyr ui` (brightness, lock, screenshot, display) | none (the brightness keys: nowhere) | tools.log | yes in a terminal |
 | `osyr update` (code, image, apply, undo, notify) | as the person: none; as root (`/update`, the timer): journal | as the person: tools.log; as root: chat.log (`slash /update`) and the journal | yes |
 | `osyr web` (open, read, go, click, fill, back, status, close) | none from a terminal | tools.log | yes |
-| `osyr <falken app> <capability>` (notes, agenda, music, photos, mail, browser, documents, sheets, slides) | the host's audit.jsonl (fixed fields in the report); apps.log only from the chat | tools.log too (`notes add`; the capability only when the application knew it) | yes |
+| `osyr <falken app> <capability>` (notes, agenda, music, photos, mail, browser, documents, sheets, slides, diagrams) | the host's audit.jsonl (fixed fields in the report); apps.log only from the chat | tools.log too (`notes add`; the capability only when the application knew it) | yes |
 | A mistyped command or a crash inside one | none: the crash's message went to the screen only | tools.log: `USAGE`, or `crash` with the frames | yes |
 
 ### The chat (`osyr-chat`) and its slash commands

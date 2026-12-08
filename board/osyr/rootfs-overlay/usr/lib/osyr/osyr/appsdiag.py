@@ -149,6 +149,7 @@ PLAYLISTS = {".m3u8", ".m3u"}
 DOCUMENTS = {".odt", ".docx", ".docm", ".doc", ".rtf", ".pdf"}
 SHEETS = {".ods", ".xlsx", ".xlsm", ".xls", ".csv", ".tsv"}
 SLIDES = {".odp", ".pptx", ".pptm", ".ppt"}
+DIAGRAMS = {".drawio"}
 
 
 def documents_dir(var=None):
@@ -217,6 +218,10 @@ def checks(app):
         return {"sheet_files": count_files(documents_dir("SHEETS_DIR"), SHEETS)}
     if app == "slides":
         return {"slide_files": count_files(documents_dir(), SLIDES)}
+    if app == "diagrams":
+        return {"diagram_files": count_files(documents_dir(), DIAGRAMS),
+                "font": "yes" if any(is_file(os.path.join(d, "DejaVuSans.ttf")) for d in (
+                    "/usr/share/fonts/dejavu", "/usr/share/fonts/truetype/dejavu")) else "no"}
     return {}
 
 

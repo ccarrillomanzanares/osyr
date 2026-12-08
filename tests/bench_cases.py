@@ -1172,6 +1172,104 @@ def slides(tmp):
                 os.environ[k] = val
 
 
+def diagrams(tmp):
+    """The Diagrams families (es+en, twelve wordings each): their diagrams written at the start (driver.py,
+    setup.diagrams, by the Diagrams application's own code), photographed whole, and the state checks of the end
+    (verify.py, which reads the .drawio with xml.etree alone): the right action passes every family's state, a wrong
+    one fails it."""
+    import driver
+    old_home = driver.HOME
+    old_env = {k: os.environ.get(k) for k in ("DOCUMENTS_DIR", "FALKEN_APPS", "XDG_CACHE_HOME")}
+    os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+            if f["id"].startswith("diagrams-")}
+    check("diagrams-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(
+        len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
+    app = driver.diagrams_app()
+    en = {"order": "order handling", "team": "our team", "pack": "Pack the parcel", "label": "Print the label",
+          "mk": "Marketing", "sales": "Sales"}
+    es = {"order": "gestión de pedidos", "team": "nuestro equipo", "pack": "Empaquetar el pedido",
+          "label": "Imprimir la etiqueta", "mk": "Marketing", "sales": "Ventas"}
+    right = {
+        "flowchart": lambda w: app.new("Orders" if w is en else "Pedidos", (
+            "[Receive the order] -> {In stock?}\nIn stock? -> [Pack and send]: yes\nIn stock? -> [Order from the "
+            "supplier]: no") if w is en else ("[Recibir el pedido] -> {¿Hay stock?}\n¿Hay stock? -> [Empaquetar y "
+            "enviar]: sí\n¿Hay stock? -> [Pedir al proveedor]: no")),
+        "orgchart": lambda w: app.new("Team chart", "Ana\n  Luis\n    Pedro\n  Marta", "orgchart"),
+        "mindmap": lambda w: app.new("Summer", ("Summer holidays\n  Destination\n  Budget\n  Packing\n  Activities"
+                                                if w is en else "Vacaciones\n  Destino\n  Presupuesto\n  Equipaje\n"
+                                                "  Actividades"), "mindmap"),
+        "step": lambda w: app.add(w["order"], f"[{w['label']}]", after=w["pack"]),
+        "rename": lambda w: app.change(w["team"], item=w["mk"], to=w["sales"]),
+        "export": lambda w: app.export(w["order"], "pdf" if w is en else "png"),
+        "show": lambda w: app.read(w["order"]),
+        "delete": lambda w: app.delete(w["order"]),
+    }
+    wrong = {
+        "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
+        "orgchart": lambda w: app.new("Team chart", "Ana -> Luis\nAna -> Marta\nAna -> Pedro"),
+        "mindmap": lambda w: app.new("Summer", "Summer -> Destination", "flowchart"),
+        "step": lambda w: app.add(w["order"], f"[{w['label']}]"),
+        "rename": lambda w: app.change(w["team"], item="Ana", to=w["sales"]),
+        "export": lambda w: app.export(w["order"], "svg"),
+        "show": lambda w: app.change(w["order"], direction="right"),
+        "delete": lambda w: app.delete(w["team"]),
+    }
+    try:
+        for fid, fam in sorted(fams.items()):
+            request, lang = fid.split("-")[1], fid.split("-")[2]
+            words = en if lang == "en" else es
+            for good, how in ((True, right), (False, wrong)):
+                home = os.path.join(tmp, f"diagrams-{fid}-{good}")
+                os.makedirs(home)
+                driver.HOME = home
+                os.environ.update(DOCUMENTS_DIR=os.path.join(home, "Documents"),
+                                  XDG_CACHE_HOME=os.path.join(home, ".cache"))
+                os.makedirs(os.path.join(home, "Documents"), exist_ok=True)
+                v = families.variants(fam, 12)[0]
+                driver.setup(v)
+                before = {"now": time.time(), "home": driver.tree(home)}
+                r = how[request](words)
+                if good:
+                    check(f"{fid}-right-action-ok", r.ok, r.as_dict())
+                after = {"now": time.time(), "home": driver.tree(home)}
+                run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
+                got = {line: verify.state(run, line) for line in v["expect"]["state"]}
+                if good:
+                    check(f"{fid}-right-action-passes", all(got.values()), got)
+                else:
+                    check(f"{fid}-wrong-action-fails", not all(got.values()), got)
+        # a diagram changed in draw.io (a box moved by hand) is still read by the checks, and nothing else is
+        home = os.path.join(tmp, "diagrams-drawio")
+        os.makedirs(os.path.join(home, "Documents"))
+        with open(os.path.join(home, "Documents", "hand.drawio"), "w") as fh:
+            fh.write('<mxfile><diagram name="Hand"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+                     '<mxCell id="a" value="&lt;b&gt;One&lt;/b&gt;" style="html=1;" vertex="1" parent="1">'
+                     '<mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>'
+                     '<mxCell id="b" value="Two" vertex="1" parent="1"><mxGeometry x="0" y="90" width="80" '
+                     'height="40" as="geometry"/></mxCell><mxCell id="e" edge="1" source="a" target="b" parent="1">'
+                     '<mxGeometry relative="1" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>')
+        photo = {"now": time.time(), "home": driver.tree(home)}
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], photo, photo))
+        for line in ("diagram hand boxes 2", "diagram hand edge one -> two", "diagram hand direction down",
+                     "no diagram banana", "diagram * exists"):
+            check(f"state '{line}'", verify.state(run, line) is True)
+        for line in ("diagram hand edge two -> one", "diagram hand has three", "diagram hand kind tree"):
+            check(f"state not '{line}'", verify.state(run, line) is False)
+        try:
+            verify.state(run, "diagram hand many")
+            check("diagrams-bad-line-is-the-family's-fault", False)
+        except verify.BadAssertion:
+            pass
+    finally:
+        driver.HOME = old_home
+        for k, val in old_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+
 def chat_failures(tmp):
     """Earlier conversations written at the start (driver.py, setup.chats) are what 'osyr memory chats' reads, and
     the checks of the families made from the failures of 7 Dec 2026 tell a right conversation from a wrong one."""
@@ -1487,6 +1585,7 @@ def main():
         documents(tmp)
         sheets(tmp)
         slides(tmp)
+        diagrams(tmp)
         chat_failures(tmp)
         browser(tmp)
         judging(vs)

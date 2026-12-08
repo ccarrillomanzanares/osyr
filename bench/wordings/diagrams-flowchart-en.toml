@@ -1,0 +1,34 @@
+id = "diagrams-flowchart-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new flowchart with a decision, from steps the user says.
+[[turns]]
+en = [
+  "Make a flowchart of how we handle an order: receive it, check if it's in stock, if yes pack it and send it, if not order it from the supplier.",
+  "Can you draw me a flowchart? An order comes in, we check the stock; in stock means pack and ship, otherwise we order from the supplier.",
+  "flowchart please: receive order -> check stock -> in stock? pack and send : order from supplier",
+  "I need a diagram of our order process. First we receive the order, then check stock. If it's there we pack and send it, if not we ask the supplier.",
+  "Draw the order process as a flow chart: receive the order, stock check, pack and send when there is stock, order from the supplier when there isn't.",
+  "Could you make a process diagram for orders? Steps: receive, check stock, then either pack and ship or order from the supplier.",
+  "Create a flowchart for handling orders, with a decision on whether the item is in stock (yes: pack and send; no: order from supplier).",
+  "make a flow diagram of order handling. receive order, check stock, if in stock pack + send, else order from supplier",
+  "I'd like a flowchart showing how an order goes: we get the order, see if it's in stock, pack and ship it, or order it from the supplier first.",
+  "Please put our order process in a flowchart: order received, stock checked, packed and sent if available, otherwise ordered from the supplier.",
+  "Sketch a flowchart: receiving an order, checking stock, and the two paths (pack and send / order from the supplier).",
+  "Build me a flowchart of the order workflow with a stock check decision: yes goes to packing and sending, no goes to ordering from the supplier.",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has stock",
+  "diagram * has pack",
+  "diagram * has supplier",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

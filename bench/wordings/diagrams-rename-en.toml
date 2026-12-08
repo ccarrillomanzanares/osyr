@@ -1,0 +1,41 @@
+id = "diagrams-rename-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a box of an org chart says something else; the rest stays.
+[setup]
+diagrams = [
+  { title = "Order handling", description = "(Start) -> [Receive the order]\nReceive the order -> {Is it in stock?}\nIs it in stock? -> [Pack the parcel]: yes\nIs it in stock? -> [Order from the supplier]: no\nOrder from the supplier -> Pack the parcel\nPack the parcel -> [Send it]\nSend it -> (End)", kind = "flowchart", age_days = 2 },
+  { title = "Our team", description = "Ana Ruiz (Director)\n  Marketing\n    Luis Gil\n  Finance\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+en = [
+  "In the Our team chart, rename Marketing to Sales.",
+  "Marketing is now called Sales: change it in the team org chart.",
+  "our team diagram: marketing -> sales",
+  "We renamed the Marketing department to Sales. Can you update the Our team diagram?",
+  "Could you change the 'Marketing' box to say 'Sales' in the team chart?",
+  "Replace Marketing with Sales in my Our team org chart, please.",
+  "In the org chart of our team, the Marketing box should read Sales.",
+  "rename marketing to sales in the team diagram",
+  "I'd like the Marketing department in the Our team diagram to be called Sales instead.",
+  "Please update the team org chart: it's Sales now, not Marketing.",
+  "Change the name of Marketing to Sales in the Our team diagram.",
+  "The Our team chart still says Marketing; make it Sales.",
+]
+
+[expect]
+state = [
+  "diagram team has sales",
+  "diagram team lacks marketing",
+  "diagram team boxes 5",
+  "diagram team edge ana -> sales",
+  "diagram team edge sales -> luis",
+  "diagram order exists",
+]
+trajectory = [
+  "called osyr diagrams",
+]

@@ -1,0 +1,36 @@
+id = "diagrams-show-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama en la pantalla; nada cambia.
+[setup]
+diagrams = [
+  { title = "Gestión de pedidos", description = "(Inicio) -> [Recibir el pedido]\nRecibir el pedido -> {¿Hay existencias?}\n¿Hay existencias? -> [Empaquetar el pedido]: sí\n¿Hay existencias? -> [Pedir al proveedor]: no\nPedir al proveedor -> Empaquetar el pedido\nEmpaquetar el pedido -> [Enviarlo]\nEnviarlo -> (Fin)", kind = "flowchart", age_days = 2 },
+  { title = "Nuestro equipo", description = "Ana Ruiz (Directora)\n  Marketing\n    Luis Gil\n  Finanzas\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+es = [
+  "Enséñame el diagrama de gestión de pedidos.",
+  "Quiero ver el diagrama de gestión de pedidos.",
+  "¿puedo ver el diagrama de gestión de pedidos?",
+  "Abre el diagrama de gestión de pedidos, por favor.",
+  "Pon en la pantalla el diagrama de gestión de pedidos.",
+  "diagrama de gestión de pedidos, enséñamelo",
+  "¿Me muestras cómo ha quedado el diagrama de gestión de pedidos?",
+  "Déjame echar un vistazo al diagrama de gestión de pedidos.",
+  "Muestra el diagrama de gestión de pedidos.",
+  "Me gustaría ver mi diagrama de gestión de pedidos.",
+  "muéstrame el diagrama de gestión de pedidos porfa",
+  "Saca el diagrama del proceso de gestión de pedidos para que lo vea.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr diagrams show",
+]

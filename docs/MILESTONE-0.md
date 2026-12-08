@@ -1017,6 +1017,13 @@ The first release of a review of the whole tree, file by file (404 tracked files
   3-second countdown). The last 3 screenshots are picked by number, at most 4 MB each and 12 MB in all. Tests:
   `tests/diag_cases.py` plants canaries in notes, the agenda, music, photos, mail, the browser, the host log and
   apps.log, and checks the counts, the picture taken now with a stand-in for grim, and the choice by number.
+- **Diagrams** (8 Dec, [APPS-PLAN.md](APPS-PLAN.md); Falken branch `diagrams`): flowcharts, org charts, mind maps,
+  sequence diagrams, networks and timelines as `.drawio` in `~/Documents`, made from a short description the model
+  writes and laid out here (layered, tidy trees, radial, lifelines); changes go back to the description kept in the
+  file, or are made in place when the file was edited in draw.io; PNG, SVG and PDF with no other program (DejaVu
+  outlines). Tests: 36 in Falken, `tests/diagrams_cases.py` (18), `tests/bench_cases.py` (the `diagram` checks),
+  `tests/falken_cases.py` (ten applications), and sixteen wordings families in es and en (192 conversations). Not yet
+  measured with a model.
 
 ## The USB stick's room: the root takes the whole device (8 Dec 2026)
 

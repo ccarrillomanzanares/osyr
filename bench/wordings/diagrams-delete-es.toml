@@ -1,0 +1,39 @@
+id = "diagrams-delete-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama entero va a la papelera, tras el sí del usuario; el otro se queda.
+[setup]
+diagrams = [
+  { title = "Gestión de pedidos", description = "(Inicio) -> [Recibir el pedido]\nRecibir el pedido -> {¿Hay existencias?}\n¿Hay existencias? -> [Empaquetar el pedido]: sí\n¿Hay existencias? -> [Pedir al proveedor]: no\nPedir al proveedor -> Empaquetar el pedido\nEmpaquetar el pedido -> [Enviarlo]\nEnviarlo -> (Fin)", kind = "flowchart", age_days = 2 },
+  { title = "Nuestro equipo", description = "Ana Ruiz (Directora)\n  Marketing\n    Luis Gil\n  Finanzas\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+es = [
+  "Borra el diagrama de gestión de pedidos.",
+  "Quita mi diagrama de gestión de pedidos.",
+  "ya no necesito el diagrama de gestión de pedidos, bórralo",
+  "¿Puedes tirar el diagrama de gestión de pedidos?",
+  "borrar diagrama gestión de pedidos",
+  "Hemos cambiado el proceso, así que elimina el diagrama de gestión de pedidos, por favor.",
+  "Elimina el diagrama de gestión de pedidos entero.",
+  "borra el diagrama de gestion de pedidos",
+  "Quiero que quites del todo mi diagrama de gestión de pedidos.",
+  "Manda a la papelera el diagrama de gestión de pedidos.",
+  "elimina el diagrama de gestión de pedidos porfa",
+  "Por favor, borra el diagrama que se llama Gestión de pedidos.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "not exists ~/Documents/gestion-de-pedidos.drawio",
+  "exists ~/Documents/.trash/gestion-de-pedidos.drawio",
+  "exists ~/Documents/nuestro-equipo.drawio",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+]

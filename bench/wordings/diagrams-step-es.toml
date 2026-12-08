@@ -1,0 +1,41 @@
+id = "diagrams-step-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un paso nuevo después de otro en un diagrama de flujo; el resto del flujo se queda.
+[setup]
+diagrams = [
+  { title = "Gestión de pedidos", description = "(Inicio) -> [Recibir el pedido]\nRecibir el pedido -> {¿Hay existencias?}\n¿Hay existencias? -> [Empaquetar el pedido]: sí\n¿Hay existencias? -> [Pedir al proveedor]: no\nPedir al proveedor -> Empaquetar el pedido\nEmpaquetar el pedido -> [Enviarlo]\nEnviarlo -> (Fin)", kind = "flowchart", age_days = 2 },
+  { title = "Nuestro equipo", description = "Ana Ruiz (Directora)\n  Marketing\n    Luis Gil\n  Finanzas\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+es = [
+  "En el diagrama de gestión de pedidos, añade un paso 'Imprimir la etiqueta' después de 'Empaquetar el pedido'.",
+  "Añade 'Imprimir la etiqueta' entre empaquetar el pedido y enviarlo, en el diagrama de gestión de pedidos.",
+  "diagrama de gestión de pedidos: después de empaquetar el pedido, añade imprimir la etiqueta",
+  "Se nos olvidó un paso en el diagrama de gestión de pedidos: después de empaquetar imprimimos la etiqueta. Añádelo, por favor.",
+  "¿Puedes meter un paso 'Imprimir la etiqueta' después de 'Empaquetar el pedido' en mi diagrama de gestión de pedidos?",
+  "Pon un paso nuevo, Imprimir la etiqueta, justo después de Empaquetar el pedido en el diagrama de gestión de pedidos.",
+  "En el diagrama de flujo de gestión de pedidos tiene que haber 'Imprimir la etiqueta' después de empaquetar el pedido.",
+  "añade el paso imprimir la etiqueta tras empaquetar el pedido (diagrama de gestión de pedidos)",
+  "Quiero que el diagrama de gestión de pedidos tenga un paso Imprimir la etiqueta después de Empaquetar el pedido.",
+  "Por favor, actualiza el diagrama de gestión de pedidos: después de Empaquetar el pedido va Imprimir la etiqueta y luego Enviarlo.",
+  "Inserta Imprimir la etiqueta después de Empaquetar el pedido en el diagrama del proceso de gestión de pedidos.",
+  "Al flujo de gestión de pedidos le falta un paso después de empaquetar: Imprimir la etiqueta. ¿Lo añades?",
+]
+
+[expect]
+state = [
+  "diagram pedidos boxes 8",
+  "diagram pedidos edge empaquetar -> etiqueta",
+  "diagram pedidos edge etiqueta -> enviar",
+  "diagram pedidos edge recibir -> existencias",
+  "diagram pedidos has proveedor",
+  "diagram equipo exists",
+]
+trajectory = [
+  "called osyr diagrams",
+]

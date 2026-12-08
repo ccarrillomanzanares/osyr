@@ -1,0 +1,35 @@
+id = "diagrams-mindmap-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new mind map with branches the user names.
+[[turns]]
+en = [
+  "Make a mind map for planning our summer holidays: destination, budget, packing and activities.",
+  "Can you draw a mind map about the summer holidays? Branches: destination, budget, packing, activities.",
+  "mind map: summer holidays -> destination, budget, packing, activities",
+  "I want to brainstorm our summer holidays as a mind map with four branches: destination, budget, packing and activities.",
+  "Draw a mind map with 'Summer holidays' in the middle and destination, budget, packing and activities around it.",
+  "Could you make me a mindmap to plan the summer holidays, covering destination, budget, what to pack and activities?",
+  "Create a mind map of the summer holidays: where to go, the budget, packing, and things to do.",
+  "mindmap for summer hols pls. destination / budget / packing / activities",
+  "I'd like a mind map to organise ideas for the summer holidays: destination, budget, packing, activities.",
+  "Please put my summer holiday plans in a mind map: destination, budget, packing list, activities.",
+  "Sketch a mind map around Summer holidays with the ideas destination, budget, packing and activities.",
+  "Build a mind map for the summer trip with these main ideas: destination, budget, packing, activities.",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind mindmap",
+  "diagram * has budget",
+  "diagram * has pack",
+  "diagram * has activit",
+  "diagram * boxes 5-30",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

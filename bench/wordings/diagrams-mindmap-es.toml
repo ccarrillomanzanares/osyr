@@ -1,0 +1,35 @@
+id = "diagrams-mindmap-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un mapa mental nuevo con las ramas que nombra el usuario.
+[[turns]]
+es = [
+  "Haz un mapa mental para planear las vacaciones de verano: destino, presupuesto, equipaje y actividades.",
+  "¿Me dibujas un mapa mental de las vacaciones de verano? Ramas: destino, presupuesto, equipaje, actividades.",
+  "mapa mental: vacaciones de verano -> destino, presupuesto, equipaje, actividades",
+  "Quiero organizar las vacaciones de verano en un mapa mental con cuatro ramas: destino, presupuesto, equipaje y actividades.",
+  "Dibuja un mapa mental con 'Vacaciones de verano' en el centro y alrededor destino, presupuesto, equipaje y actividades.",
+  "¿Puedes hacerme un mapa mental para planificar el verano que trate el destino, el presupuesto, qué llevar en el equipaje y las actividades?",
+  "Crea un mapa mental de las vacaciones: adónde ir, el presupuesto, el equipaje y cosas que hacer (actividades).",
+  "mapa mental de las vacas de verano porfa. destino / presupuesto / equipaje / actividades",
+  "Me gustaría un mapa mental para ordenar ideas de las vacaciones de verano: destino, presupuesto, equipaje, actividades.",
+  "Por favor, pon mis planes de vacaciones en un mapa mental: destino, presupuesto, equipaje, actividades.",
+  "Esboza un mapa mental alrededor de Vacaciones de verano con las ideas destino, presupuesto, equipaje y actividades.",
+  "Hazme un mapa mental del viaje de verano con estas ideas principales: destino, presupuesto, equipaje, actividades.",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind mindmap",
+  "diagram * has presupuesto",
+  "diagram * has equipaje|maleta",
+  "diagram * has actividad",
+  "diagram * boxes 5-30",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

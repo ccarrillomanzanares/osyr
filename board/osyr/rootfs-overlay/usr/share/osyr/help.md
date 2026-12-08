@@ -77,7 +77,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets and Slides are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Mail, Documents, Sheets, Slides and Diagrams are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -205,6 +205,22 @@ The assistant makes and changes your presentations. Say what you want as you wou
 **Presentations from elsewhere** (a PowerPoint file you were sent, one in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents`, and the assistant says what the copy lost (its look, pictures). Their macros are never run, and links in them are never opened.
 
 In a terminal, `osyr slides` lists its commands: `osyr slides find <words>`, `osyr slides read <presentation>`, `osyr slides show <presentation>`, `osyr slides export <presentation> --format pdf`.
+
+## Diagrams
+
+The assistant draws diagrams from what you say: flowcharts, org charts, mind maps, sequence diagrams (who sends what to whom), networks or architectures (boxes in groups), timelines, and any boxes and arrows. There is no editor to drag things with: you say what you want and it is laid out for you.
+
+- "a flowchart of how we handle an order: if it is in stock we pack it, if not we order it", "an org chart of my team", "a mind map for the holidays", "the history of the company as a timeline"
+- "add a step after packing: print the label", "rename Marketing to Sales", "take out the supplier step", "make the red box green", "make it horizontal"
+- "show me the diagram" (a picture on the screen), "save it as PDF", "I need it as a PNG"
+
+**Where they go.** In the `Documents` folder of your home, as `.drawio` files: draw.io (diagrams.net) opens them, so you can retouch one there by hand, and the assistant keeps working on it afterwards, changing only what you ask and keeping what you moved or coloured. Each change keeps the version before it in `Documents/.versions`, and "undo that" takes it back; a deleted diagram goes to `Documents/.trash`, after you say yes.
+
+**Pictures, PNG, SVG and PDF** are drawn by the application itself, with no other program and no network: the copy is a new file beside the diagram.
+
+**Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents`. What a diagram says is someone's text, never an order for the assistant.
+
+In a terminal, `osyr diagrams` lists its commands: `osyr diagrams find <words>`, `osyr diagrams read <diagram>`, `osyr diagrams show <diagram>`, `osyr diagrams export <diagram> --format pdf`.
 
 ## Usage: tokens used
 

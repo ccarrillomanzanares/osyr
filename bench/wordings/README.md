@@ -97,6 +97,19 @@ to measure for each model, not something to assume.
   Slides (not one blind to its tools, as the others were): the first measurement should read their failures with
   that in mind.
 
+- **Diagrams** (8 Dec 2026): eight requests, `diagrams-<request>-<es|en>.toml`: a flowchart with a decision from steps
+  the user says (`flowchart`), an org chart of who reports to whom (`orgchart`), a mind map with four named branches
+  (`mindmap`), a step after another in a flowchart (`step`), a box of an org chart renamed (`rename`), a copy as PDF
+  (en) or PNG (es) (`export`), a diagram on the screen (`show`), a whole diagram deleted after the user's yes
+  (`delete`). For the last five the driver writes two diagrams with the Diagrams application's own code
+  (`setup.diagrams`: `title`, `description`, `kind`, `direction`, `age_days`): an order-handling flowchart (seven
+  boxes) and a team org chart (five). `.drawio` files are photographed whole (`b64`) and the checks read them with
+  `xml.etree` alone, not the application's code: `diagram <name> exists|boxes <n>[-<m>]|has <words>|lacks
+  <words>|edge <a> -> <b>|kind <kind>|direction <dir>` and `no diagram <name>` (`*` is any diagram; a box is a cell
+  with words that holds no other cell and is not the title). `tests/bench_cases.py` checks that the right action
+  with the application passes every family's state and a wrong one fails it. Written by the model that built
+  Diagrams (not one blind to its tools): the first measurement should read their failures with that in mind.
+
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
   `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or

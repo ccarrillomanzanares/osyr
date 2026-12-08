@@ -761,8 +761,114 @@ def slides_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def drawio_read(entry):
+    """(title, kind, direction, boxes {id: words}, arrows [(source id, target id, words)]) of a .drawio file as
+    photographed, read with xml.etree alone (never with the Diagrams application's code: a bug of its writer fails
+    the check). Boxes are the cells with words that hold no other cell (not groups) and are not the title; a
+    compressed page (older draw.io) is inflated."""
+    import base64
+    import html
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    import zlib
+    data = base64.b64decode(entry["b64"]) if entry.get("b64") else entry.get("text", "").encode()
+    if not data or b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+        return None
+    try:
+        root = ET.fromstring(data)
+        model = root if root.tag == "mxGraphModel" else root.find("diagram/mxGraphModel")
+        if model is None:
+            page = root.find("diagram")
+            raw = zlib.decompressobj(-15).decompress(base64.b64decode(page.text.strip()), 20 << 20)
+            model = ET.fromstring(urllib.parse.unquote(raw.decode()))
+    except (ET.ParseError, ValueError, AttributeError, zlib.error):
+        return None
+    cells = {}
+    for el in model.iter():
+        if el.tag == "mxCell" and el.get("id"):
+            cells[el.get("id")] = (el, el.get("value") or "")
+        elif el.tag in ("object", "UserObject") and el.get("id") and el.find("mxCell") is not None:
+            cells[el.get("id")] = (el.find("mxCell"), el.get("label") or "", el)
+    zero = cells.get("0")
+    meta = zero[2] if zero and len(zero) == 3 else None
+    def words(v):
+        v = re.sub(r"(?i)<br\s*/?>|</(div|p)>", " ", v)
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", "", v)).split())
+    parents = {c[0].get("parent") for c in cells.values()}
+    title = (meta.get("falken_title") if meta is not None else None) or ""
+    boxes, arrows = {}, []
+    for cid, c in cells.items():
+        cell, label = c[0], words(c[1])
+        if cell.get("vertex") == "1" and label and cid not in parents and cid != "title":
+            boxes[cid] = label
+        elif cell.get("vertex") == "1" and cid == "title":
+            title = title or label
+        elif cell.get("edge") == "1":
+            arrows.append((cell.get("source"), cell.get("target"), label))
+    if not title and root.find("diagram") is not None:
+        title = root.find("diagram").get("name") or ""
+    return (title, meta.get("falken_kind") if meta is not None else None,
+            meta.get("falken_direction") if meta is not None else None, boxes, arrows)
+
+
+def diagram_state(run, line):
+    """Diagrams: the .drawio files in ~/Documents (not .versions nor .trash), named by words of their title or of
+    their file's name ('a|b' for either), any case and accents:
+      diagram <name> exists                 there is one ('*': any)
+      diagram <name> boxes <n>              it has n boxes (<a>-<b>: from a to b)
+      diagram <name> has <words>            some box has every word ('a|b' for either)
+      diagram <name> lacks <words>          no box has them all
+      diagram <name> edge <a> -> <b>        an arrow goes from a box with the words a to one with the words b
+      diagram <name> kind <kind>            flowchart, tree, mindmap, sequence, network, timeline, graph
+      diagram <name> direction <dir>        down, right, up, left (down when the file says none)
+      no diagram <name>                     there is none by that name"""
+    found = {}
+    for k, e in run.after.get("home", {}).items():
+        if k.startswith("Documents/") and "/" not in k[len("Documents/"):] and k.endswith(".drawio"):
+            got = drawio_read(e)
+            if got:
+                found[fold(k[len("Documents/"):-len(".drawio")].replace("-", " ")) + " " + fold(got[0])] = got
+
+    def named_(name):
+        return [d for key, d in found.items()
+                if name.strip() == "*" or all(any(t in key for t in alternatives(w)) for w in name.split())]
+
+    def has(text, want):
+        return all(any(t in fold(text) for t in alternatives(w)) for w in want.split())
+    if line.startswith("no diagram "):
+        return not named_(line[len("no diagram "):])
+    m = re.fullmatch(r"diagram (.+?) (exists|boxes|has|lacks|edge|kind|direction)(?: (.+))?", line)
+    if not m:
+        raise BadAssertion(f"state: {line}")
+    name, what, rest = m.group(1), m.group(2), (m.group(3) or "").strip()
+    ds = named_(name)
+    if what == "exists" and not rest:
+        return bool(ds)
+    if what == "boxes":
+        n = re.fullmatch(r"(\d+)(?:-(\d+))?", rest)
+        if not n:
+            raise BadAssertion(f"state: {line}")
+        lo, hi = int(n.group(1)), int(n.group(2) or n.group(1))
+        return any(lo <= len(d[3]) <= hi for d in ds)
+    if what == "has" and rest:
+        return any(any(has(b, rest) for b in d[3].values()) for d in ds)
+    if what == "lacks" and rest:
+        return bool(ds) and all(not any(has(b, rest) for b in d[3].values()) for d in ds)
+    if what == "edge" and " -> " in rest:
+        a, b = (x.strip() for x in rest.split(" -> ", 1))
+        return any(any(s in d[3] and t in d[3] and has(d[3][s], a) and has(d[3][t], b) for s, t, _ in d[4])
+                   for d in ds)
+    if what == "kind" and rest in ("flowchart", "tree", "mindmap", "sequence", "network", "timeline", "graph"):
+        return any(d[1] == rest for d in ds)
+    if what == "direction" and rest in ("down", "right", "up", "left"):
+        return any((d[2] or "down") == rest for d in ds)
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
+    if w[0] == "diagram" or w[:2] == ["no", "diagram"]:
+        return diagram_state(run, line)
     if w[0] in ("slides", "slide") or w[:2] == ["no", "slides"]:
         return slides_state(run, line)
     if w[0] == "sheet" or w[:2] == ["no", "sheet"]:

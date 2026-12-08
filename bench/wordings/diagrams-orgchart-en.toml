@@ -1,0 +1,33 @@
+id = "diagrams-orgchart-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new org chart: who reports to whom.
+[[turns]]
+en = [
+  "Make an org chart of my team: Ana is the director, Luis and Marta report to her, and Pedro reports to Luis.",
+  "Can you draw our organisation chart? Ana at the top, under her Luis and Marta, and Pedro under Luis.",
+  "org chart: Ana (director) > Luis, Marta; Luis > Pedro",
+  "I need a chart of who reports to whom: Luis and Marta report to Ana, the director; Pedro reports to Luis.",
+  "Draw an organizational chart with Ana as director, Luis and Marta below her, and Pedro below Luis.",
+  "Could you make a hierarchy diagram of the team? Ana leads, Luis and Marta work for her, Pedro works for Luis.",
+  "Create an org chart for the office: director Ana; her reports Luis and Marta; Luis's report Pedro.",
+  "make me an organigram. ana is boss, luis and marta under her, pedro under luis",
+  "I'd like a tree of our team: Ana on top, then Luis and Marta, and Pedro hanging from Luis.",
+  "Please draw the team structure: Ana (director), Luis and Marta reporting to Ana, Pedro reporting to Luis.",
+  "Put together an org chart where Ana manages Luis and Marta, and Luis manages Pedro.",
+  "Build an org chart: Ana is in charge, Luis and Marta are her team leads, Pedro is in Luis's team.",
+]
+
+[expect]
+state = [
+  "diagram * edge ana -> luis",
+  "diagram * edge ana -> marta",
+  "diagram * edge luis -> pedro",
+  "diagram * boxes 4",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

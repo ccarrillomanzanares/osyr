@@ -66,7 +66,7 @@ OWN = (".local/share/osyr/chats", ".local/share/osyr/shell", ".local/state", ".c
 TEXT_MAX = 65536
 # Office files are zips (or a PDF): photographed whole, in base64, so that bench/verify.py can open them with a
 # reader of its own (the applications' code would hide their own mistakes)
-OFFICE = (".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx", ".pdf", ".doc")
+OFFICE = (".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx", ".pdf", ".doc", ".drawio")
 OFFICE_MAX = 4 << 20
 
 
@@ -117,6 +117,8 @@ def setup(variant):
         write_sheets(s["sheets"])
     if s.get("slides"):
         write_slides(s["slides"])
+    if s.get("diagrams"):
+        write_diagrams(s["diagrams"])
     if s.get("chats"):
         write_chats(s["chats"])
     if s.get("web"):
@@ -423,6 +425,41 @@ def slides_app():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def diagrams_app():
+    """The Diagrams application of the image (or of the tree the session binds over it), as agenda_app()."""
+    import importlib.util
+    apps = os.environ.get("FALKEN_APPS") or os.path.join(os.environ.get("OSYR_FALKEN") or "/usr/lib/falken", "apps")
+    lib = os.path.dirname(os.path.realpath(apps))
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    spec = importlib.util.spec_from_file_location("bench_diagrams_app",
+                                                  os.path.join(apps, "diagrams", "diagrams_app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def write_diagrams(diagrams):
+    """~/Documents/<id>.drawio for each {title, description, kind?, direction?, age_days?}, made by the Diagrams
+    application's own code."""
+    old = os.environ.get("DOCUMENTS_DIR")
+    os.environ["DOCUMENTS_DIR"] = os.path.join(HOME, "Documents")
+    try:
+        app = diagrams_app()
+        for d in diagrams:
+            r = app.new(d["title"], d["description"], d.get("kind"), d.get("direction"))
+            if not getattr(r, "ok", False):
+                raise ValueError(f"setup.diagrams: {d['title']}: {r.as_dict()}")
+            if "age_days" in d:
+                t = time.time() - float(d["age_days"]) * 86400
+                os.utime(app.path_of(r.data["id"]), (t, t))
+    finally:
+        if old is None:
+            os.environ.pop("DOCUMENTS_DIR", None)
+        else:
+            os.environ["DOCUMENTS_DIR"] = old
 
 
 def docx_bytes(text, hidden=(), macros=False):

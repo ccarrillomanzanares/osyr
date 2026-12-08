@@ -1,0 +1,41 @@
+id = "diagrams-rename-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: una caja de un organigrama dice otra cosa; el resto se queda.
+[setup]
+diagrams = [
+  { title = "Gestión de pedidos", description = "(Inicio) -> [Recibir el pedido]\nRecibir el pedido -> {¿Hay existencias?}\n¿Hay existencias? -> [Empaquetar el pedido]: sí\n¿Hay existencias? -> [Pedir al proveedor]: no\nPedir al proveedor -> Empaquetar el pedido\nEmpaquetar el pedido -> [Enviarlo]\nEnviarlo -> (Fin)", kind = "flowchart", age_days = 2 },
+  { title = "Nuestro equipo", description = "Ana Ruiz (Directora)\n  Marketing\n    Luis Gil\n  Finanzas\n    Marta Sanz", kind = "orgchart", age_days = 5 },
+]
+
+[[turns]]
+es = [
+  "En el organigrama Nuestro equipo, cambia Marketing por Ventas.",
+  "Marketing ahora se llama Ventas: cámbialo en el organigrama del equipo.",
+  "diagrama nuestro equipo: marketing -> ventas",
+  "Le hemos cambiado el nombre al departamento de Marketing, ahora es Ventas. ¿Puedes actualizar el diagrama Nuestro equipo?",
+  "¿Puedes cambiar la caja 'Marketing' para que diga 'Ventas' en el organigrama del equipo?",
+  "Sustituye Marketing por Ventas en mi organigrama Nuestro equipo, por favor.",
+  "En el organigrama de nuestro equipo, la caja de Marketing tiene que decir Ventas.",
+  "renombra marketing a ventas en el diagrama del equipo",
+  "Quiero que el departamento de Marketing del diagrama Nuestro equipo se llame Ventas.",
+  "Por favor, actualiza el organigrama del equipo: ahora es Ventas, no Marketing.",
+  "Cambia el nombre de Marketing a Ventas en el diagrama Nuestro equipo.",
+  "El organigrama Nuestro equipo todavía pone Marketing; pon Ventas.",
+]
+
+[expect]
+state = [
+  "diagram equipo has ventas",
+  "diagram equipo lacks marketing",
+  "diagram equipo boxes 5",
+  "diagram equipo edge ana -> ventas",
+  "diagram equipo edge ventas -> luis",
+  "diagram pedidos exists",
+]
+trajectory = [
+  "called osyr diagrams",
+]
