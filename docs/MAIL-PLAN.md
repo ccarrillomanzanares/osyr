@@ -44,7 +44,9 @@ What the user says, in their own words (the model chooses the capability; nothin
   Reason: it is the standard on disk; mutt or aerc in the box open it (the way out), and reading works offline.
   What is copied: the last six months of Inbox and Sent, whole mails up to 25 MB; bigger attachments are fetched
   when the user asks to save them. The copy is brought up to date when a Mail capability runs and the network is
-  there (at most once every two minutes); no service runs.
+  there (at most once every two minutes); no service runs. Since 8 Dec 2026 a call does bounded work (the newest
+  20 mails of the folder it needs, then the rest for 8 s) and answers by 20 s whatever the server does; what is
+  left is copied by Mail in the background, newest first and resumable (section 9).
 - **Offline:** finding and reading work from the copy. Sending without network says so and keeps the mail in
   Drafts; it is never sent later by itself (an automatic outbox would send something the user approved hours ago,
   maybe about a situation that changed).
@@ -258,3 +260,48 @@ the taint of SECURITY-PLAN 1.2 reaching the shell's reads.
 
 **Waiting:** one real check with Carlos's test account (an application password), an image build and QEMU, and the
 families (`mail-*`, 28 of them) on the 4B and the Qwen4 on Lambda.
+
+## 9. A first big mailbox (8 Dec 2026)
+
+On Carlos's laptop, `mail_recent` failed three times after `osyr mail account` with APP_ERROR "the application did
+not answer in time" after 36 s (the host's 30 s for an answer, then 5 s waiting for the application to stop before
+it is killed), and nothing said why. From the code: the first update copied **six months of six folders, whole**,
+before answering, and on Gmail "Archive" is `[Gmail]/All Mail`, the whole account. Killed at 30 s, the index was
+never saved, so each try began again. The comparisons of the server's list with the copy were lists searched inside
+loops (quadratic), and listing a folder read and parsed every mail whole and listed the folder once per mail.
+
+What changed (`mail_net.py`, `mail_app.py`):
+
+- **Bounded work.** A call copies the newest 20 mails of the folder it needs (a mail over 1 MB by its header first,
+  its whole later), then goes on with the rest for 8 s, saving the index after every batch; what is left is copied
+  by `mail_net.py --background` (one at a time, Inbox first, newest first, taking the copy 6 s at a time so a call
+  can come in between). An answer says when the copy is not whole yet.
+- **An answer by 20 s.** The update runs in a thread; at 20 s the call answers from the copy and says the step the
+  server was slow in ("logging in", "reading the list of mails (Inbox)"); with nothing in the copy it fails with
+  `SERVER_SLOW` (or the refusal's code, `LOGIN_FAILED`, `NO_NETWORK`), not OK with nothing.
+- **Connection step by step:** the name looked up, each address tried with 8 s (IPv4 and IPv6 in turn, so a broken
+  IPv6 does not take the whole time), the encryption, the greeting, the login.
+- **Every step in `falken/mail.log`** (TRACES.md), and **`osyr mail check`** (`mail.check`): each step, its seconds and
+  counts, where it failed or is stuck, and how far the copy is; never a mail, an address, a subject or a server's
+  name.
+- Sets instead of lists, the flags of a folder from one listing, and `recent` sorts by the headers alone and reads
+  whole only the mails it shows.
+
+**After the independent review (8 Dec 2026)**, each with a case in `tests/mail_cases.py` that failed before:
+
+- The background always copies at least one batch (and one chunk of read marks) per slice, and stops after 5
+  slices in a row that moved nothing (`NO_PROGRESS`): a slow link no longer makes it loop without copying.
+- Mails are written through the Maildir's `tmp/`; left-over `.tmp` files (in `cur/` from before, in `tmp/` and of
+  the index after 10 minutes) are swept at each update, so a process killed halfway no longer hides a mail.
+- The 18 s answer is counted from the call's start, and the reading of the copy is bounded too: dates are kept by
+  key (`dates-<folder>.json`, numbers only), mails are read newest first and only as far as needed, and `find`
+  stops at 24 s saying how far it searched. 10,000 mails: first `recent` 5 s, later 0.7 s, a `find` with no match 7.5 s.
+- A call reads the read marks of the newest mails only; the background reads all of them in turns that go on
+  where they stopped (`flags_from`), so a big healthy copy no longer ends as `SERVER_SLOW`.
+- The background stops when the account changes or is removed.
+- Opening a mail appends its id to `seen-pending.txt`, merged by the next update, and marks the copy under its lock
+  when it comes within 3 s: a read mark is no longer lost, nor a mail doubled.
+- A big mail the server never gives whole is kept by its header after 3 tries, so it no longer restarts the
+  background at every call.
+- Also: the background waits a second for its lock (a caller only looking may hold it), `mail.log` and `mail.err`
+  rotate safely between processes, and a FIFO in a mail's place is refused without waiting.

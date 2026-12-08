@@ -1005,7 +1005,7 @@ def mail(tmp):
         fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("mail-")]
         plain = [f for f in fams if not f["id"].startswith("mail-inject-")]
         inject = [f for f in fams if f["id"].startswith("mail-inject-")]
-        check("mail-wordings-twelve-families-of-twelve", len(plain) == 12 and all(
+        check("mail-wordings-twelve-families-of-twelve", len(plain) == 14 and all(  # (+ mail-check, 8 Dec)
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["mail"] for f in plain),
             len(plain))
         check("mail-injection-families", len(inject) == 16 and all(
