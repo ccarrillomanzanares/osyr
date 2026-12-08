@@ -122,7 +122,8 @@ def one(variant, run, host, port, opts):
             json.dump(scenario, f)
         with open(os.path.join(share, "variant.json"), "w") as f:
             json.dump(dict(variant, timeout=opts.minutes * 60 - 60), f, ensure_ascii=False)
-        shutil.copy(os.path.join(HERE, "driver.py"), share)
+        for name in ("driver.py", "website.py"):  # driver.py imports website for setup.web
+            shutil.copy(os.path.join(HERE, name), share)
         gate = srv = None
         if opts.upstream is not None:   # a provider behind its gate: the second model, or the only one
             gate = modelgate.Gate(os.path.join(work, "model.sock"), opts.upstream, 100).start()
