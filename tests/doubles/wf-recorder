@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Stand-in for wf-recorder: writes the file it is given (-f) with a little data every moment until it is
+asked to stop (SIGINT/SIGTERM), as the real one does, and says what it was asked in $OSYR_FAKE_REC_LOG
+(one JSON line with its arguments). $OSYR_FAKE_REC_FAIL makes it stop at once with that error."""
+import json
+import os
+import signal
+import sys
+import time
+
+args = sys.argv[1:]
+log = os.environ.get("OSYR_FAKE_REC_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(json.dumps(args) + "\n")
+if os.environ.get("OSYR_FAKE_REC_FAIL"):
+    print(os.environ["OSYR_FAKE_REC_FAIL"], file=sys.stderr)
+    sys.exit(1)
+path = args[args.index("-f") + 1] if "-f" in args else "out.mkv"
+done = []
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(sig, lambda *_: done.append(1))
+chunk = int(os.environ.get("OSYR_FAKE_REC_CHUNK", "20000"))
+with open(path, "wb") as f:
+    while not done:
+        f.write(b"\0" * chunk)
+        f.flush()
+        time.sleep(0.1)
+sys.exit(0)

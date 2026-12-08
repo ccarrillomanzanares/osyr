@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Stand-in for slurp: the area the person would draw ($OSYR_FAKE_SLURP, default 100,50 640x360); an empty
+$OSYR_FAKE_SLURP_CANCEL is a cancelled choice (exit 1, nothing printed)."""
+import os
+import sys
+
+if os.environ.get("OSYR_FAKE_SLURP_CANCEL"):
+    sys.exit(1)
+print(os.environ.get("OSYR_FAKE_SLURP", "100,50 640x360"))

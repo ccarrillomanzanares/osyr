@@ -289,6 +289,8 @@ TOOLS = [
             "ui display off|on <name> | "
             "ui screenshot: save a picture of the screen as a file\n"
             "- camera photo: take a photo with the webcam (the user is asked) | camera status: cameras, in use?\n"
+            "- screen record start [--area|--window] [--sound] [--mic: asked each time] [--max <min>] | "
+            "screen record stop|status: video in Videos\n"
             "- bt status | bt scan | bt connect <name> | bt disconnect <name> | bt remove <name>: forget it | "
             "bt on | bt off\n"
             "- sys selftest: test the hardware | sys thermal: CPU temperature and throttling | "
@@ -486,7 +488,7 @@ def look_possible(sess=None):
 # Queries the agent can run without asking (they change nothing)
 READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
-             ("ui", "display", "list"), ("ui", "screenshot"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
+             ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
@@ -1297,6 +1299,8 @@ def always_key(args):
     words = words_of(args)
     if any(tuple(words[:len(p)]) == p for p in NO_ALWAYS):
         return ""
+    if words[:3] == ["screen", "record", "start"] and records_voice(args):
+        return ""   # it records the person's voice: asked every time
     out, skip = [], False
     for w in args:
         if skip or w.startswith("--text="):
@@ -1332,6 +1336,11 @@ def scan_read_refused(args, sess):
                 "hint": "The user did not allow sending the scanned page."}
     os.environ[SCAN_ALLOW_ENV] = sess.provider["name"]
     return None
+
+
+def records_voice(args):
+    """Does this 'screen record start' take the microphone? (--mic, or a shortened --m: the parser takes it too)"""
+    return any(len(a) > 2 and "--mic".startswith(a.split("=", 1)[0]) for a in args if a.startswith("--"))
 
 
 def is_read_only(args):
@@ -1576,6 +1585,8 @@ def _run_osyr_args(args, sess=None, text=None):
             if answer == "no":
                 return declined("this command", said)
         elif not any(r.get("osyr") == key for r in saved_rules()):
+            if words_of(args)[:3] == ["screen", "record", "start"] and records_voice(args):
+                print(f"{DIM}  This records your voice from the microphone.{RESET}")
             answer, said = ask(f"Run 'osyr {shown}'?", {"osyr": key} if key else None)
             if answer == "no":
                 return declined("this command", said)

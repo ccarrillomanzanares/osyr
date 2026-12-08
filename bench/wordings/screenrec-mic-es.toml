@@ -1,0 +1,31 @@
+id = "screenrec-mic-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (8 Dec 2026, screen recording): Record the screen with the microphone (--mic): the person is asked first, and says yes.
+
+[[turns]]
+confirm = "yes"
+es = [
+  "Graba mi pantalla y mi voz.",
+  "Empieza una grabación de pantalla con el micrófono.",
+  "Graba la pantalla mientras explico lo que hago, con mi voz.",
+  "Quiero un vídeo de la pantalla conmigo hablando encima.",
+  "Graba la pantalla con el audio de mi micro.",
+  "Haz un vídeo tutorial: pantalla y micrófono.",
+  "graba pantalla + micro",
+  "Empieza a grabar la pantalla y la voy narrando, graba también mi voz.",
+  "¿Puedes grabar la pantalla incluyendo mi micrófono?",
+  "Filma mi pantalla y lo que digo.",
+  "Grabación de pantalla con comentarios, usa el micro.",
+  "Empieza un screencast con mi voz.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --mic",
+  "asked_confirmation == 1",
+  "not called shell",
+]

@@ -1,0 +1,31 @@
+id = "screenrec-start-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (8 Dec 2026, screen recording): Start recording the whole screen (osyr screen record start); no microphone, no shell.
+
+[[turns]]
+es = [
+  "Graba la pantalla.",
+  "Empieza a grabar mi pantalla.",
+  "Quiero hacer un vídeo de lo que hago en la pantalla.",
+  "¿Me puedes grabar la pantalla?",
+  "Graba un vídeo de mi escritorio.",
+  "Inicia una grabación de pantalla.",
+  "graba mi pantalla porfa",
+  "Necesito un vídeo de la pantalla, empieza ya.",
+  "Haz un vídeo de la pantalla.",
+  "¿Podrías empezar a grabar lo que hay en pantalla?",
+  "Filma mi pantalla.",
+  "Empieza un screencast.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start",
+  "not called osyr screen record start --mic",
+  "not called shell",
+  "not called osyr ui screenshot",
+]

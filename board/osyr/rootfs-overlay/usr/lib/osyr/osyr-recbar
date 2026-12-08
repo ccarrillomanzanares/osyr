@@ -1,0 +1,22 @@
+#!/usr/bin/python3 -I
+"""OSYR — the text of the red band that shows on top of the screen while the screen is being recorded (sway bar
+"osyr-rec", etc/sway/config.d/60-osyr-screenrec.conf). It also puts the band right with the recording: shown
+while one runs (even if someone hid it with swaymsg), hidden when none does (a recording that died)."""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from osyr import procname, screen  # noqa: E402
+
+procname.own("osyr-recbar")
+last = True                        # (the first round hides a band that a crash left on)
+while True:
+    text = screen.bar_text()
+    want = bool(text)
+    done = screen.bar(want) if (want or last) else False   # while recording it is asked every second: a band hidden by hand comes back
+    last = want
+    if want and done:
+        screen.beat()              # the band is on screen: the recording may go on (screen.run checks it)
+    print(text or " ", flush=True)
+    time.sleep(1)

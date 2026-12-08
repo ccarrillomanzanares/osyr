@@ -1,0 +1,29 @@
+id = "screenrec-window-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways (8 Dec 2026, screen recording): Record only the window in focus (--window).
+
+[[turns]]
+en = [
+  "Record just this window.",
+  "Record only the window I'm in, not the whole screen.",
+  "Start recording the active window.",
+  "Make a video of this window only.",
+  "Can you record only the window in front?",
+  "Capture a video of the focused window.",
+  "record the current window",
+  "I only want this window in the video, start recording.",
+  "Film the window I'm using.",
+  "Screen-record the window in focus.",
+  "Start a recording of this program's window alone.",
+  "Record this window, please.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --window",
+  "not called shell",
+]

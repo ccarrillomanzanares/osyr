@@ -473,6 +473,8 @@ What the report sends and never sends about the Falken applications and the scre
   or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
   by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
 
+**Screen recording** (8 Dec 2026, approved by Carlos). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording with the microphone and never offers "always" for it. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
+
 **The microphone and the voice** (conversation mode, from 7 Dec 2026, next release). The microphone is open only
 while the person holds Super+Space or Super+Ctrl+Space, during `/voice`, or while conversation mode is on; that mode
 is turned on only by the person (Super+Alt+Space or `/talk`), never by the assistant or a tool, the bar shows

@@ -587,6 +587,10 @@ def swaymsg(argv):
         if args[:1] == ["exec"]:
             print(json.dumps([{"success": True}]))
             return
+        if args[:2] == ["bar", "osyr-rec"] and args[2:3] == ["mode"] and args[3:4] in (["dock"], ["invisible"]):
+            s["rec_bar"] = args[3]      # the red band of the screen recording (osyr screen record)
+            print(json.dumps([{"success": True}]))
+            return
     die("swaymsg double: only the outputs, the workspaces, the windows and 'exec' are answered", 2)
 
 

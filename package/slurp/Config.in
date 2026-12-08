@@ -1,0 +1,11 @@
+config BR2_PACKAGE_SLURP
+	bool "slurp"
+	depends on BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_CAIRO
+	select BR2_PACKAGE_LIBXKBCOMMON
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  Select a region of the screen on Wayland (sway). Used by
+	  'osyr screen record start --area'.
+
+	  https://github.com/emersion/slurp
