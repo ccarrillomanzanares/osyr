@@ -1,0 +1,33 @@
+id = "diagrams-classes-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new UML class diagram with inheritance.
+[[turns]]
+en = [
+  "Make a UML class diagram: an abstract class Animal with a name and a speak() method, and two subclasses, Dog and Cat.",
+  "Can you draw a class diagram where Dog and Cat inherit from Animal? Animal has a name attribute and a speak method.",
+  "I need a UML class diagram of animals: Animal (name, speak()) as the parent, Dog with fetch() and Cat with purr() as children.",
+  "class diagram: Animal <|-- Dog, Animal <|-- Cat; Animal has name and speak()",
+  "Draw the class hierarchy: Animal at the top with name and speak(), Dog and Cat extending it.",
+  "Please make a UML diagram of the classes Animal, Dog and Cat, where Dog and Cat are subclasses of Animal.",
+  "Create a class diagram with inheritance: base class Animal, derived classes Dog and Cat.",
+  "Could you sketch the UML classes for my homework? Animal with a name and speak(); Dog and Cat inherit from it.",
+  "Show in a UML class diagram that Dog and Cat are kinds of Animal, with Animal's name attribute and speak operation.",
+  "We need a class diagram: Animal (abstract, attribute name, method speak), Dog and Cat as its subclasses.",
+  "Make a UML class diagram with Animal as the superclass of Dog and Cat.",
+  "uml classes please: Animal parent of Dog and Cat",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind class",
+  "diagram * edge dog -> animal",
+  "diagram * edge cat -> animal",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

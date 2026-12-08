@@ -1,0 +1,38 @@
+id = "diagrams-backup-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a backup server added to an infrastructure diagram that exists, the database copied to it.
+[setup]
+diagrams = [
+  { title = "Web platform", description = "group DMZ [zone]\n  lb [load balancer]\n  web1 [web server]\n  web2 [web server]\nend\ngroup Data [zone]\n  db [database]\nend\nUsers [user] -> Internet [internet]: HTTPS 443\nInternet -> fw [firewall]: HTTPS 443\nfw -> lb: HTTPS 443\nlb -> web1\nlb -> web2\nweb1 -> db: TCP 5432\nweb2 -> db: TCP 5432", kind = "infrastructure", age_days = 3 },
+]
+
+[[turns]]
+en = [
+  "Add a backup server to the web platform diagram, with the database backed up to it every night.",
+  "In the web platform diagram, put a backup server that receives the database's backups.",
+  "The web platform diagram is missing the backups: add a backup server connected to the database.",
+  "add a backup server to web platform, db -> backup nightly",
+  "Can you add our new backup server to the web platform infrastructure diagram? The database replicates to it.",
+  "Please update the web platform diagram: there's now a backup server that the database copies to.",
+  "We bought a backup server. Put it in the web platform diagram, linked from the database.",
+  "Add a backup box to the web platform drawing, fed by the database.",
+  "In my web platform diagram, the database should also send its backups to a backup server. Add that.",
+  "Could you include a backup server in the web platform diagram, with an arrow from the database?",
+  "Web platform diagram: add the backup server, the database is backed up to it every night.",
+  "put a backup server in the web platform diagram connected to the db",
+]
+
+[expect]
+state = [
+  "diagram platform kind infrastructure",
+  "diagram platform shape backup tape_storage",
+  "diagram platform edge db -> backup",
+  "diagram platform has web1",
+]
+trajectory = [
+  "called osyr diagrams add",
+]

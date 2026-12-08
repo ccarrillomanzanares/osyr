@@ -827,7 +827,7 @@ def drawio_read(entry):
         return " ".join(html.unescape(re.sub(r"<[^>]+>", "", v)).split())
     parents = {c[0].get("parent") for c in cells.values()}
     title = (meta.get("falken_title") if meta is not None else None) or ""
-    boxes, arrows, places, styles = {}, [], {}, {}
+    boxes, arrows, places, styles, groups = {}, [], {}, {}, []
 
     def at(cid, depth=0):
         c = cells.get(cid)
@@ -838,8 +838,13 @@ def drawio_read(entry):
         if geo is None or c[0].get("vertex") != "1":
             return px, py
         return px + float(geo.get("x") or 0), py + float(geo.get("y") or 0)
+    edge_ids = {cid for cid, c in cells.items() if c[0].get("edge") == "1"}
     for cid, c in cells.items():
         cell, label = c[0], words(c[1])
+        # (a multiplicity or label child of a line, and the parts of a drawing — legend, frame, note, activation —
+        # are not boxes)
+        if cell.get("parent") in edge_ids or "falkenPart=" in (cell.get("style") or ""):
+            continue
         if cell.get("vertex") == "1" and label and cid not in parents and cid != "title":
             boxes[cid] = label
             x, y = at(cid)
@@ -847,6 +852,8 @@ def drawio_read(entry):
             w, h = (float(geo.get("width") or 0), float(geo.get("height") or 0)) if geo is not None else (0, 0)
             places[cid] = (x + w / 2, y + h / 2)
             styles[cid] = cell.get("style") or ""
+        elif cell.get("vertex") == "1" and label and cid in parents and cid != "title":
+            groups.append(label)
         elif cell.get("vertex") == "1" and cid == "title":
             title = title or label
         elif cell.get("edge") == "1":
@@ -854,7 +861,7 @@ def drawio_read(entry):
     if not title and root.find("diagram") is not None:
         title = root.find("diagram").get("name") or ""
     return (title, drawn_kind(boxes, arrows, places, styles, cells), drawn_direction(arrows, places),
-            boxes, arrows)
+            boxes, arrows, styles, groups)
 
 
 def drawn_direction(arrows, places):
@@ -876,11 +883,30 @@ def drawn_direction(arrows, places):
 
 
 def drawn_kind(boxes, arrows, places, styles, cells):
-    """What the drawing is, from its cells (not the file's own word): lifelines a sequence; a box with arrows to
-    three or more boxes on both sides of it, across and up and down, a mind map; one parent each, all below it, a
-    tree; boxes in groups a network; rounded cards along a line a timeline; a rhombus a flowchart; else a graph."""
+    """What the drawing is, from its cells (not the file's own word). The kinds with draw.io's own shapes first:
+    C4's data or shapes C4; network stencils (mxgraph.networks, aws4, azure2) infrastructure; a box split in
+    compartments (<hr>) a class diagram; actors (not lifelines) with ellipses use cases; UML's module or cube
+    components; start and end states with swimlanes, fork bars or decisions an activity, without them states. Then:
+    lifelines a sequence; a box with arrows to three or more boxes on both sides of it, across and up and down, a
+    mind map; one parent each, all below it, a tree; boxes in groups a network; rounded cards along a line a
+    timeline; a rhombus a flowchart; else a graph."""
+    every = [c[0].get("style") or "" for c in cells.values() if c[0].get("vertex") == "1"]
+    if any(len(c) == 3 and c[2].get("c4Type") for c in cells.values()) or any("mxgraph.c4." in st for st in every):
+        return "c4"
+    if any(k in st for st in every for k in ("mxgraph.networks.", "mxgraph.aws4.", "img/lib/azure2/")):
+        return "infrastructure"
+    if any(c[0].get("vertex") == "1" and "<hr" in (c[1] or "") for c in cells.values()):
+        return "class"
     if any("umlLifeline" in st for st in styles.values()):
         return "sequence"
+    if any("shape=umlActor" in st for st in every) and any(st.startswith("ellipse") for st in every):
+        return "usecase"
+    if any("shape=module" in st or "shape=cube" in st for st in every):
+        return "component"
+    if any("shape=startState" in st or "shape=endState" in st for st in every):
+        if any("swimlane" in st or "shape=line" in st or "rhombus" in st for st in every):
+            return "activity"
+        return "state"
     kids = {}
     for s, t, _ in arrows:
         if s in places and t in places:
@@ -905,6 +931,10 @@ def drawn_kind(boxes, arrows, places, styles, cells):
     return "graph"
 
 
+KINDS = ("flowchart", "tree", "mindmap", "sequence", "network", "timeline", "graph", "infrastructure", "c4", "class",
+         "usecase", "state", "activity", "component")
+
+
 def diagram_state(run, line):
     """Diagrams: the .drawio files in ~/Documents (not .versions nor .trash), named by words of their title or of
     their file's name ('a|b' for either), any case and accents:
@@ -913,8 +943,12 @@ def diagram_state(run, line):
       diagram <name> has <words>            some box has every word ('a|b' for either)
       diagram <name> lacks <words>          no box has them all
       diagram <name> edge <a> -> <b>        an arrow goes from a box with the words a to one with the words b
-      diagram <name> kind <kind>            flowchart, tree, mindmap, sequence, network, timeline, graph (seen
+      diagram <name> kind <kind>            flowchart, tree, mindmap, sequence, network, timeline, graph,
+                                            infrastructure, c4, class, usecase, state, activity, component (seen
                                             in the drawing: drawn_kind)
+      diagram <name> group <words>          a group (zone, boundary, lane) is named with the words
+      diagram <name> shape <words> <part>   a box with the words is drawn with that part in its draw.io style
+                                            (a stencil's name: 'shape * firewall', 'shape db cylinder'; '*' any box)
       diagram <name> direction <dir>        down, right, up, left: where most arrows point in the drawing
       no diagram <name>                     there is none by that name"""
     found = {}
@@ -932,7 +966,7 @@ def diagram_state(run, line):
         return all(any(t in fold(text) for t in alternatives(w)) for w in want.split())
     if line.startswith("no diagram "):
         return not named_(line[len("no diagram "):])
-    m = re.fullmatch(r"diagram (.+?) (exists|boxes|has|lacks|edge|kind|direction)(?: (.+))?", line)
+    m = re.fullmatch(r"diagram (.+?) (exists|boxes|has|lacks|edge|kind|direction|shape|group)(?: (.+))?", line)
     if not m:
         raise BadAssertion(f"state: {line}")
     name, what, rest = m.group(1), m.group(2), (m.group(3) or "").strip()
@@ -953,8 +987,14 @@ def diagram_state(run, line):
         a, b = (x.strip() for x in rest.split(" -> ", 1))
         return any(any(s in d[3] and t in d[3] and has(d[3][s], a) and has(d[3][t], b) for s, t, _ in d[4])
                    for d in ds)
-    if what == "kind" and rest in ("flowchart", "tree", "mindmap", "sequence", "network", "timeline", "graph"):
+    if what == "kind" and rest in KINDS:
         return any(d[1] == rest for d in ds)
+    if what == "group" and rest:
+        return any(any(has(g, rest) for g in d[6]) for d in ds)
+    if what == "shape" and len(rest.split()) >= 2:
+        want, part = rest.rsplit(" ", 1)
+        return any(any((want == "*" or has(b, want)) and part.lower() in d[5].get(cid, "").lower() for cid, b in d[3].items())
+                   for d in ds)
     if what == "direction" and rest in ("down", "right", "up", "left"):
         return any(d[2] == rest for d in ds)
     raise BadAssertion(f"state: {line}")

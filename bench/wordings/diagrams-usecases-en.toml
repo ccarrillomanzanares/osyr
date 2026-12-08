@@ -1,0 +1,34 @@
+id = "diagrams-usecases-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new UML use case diagram.
+[[turns]]
+en = [
+  "Make a use case diagram for the library system: a member can borrow a book, return a book and search the catalogue; a librarian can add books.",
+  "Can you draw a UML use case diagram of the library? Actors Member and Librarian; use cases Borrow book, Return book, Search catalogue, Add book.",
+  "I need the use cases of our library app in UML: the member borrows, returns and searches, the librarian adds new books.",
+  "use case diagram: Member -> (Borrow book), (Return book), (Search catalogue); Librarian -> (Add book)",
+  "Draw a use case diagram showing what members and librarians do with the library system.",
+  "Please make a UML use case diagram for the library: borrow, return and search for members, add books for librarians.",
+  "Create the use case diagram of the library system with two actors, the member and the librarian.",
+  "Could you sketch the library's use cases? Members borrow and return books and search the catalogue; librarians add books.",
+  "Show the use cases of the library system in a diagram: Borrow book, Return book, Search catalogue (member), Add book (librarian).",
+  "We need a UML use case diagram for the library system with its actors and use cases.",
+  "Make a use case diagram: member borrows a book, member returns a book, librarian adds a book.",
+  "use cases of the library please: member borrow/return/search, librarian add book",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind usecase",
+  "diagram * shape member umlActor",
+  "diagram * shape librarian umlActor",
+  "diagram * shape borrow ellipse",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

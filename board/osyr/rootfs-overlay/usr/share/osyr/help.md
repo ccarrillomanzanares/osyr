@@ -227,6 +227,14 @@ The assistant draws diagrams from what you say: flowcharts, org charts, mind map
 - "add a step after packing: print the label", "rename Marketing to Sales", "take out the supplier step", "make the red box green", "make it horizontal"
 - "show me the diagram" (a picture on the screen), "save it as PDF", "I need it as a PNG"
 
+**Infrastructure, C4 and UML.** Say what each thing is and it gets its own picture: servers, virtual machines, containers, databases, storage, load balancers, firewalls, routers, switches, the internet, users, PCs, phones, DNS, mail, web servers, queues, caches, backups and VPNs, in zones that can sit inside each other (a DMZ, a VPC inside a region). Lines carry their protocol and port ("HTTPS 443"); VPN and replication links are dashed. Architecture is also drawn the C4 way (context, containers with their technology, components, with a legend) and as UML: class diagrams (attributes, methods, inheritance, composition), use cases, state machines, activity diagrams with swimlanes, components and deployment, and sequence diagrams with alt/loop frames and notes. Words in English or Spanish both work, and so do PlantUML and Mermaid text.
+
+- "draw our web app: internet, a firewall, a DMZ with two web servers, then the app server and the database", "draw the office network", "add a backup server for the database"
+- "a C4 context diagram of the banking system", "the containers of the shop, with React, Java and PostgreSQL"
+- "a class diagram where Dog and Cat inherit from Animal", "the use cases of the library", "the states of an order", "an activity diagram with lanes for the customer, the shop and the warehouse"
+
+In the `.drawio` file these use draw.io's own shapes (its network, AWS and Azure icons when you name that cloud, C4 and UML), so they look right when opened there.
+
 **Where they go.** In the `Documents` folder of your home, as `.drawio` files: draw.io (diagrams.net) opens them, so you can retouch one there by hand, and the assistant keeps working on it afterwards, changing only what you ask and keeping what you moved or coloured. Each change keeps the version before it in `Documents/.versions`, and "undo that" takes it back; a deleted diagram goes to `Documents/.trash`, after you say yes.
 
 **Pictures, PNG, SVG and PDF** are drawn by the application itself, with no other program and no network: the copy is a new file beside the diagram.

@@ -1,0 +1,34 @@
+id = "diagrams-activity-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de actividad UML nuevo, con calles.
+[[turns]]
+es = [
+  "Haz un diagrama de actividad con calles de una compra: el cliente hace el pedido, la tienda comprueba el pago, si está bien el almacén lo empaqueta y lo envía, si no la tienda lo cancela.",
+  "¿Puedes dibujar un diagrama de actividad UML con tres calles (Cliente, Tienda, Almacén) del proceso de pedido?",
+  "Necesito un diagrama de actividad por calles: el Cliente hace el pedido; la Tienda comprueba el pago; el Almacén empaqueta y envía.",
+  "diagrama de actividad con calles: |Cliente| hacer pedido |Tienda| comprobar pago, ¿pagado? |Almacén| empaquetar, enviar",
+  "Dibuja el proceso de pedido como diagrama de actividad UML, con una calle para el cliente, otra para la tienda y otra para el almacén.",
+  "Haz un diagrama de actividad de la compra con calles para el cliente, la tienda y el almacén, y una decisión sobre el pago, por favor.",
+  "Crea un diagrama de actividad con calles: el cliente pide, la tienda valida el pago, el almacén empaqueta y envía.",
+  "¿Me esbozas el flujo de compra como diagrama de actividad con una calle por departamento (Cliente, Tienda, Almacén)?",
+  "Muestra en un diagrama de actividad con calles quién hace qué cuando llega un pedido: el cliente, la tienda y el almacén.",
+  "Necesitamos un diagrama de actividad UML con calles para Cliente, Tienda y Almacén de nuestro flujo de pedidos.",
+  "Haz un diagrama de actividad con calles: hacer pedido (Cliente), comprobar pago (Tienda), empaquetar y enviar (Almacén).",
+  "diagrama de actividad por calles del pedido porfa: cliente, tienda, almacén",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind activity",
+  "diagram * has pedido",
+  "diagram * has pago",
+  "diagram * has env",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

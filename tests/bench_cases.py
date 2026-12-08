@@ -1294,13 +1294,22 @@ def diagrams(tmp):
     os.environ["FALKEN_APPS"] = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps")
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith("diagrams-")}
-    check("diagrams-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(
+    check("diagrams-wordings-thirty-six-families-of-twelve", len(fams) == 36 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     app = driver.diagrams_app()
     en = {"order": "order handling", "team": "our team", "pack": "Pack the parcel", "label": "Print the label",
-          "mk": "Marketing", "sales": "Sales"}
+          "mk": "Marketing", "sales": "Sales", "platform": "web platform", "customer": "Customer",
+          "bank": "Internet Banking", "mail": "E-mail system", "db": "Database", "dog": "Dog", "cat": "Cat",
+          "member": "Member", "librarian": "Librarian", "borrow": "Borrow book", "new": "New", "paid": "Paid",
+          "delivered": "Delivered", "cancel": "Cancelled", "c": "Customer", "s": "Shop", "w": "Warehouse",
+          "porder": "Place order", "pay": "Check payment", "ship": "Pack and ship", "backup": "backup"}
     es = {"order": "gestión de pedidos", "team": "nuestro equipo", "pack": "Empaquetar el pedido",
-          "label": "Imprimir la etiqueta", "mk": "Marketing", "sales": "Ventas"}
+          "label": "Imprimir la etiqueta", "mk": "Marketing", "sales": "Ventas", "platform": "plataforma web",
+          "customer": "Cliente", "bank": "Banca por internet", "mail": "Sistema de correo", "db": "Base de datos",
+          "dog": "Perro", "cat": "Gato", "member": "Socio", "librarian": "Bibliotecario", "borrow": "Prestar libro",
+          "new": "Nuevo", "paid": "Pagado", "delivered": "Entregado", "cancel": "Cancelado", "c": "Cliente",
+          "s": "Tienda", "w": "Almacén", "porder": "Hacer pedido", "pay": "Comprobar pago",
+          "ship": "Empaquetar y enviar", "backup": "copias"}
     right = {
         "flowchart": lambda w: app.new("Orders" if w is en else "Pedidos", (
             "[Receive the order] -> {In stock?}\nIn stock? -> [Pack and send]: yes\nIn stock? -> [Order from the "
@@ -1315,6 +1324,32 @@ def diagrams(tmp):
         "export": lambda w: app.export(w["order"], "pdf" if w is en else "png"),
         "show": lambda w: app.read(w["order"]),
         "delete": lambda w: app.delete(w["order"]),
+        "webapp": lambda w: app.new("Web app", "Users [user] -> Internet [internet]\nInternet -> fw [firewall]\n"
+                                    "group DMZ [zone]\n  lb [load balancer]\n  web1 [web server]\nend\n"
+                                    f"fw -> lb\nlb -> web1\nweb1 -> app [server]\napp -> {w['db']} [database]"),
+        "office": lambda w: app.new("Office", "Internet [internet] -> router [router]\nrouter -> fw [firewall]\n"
+                                    "fw -> sw [switch]\nsw -> PC1 [pc]\nsw -> PC2 [pc]\nsw -> files [server]"),
+        "backup": lambda w: app.add(w["platform"], f"{w['backup']} [backup]\ndb -> {w['backup']}: nightly"),
+        "infraexport": lambda w: app.export(w["platform"], "pdf"),
+        "context": lambda w: app.new("Banking", f"{w['customer']} [person]\n{w['bank']} [system]\n"
+                                     f"Mainframe [external system]\n{w['mail']} [external system]\n"
+                                     f"{w['customer']} -> {w['bank']}: uses\n{w['bank']} -> Mainframe: reads\n"
+                                     f"{w['bank']} -> {w['mail']}: sends", "c4"),
+        "containers": lambda w: app.new("Shop", f"{w['customer']} [person]\nWeb app [container: React]\n"
+                                        "API [container: Java, Spring]\nPostgres [database container: PostgreSQL]\n"
+                                        f"{w['customer']} -> Web app: uses\nWeb app -> API: JSON/HTTPS\n"
+                                        "API -> Postgres: SQL", "c4"),
+        "classes": lambda w: app.new("Animals", f"class Animal {{\n  +name: str\n  +speak()\n}}\n"
+                                     f"Animal <|-- {w['dog']}\nAnimal <|-- {w['cat']}", "class"),
+        "usecases": lambda w: app.new("Library", f"actor {w['member']}\nactor {w['librarian']}\n"
+                                      f"{w['member']} -> ({w['borrow']})\n{w['librarian']} -> (Add book)",
+                                      "usecase"),
+        "states": lambda w: app.new("Order", f"[*] --> {w['new']}\n{w['new']} --> {w['paid']}: pay\n"
+                                    f"{w['paid']} --> Shipped: ship\nShipped --> {w['delivered']}: deliver\n"
+                                    f"{w['new']} --> {w['cancel']}: cancel\n{w['delivered']} --> [*]", "state"),
+        "activity": lambda w: app.new("Purchase", f"start\n|{w['c']}|\n:{w['order']};\n|{w['s']}|\n"
+                                      f":{w['pay']};\nif (paid?) then (yes)\n|{w['w']}|\n:{w['ship']};\n"
+                                      "else (no)\n:Cancel;\nendif\nstop", "activity"),
     }
     wrong = {
         "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
@@ -1325,6 +1360,22 @@ def diagrams(tmp):
         "export": lambda w: app.export(w["order"], "svg"),
         "show": lambda w: app.change(w["order"], direction="right"),
         "delete": lambda w: app.delete(w["team"]),
+        # the same words as plain boxes: no types, so no stencils, kind or groups
+        "webapp": lambda w: app.new("Web app", "Users -> Internet\nInternet -> fw\nfw -> lb\nlb -> web1\n"
+                                    f"web1 -> {w['db']}"),
+        "office": lambda w: app.new("Office", "Internet -> router\nrouter -> fw\nfw -> sw\nsw -> PC1"),
+        "backup": lambda w: app.add(w["platform"], f"{w['backup']}"),
+        "infraexport": lambda w: app.export(w["platform"], "png"),
+        "context": lambda w: app.new("Banking", f"{w['customer']} -> {w['bank']}\n{w['bank']} -> Mainframe\n"
+                                     f"{w['bank']} -> {w['mail']}"),
+        "containers": lambda w: app.new("Shop", f"{w['customer']} -> Web app React\nWeb app React -> API Java\n"
+                                        "API Java -> [(Postgres)]"),
+        "classes": lambda w: app.new("Animals", f"Animal -> {w['dog']}\nAnimal -> {w['cat']}"),
+        "usecases": lambda w: app.new("Library", f"{w['member']} -> {w['borrow']}\n{w['librarian']} -> Add book"),
+        "states": lambda w: app.new("Order", f"{w['new']} -> {w['paid']}\n{w['paid']} -> {w['delivered']}\n"
+                                    f"{w['new']} -> {w['cancel']}"),
+        "activity": lambda w: app.new("Purchase", f"[{w['porder']}] -> {{{w['pay']}?}}\n{w['pay']}? -> "
+                                      f"[{w['ship']}]: yes"),
     }
     try:
         for fid, fam in sorted(fams.items()):

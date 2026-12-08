@@ -1021,9 +1021,11 @@ The first release of a review of the whole tree, file by file (404 tracked files
   sequence diagrams, networks and timelines as `.drawio` in `~/Documents`, made from a short description the model
   writes and laid out here (layered, tidy trees, radial, lifelines); changes go back to the description kept in the
   file, or are made in place when the file was edited in draw.io; PNG, SVG and PDF with no other program (DejaVu
-  outlines). Tests: 36 in Falken, `tests/diagrams_cases.py` (18), `tests/bench_cases.py` (the `diagram` checks),
-  `tests/falken_cases.py` (ten applications), and sixteen wordings families in es and en (192 conversations). Not yet
-  measured with a model.
+  outlines; the PDF through the shared `falken.pdf` since the office-render merge). Infrastructure, C4 and UML kinds
+  added the same day, with draw.io's own stencils (names checked against its sources). Tests: 65 in Falken,
+  `tests/diagrams_cases.py` (18), `tests/bench_cases.py` (the `diagram` checks, with `kind`, `group` and `shape`),
+  `tests/falken_cases.py` (ten applications), and thirty-six wordings families in es and en (432 conversations).
+  Not yet measured with a model.
 
 ## The office draws for itself (8 Dec 2026)
 

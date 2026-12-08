@@ -1,0 +1,35 @@
+id = "diagrams-context-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de contexto C4 nuevo.
+[[turns]]
+es = [
+  "Haz un diagrama de contexto C4 de nuestro sistema de banca online: los clientes lo usan y él usa el sistema bancario del mainframe y el sistema de correo.",
+  "¿Puedes dibujar un diagrama de contexto (C4) del sistema de banca por internet? Un cliente, el propio sistema y dos sistemas externos: el mainframe y el correo.",
+  "Necesito un diagrama C4 de nivel 1: un cliente del banco usa el sistema de banca por internet, que saca las cuentas del mainframe y manda correos por el sistema de correo.",
+  "contexto c4: cliente -> sistema de banca por internet -> mainframe, sistema de correo",
+  "Dibuja el contexto de nuestro sistema de banca por internet en C4: quién lo usa y con qué otros sistemas habla (mainframe, correo).",
+  "Haz un diagrama de contexto de sistema C4, por favor: persona 'Cliente', sistema 'Banca por internet', sistemas externos 'Mainframe' y 'Correo'.",
+  "Crea un diagrama de contexto, estilo C4, del sistema de banca por internet con su cliente y el mainframe y el correo alrededor.",
+  "¿Me haces el diagrama del sistema de banca por internet al nivel de contexto de C4? Clientes, el sistema bancario del mainframe y el sistema de correo.",
+  "Esboza una vista de contexto C4: los clientes particulares usan el sistema de banca por internet, que usa el mainframe y el sistema de correo.",
+  "Necesitamos el diagrama de contexto C4 del sistema de banca por internet, con el cliente y los dos sistemas externos.",
+  "Haz un diagrama de contexto de sistema en notación C4 para la banca por internet: cliente, sistema bancario del mainframe y sistema de correo.",
+  "contexto c4 del sistema de banca por internet porfa, con cliente, mainframe y correo",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind c4",
+  "diagram * shape cliente person",
+  "diagram * has banca",
+  "diagram * has mainframe",
+  "diagram * has correo|mail",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

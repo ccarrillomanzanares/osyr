@@ -184,9 +184,12 @@ says, with no mouse editor; `.drawio` files so draw.io opens and retouches them.
 model's tools `diagrams_find`…), a short description language for the model (one box or arrow per line, no
 coordinates; Mermaid's is read too), layouts in pure Python for seven kinds, uncompressed mxGraph XML with the
 description inside so changes go back to it, files changed in draw.io changed in place, and PNG, SVG and PDF drawn
-with the standard library (the PDF writer is minimal and moves to office-render's shared one when that is merged).
+with the standard library (since the office-render merge, the PDF through the shared `falken.pdf`, words as text).
+Infrastructure (twenty typed icons, nested zones, protocol labels), C4 (context, container, component) and UML
+(class, use case, state, activity with swimlanes, component, deployment, richer sequences), with draw.io's own
+stencils in the file.
 In OSYR: synced, its section in the help, `tests/diagrams_cases.py`, `appsdiag` counts, `setup.diagrams` and the
-`diagram ...` checks in the benchmark, and sixteen wordings families (`diagrams-*`, es and en). **Not verified
+`diagram ...` checks in the benchmark, and thirty-six wordings families (`diagrams-*`, es and en). **Not verified
 yet:** the families on the 4B and the Qwen4, the picture in a real session's window, and a file round trip
 through the real draw.io.
 

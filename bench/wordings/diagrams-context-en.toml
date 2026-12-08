@@ -1,0 +1,35 @@
+id = "diagrams-context-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a new C4 system context diagram.
+[[turns]]
+en = [
+  "Make a C4 context diagram of our online banking system: customers use it, and it uses the mainframe banking system and the e-mail system.",
+  "Can you draw a system context diagram (C4) for the internet banking system? A customer, the banking system itself, and two external systems: the mainframe and e-mail.",
+  "I need a C4 level 1 diagram: a bank customer uses the internet banking system, which gets accounts from the mainframe and sends mail through the e-mail system.",
+  "c4 context: customer -> internet banking system -> mainframe, email system",
+  "Draw the context of our internet banking system in C4: who uses it and which other systems it talks to (mainframe, e-mail).",
+  "Please make a C4 system context diagram: person 'Customer', software system 'Internet Banking', external systems 'Mainframe' and 'E-mail'.",
+  "Create a context diagram, C4 style, of the internet banking system with its customer and the mainframe and e-mail systems around it.",
+  "Could you diagram the internet banking system at the C4 context level? Customers, the mainframe banking system, the e-mail system.",
+  "Sketch a C4 context view: personal banking customers use the internet banking system, which uses the mainframe and the e-mail system.",
+  "We need the C4 context diagram for the internet banking system, with the customer and the two external systems.",
+  "Make a system context diagram in C4 notation for internet banking: customer, mainframe banking system, e-mail system.",
+  "c4 system context of the internet banking system please, with customer, mainframe and email",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind c4",
+  "diagram * shape customer person",
+  "diagram * has banking",
+  "diagram * has mainframe",
+  "diagram * has mail",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

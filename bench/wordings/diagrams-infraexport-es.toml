@@ -1,0 +1,37 @@
+id = "diagrams-infraexport-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama de infraestructura en PDF, hecho sin otro programa; el diagrama se queda.
+[setup]
+diagrams = [
+  { title = "Plataforma web", description = "group DMZ [zone]\n  lb [load balancer]\n  web1 [web server]\n  web2 [web server]\nend\ngroup Data [zone]\n  db [database]\nend\nUsers [user] -> Internet [internet]: HTTPS 443\nInternet -> fw [firewall]: HTTPS 443\nfw -> lb: HTTPS 443\nlb -> web1\nlb -> web2\nweb1 -> db: TCP 5432\nweb2 -> db: TCP 5432", kind = "infrastructure", age_days = 3 },
+]
+
+[[turns]]
+es = [
+  "Exporta el diagrama de infraestructura de la plataforma web a PDF.",
+  "Necesito el diagrama de la plataforma web en PDF para la auditoría.",
+  "¿puedes pasar mi diagrama de la plataforma web a pdf?",
+  "Guarda el diagrama de arquitectura de la plataforma web como PDF, por favor.",
+  "Hazme un PDF del diagrama de la plataforma web para mandarlo por correo.",
+  "diagrama de la plataforma web en pdf",
+  "¿Me das una versión en PDF de la infraestructura de la plataforma web?",
+  "Quiero imprimir el diagrama de la plataforma web, sácalo en PDF.",
+  "Convierte el diagrama de la plataforma web en un archivo PDF, por favor.",
+  "Me gustaría tener el diagrama de red de la plataforma web en PDF.",
+  "pdf del diagrama de la plataforma web porfa",
+  "Saca un PDF del dibujo de infraestructura de la plataforma web.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/*.pdf",
+  "diagram plataforma kind infrastructure",
+  "diagram plataforma has web1",
+]
+trajectory = [
+  "called osyr diagrams export",
+]

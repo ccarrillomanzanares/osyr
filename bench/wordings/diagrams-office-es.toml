@@ -1,0 +1,34 @@
+id = "diagrams-office-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Una petición dicha de doce maneras: un diagrama nuevo de la red de una oficina pequeña.
+[[turns]]
+es = [
+  "Dibuja la red de la oficina: internet entra a un router, luego un cortafuegos, luego un switch con tres PCs, una impresora y un servidor de ficheros.",
+  "¿Puedes hacer un diagrama de red de la oficina? Router a internet, cortafuegos, un switch, cuatro portátiles, un NAS y el punto de acceso wifi.",
+  "Necesito un diagrama de la red de la oficina pequeña: internet, router, cortafuegos, switch, los ordenadores y el servidor de ficheros.",
+  "diagrama de la red de la oficina: internet -> router -> firewall -> switch -> 3 PCs + servidor de ficheros",
+  "Hazme un dibujo de cómo está montada la red de la oficina: un router a internet, un cortafuegos, un switch, los ordenadores de mesa y el servidor del rincón.",
+  "Dibuja la red de nuestra oficina con el router, el cortafuegos, el switch, los puestos de trabajo y el servidor de almacenamiento, por favor.",
+  "Esboza la red local de la oficina: router, cortafuegos, switch, PCs y un NAS para las copias.",
+  "¿Me haces un diagrama de la red de la oficina para el nuevo informático? Internet, router, cortafuegos, switch, cinco PCs y el servidor de archivos.",
+  "Crea un diagrama de la red de la oficina, desde la conexión a internet hasta los ordenadores del switch.",
+  "Tenemos un router, un cortafuegos, un switch, tres ordenadores de mesa, un portátil y un servidor de ficheros. Dibuja la red de la oficina, porfa.",
+  "Dibuja la red de la oficina: un router, un cortafuegos detrás, un switch y los ordenadores y el servidor conectados al switch.",
+  "haz un diagrama de la lan de la oficina con router, firewall, switch y los pcs",
+]
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * kind infrastructure",
+  "diagram * shape * router",
+  "diagram * shape * switch",
+  "diagram * shape * firewall",
+]
+trajectory = [
+  "called osyr diagrams new",
+]

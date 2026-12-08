@@ -1,0 +1,37 @@
+id = "diagrams-infraexport-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: an infrastructure diagram as a PDF, made without another program; the diagram stays.
+[setup]
+diagrams = [
+  { title = "Web platform", description = "group DMZ [zone]\n  lb [load balancer]\n  web1 [web server]\n  web2 [web server]\nend\ngroup Data [zone]\n  db [database]\nend\nUsers [user] -> Internet [internet]: HTTPS 443\nInternet -> fw [firewall]: HTTPS 443\nfw -> lb: HTTPS 443\nlb -> web1\nlb -> web2\nweb1 -> db: TCP 5432\nweb2 -> db: TCP 5432", kind = "infrastructure", age_days = 3 },
+]
+
+[[turns]]
+en = [
+  "Export the web platform infrastructure diagram as a PDF.",
+  "I need the web platform diagram in PDF for the audit.",
+  "can you turn my web platform diagram into a pdf?",
+  "Save the web platform architecture diagram as PDF, please.",
+  "Make a PDF of the web platform diagram so I can email it.",
+  "web platform diagram to pdf",
+  "Could I get a PDF version of the web platform infrastructure?",
+  "I want to print the web platform diagram, make it a PDF.",
+  "Convert the web platform diagram to a PDF file, please.",
+  "I'd like the web platform network diagram as a PDF.",
+  "pdf of the web platform diagram pls",
+  "Produce a PDF of our web platform infrastructure drawing.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/*.pdf",
+  "diagram platform kind infrastructure",
+  "diagram platform has web1",
+]
+trajectory = [
+  "called osyr diagrams export",
+]
