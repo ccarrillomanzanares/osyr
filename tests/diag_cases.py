@@ -101,7 +101,9 @@ def logs_cases():
               f"{where} names {name}: put it in SENT_LOGS or NEVER_SENT_LOGS of osyr-diag "
               f"(and a name with .old as well, if the log rotates)")
     # A name built in code ('.log' on its own) cannot be seen above: it needs a look by a person
-    known = {"usr/lib/osyr/osyr/files.py"}   # the list of text file extensions
+    known = {"usr/lib/osyr/osyr/files.py",   # the list of text file extensions
+             "usr/lib/falken/apps/weather/weather_net.py",   # Weather and Maps: log + ".log" (weather, maps: both in NEVER_SENT_LOGS)
+             "usr/lib/osyr/osyr/appsdiag.py"}   # places_steps / news_steps: the log name given by the caller
     for base, _, files in os.walk(OVERLAY):
         for f in files:
             path = os.path.join(base, f)

@@ -1139,6 +1139,15 @@ The first release of a review of the whole tree, file by file (404 tracked files
   a wrong one fails it), `tests/falken_cases.py` (thirteen applications). Twenty-two wordings families (`weather-*`: rain,
   week, now, sethome, morning, nohome; `maps-*`: where, walk, car, bike, private; es and en, 12 wordings each),
   `setup.weather` / `setup.maps` in the driver and `weather ...`, `places ...` checks in `verify.py`, not yet run on a model.
+- **After an independent review (8 Dec)**: every call has an overall deadline (Weather 12 s, Maps 20 s) carried through
+  each fetch, the rate wait and its lock; the name look-up, which has no limit of its own, runs in a thread that is
+  left behind. The weather line of the news briefing runs in parallel with the feeds, is cut after 5 s, and a prepared
+  briefing's own line is reused. Weekday names and "weekend" (es and en) are accepted; the locale and time zone are News'
+  (`news_net.locale()`, `/etc/localtime` counts) and the line speaks the language of the news settings; GB distances in
+  miles; Maps opens only https on www.openstreetmap.org; odd answers (non-list results, None values) are skipped;
+  the traces are in `NEVER_SENT_LOGS` of `osyr-diag`. Prompt cost (characters, the `one` form of the tools):
+  +5,122 before the cut, +3,430 after, against v0.46.0's 61,693 (the `each` form: +5,625 and +4,265); not measured in
+  tokens (the tokenizer of the running server needs its key).
 - **Not done**: IP geolocation (only if the person asks; no service chosen), a map picture inside OSYR, routes with
   steps (only distance and time), alerts of rain. The image was not built.
 
