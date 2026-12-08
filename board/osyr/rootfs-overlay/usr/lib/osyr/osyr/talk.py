@@ -51,12 +51,16 @@ FRAME = RATE * FRAME_MS // 1000        # samples per frame
 FRAME_BYTES = FRAME * 2                # 16-bit mono
 END_MS = 700        # silence that ends an utterance
 PRE_MS = 300        # audio kept from before the start (the first syllable starts quietly)
-MAX_S = 30          # an utterance longer than this is cut and transcribed
+MAX_S = 20          # an utterance longer than this is cut (at a pause) and transcribed: 30 s took 42 s to
+                    # understand on an AMD A8 laptop (diag report of 8 Dec 2026)
 IDLE_S = 300        # conversation mode goes off after five minutes without speech
 CUE_AFTER = 2.5     # seconds a tool runs before "one moment" is said
 ECHO_S = 6.0        # an utterance that repeats what the assistant said this recently is its own echo
 ECHO_LIKE = 0.75    # (the share of the heard words found, in order, in what it said)
 STALL_S = 5.0       # the microphone gives nothing for this long while it is read: it stopped
+BARGE_MS = 400      # voiced speech over the answer that stops it (a start alone is not enough: a noise)
+ECHO_TAIL_S = 0.5   # after the voice stops, the room still has it (the player's buffer, the echo)
+UNCLEAR_EVERY_S = 20.0  # "I didn't catch that" is said at most this often
 TICK_S = 1.0        # how often the watchdog looks (the idle time, a stalled microphone, the echo canceller)
 WHISPER_SERVER = "/opt/whisper/bin/whisper-server"
 AEC_LIB = "/usr/lib/spa-0.2/aec/libspa-aec-webrtc.so"
@@ -66,9 +70,11 @@ AEC_SOURCE, AEC_SINK = "osyr-talk-source", "osyr-talk-sink"
 # What is said aloud in the conversation's language (Spanish, else English)
 WORDS = {
     "es": {"cue": "Un momento.", "confirm": "Para confirmar, escribe s y pulsa Intro.",
-           "on": "Te escucho.", "off": "Conversación terminada.", "idle": "Cinco minutos sin hablar: dejo de escuchar."},
+           "on": "Te escucho.", "off": "Conversación terminada.", "idle": "Cinco minutos sin hablar: dejo de escuchar.",
+           "unclear": "No te he entendido."},
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
-           "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening."},
+           "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening.",
+           "unclear": "I didn't catch that."},
 }
 
 
@@ -89,6 +95,19 @@ def echo_of(heard, said):
     flat = [w for x in s for w in x]
     m = difflib.SequenceMatcher(None, h, flat, autojunk=False)
     return sum(b.size for b in m.get_matching_blocks()) / len(h) >= ECHO_LIKE
+
+
+SHORT_WORDS = {"sí", "si", "no", "ok", "ya", "yes"}
+
+
+def meaningful(text):
+    """Is a transcription something a person said to the assistant? Not one or two letters (whisper on
+    30 s of noise gave "a" and "I", and the model was asked them: diag report of 8 Dec 2026), unless
+    it is a whole short word that answers something (sí, no, ok)."""
+    letters = re.sub(r"[\W_]", "", text or "")
+    if len(letters) >= 3:
+        return True
+    return bool(letters) and " ".join(_norm_words(text)) in SHORT_WORDS
 
 
 def words(lang, key):
@@ -224,14 +243,36 @@ class Vad:
     voiced; it ends after END_MS without voice. While the assistant is speaking (speaking=True),
     a start needs more voiced frames (10 of 15, 300 ms) over a higher margin: with echo
     cancellation 4 dB more; without it 18 dB more and at least -28 dBFS, so the loudspeaker's
-    echo is not taken for the person (who then has to speak up to interrupt).
+    echo is not taken for the person (who then has to speak up to interrupt). It also needs
+    ECHO_MARGIN dB over the level the microphone has while the assistant speaks (`echo`: what the
+    canceller lets through, or the loudspeaker itself).
+
+    The floor (diag report of 8 Dec 2026, AMD A8 laptop: every utterance ran to the 30 s limit):
+      - it is never taken from digital silence (the echo canceller gives zeros for its first frames:
+        the floor stayed at -90 dB and every sound after it was "speech" that never ended), and
+        nothing starts before CALIB_FRAMES frames of real sound were heard;
+      - during speech it is estimated again from the quietest frames of the last FLOOR_WINDOW
+        (the pauses between words: a room that got louder, a fan spinning up, raises it), and
+        the end is relative to that: a frame is silent under floor + END_MARGIN (hysteresis: a
+        start needs MARGIN, staying in speech END_MARGIN);
+      - an utterance whose frames are not MARGIN over the floor it ended with was the room, not a
+        person: dropped ("noise"), and the floor stays there.
+    The length limit cuts at the quietest moment of the last seconds, not in the middle of a word;
+    the rest goes on as the next utterance.
 
     feed(frame, speaking) -> None, ("start", None) or ("end", pcm_bytes). An utterance with less
-    than MIN_VOICED voiced frames is dropped (a click, a cough) and gives ("drop", None).
+    than MIN_VOICED voiced frames is dropped (a click, a cough) and gives ("drop", None);
+    `dropped` says why ("short", "noise") and `cut` how the last one ended ("silence", "max").
     """
     MARGIN, ABS_MIN, ZCR_MAX, LOUD = 10.0, -62.0, 0.45, 12.0
+    END_MARGIN = 6.0
+    ECHO_MARGIN = 6.0
     WINDOW, START, BARGE_WINDOW = 10, 6, 15
     MIN_VOICED = 12
+    CALIB_FRAMES = 15        # 300 ms of real sound before anything can start
+    FLOOR_WINDOW = 100       # 2 s: the quietest tenth of it is the floor during speech
+    MAX_LOOKBACK = 250       # 5 s: where the length limit looks for a pause
+    CUT_SPAN = 15            # 300 ms: the pause it looks for
 
     def __init__(self, aec=True, end_ms=END_MS, pre_ms=PRE_MS, max_s=MAX_S):
         self.aec = aec
@@ -239,12 +280,26 @@ class Vad:
         self.pre_frames = pre_ms // FRAME_MS
         self.max_frames = max_s * 1000 // FRAME_MS
         self.floor = None
+        self.heard = 0       # frames of real sound (not digital silence) seen
+        self.echo = None     # the microphone's level while the assistant speaks
         self.recent = []     # voiced flags of the last frames
         self.pre = []        # the frames before a start
         self.speech = None   # frames of the utterance being heard (None: not in speech)
+        self.levels = []     # their levels (dBFS)
         self.voiced = 0
         self.silent = 0
         self.last_db = -100.0   # the level of the last frame (for the watchdog's "no sound" check)
+        self.dropped = None
+        self.cut = None
+
+    def calibrated(self):
+        return self.floor is not None and self.heard >= self.CALIB_FRAMES
+
+    def keep_floor(self, other):
+        """A new detector (listening resumed) keeps what this one learnt of the room."""
+        if other is not None:
+            self.floor, self.heard = other.floor, other.heard
+        return self
 
     def thresholds(self, speaking):
         """(margin dB, absolute minimum dBFS, voiced frames needed, window) for a start."""
@@ -254,8 +309,8 @@ class Vad:
             return self.MARGIN + 4, self.ABS_MIN + 5, 10, self.BARGE_WINDOW
         return self.MARGIN + 18, -28.0, 10, self.BARGE_WINDOW
 
-    def is_voiced(self, db, zcr, margin, abs_min):
-        floor = self.floor if self.floor is not None else db
+    def is_voiced(self, db, zcr, margin, abs_min, floor=None):
+        floor = floor if floor is not None else (self.floor if self.floor is not None else db)
         over = db - floor
         if db < abs_min or over < margin:
             return False
@@ -270,35 +325,94 @@ class Vad:
             self.floor += 0.02 * (db - self.floor)
         self.floor = min(-25.0, max(-90.0, self.floor))
 
+    def follow_echo(self, db):
+        if self.echo is None:
+            self.echo = db
+        else:
+            self.echo += (0.3 if db > self.echo else 0.05) * (db - self.echo)
+
+    def speech_floor(self):
+        """The floor while someone speaks: the one before, or the quietest tenth of the last 2 s if the
+        room got louder (never lower: the pauses of a quiet room are already the floor)."""
+        last = self.levels[-self.FLOOR_WINDOW:]
+        if len(last) < self.FLOOR_WINDOW // 2:
+            return self.floor
+        quiet = sorted(last)[len(last) // 10]
+        return min(-25.0, max(self.floor, quiet))
+
     def feed(self, frame, speaking=False):
         db, zcr = frame_level(frame)
         self.last_db = db
         frame = bytes(frame)
-        if self.floor is None:
-            self.floor = min(-25.0, max(-90.0, db))
+        real = any(frame)   # (digital silence: all zeros, a canceller starting, a muted input)
+        if real:
+            self.heard += 1
+            if self.floor is None:
+                self.floor = min(-25.0, max(-90.0, db))
         if self.speech is None:
             margin, abs_min, need, window = self.thresholds(speaking)
-            v = self.is_voiced(db, zcr, margin, abs_min)
+            v = self.calibrated() and self.is_voiced(db, zcr, margin, abs_min)
+            if v and speaking and self.echo is not None and db < self.echo + self.ECHO_MARGIN:
+                v = False   # (no louder than the assistant's own voice in the microphone)
             self.recent = (self.recent + [v])[-window:]
             self.pre = (self.pre + [frame])[-self.pre_frames:]
             if sum(self.recent) >= need:
                 self.speech, self.voiced, self.silent = list(self.pre), sum(self.recent), 0
+                self.levels = [frame_level(f)[0] for f in self.pre]
                 self.pre, self.recent = [], []
                 return ("start", None)
-            if not v and not speaking:
-                self.follow_floor(db)  # (the room, not the assistant's own voice)
+            if speaking:
+                if not v and real:
+                    self.follow_echo(db)
+            else:
+                self.echo = None
+                if not v and real:
+                    self.follow_floor(db)  # (the room, not the assistant's own voice)
             return None
-        v = self.is_voiced(db, zcr, self.MARGIN, self.ABS_MIN)
         self.speech.append(frame)
+        self.levels.append(db)
+        floor = self.speech_floor()
+        v = self.is_voiced(db, zcr, self.END_MARGIN, self.ABS_MIN, floor)
         self.voiced += v
         self.silent = 0 if v else self.silent + 1
-        if self.silent >= self.end_frames or len(self.speech) >= self.max_frames:
+        if self.silent >= self.end_frames:
             # (the trailing silence is mostly left out: whisper invents words in silence)
-            keep = len(self.speech) - max(0, self.silent - 10)
-            pcm, enough = b"".join(self.speech[:keep]), self.voiced >= self.MIN_VOICED
-            self.speech, self.voiced, self.silent = None, 0, 0
-            return ("end", pcm) if enough else ("drop", None)
+            return self._end(len(self.speech) - max(0, self.silent - 10), floor, "silence")
+        if len(self.speech) >= self.max_frames:
+            return self._end(self._quietest(), floor, "max")
         return None
+
+    def _quietest(self):
+        """Where to cut an utterance at the length limit: the middle of its quietest 300 ms in the last
+        5 s (a pause between words), not the last frame (the middle of one)."""
+        n = len(self.levels)
+        lo = max(self.CUT_SPAN, n - self.MAX_LOOKBACK)
+        best, at = None, n
+        for i in range(lo, n - self.CUT_SPAN + 1):
+            mean = sum(self.levels[i:i + self.CUT_SPAN]) / self.CUT_SPAN
+            if best is None or mean < best:
+                best, at = mean, i + self.CUT_SPAN // 2
+        return at
+
+    def _end(self, keep, floor, how):
+        frames, levels = self.speech[:keep], self.levels[:keep]
+        rest, rest_levels = self.speech[keep:], self.levels[keep:]
+        if floor is not None and floor > (self.floor if self.floor is not None else -100.0):
+            self.floor = floor  # (the room got louder while it was heard)
+        loud = sum(1 for x in levels if self.floor is None or x >= self.floor + self.MARGIN)
+        self.cut = how
+        if how == "max" and rest:
+            # the words after the cut are the start of the next utterance
+            self.speech, self.levels = rest, rest_levels
+            self.voiced = sum(1 for x in rest_levels if x >= self.floor + self.END_MARGIN)
+            self.silent = 0
+        else:
+            self.speech, self.levels, self.voiced, self.silent = None, [], 0, 0
+        if loud < self.MIN_VOICED:
+            self.dropped = "noise" if len(frames) > 2 * self.end_frames else "short"
+            return ("drop", None)
+        self.dropped = None
+        return ("end", b"".join(frames))
 
     def in_speech(self):
         return self.speech is not None
@@ -582,6 +696,12 @@ class Speaker:
                 s[1] = now
         self.spoken = [s for s in self.spoken if now - s[1] < 60]
 
+    def played_within(self, seconds=ECHO_TAIL_S, now=None):
+        """Did its voice stop playing less than `seconds` ago? (the room still has it)"""
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            return any(end is not None and now - end < seconds for _, end in self.spoken)
+
     def said_lately(self, within=ECHO_S, now=None):
         """What it said (or is saying) in the last seconds: the microphone may hear it back."""
         now = time.monotonic() if now is None else now
@@ -797,10 +917,13 @@ class Stt:
         self.why = ""
         errpath, err = _err_file("whisper.err")
         try:
+            # (a session of its own, like the voice's: Ctrl+C in the chat, to cancel /report, went to the
+            # whole terminal group and killed this server in the middle of a transcription:
+            # "RemoteDisconnected", diag report of 8 Dec 2026; it still dies with the chat)
             self.proc = subprocess.Popen(self.argv(),
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=err, preexec_fn=_kill_with_parent,
-                                         cwd=os.path.dirname(self.sock))
+                                         cwd=os.path.dirname(self.sock), start_new_session=True)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
             return False
@@ -888,6 +1011,21 @@ class Stt:
         if language != "auto":
             return text, language
         return text, _code(res.get("detected_language") or res.get("language"))
+
+
+def known_language():
+    """The language the person set, the one whisper was last sure of, or the system's (LANG and the like):
+    a code, or None when none is known (a "C" or "POSIX" system)."""
+    p = voice.prefs()
+    for k in ("language", "heard"):
+        code = p.get(k)
+        if isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}", code):
+            return code
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        m = re.match(r"([a-z]{2,3})(?:[_.@]|$)", (os.environ.get(var) or "").lower())
+        if m:
+            return m.group(1)
+    return None
 
 
 LANG_NAMES = {"spanish": "es", "english": "en", "catalan": "ca", "french": "fr", "german": "de",
@@ -1174,9 +1312,12 @@ class EchoCancel:
         self.why = ""
         self.source = source
         errpath, err = _err_file("echo-cancel.err")
+        self.err_path = errpath
         try:
+            # (its own session: Ctrl+C in the chat killed it, and the mode went off "echo canceller")
             self.proc = subprocess.Popen(["pipewire", "-c", self.conf_for(source)], stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_die_with_parent)
+                                         stdout=subprocess.DEVNULL, stderr=err, preexec_fn=_die_with_parent,
+                                         start_new_session=True)
         except OSError as e:
             self.why = f"{type(e).__name__}: {e}"[:200]
             return False
@@ -1202,6 +1343,11 @@ class EchoCancel:
     def alive(self):
         return bool(self.proc) and self.proc.poll() is None
 
+    def died(self):
+        """How it ended, for the log: {"rc": exit code or signal (negative), "error": its last lines}."""
+        rc = self.proc.poll() if self.proc else None
+        return {"rc": rc, "error": err_tail(getattr(self, "err_path", None))}
+
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
@@ -1223,8 +1369,9 @@ def microphone(target=None, strict=None):
             argv += ["-P", "{ node.dont-reconnect = true }"]
     errpath, err = _err_file("mic.err")
     try:
+        # (its own session: Ctrl+C in the chat must not end the listening; it still dies with the chat)
         p = subprocess.Popen(argv + ["-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=err, preexec_fn=_kill_with_parent)
+                             stderr=err, preexec_fn=_kill_with_parent, start_new_session=True)
     finally:
         if err is not subprocess.DEVNULL:
             err.close()
@@ -1332,6 +1479,9 @@ class Talk:
         self.halting = None        # off asked from a signal handler (halt): done by the threads
         self.echoes = 0            # utterances dropped as the assistant's own voice
         self.vad_in_speech = False
+        self.barge_pending = False  # a start over the answer, not yet long enough to stop it
+        self.over_voice = False     # ...and it started while the voice played (it may be its echo)
+        self.unclear_at = None      # when "I didn't catch that" was said last
         self.frames = 0             # frames read since the mode went on (0: the microphone never gave any)
 
     # the trace: what the chat log (and so the problem report) knows about the mode
@@ -1580,6 +1730,30 @@ class Talk:
         alive = getattr(self.aec, "alive", None)
         return self.with_aec and alive is not None and not alive()
 
+    def _aec_gone(self):
+        """The echo canceller died: how (its exit code or signal, its last lines) goes to the log first."""
+        died = getattr(self.aec, "died", None)
+        try:
+            info = died() if died else {}
+        except Exception as e:  # noqa: BLE001
+            info = {"error": f"{type(e).__name__}: {e}"[:200]}
+        self.trace(step="echo-cancel", ok=False, line="stopped", **info)
+        self.show(self.AEC_GONE)
+        self.stop("echo canceller")
+
+    def _speaking(self):
+        """Is the assistant's voice in the room? (playing, or stopped less than ECHO_TAIL_S ago)"""
+        sp = self.speaker
+        if not sp:
+            return False
+        if sp.busy():
+            return True
+        within = getattr(sp, "played_within", None)
+        try:
+            return bool(within and within(ECHO_TAIL_S))
+        except Exception:  # noqa: BLE001
+            return False
+
     def _watch(self):
         """On a clock, not on frames: off after idle_s without speech, when the microphone gives
         nothing while it is read (pw-record stalled), and when the echo canceller dies (the
@@ -1596,8 +1770,7 @@ class Talk:
                 self.stop("idle")
                 return
             if self._aec_died():
-                self.show(self.AEC_GONE)
-                self.stop("echo canceller")
+                self._aec_gone()
                 return
             since = self.reading_since
             if since is not None and now - since > self.stall_s:
@@ -1621,6 +1794,8 @@ class Talk:
         n = 0
         peak, starts = -100.0, 0
         raw_max = 0  # the largest sample in the first 8 s: 0 or 1 is digital silence (a muted or dead input)
+        clipped = 0  # frames in the first 8 s with a sample at full scale (a microphone set too loud)
+        barge_frames = max(1, BARGE_MS // FRAME_MS)
         while self.on:
             self.reading_since = self.clock()
             frame = stream.read(FRAME_BYTES)
@@ -1630,8 +1805,7 @@ class Talk:
                     self.stop(self.halting)  # (Super+Alt+Space: the chat says it)
                 elif self.on:
                     if self._aec_died():
-                        self.show(self.AEC_GONE)
-                        self.stop("echo canceller")
+                        self._aec_gone()
                     else:
                         rc = self.mic.poll() if hasattr(self.mic, "poll") else None
                         err = err_tail(getattr(self.mic, "err_path", None))
@@ -1645,23 +1819,33 @@ class Talk:
             if n <= 400:  # the first 8 s: is there any sound at all?
                 db = frame_level(frame)[0]
                 peak = max(peak, db)
-                raw_max = max(raw_max, max(map(abs, memoryview(frame[:len(frame) // 2 * 2]).cast("h"))))
+                top = max(map(abs, memoryview(frame[:len(frame) // 2 * 2]).cast("h")))
+                raw_max = max(raw_max, top)
+                clipped += top >= 32000
                 if n == 150:
-                    self.trace(step="level", seconds=3, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1))
+                    self.trace(step="level", seconds=3, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
+                               clipped_pct=round(100.0 * clipped / n, 1))
                 if n == 400:
                     self.trace(step="level", seconds=8, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
-                               utterances=starts)
+                               utterances=starts, clipped_pct=round(100.0 * clipped / n, 1))
+                    if clipped >= 20:
+                        self.warn("Talk: the microphone is too loud (its sound is clipped): lower its volume "
+                                  "(osyr audio) if I do not understand you", step="level", clipped_pct=round(100.0 * clipped / n, 1))
                     # (not the level: the canceller's noise suppression can leave a quiet room under -70 dB)
                     if raw_max <= 1 and not starts:
                         self.warn("Talk: the microphone gave no sound (muted, or the wrong input?)", step="level",
                                   peak_db=round(peak, 1), device=self.mic_name)
             if self.paused.is_set():
-                vad = Vad(aec=self.with_aec)  # a question waits for a key: nothing heard counts
+                vad = Vad(aec=self.with_aec).keep_floor(vad)  # a question waits for a key: nothing heard counts
+                self.barge_pending = False
                 self.last = self.clock()
                 continue
-            speaking = bool(self.speaker and self.speaker.busy())
+            speaking = self._speaking()
             ev = vad.feed(frame, speaking)
             self.vad_in_speech = vad.in_speech()
+            if self.barge_pending and vad.in_speech() and vad.voiced >= barge_frames:
+                self.barge_pending = False
+                self.barge_in()
             if ev is None:
                 if not vad.in_speech() and not speaking and not self.busy_turn and \
                         self.clock() - self.last > self.idle_s:
@@ -1676,13 +1860,22 @@ class Talk:
                 self.trace(step="vad", what="start", db=round(vad.last_db, 1), floor_db=round(vad.floor or -100, 1),
                            speaking=speaking)
                 self._phase("hearing")
+                # (over the answer: it stops only once it is sustained speech, BARGE_MS; a start alone was
+                # the room or the voice's own echo, and cut every answer: diag report of 8 Dec 2026)
+                self.barge_pending = speaking or self.busy_turn
+                self.over_voice = speaking
             elif kind == "drop":
-                self.trace(step="vad", what="drop", reason="too short")
+                self.trace(step="vad", what="drop", reason=vad.dropped or "short", floor_db=round(vad.floor or -100, 1))
+                self.barge_pending = False
                 self._phase(None)
-            if kind == "start" and (speaking or self.busy_turn):
-                self.barge_in()
             elif kind == "end":
-                self._heard(pcm)
+                pending, self.barge_pending = self.barge_pending, False
+                if pending and self.over_voice:
+                    # (short, and while the voice played: most likely its echo, never a question)
+                    self.trace(step="vad", what="drop", reason="short over the voice")
+                    self._phase(None)
+                    continue
+                self._heard(pcm, cut=vad.cut, floor_db=round(vad.floor or -100, 1))
 
     def barge_in(self):
         """The person speaks over the assistant: its voice stops now; the answer being written
@@ -1692,11 +1885,12 @@ class Talk:
         self.barged.set()
         self.trace(step="barge_in")
 
-    def _heard(self, pcm):
+    def _heard(self, pcm, cut=None, floor_db=None):
         said = self.speaker.said_lately() if self.speaker and hasattr(self.speaker, "said_lately") else []
         seconds = len(pcm) / (2 * RATE)
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
-        self.trace(step="utterance", seconds=round(seconds, 1), db=level)
+        extra = {k: v for k, v in (("cut", cut), ("floor_db", floor_db)) if v is not None}
+        self.trace(step="utterance", seconds=round(seconds, 1), db=level, **extra)
         # the person knows they were heard: the bar at once, the chat if it takes a while
         self._phase("understanding")
         expect = self.expected_s(seconds)
@@ -1732,26 +1926,42 @@ class Talk:
         self.empties = 0
         if not self.on or self.halting:
             return  # (heard while the mode was being turned off: dropped)
+        if not meaningful(text):
+            self.unclear(len(text), seconds)
+            return
         if echo_of(text, said):
             self.echoes += 1  # its own voice, heard back (no echo canceller, or one that let it through)
             self.trace(step="echo", dropped=True)
             return
         self.deliver(text, lang)
 
+    def unclear(self, chars, seconds):
+        """A transcription of one or two letters (noise read as words): never sent to the model. A short
+        "I didn't catch that" instead, at most every UNCLEAR_EVERY_S (a noisy room must not make it talk
+        on and on)."""
+        now = self.clock()
+        told = self.unclear_at is None or now - self.unclear_at >= UNCLEAR_EVERY_S
+        self.trace(step="unclear", chars=chars, audio_s=round(seconds, 1), said=told)
+        if not told:
+            return
+        self.unclear_at = now
+        self.show("[Talk: I did not understand that; say it again]")
+        if self.speaker:
+            self.speaker.say(words(self.speech_lang(), "unclear"), self.speech_lang())
+
     def transcribe(self, pcm):
         """(text, language). Once the conversation's language is known it is given to whisper
-        (faster, and a short "sí" is not taken for English). A short utterance before that is read
-        in the language the person usually speaks (where whisper's guess fails: voice.py); the
-        first long one is detected and sets the conversation's language."""
+        (faster, and a short "sí" is not taken for English). Before that, the language the person set
+        or speaks (voice.py), else the system's: detected only when there is none of them. Detecting
+        it on a long utterance took 30 s of a noisy room for English, and the whole conversation went
+        on in English for a person speaking Spanish (diag report of 8 Dec 2026)."""
         seconds = len(pcm) / (2 * RATE)
         if self.lang:
             return self.stt.transcribe(pcm, self.lang)
-        p = voice.prefs()
-        known = any(isinstance(p.get(k), str) and re.fullmatch(r"[a-z]{2,3}", p.get(k)) for k in ("language", "heard"))
-        # (detecting the language costs about twice the time: 6-8 s instead of 3-5 on the bench laptop; never
-        # when the person's language is known, nor on a computer that is already slow)
-        if seconds < voice.SHORT or known or self.slow_here():
-            return self.stt.transcribe(pcm, voice.usual_language())
+        known = known_language()
+        # (detecting the language also costs about twice the time: 6-8 s instead of 3-5 on the bench laptop)
+        if known or seconds < voice.SHORT or self.slow_here():
+            return self.stt.transcribe(pcm, known or voice.usual_language())
         text, lang = self.stt.transcribe(pcm, "auto")
         if lang:
             self.lang = lang

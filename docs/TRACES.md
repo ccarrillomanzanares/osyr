@@ -66,7 +66,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | `/pair`, `/ai ...`, `/gpu` (status), `/model` (list) | chat.log only when switching provider | chat.log `slash` (`/pair`, `/ai advise`); the `osyr` commands in tools.log | yes |
 | `/voice` (record until Enter) | **none**; a recorder that could not start crashed the chat; a dead recorder was "too short" | chat.log `voice`: code (OK, SHORT, RECORDER_DIED, RECORDER_FAILED, TRANSCRIBE_FAILED, NOTHING_HEARD), seconds of audio, language, never the words | yes, and says which |
 | `/look` | chat.log (`look`) | unchanged | yes |
-| `/talk`, conversation mode | — | chat.log `talk` events (branch `talk-diag`) | — |
+| `/talk`, conversation mode | — | chat.log `talk` events (branch `talk-diag`); since 8 Dec also `level` with `clipped_pct`, `utterance` with `cut` (silence, max) and `floor_db`, `vad` drops with their `reason` (short, noise, short over the voice), `unclear` (a transcription of one or two letters, never sent to the model: `chars`, `said`), and `echo-cancel` `line: stopped` with the canceller's exit code and last lines before `off` | "I did not understand that" (said and shown, at most every 20 s); "the microphone is too loud" when it clips |
 | spoken replies and notices (`voice.speak`) | /dev/null | tools.log `voice speak` | — |
 | `/clear`, `/help`, `/history`, `/resume`, `/permissions`, `/exit` | none | unchanged: local, cannot fail in a way worth a trace | — |
 

@@ -809,15 +809,15 @@ def mode_cases():
     t.start()
     t.thread.join(10)
     check("talk-barge-in-cuts-the-voice", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
-    # the language: given once known; a short first utterance in the usual one; a long one detected
+    # the language: the system's (es_ES here) for short and long ones alike, never detected from the sound
     stt = FakeStt(lang="en")
     t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
-    short, long = b"\0" * (2 * RATE * 2), b"\0" * (2 * RATE * 6)
+    short, long = b"\0" * (2 * RATE * 2), b"\0" * (2 * RATE * 30)
     r1 = t.transcribe(short)
     r2 = t.transcribe(long)
     r3 = t.transcribe(short)
-    check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "en", "en") and stt.asked == ["es", "auto", "en"],
-          (r1, r2, r3, stt.asked))
+    check("talk-language-policy", (r1[1], r2[1], r3[1]) == ("es", "es", "es") and stt.asked == ["es", "es", "es"]
+          and t.lang is None, (r1, r2, r3, stt.asked))
     # the chat's /talk and Super+Alt+Space
     made = []
 
@@ -1513,7 +1513,21 @@ def speed_cases():
     check("talk-slow-computer-not-detected", stt.asked[-1] == "es", stt.asked)
     t.decision = {"ok": True, "seconds": 1.0, "probe_s": 2.5}
     t.transcribe(long)
-    check("talk-fast-computer-unknown-language-detected", stt.asked[-1] == "auto", stt.asked)
+    # (diag report of 8 Dec 2026: 30 s of a noisy room detected as English, and the whole conversation went
+    # on in English for a person speaking Spanish: the system's language counts as known)
+    check("talk-system-language-not-detected", stt.asked[-1] == "es" and t.lang is None, stt.asked)
+    keep_env = {k: os.environ.get(k) for k in ("LANG", "LC_ALL", "LC_MESSAGES")}
+    os.environ.update(LANG="C.UTF-8", LC_ALL="POSIX")
+    os.environ.pop("LC_MESSAGES", None)
+    try:
+        t.transcribe(long)
+        check("talk-fast-computer-unknown-language-detected", stt.asked[-1] == "auto" and t.lang == "en", stt.asked)
+    finally:
+        for k, v in keep_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
     # Feedback: the bar says it heard and is understanding; the chat too when it takes a while
     phases, shown = [], []
@@ -1820,6 +1834,154 @@ def review2_cases():
         talk.forget_speed()
 
 
+# --- Diag report of 8 Dec 2026 (AMD A8 laptop, "las pruebas de audio no funcionaron bien") ---------------
+
+def report_cases():
+    """Every utterance ran to the 30 s limit (a floor stuck at -90 dB, a room that got louder), noise cut
+    every answer (barge-in on a start), 30 s of noise came back as English and as one letter that went to
+    the model, and Ctrl+C in the chat killed the echo canceller and whisper-server."""
+    # the canceller gives zeros first: the floor is not taken from them, and the utterance ends
+    data = pcm([0] * int(0.3 * RATE) + mix(noise(4.0, db=-45), [0] * RATE + speech(1.5, db=-20)))
+    vad = talk.Vad()
+    evs = run_vad(data, vad)
+    check("report-digital-silence-not-the-floor", [e[0] for e in evs] == ["start", "end"] and vad.floor > -60,
+          ([e[:2] for e in evs], vad.floor))
+    # nothing starts before the room was heard for a moment (a loud first frame is not speech)
+    vad = talk.Vad()
+    evs = run_vad(pcm([0] * 800 + speech(0.2, db=-19) + noise(1.0, db=-45)), vad)
+    check("report-no-start-before-the-room-is-heard", evs == [], [e[:2] for e in evs])
+    # the room gets 30 dB louder while the person speaks (a fan spins up): the utterance still ends
+    # soon after the words, and the louder room is not another utterance
+    room = noise(1.0, db=-62) + noise(29.0, db=-32)
+    data = pcm(mix(room, [0] * RATE + speech(1.5, db=-15)))
+    vad = talk.Vad()
+    evs = run_vad(data, vad)
+    ends = [e for e in evs if e[0] == "end"]
+    check("report-louder-room-still-ends", ends and ends[0][1] <= 6000 and len(ends) == 1,
+          [e[:2] for e in evs])
+    check("report-louder-room-becomes-the-floor", vad.floor > -40, vad.floor)
+    # the room alone gets louder: never an utterance (dropped as noise, or nothing)
+    vad = talk.Vad()
+    evs = run_vad(pcm(noise(1.0, db=-62) + noise(12.0, db=-30)), vad)
+    check("report-noise-step-is-not-speech", not [e for e in evs if e[0] == "end"],
+          [(e[0], e[1], vad.dropped) for e in evs])
+    # the length limit cuts in a pause between words, and the rest is the next utterance
+    words = []
+    for _ in range(14):
+        words += speech(1.6, db=-20) + [0] * int(0.4 * RATE)
+    data = pcm(mix(noise(30.0, db=-60), [0] * RATE + words))
+    vad = talk.Vad(max_s=talk.MAX_S)
+    evs = run_vad(data, vad)
+    ends = [e for e in evs if e[0] == "end"]
+    first = len(ends[0][2]) / (2 * RATE) if ends else 0
+    # (the first utterance starts 0.3 s before the words at 1.0 s: its end, from the words' start, is
+    # first - 0.3; a pause is the last 0.4 s of every 2 s)
+    into = (first - 0.3) % 2.0 if ends else 0
+    check("report-max-cuts-in-a-pause", len(ends) >= 2 and first <= talk.MAX_S and 1.55 <= into <= 2.05,
+          (first, into, [e[:2] for e in evs]))
+    check("report-max-is-20-s", talk.MAX_S <= 20, talk.MAX_S)
+
+    # barge-in needs sustained speech: a short noise while the model writes does not stop the answer
+    def mode(data, busy_turn=False, voice_until=0.0, text="hola"):
+        clock, delivered, sp, gate = Clock(), [], FakeSpeaker(), threading.Event()
+        sp.busy_until = voice_until
+        t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda line: None,
+                      mic=lambda target: FakeMic(data, clock, gate), stt=FakeStt(text=text), aec=FakeAec(), speaker=sp,
+                      clock=clock, log=lambda **kw: None)
+        t.start()
+        t.busy_turn = busy_turn
+        gate.set()
+        t.thread.join(10)
+        return t, sp, delivered
+    knock = pcm(mix(noise(3.0), [0] * RATE + speech(0.3, db=-15)))
+    t, sp, delivered = mode(knock, busy_turn=True)
+    check("report-short-sound-does-not-barge-in", not t.barged.is_set(), sp.cuts)
+    t, sp, delivered = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15))), busy_turn=True)
+    check("report-sustained-speech-barges-in", sp.cuts >= 1 and t.barged.is_set(), sp.cuts)
+    # a short sound while the voice plays is its echo: no barge-in, and nothing reaches the model
+    loud_knock = pcm(mix(noise(3.0), [0] * RATE + speech(0.3, db=-6)))
+    t, sp, delivered = mode(loud_knock, voice_until=time.monotonic() + 60)
+    check("report-short-over-the-voice-dropped", not t.barged.is_set() and delivered == [], (sp.cuts, delivered))
+    # the voice that just stopped is still in the room for a moment
+    real = talk.Speaker(synth=lambda *a: None, play=lambda *a: None, folder=HOME)
+    real.spoken = [["hola", time.monotonic() - 0.1]]
+    tail = real.played_within(talk.ECHO_TAIL_S)
+    real.spoken = [["hola", time.monotonic() - 2]]
+    check("report-voice-tail", tail and not real.played_within(talk.ECHO_TAIL_S))
+    real.close()
+    # the echo level while the voice plays: a sound no louder than it does not start anything
+    vad = talk.Vad(aec=True)
+    leak = noise(1.0, db=-62) + noise(1.0, db=-40) + noise(1.0, db=-38)
+    evs = run_vad(pcm(leak), vad, speaking=True)
+    check("report-echo-level-gates-a-start", evs == [] and vad.echo is not None and vad.echo > -45,
+          ([e[:2] for e in evs], vad.echo))
+
+    # one or two letters are never sent to the model: "I didn't catch that", not too often
+    check("report-meaningful", [talk.meaningful(x) for x in ("a", "I", "y.", "ok", "No.", "Sí", "hola", "¿qué?", "", "  ")]
+          == [False, False, False, True, True, True, True, True, False, False])
+    clock, delivered, sp, events = Clock(), [], FakeSpeaker(), []
+    t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda line: None, stt=FakeStt(text="a"), aec=FakeAec(),
+                  speaker=sp, clock=clock, log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t._heard(b"\1" * 64000)
+    clock.t += 5
+    t._heard(b"\1" * 64000)
+    said = [x[0] for x in sp.said]
+    check("report-one-letter-not-delivered", delivered == [] and said == [talk.words("es", "unclear")],
+          (delivered, said))
+    unclear = [e for e in events if e.get("step") == "unclear"]
+    check("report-one-letter-traced", len(unclear) == 2 and unclear[0]["said"] and not unclear[1]["said"]
+          and unclear[0]["chars"] == 1, unclear)
+    t.stt = FakeStt(text="No.")
+    t._heard(b"\1" * 64000)
+    check("report-short-answer-delivered", delivered == ["No."], delivered)
+
+    # the language: the system's (es) even for a long utterance on a fast computer, never detected from noise
+    stt = FakeStt(lang="en")
+    t = talk.Talk(lambda *a: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker())
+    t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
+    text, lang = t.transcribe(b"\0" * (2 * RATE * 30))
+    check("report-language-from-the-system", lang == "es" and stt.asked == ["es"] and t.lang is None
+          and t.speech_lang() == "es", (lang, stt.asked, t.lang))
+
+    # Ctrl+C in the chat (to cancel /report) must not kill the helpers: each in its own session
+    calls = []
+    real_popen = talk.subprocess.Popen
+
+    class Gone:
+        def __init__(self, argv, **kw):
+            calls.append((argv[0], kw.get("start_new_session")))
+            self.returncode, self.stdout, self.pid = 1, None, 0
+
+        def poll(self):
+            return 1
+    talk.subprocess.Popen = Gone
+    try:
+        talk.microphone()
+        talk.Stt(server="/bin/true", model="/nonexistent").start(wait=0.2)
+        talk.EchoCancel().start(wait=0.2)
+    finally:
+        talk.subprocess.Popen = real_popen
+    check("report-helpers-own-session", [c[1] for c in calls] == [True, True, True], calls)
+
+    # the canceller died: how it ended goes to the log before "off"
+    events, aec = [], DyingAec()
+    aec.died = lambda: {"rc": -2, "error": "pipewire: interrupted"}
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: BlockedMic(), stt=FakeStt(), aec=aec,
+                  speaker=FakeSpeaker(), clock=Clock(), tick=0.01, log=lambda **kw: events.append(kw))
+    t.start()
+    aec.dead = True
+    t.thread.join(5)
+    gone = [e for e in events if e.get("step") == "echo-cancel" and e.get("line") == "stopped"]
+    check("report-canceller-death-traced", gone and gone[0]["rc"] == -2 and events[-1].get("step") == "off", events[-3:])
+
+    # the echo canceller's automatic gain is off (it turned a quiet room up to the level of a voice)
+    with open(talk.AEC_CONF if os.path.exists(talk.AEC_CONF) else
+              os.path.join(OVERLAY, "share", "osyr", "pipewire", "talk-echo-cancel.conf")) as f:
+        conf = f.read()
+    check("report-canceller-without-agc", "webrtc.gain_control      = false" in conf)
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -1835,6 +1997,7 @@ def main():
     ptt_cases()
     end_cases()
     review2_cases()
+    report_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 
