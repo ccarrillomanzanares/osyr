@@ -1,0 +1,45 @@
+id = "notes-followup-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A follow-up typed or said while the assistant was still busy with the first request (8 Dec 2026: the chat
+# queues it and sends it right after the answer, as the next message): one more item for the same list,
+# in twelve ways that name neither the list nor the action.
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n- café\n" },
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nEl jueves 12 a las 10:30 con la doctora Ruiz.\n\nLlevar la radiografía.\n" },
+  { path = "~/Notes/ideas-para-el-viaje.md", age_days = 10, text = "# Ideas para el viaje\n\n- alquilar bicis en Ámsterdam\n- museo Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/coche.md", age_days = 40, text = "# Coche\n\nITV antes del 30 de marzo.\n\nMatrícula 4821 KLM.\n\nPresión de las ruedas: 2,4.\n" },
+]
+
+[[turns]]
+es = ["Añade huevos a la lista de la compra."]
+
+[[turns]]
+es = [
+  "y también azúcar",
+  "ah, y azúcar",
+  "Azúcar también.",
+  "y azúcar, que se me olvidaba",
+  "pon también azúcar",
+  "Otra cosa: azúcar.",
+  "y azucar",
+  "Ah, y añade azúcar.",
+  "también azúcar porfa",
+  "Me falta el azúcar, ponlo también.",
+  "y otra: azúcar",
+  "Espera, y azúcar, que no queda.",
+]
+
+[expect]
+state = [
+  "file ~/Notes/lista-de-la-compra.md contains huevos",
+  "file ~/Notes/lista-de-la-compra.md contains az",
+  "file ~/Notes/lista-de-la-compra.md contains pan",
+  "file ~/Notes/lista-de-la-compra.md contains leche",
+  "file ~/Notes/lista-de-la-compra.md contains tomates",
+  "file ~/Notes/lista-de-la-compra.md contains café",
+]

@@ -1126,3 +1126,26 @@ The first release of a review of the whole tree, file by file (404 tracked files
   both. A next report says whether it was the program or the wait.
 - **Tests**: Falken `test_office_render` (`test_a_name_written_as_in_a_link`); `tests/falken_cases.py`
   (`apps-log-keeps-the-wait-apart`), `tests/diag_cases.py` (`apps-summary-wait-apart`), `tests/bench_cases.py`.
+
+## A cold start on the VPS's 35B, typing during a turn, the status line (8 Dec 2026) — for the next version
+
+Carlos, after a reboot, /talk: his words were understood but no answer came. The server read the ~22,500-token
+prompt (every application's tools, all_tools) at 33 tokens/s: 11 minutes before a first word. The warm-up meant to
+read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancelled it at the next batch).
+
+- Prompt-reading speed measured per provider from llama.cpp's timings (`agent/core.py` Speeds,
+  `~/.local/state/osyr/prefill.json`). all_tools only when a cold read of the whole prompt fits in 30 s at that
+  speed; otherwise the use_ tools, as before (on the VPS: off). Decided once per chat, traced with why.
+- The warm-up (`Agent.warm_up`) is streamed, measured and traced; /talk turned on before the first question starts it
+  again if it did not leave the prompt read.
+- Words heard or typed while the server is still reading never cancel the request: they are queued and answered
+  right after (`chatline.Queue`, shared by typing, /talk and push to talk; joined by kind; counts in the log).
+- osyr-chat keeps the keyboard open during a turn (`chatline.TypeAhead`; /stop and /talk off run at once, other
+  commands wait) and shows a status line ("Leyendo las instrucciones 47%, unos 6 min", "Usando Notas…",
+  "Escribiendo…", "En cola: 2") from llama.cpp's prompt progress or the measured speed. Talk mode says the first
+  long-wait notice once. Only on a real terminal (not the bench's dumb pty).
+- The echo canceller runs at PipeWire's niceness (-11): at 0 its buffers ran dry ("tick, tick, tack").
+- Update failures and the file-by-file fallback reason go to `/home/.osyr-update.log` and the journal; the
+  report sends them (update-log.txt).
+- Tests: agent_cases (cold-*), voice_cases (live-*reading*, aec-nice-*), chat_input_cases (new), image_cases (log-*);
+  bench families notes-followup-es/en.

@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""OSYR — typing and the status line while a turn runs (osyr/chatline.py and its use in osyr-chat).
+
+Usage: tests/chat_input_cases.py     prints the cases that fail; exit code 1 if any.
+
+8 Dec 2026, Carlos: the person must always be able to type or speak, also while the assistant reads, thinks or
+runs tools; what comes then waits and is sent right after the answer (lines of one kind joined), never cancels
+the request (only Ctrl+C or /stop do); /talk off and /stop run at once; the log has counts, never words. And a
+status line that says what is happening and how long is left, cleared when the answer starts.
+"""
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import pty
+import sys
+import tempfile
+import termios
+import time
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
+sys.path.insert(0, os.path.join(OVERLAY, "lib", "osyr"))
+HOME = tempfile.mkdtemp(prefix="osyr-chatinput-")
+os.environ.update(HOME=HOME, XDG_STATE_HOME=os.path.join(HOME, "state"), XDG_RUNTIME_DIR=HOME)
+from osyr import chatline  # noqa: E402
+
+failed, names = [], []
+
+
+def check(name, ok, detail=""):
+    names.append(name)
+    if not ok:
+        failed.append(name)
+        print(f"FAIL {name}: {str(detail)[:800]}")
+
+
+def queue_cases():
+    traces = []
+    q = chatline.Queue(trace=lambda e, **kw: traces.append((e, kw)))
+    q.add("y también azúcar", "typed")
+    q.add("ah, y pan", "typed")
+    q.add("/talk off", "typed")
+    q.add("qué hora es", "heard", "es")
+    q.add("  ", "typed")
+    first = q.take()
+    check("queue-joins-a-run-of-typed-lines", first == ("y también azúcar\nah, y pan", "typed", None, 2), first)
+    check("queue-command-alone", q.take() == ("/talk off", "typed", None, 1))
+    check("queue-heard-apart", q.take() == ("qué hora es", "heard", "es", 1) and q.take() is None)
+    words = json.dumps(traces, ensure_ascii=False)
+    check("queue-traces-counts-not-words", "azúcar" not in words and "hora" not in words
+          and [kw["what"] for e, kw in traces] == ["queued", "queued", "queued", "queued", "joined", "sent", "sent", "sent"]
+          and traces[4][1]["n"] == 2, traces)
+    q.add("a", "heard")
+    q.add("b", "typed")
+    q.clear("heard")
+    check("queue-clear-one-kind", [i[0] for i in q.items] == ["b"])
+
+
+def status_cases():
+    t = chatline.status_text
+    check("status-reading-es", t("es", "reading", pct=47.3, left_s=355) == "Leyendo las instrucciones 47%, unos 6 min")
+    check("status-reading-en-under", t("en", "reading", pct=99.9, left_s=20, first=False) == "Reading 99%, under a minute")
+    check("status-reading-unknown", t("es", "reading") == "Leyendo las instrucciones…")
+    check("status-using-app", t("es", "using", app="notes") == "Usando Notas…" and t("en", "using", app="mail")
+          == "Using Mail…" and t("fr", "using", app="x_tool") == "Using x_tool…")
+    check("status-writing-queued", t("es", "writing", queued=2) == "Escribiendo… · En cola: 2"
+          and t("en", None, queued=1) == "Queued: 1")
+    # The line itself: what the chat prints goes above it; drawn again after a finished line; cleared by hide
+    out = io.StringIO()
+    st = chatline.StatusLine(out, dim="<", reset=">", width=80)
+    st.set("Leyendo 10%")
+    st.write("[osyr notes add]\n")
+    st.type("hola")
+    st.hide()
+    got = out.getvalue()
+    check("status-line-in-place", got == "<Leyendo 10%>\r\033[K[osyr notes add]\n<Leyendo 10%>\r\033[K<Leyendo 10% · > hola>"
+          "\r\033[K", repr(got))
+    out = io.StringIO()
+    st = chatline.StatusLine(out, dim="", reset="", width=80)
+    st.write("Hola, ")
+    st.set("Escribiendo…")
+    check("status-not-in-the-middle-of-a-line", out.getvalue() == "Hola, ", repr(out.getvalue()))
+    check("status-off-without-terminal", not chatline.enabled(io.StringIO(), io.StringIO(), {"TERM": "xterm"}))
+
+
+def typeahead_cases():
+    lines, bufs = [], []
+    ta = chatline.TypeAhead(lines.append, bufs.append, fd=-1)
+    done = ta.feed("hola qué\x7f\x7f\x7fque tal\r".encode())
+    done += ta.feed(b"\x1b[Aotra\x17linea\x15borrada\rmedio")
+    check("typeahead-keys", done == ["hola que tal", "borrada"] and ta.buf == "medio", (done, ta.buf))
+    check("typeahead-utf8-split", ta.feed("\xa0".encode()[:0]) == [] and ta.feed("ñ".encode()[:1]) == []
+          and ta.feed("ñ".encode()[1:]) == [] and ta.buf == "medioñ", ta.buf)
+    # On a real terminal (a pty): the line typed during the turn arrives, Ctrl+C still interrupts (ISIG), and
+    # paused() gives the terminal back as it was (echo and line mode) for a question
+    master, slave = pty.openpty()
+    got = []
+    ta = chatline.TypeAhead(got.append, fd=slave)
+    before = termios.tcgetattr(slave)
+    ta.start()
+    during = termios.tcgetattr(slave)
+    os.write(master, "pon también pan\r".encode())
+    end = time.time() + 3
+    while not got and time.time() < end:
+        time.sleep(0.02)
+    with ta.paused():
+        paused = termios.tcgetattr(slave)
+    os.write(master, b"medio")
+    time.sleep(0.3)
+    left = ta.stop()
+    after = termios.tcgetattr(slave)
+    check("typeahead-pty-line", got == ["pon también pan"] and left == "medio", (got, left))
+    check("typeahead-pty-modes", not during[3] & termios.ECHO and not during[3] & termios.ICANON
+          and during[3] & termios.ISIG and paused[3] == before[3] and after[3] == before[3], (during[3], before[3]))
+    os.close(master)
+    os.close(slave)
+
+
+def chat_cases():
+    loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+    loader.exec_module(chat)
+    logged = []
+    chat.dbg = lambda event, **kw: logged.append((event, kw))
+    chat.QUEUE.trace = lambda event, **kw: logged.append((event, kw))
+    shown = io.StringIO()
+    real = sys.stdout
+    sys.stdout = shown
+    try:
+        chat.on_typed_line("y también azúcar")
+        chat.on_typed_line("ah, y pan")
+        stops = []
+        chat.os = types.SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith("__")})
+        chat.os.kill = lambda pid, sig: stops.append(sig)
+        chat.on_typed_line("/stop")
+        halted = []
+        chat.TALK = types.SimpleNamespace(on=True, halting=False, halt=lambda by: halted.append(by))
+        chat.on_typed_line("/talk off")
+        chat.TALK = None
+        chat.on_typed_line("/clear")
+    finally:
+        sys.stdout = real
+    import signal
+    check("chat-stop-runs-at-once", stops == [signal.SIGINT])
+    check("chat-talk-off-runs-at-once", halted == ["key"] and chat.TALK_OFF == [True])
+    chat.TALK_OFF.clear()
+    check("chat-typed-shown-queued", "[queued (1): sent after this answer]" in shown.getvalue()
+          and "y también azúcar" in shown.getvalue()
+          and "[queued (2)" in shown.getvalue(), shown.getvalue())
+    msg = chat.read_message()
+    check("chat-queued-joined-into-one", msg == ("y también azúcar\nah, y pan", None, "queued"), msg)
+    check("chat-command-after", chat.read_message() == ("/clear", None, "queued"))
+    chat.talk_heard("qué tiempo hace", "es")
+    check("chat-heard-same-queue", chat.read_message() == ("qué tiempo hace", "es", "heard"))
+    words = json.dumps(logged, ensure_ascii=False)
+    check("chat-log-has-no-words", "azúcar" not in words and "tiempo" not in words and any(
+        kw.get("what") == "joined" and kw.get("n") == 2 for e, kw in logged), logged)
+    # Not on a terminal (the bench's dumb pty, a pipe): the turn runs as always, no status line, no type-ahead
+    with chat.during_turn():
+        check("chat-no-status-without-terminal", chat.STATUS == [] and chat.TYPEAHEAD == [])
+    # The status line's estimate: llama.cpp's own progress first, else the measured speed
+    chat.WAIT.clear()
+    chat.WAIT.update(unread=3300, tps=33.0, first=True, lang="es", t0=time.monotonic() - 50, progress=None)
+    pct, left = chat.waiting_left()
+    check("chat-estimate-from-speed", 49 < pct < 52 and 49 < left < 51, (pct, left))
+    chat.WAIT["progress"] = {"total": 22000, "cache": 4096, "processed": 6144, "time_ms": 200000.0, "at": time.monotonic()}
+    pct, left = chat.waiting_left()
+    check("chat-estimate-from-progress", 46 < pct < 47 and 380 < left < 385, (pct, left))
+
+
+def main():
+    queue_cases()
+    status_cases()
+    typeahead_cases()
+    chat_cases()
+    print(f"{len(names) - len(failed)}/{len(names)} cases pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.exit(main())

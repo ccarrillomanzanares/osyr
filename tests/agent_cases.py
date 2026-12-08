@@ -561,6 +561,8 @@ def cold_cases(check, agent):
         reply = [kw for e, kw in traces if e == "reply"]
         check("cold-reply-traces-read-and-speed", reply and reply[0]["read"] == 9000 and reply[0]["cached"] == 0
               and reply[0]["prompt_tps"] == 33.3 and reply[0]["all_tools"] is False and ui.arrived == 1, reply)
+        check("cold-request-asks-progress", srv.bodies[-1].get("return_progress") is True
+              and srv.bodies[-1]["stream"] is True, srv.bodies[-1].keys())
         # the next request carries what the server kept: little to read, nothing said
         ui.notices.clear()
         me.speeds.record(p, 20000, 20000 * 1000 / 33.0)
@@ -581,6 +583,32 @@ def cold_cases(check, agent):
     finally:
         core.FIRST_NOTICE_S = kept_after
         srv.close()
+    # llama.cpp's prompt progress while it reads: shown, and not taken for the answer's start
+    import io as io_
+
+    class ProgressUI(FakeUI):
+        def __init__(self):
+            super().__init__()
+            self.seen = []
+
+        def progress(self, info):
+            self.seen.append(("progress", info["processed"]))
+
+        def answer_arrives(self):
+            self.seen.append(("arrives",))
+
+        def reading(self, info):
+            self.seen.append(("reading", info["first"], info["lang"]))
+    ui = ProgressUI()
+    me = fresh(ui)
+    lines = [b'data: {"choices": [], "prompt_progress": {"total": 22000, "cache": 0, "processed": 2048, "time_ms": 62000}}\n',
+             b"\n", b'data: {"choices": [{"delta": {"role": "assistant"}}]}\n',
+             b'data: {"choices": [{"delta": {"content": "Hola."}}]}\n', b"data: [DONE]\n"]
+    me.request = lambda messages, s: io_.BytesIO(b"".join(lines))
+    sess = me.session({"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "llama_cpp": True})
+    me.turn([{"role": "system", "content": "fixed"}], sess, "hola", spoken_lang="es")
+    check("cold-progress-is-not-the-answer", ui.seen == [("reading", True, "es"), ("progress", 2048), ("arrives",)]
+          and ui.pieces[:1] == ["Hola."], (ui.seen, ui.pieces))
     check("cold-notice-line-forms", core.notice_line("es", False, 30) == "Estoy leyendo; la respuesta tarda un poco "
           "(menos de un minuto)." and core.notice_line("fr", True, None) == "I'm reading the instructions; the first "
           "answer takes a while." and core.notice_line("en", True, 610) == "I'm reading the instructions; the first "

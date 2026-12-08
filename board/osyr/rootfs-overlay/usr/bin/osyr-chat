@@ -21,7 +21,8 @@ import re
 # "n" included: the image's own file is the only one read (it must come before the import)
 os.environ["INPUTRC"] = "/etc/osyr/inputrc"
 import builtins
-import readline  # noqa: F401  (history and line editing in input())
+import contextlib
+import readline  # (history and line editing in input(); a line typed during a turn is put back in it)
 import shlex
 import shutil
 import signal
@@ -60,6 +61,7 @@ from osyr import live  # noqa: E402  (update without restarting)
 from osyr import voice  # noqa: E402
 from osyr import ptt  # noqa: E402  (push to talk and /voice: one at a time, timing, whisper kept loaded)
 from osyr import talk  # noqa: E402  (hands-free conversation: /talk, Super+Alt+Space)
+from osyr import chatline  # noqa: E402  (typing and the status line while a turn runs)
 from osyr import miclevel  # noqa: E402  (the microphone's hardware level: a recording that clipped lowers it)
 
 PORT = os.environ.get("OSYR_LLAMA_PORT", "8083")
@@ -654,6 +656,128 @@ def spoken(piece, bold=None):
         t.feed(clean(piece))
 
 
+# --- While a turn runs: the keyboard stays open and a status line says what happens (chatline.py) ---------
+
+STATUS = []     # the chat's chatline.StatusLine while a turn runs on a terminal
+TYPEAHEAD = []  # and its chatline.TypeAhead
+STATE = {}      # what the status line says: state ("reading", "using", "writing"), app
+WAIT = {}       # the request being read: unread, tps, first, lang, t0, progress (Terminal.reading/progress)
+
+
+def keyboard():
+    """Around anything else that reads the terminal (a question, a password, the shell): the type-ahead stops
+    reading and the status line steps aside until it is done."""
+    if not TYPEAHEAD:
+        return contextlib.nullcontext()
+    return _keyboard_free()
+
+
+@contextlib.contextmanager
+def _keyboard_free():
+    st = STATUS[0] if STATUS else None
+    if st:
+        st.hide()
+    with TYPEAHEAD[0].paused():
+        yield
+    if st and STATE:
+        status_refresh()
+
+
+def status_lang():
+    return (WAIT.get("lang") or voice.usual_language() or "en")[:2]
+
+
+def status_is(state, **kw):
+    STATE.clear()
+    STATE.update(state=state, **kw)
+    status_refresh()
+
+
+def waiting_left():
+    """(percent read, seconds left) of the request being read: llama.cpp's own progress when it sent it, else
+    estimated from the speed measured on that server; None where unknown."""
+    pr, tps, unread = WAIT.get("progress"), WAIT.get("tps"), WAIT.get("unread")
+    if pr and pr.get("total"):
+        done = int(pr.get("cache") or 0) + int(pr.get("processed") or 0)
+        pct = 100.0 * done / pr["total"]
+        speed = (1000.0 * int(pr.get("processed") or 0) / pr["time_ms"]) if pr.get("time_ms") else tps
+        left = (pr["total"] - done) / speed - (time.monotonic() - pr["at"]) if speed else None
+        return pct, None if left is None else max(0.0, left)
+    if unread and tps:
+        spent = time.monotonic() - WAIT.get("t0", time.monotonic())
+        return min(99.0, 100.0 * spent * tps / unread), max(0.0, unread / tps - spent)
+    return None, None
+
+
+def status_refresh():
+    if not STATUS:
+        return
+    queued = len(QUEUE) + (1 if os.path.exists(voice.paths()["inbox"]) else 0)
+    state = STATE.get("state")
+    pct = left = None
+    if state == "reading":
+        pct, left = waiting_left()
+    text = chatline.status_text(status_lang(), state, pct=pct, left_s=left, app=STATE.get("app"), queued=queued,
+                                first=WAIT.get("first", True))
+    st = STATUS[0]
+    if state or queued:
+        st.set(text)
+
+
+def on_typed_line(line):
+    """A line typed during a turn: a few commands run at once, everything else waits for the turn's end."""
+    words = line.strip()
+    if words == "/stop":
+        dbg("queue", what="stop")
+        print(f"{DIM}[stopping]{RESET}")
+        os.kill(os.getpid(), signal.SIGINT)  # (the same as Ctrl+C: what was done stays)
+        return
+    if words in ("/talk", "/talk off") and TALK is not None and TALK.on and not TALK.halting:
+        dbg("queue", what="talk off")
+        TALK_OFF.append(True)
+        TALK.halt("key")
+        return
+    n = QUEUE.add(words, "typed")
+    print(f"{DIM}[queued ({n}): sent after this answer]{RESET} {words}")
+    status_refresh()
+
+
+@contextlib.contextmanager
+def during_turn():
+    """The turn, with the keyboard open and the status line (a real terminal only: chatline.enabled)."""
+    if not chatline.enabled() or STATUS:
+        yield
+        return
+    real = sys.stdout
+    st = chatline.StatusLine(real, DIM, RESET)
+    ta = chatline.TypeAhead(on_typed_line, on_change=st.type)
+    STATUS[:], TYPEAHEAD[:] = [st], [ta]
+    STATE.clear()
+    WAIT.clear()
+    sys.stdout = st
+    stop = threading.Event()
+
+    def tick():
+        while not stop.wait(1.0):
+            if STATE.get("state") == "reading":
+                status_refresh()
+    ticker = threading.Thread(target=tick, daemon=True)
+    ta.start(PREFILL.pop() if PREFILL else "")
+    ticker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        left = ta.stop()
+        st.typed = ""
+        st.hide()
+        STATUS.clear()
+        TYPEAHEAD.clear()
+        STATE.clear()
+        sys.stdout = real
+        PREFILL[:] = [left] if left else []
+
+
 class confirm_aloud:
     """Around a question that needs a key: in conversation mode it is read aloud with how to
     answer it, and listening pauses until it is answered (a yes is never taken by voice)."""
@@ -710,6 +834,9 @@ class Terminal(agent.UI):
         print(line)
 
     def text(self, piece):
+        if STATUS and not STATUS[0].hidden:
+            STATUS[0].hide()  # (the answer's text has started: the status line goes)
+            STATE.clear()
         try:
             spoken(piece, self.bold)
         except talk.BargeIn:
@@ -749,12 +876,27 @@ class Terminal(agent.UI):
         t = talking()
         if t:
             t.answer_arrives()
+        status_is("writing")
 
     def notice(self, line, lang=None):
-        print(f"\n{DIM}[{line}]{RESET}", flush=True)
+        # (with a status line, it already says it, with the time left: only the voice says it, in talk mode)
+        if not STATUS:
+            print(f"\n{DIM}[{line}]{RESET}", flush=True)
         t = talking()
         if t:
             t.notice(line, lang)
+
+    def reading(self, info):
+        WAIT.clear()
+        WAIT.update(info, t0=time.monotonic(), progress=None)
+        status_is("reading")
+
+    def progress(self, info):
+        WAIT["progress"] = dict(info, at=time.monotonic())
+        status_refresh()
+
+    def tool_starts(self, name):
+        status_is("using", app=name)
 
     def text_ends(self, written):
         if self.bold:
@@ -909,6 +1051,11 @@ def ask_yes(question):
 
 
 def _ask_yes(question):
+    with keyboard():
+        return __ask_yes(question)
+
+
+def __ask_yes(question):
     try:
         return input(f"{screen(question)} [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí")
     except (EOFError, KeyboardInterrupt):
@@ -926,6 +1073,11 @@ def ask(question, always=None):
 
 
 def _ask(question, always=None):
+    with keyboard():
+        return __ask(question, always)
+
+
+def __ask(question, always=None):
     if always:
         print(f"{DIM}  a = always: do not ask again for {oshell.describe(always)}{RESET}")
     try:
@@ -1011,7 +1163,8 @@ def run_shell(command, sess, timeout=None):
     except (termios.error, OSError, ValueError):
         saved = None
     try:
-        res, sess.cwd = oshell.run(command, cwd, timeout, admin=g["root"])
+        with keyboard():  # (a command may read the terminal: its password, a question)
+            res, sess.cwd = oshell.run(command, cwd, timeout, admin=g["root"])
     finally:
         if saved is not None:
             try:
@@ -1059,7 +1212,8 @@ def sudo_ready():
     """The password is typed here, in the terminal, to sudo itself: neither the model
     nor this program sees it. How long sudo remembers it is the person's setting
     (osyr sys sudo): see lib/security.py."""
-    return security.verify()
+    with keyboard():
+        return security.verify()
 
 
 words_of = rules.words_of
@@ -1407,7 +1561,8 @@ def osyr_json(args, timeout=180, secret=None):
 
 def ask_secret(question):
     try:
-        return getpass.getpass(question)
+        with keyboard():
+            return getpass.getpass(question)
     except (EOFError, KeyboardInterrupt):
         print()
         return ""
@@ -1867,14 +2022,17 @@ def on_voice(signum, frame):
 
 def talk_heard(text, lang):
     """talk.py heard an utterance: it waits in the chat's queue and the prompt is woken up."""
-    HEARD.append((text, lang))
+    QUEUE.add(text, "heard", lang)
+    status_refresh()
     try:
         os.kill(os.getpid(), signal.SIGUSR1)
     except OSError:
         pass
 
 
-HEARD = []  # utterances heard in conversation mode, not yet answered
+# What came while a turn ran, answered right after it: typed lines, utterances heard in conversation mode and
+# push-to-talk dictations (chatline.Queue: counts in the log, never words)
+QUEUE = chatline.Queue(trace=lambda event, **kw: dbg(event, **kw))
 
 
 def talk_toggle(on=None, by="key", check=False):
@@ -1887,7 +2045,7 @@ def talk_toggle(on=None, by="key", check=False):
     if on is None:
         on = not TALK.on
     if not on:
-        HEARD.clear()  # (what was heard and not yet answered is not answered after the mode is off)
+        QUEUE.clear("heard")  # (what was heard and not yet answered is not answered after the mode is off)
         if TALK.on:
             TALK.stop("key" if by == "key" else "/talk")
             print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
@@ -1958,7 +2116,7 @@ def talk_pending():
     if not TALK_OFF:
         return False
     TALK_OFF.clear()
-    HEARD.clear()
+    QUEUE.clear("heard")
     if TALK is not None:
         TALK.stop("key")
     print(f"{DIM}[conversation mode off: the microphone is closed]{RESET}")
@@ -1986,18 +2144,37 @@ def read_message():
         if TOGGLE:
             TOGGLE.clear()
             raise TalkKey  # Super+Alt+Space while a turn was running
-        if HEARD or os.path.exists(voice.paths()["inbox"]):
-            raise VoiceInput  # spoken while the chat was busy
-        return input("> ").strip(), None, "typed"
+        if len(QUEUE) or os.path.exists(voice.paths()["inbox"]):
+            raise VoiceInput  # typed, spoken or heard while the chat was busy
+        return typed_line(), None, "typed"
     except VoiceInput:
         WAITING_INPUT = False
-        if HEARD:
-            text, lang = HEARD.pop(0)
-            return heard_words(text), lang, "heard"
-        text, lang = read_inbox()
-        return text, lang, "voice"
+        if os.path.exists(voice.paths()["inbox"]):
+            text, lang = read_inbox()
+            QUEUE.add(text, "voice", lang)
+        got = QUEUE.take()
+        if got is None:
+            return "", None, "voice"
+        text, kind, lang, _n = got
+        return (heard_words(text) if kind == "heard" else text), lang, ("queued" if kind == "typed" else kind)
     finally:
         WAITING_INPUT = False
+
+
+PREFILL = []  # a line left half typed when the turn ended: it is waiting at the next prompt
+
+
+def typed_line():
+    """The prompt, with what was being typed at the end of the turn already in it."""
+    buf = PREFILL.pop() if PREFILL else ""
+    PREFILL.clear()
+    if buf:
+        readline.set_startup_hook(lambda: readline.insert_text(buf))
+    try:
+        return input("> ").strip()
+    finally:
+        if buf:
+            readline.set_startup_hook(None)
 
 
 class TalkKey(Exception):
@@ -2225,8 +2402,8 @@ def main():
         except (EOFError, KeyboardInterrupt):
             print()
             break
-        typed, heard = how == "typed", how == "heard"
-        if not typed:
+        typed, heard = how in ("typed", "queued"), how == "heard"
+        if how != "typed":
             if not text:
                 print()
                 continue
@@ -2358,7 +2535,8 @@ def main():
         if typed:
             digest_question(sess.provider)  # (a provider switched to since the chat started)
         try:
-            turn(messages, sess, text, spoken_lang=lang, heard=heard)
+            with during_turn():
+                turn(messages, sess, text, spoken_lang=lang, heard=heard)
         except KeyboardInterrupt:
             # The last resort: a Ctrl+C the turn did not catch itself (it keeps what was done) never ends
             # the chat with a traceback; the conversation stays as it was saved

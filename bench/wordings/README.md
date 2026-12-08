@@ -23,6 +23,9 @@ to measure for each model, not something to assume.
   (`create`), take an item out (`remove`), change a fact (`change`), delete a note (`delete`), take back the last
   change (`undo`, second turn), note something down without saying where (`jot`), find a fact in some note
   (`find`), close the window (`hide`, second turn).
+- **A follow-up** (8 Dec 2026): `notes-followup-<es|en>.toml`. What the person types or says while the assistant is
+  still busy is queued and sent right after the answer, as the next message (osyr-chat's type-ahead): one more item
+  for the list of the first turn, in twelve ways that name neither the list nor the action ("y también azúcar").
 
 - **Agenda** (6 Dec 2026): seven requests, `agenda-<request>-<es|en>.toml`, written the same way by a model that did
   not see the Agenda's tools: a new appointment (`add`), when one is (`when`), what is on a day (`day`), another time

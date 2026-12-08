@@ -614,6 +614,8 @@ class Agent:
         sess.ctx.tools_chars = len(json.dumps(body.get("tools") or []))  # (what calibrate() counts)
         if self.temperature is not None:
             body["temperature"] = self.temperature
+        if p["llama_cpp"] and stream:
+            body["return_progress"] = True  # (how much of the prompt it has read, while it reads: the status line)
         if p["llama_cpp"]:
             # No reasoning: on a CPU every token counts (the 35B on a server's processor spent most
             # of each answer thinking). Only for a llama.cpp server, the local one or the user's own:
@@ -764,6 +766,8 @@ class Agent:
         tps = None if p.get("local") else self.speeds.get(p)
         every = self.all_tools(p) if not p.get("local") else False
         t0 = time.monotonic()
+        lang = getattr(sess, "spoken_lang", None) or self.usual_language()
+        self.voice("reading", {"unread": unread, "tps": tps, "first": first, "lang": lang})
 
         def fire():
             if getattr(sess, "arrived", True) or getattr(sess, "noticed", False):
@@ -774,7 +778,6 @@ class Agent:
                        tps=tps, left_s=None if left is None else round(left), first=first, said=said, all_tools=every)
             if said:
                 sess.noticed = True
-                lang = getattr(sess, "spoken_lang", None) or self.usual_language()
                 self.voice("notice", notice_line(lang, first, left), lang)
         timer = threading.Timer(FIRST_NOTICE_S, fire)
         timer.daemon = True
@@ -794,9 +797,6 @@ class Agent:
         with self.request(messages, sess) as r:
             try:
                 for raw in r:
-                    if not getattr(sess, "arrived", True):
-                        sess.arrived = True  # (the server answers: wait_notice says nothing now)
-                        self.voice("answer_arrives")
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -804,6 +804,13 @@ class Agent:
                     if data == "[DONE]":
                         break
                     chunk = json.loads(data)
+                    if chunk.get("prompt_progress") and not any((c.get("delta") or {}) for c in chunk.get("choices") or []):
+                        # (llama.cpp's return_progress: how much of the prompt it has read, while it reads)
+                        self.voice("progress", chunk["prompt_progress"])
+                        continue
+                    if not getattr(sess, "arrived", True):
+                        sess.arrived = True  # (the server answers: wait_notice says nothing now)
+                        self.voice("answer_arrives")
                     usage = chunk.get("usage") or usage
                     timings = chunk.get("timings") or timings
                     delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
@@ -1245,6 +1252,8 @@ class Agent:
         early = self.before_tool(call, sess)
         if early is not None:
             return early
+        app = (self.apps.tools.get(call["name"]) or (None,))[0] if getattr(self.apps, "tools", None) else None
+        self.voice("tool_starts", app or call["name"])  # (a status line: "Using Notes...")
         try:
             with self.voice("working"):  # (a UI that speaks says "one moment" when it is slow)
                 out = self._run_tool(call, args, sess)
