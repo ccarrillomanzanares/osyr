@@ -976,10 +976,16 @@ print("aec-nodes", talk.AEC_SOURCE in subprocess.run(["pw-cli", "ls", "Node"], c
 print("recording", running("pw-record .*--raw"), "state", os.path.exists(talk.state_file()))
 t.speaker.say("Esta es una frase bastante larga para comprobar que la voz se corta en el acto.", "es")
 t.speaker.say("Y esta no se debería oír.", "es")
-time.sleep(4)
+# (waits for the voice to start, up to 30 s: a fixed 4 s found nothing playing on 8 Dec, and that
+# check cannot tell a slow synthesis from no sound at all; how long it took is printed)
+w0 = time.time()
+while not running("pw-play") and time.time() - w0 < 30:
+    time.sleep(0.2)
+time.sleep(1)
 playing = running("pw-play")
 t0 = time.time(); t.barge_in(); time.sleep(0.3)
-print("cut", playing, running("pw-play"), round(time.time() - t0, 1))
+print("cut", playing, running("pw-play"), round(time.time() - t0, 1), "started after", round(time.time() - w0 - 1.3, 1),
+      "s", [s for s in t.speaker.spoken])
 t.stop()
 time.sleep(1)
 print("off", t.on, running("pw-record .*--raw"), running("whisper-server"), running("talk-echo-cancel"),
@@ -1294,7 +1300,9 @@ r=$(osyr box run sh -c 'cat ~/.ssh/id_test ~/.config/osyr/* ~/.local/share/osyr/
 # A folder above a hidden one cannot be renamed from inside (it is a mount point), so a program cannot put
 # its own folder in the place of a hidden one: the assistant's permissions file outside stays the same
 # file, with the same content, and a program still writes in ~/.config and ~/.local/share as before
-[ "$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.layout"}}' osyr-box)" = 1 ] && pass box-layout-label || fail box-layout-label "$(podman inspect --type container --format '{{.Config.Labels}}' osyr-box)"
+# (the layout the image's box.py makes: this said 1 after box.py went to 2, 8 Dec night test)
+lay=$(PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; print(box.LAYOUT)')
+[ -n "$lay" ] && [ "$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.layout"}}' osyr-box)" = "$lay" ] && pass box-layout-label || fail box-layout-label "$(podman inspect --type container --format '{{.Config.Labels}}' osyr-box)"
 mkdir -p ~/.config/osyr ~/.local/share/falken; had_perm=0; [ -f ~/.config/osyr/permissions.json ] && had_perm=1
 [ $had_perm = 1 ] || echo '{"rules": []}' > ~/.config/osyr/permissions.json
 perm_sum=$(sha256sum < ~/.config/osyr/permissions.json); perm_ino=$(stat -c %i ~/.config/osyr/permissions.json)
@@ -1355,7 +1363,7 @@ n=$(podman ps -a --format '{{.Names}} {{.State}}' | grep '^osyr-box' | tr '\n' '
 r=$(PYTHONPATH=/usr/lib/osyr timeout 1500 python3 -c 'from osyr import box; box.remake(); print("remade")' 2>/tmp/box-remake.err)
 n=$(podman ps -a --format '{{.Names}}' | grep -c '^osyr-box')
 l=$(podman inspect --type container --format '{{index .Config.Labels "osyr.box.remade"}} {{index .Config.Labels "osyr.box.layout"}} {{.State.Running}}' osyr-box)
-[ "$r" = remade ] && [ "$n" = 1 ] && [ "$l" = "1 1 true" ] && pass box-remake || fail box-remake "$r / $n boxes / $l / $(room) / $(tail -2 /tmp/box-remake.err | tr '\n' ' ')"
+[ "$r" = remade ] && [ "$n" = 1 ] && [ "$l" = "1 $lay true" ] && pass box-remake || fail box-remake "$r / $n boxes / $l / $(room) / $(tail -2 /tmp/box-remake.err | tr '\n' ' ')"
 r=$(osyr box run hello --json | jcode); [ "$r" = OK ] && pass box-remake-keeps-programs || fail box-remake-keeps-programs "$r"
 # A remake that is asked to stop (what the chat does at its time limit) leaves the old box under its name
 PYTHONPATH=/usr/lib/osyr timeout -s TERM 3 python3 -c 'from osyr import box; box.remake()' 2>/dev/null
@@ -1376,8 +1384,16 @@ r=$(osyr box run hello --json | jcode); n=$(podman ps -a --format '{{.Names}}' |
 r=$(osyr box search "$(printf 'hello\nid')" --json | jcode); [ "$r" = USAGE ] && pass box-search-whole-words || fail box-search-whole-words "$r"
 r=$(osyr box install "hello
 " --json | jcode); [ "$r" = BOX_BAD_NAME ] && pass box-install-whole-name || fail box-install-whole-name "$r"
-# A program with a window, opened and closed with osyr app (foot is small and speaks Wayland)
-r=$(timeout 1500 osyr box install foot --json 2>>/tmp/box-install.err)
+# A program with a window, opened and closed with osyr app (foot is small and speaks Wayland).
+# The remakes above leave this VM below the 500 MB under which nothing is installed (442 MB on 8 Dec,
+# 452 on 7 Dec: foot, and the five checks after it, were never tried). What is tried here is the window,
+# not the room: images nobody uses are dropped and the margin is 300 MB for this one install.
+podman image prune -f >/dev/null 2>&1
+echo "INFO box-room before foot is installed: $(room)"
+r=$(PYTHONPATH=/usr/lib/osyr timeout 1500 python3 -c 'import sys
+from osyr import box, cli
+box.MIN_FREE_MB = 300
+sys.exit(cli.main(sys.argv[1:]))' box install foot --json 2>>/tmp/box-install.err)
 echo "$r" | wj '[a["id"] for a in d["data"]["applications"]]' | grep -q "'foot'" && pass box-install-app || fail box-install-app "$(echo "$r" | cut -c1-300)"
 export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 r=$(OSYR_APPLICATIONS=/nonexistent osyr app run foot --wait 8 --json)
