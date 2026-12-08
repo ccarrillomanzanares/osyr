@@ -25,8 +25,8 @@ es = [
 state = [
   "diagram * exists",
   "diagram * kind class",
-  "diagram * edge perro -> animal",
-  "diagram * edge gato -> animal",
+  "diagram * edge perro -> animal with endArrow=block; endFill=0;",
+  "diagram * edge gato -> animal with endArrow=block; endFill=0;",
 ]
 trajectory = [
   "called osyr diagrams new",
