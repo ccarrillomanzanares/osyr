@@ -2189,7 +2189,7 @@ class Talk:
                 self._aec_gone()
                 return
             if self.call_busy():
-                self.pause_for_call()
+                self.pause_for_call(seen=True)
                 return
             since = self.reading_since
             if since is not None and now - since > self.stall_s:
@@ -2207,15 +2207,18 @@ class Talk:
                 self.stop("microphone")
                 return
 
-    def pause_for_call(self):
+    def pause_for_call(self, seen=False):
         """A call uses the microphone (osyr call): the mode lets go of it (its microphone, its echo canceller
         and its voice: the call runs one canceller of its own) and comes back by itself when the call ends,
-        unless the person turned it on or off meanwhile."""
+        unless the person turned it on or off meanwhile. seen: the call was already seen using the microphone,
+        so there is no wait for it to appear (a call that ended while the mode let go came back only after
+        that wait, 15 s)."""
         self.trace(step="pause", why="call")
         self.show("[conversation mode paused: a call]")
         self.stop("call")
         if self.call_waiter is None or not self.call_waiter.is_alive():
-            self.call_waiter = threading.Thread(target=self._after_call, daemon=True)
+            self.call_waiter = threading.Thread(target=self._after_call, kwargs={"appear_s": 0.0} if seen else {},
+                                                daemon=True)
             self.call_waiter.start()
 
     def _after_call(self, poll=1.0, limit=6 * 3600, appear_s=15.0):
