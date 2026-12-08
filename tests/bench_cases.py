@@ -777,6 +777,13 @@ def reminders_today():
     said = driver.clock_words("ponme un recordatorio a las [[clock+2m]] medicación", at)
     check("clock-words", said == "ponme un recordatorio a las 8:53 medicación"
           and driver.clock_words("at [[clock+10m]], not [[clock-1m]]", at) == "at 9:01, not 8:50", said)
+    # Near midnight the conversation waits for it to pass (a reminder at 0:05 typed at 23:55 is tomorrow's)
+    turns = [{"user": "remind me at [[clock+10m]] to call Ana"}, {"user": "that's for today?"}]
+    late = time.mktime(time.strptime("2026-12-08 23:50:00", "%Y-%m-%d %H:%M:%S"))
+    check("clock-waits-for-midnight", driver.before_midnight(turns, late) == 605
+          and driver.before_midnight(turns, at) == 0 and driver.before_midnight([{"user": "hi"}], late) == 0
+          and driver.before_midnight(turns, late - 3600) == 0,
+          [driver.before_midnight(turns, t) for t in (late, at, late - 3600)])
     fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("remind-")]
     check("remind-wordings-four-families", sorted(f["id"] for f in fams) == [
         "remind-soon-en", "remind-soon-es", "remind-today-en", "remind-today-es"] and all(

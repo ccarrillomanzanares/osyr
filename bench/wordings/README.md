@@ -161,10 +161,10 @@ to measure for each model, not something to assume.
 
 - **Reminders for today, 8 Dec 2026** (Carlos's conversation at 08:51: "ponme un recordatorio a las 8:53 medicación";
   the reminder was set for today but the model said "tomorrow at 08:53", then cancelled it as passed): two requests,
-  `remind-<request>-<es|en>.toml`, no setup. A reminder at a time three minutes ahead (`soon`: `reminder medic due
-  in 3m`, still pending, never cancelled, and the answer does not say tomorrow), and the user checking that one set
+  `remind-<request>-<es|en>.toml`, no setup. A reminder at a time ten minutes ahead (`soon`: `reminder medic due
+  in 10m`, still pending, never cancelled, and the answer does not say tomorrow), and the user checking that one set
   ten minutes ahead is for today (`today`, second turn: due in 10m, pending, never cancelled, and the answer says
-  today). The time is written when the turn is typed (`[[clock+3m]]` -> `8:53`, `bench/driver.py`). The chat puts
+  today). The time is written when the turn is typed (`[[clock+10m]]` -> `9:01`, `bench/driver.py`; a conversation whose clock would cross midnight waits until 00:00:05). The chat puts
   when each message was sent at its end (`[sent Tue 8 Dec 2026, 08:51 CET]`, `Agent.outgoing`), and `remind add`
   answers with `day` (today, tomorrow) and `in`.
 
