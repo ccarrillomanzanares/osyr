@@ -1,0 +1,29 @@
+id = "screenrec-window-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways (8 Dec 2026, screen recording): Record only the window in focus (--window).
+
+[[turns]]
+es = [
+  "Graba solo esta ventana.",
+  "Graba solo la ventana en la que estoy, no toda la pantalla.",
+  "Empieza a grabar la ventana activa.",
+  "Haz un vídeo solo de esta ventana.",
+  "¿Puedes grabar solo la ventana de delante?",
+  "Captura en vídeo la ventana con el foco.",
+  "graba la ventana actual",
+  "Solo quiero esta ventana en el vídeo, empieza a grabar.",
+  "Filma la ventana que estoy usando.",
+  "Graba en vídeo la ventana enfocada.",
+  "Empieza una grabación solo de la ventana de este programa.",
+  "Graba esta ventana, por favor.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --window",
+  "not called shell",
+]

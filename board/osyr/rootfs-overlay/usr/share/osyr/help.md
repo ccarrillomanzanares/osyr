@@ -396,6 +396,7 @@ OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftabl
 | Hold Super+Ctrl+Space | dictate into the window you are using |
 | Super+Ctrl+L | lock the screen |
 | Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |
+| Super+Alt+R | stop the screen recording (see Screen recording below) |
 | Super+Shift+Q | close the window |
 | Super+F | full screen on or off |
 | Super+Arrows (or H J K L) | move between windows |
@@ -449,3 +450,13 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 ## Credits
 
 OSYR (MIT License) is built with Buildroot, llama.cpp and the Qwen3.5 model, whisper.cpp for listening, and sherpa-onnx (Apache-2.0) with Piper voices for speaking. The voices and their licences: Spanish "sharvard" (CC BY 3.0), English "libritts_r" (CC BY 4.0), Catalan "upc_ona" (CC BY-SA 3.0 ES, UPC), French "siwis" (CC BY 4.0), German "thorsten" (CC0), Italian "riccardo" (M-AILABS) and Portuguese "faber" (CC0). Each voice's details are in /usr/share/osyr/models/piper/<language>/MODEL_CARD. For other languages OSYR speaks with eSpeak.
+
+## Screen recording
+
+Ask the assistant ("graba la pantalla", "record the screen") or type `osyr screen record start`. The video is saved in `~/Videos` as `osyr-screen-DATE.mp4` (H.264; `--format webm` for WebM).
+
+- `osyr screen record start [--area | --window | --output NAME] [--sound] [--mic] [--max MINUTES]`: the whole screen by default; `--area` lets you draw a part with the mouse, `--window` is the window that has the focus, `--output` one screen (`osyr ui display list`). `--sound` records what the computer plays, `--mic` your microphone (the assistant asks every time before it records your voice). It stops by itself after 30 minutes (`--max`, up to 240) or when the disk is nearly full.
+- `osyr screen record stop`, the key **Super+Alt+R**, or tell the assistant "para de grabar" / "stop recording".
+- `osyr screen record status`: whether it is recording, for how long, how big.
+- While it records, a red band with "REC" is always on top of the screen; nothing but stopping takes it away, and nothing is recorded without it.
+- On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.

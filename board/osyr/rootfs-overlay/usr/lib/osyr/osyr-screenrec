@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""OSYR — the program that records the screen (osyr/screen.py run()): started by `osyr screen record start`,
+it outlives it. Do not run it by hand."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+from osyr import procname, screen  # noqa: E402
+
+procname.own("osyr-screenrec")
+sys.exit(screen.run(sys.argv[1:]))

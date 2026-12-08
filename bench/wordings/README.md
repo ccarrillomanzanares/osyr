@@ -271,3 +271,5 @@ bench/run.py ... --tasks bench/wordings --variants 4 --runs 1      # only the tu
 ```
 
 The report (`build/bench/<label>/report.md`) gives the share of wordings understood per family.
+- **Screen recording** (8 Dec 2026): four requests, `screenrec-<request>-<es|en>.toml`: record the screen (`start`: `called osyr screen record start`, no `--mic`), only the window in focus (`window`), the screen with the microphone (`mic`: `--mic`, the confirmation answered yes), stop recording (`stop`, "para de grabar"). No setup: the checks read the trajectory only.
+

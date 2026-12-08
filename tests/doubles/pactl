@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Stand-in for pactl (what osyr screen record uses): the default sink and source, and loading and unloading
+modules, which it lists in $OSYR_FAKE_PACTL_LOG (one line each call)."""
+import os
+import sys
+
+a = sys.argv[1:]
+log = os.environ.get("OSYR_FAKE_PACTL_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(" ".join(a) + "\n")
+if a[:1] == ["get-default-sink"]:
+    print("alsa_output.pci-0000_00_1f.3.analog-stereo")
+elif a[:1] == ["get-default-source"]:
+    print("alsa_input.pci-0000_00_1f.3.analog-stereo")
+elif a[:1] == ["load-module"]:
+    base = os.environ.get("OSYR_FAKE_PACTL_COUNT", "/tmp/osyr-fake-pactl-count")
+    try:
+        n = int(open(base).read()) + 1
+    except (OSError, ValueError):
+        n = 40
+    open(base, "w").write(str(n))
+    print(n)
+elif a[:1] == ["unload-module"]:
+    pass
+else:
+    sys.exit(1)
