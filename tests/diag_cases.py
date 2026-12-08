@@ -343,6 +343,9 @@ def traces_cases():
           json.dumps({"t": now, "pid": 7, "event": "ok", "step": "chart_png", "kind": "bar", "app": "slides",
                       "bytes": 2048, "s": 0.04}) + "\n" +
           json.dumps({"t": now, "event": "fallback", "step": "pdftoppm", "why": "exit_3"}) + "\n" +
+          json.dumps({"t": now, "event": "trim", "step": "slide_text", "chars": 100000, "points": 3}) + "\n" +
+          json.dumps({"t": now, "event": "fallback", "step": "libreoffice", "why": "picture", "pictures_lost": 1})
+          + "\n" +
           json.dumps({"t": now, "event": "fail", "step": CANARY, "kind": CANARY, "error": f"{CANARY} said no",
                       "title": CANARY}) + "\n")
     rc, out = run(["--local", "--message", "traces"], conf("none.conf", ""))
@@ -373,7 +376,9 @@ def traces_cases():
     check("traces-browser-link", "page_refused (no_hello): 1" in link and "page_linked: 1" in link, link)
     office = text.get("apps/office-steps.txt", "")
     check("traces-office", "ok chart_png kind=bar app=slides s=0.04 bytes=2048" in office
-          and "fallback pdftoppm why=exit_3" in office and "fail ? kind=? error=?" in office, office)
+          and "fallback pdftoppm why=exit_3" in office and "fail ? kind=? error=?" in office
+          and "trim slide_text chars=100000 points=3" in office
+          and "fallback libreoffice why=picture pictures_lost=1" in office, office)
     clean_bundles()
     # A crash inside a command: the CLI's own trace says where (the frames), never the message
     os.remove(os.path.join(STATE, "tools.log"))

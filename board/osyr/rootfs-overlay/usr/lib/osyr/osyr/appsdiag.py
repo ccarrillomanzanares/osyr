@@ -415,11 +415,11 @@ MAIL_NUMBERS = ("s", "n", "v4", "v6", "bytes", "left", "copied")
 
 
 OFFICE_STEPS = {"chart_svg", "chart_png", "slide_png", "slides_pdf", "sheet_pdf", "pdftoppm", "libreoffice", "show",
-                "export", "chart_ref"}
-OFFICE_EVENTS = {"ok", "fail", "fallback"}
+                "export", "chart_ref", "slide_text"}
+OFFICE_EVENTS = {"ok", "fail", "fallback", "trim", "refuse"}
 OFFICE_WORD = re.compile(r"[a-z0-9_]{1,24}")
 OFFICE_WORDS = ("engine", "kind", "format", "why", "app")
-OFFICE_NUMBERS = ("s", "pages", "bytes", "n")
+OFFICE_NUMBERS = ("s", "pages", "bytes", "n", "of", "chars", "points", "cells", "pictures_lost", "layout_s")
 
 
 def office_steps(last=120):

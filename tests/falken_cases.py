@@ -212,6 +212,31 @@ def office_cases(check):
         lines = appsdiag.office_steps() or []
         check("office-trace-in-the-report", any(" ok show engine=python" in x for x in lines)
               and any(" ok export engine=python format=pdf app=slides" in x for x in lines), lines[-6:])
+        # the review of 8 Dec 2026: a long chart is averaged and said; a picture the PDF cannot carry is named
+        r = osyr("sheets", "new", "Diario", "--columns", "Día, Pasos",
+                 "--rows", "\n".join(f"día {i} | {1000 + i % 37}" for i in range(260)))
+        check("office-long-sheet", r.get("ok"), r)
+        r = osyr("sheets", "chart", "diario", "line")
+        check("office-long-chart", r.get("ok"), r)
+        r = osyr("slides", "new", "Pasos", "--text", "## Todo el año\n![](sheets://Diario/chart)")
+        check("office-long-chart-averaged", r.get("ok") and "260 points" in (r.get("hint") or "")
+              and "averaged into 200" in (r.get("hint") or ""), r)
+        import struct
+        import zlib
+
+        def chunk(tag, body):
+            return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+        pics = os.path.join(HOME, "Pictures")
+        os.makedirs(pics, exist_ok=True)
+        with open(os.path.join(pics, "puntos.png"), "wb") as fh:  # 1 bit with transparency: not read here
+            fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 2, 1, 0, 0, 0, 0))
+                     + chunk(b"tRNS", b"\0\0") + chunk(b"IDAT", zlib.compress(b"\0\xaa\0\x55"))
+                     + chunk(b"IEND", b""))
+        r = osyr("slides", "new", "Puntos", "--text", "## Puntos\n- uno\n![](puntos)")
+        check("office-odd-picture-slide", r.get("ok"), r)
+        r = osyr("slides", "export", "puntos")
+        check("office-odd-picture-named", r.get("ok") and r["data"].get("made_by") == "falken"
+              and "'puntos.png' could not be put in the PDF" in (r.get("hint") or ""), r)
     finally:
         os.environ.pop("FALKEN_CONVERT", None)
         os.environ.pop("SLIDES_PDFTOPPM", None)

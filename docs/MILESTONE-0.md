@@ -1033,6 +1033,13 @@ The first release of a review of the whole tree, file by file (404 tracked files
   slides, a forged chart, the paged view) and the slides and sheets suites; OSYR `office_cases` in
   `tests/falken_cases.py`, `traces-office` in `tests/diag_cases.py`, and three bench requests in both languages
   (`slides-show`, `slides-chart`, `sheets-pdf`; `slides <name> has chart` in `bench/verify.py`).
+- **Independent review** (8 Dec), five problems and one minor, all fixed with a test each: lines broke in cubic
+  time (a 1,500-character point took 18 s; now milliseconds, and a slide read from a file is cut before it is
+  drawn); a PNG could unpack without limit (now to the size its header says); a sheet's PDF and charts had no
+  ceiling (now only filled cells are laid out, 50,000 cells or 300 pages at most, `TOO_BIG` past them; charts
+  average to 200 points); a chart on a slide lost its points after 200 without a word (now averaged, and said);
+  16-bit, interlaced and big transparent PNGs became grey boxes in the PDF (now carried; one that still cannot be
+  goes to LibreOffice, or is named). The chart cache keeps 64 pictures; axis labels are a bit larger.
 - **Image**: about 0.2 MB more (66 KB of new Python, its compiled copies, and the changes; no new package: DejaVu,
   poppler and Python were already there). It changes
   what the image does, so it goes out in v0.45.0.
