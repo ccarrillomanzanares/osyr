@@ -1096,7 +1096,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 ## Passwords: the person's vault (8 Dec 2026)
 
 - **Asked by Carlos** (8 Dec), security-critical: a password manager for OSYR and Falken where the assistant never
-  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`1813ee0`,
+  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`87dcd1d`,
   `browser.autofill`); neither merged.
 - **Built**: see [PASSWORDS-PLAN.md](PASSWORDS-PLAN.md).
   - The vault is an age file (scrypt and ChaCha20-Poly1305 on OpenSSL's libcrypto, no new package).
@@ -1119,9 +1119,13 @@ The first release of a review of the whole tree, file by file (404 tracked files
   by 27 tokens with the browser's instructions in it (5,843 → 5,870 with every application, 4B tokenizer), 0
   without applications. Box programs reaching the Wayland socket stay a stated limit (sway's security context is
   possible, not applied).
+- **Second review** (9 Dec): `show` wipes the screen on SIGTERM/SIGHUP and ignores Ctrl+C; the fill is noted
+  (vault `filled`, link) before the page gets it; look refuses while any tab is on a filled site (link
+  `exposed`, fails closed); pages of a filled site carry `vault_filled` and a remote model gets them only after a
+  yes; the plain-copy limit is stated.
 - **Trace**: `~/.local/state/osyr/passwords.log` (fixed words only; never sent by the report).
 - **Tests**:
-  - `tests/passwords_cases.py` (199): RFC vectors, an age reader and writer made apart with `cryptography`, the
+  - `tests/passwords_cases.py` (212): RFC vectors, an age reader and writer made apart with `cryptography`, the
     daemon, the terminal-only commands on a pty, an end-to-end fill through Falken's real link and the stand-in
     page, and test secrets searched for in every state file and in an `osyr-diag --local` bundle.
   - `tests/passwords_kdbx_cases.py`: KeePass, against an encoder and decoder made apart.

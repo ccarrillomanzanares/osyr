@@ -94,12 +94,17 @@ def osyr(*args, extra=None, timeout=120):
         return {"ok": False, "code": "NO_JSON"}, p.stdout + p.stderr
 
 
+TERMINAL_PID = [None]
+
+
 def on_terminal(args, answers, extra=None, timeout=60):
     """The osyr command in a terminal (a pty) the 'person' types in: each (prompt text, answer) is typed when the
     prompt shows. Returns (exit code, everything the terminal showed)."""
     pid, fd = pty.fork()
     if pid == 0:
         os.execve(sys.executable, [sys.executable, "-B", "-m", "osyr.cli", *args], osyr_env(extra))
+    TERMINAL_PID[0] = pid
+    reaped = None
     out = b""
     todo = list(answers)
     end = time.time() + timeout
@@ -112,8 +117,9 @@ def on_terminal(args, answers, extra=None, timeout=60):
                 except OSError:
                     chunk = b""
                 if not chunk:
-                    _, status = os.waitpid(pid, 0)
-                    return os.waitstatus_to_exitcode(status), out.decode("utf-8", "replace")
+                    if reaped is None:
+                        _, reaped = os.waitpid(pid, 0)
+                    return os.waitstatus_to_exitcode(reaped), out.decode("utf-8", "replace")
                 out += chunk
             while todo and todo[0][0].encode() in out.split(b"\n")[-1] + out[-200:]:
                 prompt, answer = todo.pop(0)
@@ -121,20 +127,25 @@ def on_terminal(args, answers, extra=None, timeout=60):
                     answer = answer()
                 out += b"<<" + prompt.encode() + b">>"  # (so that the same prompt twice is answered twice)
                 time.sleep(0.05)
-                os.write(fd, answer.encode() + b"\n")
-            done, status = os.waitpid(pid, os.WNOHANG)
-            if done and not r:
-                return os.waitstatus_to_exitcode(status), out.decode("utf-8", "replace")
+                if answer is not None:
+                    os.write(fd, answer.encode() + b"\n")
+            if reaped is None:
+                done, status = os.waitpid(pid, os.WNOHANG)
+                if done:
+                    reaped = status   # (what it wrote last may still be read: kept, not reaped twice)
+            if reaped is not None and not r:
+                return os.waitstatus_to_exitcode(reaped), out.decode("utf-8", "replace")
     finally:
         try:
             os.close(fd)
         except OSError:
             pass
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except OSError:
-        pass
-    _, status = os.waitpid(pid, 0)
+    if reaped is None:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        os.waitpid(pid, 0)
     return -1, out.decode("utf-8", "replace")
 
 
@@ -502,6 +513,30 @@ def command_cases():
                                                              ("Enter hides", while_shown)])
     check("while show shows it, nothing looks at the screen for the assistant (marker shown.PID)",
           seen == ["show"], seen)
+    def wiped(out):
+        after = out.split(SECRETS[0])[-1]
+        return SECRETS[0] in out and pcli.WIPE in after
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        def send(sig=sig):
+            time.sleep(0.3)
+            os.kill(TERMINAL_PID[0], sig)
+            return None
+        code, out = on_terminal(["passwords", "show", "sesame"], [("Master password:", MASTER), ("Enter hides", send)])
+        check(f"{signal.Signals(sig).name} while show shows: the password is wiped, then it ends",
+              code == 128 + sig and wiped(out) and not any(
+                  f.startswith("shown.") for f in os.listdir(os.path.join(RUN, "osyr", "passwords"))), (code, out[-300:]))
+    state = {}
+
+    def ctrl_c():
+        time.sleep(0.3)
+        os.kill(TERMINAL_PID[0], signal.SIGINT)
+        time.sleep(0.5)
+        from osyr.passwords import onscreen
+        state["after"] = onscreen.reason()
+        return ""
+    code, out = on_terminal(["passwords", "show", "sesame"], [("Master password:", MASTER), ("Enter hides", ctrl_c)])
+    check("Ctrl+C while show shows does nothing (still shown, still marked): Enter hides it",
+          state.get("after") == "show" and code == 0 and wiped(out), (state, code, out[-300:]))
     from osyr.passwords import onscreen as _on
     check("... and once hidden, the marker is gone", _on.reason() is None and not any(
         f.startswith("shown.") for f in os.listdir(os.path.join(RUN, "osyr", "passwords"))))
@@ -831,6 +866,21 @@ def fill_cases():
                                                     url="https://shop.example/login")))
     prompt_answers("first")
     unlock_here(s)
+    from osyr.passwords import onscreen
+    # A page whose script spins after the fill (it does not answer in time): the fill was noted before it
+    r = host.call("browser.open", {"target": "https://shop.example/login?spin"}, None, request="test")
+    check("(a page that spins after the fill opens)", r.ok, host.as_dict(r))
+    check("no fill yet: the browser does not stop look", onscreen.reason() is None, onscreen.reason())
+    r = host.call("browser.autofill", {}, None, request="test")
+    check("the spinning page did not answer the fill", not r.ok, host.as_dict(r))
+    check("... but the vault noted its site before sending", daemon.filled_origins() == ["https://shop.example"],
+          daemon.filled_origins())
+    check("... so look does not look while the tab shows that site", onscreen.reason() == "browser",
+          onscreen.reason())
+    time.sleep(9)
+    r = host.call("browser.read", {}, None, request="test")
+    check("... and the link hides the password the spinning page got", r.ok and SECRETS[2] not in json.dumps(
+        host.as_dict(r)) and SECRETS[2][:6] not in json.dumps(host.as_dict(r)), host.as_dict(r))
     r = host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
     check("the stand-in browser opens the sign-in page", r.ok, host.as_dict(r))
     r = host.call("browser.autofill", {}, None, request="test")
@@ -862,6 +912,18 @@ def fill_cases():
     r = load_chat()._run_look("what is on the screen?", type("S", (), {"provider": {"local": True}})())
     check("the chat's look tool says why, without the password", r.get("code") == "LOOK_PASSWORD_ON_SCREEN"
           and SECRETS[2] not in json.dumps(r), r)
+    host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
+    check("once the tab leaves the filled site, look may look again", onscreen.reason() is None, onscreen.reason())
+    host.call("browser.open", {"target": "https://shop.example/"}, None, request="test")
+    check("back on any page of the site, it does not", onscreen.reason() == "browser", onscreen.reason())
+    tabs_file = os.path.join(RUN, "falken", "browser", "tabs.json")
+    link_sock = os.path.join(RUN, "falken", "browser", "control.sock")
+    host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
+    os.rename(link_sock, link_sock + ".away")
+    check("a browser's link that cannot be reached while tabs run counts as showing it",
+          os.path.exists(tabs_file) and onscreen.reason() == "browser", onscreen.reason())
+    os.rename(link_sock + ".away", link_sock)
+    host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
     check("nothing was sent by the fill", not os.path.exists(os.environ["FAKE_SENT"]) or
           open(os.environ["FAKE_SENT"]).read() == "")
     # the person pressed Esc
@@ -943,7 +1005,10 @@ def extension_cases():
           "state.vaulted.add(t.pw)" in js and "attributeOldValue: true" in js
           and "const sensitive = e => state.vaulted.has(e) ||" in js)
     check("every answer of the reader hides each copy of a filled password (whole or a piece, any case)",
-          "return JSON.stringify(hideAll(out));" in js and "const PIECE = 4" in js and "revealed," in js)
+          "const said = hideAll(out);" in js and "const PIECE = 4" in js and "revealed," in js
+          and "said.origin = location.origin" in js)
+    check("only the browser's own pagehide marks a page as left (a page's script cannot fake one)",
+          "if (e.isTrusted) state.hidden = true;" in js)
     check("an autofill's error says nothing of what it was given", "req.op === 'autofill' ? 'The fill failed.'" in js)
     check("the reader never answers a password back", "password:" not in js.split("function autofill")[1]
           .split("function go")[0].split("return")[-1])

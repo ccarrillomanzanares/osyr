@@ -21,8 +21,9 @@
                  vaulted: new WeakSet(), logins: new Map(), secrets: []};
 
   // The page on show in a tab is the one shown last and not hidden since (a page kept for 'back' is hidden)
-  addEventListener('pageshow', () => { state.stamp = Date.now(); state.hidden = false; }, true);
-  addEventListener('pagehide', () => { state.hidden = true; }, true);
+  // (only the browser's own events: a page's script can dispatch a pagehide of its own)
+  addEventListener('pageshow', e => { if (e.isTrusted) { state.stamp = Date.now(); state.hidden = false; } }, true);
+  addEventListener('pagehide', e => { if (e.isTrusted) state.hidden = true; }, true);
   try { document.addEventListener('DOMContentLoaded', () => { state.stamp = Date.now(); }, true); } catch (e) {}
 
   // Getters taken from the prototypes: a page cannot shadow them with an element named "action" or "elements"
@@ -118,7 +119,7 @@
   }
 
   function hello() {
-    return {ok: true, url: location.href, title: clean(document.title, 200), state: document.readyState,
+    return {ok: true, url: location.href, origin: location.origin, title: clean(document.title, 200), state: document.readyState,
             hidden: state.hidden, stamp: state.stamp};
   }
 
@@ -480,7 +481,11 @@
         out = {ok: false, code: 'PAGE_ERROR', hint: req.op === 'autofill' ? 'The fill failed.' : clean(e && e.message, 200)};
       }
     }
-    return JSON.stringify(hideAll(out));
+    // (the page's origin with every answer, after the hiding, which could cut a piece of it: the browser's link
+    // marks the answers of a site the vault filled)
+    const said = hideAll(out);
+    if (said && typeof said === 'object') said.origin = location.origin;
+    return JSON.stringify(said);
   }
 
   Object.defineProperty(globalThis, '__falken', {value: Object.freeze({handleLine}), writable: false,

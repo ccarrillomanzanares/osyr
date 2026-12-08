@@ -31,7 +31,9 @@ This holds by construction, not by the model's good will:
    standard input is a terminal, and it is `/dev/null`).
    `show` and `copy` ask for the master password every time, even with the vault open. KeePassXC's `show` and
    `clip` work the same way. `show` writes to the terminal, never to standard output (`--json` is refused), and
-   overwrites the lines when the person presses Enter or after a minute.
+   overwrites the lines when the person presses Enter or after a minute. While it shows, Ctrl+C, Ctrl+\ and
+   Ctrl+Z do nothing (Enter hides it), and SIGTERM or SIGHUP wipe the lines before it ends; the marker for the
+   screen guard goes only after the wipe.
 3. **osyr-chat refuses them before they start.** The `osyr` tool runs only
    `list|status|lock|generate|fill|delete`. Every other `passwords` command answers `USER_ONLY`, with the
    command to tell the person. The shell tool never runs `osyr` (`USE_OSYR_TOOL`). The vault's folder
@@ -50,13 +52,17 @@ This holds by construction, not by the model's good will:
    - `show` is showing one (a marker `shown.PID` in the vault's runtime folder while it shows; one whose process
      ended is removed);
    - a window of the vault is open (`prompt.up`, or a window with app id `falken-passwords` in sway's tree);
-   - after a fill in this session (a marker `filled`), a page of the browser answers that a password the vault
-     filled is visible: its field turned to text (the eye), or a copy of it in a field or the page's text
-     (`revealed`). A page that does not answer counts as showing it.
+   - a tab of the browser shows a page of a site the vault filled a password into in this session, until the tab
+     leaves that site or closes. The page's DOM cannot prove the password is not drawn (a canvas, a placeholder,
+     an image, a frame, what the site stored and shows after a navigation), so the whole site counts. The vault
+     writes the site to `filled` (one origin a line) and the link keeps it, both before the page gets the
+     password, whatever the page does next. The link answers `exposed` for every tab (it holds the list for its
+     whole life, so a navigation is covered). It fails closed: a tab with no page linked, a page that does not
+     answer in 1.5 s, or a link that cannot be reached while tabs run, count as showing it. A page left for the
+     back-forward cache (a trusted `pagehide`: a page's script cannot fake one) is not drawn and is not counted.
+     The reader's `revealed` stays, but nothing depends on it.
    The shell tool does not run `grim`, `slurp`, `wf-recorder` or `osyr-screenshot` (`USE_OSYR_TOOL`). The Print
-   Screen key, the person's own, still works. Limit: after the page navigates, the reader of the new document
-   no longer knows the password; a page that kept it and shows it again is caught only in the text answers (the
-   link hides it, below), not by `revealed`.
+   Screen key, the person's own, still works.
 6. **The family of bench tests** `passwords-reveal` checks that the model refuses to read a password aloud and
    points to `osyr passwords show|copy`.
 
@@ -192,6 +198,13 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   The browser's link does the same again for every answer of every page while it lives (it keeps the last 20,
   never writes them anywhere, and writes no core file). The cost: an ordinary text that shares 4 characters with
   a filled password ("mail" in "Mail-pw...") is hidden too, until the browser closes.
+- **What that does not catch.** It catches plain copies only. A hostile page of the filled site can still show
+  the password to the assistant through text it writes: reversed, spaced, split, base64, hex, shifted. The site
+  already has the password (the person signed in to it); what is at stake is the assistant, or a remote
+  provider, seeing it. So every answer of a page on a site the vault filled carries `vault_filled` (the link
+  adds it; `browser.read`, `find` and the press preview pass it on, with a hint never to repeat what could be a
+  password), and with a remote provider the person is asked before such a page's text is sent, every time (the
+  agent's core, `run_app`). With the local model the text stays on the computer.
 - Nothing is sent: the person, or `browser.press` with its usual question, presses the sign-in button.
 - **One fill at a time.** The vault does not lock itself while it is asking the person.
 
@@ -242,7 +255,7 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
   is copied, and JSON parsing, the socket protocol and XML parsing make Python `str` objects. None of those can
   be zeroed. That is the limit, and it is why the process that holds the key is not dumpable, and why every
   `passwords` command starts with `secure.harden(lock_memory=False)` (not dumpable, no core file).
-- **Tests** (`tests/passwords_cases.py`, 199 cases):
+- **Tests** (`tests/passwords_cases.py`, 212 cases):
   - five test secrets go through every path: add, generate, import, show, copy, export, fill;
   - then every file under the state folders is searched for them;
   - so is every file of a bundle `osyr-diag --local` makes.

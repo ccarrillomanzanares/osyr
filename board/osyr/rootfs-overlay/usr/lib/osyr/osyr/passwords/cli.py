@@ -297,6 +297,14 @@ def one_entry(session, words):
     return found[0], None
 
 
+SHOW_SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP, signal.SIGTERM, signal.SIGHUP)
+WIPE = "\r\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\r"
+
+
+class Interrupted(Exception):
+    pass
+
+
 def show(args):
     """The password, in this terminal only, after the master password (even when the vault is open); hidden again
     when the person presses Enter, or after a minute."""
@@ -317,6 +325,18 @@ def show(args):
         from .daemon import runtime
         marker = os.path.join(runtime(), f"shown.{os.getpid()}")
         os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+        stopped = []
+
+        def stop(signum, frame):
+            stopped.append(signum)
+            raise Interrupted()
+        # Ctrl+C, Ctrl+\ and Ctrl+Z do nothing while it is shown (Enter hides it); SIGTERM and SIGHUP end the
+        # command, after the password is wiped from the screen
+        before = {sig: signal.getsignal(sig) for sig in SHOW_SIGNALS}
+        for sig in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP):
+            signal.signal(sig, signal.SIG_IGN)
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, stop)
         try:
             secure.say(tty, f"{entry['site']}  {entry.get('user') or ''}\n")
             secure.say(tty, f"  {entry['password']}\n")
@@ -325,14 +345,26 @@ def show(args):
             r, _, _ = select.select([tty], [], [], SHOW_SECONDS)
             if r:
                 os.read(tty, 4096)
-            # up to the line of the site: written over, so it is not left on the screen
-            secure.say(tty, "\r\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\x1b[1A\x1b[2K\r")
+        except Interrupted:
+            pass
         finally:
+            # Wiped first, the marker last: up to the line of the site, written over, so it is not left on the screen
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                signal.signal(sig, signal.SIG_IGN)   # (a second signal does not cut the wipe)
+            try:
+                secure.say(tty, WIPE)
+            except OSError:
+                pass   # (the terminal is gone: nothing is on a screen)
             os.close(tty)
             try:
                 os.unlink(marker)
             except OSError:
                 pass
+            for sig, handler in before.items():
+                signal.signal(sig, handler)
+        if stopped:
+            entry = None
+            raise SystemExit(128 + stopped[0])   # (the session is closed on the way out)
         entry = None
         return Result(data={"shown": True}, text="Hidden again.")
     finally:

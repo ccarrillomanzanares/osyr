@@ -898,6 +898,18 @@ class Agent:
                     return {"ok": False, "code": "USER_DECLINED", "data": {}}
                 args = args + ["--confirm", res["confirm"]]
                 continue
+            # A page of a site the password vault filled (the browser says so): its text may carry the password
+            # in a form the browser cannot hide (encoded by the page's own script). A remote model gets it only
+            # if the person says yes, each time (docs/PASSWORDS-PLAN.md)
+            if sess and not sess.provider["local"] and isinstance(res.get("data"), dict) \
+                    and res["data"].get("vault_filled") is True:
+                where = res["data"].get("site") or "a site"
+                if not self.ui.ask_yes(f"This page is on {where}, where the password vault filled a password: its "
+                                       f"text could show it. Send it to {sess.provider['name']}?"):
+                    sess.from_app = None
+                    return {"ok": False, "code": "USER_DECLINED", "data": {},
+                            "hint": "The user did not allow sending this page: it is of a site where the password "
+                                    "vault filled a password. Do not try again; tell them it was not sent."}
             if sess is not None and res.get("ok") and isinstance(res.get("data"), dict) \
                     and res["data"].get("read_aloud") is True:
                 sess.read_aloud = True  # (News' brief with aloud: the answer of this turn is read aloud)

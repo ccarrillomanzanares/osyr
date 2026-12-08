@@ -527,6 +527,9 @@ class Vault:
         entry = next((e for e in content["entries"] if e["id"] == entry_id), None)
         if entry is None:
             raise Refused("NOT_FOUND", "That entry was deleted meanwhile.")
+        # Before the page gets it, whatever happens next (a page that never answers has it all the same): from now
+        # on nothing takes a picture of the screen for the assistant while a tab shows this site (onscreen.py)
+        mark_filled(page_origin)
         done = b.ask(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""), "origin": page_origin,
                             "user": entry.get("user") or "", "password": entry.get("password") or ""})
         entry = content = None
@@ -534,13 +537,40 @@ class Vault:
             raise Refused(page_code(done.get("code"), "NOT_FILLED"),
                           "The page changed before the fill: nothing was filled.")
         note("fill")
-        # From now on, a picture of the screen for the assistant first asks the browser whether a password the
-        # vault filled is shown (onscreen.py)
-        try:
-            os.close(os.open(os.path.join(runtime(), "filled"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
-        except OSError:
-            pass
         return {"ok": True, "site": site, "user": users[choice], "user_filled": bool(done.get("user_filled"))}
+
+
+def filled_path():
+    return os.path.join(runtime(), "filled")
+
+
+def mark_filled(origin):
+    """Adds the origin to the list of sites the vault filled in this session (one per line; the session's runtime
+    folder empties at logout). Refuses the fill if it cannot be written: the screen guard depends on it."""
+    try:
+        fd = os.open(filled_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, (json.dumps(origin) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+    except OSError:
+        raise Refused("NOT_FILLED", "The vault could not note the fill: nothing was filled.")
+
+
+def filled_origins():
+    try:
+        with open(filled_path(), encoding="utf-8") as fh:
+            out = []
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, str) and o not in out:
+                    out.append(o)
+            return out
+    except OSError:
+        return []
 
 
 def merge(content, made):
