@@ -223,9 +223,11 @@ SENT_LOGS="chat.log chat.log.old apps.log apps.log.old tools.log tools.log.old g
 # browser-link.log is Falken's (~/.local/state/falken): apps/browser-link.txt has its counts, never the file.
 # mail.log is Falken's too: apps/mail-steps.txt has its lines checked field by field (step names, timings, counts,
 # error classes), never the file. photos.log (Photos' edits) likewise: apps/photo-edits.txt, rebuilt field by field;
+# videos.log (Videos: codes and seconds, no names) is not copied either: the application writes none of the person's,
+# but a line is not rebuilt yet (docs/TRACES.md).
 # office.log (the office's drawing: charts, slides, PDFs) likewise: apps/office-steps.txt.
 # news.log (News: feeds fetched, briefings, alerts) likewise: apps/news-steps.txt.
-NEVER_SENT_LOGS="shell.log shell.log.old browser-link.log browser-link.log.old mail.log mail.log.old photos.log photos.log.old office.log office.log.old news.log news.log.old"
+NEVER_SENT_LOGS="shell.log shell.log.old browser-link.log browser-link.log.old mail.log mail.log.old photos.log photos.log.old videos.log videos.log.old office.log office.log.old news.log news.log.old"
 statedir="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
 for f in $SENT_LOGS; do
     copy "$statedir/$f" "$f"

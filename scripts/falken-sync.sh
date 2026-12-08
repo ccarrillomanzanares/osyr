@@ -20,7 +20,7 @@ rm -rf "$DST"
 mkdir -p "$DST/falken" "$DST/apps"
 cp "$SRC"/reference/python/falken/*.py "$DST/falken/"
 # The applications OSYR ships: one manifest and one folder each
-for app in notes agenda music photos browser mail documents sheets slides diagrams news; do
+for app in notes agenda music photos browser mail documents sheets slides diagrams news videos; do
     cp "$SRC/apps/$app.json" "$DST/apps/"
     mkdir -p "$DST/apps/$app"
     cp "$SRC/apps/$app"/*.py "$DST/apps/$app/"

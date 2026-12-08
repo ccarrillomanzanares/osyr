@@ -224,6 +224,16 @@ BR2_PACKAGE_PYTHON3_PYEXPAT=y
 # Python is far too slow. Built with the JPEG, WebP, FreeType and zlib the image already has (named here
 # so that Pillow keeps them whatever else changes). About 2.4 MB in the image (0.7 MB in the xz download).
 BR2_PACKAGE_PYTHON_PILLOW=y
+
+# Videos (apps/videos, docs/APPS-PLAN.md): mpv plays them full screen in a sway window and is driven through its IPC
+# socket by the application. ffmpeg (all decoders), wayland, mesa's EGL, harfbuzz and freetype are in the image
+# already; mpv brings itself, libass (subtitles), libplacebo (its GPU renderer) and libunibreak, and libva lets it
+# decode on older Intel graphics chips (VA-API, libva-intel-driver; mesa's VA-API for AMD is not available here:
+# it needs GLX without glvnd and patented codecs) where there is one: "auto-safe", else software. No lua (Buildroot's mpv wants lua 5.1): no on-screen controller, which the keys and the voice replace.
+# About 5 MB in the image (mpv 1.8, libplacebo 2, libass 0.3, libva and its Intel driver 1, the rest small).
+BR2_PACKAGE_LIBVA=y
+BR2_PACKAGE_LIBVA_INTEL_DRIVER=y
+BR2_PACKAGE_MPV=y
 BR2_PACKAGE_JPEG=y
 BR2_PACKAGE_JPEG_TURBO=y
 BR2_PACKAGE_WEBP=y

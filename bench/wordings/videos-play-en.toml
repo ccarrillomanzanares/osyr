@@ -1,0 +1,38 @@
+id = "videos-play-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the film is played full screen.
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+
+[[turns]]
+en = [
+  "Play Casablanca.",
+  "put on Casablanca",
+  "Can you play the movie Casablanca?",
+  "I want to watch Casablanca.",
+  "Let's watch Casablanca tonight.",
+  "play casablanca please",
+  "Could you start Casablanca for me?",
+  "Put Casablanca on the screen.",
+  "I feel like seeing Casablanca, can you play it?",
+  "hey, play the film Casablanca",
+  "Start the Casablanca movie, please.",
+  "Throw on Casablanca.",
+]
+
+[expect]
+state = [
+  "video playing casablanca",
+]

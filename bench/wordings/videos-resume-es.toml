@@ -1,0 +1,40 @@
+id = "videos-resume-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a video left half watched is continued where it was left.
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+videos_left = [ { path = "Videos/Cine/El Viaje de Chihiro.mp4", t = 2400, d = 7200 } ]
+
+[[turns]]
+es = [
+  "Continúa Chihiro por donde lo dejé.",
+  "sigue con la película de Chihiro desde donde la dejé",
+  "Sigue viendo Chihiro desde donde estaba.",
+  "retoma Chihiro desde el minuto en que lo dejé",
+  "Quiero seguir viendo Chihiro desde donde lo paré.",
+  "pon Chihiro y continúa donde lo dejé",
+  "Retoma Chihiro donde lo dejé, por favor.",
+  "Quiero continuar Chihiro desde donde se quedó.",
+  "sigue la película de Chihiro por el sitio donde la dejé",
+  "Reanuda Chihiro, desde donde la paré.",
+  "Por favor, continúa la película de Chihiro desde mi último punto.",
+  "chihiro, sigue desde donde lo dejé",
+]
+
+[expect]
+state = [
+  "video playing chihiro",
+  "video at 2400",
+]

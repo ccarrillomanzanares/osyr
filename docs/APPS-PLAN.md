@@ -133,6 +133,15 @@ One application or two is decided when it is written (they share the way they fi
   made again from it each time, undo one edit at a time. Pillow does the pixels: `BR2_PACKAGE_PYTHON_PILLOW` in the
   defconfig (v0.45.0, about 2.4 MB). Faces are not found (no cropping around one, no red-eye). Every call leaves a
   line in `falken/photos.log` (docs/TRACES.md). Sixteen wordings families (`photos-edit-*`), not yet run on a model.
+- **Videos** (8 Dec 2026, Carlos approved it). "Play Casablanca", "pon la película de ayer", "forward two minutes",
+  "subtitles in Spanish", "stop". Found by name (accents aside) and by the day the file arrived, in `~/Videos`,
+  `~/Downloads` and USB sticks; played full screen by **mpv** (`BR2_PACKAGE_MPV`; ffmpeg had no player, only the
+  libraries) driven through its IPC socket; the place of each video is remembered and playing one that was left
+  offers to continue. Hardware decoding where the machine has it (`--hwdec=auto-safe`; VA-API for older Intel chips
+  through `BR2_PACKAGE_LIBVA_INTEL_DRIVER`), else software; no streaming, no DRM. Nine requests in nine wordings
+  families per language (`videos-*`), not yet run on a model; `tests/videos_cases.py`; trace `falken/videos.log`
+  (docs/TRACES.md). **Not verified:** a real window (no screen in the VPS), real hardware decoding, and the size
+  added to the image (estimated, the image was not built).
 - **View with pictures.** The Falken view draws text in a terminal (foot). foot shows pictures (sixel): the view
   learns to draw an image, scaled by ffmpeg, which is in the image. This is a change to the Falken reference host,
   so it goes into the Falken repository too.

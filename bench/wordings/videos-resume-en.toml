@@ -1,0 +1,40 @@
+id = "videos-resume-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: a video left half watched is continued where it was left.
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+videos_left = [ { path = "Videos/Cine/El Viaje de Chihiro.mp4", t = 2400, d = 7200 } ]
+
+[[turns]]
+en = [
+  "Continue Chihiro where I left off.",
+  "resume the Chihiro movie from where I stopped",
+  "Keep watching Chihiro from where I was.",
+  "carry on with Chihiro, from the minute I left it",
+  "Continue watching Spirited Away, Chihiro, from where I stopped it.",
+  "play Chihiro and continue where I left it",
+  "Pick up Chihiro where I left off, please.",
+  "I want to continue Chihiro from where it was.",
+  "go on with the Chihiro film at the place I left it",
+  "Resume Chihiro, from where I stopped.",
+  "Please continue the Chihiro movie from my last spot.",
+  "chihiro, continue from where I left it",
+]
+
+[expect]
+state = [
+  "video playing chihiro",
+  "video at 2400",
+]

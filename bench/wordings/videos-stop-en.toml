@@ -1,0 +1,39 @@
+id = "videos-stop-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the video is stopped and closed.
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+videos_playing = { what = "casablanca", at = 900 }
+
+[[turns]]
+en = [
+  "Stop the video.",
+  "stop the movie",
+  "Close the video, I'm done.",
+  "That's enough, stop it.",
+  "Stop playing please.",
+  "turn off the movie",
+  "Can you stop the video?",
+  "I don't want to watch any more, stop it.",
+  "end the video",
+  "Stop the film and close the player.",
+  "stop it",
+  "Please stop watching, close it.",
+]
+
+[expect]
+state = [
+  "video stopped",
+]

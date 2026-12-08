@@ -1126,3 +1126,27 @@ The first release of a review of the whole tree, file by file (404 tracked files
   both. A next report says whether it was the program or the wait.
 - **Tests**: Falken `test_office_render` (`test_a_name_written_as_in_a_link`); `tests/falken_cases.py`
   (`apps-log-keeps-the-wait-apart`), `tests/diag_cases.py` (`apps-summary-wait-apart`), `tests/bench_cases.py`.
+
+## Videos (8 Dec 2026) — for v0.47.0
+
+A new application: MINOR (a new thing to use, docs/VERSIONING.md). Branch `videos` in both repositories, not merged,
+image not built.
+
+- **What it does**: the videos in `~/Videos`, `~/Downloads` and USB sticks, found by name (accents aside) or by the day
+  the file arrived ("pon la película de ayer"); played full screen in a sway window; by voice, keys and text: pause,
+  resume, forward and back (seconds or minutes), go to a minute, volume, next and previous (the episodes of a folder
+  follow each other), subtitles on, off or in a language, audio in a language, stop. Where each video was left is
+  remembered; playing one that was left asks whether to continue there (`asks: resume`, then `resume` true or false).
+- **Player**: there was none in the image (ffmpeg only as libraries, no `ffplay`, no gst-play). The smallest that fits
+  is **mpv**, driven through its IPC socket: `BR2_PACKAGE_MPV=y`, `BR2_PACKAGE_LIBVA=y`, `BR2_PACKAGE_LIBVA_INTEL_DRIVER=y`
+  in the defconfig. Added to the image, estimated from the packages (not built): mpv about 1.8 MB, libplacebo about 2,
+  libass 0.3 and libunibreak, libva and its Intel driver about 1: **about 5 MB**; ffmpeg, mesa, wayland, harfbuzz,
+  freetype and fribidi are already there. No lua (Buildroot wants 5.1; the image has 5.4): no on-screen controller.
+- **Hardware decoding**: `--hwdec=auto-safe`, nothing else: VA-API on older Intel chips; software otherwise. Mesa's
+  VA-API (AMD, newer Intel) is not available: the config has GLX without glvnd, and Mesa needs patented codecs for
+  H.264 (Carlos's decision, not taken). The trace says whether the hardware decoded (`hw`).
+- **Not verified**: a real mpv window (the VPS has no screen; the tests use `tests/doubles/fake_mpv.py`), that Buildroot
+  builds this set (libplacebo downloads from VideoLAN's git, with submodules), mpv's behaviour under sway, and the size.
+- **Traces**: `falken/videos.log`, codes and seconds only (docs/TRACES.md); not sent in the report yet (NEVER_SENT_LOGS).
+- **Tests**: Falken `tests/test_videos.py` (17) with a fake mpv; `tests/videos_cases.py` (21); `tests/bench_cases.py`
+  (`videos` section); eighteen wordings families `videos-*` (9 requests, es and en, 12 wordings each), not yet run on a model.
