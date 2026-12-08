@@ -2109,9 +2109,48 @@ class EchoSpeaker(FakeSpeaker):
         return self.ref if self.busy() else -100.0
 
 
+class SentenceSpeaker(FakeSpeaker):
+    """Sentences of `length` s every `period` s from `first` s on (the mode's clock), played at `ref` dBFS: what
+    Speaker.playing and Speaker.reference say while each one plays."""
+
+    def __init__(self, clock, ref=-20.0, first=1.0, period=2.0, length=1.5, n=3):
+        super().__init__()
+        self.clock, self.ref, self.base, self.period, self.length, self.n = clock, ref, clock.t + first, period, length, n
+
+    @property
+    def playing(self):
+        t = self.clock.t - self.base
+        k = int(t // self.period) if t >= 0 else -1
+        if 0 <= k < self.n and t - k * self.period < self.length:
+            return [self.base + k * self.period, [], None]
+        return None
+
+    def busy(self):
+        return self.playing is not None
+
+    def reference(self, now=None):
+        return self.ref if self.playing else -100.0
+
+    def played_within(self, seconds=0.5, now=None):
+        return False
+
+
+def sentence_audio(echo_db=None, person=None, seconds=8.0, first=1.0, period=2.0, length=1.5, n=3):
+    """The room, the voice's echo (at echo_db, only while each sentence plays) and a person: (start s, dB, length)."""
+    parts = [noise(seconds, db=-60)]
+    if echo_db is not None:
+        for k in range(n):
+            at = first + k * period
+            parts.append([0] * int(at * RATE) + speech(length, db=echo_db, f0=200))
+    if person:
+        at, db, length_ = person
+        parts.append([0] * int(at * RATE) + speech(length_, db=db))
+    return pcm(mix(*parts))
+
+
 def live_cases():
-    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None):
-        clock, delivered, shown, events, gate = Clock(), [], [], [], threading.Event()
+    def mode(data, sp, stt=None, busy_turn=False, prefs=None, watch=None, aec=None, clock=None):
+        clock, delivered, shown, events, gate = clock or Clock(), [], [], [], threading.Event()
         voice.save_prefs(prefs or {})
         t = talk.Talk(lambda tx, lang: delivered.append(tx), show=shown.append,
                       mic=lambda target: FakeMic(data, clock, gate), stt=stt or FakeStt(text="hola"),
@@ -2124,21 +2163,36 @@ def live_cases():
         voice.save_prefs({})
         return t, delivered, shown, events
 
-    # the voice's own echo, loud in the microphone (within 10 dB of what is played): interrupting goes off,
-    # said once and traced, and the echo never cuts the voice
-    sp = EchoSpeaker(ref=-20.0)
-    sp.busy_until = time.monotonic() + 60
-    echo = pcm(mix(noise(6.0, db=-60), [0] * RATE + speech(4.5, db=-24, f0=200)))
-    t, delivered, shown, events = mode(echo, sp, aec=FakeAec(ok=True))
+    # the voice's own echo, loud in the microphone (within 10 dB of what is played) at the start of two
+    # sentences, without the echo canceller: interrupting goes off after the second, said once and traced
+    def echo_run(echo_db, aec_ok, text="hola", person=None, ref=-20.0):
+        clock = Clock()
+        sp = SentenceSpeaker(clock, ref=ref)
+        return mode(sentence_audio(echo_db, person), sp, stt=FakeStt(text=text), aec=FakeAec(ok=aec_ok), clock=clock)
+    t, delivered, shown, events = echo_run(-24, False)
     off = [e for e in events if e.get("step") == "barge-in-off"]
-    check("live-loud-echo-turns-interrupting-off", off and not t.interrupt and -10 <= off[0]["echo_db"] < 0
-          and not [e for e in events if e.get("step") == "barge_in"] and delivered == []
-          and sum("ya no te escucho" in x for x in shown) == 1, [e for e in events if e.get("step") in ("barge_in", "vad")])
+    check("live-loud-echo-two-sentences-off", off and not t.interrupt and off[0]["sentences"] == 2
+          and -10 <= off[0]["echo_db"] < 0 and sum("ya no te escucho" in x for x in shown) == 1,
+          [e for e in events if e.get("step") in ("echo-level", "barge-in-off", "barge_in")])
+    # with the echo canceller: not judged until the echo showed (here a cut over the voice that heard nothing)...
+    t, delivered, shown, events = echo_run(-24, True, text="")
+    check("live-loud-echo-aec-after-a-sign", not t.interrupt and t.echo_signs >= 1,
+          [e for e in events if e.get("step") in ("echo-level", "barge-in-off", "barge_in")])
+    # ...and while it has not, interrupting stays on (the canceller usually takes the echo out)
+    t, delivered, shown, events = echo_run(-24, True, text="hola")
+    check("live-loud-echo-aec-no-sign-stays-on", t.interrupt and t.echo_signs == 0,
+          [e for e in events if e.get("step") in ("echo-level", "barge-in-off")])
+    # a person saying "para" over the voice (0.8 s into the second sentence, no echo): it stops the voice, is heard,
+    # and interrupting stays on
+    t, delivered, shown, events = echo_run(None, False, text="para", person=(3.8, -15, 0.6))
+    check("live-para-over-the-voice-keeps-interrupting", t.interrupt and delivered == ["para"]
+          and [e for e in events if e.get("step") == "barge_in"], (delivered, events[-4:]))
+    # the same person talking over the voice from just after each sentence starts, louder than the echo would be:
+    # one sentence is not enough to turn it off
+    t, delivered, shown, events = echo_run(None, False, text="para", person=(1.6, -12, 1.0))
+    check("live-person-over-one-sentence-stays-on", t.interrupt, [e for e in events if e.get("step") == "echo-level"])
     # an echo well under what is played (the canceller works): interrupting stays on
-    sp = EchoSpeaker(ref=-10.0)
-    sp.busy_until = time.monotonic() + 60
-    t, delivered, shown, events = mode(pcm(mix(noise(4.0, db=-60), [0] * RATE + speech(2.5, db=-45))), sp,
-                                       aec=FakeAec(ok=True))
+    t, delivered, shown, events = echo_run(-45, True, ref=-10.0)
     check("live-quiet-echo-keeps-interrupting", t.interrupt and not [e for e in events if e.get("step") == "barge-in-off"],
           events[-3:])
     # interrupting off by choice: nothing heard while the voice plays
@@ -2215,7 +2269,7 @@ def live_cases():
     stt = talk.Stt(model="m")
     stt.sock = sock
     restarted = []
-    stt.restart = lambda: restarted.append(1) or True
+    stt.stop = lambda: restarted.append(1)
     t0 = time.monotonic()
     try:
         stt.transcribe(b"\0" * 32000, "es", budget=1.0)
@@ -2236,6 +2290,41 @@ def live_cases():
     check("live-stt-budget-told", stt_ev and stt_ev[0]["ok"] is False and "SttTimeout" in stt_ev[0]["error"]
           and any("too long" in x for x in shown), (stt_ev, shown))
 
+    # two in a row: the faster model if there is one (told), else the mode goes off saying why; a server that
+    # does not start again turns it off too
+    def timing_out(restart_ok=True, model="/img/small.bin"):
+        shown, events, restarts = [], [], []
+        stt = types.SimpleNamespace(takes_budget=True, model=model, why="exited with 1",
+                                    transcribe=lambda pcm, lang, budget=None: (_ for _ in ()).throw(talk.SttTimeout("over 10 s")),
+                                    restart=lambda: restarts.append(stt.model) or restart_ok, stop=lambda: None)
+        t = talk.Talk(lambda *a: None, show=shown.append, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        t._heard(b"\1" * 64000)
+        t._heard(b"\1" * 64000)
+        return t, shown, events, restarts
+    keep_fast = talk.fast_model
+    talk.fast_model = lambda: "/home/u/fast.bin"
+    try:
+        t, shown, events, restarts = timing_out()
+        check("live-timeouts-switch-to-fast", t.on and restarts == ["/img/small.bin", "/home/u/fast.bin"]
+              and any("faster listening model" in x for x in shown), (restarts, shown))
+        t, shown, events, restarts = timing_out(model="/home/u/fast.bin")
+    finally:
+        talk.fast_model = keep_fast
+    check("live-timeouts-no-faster-mode-off", not t.on and restarts == ["/home/u/fast.bin"]
+          and any("takes too long" in x for x in shown), (restarts, shown))
+    t, shown, events, restarts = timing_out(restart_ok=False)
+    check("live-restart-failed-mode-off", not t.on and len(restarts) == 1
+          and any("did not start again (exited with 1)" in x for x in shown), shown)
+    # more time while the model writes (it shares the processor)
+    t = talk.Talk(lambda *a: None, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
+    t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}
+    calm = t.budget_s(6.4)
+    t.busy_turn = True
+    check("live-budget-slack-while-writing", t.budget_s(6.4) == 2 * calm, (calm, t.budget_s(6.4)))
+    check("live-whisper-nice-under-llama", 0 <= talk.STT_NICE < 5)
+
     # whisper: one core fewer, and nice 10
     check("live-whisper-threads", (talk.stt_threads(4), talk.stt_threads(2), talk.stt_threads(1), talk.stt_threads(16))
           == (3, 1, 1, 4))
@@ -2250,15 +2339,19 @@ def live_cases():
     etc = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc")
     rt = open(os.path.join(etc, "systemd", "system", "user@.service.d", "osyr-audio-rt.conf")).read()
     lim = open(os.path.join(etc, "security", "limits.d", "osyr-audio.conf")).read()
-    check("live-pipewire-rt", "LimitRTPRIO=95" in rt and "@audio  -  rtprio  95" in lim)
+    check("live-pipewire-nice-not-rt", "LimitNICE=-11" in rt and "LimitRTPRIO" not in rt and "rtprio  " not in lim
+          and "@audio  -  nice    -11" in lim)
 
     # the microphone's level watcher in the mode: fed every frame; the warning only when it could not lower it
     class Watch:
         def __init__(self, lowered):
-            self.fed, self.lowered = 0, lowered
+            self.fed, self.lowered, self.peaks = 0, lowered, []
 
         def feed(self, frame, speaking=False):
             self.fed += 1
+
+        def heard(self, peak_db):
+            self.peaks.append(peak_db)
     for lowered in (True, False):
         w = Watch(lowered)
         clipped = pcm([32767 if i % 50 < 25 else -32767 for i in range(9 * RATE)])
@@ -2266,6 +2359,11 @@ def live_cases():
         warned = [e for e in events if e.get("line", "").startswith("Talk: the microphone is too loud")]
         check(f"live-watch-fed-{'lowered' if lowered else 'not'}", w.fed >= 400 and bool(warned) != lowered
               and (lowered or "osyr audio mic level low" in warned[0]["line"]), (w.fed, warned))
+    # each utterance's loudest moment goes to the watcher (too quiet several times: the level goes up)
+    w = Watch(False)
+    t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-35))), FakeSpeaker(),
+                                       watch=lambda source, tracer, tell: w)
+    check("live-watch-heard-peak", len(w.peaks) == 1 and -36 < w.peaks[0] < -25, w.peaks)
     shown = []
     t = talk.Talk(lambda *a: None, show=shown.append, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
     t.lang = "es"

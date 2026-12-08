@@ -11,9 +11,11 @@ sound cannot be mended after the card made it: the gain has to come down before 
   only while it still clips. Never under a floor (FLOOR_BOOSTED_DB for a card with a boost, 0 dB of
   'Capture' otherwise): a deaf microphone is worse than a loud one. The person is told once.
 - review_wav(): the same for one recording (push to talk, /voice): at most one step for each.
-- The level chosen (by this or by 'osyr audio mic level') is kept per card in
-  ~/.local/state/osyr/mic-level.json and put back at the session's start and when conversation
-  mode starts: WirePlumber or the firmware may reset it.
+- The level is kept per microphone (PipeWire node, or card) in ~/.local/state/osyr/mic-level.json.
+  Only a level the person chose ('osyr audio mic level') is put back at the session's start and
+  when conversation mode starts; one OSYR lowered by itself is left to WirePlumber, so the person's
+  own volume is never undone ('osyr audio volume --mic' forgets the entry). Speech heard under
+  -30 dB three times in a row raises the level a step, never back to where it clipped.
 - set_level() and check(): 'osyr audio mic level' and 'osyr audio mic check' (audio.py).
 
 The card is the one behind the default PipeWire source (or the one conversation mode records from):
@@ -39,6 +41,8 @@ WINDOW = 100             # frames: 2 s
 CLIP_HIGH = 2.0          # % of a window's frames clipped: one step down
 CLIP_OK = 0.5            # % under which it is settled
 VOICE_DB = -30.0         # a window whose loudest frame is under this has no speech to judge
+QUIET_DB = -30.0         # an utterance whose loudest moment is under this was heard too quietly...
+QUIET_IN_A_ROW = 3       # ...and this many in a row raise the level one step
 SETTLE_FRAMES = 10       # frames skipped after a change (the sound already on its way)
 FLOOR_BOOSTED_DB = 10.0  # total gain (boost + capture) a card with a microphone boost keeps at least
 CAPTURE_STEP_DB = 3.0    # one step of 'Capture'
@@ -393,6 +397,18 @@ class Mixer:
         mv = self.step_down()
         return None if mv is None else (mv[0].name, mv[0].value, mv[1])
 
+    def step_up(self):
+        """One step up, the opposite order of step_down (Capture by 3 dB, then the boost): (name, old, new) or None."""
+        c = self.capture
+        if c and c.value < c.max:
+            per = (c.db(c.min + 1) - c.db(c.min)) if c.has_db() else 0
+            units = max(1, round(CAPTURE_STEP_DB / per)) if per > 0 else max(1, round((c.max - c.min) * 0.05))
+            return c.name, c.value, min(c.max, c.value + units)
+        for b in self.boosts:
+            if b.value < b.max:
+                return b.name, b.value, b.value + 1
+        return None
+
     def set_value(self, name, value):
         c = next((c for c in self.parts() if c.name == name), None)
         if c is None or not isinstance(value, int) or isinstance(value, bool):
@@ -483,6 +499,11 @@ class PwLevel:
         if new >= self.volume - 0.001:
             return None
         return VOL, round(self.volume, 3), new
+
+    def step_up(self):
+        if self.volume >= 0.999:
+            return None
+        return VOL, round(self.volume, 3), db_vol(min(0.0, self.gain_db() + PW_STEP_DB))
 
     def set_value(self, name, value):
         if name != VOL or not isinstance(value, (int, float)) or isinstance(value, bool):
@@ -601,14 +622,16 @@ def apply(level, values):
 
 
 def restore(source=None, tracer=None, mixer=None):
-    """Puts back the level kept for the card behind the source (session start, conversation mode).
-    [(name, old, new)] it changed."""
+    """Puts back the level the person chose (osyr audio mic level) for the microphone behind the source (session
+    start, conversation mode). [(name, old, new)] it changed. Only a chosen one: a level OSYR lowered by itself
+    is left to WirePlumber, which keeps the source's volume, so that a volume the person set later (the volume
+    keys, osyr audio volume --mic) is never undone."""
     if mixer is None:
         mixer, why = open_level(source)
         if mixer is None:
             return []
     entry = saved(mixer)
-    if not entry or not isinstance(entry.get("controls"), dict):
+    if not entry or entry.get("mode") != "manual" or not isinstance(entry.get("controls"), dict):
         return []
     changed, error = apply(mixer, entry["controls"])
     if tracer and (changed or error):
@@ -690,6 +713,9 @@ class Watch:
         self.skip = 0
         self.after = None        # the clipped % before the last step, until the next window measures it
         self.settled = False
+        self.ceiling = None      # the gain (dB) at which it clipped: never raised back to it
+        self.quiet = 0           # utterances in a row whose loudest moment was under QUIET_DB
+        self.raised = 0
         self._reset()
 
     def _reset(self):
@@ -734,6 +760,9 @@ class Watch:
             entry = saved(self.mixer)
             if entry and entry.get("mode") == "manual":
                 return self.give_up("the person chose the level (osyr audio mic level)", pct)
+        gain = self.mixer.gain_db()
+        if gain is not None:
+            self.ceiling = gain if self.ceiling is None else min(self.ceiling, gain)
         move = self.mixer.next_step(pct)
         if move is None:
             return self.give_up("at the floor", pct)
@@ -752,6 +781,42 @@ class Watch:
         if not self.told:
             self.told = True
             self.tell("lowered")
+
+    def heard(self, peak_db):
+        """An utterance was heard, its loudest moment at peak_db. QUIET_IN_A_ROW of them under QUIET_DB raise the
+        level one step (never back to where it clipped, never a level the person chose): before, the level only
+        ever went down, and a microphone set too low (0.20 on the A8 laptop: speech at -20 to -60 dB) stayed so."""
+        self.quiet = self.quiet + 1 if peak_db < QUIET_DB else 0
+        if self.quiet < QUIET_IN_A_ROW:
+            return
+        self.quiet = 0
+        if self.mixer is None:
+            self.mixer, why = self.opener(self.source)
+            if self.mixer is None:
+                self.tracer(step="mic-level", what="cannot", ok=False, why=why[:160], peak_db=round(peak_db, 1))
+                return
+        entry = saved(self.mixer)
+        if entry and entry.get("mode") == "manual":
+            return
+        move = self.mixer.step_up()
+        gain = self.mixer.gain_db()
+        if move is None or gain is None:
+            return
+        name, old, new = move
+        after = self.mixer.gain_db({name: new})
+        if self.ceiling is not None and after is not None and after >= self.ceiling - 0.01:
+            self.tracer(step="mic-level", what="not-raised", why="it clipped there", peak_db=round(peak_db, 1))
+            return
+        ok, err = self.mixer.set_value(name, new)
+        if not ok:
+            self.tracer(step="mic-level", what="cannot", ok=False, why=f"{self.mixer.kind}: {err}"[:160])
+            return
+        self.raised += 1
+        new = self.mixer.snapshot().get(name, new)  # (what it is now: a volume under the floor comes up to it)
+        self.off = None if self.off == "at the floor" else self.off
+        self.tracer(step="mic-level", what="raised", by=self.mixer.kind, control=name, old=old, new=new,
+                    peak_db=round(peak_db, 1), hardware=self.mixer.hardware())
+        save_card(self.mixer, "auto", "quiet")
 
     def give_up(self, why, pct, **kw):
         self.off = why

@@ -127,8 +127,21 @@ def volume(args):
         return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
     if pct > 0 and cur[1] and lvl == "up":
         run(["wpctl", "set-mute", target, "0"])  # raising the volume unmutes
+    if args.mic:
+        _forget_mic_level()
     refresh_bar()
     return Result(True, "OK", {"volume": pct}, text=f'{"Mic" if args.mic else "Volume"}: {pct}%')
+
+
+def _forget_mic_level():
+    """The person set the microphone's volume themselves: a level kept by osyr audio mic level (or lowered by
+    OSYR) must not put it back at the next start."""
+    try:
+        level, _ = ml.open_level()
+        if level is not None:
+            ml.forget(level)
+    except Exception:  # noqa: BLE001 (the volume is set either way)
+        pass
 
 
 def mute(args):
@@ -226,10 +239,9 @@ def mic_level(args):
         d = _level_data(mixer)
         return Result(True, "OK", d, text="Microphone level: automatic. OSYR lowers it by itself when the sound "
                       f"clips (now: {d['level']}).")
-    try:
-        pct = ml.NAMED[word] if word in ml.NAMED else int(word)
-    except ValueError:
+    if word not in ml.NAMED and not re.fullmatch(r"\d{1,3}", word):  # (no "-0", "+5", "1e2": only digits or a word)
         return fail("AUDIO_BAD_LEVEL", "Use: osyr audio mic level [auto|low|medium|high|0-100]", {"level": word})
+    pct = ml.NAMED[word] if word in ml.NAMED else int(word)
     if not 0 <= pct <= 100:
         return fail("AUDIO_BAD_LEVEL", "A percentage from 0 to 100.", {"level": word})
     changed, error = ml.apply(mixer, mixer.for_percent(pct))

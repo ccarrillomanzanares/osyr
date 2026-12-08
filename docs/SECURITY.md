@@ -355,6 +355,16 @@ From the review of 5 Dec 2026, on the project's server:
 - A program that crashes no longer starts the system's crash reporter as administrator: it is turned off.
 - The web server's own status page is turned off, and the site is reached only through the CDN in front.
 
+## Priorities
+
+The sound (PipeWire and WirePlumber, and the echo canceller of conversation mode) may lower its niceness to -11,
+so that the voice does not stutter while speech recognition or the local model work (8 Dec 2026). It gets no
+realtime priority: OSYR has no RTKit (Buildroot does not package it), and a realtime limit would have reached every
+program of the person's session, the box's programs included, where one program running SCHED_FIFO can freeze the
+computer. A lower niceness only gives more CPU time; it cannot take all of it. The limit is set for the person's
+services (`user@.service`, `LimitNICE=-11`) and for the login session (`/etc/security/limits.d/osyr-audio.conf`);
+nothing in the system grants `rtprio` (checked by `tests/security_cases.py`).
+
 ## How it is tested
 
 Every fix comes with a test. The tests that need no system run on the build machine (`tests/*_cases.py`: the

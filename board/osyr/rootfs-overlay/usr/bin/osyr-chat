@@ -1085,9 +1085,11 @@ def is_read_only(args):
         return True
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
     # (by prefix, 'sys power apply' would pass without asking)
-    # ('audio mic check' asks: it opens the microphone)
-    return words in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
-                     ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"])
+    # ('audio mic check' asks: it opens the microphone.) Exactly these words, with no other argument: a value that
+    # starts with a dash ('audio mic level -0') is not dropped here, it makes the command a change
+    bare = [a for a in args if a not in ("--json", "--mic")]
+    return bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
+                    ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"])
 
 
 def voice_args(args, sess):

@@ -120,7 +120,9 @@ class Run:
 
 def has_word(w, text):
     """A word of a 'called' line is in a call's text: a number as a whole number ('2' is not in '12', '8' is in
-    '08:00'), anything else as part of it."""
+    '08:00'), anything else as part of it. 'a|b' is either of them ('check|low|medium')."""
+    if "|" in w:
+        return any(has_word(x, text) for x in w.split("|") if x)
     if w.isdigit():
         return re.search(rf"(?<!\d)0*{int(w)}(?!\d)", text) is not None
     return fold(w) in fold(text)

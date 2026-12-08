@@ -108,7 +108,7 @@ class FakeCards:
         if argv[0] == "pw-dump":
             return 0, dump(self.node), ""
         if argv[0] == "wpctl":
-            if argv[2] != str(self.node.get("id", 56)):
+            if argv[2] not in (str(self.node.get("id", 56)), "@DEFAULT_AUDIO_SOURCE@"):
                 return 1, "", f"Translate ID error: '{argv[2]}' is not a valid ID"
             if argv[1] == "get-volume":
                 return 0, f"Volume: {self.volume:.2f}\n", ""
@@ -402,6 +402,70 @@ def pw_cases():
     check("pw-no-wpctl-falls-back", lv and lv.kind == "amixer", lv)
 
 
+def review_cases():
+    """The review of miclevel: a level OSYR lowered by itself is never put back over the person's own volume,
+    'osyr audio volume N --mic' forgets the kept level, and a level too low goes up again."""
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    w = ml.Watch()
+    for f in frames(pcm_tone(2.0, -3, clip=True)):
+        w.feed(f)
+    lowered = fake.volume
+    fake.volume = 0.6   # the person turned it up themselves
+    changed = ml.restore()
+    check("review-auto-not-restored", lowered < 1.0 and changed == [] and fake.volume == 0.6, (lowered, changed))
+    audio.mic(ns(value="low"))
+    fake.volume = 0.6
+    check("review-manual-restored", ml.restore() and fake.volume < 0.4, fake.volume)
+    # the person's own volume forgets the kept level
+    keep_run, keep_bar = audio.run, audio.refresh_bar
+    audio.run, audio.refresh_bar = (lambda args, timeout=10: fake(args, timeout)), (lambda: None)
+    try:
+        r = audio.volume(argparse.Namespace(mic=True, level="60"))
+    finally:
+        audio.run, audio.refresh_bar = keep_run, keep_bar
+    lv, _ = ml.open_level()
+    check("review-volume-forgets", r.ok and ml.saved(lv) is None and fake.volume == 0.6, (r.ok, ml.saved(lv)))
+    # too quiet three times in a row: one step up; never back to where it clipped; never a chosen level
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    fake.volume = 0.20
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    w.heard(-40)
+    w.heard(-45)
+    check("review-two-quiet-nothing", fake.volume == 0.20, fake.volume)
+    w.heard(-50)
+    up = [e for e in events if e.get("what") == "raised"]
+    check("review-quiet-raises", up and 0.20 < fake.volume <= ml.db_vol(ml.PW_FLOOR_DB) and abs(up[0]["new"] - fake.volume) < 0.006,
+          (fake.volume, events))
+    w.heard(-10)
+    w.heard(-40)
+    w.heard(-40)
+    check("review-loud-one-resets-count", len([e for e in events if e.get("what") == "raised"]) == 1, events[-2:])
+    w.ceiling = ml.vol_db(fake.volume) + 2.0  # it clipped 2 dB above: a 3 dB step would reach it
+    before = fake.volume
+    for _ in range(3):
+        w.heard(-40)
+    check("review-not-raised-to-clipping", fake.volume == before and events[-1]["what"] == "not-raised", events[-1])
+    w.ceiling = None
+    lv, _ = ml.open_level()
+    ml.save_card(lv, "manual", "low")
+    before = fake.volume
+    for _ in range(3):
+        w.heard(-40)
+    check("review-manual-not-raised", fake.volume == before, fake.volume)
+    # amixer cards go up too: Capture first
+    reset_state()
+    low = HP.replace(": values=63,63", ": values=40,40")
+    fake = install(FakeCards({"1": low}, HP_NODE))
+    w = ml.Watch()
+    for _ in range(3):
+        w.heard(-40)
+    check("review-amixer-raises-capture", fake.values("1", "Capture Volume") == [44, 44],
+          fake.values("1", "Capture Volume"))
+
+
 def ns(**kw):
     d = {"state": "level", "value": None, "seconds": 5}
     d.update(kw)
@@ -433,6 +497,9 @@ def level_cases():
     check("level-bad", not r.ok and r.code == "AUDIO_BAD_LEVEL", r.code)
     r = audio.mic(ns(value="loud"))
     check("level-bad-word", not r.ok and r.code == "AUDIO_BAD_LEVEL", r.code)
+    for bad in ("-0", "+5", "1e2", "50.5"):
+        r = audio.mic(ns(value=bad))
+        check(f"level-bad-{bad}", not r.ok and r.code == "AUDIO_BAD_LEVEL", r.code)
     r = audio.mic(ns(value="auto"))
     m, _ = ml.open_mixer()
     check("level-auto", r.ok and ml.saved(m)["mode"] == "auto", ml.saved(m))
@@ -532,6 +599,7 @@ def main():
         watch_cases()
         level_cases()
         pw_cases()
+        review_cases()
         check_cases()
     finally:
         ml.run = real

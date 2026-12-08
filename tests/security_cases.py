@@ -606,7 +606,33 @@ EOF
           and "net firewall:" in text)
 
 
+def rtprio_cases():
+    """Nothing in the system grants realtime priority (docs/SECURITY.md, "Priorities"): a realtime limit reaches every
+    program of the session, the box's included, and one SCHED_FIFO program can freeze the computer. The sound
+    gets a lower niceness only."""
+    found = []
+    for top, _, files in os.walk(OVERLAY):
+        for name in files:
+            path = os.path.join(top, name)
+            if os.path.islink(path) or os.path.getsize(path) > 2_000_000:
+                continue
+            try:
+                text = open(path, encoding="utf-8").read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            for line in text.splitlines():
+                code = line.split("#", 1)[0]
+                if re.search(r"LimitRTPRIO\s*=|^\s*\S+\s+\S+\s+rtprio\b|RLIMIT_RTPRIO|rtkit", code, re.I) \
+                        and not path.endswith(".py"):
+                    found.append(f"{os.path.relpath(path, OVERLAY)}: {line.strip()}")
+    check("no-rtprio-granted", not found, "; ".join(found))
+    rt = open(os.path.join(OVERLAY, "etc", "systemd", "system", "user@.service.d", "osyr-audio-rt.conf")).read()
+    lim = open(os.path.join(OVERLAY, "etc", "security", "limits.d", "osyr-audio.conf")).read()
+    check("sound-nice-only", "LimitNICE=-11" in rt and re.search(r"^@audio\s+-\s+nice\s+-11\s*$", lim, re.M), rt + lim)
+
+
 def main():
+    rtprio_cases()
     firewall_cases()
     shell_cases()
     setting_cases()
