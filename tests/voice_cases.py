@@ -764,6 +764,21 @@ def call_pause_cases():
     while not (t.on and t.thread and t.thread.ident) and time.monotonic() < end:
         time.sleep(0.05)
     check("talk-back-after-the-call", t.on and len(mics) == 2, (t.on, len(mics)))
+    # osyr call signals before it dials or answers (talk.CALL_SIGNAL -> halt("call")): paused at once, before the
+    # call takes the microphone, and back once the call that followed has ended
+    t.halt("call")
+    end = time.monotonic() + 3
+    while t.on and time.monotonic() < end:
+        time.sleep(0.02)
+    check("talk-pauses-on-call-signal", not t.on and t.stopped_why == "call" and mics[1].terminated, t.stopped_why)
+    busy[0] = True
+    time.sleep(0.5)
+    check("talk-stays-paused-in-the-call", not t.on)
+    busy[0] = False
+    end = time.monotonic() + 4
+    while not (t.on and t.thread and t.thread.ident) and time.monotonic() < end:
+        time.sleep(0.05)
+    check("talk-back-after-signalled-call", t.on and len(mics) == 3, (t.on, len(mics)))
     t.stop("off")
 
 

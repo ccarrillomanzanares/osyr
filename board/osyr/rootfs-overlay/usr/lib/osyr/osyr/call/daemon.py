@@ -86,8 +86,14 @@ def baresip_config(run, accounts):
     transports = "tls" if all(a.get("transport", "tls") == "tls" for a in accounts) else "udp,tls"
     return "\n".join([
         "poll_method epoll",
+        # A random port on each local address (the connections to the provider leave from it), and no
+        # listening socket for TCP or TLS: with the registrar filter baresip only connects out, and takes
+        # requests only from its registrar's address (check_origin, on by default). The UDP socket of a
+        # --plain account cannot be avoided (UDP SIP is sent from it); it takes requests from the
+        # registrar only, and the firewall drops what nobody asked for.
         "sip_listen 0.0.0.0:0",
         f"sip_transports {transports}",
+        "filter_registrar udp,tcp,tls",
         f"sip_cafile {CA_FILE}",
         "sip_verify_server yes",
         "call_accept no",
@@ -133,7 +139,7 @@ class Daemon:
     close_notice(tag); clock."""
 
     def __init__(self, spawn=None, aec=None, notice=None, close_notice=None, clock=time.time, bar=None,
-                 ctrl_wait=10.0):
+                 ctrl_wait=10.0, exit=os._exit):
         self.spawn = spawn or self._spawn
         self.aec = aec if aec is not None else self._aec()
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
@@ -148,6 +154,8 @@ class Daemon:
         self.ctrl = None
         self.proc = None
         self.stopping = False
+        self.crashed = False    # baresip went away without being asked: the service exits 1 (systemd restarts it)
+        self.exit = exit
         self.server = None
 
     # --- Parts --------------------------------------------------------------------------------
@@ -228,7 +236,7 @@ class Daemon:
             return
         try:
             ok, _ = self.ctrl.command("uanew", store.account_line(a, password))  # (its answer repeats the line)
-        except CtrlError:
+        except (CtrlError, ValueError, TypeError):
             ok = False
         self.accounts[a["name"]] = "registering" if ok else "failed"
         if not ok:
@@ -247,9 +255,10 @@ class Daemon:
         if not self.stopping:
             rc = self.proc.poll() if self.proc else None
             self.trace("baresip", "fail", "CALL_BARESIP_EXITED", detail=f"rc {rc}")
+            self.crashed = True
             self.end_call("CALL_BARESIP_EXITED")
-            self.stopping = True
-            os.kill(os.getpid(), signal.SIGTERM)  # (systemd starts it again: Restart=on-failure)
+            self.shutdown()
+            self.exit(1)  # (a failure: systemd starts it again, Restart=on-failure)
 
     # --- State --------------------------------------------------------------------------------
     def write_state(self):
@@ -305,13 +314,22 @@ class Daemon:
                                        "seconds": 0, "answered": False, "end": "BUSY"})
                     self.trace("incoming", "busy", "SIP_486")
                     return
-                name = str(ev.get("peerdisplayname") or "")[:60]
-                self.call = {"id": cid, "dir": "in", "state": "ringing", "peer": peer_of(ev), "name": name,
-                             "account": self.account_of(ev), "since": self.clock(), "answered": None}
+                # (the name an incoming call gives is the caller's own words: shown to the person in the
+                # notice, kept apart as caller_says, never handed to the model as a contact's name)
+                says = re.sub(r"[\x00-\x1f]", "", str(ev.get("peerdisplayname") or ""))[:60]
+                self.call = {"id": cid, "dir": "in", "state": "ringing", "peer": peer_of(ev), "name": "",
+                             "caller_says": says, "account": self.account_of(ev), "since": self.clock(),
+                             "answered": None}
                 self.muted = False
                 self.trace("incoming", "ok", "RINGING")
-                who = " ".join(x for x in (name, f"({self.call['peer']})" if name else self.call["peer"]) if x)
+                who = f"{says} ({self.call['peer']})" if says else self.call["peer"]
                 self.notice(f"{words('incoming')}: {who}", words("keys"), "call")
+            elif kind in ("CALL_ANSWERED", "CALL_ESTABLISHED") and cid and not (c and c["id"] == cid):
+                # a call this service does not know is talking (one that was hung up while it was being set up):
+                # it is ended, never left with the microphone open
+                threading.Thread(target=self.send, args=("hangup", cid), daemon=True).start()
+                self.trace("stray", "fail", "CALL_STRAY_HUNG_UP")
+                return
             elif c and c["id"] == cid and kind in ("CALL_ANSWERED", "CALL_ESTABLISHED"):
                 if not c.get("answered"):
                     c["answered"] = self.clock()
@@ -337,11 +355,12 @@ class Daemon:
         self.close_notice("call")
         talked = round(self.clock() - c["answered"]) if c.get("answered") else 0
         store.add_history({"t": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(c["since"])), "dir": c["dir"],
-                           "peer": c["peer"], "name": c.get("name") or "", "account": c["account"],
+                           "peer": c["peer"], "name": c.get("name") or "", "caller_says": c.get("caller_says") or "",
+                           "account": c["account"],
                            "seconds": talked, "answered": bool(c.get("answered")), "end": code})
         self.trace("ended", "ok", code, talked, f"{c['dir']} {'answered' if c.get('answered') else 'not answered'}")
         if c["dir"] == "in" and not c.get("answered"):
-            who = c.get("name") or c["peer"]
+            who = f"{c['caller_says']} ({c['peer']})" if c.get("caller_says") else c["peer"]
             self.notice(words("missed"), who, "call-missed")
         self.write_state()
 
@@ -384,12 +403,18 @@ class Daemon:
             return {"ok": False, "code": "CALL_NO_ACCOUNT"}
         if not store.is_sip(uri):
             return {"ok": False, "code": "CALL_BAD_TARGET"}
+        # The person's yes is checked here too, for every call (spend and send): the risk worked out again
+        # from the address, and the token that only a yes in the chat (or at the terminal) hands over
+        risk = store.classify(uri, acc)[0]
+        if str(req.get("confirm") or "") != store.token(risk, acc["name"], uri):
+            self.trace("dial", "fail", "CALL_NOT_CONFIRMED")
+            return {"ok": False, "code": "CALL_NOT_CONFIRMED"}
         with self.lock:
             if self.call:
                 return {"ok": False, "code": "CALL_BUSY", "data": {"state": self.call["state"]}}
             self.call = {"id": "", "dir": "out", "state": "calling", "peer": str(req.get("shown") or uri)[:120],
                          "name": str(req.get("name") or "")[:60], "account": acc["name"],
-                         "risk": req.get("risk"), "since": self.clock(), "answered": None}
+                         "risk": risk, "since": self.clock(), "answered": None}
             self.muted = False
         self.mic_on()
         ok, data = self.send("uafind", store.account_aor(acc))
@@ -404,11 +429,15 @@ class Daemon:
             self.trace("dial", "fail", "CALL_DIAL_FAILED")
             return {"ok": False, "code": "CALL_DIAL_FAILED"}
         with self.lock:
-            if self.call and self.call["dir"] == "out":
+            mine = self.call is not None and self.call["dir"] == "out" and self.call["id"] in ("", m.group(1))
+            if mine:
                 self.call["id"] = m.group(1)
-            elif self.call is None:  # (it already ended: closed before the answer to 'dial' came)
-                return {"ok": False, "code": "CALL_FAILED", "data": {"state": "ended"}}
-        self.trace("dial", "ok", "OK", detail=str(req.get("risk") or ""))
+        if not mine:
+            # it ended, or the person hung up, before baresip's answer named it: if it is still being set up,
+            # it must not go on unseen
+            self.send("hangup", m.group(1))
+            return {"ok": False, "code": "CALL_FAILED", "data": {"state": "ended"}}
+        self.trace("dial", "ok", "OK", detail=risk)
         self.write_state()
         return {"ok": True, "code": "OK", "data": {"state": "calling"}}
 
@@ -440,7 +469,11 @@ class Daemon:
         if not c:
             return {"ok": False, "code": "CALL_NO_CALL"}
         refuse = c["state"] == "ringing"
-        ok, _ = self.send("hangup", c["id"] + (" scode=486" if refuse else "")) if c["id"] else (False, "")
+        if c["id"]:
+            ok, _ = self.send("hangup", c["id"] + (" scode=486" if refuse else ""))
+        else:  # (dialling: baresip has not named the call yet; whatever goes out is ended, and so is ours)
+            self.send("hangupall", "dir=out")
+            ok = False
         if not ok:
             self.end_call("HANGUP_LOCAL")  # (whatever baresip says, the person wants it over)
         self.trace("hangup", "ok", "REFUSED" if refuse else "OK")
@@ -584,7 +617,7 @@ def main():
         print(f"osyr-calld: {code}", file=sys.stderr)
         d.shutdown()
         return 0 if code == "CALL_NO_ACCOUNT" else 1
-    signal.signal(signal.SIGTERM, lambda *a: (d.shutdown(), os._exit(0)))
-    signal.signal(signal.SIGINT, lambda *a: (d.shutdown(), os._exit(0)))
+    signal.signal(signal.SIGTERM, lambda *a: (d.shutdown(), os._exit(1 if d.crashed else 0)))
+    signal.signal(signal.SIGINT, lambda *a: (d.shutdown(), os._exit(1 if d.crashed else 0)))
     d.serve()
     return 0

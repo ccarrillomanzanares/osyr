@@ -96,8 +96,8 @@ def account_add(args):
         for a in items:
             a["default"] = False
     if args.stun:
-        if not store.HOST.fullmatch(args.stun.split(":")[0]):
-            return fail("CALL_BAD_SERVER", "--stun: a STUN server's name, e.g. stun.example.com")
+        if not store.STUN.fullmatch(args.stun):
+            return fail("CALL_BAD_SERVER", "--stun: a STUN server's name and maybe its port, e.g. stun.example.com:3478")
         acc["stun"] = args.stun
     items.append(acc)
     store.save_password(name, password)
@@ -204,8 +204,10 @@ def dial(args, lookup=None, send=None):
             return Result(False, "CONFIRM_REQUIRED", data, question, confirm=tok, text=question)
         if not here:
             return fail("USER_DECLINED", None, data, text="Not called.")
+    if send is None:
+        pause_talk()
     res = (send or daemon.request)({"op": "dial", "account": acc["name"], "uri": uri, "risk": risk, "shown": shown,
-                                    "name": name})
+                                    "name": name, "confirm": tok})
     if res is None:
         return fail("CALL_NO_SERVICE", NO_SERVICE_HINT, data, text="The call service is not running.")
     if not res.get("ok"):
@@ -244,6 +246,8 @@ def status(args, send=None):
     if not c:
         return Result(True, "OK", {"service": "on", "call": None, "accounts": s.get("accounts")},
                       text=f"No call now. Accounts: {regs}.")
+    # (what an incoming call says its name is comes from the caller: never handed to the model)
+    c = {k: v for k, v in c.items() if k != "caller_says"}
     who = f"{c.get('name')} ({c['peer']})" if c.get("name") else c["peer"]
     words = {"ringing": "Ringing (incoming)", "calling": "Calling", "active": "In a call", "held": "On hold"}
     line = f"{words.get(c['state'], c['state'])}: {who}"
@@ -264,6 +268,7 @@ def history(args):
     rows = store.history(n)
     if not rows:
         return Result(True, "OK", {"calls": []}, text="No calls yet.")
+    rows = [{k: v for k, v in r.items() if k != "caller_says"} for r in rows]  # (the caller's own words: not shown)
     lines = []
     for r in rows:
         who = f"{r.get('name')} ({r.get('peer')})" if r.get("name") else r.get("peer")
@@ -290,6 +295,8 @@ def main(args):
         return fail("USAGE", "osyr call account add <name> --server <host> --user <user> | account list | "
                     "account remove <name>")
     if first == "answer":
+        if store.in_call() == "ringing":
+            pause_talk()
         return _simple("answer", ok_text="Answered: you are talking (osyr call hangup to end).")
     if first == "hangup":
         return _simple("hangup", ok_text="Call ended.")
@@ -314,6 +321,41 @@ def main(args):
 def register(sub):
     p = sub.add_parser("call", help="phone and SIP calls: osyr call <number|sip:address|contact>, answer, hangup, "
                        "mute, hold, dtmf, status, history, account add|list|remove")
+    _arguments(p)
+    p.set_defaults(func=main)
+
+
+def parser():
+    """The same arguments in a parser of its own: what a command line asks for, read as the command reads it
+    (osyr-chat decides who is asked from this, never from words picked out by hand)."""
+    import argparse
+    p = argparse.ArgumentParser(prog="osyr call", add_help=False)
+    _arguments(p)
+    return p
+
+
+def action_of(argv):
+    """(action, its words) of 'osyr call ...' arguments (without 'call'): action is one of ACTIONS ('account'
+    gives 'account <sub>'), 'call' for a call to someone, 'status' alone; None when they cannot be read."""
+    import contextlib
+    import io
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):  # (argparse's complaint is not the chat's to print)
+            ns, _ = parser().parse_known_args([a for a in argv if a != "--json"])
+    except SystemExit:
+        return None, []
+    w = list(ns.words)
+    if not w:
+        return "status", w
+    first = w[0].lower()
+    if first == "account":
+        return "account " + (w[1].lower() if len(w) > 1 else "list"), w
+    if first in ACTIONS:
+        return first, w
+    return "call", w
+
+
+def _arguments(p):
     p.add_argument("words", nargs="*", help="a number, a sip: address or a contact's name; or an action")
     p.add_argument("--account", help="which account calls (default: the default account)")
     p.add_argument("--phone", action="store_true", help="a contact's phone number even if it has a SIP address")
@@ -325,7 +367,6 @@ def register(sub):
     p.add_argument("--plain", action="store_true", help="account add: plain UDP, NO encryption (asks first)")
     p.add_argument("--default", action="store_true", help="account add: make it the default account")
     p.add_argument("--confirm", metavar="TOKEN")  # the chat's yes to a call
-    p.set_defaults(func=main)
 
 
 # --- "contesta" / "cuelga" in conversation mode ---------------------------------------------------------
@@ -354,3 +395,42 @@ def spoken_action(text):
         if t in phrases:
             return action
     return None
+
+
+def pause_talk():
+    """A call is about to take the microphone: the chat in conversation mode lets it go now, not at its next
+    look (osyr/talk.py, CALL_SIGNAL; it comes back by itself when the call ends)."""
+    try:
+        from .. import talk, voice
+        pid = voice.alive(talk.state_file(), "osyr-chat")
+        if pid:
+            os.kill(pid, talk.CALL_SIGNAL)
+    except Exception:  # noqa: BLE001 (the call goes on: the mode would pause at its next look anyway)
+        pass
+
+
+def other_audio_playing(dump=None):
+    """Is something other than the call's ring tone playing (a video, music, the assistant's own voice)? Then a
+    "contesta" heard may be that sound, and a ringing call is not answered by voice. dump: pw-dump's JSON
+    (tests); None reads it. When it cannot be read, the answer is yes (not by voice)."""
+    if dump is None:
+        try:
+            out = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5,
+                                 stdin=subprocess.DEVNULL).stdout
+            import json
+            dump = json.loads(out)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return True
+    if not isinstance(dump, list):
+        return True
+    for o in dump:
+        info = (o or {}).get("info") or {}
+        props = info.get("props") or {}
+        if props.get("media.class") != "Stream/Output/Audio" or info.get("state") != "running":
+            continue
+        who = " ".join(str(props.get(k) or "") for k in ("application.process.binary", "application.name",
+                                                          "node.name")).lower()
+        if "baresip" in who:
+            continue  # (the ring tone itself)
+        return True
+    return False

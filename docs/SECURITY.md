@@ -289,11 +289,34 @@ apart, and the administrator password goes to `sudo`.
 
 - **Who is asked.** Calling a phone number costs money with the person's provider: it is the 'spend' risk, asked
   every time with the number and the account, and never covered by an "always". A call to a sip: address is free
-  between SIP accounts ('send'): asked every time too, without the warning about cost. A sip: address that is a
-  phone number at the account's own server is routed to the phone network, and counts as a phone number. The
-  question comes from the command (CONFIRM_REQUIRED with a token that only the chat adds, derived from a random
-  value in the runtime folder that the assistant's tools cannot read). Answering, hanging up, muting and holding
-  a call the person is in are not asked.
+  between SIP accounts ('send'): asked every time too, without the warning about cost. A sip: address counts as
+  a phone number whatever its host when its user part, percent-decoded, is mostly digits or a service code
+  (`%2B34...`, `*31#...`, `sip:11@...`), when it says `user=phone`, when it has no user, or when it is at the
+  account's own server or at an IP address: a provider may route any of those to the phone network. Only a name
+  at another domain (`sip:ana@voip.example.org`) is free. The question comes from the command (CONFIRM_REQUIRED
+  with a token that only the chat adds, derived from a random value in the runtime folder that the assistant's
+  tools cannot read), and the call service checks the same token again, working the risk out from the address
+  itself: a request to the service without the person's yes is refused (CALL_NOT_CONFIRMED). The chat decides
+  who is asked by reading the command line with the command's own parser, so an option's value
+  (`call --account hangup account remove x`) is never taken for the action. Answering, hanging up, muting and
+  holding a call the person is in are not asked. Keys sent into a call (`call dtmf`, which can choose in a
+  bank's or a provider's menu) are asked, with the keys shown, when there are more than 3 or the turn has read
+  something from outside.
+- **What a caller says.** The name an incoming call gives is the caller's own words: it is shown to the person in
+  the notice, and never handed to the assistant (`call status` and `call history` leave it out).
+- **Calls are not left open.** Hanging up while a call is still being set up ends every outgoing call; a call
+  that ends before the service learns its id, and any call the service does not know that starts talking, is
+  hung up. If baresip dies, the service exits with an error and systemd starts it again.
+- **No listening socket.** baresip only connects out to the provider (`filter_registrar`: TLS and TCP are not
+  listened on) and takes requests only from its registrar's address (`check_origin`). Binding to 127.0.0.1
+  instead is not possible: baresip adds its SIP transports only on the address given, and the provider could not
+  be reached. A `--plain` account has a UDP socket (UDP SIP is sent from it); the firewall drops what nobody
+  asked for. Checked against a real baresip by `tests/call_baresip_real.py` (an untrusted certificate is refused
+  before anything is sent; the audio offer is RTP/SAVP only) and in the image by `tests/vm-checks.sh` with the
+  service's own configuration.
+- **Hands-free and calls.** The conversation mode lets the microphone go as soon as a call is dialled or
+  answered, drops anything it heard while a call uses the microphone, and answers a ringing call by voice only
+  when nothing else is playing (a video that says "contesta" does not answer).
 - **A name that fits two contacts** is never resolved by guessing: the command answers which people fit, and the
   assistant asks.
 - **The SIP password** is typed by the person at a terminal prompt (`osyr call account add`, which refuses to run

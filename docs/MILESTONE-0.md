@@ -1127,9 +1127,22 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **Size**: about 2.1 MB uncompressed on the image (libre 0.85 MB, libbaresip 0.45 MB and its 13 modules about
   0.35 MB, measured stripped on the build server without Opus and PipeWire; libopus about 0.35 MB; the Python and
   configuration about 70 KB); the ring tones are made at run time.
-- **Tests**: `tests/call_cases.py` (115: a fake baresip speaking its control protocol; the questions, the tokens,
-  the files' modes, the history, that the traces carry no number, the bench setups), `tests/voice_cases.py` (talk
-  pauses for a call and comes back). Ten wordings families `call-*` (contact, number, answer, hangup, ambiguous;
+- **Independent review (8 Dec), fixed the same day**: the chat reads `osyr call` lines with the command's own
+  parser (an option's value was taken for the action: `call --account x account remove casa` ran unasked); sip:
+  addresses that are numbers count as paid whatever the host (percent-decoded, service codes, `user=phone`, IPs);
+  the service checks the person's yes itself; `dtmf` asks with the keys (more than 3, or after outside content);
+  the caller's own display name never reaches the model; a baresip crash exits 1 (systemd restarts it); calls
+  hung up while being set up, or unknown to the service, are ended; no listening TLS socket (`filter_registrar`;
+  127.0.0.1 is not possible, the provider could not be reached); talk mode lets the microphone go at once on dial
+  or answer, drops what it heard during a call, and answers by voice only when nothing else plays; `--stun` and
+  the account line refuse `;` and `=`; `host-pkgconf` and the LICENSE hashes. The tool's line is now 41 tokens with
+  the 4B's tokenizer (was 67).
+- **Tests**: `tests/call_cases.py` (169: a fake baresip speaking its control protocol; the questions, the tokens,
+  the files' modes, the history, that the traces carry no number, the bench setups), `tests/call_baresip_real.py`
+  (against a real baresip built with OSYR's patch, `OSYR_TEST_BARESIP`: an untrusted certificate is refused before
+  anything is sent, REGISTER and INVITE go over TLS, the audio offer is RTP/SAVP only, nothing listens on TCP;
+  also tried on 8 Dec against a public registrar, which answered 403 to a made-up account), `tests/voice_cases.py`
+  (talk pauses for a call, also at the call's signal, and comes back). Ten wordings families `call-*` (contact, number, answer, hangup, ambiguous;
   es and en, twelve wordings each), not yet run on a model.
 - **To check on real hardware with a real SIP account**: the image build (the two packages, the Opus and PipeWire
   modules), registration over TLS and its keep-alive behind a home router (an incoming call after 30 minutes idle),

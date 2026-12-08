@@ -9,7 +9,7 @@ BARESIP_SOURCE = v$(BARESIP_VERSION).tar.gz
 BARESIP_SITE = https://github.com/baresip/baresip/archive/refs/tags
 BARESIP_LICENSE = BSD-3-Clause
 BARESIP_LICENSE_FILES = LICENSE
-BARESIP_DEPENDENCIES = libre opus pipewire
+BARESIP_DEPENDENCIES = host-pkgconf libre opus pipewire
 
 # Only what osyr call uses. menu: the commands (dial, accept, hangup, mute, hold,
 # sndcode) that ctrl_tcp runs; ctrl_tcp: JSON control on a Unix socket in the

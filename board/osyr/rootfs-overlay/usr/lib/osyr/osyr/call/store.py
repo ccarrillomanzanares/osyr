@@ -20,6 +20,7 @@ import re
 import secrets
 import stat
 import time
+import urllib.parse
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 HOST = re.compile(r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}))*")
@@ -30,6 +31,8 @@ PASSWORD_BAD = re.compile(r"[;<>\"\\\s\x00-\x1f\x7f]")
 # A phone number as typed: digits with spaces, dots, dashes, brackets; a leading + (or 00)
 NUMBER = re.compile(r"\+?[\d\s().\-]{3,32}")
 DIGITS_PHONE = re.compile(r"\+?\d{3,20}")
+# A STUN server: a name, maybe ':' and a port; nothing that could end or add a parameter of the account line
+STUN = re.compile(r"(?=[^;=\s]{1,260}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}))*(?::\d{1,5})?")
 SIP = re.compile(r"sips?:([^@\s<>;\"]+@)?([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?(;[^\s<>\"]*)?", re.I)
 HISTORY_MAX = 500
 
@@ -157,11 +160,16 @@ def account_line(a, password):
     chose it at 'account add --plain'. The registration keeps a flow open with keep-alives (outbound,
     RFC 5626): the provider sends incoming calls down the connection this computer opened, so no port is
     open from outside (docs/SECURITY.md, "Calls")."""
+    # (the file may have been edited by hand: nothing in it may end a parameter or add one)
+    if not HOST.fullmatch(str(a.get("server", ""))) or not USER.fullmatch(str(a.get("user", ""))) \
+            or not USER.fullmatch(str(a.get("auth_user") or a.get("user", ""))) or PASSWORD_BAD.search(password) \
+            or (a.get("stun") and not STUN.fullmatch(str(a["stun"]))):
+        raise ValueError("account not usable")
     tls = a.get("transport", "tls") == "tls"
     port = int(a.get("port") or (5061 if tls else 5060))
     transport = "tls" if tls else "udp"
     host = f"{a['server']}:{port}"
-    display = re.sub(r"[\"\\<>\x00-\x1f]", "", str(a.get("display") or ""))[:40]
+    display = re.sub(r"[\"\\<>;=\x00-\x1f]", "", str(a.get("display") or ""))[:40]
     line = (f"{chr(34) + display + chr(34) + ' ' if display else ''}"
             f"<sip:{a['user']}@{a['server']};transport={transport}>"
             f";auth_user={a.get('auth_user') or a['user']};auth_pass={password}"
@@ -209,22 +217,48 @@ def is_sip(text):
     return bool(SIP.fullmatch(str(text).strip()))
 
 
+def _sip_parts(uri):
+    """(user as dialled, host, parameters) of a sip: address: the user percent-decoded (%2B34 is +34), the
+    host without a final dot (provider.example. is provider.example)."""
+    m = SIP.fullmatch(uri.strip())
+    user = urllib.parse.unquote((m.group(1) or "")[:-1])
+    host = m.group(2).lower().rstrip(".")
+    return user, host, (m.group(4) or "").lower()
+
+
+def phone_like(user):
+    """Is this user part a phone number or a service code (what a provider routes to the phone network)?
+    Mostly digits once * # ( ) - . and spaces are taken out, any short code with * or #, or a number however
+    short (sip:11@...: an emergency or service number)."""
+    bare = re.sub(r"[\s*#()\-.]", "", user)
+    if not bare:
+        return bool(user)  # (only symbols: '*#')
+    if re.fullmatch(r"\+?\d+", bare):
+        return True
+    if re.search(r"[*#]", user) and re.search(r"\d", user):
+        return True
+    digits = sum(ch.isdigit() for ch in bare)
+    return digits >= 3 and digits * 2 >= len(bare)
+
+
 def classify(target, account):
     """(risk, uri, shown) for a target that is a number or a sip: address.
-    - A phone number: 'spend' (the provider charges calls to phones), dialled through the account's
-      server.
-    - A sip: address: 'send' (a call between SIP accounts is free), unless it is a phone number at the
-      account's own server (sip:+34600...@provider), which the provider routes to the phone network:
-      'spend'.
+    - A phone number: 'spend' (the provider charges calls to phones), dialled through the account's server.
+    - A sip: address is 'spend' when its user part is a phone number or a service code (phone_like, after
+      percent-decoding: %2B34...), when it says user=phone, when it has no user, or when it is at the
+      account's own server or an address given by number (a provider's own IP): whatever the host, a
+      provider may route those to the phone network. Only a user that is not a number at another domain
+      (sip:ana@voip.example.org) is a call between SIP accounts: 'send', free.
     None when the target is neither."""
     t = str(target).strip()
     if is_sip(t):
-        m = SIP.fullmatch(t)
-        user = (m.group(1) or "")[:-1]
-        host = m.group(2).lower()
+        user, host, params = _sip_parts(t)
         number = clean_number(user) if user else None
-        if number and account and host == account["server"].lower():
-            return "spend", t, number
+        shown = number or t
+        own = bool(account) and host == str(account["server"]).lower().rstrip(".")
+        by_number = bool(re.fullmatch(r"[\d.]+|\[[0-9a-f:.]+\]", host))
+        if not user or phone_like(user) or "user=phone" in params or own or by_number:
+            return "spend", t, shown
         return "send", t, t
     number = clean_number(t)
     if number is None:

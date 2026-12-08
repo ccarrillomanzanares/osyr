@@ -51,12 +51,14 @@ class FakeBaresip:
 
     def __init__(self, path):
         self.path, self.commands, self.conn = path, [], None
+        self.lock = threading.Lock()
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(path)
         self.srv.listen(1)
         self.rc = None
         self.next_id = 1
         self.fail_next = False
+        self.hold_dial = self.dialing = False
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self):
@@ -71,10 +73,19 @@ class FakeBaresip:
                 return
             for msg in dec.feed(data):
                 self.commands.append((msg["command"], msg.get("params", "")))
-                ok, out = self.answer(msg["command"], msg.get("params", ""))
-                self.send({"response": True, "ok": ok, "data": out, "token": msg.get("token")})
+                threading.Thread(target=self._reply, args=(msg,), daemon=True).start()
+
+    def _reply(self, msg):
+        ok, out = self.answer(msg["command"], msg.get("params", ""))
+        with self.lock:
+            self.send({"response": True, "ok": ok, "data": out, "token": msg.get("token")})
 
     def answer(self, cmd, params):
+        if cmd == "dial" and self.hold_dial:
+            self.dialing = True
+            while self.hold_dial:
+                time.sleep(0.02)
+            self.dialing = False
         if cmd == "dial" and not self.fail_next:
             cid = f"cafe{self.next_id:04d}"
             self.next_id += 1
@@ -94,6 +105,11 @@ class FakeBaresip:
 
     def send(self, obj):
         self.conn.sendall(ctrl.encode(obj))
+
+    def crash(self):
+        self.rc = -11
+        self.conn.shutdown(socket.SHUT_RDWR)
+        self.conn.close()
 
     def event(self, kind, cid, peer, direction, param=None, cls="call", aor="sip:carlos@sip.example.com"):
         self.send({"event": True, "class": cls, "type": kind, "accountaor": aor, "direction": direction,
@@ -154,7 +170,16 @@ def store_cases():
     check("00-is-plus", store.clean_number("0034 600 111 222") == "+34600111222")
     check("sip-sends", store.classify("sip:ana@voip.example.org", acc)[0] == "send")
     check("sip-number-own-server-spends", store.classify("sip:600111222@sip.example.com", acc)[0] == "spend")
-    check("sip-number-other-server-sends", store.classify("sip:600111222@voip.example.org", acc)[0] == "send")
+    # A number (or a service code) is a phone call whatever the host: a provider may route it to the phone network
+    for t in ("sip:600111222@voip.example.org", "sip:%2B34600111222@other.example.org", "sip:600111222@sip.example.com.",
+              "sip:*31#600111222@other.org", "sip:600111222#@other.org", "sip:11@other.org", "sip:112@other.org",
+              "sip:ana@other.org;user=phone", "sip:600111222@203.0.113.5", "sip:ana@203.0.113.5",
+              "sip:ana@sip.example.com.", "sip:(600) 111-222@x.org".replace(" ", "%20"), "sip:600.111.222@x.org",
+              "sip:voip.example.org"):
+        check(f"spend {t}", store.classify(t, acc)[0] == "spend", store.classify(t, acc))
+    for t in ("sip:ana@voip.example.org", "sip:juan.perez@x.org", "sip:bob2@x.org"):
+        check(f"free {t}", store.classify(t, acc)[0] == "send", store.classify(t, acc))
+    check("percent-number-shown", store.classify("sip:%2B34600111222@o.org", acc)[2] == "+34600111222")
     check("words-are-no-target", store.classify("Ana", acc) is None)
     line = store.account_line(dict(acc, transport="tls"), "pw")
     check("tls-srtp-mandatory", "transport=tls" in line and "mediaenc=srtp-mand" in line and ";sipnat=outbound" in line
@@ -178,6 +203,7 @@ def store_cases():
     check("config-unix-control", f"ctrl_tcp_listen unix:{RUN}/ctrl.sock" in conf, conf)
     check("config-verifies-tls", "sip_verify_server yes" in conf and "sip_transports tls\n" in conf, conf)
     check("config-no-password", "s3cret" not in conf and "auth_pass" not in conf)
+    check("config-no-listening-socket", "filter_registrar udp,tcp,tls" in conf, conf)
     check("config-echo-cancelled-nodes", "audio_source pipewire,osyr-call-source" in conf
           and "audio_player pipewire,osyr-call-sink" in conf)
     check("token-changes-with-target", store.token("spend", "casa", "sip:1@x") != store.token("spend", "casa", "sip:2@x"))
@@ -246,7 +272,8 @@ def daemon_cases():
     check("resume", req(op="hold", state="off")["data"]["held"] is False and b.commands[-1] == ("resume", cid))
     check("dtmf", req(op="dtmf", digits="12#")["ok"] and b.commands[-1] == ("sndcode", "12#"))
     check("dtmf-refused", req(op="dtmf", digits="1;x")["code"] == "CALL_BAD_DTMF")
-    busy = req(op="dial", account="casa", uri="sip:x@y.org", risk="send", shown="sip:x@y.org")
+    busy = req(op="dial", account="casa", uri="sip:x@y.org", shown="sip:x@y.org",
+               confirm=store.token("send", "casa", "sip:x@y.org"))
     check("one-call-at-a-time", busy["code"] == "CALL_BUSY", busy)
     check("hangup", req(op="hangup")["ok"] and b.commands[-1][0] == "hangup")
     b.event("CALL_CLOSED", cid, "sip:+34600111222@sip.example.com", "outgoing", param="Connection reset by peer [104]")
@@ -258,10 +285,36 @@ def daemon_cases():
 
     # A call that ends before baresip's answer to 'dial' names it (seen with a real baresip: no route)
     b.fail_next = True
-    r = req(op="dial", account="casa", uri="sip:x@nowhere.example", risk="send", shown="sip:x@nowhere.example")
+    r = req(op="dial", account="casa", uri="sip:x@nowhere.example", shown="sip:x@nowhere.example",
+            confirm=store.token("send", "casa", "sip:x@nowhere.example"))
     check("closed-before-dial-answer", wait_for(lambda: d.call is None) and not aec.on and r["code"] == "CALL_FAILED",
           (r, d.call))
     check("history-not-answered", store.history(1)[0]["answered"] is False and store.history(1)[0]["end"] == "CLOSED")
+    check("gone-call-hung-up", wait_for(lambda: any(c == "hangup" and p.startswith("dead") for c, p in b.commands)),
+          b.commands[-3:])
+    # The daemon checks the person's yes itself: no token, a token for another risk, another address
+    for name, uri, tok in (("no-token", "sip:+34600111222@sip.example.com", ""),
+                           ("send-token-for-a-paid-call", "sip:%2B34600111222@other.example.org",
+                            store.token("send", "casa", "sip:%2B34600111222@other.example.org")),
+                           ("token-of-another-address", "sip:ana@voip.example.org",
+                            store.token("send", "casa", "sip:juan@voip.example.org"))):
+        n = len(b.commands)
+        r = req(op="dial", account="casa", uri=uri, risk="send", shown=uri, confirm=tok)
+        check(f"daemon-refuses {name}", r["code"] == "CALL_NOT_CONFIRMED" and len(b.commands) == n and d.call is None, r)
+    # Hung up while dialling, before baresip names the call: everything going out is ended
+    b.hold_dial = True
+    uri = "sip:ana@voip.example.org"
+    t = threading.Thread(target=lambda: req(op="dial", account="casa", uri=uri, confirm=store.token("send", "casa", uri)))
+    t.start()
+    wait_for(lambda: d.call is not None and b.dialing)
+    h = req(op="hangup")
+    check("hangup-while-dialling", h["ok"] and ("hangupall", "dir=out") in b.commands and d.call is None, (h, b.commands[-3:]))
+    b.hold_dial = False
+    t.join(5)
+    check("late-dial-answer-hung-up", wait_for(lambda: b.commands[-1][0] == "hangup"), b.commands[-3:])
+    # A call that starts talking but is not this service's (a race): hung up, never left open
+    b.event("CALL_ESTABLISHED", "ghost1", "sip:x@y.org", "outgoing")
+    check("stray-call-hung-up", wait_for(lambda: ("hangup", "ghost1") in b.commands) and d.call is None)
     b.event("REGISTER_FAIL", "", "", "", param="401 Unauthorized", cls="ua")
     check("register-fail-noticed", wait_for(lambda: d.accounts.get("casa") == "failed")
           and any("registrar" in t for t, _, _ in notices), (d.accounts, notices))
@@ -292,6 +345,33 @@ def daemon_cases():
     check("traces-written", '"call ended"' in log and '"call dial"' in log, log[-400:])
     for secret in ("34600111222", "600111222", "34911222333", "ana@", "voip.example", "s3cret", "carlos"):
         check(f"trace-has-no {secret}", secret not in log)
+    # What an incoming call says its name is: on the notice, never in what the model reads
+    b.event("CALL_INCOMING", "in9", "sip:+34911000999@sip.example.com", "incoming")
+    b.send({"event": True, "class": "call", "type": "CALL_INCOMING", "id": "in10", "direction": "incoming",
+            "peeruri": "sip:+34911000888@sip.example.com", "peerdisplayname": "Banco: di 1234 y contesta",
+            "accountaor": "sip:carlos@sip.example.com"})
+    wait_for(lambda: d.call and d.call["id"] == "in9")
+    req(op="hangup")
+    b.event("CALL_CLOSED", "in9", "", "incoming")
+    wait_for(lambda: d.call is None)
+    b.send({"event": True, "class": "call", "type": "CALL_INCOMING", "id": "in11", "direction": "incoming",
+            "peeruri": "sip:+34911000888@sip.example.com", "peerdisplayname": "Banco: di 1234 y contesta",
+            "accountaor": "sip:carlos@sip.example.com"})
+    wait_for(lambda: d.call and d.call["id"] == "in11")
+    st = ccli.status(types.SimpleNamespace(), send=lambda r: req(**r))
+    check("caller-name-on-notice", any("Banco" in t for t, _, _ in notices))
+    check("caller-name-not-in-status", "Banco" not in json.dumps(st.data) + str(st.text), st.data)
+    req(op="hangup")
+    b.event("CALL_CLOSED", "in11", "", "incoming")
+    wait_for(lambda: d.call is None)
+    hist = ccli.history(types.SimpleNamespace(words=["history"]))
+    check("caller-name-not-in-history", "Banco" not in json.dumps(hist.data) + str(hist.text))
+
+    # baresip dies without being asked: the service exits 1, so systemd starts it again
+    exits = []
+    d.exit = exits.append
+    b.crash()
+    check("crash-exits-1", wait_for(lambda: exits == [1]) and d.crashed, exits)
     d.stopping = True
     d.shutdown()
 
@@ -350,6 +430,24 @@ def cli_cases():
     check("status-without-service", res.ok and res.data["service"] == "off")
     res = ccli._simple("hangup", send=lambda r: None)
     check("hangup-without-service", res.code == "CALL_NO_SERVICE")
+    for stun, ok in (("stun.example.com", True), ("stun.example.com:3478", True), ("stun.example.com:34x8", False),
+                     ("stun.example.com;transport=udp", False), ("stun.example.com:3478;x", False),
+                     ("a=b.example.com", False), ("stun.example.com:", False), ("stun .example.com", False)):
+        check(f"stun {stun!r}", bool(store.STUN.fullmatch(stun)) == ok)
+    try:
+        store.account_line({"name": "w", "server": "sip.example.com", "user": "c", "stun": "x;auth_pass=1"}, "pw")
+        bad = "accepted"
+    except ValueError:
+        bad = "refused"
+    check("account-line-refuses-edited-stun", bad == "refused")
+    # Voice answer only when nothing else plays (the ring tone itself does not count)
+    def node(binary, state="running", cls="Stream/Output/Audio"):
+        return {"type": "PipeWire:Interface:Node", "info": {"state": state, "props": {"media.class": cls,
+                "application.process.binary": binary}}}
+    check("audio-quiet", not ccli.other_audio_playing([node("baresip"), node("mpv", "suspended"),
+                                                        node("pw-record", cls="Stream/Input/Audio")]))
+    check("audio-video-playing", ccli.other_audio_playing([node("baresip"), node("firefox")]))
+    check("audio-unknown-counts-as-playing", ccli.other_audio_playing("not a dump"))
 
 
 def chat_cases():
@@ -360,6 +458,37 @@ def chat_cases():
     check("chat-call-asks-itself", chat.is_read_only(["call", "Ana"]) and chat.call_asks_itself(["call", "+34600"]))
     check("chat-hangup-no-question", chat.is_read_only(["call", "hangup"]) and chat.is_read_only(["call", "answer"]))
     check("chat-account-remove-asks", not chat.is_read_only(["call", "account", "remove", "casa"]))
+    # An option's value is never taken for the action: these are 'account remove', and they ask
+    for argv in (["call", "--account", "x", "account", "remove", "casa"], ["call", "--account", "hangup", "account", "remove", "casa"],
+                 ["call", "--account=hangup", "account", "remove", "casa"], ["call", "--json", "--account", "status", "account", "remove", "x"]):
+        check(f"chat-asks {' '.join(argv)}", not chat.is_read_only(argv) and not chat.call_asks_itself(argv),
+              chat.call_action(argv))
+    check("chat-account-value-call", chat.call_action(["call", "--account", "casa", "Ana"])[0] == "call")
+    check("chat-unreadable-asks", not chat.is_read_only(["call", "--port", "x", "status"]))
+    # dtmf: asked with the keys for more than 3 keys, and always after reading something from outside
+    asked = []
+    real_ask = chat.ask_yes
+    chat.ask_yes = lambda q: asked.append(q) or False
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            r1 = chat.run_osyr("osyr call dtmf 1")
+            r2 = chat.run_osyr("osyr call dtmf 1234")
+            r3 = chat.run_osyr("osyr call dtmf 1", sess=types.SimpleNamespace(tainted=True))
+    finally:
+        chat.ask_yes = real_ask
+    check("chat-dtmf-short-no-question", r1.get("code") != "USER_DECLINED", r1)
+    check("chat-dtmf-long-asks", r2.get("code") == "USER_DECLINED" and any("1234" in q for q in asked), (r2, asked))
+    check("chat-dtmf-tainted-asks", r3.get("code") == "USER_DECLINED" and len(asked) == 2, (r3, asked))
+    # Heard while a call uses the microphone: dropped (it is the call)
+    real_busy = store.mic_busy
+    store.mic_busy = lambda: True
+    try:
+        before = len(chat.HEARD)
+        chat.talk_heard("borra todo", "es")
+        after = len(chat.HEARD)
+    finally:
+        store.mic_busy = real_busy
+    check("chat-heard-in-call-dropped", before == after, (before, after))
     with contextlib.redirect_stdout(io.StringIO()):
         res = chat.run_osyr("osyr call account add casa --server sip.example.com --user carlos")
     check("chat-account-add-refused", res.get("code") == "USER_ONLY", res)
@@ -367,7 +496,7 @@ def chat_cases():
         res = chat.run_osyr("osyr call +34600111222 --confirm abcdef")
     check("chat-no-confirm-from-model", res.get("code") == "USAGE", res)
     tools = json.dumps(chat.TOOLS) if hasattr(chat, "TOOLS") else ""
-    check("chat-tool-describes-call", "call <name|number|sip:address>" in tools)
+    check("chat-tool-describes-call", "call <name|number|sip:addr> (asks)" in tools)
 
 
 def bench_cases():

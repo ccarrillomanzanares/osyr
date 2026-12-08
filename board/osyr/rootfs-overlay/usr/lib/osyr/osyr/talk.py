@@ -144,6 +144,11 @@ def state_file():
     return os.path.join(voice.runtime_dir(), "osyr", "talk")
 
 
+# osyr call sends this to the chat in conversation mode just before a call takes the microphone (dial,
+# answer): the mode lets it go at once (Talk.halt("call") from the chat's handler)
+CALL_SIGNAL = signal.SIGRTMIN + 5
+
+
 def _call_busy():
     """Is a call using the microphone? (osyr call's state; never a failure of the mode)"""
     try:
@@ -2159,7 +2164,14 @@ class Talk:
             self.call_waiter = threading.Thread(target=self._after_call, daemon=True)
             self.call_waiter.start()
 
-    def _after_call(self, poll=1.0, limit=6 * 3600):
+    def _after_call(self, poll=1.0, limit=6 * 3600, appear_s=15.0):
+        # Asked before the call is set up (CALL_SIGNAL): it may take a moment to use the microphone; one that
+        # never does (it failed, it was not confirmed) lets the mode come back
+        seen = time.monotonic() + appear_s
+        while time.monotonic() < seen and not self.call_busy():
+            time.sleep(min(poll, 0.2))
+            if self.on or self.stopped_why != "call":
+                return
         end = time.monotonic() + limit
         while time.monotonic() < end:
             time.sleep(poll)
@@ -2185,7 +2197,9 @@ class Talk:
             frame = stream.read(FRAME_BYTES)
             self.reading_since = None
             if not frame or len(frame) < FRAME_BYTES:
-                if self.halting:
+                if self.halting == "call":
+                    self.pause_for_call()  # (osyr call is about to take the microphone)
+                elif self.halting:
                     self.stop(self.halting)  # (Super+Alt+Space: the chat says it)
                 elif self.on:
                     if self._aec_died():
