@@ -658,7 +658,8 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
     # traces how it went (and removes the file).
     cmd = f'{prefix}{{ {cmd}; }} 2>"$OSYR_SPEAK_ERR"; rc=$?; "$OSYR_SPEAK_DONE" "$rc" 2>/dev/null'
     env = dict(os.environ, OSYR_SPEAK_ERR=err, OSYR_SPEAK_DONE=SPEAK_DONE, OSYR_SPEAK_ENGINE=engine,
-               OSYR_SPEAK_LANG=voice, OSYR_SPEAK_T0=repr(time.time()), OSYR_SPOKEN=text,
+               OSYR_SPEAK_LANG=voice, OSYR_SPEAK_T0=repr(time.time()), OSYR_SPOKEN="" if reader else text,
+               OSYR_SPEAK_READER="1" if reader else "",
                OSYR_SPEAK_FAILURE=failure_file())
     # The outer sh leaves the voice in the background and exits at once: it is reaped here
     # and the rest of the group is reaped by the system (otherwise the zombies of an open

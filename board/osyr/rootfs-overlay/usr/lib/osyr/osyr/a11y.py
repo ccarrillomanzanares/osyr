@@ -58,8 +58,28 @@ def run_dir():
     return os.path.join(voice.runtime_dir(), "osyr")
 
 
-def take_path():
-    return os.path.join(run_dir(), "a11y-take.txt")
+def take_path(nonce):
+    """Where foot's text lands for one reading: osyr-a11y-take names it after the nonce in want_path(), so a
+    late file of an earlier reading is never taken for this window's."""
+    return os.path.join(run_dir(), f"a11y-take.{nonce}")
+
+
+def want_path():
+    return os.path.join(run_dir(), "a11y-want")
+
+
+def clear_takes():
+    """Removes the nonce and every text file left behind (a foot that answered late)."""
+    try:
+        names = os.listdir(run_dir())
+    except OSError:
+        return
+    for n in names:
+        if n == "a11y-want" or n.startswith("a11y-take."):
+            try:
+                os.unlink(os.path.join(run_dir(), n))
+            except OSError:
+                pass
 
 
 def base_path():
@@ -287,28 +307,32 @@ def foot_command(st=None):
     return ["foot", "-c", FOOT_INI, *ov]
 
 
-def foot_pids(min_age=1.0):
-    """The person's foot processes running for at least min_age seconds (a younger one may not have its
-    signal handlers yet, and SIGUSR2's default is to end it)."""
+PROC = "/proc"
+SIGUSR2_BIT = 1 << (signal.SIGUSR2 - 1)
+
+
+def foot_pids():
+    """The person's foot processes that already handle SIGUSR2 (its bit in SigCgt of /proc/<pid>/status). A
+    foot that is still starting has no handler yet, and SIGUSR2's default is to end it; its age says nothing,
+    since osyr-term execs foot and the process keeps the start time of the Python before it."""
     out = []
-    try:
-        uptime = float(open("/proc/uptime").read().split()[0])
-        tick = os.sysconf("SC_CLK_TCK")
-    except (OSError, ValueError):
-        return out
     me = os.getuid()
-    for d in os.listdir("/proc"):
-        if not d.isdigit():
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for d in names:
+        if not d.isdecimal():
             continue
         try:
-            if open(f"/proc/{d}/comm").read().strip() != "foot" or os.stat(f"/proc/{d}").st_uid != me:
+            with open(os.path.join(PROC, d, "status")) as f:
+                fields = dict(line.rstrip("\n").split(":\t", 1) for line in f if ":\t" in line)
+            if fields.get("Name", "").strip() != "foot" or int(fields.get("Uid", "-1").split()[0]) != me:
                 continue
-            stat = open(f"/proc/{d}/stat").read()
-            start = int(stat[stat.rindex(")") + 2:].split()[19]) / tick
+            if int(fields.get("SigCgt", "0").strip(), 16) & SIGUSR2_BIT:
+                out.append(int(d))
         except (OSError, ValueError, IndexError):
             continue
-        if uptime - start >= min_age:
-            out.append(int(d))
     return out
 
 
@@ -457,36 +481,38 @@ class Failed(Exception):
 
 def take_terminal(win, focused):
     """foot's visible text, by its pipe-visible key."""
+    import secrets
     from . import drive
-    path = take_path()
-    try:
-        os.unlink(path)
-    except FileNotFoundError:
-        pass
+    clear_takes()
+    nonce = secrets.token_hex(8)
+    os.makedirs(run_dir(), mode=0o700, exist_ok=True)
+    with open(want_path() + ".tmp", "w") as f:
+        f.write(nonce)
+    os.replace(want_path() + ".tmp", want_path())
+    path = take_path(nonce)
     moved = focused is not None and win["id"] != focused.get("id")
-    if moved and not drive.focus(win["id"]):
-        raise Failed("A11Y_NO_FOCUS", "The window did not take the focus; try again.", "The window could not be read.")
     try:
-        err = drive.wtype(["-k", KEY])
+        if moved and not drive.focus(win["id"]):
+            raise Failed("A11Y_NO_FOCUS", "The window did not take the focus; try again.",
+                         "The window could not be read.")
+        try:
+            err = drive.wtype(["-k", KEY])
+        finally:
+            if moved:  # (the focus goes back as soon as the key is pressed: foot already has it)
+                drive.apps.sway(f"[con_id={focused['id']}]", "focus")
         end = time.monotonic() + TAKE_WAIT
         while err is None and not os.path.exists(path) and time.monotonic() < end:
             time.sleep(0.05)
-    finally:
-        if moved:
-            drive.apps.sway(f"[con_id={focused['id']}]", "focus")
-    if err:
-        raise Failed("A11Y_NO_KEYBOARD", "The virtual keyboard (wtype) failed.", "The window could not be read.")
-    try:
-        with open(path, "rb") as f:
-            data = f.read(TAKE_MAX)
-    except OSError:
-        raise Failed("A11Y_NO_TEXT", "The terminal did not hand its text over (foot's pipe-visible key).",
-                     "The window could not be read.") from None
-    finally:
+        if err:
+            raise Failed("A11Y_NO_KEYBOARD", "The virtual keyboard (wtype) failed.", "The window could not be read.")
         try:
-            os.unlink(path)
+            with open(path, "rb") as f:
+                data = f.read(TAKE_MAX)
         except OSError:
-            pass
+            raise Failed("A11Y_NO_TEXT", "The terminal did not hand its text over (foot's pipe-visible key).",
+                         "The window could not be read.") from None
+    finally:
+        clear_takes()
     return data.decode("utf-8", "replace")
 
 
@@ -598,7 +624,7 @@ def read(args):
                          "Select its text (Super+Shift+R reads the selection).", "This window cannot be read.")
         from . import notify
         # (in the background: the vision model takes tens of seconds on a laptop; its own run of osyr is traced)
-        subprocess.Popen(["osyr", "a11y", "read", "--ocr", g], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        subprocess.Popen(["osyr", "a11y", "read", "--ocr", g] + (["--from-key"] if from_key else []), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
         notify.send("Reading", "The vision model is reading the window: it takes a while.", "low", timeout_ms=6000)
         r = Result(True, "OK", {"source": "vision", "reading": "soon"},
@@ -687,7 +713,7 @@ def font(args):
         size = max(FONT_MIN, st["font"] - FONT_STEP)
     elif v in ("reset", "normal"):
         size = DEFAULTS["font"]
-    elif v.isdigit() and FONT_MIN <= int(v) <= FONT_MAX:
+    elif v.isdecimal() and FONT_MIN <= int(v) <= FONT_MAX:
         size = int(v)
     else:
         return fail("A11Y_BAD_FONT", f"Use: osyr a11y font bigger|smaller|reset|<{FONT_MIN}-{FONT_MAX}>",
@@ -713,8 +739,7 @@ def apply(args):
     if not in_session():
         return Result(True, "OK", {"applied": False}, text="No graphical session.")
     apply_zoom(st["zoom"])
-    if st["contrast"]:
-        foot_theme(True)
+    if st["contrast"]:  # (terminals start in high contrast through osyr-term: none is signalled here)
         display.swaymsg("[all]", "border", "pixel", "3")
     mako_mode(st["contrast"])
     r = Result(True, "OK", {"applied": True}, text=described(st))

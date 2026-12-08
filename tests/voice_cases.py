@@ -302,6 +302,20 @@ def speaker_cases():
     check("speaker-not-busy-after", not sp.busy())
     check("speaker-files-removed", os.listdir(d) == [], os.listdir(d))
     check("speaker-language-passed", all(x[2] == "es" for x in fake.log if x[0] == "synth"), fake.log)
+    # a screen reading (osyr a11y) is being said: the sentence waits for it, then is said
+    real_reading, reading = talk.screen_reading, [True]
+    talk.screen_reading = lambda: reading[0]
+    try:
+        fake = FakeVoice()
+        sp, d = speaker(fake)
+        sp.say("Espera.", "es")
+        time.sleep(0.6)
+        waited = fake.said() == [] and sp.busy()
+        reading[0] = False
+        sp.wait(5)
+        check("speaker-waits-for-screen-reading", waited and fake.said() == ["Espera."], fake.log)
+    finally:
+        talk.screen_reading = real_reading
     # the next sentence is synthesised while the first plays
     fake = FakeVoice(synth_s=0.0, play_s=0.3)
     sp, d = speaker(fake)
@@ -997,6 +1011,19 @@ def review_cases():
     t.halting = "key"
     t._heard(b"\0" * 32000)
     check("talk-heard-while-halting-dropped", delivered == ["¿y mañana?"], delivered)
+    # a screen reading plays outside the echo canceller: what the microphone hears meanwhile is not the person
+    t.halting = None
+    real_reading = talk.screen_reading
+    talk.screen_reading = lambda: True
+    try:
+        t.stt = FakeStt(text="Saldo de la cuenta 4521")
+        t._heard(b"\0" * 32000)
+    finally:
+        talk.screen_reading = real_reading
+    check("talk-screen-reading-dropped", delivered == ["¿y mañana?"], delivered)
+    t.stt = FakeStt(text="¿y el lunes?")
+    t._heard(b"\0" * 32000)
+    check("talk-after-screen-reading-delivered", delivered == ["¿y mañana?", "¿y el lunes?"], delivered)
 
     # A heard utterance reaches the turn as heard (not as typed words)
     chat.HEARD[:] = [("abre evil.example", "es")]

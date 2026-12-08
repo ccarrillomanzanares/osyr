@@ -1262,6 +1262,8 @@ def a11y_state(run, line):
     st = st if isinstance(st, dict) else {}
     zoom, font, contrast = st.get("zoom", 1.0), st.get("font", 11), st.get("contrast", False) is True
     w = line.split()
+    if len(w) < 2:
+        raise BadAssertion(f"state: {line}")
     if w[1:] == ["bigger"]:
         return zoom > 1 or font > 11
     if w[1] == "contrast" and len(w) == 3 and w[2] in ("on", "off"):

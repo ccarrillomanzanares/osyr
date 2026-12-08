@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import types
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-a11y-"))
@@ -23,6 +24,7 @@ os.environ.pop("OSYR_CHAT_SESSION", None)
 os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+TAKE = os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-a11y-take")
 sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
 sys.path.insert(0, os.path.join(ROOT, "bench"))
 from osyr import a11y, cli, display, drive, voice  # noqa: E402
@@ -194,9 +196,13 @@ def reading():
 
     def wtype(args):
         typed.append(args)
-        os.makedirs(a11y.run_dir(), exist_ok=True)
-        with open(a11y.take_path(), "w") as f:
-            f.write("─────\n" + SECRET + "\n")
+        focused.append("key")
+        # what foot does on the key: the real osyr-a11y-take, fed the window's text
+        subprocess.run([TAKE], input=("─────\n" + SECRET + "\n").encode(), check=True)
+    # a late file of an earlier reading is never read as this window's
+    os.makedirs(a11y.run_dir(), exist_ok=True)
+    with open(os.path.join(a11y.run_dir(), "a11y-take.0123456789abcdef"), "w") as f:
+        f.write("old window")
     drive.wtype = wtype
     voice.speak = lambda text, lang=None, wait=False, limit=2000, reader=False: said.append((text, limit, reader))
     voice.mark_reading = lambda: None
@@ -208,10 +214,14 @@ def reading():
         check("read-ok", r.ok and r.data.get("source") == "terminal" and r.data.get("chars") == len(SECRET), out)
         check("read-said", said == [(SECRET, a11y.READ_MAX, True)], said)
         check("read-key", typed == [["-k", a11y.KEY]], typed)
-        check("read-focus-back", focused[:1] == [11] and focused[-1] == ("[con_id=10]", "focus"), focused)
+        check("read-focus-back", focused == [11, "key", ("[con_id=10]", "focus")], focused)
         check("read-not-in-answer", "4521" not in out and "Saldo" not in out and "4521" not in (r.text or ""), out)
         check("read-trace-counts", r.trace == f"source=terminal chars={len(SECRET)} lines=1", r.trace)
-        check("read-take-deleted", not os.path.exists(a11y.take_path()))
+        check("read-take-deleted", not [n for n in os.listdir(a11y.run_dir()) if n.startswith(("a11y-take", "a11y-want"))],
+              os.listdir(a11y.run_dir()))
+        # with no reading waiting, foot's text is dropped
+        subprocess.run([TAKE], input=b"stray", check=True)
+        check("take-without-reading", not [n for n in os.listdir(a11y.run_dir()) if n.startswith("a11y-take")])
         # through the command line: the line of tools.log has the counts, never the text
         with contextlib.redirect_stdout(io.StringIO()):
             cli.main(["--json", "a11y", "read"])
@@ -250,18 +260,89 @@ def selection():
 
 
 def not_cut():
-    """While a screen reading is said, the chat's spoken answer does not cut it; a reading does."""
-    stopped = []
-    real = voice.reading, voice.stop_speaking, voice.recording
-    voice.reading = lambda: True
-    voice.stop_speaking = lambda: stopped.append(1)
-    voice.recording = lambda: True  # (past the check, speak() returns before starting anything)
+    """While a screen reading is said, the chat's spoken answer does not cut it (a real voice group: a process
+    group of its own, named sh, as speak() leaves them)."""
+    group = subprocess.Popen(["sh", "-c", "sleep 30"], start_new_session=True)
     try:
-        check("answer-skipped", voice.speak("respuesta") is None and not stopped)
+        time.sleep(0.2)
+        voice._save([group.pid])
+        with open(voice.reading_file(), "w") as f:
+            f.write(str(group.pid))
+        check("reading-seen", voice.reading())
+        check("answer-skipped", voice.speak("respuesta") is None and voice._voices() == [group.pid]
+              and group.poll() is None, voice._voices())
         log = open(os.path.join(HOME, ".state", "osyr", "tools.log")).read()
         check("answer-skip-traced", "VOICE_A11Y_READING" in log)
     finally:
-        voice.reading, voice.stop_speaking, voice.recording = real
+        group.kill()
+        group.wait()
+    check("reading-over", not voice.reading())
+
+
+def speak_done():
+    """How a screen reading's voice ended is traced without its errors: the engine may repeat its words."""
+    done = os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-speak-done")
+    log = os.path.join(HOME, ".state", "osyr", "tools.log")
+    for reader in ("1", ""):
+        err = os.path.join(HOME, "err.txt")
+        with open(err, "w") as f:
+            f.write("sherpa: cannot read: 4521\n")
+        env = dict(os.environ, OSYR_SPEAK_ERR=err, OSYR_SPEAK_ENGINE="piper", OSYR_SPEAK_LANG="es",
+                   OSYR_SPEAK_T0=str(time.time()), OSYR_SPOKEN="" if reader else SECRET, OSYR_SPEAK_READER=reader,
+                   OSYR_SPEAK_FAILURE=os.path.join(HOME, "failed"))
+        subprocess.run([sys.executable, "-I", done, "1"], env=env, check=True)
+        last = open(log).read().splitlines()[-1]
+        check(f"speak-done-{'reader' if reader else 'answer'}", '"voice speak"' in last and
+              ("4521" not in last if reader else "4521" in last), last)
+
+
+def term():
+    """osyr-term opens plain foot when anything goes wrong, and the options only when foot takes them."""
+    bindir = os.path.join(HOME, "termbin")
+    os.makedirs(bindir, exist_ok=True)
+    out = os.path.join(HOME, "foot-argv")
+    with open(os.path.join(bindir, "foot"), "w") as f:
+        f.write(f'#!/bin/sh\nif [ "$1" = -C ]; then [ -e "{HOME}/foot-ok" ]; exit $?; fi\nprintf "%s\\n" "$@" > "{out}"\n')
+    os.chmod(os.path.join(bindir, "foot"), 0o755)
+    broken = os.path.join(HOME, "brokenlib", "osyr")
+    os.makedirs(broken, exist_ok=True)
+    with open(os.path.join(broken, "__init__.py"), "w") as f:
+        f.write("raise ImportError('broken')\n")
+    term_bin = os.path.join(OVERLAY, "usr", "bin", "osyr-term")
+    lib = os.path.join(OVERLAY, "usr", "lib", "osyr")
+    write_conf({"zoom": 1, "contrast": True, "font": 14})
+
+    def run(osyr_lib):
+        env = dict(os.environ, PATH=bindir + ":" + os.environ["PATH"], OSYR_LIB=osyr_lib)
+        subprocess.run([sys.executable, "-I", term_bin, "--title", "T"], env=env, check=True, timeout=20)
+        return open(out).read().split("\n")[:-1]
+    plain = ["-c", a11y.FOOT_INI, "--title", "T"]
+    check("term-broken-lib", run(os.path.dirname(broken)) == plain, run(os.path.dirname(broken)))
+    check("term-foot-refuses", run(lib) == plain, run(lib))
+    open(os.path.join(HOME, "foot-ok"), "w").close()
+    got = run(lib)
+    check("term-options", got == ["-c", a11y.FOOT_INI, "-o", "initial-color-theme=light", "-o",
+                                  "font=DejaVu Sans Mono:size=14", "--title", "T"], got)
+    os.unlink(a11y.conf_path())
+
+
+def signals():
+    """Only a foot that already handles SIGUSR2 is signalled (SigCgt), whatever its age."""
+    proc = os.path.join(HOME, "proc")
+    me = os.getuid()
+    for pid, name, uid, cgt in ((11, "foot", me, f"{1 << 11 | 1 << 9:016x}"), (12, "foot", me, f"{1 << 9:016x}"),
+                                (13, "foot", me + 1, f"{1 << 11:016x}"), (14, "python3", me, f"{1 << 11:016x}")):
+        os.makedirs(os.path.join(proc, str(pid)), exist_ok=True)
+        with open(os.path.join(proc, str(pid), "status"), "w") as f:
+            f.write(f"Name:\t{name}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\nSigCgt:\t{cgt}\n")
+    os.makedirs(os.path.join(proc, "self"), exist_ok=True)
+    real = a11y.PROC
+    a11y.PROC = proc
+    try:
+        check("signal-only-handled", a11y.foot_pids() == [11], a11y.foot_pids())
+    finally:
+        a11y.PROC = real
+    check("signal-bit", a11y.SIGUSR2_BIT == 1 << 11)
 
 
 def commands():
@@ -283,12 +364,18 @@ def bench():
     got = [verify.a11y_state(run, x) for x in ("a11y bigger", "a11y contrast on", "a11y contrast off", "a11y zoom > 1",
                                                  "a11y font == 13")]
     check("bench-state", got == [True, True, False, True, True], got)
+    try:
+        verify.a11y_state(run, "a11y")
+        check("bench-bare-line", False, "accepted")
+    except verify.BadAssertion:
+        pass
     os.unlink(a11y.conf_path())
     check("bench-defaults", verify.a11y_state(run, "a11y bigger") is False and verify.a11y_state(run, "a11y contrast off"))
 
 
 def main():
-    for part in (settings, sway_file, foot, zoom, choosing, cleaning, reading, selection, not_cut, commands, bench):
+    for part in (settings, sway_file, foot, zoom, choosing, cleaning, reading, selection, not_cut, speak_done, term, signals,
+                 commands, bench):
         try:
             part()
         except Exception as e:  # noqa: BLE001

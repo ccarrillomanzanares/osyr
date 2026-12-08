@@ -1,8 +1,12 @@
 #!/bin/sh
 # OSYR — foot hands the visible text of a terminal here (foot.ini: pipe-visible on XF86Launch9, a key
 # no keyboard has, pressed by 'osyr a11y read' with wtype). Kept for a moment in the session's own
-# folder, private, for osyr a11y to read aloud and delete. Never the model's: see osyr/a11y.py.
+# folder, private, under the name of the reading that asked for it (the nonce in a11y-want), for
+# osyr a11y to read aloud and delete. With no reading waiting it is dropped. Never the model's: osyr/a11y.py.
 umask 077
 d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osyr"
-mkdir -p "$d" || exit 1
-head -c 65536 > "$d/a11y-take.$$" && mv -f "$d/a11y-take.$$" "$d/a11y-take.txt"
+nonce=$(head -c 64 "$d/a11y-want" 2>/dev/null)
+case "$nonce" in
+    ''|*[!0-9a-f]*) cat >/dev/null; exit 0 ;;
+esac
+head -c 65536 > "$d/a11y-take.$nonce.$$" && mv -f "$d/a11y-take.$nonce.$$" "$d/a11y-take.$nonce"

@@ -19,13 +19,13 @@ mail on the screen cannot give the assistant orders through the screen reader, a
 | Window | How its text is taken | State |
 |---|---|---|
 | The chat's answers | already spoken (`/speak on`, push to talk, conversation mode) | done before |
-| Any terminal (foot), the chat itself | foot's own `pipe-visible` binding: foot hands the visible text to `/usr/lib/osyr/osyr-a11y-take`, which keeps it in a private file of the session (`$XDG_RUNTIME_DIR/osyr`, 0600) for a moment | **built** |
+| Any terminal (foot), the chat itself | foot's own `pipe-visible` binding: foot hands the visible text to `/usr/lib/osyr/osyr-a11y-take`, which keeps it in a private file of the session (`$XDG_RUNTIME_DIR/osyr`, 0600) for a moment, named after a nonce the reading leaves in `a11y-want` (a late file of an earlier reading is never read as this window's; with no reading waiting the text is dropped) | **built** |
 | Falken views (`falken-view`) | they are foot windows started with the system's `foot.ini`: the same binding | **built** |
 | The Falken browser (`falken-browser.*`) | the page's own text through the browser application (`osyr browser read --more`): title and text, not the picture | **built** |
 | The text the person selected, in any program | the Wayland primary selection (`wl-paste --primary`) | **built** |
 | Anything else (programs of the box, Xwayland, the old `cog` window) | a picture of that window (`grim -g`) and the **local** vision model asked to write out its text, in the background | **built**, slow (tens of seconds on a laptop CPU); never with a remote provider |
 
-How the key reaches foot: `osyr a11y read` focuses the window (and gives the focus back after), and `wtype` presses
+How the key reaches foot: `osyr a11y read` focuses the window (and gives the focus back as soon as the key is pressed), and `wtype` presses
 one key that no keyboard has, `XF86Launch9`, bound in `/etc/xdg/foot/foot.ini` to `pipe-visible`. foot takes the
 key itself; the program in the terminal never sees it. If a foot window runs with another settings file (a person's
 own), the key does nothing: harmless. No Ctrl+Alt combination is used (Ctrl+Alt+F*n* changes the console).
@@ -40,7 +40,9 @@ most 8,000 characters (about seven minutes). It is read in the language the pers
 
 **While a reading is on, nothing else cuts it**: the chat's spoken answer (`voice.speak` without `wait`) is skipped
 until it ends; a reminder waits for it up to 30 s, as it waits for any voice. Super+Escape, `osyr a11y stop`, a press
-of Super+Space (the person wants to speak) or a new reading stop it.
+of Super+Space (the person wants to speak) or a new reading stop it. In conversation mode (`/talk`) the reading plays outside the echo
+canceller, so what the microphone hears while it lasts is dropped, never sent as the person's words, and the mode's
+own voice waits for the reading to end (`talk.screen_reading`).
 
 ### Is AT-SPI / Orca realistic on this image?
 
@@ -69,7 +71,9 @@ selected), which reads better than the screen's lines.
   window. Sway: a file of its own, `~/.config/sway/config.d/40-osyr-a11y.conf`, written only from fixed text and
   numbers, then `swaymsg reload`. foot: the high-contrast palette is foot's `[colors-light]` in the system's
   `foot.ini`; foot switches every open terminal on SIGUSR2 (SIGUSR1 back), and new terminals start in it
-  (`-o initial-color-theme=light`). Notifications: mako's mode `a11y-contrast` (`makoctl mode`).
+  (`-o initial-color-theme=light`). Only a foot that already handles SIGUSR2 is signalled (its bit in `SigCgt`
+  of `/proc/<pid>/status`): one still starting would be ended by it, and its age says nothing, since `osyr-term` execs
+  foot; `apply` at login signals none. Notifications: mako's mode `a11y-contrast` (`makoctl mode`).
 - **Bigger font.** `osyr a11y font bigger|smaller|reset|<8-32>`: the terminals' size (foot `-o font=...`) and the
   titles' and bar's (sway `font`, in the same file). Terminals open from then on; the ones open now keep theirs
   (Ctrl and + in foot, or zoom).
@@ -93,7 +97,10 @@ From a key nobody sees the terminal: a failure is said aloud and shown as a noti
 
 By voice, through the assistant ("lee lo que hay en pantalla", "más grande", "contraste alto"): nothing matches
 words (ARCHITECTURE, "No fixed phrases"); the model chooses `a11y read`, `a11y zoom in`, `a11y contrast on` from one
-line of the osyr tool's description (about 70 tokens of the fixed prompt; to be measured against the 2,100 limit).
+line of the osyr tool's description: **83 tokens**, measured on 8 Dec with the 4B's own template (the image's
+llama-server, `/apply-template` + `/tokenize`): without applications 2,583 → 2,666 with the shell, 2,279 → 2,362
+without it; with the applications as shipped (`named`) 5,712 → 5,795. The prompt was already over the 2,100 limit
+before this line.
 `a11y` commands run without a question: they show or change only how the person sees the screen, and a key undoes
 them. How often the model gets it right is measured by the bench families below.
 
@@ -116,12 +123,11 @@ take file is deleted as soon as it is read.
 
 ## Later
 
-1. Conversation mode: its own voice (talk.py) still speaks over a reading; it should wait or say nothing.
-2. Reading by parts: next screen, previous, the whole scrollback (`pipe-scrollback`), the line under the cursor.
-3. Falken views handing structured text; the old `osyr web` window through `web read`.
-4. A magnifier lens (wl-mirror), the lock screen and the run menu in high contrast, the open terminals' font.
-5. Reading speed (`espeak -s`, Piper's length scale) as a setting.
-6. Orca when sway can give it the keyboard.
+1. Reading by parts: next screen, previous, the whole scrollback (`pipe-scrollback`), the line under the cursor.
+2. Falken views handing structured text; the old `osyr web` window through `web read`.
+3. A magnifier lens (wl-mirror), the lock screen and the run menu in high contrast, the open terminals' font.
+4. Reading speed (`espeak -s`, Piper's length scale) as a setting.
+5. Orca when sway can give it the keyboard.
 
 ## To check on real hardware (or in QEMU with a session)
 

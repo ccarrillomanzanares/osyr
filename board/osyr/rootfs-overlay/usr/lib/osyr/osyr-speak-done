@@ -4,7 +4,8 @@ one line in tools.log (osyr/trace.py) with the engine, language, time, exit code
 failed, the tail of its errors; never the text. A failure also leaves the word for
 voice.take_failure(), which tells the person once. Exit code of the voice: argument 1. The rest
 comes in OSYR_SPEAK_* (engine, language, start time, error file, failure file) and OSYR_SPOKEN
-(the text, used only to take its own words out of the errors). Never fails: it exits 0."""
+(the text, used only to take its own words out of the errors; OSYR_SPEAK_READER: a screen reading, whose
+errors are left out whole). Never fails: it exits 0."""
 import os
 import re
 import sys
@@ -73,7 +74,9 @@ try:
     elif rc in CUT:
         trace.record("voice speak", "ok", "CUT", seconds, head)
     else:
-        tail = clean(err, env.get("OSYR_SPOKEN", ""))
+        # (a screen reading's errors are never kept: the engine may repeat the screen's words, and one word
+        # alone would pass clean())
+        tail = "" if env.get("OSYR_SPEAK_READER") else clean(err, env.get("OSYR_SPOKEN", ""))
         trace.record("voice speak", "fail", f"EXIT_{rc}", seconds, f"{head} err={tail}" if tail else head)
         try:
             with open(env.get("OSYR_SPEAK_FAILURE", ""), "w") as f:
