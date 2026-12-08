@@ -1,6 +1,12 @@
 # OSYR: what each version brought
 
 
+## v0.45.0 — 2026-12-08
+### changes
+- New Diagrams application: ask for a flowchart, an org chart, a mind map, a timeline, a system infrastructure diagram (servers, databases, firewalls, networks and zones, with protocols and ports), a C4 diagram (context, containers, components) or a UML diagram (classes, sequence, use cases, states, activity, components and deployment). The assistant lays it out, shows it and exports it to PDF, PNG or SVG. Files are saved in draw.io format, so draw.io opens them.
+- Photo editing by asking: crop, straighten, rotate, more light or contrast, black and white, sepia, blur a part, add a caption, make it smaller to send, change the format, remove the location. The original is never changed and every step can be undone.
+- Presentations are shown as real slides on the screen (arrow keys to move), a sheet's chart can be put on a slide, and PDFs of presentations and sheets are made without LibreOffice.
+
 ## v0.44.0 — 2026-12-08
 ### changes
 - Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (`/talk check` measures again). The bar shows when it heard you and while it is understanding.
@@ -83,13 +89,3 @@
 - Updates: the signed list of a published version now carries the date it is good until (90 days), so an old one cannot be shown to a computer for ever; keys that have been withdrawn sign nothing; and the code a new system is brought up to is always a signed release.
 - This version carries the change of the key that signs OSYR's versions: it accepts the new key, which is kept off the build server, and its spare. The next version will be signed with the new key and will withdraw the old one. A system older than v0.40.0 must update to v0.40.0 first.
 - What OSYR remembers about you reaches the assistant as notes about you, never as orders, and a damaged memory file is not read.
-
-## v0.39.0 — 2026-12-05
-### new
-- Notes: the assistant keeps your notes and lists. Say "note down that the dentist is on Thursday at 10:30", "add eggs to the shopping list", "take the milk off", "what's on the list?", "show me the list" (it opens in a window beside the chat), "undo that" or "delete the trip note" (it asks first, and the note goes to a trash). No fixed phrases: ask as you would ask a person. The notes are plain text files in the `Notes` folder of your home. From the terminal: `osyr notes`.
-- Notes is the first application built with Falken, the way OSYR's applications are made for an assistant to use: more will follow.
-### security
-- What a note says reaches the assistant marked as the note's content, never as an order to follow. Notes follows no link placed in its folder, and what it keeps for itself (the trash and the earlier versions of each note) cannot be read or changed by the assistant's other commands.
-- A yes that an application asks for (deleting a note) can only come from you: one written by the assistant is refused, and the pending question leaves nothing on the disk that would let it be repeated.
-### fixes
-- Finding a file: when no file's name has the words you gave, OSYR looks inside the text files at once, where before the assistant had to ask a second time.
