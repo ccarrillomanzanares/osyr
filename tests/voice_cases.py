@@ -1771,7 +1771,8 @@ def review2_cases():
             return 2.0
         talk.measure = measured
         talk.forget_speed()
-        t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b""), aec=FakeAec(),
+        held = threading.Event()  # (the mic gives nothing until the check is done: an empty one ends the mode at once)
+        t = talk.Talk(lambda *a: None, show=lambda line: None, mic=lambda target: FakeMic(b"", gate=held), aec=FakeAec(),
                       speaker=FakeSpeaker())
         starts = []
         t.stt.available = lambda: True
@@ -1779,6 +1780,7 @@ def review2_cases():
         ok, how = t.start()
         check("talk-reuses-the-measured-server", ok and not starts and len(made) == 1 and t.stt.sock == made[0].sock
               and isinstance(t.stt.proc, FakeServerProc) and not t.stt.proc.ended, (ok, starts, len(made)))
+        held.set()
         t.thread.join(5)
         t.stop()
         # the next start (decision kept) starts its own
