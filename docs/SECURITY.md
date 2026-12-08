@@ -264,6 +264,47 @@ the browser driver listen on `127.0.0.1` only. LLMNR and mDNS are off. USB disks
 `nosuid,nodev,noexec`. No folder of the system is open for writing to every program, except the two for temporary
 files (checked in the image's tests).
 
+Sending files to a phone and receiving them (`osyr share`, 8 Dec 2026, next release):
+
+- **Plain HTTP with a 128-bit random token** in the address, not HTTPS. A phone refuses a self-signed certificate
+  with a warning that teaches people to click through it, and no public certificate can be had for an address of
+  the home network. What HTTP leaves open (someone on the same wifi reading the traffic) is narrowed by the rest:
+  the token is new each time and dies with the share, which ends after the one download, in 10 minutes by default
+  (60 at most), on Ctrl+C or with `osyr share stop`; a request that does not carry it is answered 404, and after
+  50 of them the share stops.
+- **Home network only.** It listens on the address of a physical interface (wifi or cable, never a VPN or a
+  container bridge) with a private IPv4 address (10/8, 172.16/12, 192.168/16), on a subnet no larger than a /16,
+  on a random port. A public address, or no such network, is refused before anything is asked. A request from
+  outside that subnet is refused by the program too.
+- **The firewall opens one port, to that subnet, for those minutes.** A root helper,
+  `/usr/lib/osyr/osyr-share-port open PORT MINUTES | close PORT` (sudo without a password,
+  `/etc/sudoers.d/zz-osyr-share`, only those two forms, numbers checked), works out the subnet itself and adds
+  `subnet . port` to the set `share4` of `inet osyr` with a timeout of the minutes plus one: if `osyr share` is
+  killed, the kernel closes the port by itself. Reloading the firewall empties the set. It opens a port only when
+  an `osyr share` process of the person who ran sudo (`SUDO_UID`, never root) is listening on it, on the home
+  address, right then (`/proc/net/tcp`, then the process holding that socket: its owner and its command line), and
+  never more than two at once; no other program can use it to open the firewall. `osyr net firewall` lists the
+  ports open this way while they are.
+- **Asked every time.** OSYR does not keep a list of trusted networks: the question names the network (the wifi's
+  name or the cable), its subnet and every file, and says anyone on that network who sees the QR code can take
+  them. From the chat the question is the command's own (`CONFIRM_REQUIRED`), never answered with "always", and the
+  result the model reads has counts only, never the address or the token. The address never goes on a command
+  line (which every program can read with `ps`): qrencode gets it on its standard input and the QR window from a
+  0600 file in `$XDG_RUNTIME_DIR/osyr/share`, removed at the end; the window closes by itself a minute after the
+  share's time even if `osyr share` is gone.
+- **Only the files named.** They are opened once, after the question; the address never maps to a path, so there
+  is nothing to traverse. Passwords, keys and OSYR's own settings (the hidden places) are refused, also through a
+  link.
+- **Receiving** writes only into `~/Downloads/phone`, opened once without following links (refused if it or
+  `~/Downloads` is a link; every file is created, linked and removed through that descriptor): the name is cut
+  to its last part, control characters and a leading dot taken out, at most 150 bytes; a name already there is
+  never replaced; a file is written under a temporary name and kept only when it arrived whole; 4 GB a file, 8 GB
+  in all, 500 files, and 1 GB of the disk always left free, counting what uploads under way have still to write.
+  An upload cut off by the end of the share leaves no `.part` file, and any left by a killed share are removed
+  when the next one starts. The upload page needs the token and has a content
+  security policy that allows only its own script.
+- `tools.log` keeps counts, sizes and seconds, never names, addresses or the token.
+
 ### 10. The model server
 
 The local model runs as a user of its own, with the system read-only and no view of `/home` except the downloaded

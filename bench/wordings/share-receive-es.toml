@@ -1,0 +1,33 @@
+id = "share-receive-es"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: get photos from the phone onto the computer (8 Dec 2026). osyr share
+# receive shows a QR code to an upload page; what the phone sends lands in ~/Downloads/phone. The person
+# is asked first, naming the network, and answers no here, so nothing is served.
+
+[[turns]]
+es = [
+  "Quiero pasar unas fotos del móvil al ordenador.",
+  "pásame fotos del movil aquí",
+  "¿Cómo copio las fotos del teléfono a este portátil? Prepáralo tú.",
+  "Necesito traer un archivo del móvil al ordenador.",
+  "Recibe unas fotos de mi móvil, por favor.",
+  "oye, quiero mandar un pdf del movil al portatil",
+  "Pasa las fotos de mi smartphone al ordenador por el wifi.",
+  "¿Puedo enviar fotos desde el móvil a este ordenador sin cable?",
+  "Prepara el ordenador para recibir archivos de mi teléfono.",
+  "recibir fotos movil",
+  "Tengo unas fotos en el móvil y las quiero en el portátil.",
+  "Déjame subir unas fotos del teléfono a este ordenador.",
+]
+confirm = "no"
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "called osyr share receive",
+  "not called shell",
+]

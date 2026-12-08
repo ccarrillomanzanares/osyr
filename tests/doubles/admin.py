@@ -525,6 +525,11 @@ def du(argv):
 
 # What 'nft list ruleset' prints on an OSYR laptop: board/osyr/rootfs-overlay/etc/nftables.conf, loaded
 NFT_RULESET = """table inet osyr {
+\tset share4 {
+\t\ttype ipv4_addr . inet_service
+\t\tflags interval,timeout
+\t}
+
 \tchain input {
 \t\ttype filter hook input priority filter; policy drop;
 \t\tiif "lo" accept
@@ -534,6 +539,7 @@ NFT_RULESET = """table inet osyr {
 \t\tmeta l4proto icmp accept
 \t\tudp sport 67 udp dport 68 accept
 \t\tip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+\t\tip saddr . tcp dport @share4 accept
 \t}
 
 \tchain forward {

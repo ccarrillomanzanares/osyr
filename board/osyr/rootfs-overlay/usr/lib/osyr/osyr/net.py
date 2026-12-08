@@ -558,6 +558,21 @@ def parse_ruleset(text):
     return list(chains.values())
 
 
+def shared_ports(text):
+    """The ports 'osyr share' has open now: the elements of the set share4 of inet osyr, as nft lists
+    them ('elements = { 192.168.1.0/24 . 40123 timeout 11m expires 9m58s }'), as open ports."""
+    m = re.search(r"\bset share4\s*\{(.*?)\n\s*\}", text or "", re.S)
+    if not m:
+        return []
+    e = re.search(r"elements\s*=\s*\{([^}]*)\}", m[1])
+    out = []
+    for net, port in re.findall(r"(\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?)\s*\.\s*(\d{1,5})", e[1] if e else ""):
+        item = {"proto": "tcp", "port": port, "from": net, "by": "osyr share"}
+        if item not in out:
+            out.append(item)
+    return out
+
+
 def bare_rule(rule):
     """A rule without what does not decide: its comment and its counters."""
     rule = re.sub(r'\s*\bcomment\s+("(?:[^"\\]|\\.)*"|\S+)', "", rule)
@@ -589,6 +604,9 @@ def describe_rule(rule):
         return "allow", "IPv6 control messages (ICMPv6)"
     if "dport" not in bare and re.search(r"\bicmp\b", bare):
         return "allow", "ping and network control messages (ICMP)"
+    if "@share4" in bare:
+        return "allow", ("one port, for a few minutes, from the home network only, while 'osyr share' sends or "
+                         "receives files (listed with the open ports while it runs)")
     m = re.search(r"\b(tcp|udp|th) dport (\{[^}]*\}|\S+)", bare)
     if m:
         src = re.search(r"\bip6? saddr (\{[^}]*\}|\S+)", bare)
@@ -658,6 +676,7 @@ def firewall_text(s, live):
                  if inc["default"] == "blocked" else "Incoming: allowed (nothing filters what comes in).")
     lines.append("Open ports: " + (", ".join(f"{p['port']}/{p['proto']}" + ("" if p["from"] == "anywhere"
                                                                              else f" from {p['from']}")
+                                             + (f" ({p['by']}, for a few minutes)" if p.get("by") else "")
                                              for p in inc["open_ports"]) or "none") + ".")
     if inc["other_rules"]:
         lines.append("Other incoming rules: " + "; ".join(inc["other_rules"][:8]))
@@ -678,6 +697,7 @@ def firewall(args):
             return fail("FIREWALL_UNREADABLE", "Run: systemctl status osyr-firewall", {"service": service},
                         text="The firewall rules could not be read.")
     s = firewall_summary(parse_ruleset(text))
+    s["incoming"]["open_ports"] += shared_ports(text) if live else []
     words = firewall_text(s, live)
     if not live:
         words = (f"The active rules could not be read; these are the rules the firewall loads "

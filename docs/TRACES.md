@@ -49,6 +49,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | `osyr bt`, `osyr disk`, `osyr files`, `osyr memory`, `osyr doc` | none from a terminal | tools.log | yes |
 | `osyr net` (status, **firewall**, wifi scan/connect/disconnect) | none from a terminal | tools.log | yes |
 | `osyr remind` (add, list, cancel, fire, restore, agenda) | none (`remind restore` at login: nowhere) | tools.log | yes; `restore` at login is only in the log |
+| `osyr share` (send, receive, stop; 8 Dec 2026) | new | tools.log: the command's run (`share`), then, when the share ends (also when it ran detached from the chat), `share send` or `share receive` with how it ended (`SHARE_DOWNLOADED`, `SHARE_EXPIRED`, `SHARE_STOPPED`, `SHARE_PROBED`, `SHARE_FINISHED`), its seconds and a detail of counts only (`files 2 bytes 4300000 sent 4300000 downloads 1 refused 0`; `received 3 bytes ... refused 0`); never names, addresses or the token. The firewall helper runs as root and writes nothing | yes |
 | `osyr sync` (on, add, join, **now**, devices, forget, off) | none; `sync now` from the timer: journal only | tools.log and the journal | yes in a terminal; the timer's only in the logs |
 | `osyr sys` (status, selftest, thermal, power, sudo) | none | tools.log | yes |
 | `osyr ui` (brightness, lock, screenshot, display) | none (the brightness keys: nowhere) | tools.log | yes in a terminal |

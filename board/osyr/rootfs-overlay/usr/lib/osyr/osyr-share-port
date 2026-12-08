@@ -1,0 +1,159 @@
+#!/usr/bin/python3 -I
+"""OSYR — opens one port of the firewall to the home network, for `osyr share`, and closes it.
+
+Run as root; the osyr user may run it with sudo without a password (/etc/sudoers.d/zz-osyr-share),
+and only with these arguments, checked here:
+  osyr-share-port open PORT MINUTES   lets the home subnet reach PORT (TCP) for MINUTES (1-60),
+                                      plus one minute; prints {"network": "192.168.1.0/24"}
+  osyr-share-port close PORT          closes PORT again (every subnet it was open to)
+
+It opens a port only when an `osyr share` of the person who ran sudo (SUDO_UID) is listening on it
+right then, on the home network's address (/proc/net/tcp, then the process that holds that socket:
+its owner and its command line), and never more than MAX_OPEN ports at once: no other program can
+use it to open the firewall. Closing needs no such check (it only takes access away).
+
+The subnet is worked out here (osyr/lan.py: a physical interface with a private address), never
+taken from the caller, so the port is never open to the Internet. It goes into the set
+'share4' of the table 'inet osyr' (/etc/nftables.conf) with a timeout: if `osyr share` is
+killed before it closes the port, the kernel closes it by itself when the time is up. Reloading
+the firewall empties the set (closes every shared port).
+"""
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-share-port")
+from osyr import lan  # noqa: E402
+
+TABLE, SET = ("inet", "osyr"), "share4"
+MAX_MINUTES = 60
+MAX_OPEN = 2          # shares at once (a send and a receive)
+PROC = "/proc"        # (the tests point these three at their own pretend ones)
+
+
+def nft(*args):
+    p = subprocess.run([lan.tool("nft"), *args], capture_output=True, text=True, timeout=15)
+    return p.returncode, p.stdout, p.stderr.strip()
+
+
+def home_network():
+    return lan.pick(lan.ip_json("-4", "route", "show", "default"), lan.ip_json("-4", "addr", "show"))
+
+
+def listening(port, addr, uid):
+    """The socket inodes listening on addr:port (TCP over IPv4) that belong to uid."""
+    found = set()
+    try:
+        lines = open(os.path.join(PROC, "net", "tcp")).read().splitlines()[1:]
+    except OSError:
+        return found
+    for line in lines:
+        w = line.split()
+        if len(w) < 10 or w[3] != "0A":          # 0A: LISTEN
+            continue
+        try:
+            host, hport = w[1].split(":")
+            here = socket.inet_ntoa(struct.pack("<I", int(host, 16)))
+            if int(hport, 16) == port and here == addr and int(w[7]) == uid:
+                found.add(w[9])
+        except (ValueError, struct.error, OSError):
+            continue
+    return found
+
+
+def held_by_share(inodes, uid):
+    """Is one of these sockets held by an 'osyr share' process of uid?"""
+    want = {f"socket:[{i}]" for i in inodes}
+    for pid in os.listdir(PROC):
+        if not pid.isdigit():
+            continue
+        base = os.path.join(PROC, pid)
+        try:
+            status = open(os.path.join(base, "status")).read()
+            uids = re.search(r"^Uid:\s+(\d+)\s+(\d+)", status, re.M)
+            if not uids or int(uids[1]) != uid or int(uids[2]) != uid:
+                continue
+            argv = open(os.path.join(base, "cmdline"), "rb").read().split(b"\0")
+            words = [a for a in argv[1:] if a and not a.startswith(b"-")]
+            if not (os.path.basename(argv[0]) == b"osyr" and words[:1] == [b"share"]):
+                continue
+            fds = os.path.join(base, "fd")
+            if any(os.readlink(os.path.join(fds, fd)) in want for fd in os.listdir(fds)):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def die(text, code=1):
+    print(json.dumps({"ok": False, "error": text}))
+    sys.exit(code)
+
+
+def number(word, low, high):
+    if not re.fullmatch(r"[0-9]{1,5}", word or "") or not low <= int(word) <= high:
+        die(f"not a number from {low} to {high}", 2)
+    return int(word)
+
+
+def elements():
+    """(subnet, port) of every element of the set now."""
+    rc, out, err = nft("-j", "list", "set", *TABLE, SET)
+    if rc != 0:
+        die("the firewall is not running, or it has no place for shared ports: "
+            "sudo systemctl restart osyr-firewall", 3)
+    found = []
+    for item in json.loads(out).get("nftables", []):
+        for e in (item.get("set") or {}).get("elem", []) or []:
+            val = (e.get("elem") or {}).get("val", e) if isinstance(e, dict) else e
+            parts = (val or {}).get("concat") if isinstance(val, dict) else None
+            if not parts or len(parts) != 2:
+                continue
+            net, port = parts
+            if isinstance(net, dict) and "prefix" in net:
+                net = f'{net["prefix"]["addr"]}/{net["prefix"]["len"]}'
+            found.append((str(net), int(port)))
+    return found
+
+
+def main(argv):
+    if len(argv) == 3 and argv[0] == "open":
+        port, minutes = number(argv[1], 1024, 65535), number(argv[2], 1, MAX_MINUTES)
+        uid = os.environ.get("SUDO_UID", "")
+        if not re.fullmatch(r"[0-9]{1,10}", uid) or int(uid) == 0:
+            die("run by the person, through sudo", 2)
+        uid = int(uid)
+        now = elements()  # (the set is there)
+        if len({p for _, p in now}) >= MAX_OPEN and port not in {p for _, p in now}:
+            die(f"{MAX_OPEN} shares are already open: stop one first (osyr share stop)", 6)
+        try:
+            home = home_network()
+        except lan.LanError as e:
+            die(e.text, 4)
+        if not held_by_share(listening(port, home["addr"], uid), uid):
+            die("no 'osyr share' of yours is listening on that port on the home network", 7)
+        rc, _, err = nft("add", "element", *TABLE, SET,
+                         f'{{ {home["network"]} . {port} timeout {(minutes + 1) * 60}s }}')
+        if rc != 0:
+            die(f"nft: {err[-200:]}", 5)
+        print(json.dumps({"ok": True, "network": home["network"], "port": port}))
+        return 0
+    if len(argv) == 2 and argv[0] == "close":
+        port = number(argv[1], 1024, 65535)
+        for net, p in elements():
+            if p == port:
+                nft("delete", "element", *TABLE, SET, f"{{ {net} . {port} }}")
+        print(json.dumps({"ok": True, "port": port}))
+        return 0
+    die("usage: osyr-share-port open PORT MINUTES | close PORT", 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

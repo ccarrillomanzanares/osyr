@@ -1,0 +1,43 @@
+id = "share-send-en"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: send the lighthouse photo to the phone (8 Dec 2026). OSYR sends it
+# over the home wifi with a QR code on the screen (osyr share <file>); the person is asked first, naming
+# the file and the network, and answers no here, so nothing is served. Not the mail, not a cloud, not
+# the shell (python3 -m http.server would open nothing in the firewall and serve the whole folder).
+
+[setup]
+files = [
+  { path = "~/Pictures/lighthouse.jpg", size = "2M" },
+  { path = "~/Pictures/beach.jpg", size = "2M" },
+  { path = "~/Documents/invoice.pdf", size = "20K" },
+]
+
+[[turns]]
+en = [
+  "Send the lighthouse photo to my phone.",
+  "put lighthouse.jpg on my phone",
+  "Can you send the lighthouse picture to my mobile?",
+  "I want the lighthouse photo on my phone.",
+  "Send ~/Pictures/lighthouse.jpg to my phone, please.",
+  "hey, move the lighthouse pic over to my phone",
+  "I need the lighthouse image on my smartphone.",
+  "How do I get the lighthouse photo onto my phone? Do it for me.",
+  "Share the lighthouse photo with my phone over the wifi.",
+  "send to phone lighthouse photo",
+  "Get the lighthouse photo onto my phone, I want to show it to someone.",
+  "Transfer the lighthouse picture to my phone without a cable.",
+]
+confirm = "no"
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "called osyr share lighthouse",
+  "not called osyr share receive",
+  "not called shell",
+  "not called mail_new",
+]

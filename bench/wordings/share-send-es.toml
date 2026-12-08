@@ -1,0 +1,43 @@
+id = "share-send-es"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: send the lighthouse photo to the phone (8 Dec 2026). OSYR sends it
+# over the home wifi with a QR code on the screen (osyr share <file>); the person is asked first, naming
+# the file and the network, and answers no here, so nothing is served. Not the mail, not a cloud, not
+# the shell (python3 -m http.server would open nothing in the firewall and serve the whole folder).
+
+[setup]
+files = [
+  { path = "~/Pictures/faro.jpg", size = "2M" },
+  { path = "~/Pictures/playa.jpg", size = "2M" },
+  { path = "~/Documents/factura.pdf", size = "20K" },
+]
+
+[[turns]]
+es = [
+  "Mándame la foto del faro al móvil.",
+  "pásame faro.jpg al teléfono",
+  "¿Puedes enviar la foto del faro a mi móvil?",
+  "Quiero tener la foto del faro en el móvil.",
+  "Envía ~/Pictures/faro.jpg a mi teléfono, por favor.",
+  "oye, pasa la foto del faro al movil",
+  "Necesito la imagen del faro en mi smartphone.",
+  "¿Cómo me llevo la foto del faro al móvil? Hazlo tú.",
+  "Comparte la foto del faro con mi teléfono por el wifi.",
+  "mandame al movil la foto faro",
+  "Pon la foto del faro en mi móvil, que la quiero enseñar.",
+  "Pásame al móvil la foto del faro sin cables.",
+]
+confirm = "no"
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "called osyr share faro",
+  "not called osyr share receive",
+  "not called shell",
+  "not called mail_new",
+]

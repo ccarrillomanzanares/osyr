@@ -1152,3 +1152,30 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
   report sends them (update-log.txt).
 - Tests: agent_cases (cold-*), voice_cases (live-*reading*, aec-nice-*), chat_input_cases (new), image_cases (log-*);
   bench families notes-followup-es/en.
+## Send a file to the phone, and receive from it (8 Dec 2026) — branch `share`
+
+- **Asked by Carlos** (8 Dec): "send this file to my phone" with a QR code on the screen, over the home wifi, with
+  no cable, cloud or app; the other way round only if the first is solid. Both are done.
+- **Built**: `osyr share <files> [--minutes N]`, `osyr share receive`, `osyr share stop` (`osyr/share.py`), the home
+  network rule (`osyr/lan.py`), the firewall helper `/usr/lib/osyr/osyr-share-port` (sudo without a password,
+  `sudoers.d/zz-osyr-share`) and the set `share4` with timeouts in `/etc/nftables.conf`; `osyr net firewall` names
+  it. HTTP with a 128-bit token (why not HTTPS, and the rest of the protection: docs/SECURITY.md, layer 9). From the
+  chat the command asks its own question (files, network, subnet; never "always") and then runs detached, with the
+  QR code in a foot window; in a terminal it shows the code there too and waits. Help: "Sending files to your phone".
+  A new command: MINOR.
+- **Trace**: tools.log `share send|receive`, counts and sizes only (docs/TRACES.md).
+- **Independent review** (8 Dec): the helper now opens only a port an `osyr share` of the sudo user is listening
+  on, two at most; `osyr net firewall` lists them; the address left foot's command line (a 0600 file); `.part`
+  files cleaned; the disk floor counts parallel uploads; the receive folder used through one descriptor; the window
+  ends by itself.
+- **Tests**: `tests/share_cases.py` (130, in the native phase; also the helper's open and close against a pretend
+  /proc and nft, the chat asking the command's own question and refusing a `--confirm` from the model, the total
+  limit, the disk floor with two uploads at once, an upload cut off by the end): the home-network rule (public, CGNAT, VPN, /8, two
+  networks, a public address given to the tests' own setting), what may be sent (a key, through a link too), the
+  server on 127.0.0.1 (wrong and guessed tokens, path traversal, another subnet, HEAD, the download and its end,
+  the zip, expiry, guessing stops it, the trace without names or token), receiving (the page needs the token,
+  names cleaned, never replaced, too big, cut short, Finish), the command as the chat runs it (asks first, nothing
+  opened before the yes, detached download, `share stop`, the port closed each time), the helper's arguments and
+  its sudo rule. Four wordings families `share-send-*` and `share-receive-*` (es and en, 12 each; the person answers
+  no), not yet run on a model. Not yet tried with a real phone or on the image (the nft set was tried on kernel 7.0
+  in a network namespace).
