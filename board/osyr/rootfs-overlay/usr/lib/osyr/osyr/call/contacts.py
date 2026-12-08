@@ -1,0 +1,134 @@
+"""Who "Ana" is, for osyr call: a small adapter to the contacts.
+
+1. The Falken Contacts application, when it is installed (`osyr contacts find <words>`, called in this
+   process through the Falken host, as the chat calls it). Its answer is read loosely: a list of people
+   under data.contacts / data.items / data.results / data.people, each with a name and its phones and
+   SIP addresses under the usual names (phones, phone, tel, numbers; sip, sips, impp), as strings or
+   as {number|value|uri, label|type}.
+2. Otherwise, vCards (*.vcf) in ~/Contacts: FN, TEL and IMPP/X-SIP lines.
+
+lookup(words) -> [{"name", "sip": [uri...], "phones": [{"number", "label"}...]}], the people whose name
+has every word (capitals and accents do not count). A whole name that matches exactly wins over people
+whose name only contains it ("Ana" is Ana when there is an Ana, even beside Ana María).
+"""
+import glob
+import os
+import re
+import unicodedata
+
+from . import store
+
+
+def fold(text):
+    t = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", t))
+
+
+def _as_list(v):
+    if v is None:
+        return []
+    return v if isinstance(v, list) else [v]
+
+
+def _phones(item):
+    out = []
+    for key in ("phones", "phone", "tel", "telephone", "numbers", "mobile"):
+        for p in _as_list(item.get(key)):
+            if isinstance(p, dict):
+                number, label = p.get("number") or p.get("value") or p.get("tel"), p.get("label") or p.get("type") or ""
+            else:
+                number, label = p, ""
+            n = store.clean_number(str(number or "").replace("tel:", ""))
+            if n and n not in [x["number"] for x in out]:
+                out.append({"number": n, "label": str(label)[:20]})
+    return out
+
+
+def _sips(item):
+    out = []
+    for key in ("sip", "sips", "impp", "voip", "sip_address"):
+        for s in _as_list(item.get(key)):
+            v = s.get("uri") or s.get("value") if isinstance(s, dict) else s
+            v = str(v or "").strip()
+            if v and not v.lower().startswith(("sip:", "sips:")) and "@" in v:
+                v = "sip:" + v
+            if store.is_sip(v) and v not in out:
+                out.append(v)
+    return out
+
+
+def _people_from_app(words):
+    try:
+        from .. import falkencli
+        if "contacts" not in falkencli.names():
+            return None
+        res = falkencli.run("contacts", ["find", *words.split()], True).as_dict()
+    except Exception:  # noqa: BLE001 (no Contacts, or a broken one: the vCards are read instead)
+        return None
+    if not res.get("ok"):
+        return [] if res.get("code") in ("NOT_FOUND", "CONTACT_NOT_FOUND", "NO_MATCH") else None
+    data = res.get("data") or {}
+    items = next((data[k] for k in ("contacts", "items", "results", "people", "matches") if isinstance(data.get(k), list)),
+                 [data] if data.get("name") else [])
+    out = []
+    for it in items:
+        if isinstance(it, dict):
+            name = str(it.get("name") or it.get("fn") or it.get("title") or "").strip()
+            if name:
+                out.append({"name": name, "sip": _sips(it), "phones": _phones(it)})
+    return out
+
+
+def _unfold_vcard(text):
+    return re.sub(r"\r?\n[ \t]", "", text)
+
+
+def _people_from_vcards(folder=None):
+    folder = folder or os.path.join(os.path.expanduser("~"), "Contacts")
+    out = []
+    for path in sorted(glob.glob(os.path.join(folder, "*.vcf"))):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = _unfold_vcard(f.read())
+        except OSError:
+            continue
+        for card in re.findall(r"BEGIN:VCARD(.*?)END:VCARD", text, re.S | re.I):
+            item = {"name": "", "phones": [], "sip": []}
+            for line in card.splitlines():
+                m = re.match(r"(?:item\d+\.)?([A-Za-z-]+)((?:;[^:]*)?):(.*)", line.strip())
+                if not m:
+                    continue
+                key, params, value = m.group(1).upper(), m.group(2).upper(), m.group(3).strip()
+                if key == "FN":
+                    item["name"] = value
+                elif key == "TEL":
+                    label = (re.search(r"TYPE=([A-Z,]+)", params) or [None, ""])[1].split(",")[0].lower()
+                    item["phones"].append({"number": value, "label": label})
+                elif key in ("IMPP", "X-SIP") and (value.lower().startswith(("sip:", "sips:")) or key == "X-SIP"):
+                    item["sip"].append(value)
+            if item["name"]:
+                out.append({"name": item["name"], "phones": _phones(item), "sip": _sips(item)})
+    return out
+
+
+def lookup(words, folder=None):
+    want = fold(words).split()
+    if not want:
+        return []
+    people = _people_from_app(" ".join(want)) if folder is None else None
+    if people is None:
+        people = _people_from_vcards(folder)
+    found = [p for p in people if all(w in fold(p["name"]).split() for w in want)]
+    exact = [p for p in found if fold(p["name"]) == " ".join(want)]
+    return exact or found
+
+
+def name_for(number, folder=None):
+    """The contact whose phone is this number (for the history of a call that comes in), or ''."""
+    n = store.clean_number(number or "")
+    if not n:
+        return ""
+    for p in _people_from_vcards(folder):
+        if any(ph["number"] == n for ph in p["phones"]):
+            return p["name"]
+    return ""

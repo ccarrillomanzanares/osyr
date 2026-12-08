@@ -431,6 +431,29 @@ The other way round, "I want to pass some photos from my phone to the computer" 
 
 The address is plain `http://` with a long random code in it, not `https://`: a phone refuses a home-made certificate with a frightening warning, and a real one cannot be had for an address of the home network. That is why it only works on the home network, for minutes, and for one download.
 
+## Calls
+
+OSYR makes and takes calls with a SIP account (`osyr call`, with baresip). Calls between SIP addresses are free; to
+call ordinary phones you need a SIP provider with credit, whose account you add the same way.
+
+- **Add your account** in a terminal (Super+Enter), never in the chat: `osyr call account add home --server
+  sip.example.com --user you`. It asks for the password there; it is kept in a file only you can read, and the
+  assistant never sees it. The connection is encrypted (TLS, and SRTP for the voice) unless you add `--plain`, which
+  warns first: only for a provider without encryption. `osyr call account list` shows your accounts and whether they
+  are connected; `osyr call account remove home` deletes one and its password.
+- **Call**: ask the assistant ("llama a Ana", "call +34 600 123 456") or type `osyr call <name|number|sip:address>`.
+  You are asked every time, with the number and the account; a call to a phone number says that it costs money. If
+  two contacts have the same name, you are asked which one. The contacts come from the Contacts application (or
+  vCards in `~/Contacts`).
+- **A call comes in**: a notice and a ring tone. Super+Alt+A answers, Super+Alt+H refuses it; in a hands-free
+  conversation, say "contesta" or "cuelga" ("answer", "hang up").
+- **During the call** the bar shows ● EN LLAMADA (● IN CALL in English) and the time. The microphone is only open
+  during a call, with the echo canceller so the other person does not hear themselves; the hands-free conversation
+  pauses and comes back when the call ends. `osyr call hangup` (or Super+Alt+H) ends it; `osyr call mute`, `osyr
+  call hold`, `osyr call dtmf 1234` (menu keys) and `osyr call status`.
+- `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
+- No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
+
 ## The firewall
 
 OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). While `osyr share` runs it opens one port, only to the home network and only for those minutes (set `share4`; the kernel closes it by itself when the time is up). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
@@ -478,6 +501,7 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 | Super+Ctrl+L | lock the screen |
 | Super+R, Super+Shift+R, Super+Escape | read the window or the selected text aloud, stop reading (see Accessibility) |
 | Super+Plus, Super+Minus, Super+0, Super+Ctrl+C | zoom in, out, back to normal; high contrast (see Accessibility) |
+| Super+Alt+A, Super+Alt+H | answer a call, hang up or refuse it (also with the screen locked) |
 | Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |
 | Super+Alt+R | stop the screen recording (see Screen recording below) |
 | Super+Shift+Q | close the window |
@@ -520,6 +544,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
+| `osyr call <name\|number\|sip:address>`, `osyr call answer\|hangup\|status\|history` | calls (see Calls above); `osyr call account add` in a terminal adds your SIP account |
 | `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
 | `osyr files archive list <archive>`, `osyr files archive test <archive>` | what is inside a zip, tar, 7z or rar, and whether it is sound (nothing is extracted) |

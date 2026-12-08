@@ -144,6 +144,20 @@ def state_file():
     return os.path.join(voice.runtime_dir(), "osyr", "talk")
 
 
+# osyr call sends this to the chat in conversation mode just before a call takes the microphone (dial,
+# answer): the mode lets it go at once (Talk.halt("call") from the chat's handler)
+CALL_SIGNAL = signal.SIGRTMIN + 5
+
+
+def _call_busy():
+    """Is a call using the microphone? (osyr call's state; never a failure of the mode)"""
+    try:
+        from .call import store as calls
+        return calls.mic_busy()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def active():
     """Is a chat in conversation mode? (for the bar: its pid is in the state file and alive)"""
     return bool(voice.alive(state_file(), "osyr-chat"))
@@ -1576,8 +1590,10 @@ class EchoCancel:
     conversation mode is on: the microphone is read from AEC_SOURCE and the voice is played to
     AEC_SINK, so the canceller knows what to take out of what the microphone hears."""
 
-    def __init__(self, conf=AEC_CONF, lib=AEC_LIB):
+    def __init__(self, conf=AEC_CONF, lib=AEC_LIB, nodes=(AEC_SOURCE, AEC_SINK), capture="osyr-talk-capture"):
+        # (calls run one of their own, with other names: osyr/call/daemon.py)
         self.conf, self.lib, self.proc = conf, lib, None
+        self.nodes, self.capture = nodes, capture
         self.why = ""
 
     def missing(self):
@@ -1600,13 +1616,13 @@ class EchoCancel:
         try:
             with open(self.conf) as f:
                 text = f.read()
-            marker = 'node.name        = "osyr-talk-capture"'
+            marker = f'node.name        = "{self.capture}"'
             if marker not in text:
                 return self.conf
             text = text.replace(marker, marker + f'\n                target.object    = "{source}"', 1)
             d = os.path.join(voice.runtime_dir(), "osyr")
             os.makedirs(d, exist_ok=True)
-            path = os.path.join(d, "talk-echo-cancel.conf")
+            path = os.path.join(d, os.path.basename(self.conf))
             with open(path, "w") as f:
                 f.write(text)
             return path
@@ -1639,7 +1655,7 @@ class EchoCancel:
                 out = subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True, timeout=3).stdout
             except (OSError, subprocess.TimeoutExpired):
                 out = ""
-            if AEC_SOURCE in out and AEC_SINK in out:
+            if all(n in out for n in self.nodes):
                 return True
             time.sleep(0.2)
         self.why = f"its source and sink did not appear in {wait} s: {err_tail(errpath)}"
@@ -1759,8 +1775,11 @@ class Talk:
 
     def __init__(self, deliver, show=print, mic=None, stt=None, speaker=None, aec=None,
                  clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S, log=None, pick=None,
-                 speed=None, slow_after=1.5, mic_watch=None):
+                 speed=None, slow_after=1.5, mic_watch=None, call_busy=None):
         self.deliver, self.show = deliver, show
+        # Is a call using the microphone? (osyr call: the mode pauses meanwhile and comes back after it)
+        self.call_busy = call_busy if call_busy is not None else _call_busy
+        self.call_waiter = None
         # speed(lang, show) -> speed_check()'s decision; the default measures only with the real recogniser
         self.speed = speed if speed is not None else (speed_check if stt is None else None)
         self.decision = None      # the last decision (speed_check)
@@ -1865,6 +1884,8 @@ class Talk:
     def _start(self, by, check):
         if self.on:
             return True, "already on"
+        if self.call_busy():
+            return self.fail_start("call", "Talk: a call is using the microphone; it starts after the call")
         self.noted = set()
         self.empties = 0
         self.timeouts = 0
@@ -2024,8 +2045,8 @@ class Talk:
         self.stt.stop()
         self.aec.stop()
         self._mark(False)
-        if self.thread and self.thread is not threading.current_thread():
-            self.thread.join(3)
+        if self.thread and self.thread is not threading.current_thread() and self.thread.ident is not None:
+            self.thread.join(3)  # (not one still being started by another thread: after a call, _after_call)
 
     def _mark(self, on):
         f = state_file()
@@ -2167,6 +2188,9 @@ class Talk:
             if self._aec_died():
                 self._aec_gone()
                 return
+            if self.call_busy():
+                self.pause_for_call()
+                return
             since = self.reading_since
             if since is not None and now - since > self.stall_s:
                 others = other_recorders(getattr(self.mic, "pid", None))
@@ -2183,6 +2207,37 @@ class Talk:
                 self.stop("microphone")
                 return
 
+    def pause_for_call(self):
+        """A call uses the microphone (osyr call): the mode lets go of it (its microphone, its echo canceller
+        and its voice: the call runs one canceller of its own) and comes back by itself when the call ends,
+        unless the person turned it on or off meanwhile."""
+        self.trace(step="pause", why="call")
+        self.show("[conversation mode paused: a call]")
+        self.stop("call")
+        if self.call_waiter is None or not self.call_waiter.is_alive():
+            self.call_waiter = threading.Thread(target=self._after_call, daemon=True)
+            self.call_waiter.start()
+
+    def _after_call(self, poll=1.0, limit=6 * 3600, appear_s=15.0):
+        # Asked before the call is set up (CALL_SIGNAL): it may take a moment to use the microphone; one that
+        # never does (it failed, it was not confirmed) lets the mode come back
+        seen = time.monotonic() + appear_s
+        while time.monotonic() < seen and not self.call_busy():
+            time.sleep(min(poll, 0.2))
+            if self.on or self.stopped_why != "call":
+                return
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            time.sleep(poll)
+            if self.on or self.stopped_why != "call":
+                return  # (turned on again, or off for another reason, by the person)
+            if not self.call_busy():
+                break
+        else:
+            return
+        ok, why = self.start(by="call-ended")
+        self.show("[conversation mode on again]" if ok else f"[conversation mode stays off: {why}]")
+
     def _listen(self):
         vad = Vad(aec=self.with_aec)
         stream = self.mic.stdout
@@ -2196,7 +2251,9 @@ class Talk:
             frame = stream.read(FRAME_BYTES)
             self.reading_since = None
             if not frame or len(frame) < FRAME_BYTES:
-                if self.halting:
+                if self.halting == "call":
+                    self.pause_for_call()  # (osyr call is about to take the microphone)
+                elif self.halting:
                     self.stop(self.halting)  # (Super+Alt+Space: the chat says it)
                 elif self.on:
                     if self._aec_died():

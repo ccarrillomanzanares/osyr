@@ -302,6 +302,8 @@ TOOLS = [
             "- remind add <when> <text>: an alarm on its own, with no appointment (a reminder before an appointment of the agenda is set on the appointment, with the agenda's tools); when = 10m, 1h30m, 18:30, "
             "'tomorrow 9:00' or '2026-10-30 09:00' (quoted if it has spaces)\n"
             "- remind list | remind cancel <id>\n"
+            "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history; accounts: "
+            "the user, in a terminal\n"
             "- disk list: connected USB sticks and external disks (their files: files list <path>) | "
             "disk eject <name>: before unplugging one\n"
             "- share <files...> [--minutes N]: send files to the user's phone over the home wifi (a QR code on the "
@@ -497,6 +499,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              # in the way of a screen reader is a barrier, and its text never comes back to the model)
              ("a11y",),
              ("camera", "status"),
+             # ('call ...' is decided by call_action, through the command's own parser: CALL_NO_QUESTION)
              # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
              ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close"),
              ("print", "list"), ("print", "queue"), ("scan", "list")]
@@ -1343,10 +1346,33 @@ def records_voice(args):
     return any(len(a) > 2 and "--mic".startswith(a.split("=", 1)[0]) for a in args if a.startswith("--"))
 
 
+# 'osyr call ...' with no generic question: ending, answering, muting or holding a call the person is in, its
+# status and history; 'dtmf' asks its own question when it must (run_osyr); a call to someone asks with the number
+# and the account every time (CONFIRM_REQUIRED, never "always"). 'account remove' asks; 'account add' is refused.
+CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call")
+
+
+def call_action(args):
+    """(action, its words) of an 'osyr call' command read by the command's own parser (osyr/call/cli.py
+    action_of): an option's value is never taken for the action ('call --account hangup account remove x' is
+    'account remove'). (None, []) for any other command, or one the parser cannot read."""
+    words = [a for a in args if a != "--json"]
+    if words[:1] != ["call"]:
+        return None, []
+    from osyr.call import cli as call_cli
+    return call_cli.action_of(words[1:])
+
+
+def call_asks_itself(args):
+    return call_action(args)[0] == "call"
+
+
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["files", "undo"] or words[:3] in (["files", "archive", "extract"], ["files", "archive", "create"]):
         return False
+    if [a for a in args if a != "--json"][:1] == ["call"]:
+        return call_action(args)[0] in CALL_NO_QUESTION
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too
@@ -1516,6 +1542,21 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "Use the clipboard tool (history_list, history_show, history_paste), and only for what the "
                         "user asks. Clearing or pausing the history is the user's own command: tell them to type "
                         "'osyr clipboard history clear' (or 'pause') in a terminal."}
+    action, cwords = call_action(args)
+    if action == "dtmf":
+        # Keys sent into a call can choose in a menu (a bank's, a provider's): shown and asked when the turn read
+        # something from outside, and for more than 3 keys; never "always"
+        keys = "".join(cwords[1:])
+        if (sess is not None and getattr(sess, "tainted", False)) or len(keys) > 3:
+            if not ask_yes(f"Send the keys {keys} into the call?"):
+                return {"ok": False, "code": "USER_DECLINED", "data": {}}
+    if action == "account add":
+        # The SIP password is the person's, typed at a terminal prompt: never through the assistant
+        print(f"{DIM}[not run: a call account is added by the user in a terminal]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "The user adds the account themselves in a terminal (Super+Return): osyr call account add "
+                        "<name> --server <sip server> --user <user>; it asks for the password there. Never ask "
+                        "for the password in the chat."}
     if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
         # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
         print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
@@ -2220,8 +2261,36 @@ def on_voice(signum, frame):
         raise VoiceInput
 
 
+def on_call_soon(signum, frame):
+    """osyr call is about to take the microphone (a call dialled or answered): conversation mode lets it go
+    now, and comes back by itself after the call (talk.CALL_SIGNAL; only a flag here, as in a handler)."""
+    if TALK is not None and TALK.on:
+        TALK.halt("call")
+
+
 def talk_heard(text, lang):
-    """talk.py heard an utterance: it waits in the chat's queue and the prompt is woken up."""
+    """talk.py heard an utterance: it waits in the chat's queue and the prompt is woken up. While a call
+    rings, "contesta" / "cuelga" (and their like, osyr/call/cli.py SPOKEN) answer or refuse it at once, if
+    nothing else is playing (a video saying "contesta" must not answer). While a call uses the microphone,
+    what was heard is dropped: it is the call."""
+    try:
+        from osyr.call import cli as call_cli, store as calls
+        if calls.mic_busy():
+            dbg("call", dropped="heard during a call")
+            return
+        action = call_cli.spoken_action(text) if calls.in_call() == "ringing" else None
+        if action and call_cli.other_audio_playing():
+            dbg("call", spoken=action, taken=False, why="other audio playing")
+            action = None
+    except Exception:  # noqa: BLE001 (never in the way of the conversation)
+        action = None
+    if action:
+        dbg("call", spoken=action)
+        r = subprocess.run(["osyr", "call", action, "--json"], capture_output=True, text=True, timeout=30,
+                           stdin=subprocess.DEVNULL)
+        print(f"\n{DIM}[{'answered' if action == 'answer' else 'refused'} the call by voice"
+              + ("" if r.returncode == 0 else f": failed, {(r.stdout or r.stderr).strip()[-120:]}") + f"]{RESET}")
+        return
     QUEUE.add(text, "heard", lang)
     status_refresh()
     try:
@@ -2563,6 +2632,7 @@ def main():
         pass
     signal.signal(signal.SIGUSR1, on_voice)
     signal.signal(signal.SIGUSR2, on_talk_key)
+    signal.signal(talk.CALL_SIGNAL, on_call_soon)
 
     warning = factorypw.warning()  # (written at boot by osyr-factory-check)
     if warning:

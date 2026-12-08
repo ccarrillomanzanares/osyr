@@ -1127,6 +1127,48 @@ The first release of a review of the whole tree, file by file (404 tracked files
   yet run on a model. Version when released: MINOR (new commands).
 - **Needs the laptop** (CAMERA-PLAN 4), each step with Carlos's OK before the camera is turned on.
 
+## Calls over SIP (8 Dec 2026) — branch `voip`, not merged
+
+- **Asked by Carlos** (8 Dec): free calls between SIP accounts, and calls to ordinary phones when the person sets up
+  their own SIP provider with credit.
+- **Built**: baresip 4.13.0 and libre 4.13.0 as packages of their own (`package/baresip`, `package/libre`; not in
+  Buildroot 2026.08.1), with only the modules used (PipeWire, Opus, G.711, SRTP, STUN/ICE/TURN, the menu and the JSON
+  control); OSYR's patch makes the control a Unix socket (`ctrl_tcp_listen unix:/path`, mode 0600), built and tried
+  on the build server on 8 Dec. `osyr call` (`osyr/call/`: accounts, a call, answer, hangup, mute, hold, dtmf,
+  status, history) and `osyr-calld` (`osyr-call.service`, a user service, only with an account) that runs baresip,
+  turns its events into state (the bar's ● EN LLAMADA), notices, a ring tone, the person's history and traces,
+  and starts the echo canceller (`call-echo-cancel.conf`) only while a call uses the microphone. Talk mode pauses
+  during a call and comes back after it; "contesta"/"cuelga" answer or refuse a ringing call in talk mode without
+  the model; Super+Alt+A and Super+Alt+H. Contacts: the Falken Contacts application when it is installed, else
+  vCards in `~/Contacts` (`osyr/call/contacts.py`, a small adapter). Security in docs/SECURITY.md ("Calls", 9 and
+  10b). A new command and packages: MINOR.
+- **Size**: about 2.1 MB uncompressed on the image (libre 0.85 MB, libbaresip 0.45 MB and its 13 modules about
+  0.35 MB, measured stripped on the build server without Opus and PipeWire; libopus about 0.35 MB; the Python and
+  configuration about 70 KB); the ring tones are made at run time.
+- **Independent review (8 Dec), fixed the same day**: the chat reads `osyr call` lines with the command's own
+  parser (an option's value was taken for the action: `call --account x account remove casa` ran unasked); sip:
+  addresses that are numbers count as paid whatever the host (percent-decoded, service codes, `user=phone`, IPs);
+  the service checks the person's yes itself; `dtmf` asks with the keys (more than 3, or after outside content);
+  the caller's own display name never reaches the model; a baresip crash exits 1 (systemd restarts it); calls
+  hung up while being set up, or unknown to the service, are ended; no listening TLS socket (`filter_registrar`;
+  127.0.0.1 is not possible, the provider could not be reached); talk mode lets the microphone go at once on dial
+  or answer, drops what it heard during a call, and answers by voice only when nothing else plays; `--stun` and
+  the account line refuse `;` and `=`; `host-pkgconf` and the LICENSE hashes. The tool's line is now 41 tokens with
+  the 4B's tokenizer (was 67).
+- **Tests**: `tests/call_cases.py` (169: a fake baresip speaking its control protocol; the questions, the tokens,
+  the files' modes, the history, that the traces carry no number, the bench setups), `tests/call_baresip_real.py`
+  (against a real baresip built with OSYR's patch, `OSYR_TEST_BARESIP`: an untrusted certificate is refused before
+  anything is sent, REGISTER and INVITE go over TLS, the audio offer is RTP/SAVP only, nothing listens on TCP;
+  also tried on 8 Dec against a public registrar, which answered 403 to a made-up account), `tests/voice_cases.py`
+  (talk pauses for a call, also at the call's signal, and comes back). Ten wordings families `call-*` (contact, number, answer, hangup, ambiguous;
+  es and en, twelve wordings each), not yet run on a model.
+- **To check on real hardware with a real SIP account**: the image build (the two packages, the Opus and PipeWire
+  modules), registration over TLS and its keep-alive behind a home router (an incoming call after 30 minutes idle),
+  audio both ways through the firewall (the provider's media must accept the laptop's first packets: symmetric
+  RTP), SRTP negotiation with the provider (`srtp-mand` may be refused by some; SDES only), the echo canceller in a
+  call on the laptop's own speaker, the ring tone's volume, DTMF in a provider's menu, and the dial format of the
+  provider for phone numbers (`sip:+34...@server`).
+
 ## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
 
 - **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four

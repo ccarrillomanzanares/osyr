@@ -9,6 +9,7 @@ from . import a11y, ai, app, audio, backup, box, bt, camera, clipboard, disk, do
     scan, screen, share, sys as osyr_sys, ui, update, web
 from .result import REPORT, fail
 from .sync import cli as sync_cli
+from .call import cli as call_cli
 
 
 class UsageError(Exception):
@@ -24,8 +25,8 @@ def build_parser():
     p = Parser(prog="osyr", description="OSYR system command line")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="space", required=True)
-    for space in (a11y, ai, app, audio, backup, box, bt, camera, clipboard, disk, doc, files, memory, net, printing, remind, scan,
-                  screen, share, sync_cli, osyr_sys, ui, update, web):
+    for space in (a11y, ai, app, audio, backup, box, bt, call_cli, camera, clipboard, disk, doc, files, memory, net, printing,
+                  remind, scan, screen, share, sync_cli, osyr_sys, ui, update, web):
         space.register(sub)
     p.spaces = set(sub.choices)
     return p

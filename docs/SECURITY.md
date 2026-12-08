@@ -358,6 +358,21 @@ Sending files to a phone and receiving them (`osyr share`, 8 Dec 2026, next rele
   security policy that allows only its own script.
 - `tools.log` keeps counts, sizes and seconds, never names, addresses or the token.
 
+**Calls** (`osyr call`, 8 Dec 2026, next release). Nothing is opened from outside for them:
+
+- The SIP account registers over TLS (TCP 5061; the server's certificate is checked against the system's
+  certificates) and keeps that connection open with keep-alives (SIP outbound, RFC 5626, a new registration every
+  ten minutes). The provider sends incoming calls down that connection, so they arrive as replies to a connection
+  the laptop opened ("established" for the firewall).
+- The voice goes as SRTP over UDP, and SRTP is required: a call whose other end offers no encryption fails instead
+  of going in the clear. The laptop sends its audio first; what comes back on the same ports is tracked by the
+  firewall the same way.
+- Plain SIP over UDP is only used for an account added with `--plain`, after a warning that who is called and the
+  call itself can be seen and heard on the network.
+- baresip's control is a Unix socket in the user's runtime folder (mode 0600; OSYR's patch to its `ctrl_tcp`
+  module), never a TCP port that another account or a container could reach to place calls. `osyr call` talks to
+  the call service through another such socket, which also checks the caller's user id.
+
 ### 9a. Printing and scanning (8 Dec 2026)
 
 `osyr print` and `osyr scan` work only with printers and scanners that need no driver (IPP Everywhere, AirPrint,
@@ -416,6 +431,56 @@ eSCL), so no printer maker's code is in the image. What protects what:
 The local model runs as a user of its own, with the system read-only and no view of `/home` except the downloaded
 models, read-only (`osyr-llama.service`). Passwords never go through the model: wifi and provider keys are typed
 apart, and the administrator password goes to `sudo`.
+
+### 10b. Calls and what they cost
+
+- **Who is asked.** Calling a phone number costs money with the person's provider: it is the 'spend' risk, asked
+  every time with the number and the account, and never covered by an "always". A call to a sip: address is free
+  between SIP accounts ('send'): asked every time too, without the warning about cost. A sip: address counts as
+  a phone number whatever its host when its user part, percent-decoded, is mostly digits or a service code
+  (`%2B34...`, `*31#...`, `sip:11@...`), when it says `user=phone`, when it has no user, or when it is at the
+  account's own server or at an IP address: a provider may route any of those to the phone network. Only a name
+  at another domain (`sip:ana@voip.example.org`) is free. The question comes from the command (CONFIRM_REQUIRED
+  with a token that only the chat adds, derived from a random value in the runtime folder that the assistant's
+  tools cannot read), and the call service checks the same token again, working the risk out from the address
+  itself: a request to the service without the person's yes is refused (CALL_NOT_CONFIRMED). The chat decides
+  who is asked by reading the command line with the command's own parser, so an option's value
+  (`call --account hangup account remove x`) is never taken for the action. Answering, hanging up, muting and
+  holding a call the person is in are not asked. Keys sent into a call (`call dtmf`, which can choose in a
+  bank's or a provider's menu) are asked, with the keys shown, when there are more than 3 or the turn has read
+  something from outside.
+- **What a caller says.** The name an incoming call gives is the caller's own words: it is shown to the person in
+  the notice, and never handed to the assistant (`call status` and `call history` leave it out).
+- **Calls are not left open.** Hanging up while a call is still being set up ends every outgoing call; a call
+  that ends before the service learns its id, and any call the service does not know that starts talking, is
+  hung up. If baresip dies, the service exits with an error and systemd starts it again.
+- **No listening socket.** baresip only connects out to the provider (`filter_registrar`: TLS and TCP are not
+  listened on) and takes requests only from its registrar's address (`check_origin`). Binding to 127.0.0.1
+  instead is not possible: baresip adds its SIP transports only on the address given, and the provider could not
+  be reached. A `--plain` account has a UDP socket (UDP SIP is sent from it); the firewall drops what nobody
+  asked for. Checked against a real baresip by `tests/call_baresip_real.py` (an untrusted certificate is refused
+  before anything is sent; the audio offer is RTP/SAVP only) and in the image by `tests/vm-checks.sh` with the
+  service's own configuration.
+- **Hands-free and calls.** The conversation mode lets the microphone go as soon as a call is dialled or
+  answered, drops anything it heard while a call uses the microphone, and answers a ringing call by voice only
+  when nothing else is playing (a video that says "contesta" does not answer).
+- **A name that fits two contacts** is never resolved by guessing: the command answers which people fit, and the
+  assistant asks.
+- **The SIP password** is typed by the person at a terminal prompt (`osyr call account add`, which refuses to run
+  without a terminal; the chat refuses to run it for the assistant). It is kept in
+  `~/.config/osyr/call/secrets/<account>` (0600, its folder 0700), inside OSYR's own folder that the assistant's
+  tools never read, and also named in the list of secret places (`lib/zones.py`); backups leave it out. It reaches
+  baresip over its control socket, never in a file of baresip's, a command line or a log; baresip's own output is
+  discarded because it can print addresses. The call service runs without core dumps.
+- **The microphone is only open during a call**: from dialling or answering until it ends, with the echo
+  canceller; a call that rings has not opened it. The bar shows ● EN LLAMADA meanwhile, and the hands-free
+  conversation lets the microphone go and comes back after the call. Super+Alt+A and Super+Alt+H answer and hang
+  up also with the screen locked (like a phone).
+- **What is kept.** The history of calls (`~/.local/share/osyr/call/history.jsonl`, 0600) has the numbers and
+  names, for the person only. The traces sent with a problem report (`tools.log`) record what happened, its code
+  and how long it took; never a number, an address or a name (checked by `tests/call_cases.py`).
+- **Later, when the passwords vault exists** (the `passwords` branch), the account's password moves there from
+  `secrets/`: `store.read_password` and `store.save_password` are the only two places to change.
 
 ### 11. What leaves the computer
 

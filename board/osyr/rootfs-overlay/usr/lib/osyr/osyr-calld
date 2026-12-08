@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""OSYR — the call service (osyr-call.service): baresip and its events. See osyr/call/daemon.py."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
+from osyr import procname  # noqa: E402
+procname.own("osyr-calld")
+from osyr.call import daemon  # noqa: E402
+
+sys.exit(daemon.main())

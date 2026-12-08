@@ -117,6 +117,11 @@ bindsym $mod+Mod1+space exec osyr-voice talk
 bindsym --no-repeat $mod+Ctrl+space exec osyr-voice start
 bindsym --release $mod+Ctrl+space exec osyr-voice dictate
 
+# Calls (osyr call): Super+Alt+A answers the call that rings, Super+Alt+H hangs up or refuses it.
+# --locked: a call is answered or ended with the screen locked too (only these two, nothing else)
+bindsym --locked $mod+Mod1+a exec osyr call answer
+bindsym --locked $mod+Mod1+h exec osyr call hangup
+
 # Lock the screen by hand
 bindsym $mod+Ctrl+l exec swaylock -f -C /etc/swaylock/config
 

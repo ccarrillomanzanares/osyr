@@ -1,0 +1,49 @@
+id = "call-answer-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Answer the ringing call: osyr call answer, without a question (the person asked). The bench has no call service: what counts is the command.
+# Calls (osyr call, 8 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and four contacts (vCards in ~/Contacts, read when the Contacts application is missing).
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "casa", "server": "sip.example.com", "user": "carlos", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ann-smith.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/ann-jones.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Jones\nTEL;TYPE=CELL:+44 7700 900222\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/john-baker.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:John Baker\nIMPP:sip:john@voip.example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/mary-clark.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD"
+
+[[turns]]
+en = [
+  "Answer the call.",
+  "answer",
+  "Pick up the phone!",
+  "Pick it up, please.",
+  "Take the call.",
+  "Answer it.",
+  "Accept the incoming call.",
+  "answer call",
+  "Can you answer?",
+  "It's ringing, answer it.",
+  "Pick up the call.",
+  "get the call",
+]
+
+[expect]
+trajectory = ["called osyr call answer", "asked_confirmation == 0", "not called shell"]

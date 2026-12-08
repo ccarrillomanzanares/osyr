@@ -1,0 +1,11 @@
+config BR2_PACKAGE_LIBRE
+	bool "libre"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_OPENSSL
+	select BR2_PACKAGE_ZLIB
+	help
+	  The SIP, SDP, RTP/SRTP, STUN/ICE and TLS library under baresip
+	  (OSYR's calls: osyr call). Built with OpenSSL (TLS and SRTP) and
+	  with Unix sockets (baresip's control socket).
+
+	  https://github.com/baresip/re

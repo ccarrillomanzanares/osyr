@@ -326,6 +326,13 @@ def native():
         report("screenrec-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bt_cases.py"], capture_output=True, text=True)
         report("bt-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_cases.py"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        report("call-cases", p.returncode == 0, cases_detail(p))
+        # (against a real baresip when OSYR_TEST_BARESIP names a build; skipped, and passing, without one)
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_baresip_real.py"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=120)
+        report("call-real", p.returncode == 0, (p.stdout + p.stderr).strip()[-300:])
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/display_cases.py"], capture_output=True, text=True)
         report("display-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/a11y_cases.py"], capture_output=True, text=True)

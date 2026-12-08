@@ -169,6 +169,12 @@ BR2_PACKAGE_LUA_5_4=y
 BR2_PACKAGE_WIREPLUMBER=y
 BR2_PACKAGE_PULSEAUDIO=y
 
+# --- Calls (osyr call): baresip with libre (SIP over TLS, SRTP, ICE), Opus and G.711,
+# PipeWire audio; its control socket is a Unix socket (package/baresip's patch)
+BR2_PACKAGE_BARESIP=y
+BR2_PACKAGE_LIBRE=y
+BR2_PACKAGE_OPUS=y
+
 # --- Voice and screen: recognition (whisper), synthesis (espeak), screenshots --
 BR2_PACKAGE_WHISPER_CPP=y
 BR2_PACKAGE_SHERPA_ONNX=y

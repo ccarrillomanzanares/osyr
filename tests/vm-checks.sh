@@ -1050,6 +1050,36 @@ grep -q "^recording True state True" /tmp/talk-mode.out && pass talk-recording |
 grep -q "^cut True False" /tmp/talk-mode.out && pass talk-barge-in-cuts || fail talk-barge-in-cuts "$(grep '^cut' /tmp/talk-mode.out)"
 grep -q "^off False False False False False" /tmp/talk-mode.out && pass talk-off-closes-all || fail talk-off-closes-all "$(tail -2 /tmp/talk-mode.out | tr '\n' ' ')"
 
+# --- [call] Calls (osyr call): baresip with its modules, its control on a 0600 Unix socket, no account no service (8 Dec) ---
+miss=""
+for m in ctrl_tcp uuid menu account g711 opus srtp stun ice turn pipewire auconv auresamp; do
+    [ -f /usr/lib/baresip/modules/$m.so ] || miss="$miss $m"
+done
+[ -x /usr/bin/baresip ] && [ -z "$miss" ] && pass call-baresip || fail call-baresip "baresip or modules missing:$miss"
+cd_=$(mktemp -d); mkdir -p "$cd_/baresip"
+# the production configuration, written by the service's own code (osyr/call/daemon.py), with a TLS account's list
+python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr.call import daemon
+open(sys.argv[1] + "/baresip/config", "w").write(daemon.baresip_config(sys.argv[1], [{"transport": "tls"}]))' "$cd_"
+: > "$cd_/baresip/accounts"
+( timeout 8 baresip -f "$cd_/baresip" >/dev/null 2>&1 & ); n=0; while [ ! -S "$cd_/ctrl.sock" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+sleep 1
+bpid=$(pgrep -f "baresip -f $cd_/baresip" | head -1)
+lis=$(ss -ltnpH 2>/dev/null | grep "pid=$bpid," )
+[ "$(stat -c '%a' "$cd_/ctrl.sock" 2>/dev/null)" = 600 ] && [ -n "$bpid" ] && [ -z "$lis" ] && pass call-control-unix-socket || \
+    fail call-control-unix-socket "socket $(stat -c '%a' "$cd_/ctrl.sock" 2>&1), TCP listening: $lis"
+r=$(python3 -I -c 'import json,socket,sys
+s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); m=json.dumps({"command":"reginfo","params":"","token":"1"}).encode()
+s.sendall(str(len(m)).encode()+b":"+m+b","); s.settimeout(3); print(b"\"response\":true" in s.recv(4096))' "$cd_/ctrl.sock" 2>&1)
+[ "$r" = True ] && pass call-control-answers || fail call-control-answers "$r"
+pkill -f "baresip -f $cd_/baresip" 2>/dev/null; rm -rf "$cd_"
+[ "$(osyr call status --json | jcode)" = OK ] && [ "$(systemctl --user is-active osyr-call)" != active ] && pass call-no-account-no-service || \
+    fail call-no-account-no-service "$(systemctl --user is-active osyr-call)"
+[ "$(osyr call +34600111222 --json < /dev/null | jcode)" = CALL_NO_ACCOUNT ] && pass call-needs-account || fail call-needs-account "?"
+[ "$(osyr call account add t --server sip.example.com --user u --json < /dev/null | jcode)" = CALL_NEEDS_TERMINAL ] && \
+    pass call-password-needs-terminal || fail call-password-needs-terminal "?"
+[ -f /usr/share/osyr/pipewire/call-echo-cancel.conf ] && [ -f /etc/systemd/user/default.target.wants/osyr-call.service ] && \
+    pass call-installed || fail call-installed "echo canceller config or service link missing"
+
 # --- [shell] The agent's shell tool, with a real terminal and a real password --------------------
 # The chat's own function (osyr-chat, run_shell) in a new terminal, where sudo has no
 # password remembered: the "yes" and the password are typed as a person would.
