@@ -1,7 +1,7 @@
 """osyr screen record — record the screen to a video in ~/Videos (wf-recorder).
 
     osyr screen record start [--area | --window | --output NAME] [--sound] [--mic] [--max MINUTES]
-                             [--format mp4|webm] [--fps N]
+                             [--fps N]
     osyr screen record stop
     osyr screen record status
 
@@ -16,8 +16,9 @@ What it keeps to the rules of OSYR (8 Dec 2026, approved by Carlos):
   recording, in the runtime folder, which goes away when it ends.
 - Light on old computers: the frame rate comes from the CPU (10 fps up to 2 threads or without AVX2, 15 up to
   4 threads, 24 up to 8, else 30), the smaller computers record at most 1280 pixels wide, the encoder is
-  x264 ultrafast (or VP8 realtime for .webm) with half the threads. It is written as .mkv (which survives a
-  power cut) and turned into .mp4/.webm when it stops (a copy, no new encoding).
+  VP8 realtime (libvpx) with half the threads, sound as Opus, in .webm. There is no .mp4: H.264 needs x264, which
+  would make the image's ffmpeg GPL and has patent issues (decision of 8 Dec 2026). It is written as .mkv (which
+  survives a power cut) and turned into .webm when it stops (a copy, no new encoding).
 
 The recording runs in a program of its own, /usr/lib/osyr/osyr-screenrec (run() below), that outlives the
 command that started it.
@@ -41,7 +42,7 @@ DEFAULT_MINUTES, MAX_MINUTES = 30, 240
 MIN_FREE = 1 << 30            # stop with less than 1 GiB free
 BAR = "osyr-rec"              # the id of the red bar (etc/sway/config.d/60-osyr-screenrec.conf)
 MIX = "osyr-rec-mix"          # the pulse sink that mixes the system sound and the microphone
-FORMATS = ("mp4", "webm")
+FORMATS = ("webm", "mp4")      # (mp4 is asked for by some people: it answers that it is not available)
 
 
 def runtime_dir():
@@ -172,39 +173,16 @@ def pick_fps(threads, avx2):
     return 24 if threads <= 8 else 30
 
 
-def encoders():
-    """The video encoders of the image's ffmpeg (H.264 only when it was built with x264)."""
-    try:
-        out = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return set()
-    return set(re.findall(r"^\s*V\S*\s+(\w+)", out, re.M))
-
-
-def pick_format(wanted):
-    """mp4 when x264 is there, else webm. (format, why it is not the one asked for or None)"""
-    have = encoders()
-    if wanted == "webm":
-        return "webm", None
-    if "libx264" in have or not have:      # (no ffmpeg to ask: the recorder will say)
-        return "mp4", None
-    return "webm", "this computer has no H.264 encoder: .webm"
-
-
 def recorder_args(spec):
     """The wf-recorder command of a recording (a list; nothing from outside goes through a shell)."""
     threads = max(1, spec["threads"] // 2)
     c = [RECORDER, "-f", spec["raw"], "-m", "matroska", "-r", str(spec["fps"])]
-    if spec["format"] == "webm":
-        c += ["-c", "libvpx", "-p", "deadline=realtime", "-p", "cpu-used=8", "-p", f"threads={threads}",
-              "-p", "b=" + ("1000000" if spec["small"] else "2000000")]
-    else:
-        c += ["-c", "libx264", "-p", "preset=ultrafast", "-p", "crf=" + ("32" if spec["small"] else "28"),
-              "-p", f"threads={threads}", "-x", "yuv420p"]
+    c += ["-c", "libvpx", "-p", "deadline=realtime", "-p", "cpu-used=8", "-p", f"threads={threads}",
+          "-p", "b=" + ("1000000" if spec["small"] else "2000000")]
     if spec["small"]:
         c += ["-F", "scale='min(1280,iw)':-2"]
     if spec.get("source"):
-        c += [f"--audio={spec['source']}", "-C", "libopus" if spec["format"] == "webm" else "aac"]
+        c += [f"--audio={spec['source']}", "-C", "libopus"]
     if spec.get("output"):
         c += ["-o", spec["output"]]
     if spec.get("geometry"):
@@ -290,7 +268,10 @@ def start(args):
         return fail("SCREEN_NO_FOLDER", "The Videos folder cannot be used.", {"error": str(e)[:100]})
     if free < 2 * MIN_FREE:
         return fail("SCREEN_DISK_LOW", "There is not enough free space to record (2 GB are needed).", {"free": human_mb(free)})
-    fmt, note = pick_format(args.format)
+    if args.format == "mp4":
+        return fail("SCREEN_NO_MP4", "mp4 is not available on OSYR (no H.264 encoder); the video is saved as .webm. "
+                    "Run the command without --format.", {"format": "mp4"})
+    fmt, note = "webm", None
     output, geometry, failure = aim(args)
     if failure:
         return failure
@@ -408,7 +389,7 @@ def register(sub):
     st.add_argument("--sound", action="store_true", help="record the sound the computer plays")
     st.add_argument("--mic", action="store_true", help="record the microphone (the assistant asks every time)")
     st.add_argument("--max", type=positive, metavar="MINUTES", help=f"stop after this long (default {DEFAULT_MINUTES}, at most {MAX_MINUTES})")
-    st.add_argument("--format", choices=FORMATS, default="mp4", help="mp4 (H.264) or webm")
+    st.add_argument("--format", choices=FORMATS, default="webm", help="webm (mp4 is not available)")
     st.add_argument("--fps", type=positive, help=argparse.SUPPRESS)
     st.set_defaults(func=start)
     rs.add_parser("stop", help="stop and save the video").set_defaults(func=stop)
@@ -440,10 +421,8 @@ def audio_source(spec, modules):
 
 
 def remux(spec):
-    """.mkv to .mp4/.webm without encoding again. True if the final file is there."""
+    """.mkv to .webm without encoding again. True if the final file is there."""
     c = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", spec["raw"], "-c", "copy"]
-    if spec["format"] == "mp4":
-        c += ["-movflags", "+faststart"]
     try:
         p = subprocess.run(c + [spec["final"]], capture_output=True, timeout=600)
     except (OSError, subprocess.TimeoutExpired):

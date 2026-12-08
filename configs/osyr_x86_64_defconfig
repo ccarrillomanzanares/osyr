@@ -169,12 +169,10 @@ BR2_PACKAGE_SHERPA_ONNX=y
 BR2_PACKAGE_ESPEAK=y
 BR2_PACKAGE_ESPEAK_AUDIO_BACKEND_NONE=y
 BR2_PACKAGE_GRIM=y
-# Screen recording (osyr screen record): wf-recorder, and slurp to pick an area. H.264 through x264 (it needs
-# ffmpeg with GPL code: the image's ffmpeg becomes GPL), VP8 (.webm) through libvpx, sound as AAC or Opus.
+# Screen recording (osyr screen record): wf-recorder, and slurp to pick an area. Video is VP8 (.webm) through libvpx and sound
+# Opus; no x264 and no GPL ffmpeg (decision of 8 Dec 2026: licence and patents).
 BR2_PACKAGE_WF_RECORDER=y
 BR2_PACKAGE_SLURP=y
-BR2_PACKAGE_FFMPEG_GPL=y
-BR2_PACKAGE_X264=y
 BR2_PACKAGE_OPUS=y
 
 # --- Desktop: lock, idle, notifications, multiple displays ---------------------

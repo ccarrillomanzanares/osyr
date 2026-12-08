@@ -8,7 +8,7 @@ config BR2_PACKAGE_WF_RECORDER
 	select BR2_PACKAGE_FFMPEG_SWSCALE
 	help
 	  Screen recording on Wayland (sway). Used by 'osyr screen record'.
-	  It writes with the image's ffmpeg libraries (H.264 through x264,
-	  VP8 through libvpx) and takes the sound from PulseAudio (PipeWire).
+	  It writes with the image's ffmpeg libraries (VP8 through libvpx,
+	  Opus sound) and takes the sound from PulseAudio (PipeWire).
 
 	  https://github.com/ammen99/wf-recorder

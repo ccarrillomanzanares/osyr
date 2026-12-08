@@ -154,17 +154,17 @@ def main():
     r = osyr("screen", "record", "stop")
     check("stop-idle", not r["ok"] and r["code"] == "SCREEN_NOT_RECORDING", r)
 
-    # --- the whole screen: red band first, low-CPU recorder, saved as .mp4, band off, trace has sizes only ---
+    # --- the whole screen: red band first, low-CPU recorder, saved as .webm, band off, trace has sizes only ---
     r, s, e = start_stop()
-    check("start-ok", r["ok"] and r["data"]["format"] == "mp4" and r["data"]["max_minutes"] == 30, r)
+    check("start-ok", r["ok"] and r["data"]["format"] == "webm" and r["data"]["max_minutes"] == 30, r)
     check("status-recording", s["ok"] and s["data"]["recording"] and s["data"]["bytes"] > 0, s)
-    check("stop-saves-mp4", e["ok"] and e["data"]["path"].startswith("~/Videos/osyr-screen-") and e["data"]["path"].endswith(".mp4")
+    check("stop-saves-webm", e["ok"] and e["data"]["path"].startswith("~/Videos/osyr-screen-") and e["data"]["path"].endswith(".webm")
           and e["data"]["bytes"] > 0, e)
-    check("only-the-video-is-left", len(videos()) == 1 and videos()[0].endswith(".mp4"), videos())
+    check("only-the-video-is-left", len(videos()) == 1 and videos()[0].endswith(".webm"), videos())
     sway = lines("sway.log")
     check("band-shown-then-hidden", [x for x in sway if x.startswith("bar")] == ["bar osyr-rec mode dock", "bar osyr-rec mode invisible"], sway)
     c = (recorder_calls() or [[]])[0]
-    check("recorder-low-cpu", flag(c, "-c") == "libx264" and "preset=ultrafast" in c and flag(c, "-m") == "matroska"
+    check("recorder-low-cpu", flag(c, "-c") == "libvpx" and "deadline=realtime" in c and flag(c, "-m") == "matroska"
           and flag(c, "-r") == str(screen.pick_fps(*screen.cpu())) and not any(x.startswith("--audio") for x in c), c)
     check("recorder-no-area-no-output", "-g" not in c and "-o" not in c, c)
     log = tool_log()
@@ -191,7 +191,7 @@ def main():
     # --- sound and microphone (through PipeWire's pulse) ---
     r, s, e = start_stop("--sound")
     c = recorder_calls()[0]
-    check("system-sound", r["ok"] and "--audio=alsa_output.pci-0000_00_1f.3.analog-stereo.monitor" in c and flag(c, "-C") == "aac", c)
+    check("system-sound", r["ok"] and "--audio=alsa_output.pci-0000_00_1f.3.analog-stereo.monitor" in c and flag(c, "-C") == "libopus", c)
     r, s, e = start_stop("--mic")
     c = recorder_calls()[0]
     check("microphone", r["ok"] and "--audio=alsa_input.pci-0000_00_1f.3.analog-stereo" in c and r["data"]["mic"] is True, c)
@@ -205,8 +205,9 @@ def main():
     c = recorder_calls()[0]
     check("webm", e["ok"] and e["data"]["path"].endswith(".webm") and flag(c, "-c") == "libvpx" and "deadline=realtime" in c
           and flag(c, "-C") == "libopus", (e, c))
-    r, s, e = start_stop(env={"FAKE_NO_X264": "1"})
-    check("no-h264-then-webm", r["ok"] and r["data"]["format"] == "webm" and e["data"]["path"].endswith(".webm"), (r, e))
+    reset()
+    r = osyr("screen", "record", "start", "--format", "mp4")
+    check("mp4-is-not-available", not r["ok"] and r["code"] == "SCREEN_NO_MP4" and "webm" in r["hint"] and not recorder_calls(), r)
     r, s, e = start_stop(env={"FAKE_REMUX_FAILS": "1"})
     check("remux-fails-keeps-the-recording", e["ok"] and e["data"]["path"].endswith(".mkv") and len(videos()) == 1
           and not videos()[0].startswith("."), (e, videos()))
@@ -237,9 +238,9 @@ def main():
         reset()
         out = os.path.join(HOME, "Videos")
         os.makedirs(out)
-        spec = {"format": "mp4", "fps": 10, "threads": 2, "small": True, "limit": 60, "sound": False, "mic": False, "output": None,
+        spec = {"format": "webm", "fps": 10, "threads": 2, "small": True, "limit": 60, "sound": False, "mic": False, "output": None,
                 "geometry": None, "min_free": 1 << 20, "raw": os.path.join(out, ".osyr-screen-t.mkv"),
-                "final": os.path.join(out, "osyr-screen-t.mp4")}
+                "final": os.path.join(out, "osyr-screen-t.webm")}
         spec.update(tweak)
         t0 = time.time()
         p = subprocess.run([os.path.join(LIB, "osyr-screenrec"), json.dumps(spec)], env=ENV, capture_output=True, text=True, timeout=60)

@@ -453,7 +453,7 @@ OSYR (MIT License) is built with Buildroot, llama.cpp and the Qwen3.5 model, whi
 
 ## Screen recording
 
-Ask the assistant ("graba la pantalla", "record the screen") or type `osyr screen record start`. The video is saved in `~/Videos` as `osyr-screen-DATE.mp4` (H.264; `--format webm` for WebM).
+Ask the assistant ("graba la pantalla", "record the screen") or type `osyr screen record start`. The video is saved in `~/Videos` as `osyr-screen-DATE.webm` (WebM, VP8 with Opus sound; there is no mp4).
 
 - `osyr screen record start [--area | --window | --output NAME] [--sound] [--mic] [--max MINUTES]`: the whole screen by default; `--area` lets you draw a part with the mouse, `--window` is the window that has the focus, `--output` one screen (`osyr ui display list`). `--sound` records what the computer plays, `--mic` your microphone (the assistant asks every time before it records your voice). It stops by itself after 30 minutes (`--max`, up to 240) or when the disk is nearly full.
 - `osyr screen record stop`, the key **Super+Alt+R**, or tell the assistant "para de grabar" / "stop recording".
