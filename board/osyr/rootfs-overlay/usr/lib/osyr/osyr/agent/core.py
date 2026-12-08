@@ -35,6 +35,34 @@ MAX_STEPS = 12       # answers of the model within one turn (each may ask for to
 MAX_REPEATS = 2      # the same call with the same result this many times ends the turn
 TOOL_OUTPUT = 4000   # characters of tool output the model sees (~1,000 tokens)
 APP_TIMEOUT = 180    # seconds an application's command may take
+SHRUNK = 600         # characters an earlier result of the turn keeps when the request would not fit
+KEPT_MIN = 300       # and the last ones, cut only as the last resort
+
+
+def clip(text, limit):
+    """A tool's result cut to `limit` characters, saying how much was left out (the model can ask for a
+    part). The fixed line that says the content came from outside (OUTSIDE_NOTE) stays at its end: a cut
+    never takes it away. The head stays, and with it the result's ok and code."""
+    if limit is None or len(text) <= limit:
+        return text
+    note = '"note": ' + json.dumps(OUTSIDE_NOTE) + "}"
+    tail = " … " + note if text.endswith(note) else ""
+    rest = text[:len(text) - len(note)] if tail else text
+    keep = max(0, limit - len(tail) - len(f" [cut: {len(rest)} more chars; ask for a part]"))
+    return rest[:keep] + f" [cut: {len(rest) - keep} more chars; ask for a part]" + tail
+
+
+def compact_tool(t):
+    """A tool's definition in fewer tokens, for a request that would not fit: its description's first
+    sentence and its parameters without their descriptions (names, types and choices stay). What keeps
+    the person safe is in the code (confirmations, the outside mark), never in these words."""
+    f = t["function"]
+    first = re.split(r"(?<=[.!?])\s", f.get("description") or "", maxsplit=1)[0][:160]
+    params = f.get("parameters") or {}
+    props = {k: {x: y for x, y in v.items() if x != "description"} if isinstance(v, dict) else v
+             for k, v in (params.get("properties") or {}).items()}
+    return {"type": t.get("type", "function"),
+            "function": {**f, "description": first, "parameters": {**params, "properties": props}}}
 
 
 def remember_tool(with_apps):
@@ -66,22 +94,34 @@ class Context:
         self.agent = agent
         self.n_ctx = aiconf.context_of(provider)
         self.chars_per_token = 3.0  # adjusted with what the server measures
-        self.tools_tokens = len(json.dumps(agent.tools)) // 3
+        self.tools_chars = len(json.dumps(agent.tools))  # the tools of the last request (opened applications too)
+        self.measured = False  # chars_per_token measured by the server (until then, a guess: fit() waits)
 
     def reply_tokens(self):
         return min(self.agent.max_reply, self.n_ctx // 4)  # in small contexts, a smaller reserve
 
-    def budget(self):
-        return min(int(self.n_ctx * self.agent.history_share), self.n_ctx - self.reply_tokens()) - self.tools_tokens
+    def budget(self, tools=None):
+        """Tokens the conversation may take, besides the tools (by default, those of the last request)."""
+        chars = self.tools_chars if tools is None else len(json.dumps(tools))
+        return (min(int(self.n_ctx * self.agent.history_share), self.n_ctx - self.reply_tokens())
+                - int(chars / self.chars_per_token))
 
-    def estimate(self, messages):
+    def limit(self):
+        """The most one request may take: the whole context but room for a call or a short answer
+        (the server rejects a request only when it alone fills the context; the 4B's run na1, 8 Dec)."""
+        return self.n_ctx - min(self.reply_tokens(), max(512, self.n_ctx // 16))
+
+    def estimate(self, messages, tools=None):
         chars = sum(msg_chars(m) for m in messages) + len(self.agent.digest["text"])  # (the note outgoing() adds)
+        if tools is not None:
+            chars += len(json.dumps(tools))
         return int(chars / self.chars_per_token) + 8 * len(messages)
 
     def calibrate(self, messages, prompt_tokens):
-        chars = sum(msg_chars(m) for m in messages) + len(json.dumps(self.agent.tools))
+        chars = sum(msg_chars(m) for m in messages) + self.tools_chars
         if prompt_tokens and chars > 200:
             self.chars_per_token = max(1.5, min(6.0, chars / prompt_tokens))
+            self.measured = True
 
     def trim(self, messages, force=False):
         """Drops the oldest whole turns (question, tool calls and answer),
@@ -214,10 +254,16 @@ class Agent:
         tools = self.tools
         opened = getattr(sess, "open_apps", None)
         if opened:
+            compact = getattr(sess, "compact", False)  # (set by fit(): the request would not fit)
             tools = []
             for t in self.tools:
                 app = self.apps.stubs.get(t["function"]["name"])
-                tools.extend(self.apps.groups[app] if app in opened else [t])
+                if app not in opened:
+                    tools.append(t)
+                elif compact:
+                    tools.extend(compact_tool(d) for d in self.apps.groups[app])
+                else:
+                    tools.extend(self.apps.groups[app])
         return self.offered(tools, local, sess)
 
     # --- The note about the last conversation -------------------------------------------
@@ -387,6 +433,7 @@ class Agent:
             body["stream_options"] = {"include_usage": True}
         if sess.tools:
             body["tools"] = self.tools_now(sess.provider["local"], sess)
+        sess.ctx.tools_chars = len(json.dumps(body.get("tools") or []))  # (what calibrate() counts)
         if self.temperature is not None:
             body["temperature"] = self.temperature
         p = sess.provider
@@ -413,7 +460,9 @@ class Agent:
         come, and its blocks are left in sess.claude_blocks for _turn to keep on the message."""
         p = sess.provider
         D, R = self.ui.DIM, self.ui.RESET
-        b = claude.body(self.outgoing(messages, sess), p, self.tools_now(p["local"], sess) if sess.tools else None)
+        tools = self.tools_now(p["local"], sess) if sess.tools else None
+        sess.ctx.tools_chars = len(json.dumps(tools or []))  # (what calibrate() counts)
+        b = claude.body(self.outgoing(messages, sess), p, tools)
 
         def waiting(err, wait):
             self.trace("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
@@ -873,14 +922,9 @@ class Agent:
         res = sealed(res)
         came = getattr(sess, "from_app", None)
         if not (came and isinstance(res, dict) and falken_outside(*came)):
-            out = json.dumps(res, ensure_ascii=False)
-            return out if limit is None else out[:limit]
+            return clip(json.dumps(res, ensure_ascii=False), limit)
         sess.tainted = True
-        out = json.dumps({**res, "note": OUTSIDE_NOTE}, ensure_ascii=False)
-        if limit is None or len(out) <= limit:
-            return out
-        tail = ' … "note": ' + json.dumps(OUTSIDE_NOTE) + "}"
-        return json.dumps(res, ensure_ascii=False)[:limit - len(tail)] + tail
+        return clip(json.dumps({**res, "note": OUTSIDE_NOTE}, ensure_ascii=False), limit)
 
     def handed(self, name, text, sess):
         """A handler's own text for the model, through the same door as every result: sealed (a
@@ -896,7 +940,7 @@ class Agent:
         # (cut JSON: a quote inside one of its texts is escaped, so these are its own keys, never a text's)
         if res is None and ('"code": "CONFIRM_REQUIRED"' in text or '"confirm": "' in text):
             return self.to_model({"code": "CONFIRM_REQUIRED"}, sess)
-        return text if name in self.uncut else text[:self.tool_output]
+        return text if name in self.uncut else clip(text, self.tool_output)
 
     def run_tool(self, call, sess):
         """One tool call. A "no" is final for the rest of the turn: the same call is not
@@ -996,6 +1040,7 @@ class Agent:
         sess.refused = set()  # what the person said no to in this turn
         sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
+        sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
         sess.tainted = bool(heard)
@@ -1027,6 +1072,25 @@ class Agent:
             start -= before - len(messages)
             return dropped
 
+        refits = 0
+
+        def room(told=None, refused=False):
+            # The next request made to fit (fit()); after the server refused one as too long, measured
+            # again with what it counted (or, when it said no number, as if tokens were 15% smaller)
+            nonlocal start, refits
+            if refused:
+                if refits >= 2 or not hasattr(sess.ctx, "limit"):
+                    return False
+                refits += 1
+                if not told:
+                    sess.ctx.chars_per_token *= 0.85
+            start, done = self.fit(messages, start, sess, told, refused)
+            if done:
+                steps = list(dict.fromkeys(done))
+                self.ui.say(f"{D}[to make room: {', '.join(steps)}]{R}")
+                self.trace("fit", steps=steps)
+            return bool(done)
+
         if trim():
             self.ui.say(f"{D}[older messages forgotten to make room]{R}")
             claude.strip_thinking(messages)  # Claude's reasoning was tied to the turns now forgotten
@@ -1053,6 +1117,7 @@ class Agent:
                                  "above were done.)", "provider": sess.provider["name"]})
                 self.ui.say(f"{D}[interrupted: you spoke]{R}")
                 break
+            room()
             self.voice("request_starts")  # (a request tried again starts with no half sentence of the one before)
             try:
                 sess.wait_warm()  # so they do not compete for the server's single slot
@@ -1075,6 +1140,8 @@ class Agent:
                     stripped = True
                     self.ui.say(f"{D}[earlier reasoning left out: the conversation changed]{R}")
                     continue
+                if e.too_long and room(refused=True):
+                    continue
                 if e.too_long and trim(force=True):
                     claude.strip_thinking(messages)
                     self.ui.say(f"{D}[older messages forgotten to make room]{R}")
@@ -1091,7 +1158,11 @@ class Agent:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
                     continue
-                if e.code == 400 and ("context" in body or "exceed" in body) and trim(force=True):
+                too_long = e.code == 400 and ("context" in body or "exceed" in body)
+                counted = re.search(r"request \((\d+) tokens\)", body) if too_long else None
+                if too_long and room(int(counted.group(1)) if counted else None, refused=True):
+                    continue
+                if too_long and trim(force=True):
                     self.ui.say(f"{D}[older messages forgotten to make room]{R}")
                     continue
                 if self.kept_after_tools(messages, start, e):
@@ -1138,6 +1209,85 @@ class Agent:
             self.trace("stopped", why="steps")
         self.answered(answer, spoken_lang, sess)
         self.save(messages)
+
+    def fit(self, messages, start, sess, told=None, refused=False):
+        """Makes the turn's next request fit in the context (run na1, 8 Dec: the 4B with 8,192 tokens
+        ended 125 turns in ERROR, a single turn over the context once two or three applications were
+        open). Least harm first, and only while the request does not fit: older turns forgotten;
+        applications opened but not used in this turn closed (their use_ tool comes back); the open
+        applications' tools described in fewer words; this turn's earlier results cut to SHRUNK; and,
+        last, its latest results cut to what fits (never under KEPT_MIN). Every cut says so ("[cut: N
+        more chars; ask for a part]"), keeps the result's head (its ok and code) and the fixed line of
+        outside content; confirmations never reach the messages (sealed) and the taint is the
+        session's, so nothing a rule needs is lost. told: the tokens the server counted for the
+        request it refused, to measure again; refused: the server refused the last one as too long.
+        A result is cut only when the cuts can make the request fit. Returns (start, what was done)."""
+        ctx = sess.ctx
+        if not hasattr(ctx, "limit"):  # (a stand-in context: nothing to measure)
+            return start, []
+        local, done = sess.provider["local"], []
+        if told:
+            chars = sum(msg_chars(m) for m in messages) + len(self.digest["text"]) + ctx.tools_chars
+            ctx.chars_per_token = max(1.0, min(6.0, chars / max(1, told - 8 * len(messages))))
+            ctx.measured = True
+        if not (ctx.measured or refused):  # (a guess of the tokens would cut what fits)
+            return start, done
+
+        def excess():
+            return ctx.estimate(messages, self.tools_now(local, sess) if sess.tools else []) - ctx.limit()
+
+        if excess() <= 0:
+            return start, done
+        while excess() > 0:  # (the oldest whole turn first, as Context.trim)
+            users = [i for i, m in enumerate(messages[:start]) if m["role"] == "user"]
+            if not users:
+                break
+            end = users[1] if len(users) > 1 else start
+            del messages[users[0]:end]
+            start -= end - users[0]
+            if not done:
+                done.append("older messages forgotten")
+        if done:
+            claude.strip_thinking(messages)
+        this_turn = messages[start:]
+        if excess() > 0 and getattr(sess, "open_apps", None):
+            calls = [c["function"]["name"] for m in this_turn for c in m.get("tool_calls") or []
+                     if isinstance(c, dict) and isinstance(c.get("function"), dict)]
+            used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
+            last = next((m for m in reversed(this_turn) if m["role"] == "assistant"), {})
+            just = {self.apps.stubs[c["function"]["name"]] for c in last.get("tool_calls") or []
+                    if c["function"]["name"] in self.apps.stubs}
+            for app in sorted(sess.open_apps - used - just - self.apps.apps_named(messages[start].get("content"))):
+                sess.open_apps.discard(app)
+                done.append("closed " + app)
+                if excess() <= 0:
+                    break
+        if excess() > 0 and getattr(sess, "open_apps", None) and not getattr(sess, "compact", False):
+            sess.compact = True
+            done.append("shorter tool descriptions")
+        answers = [i for i in range(start, len(messages)) if messages[i]["role"] == "assistant"]
+        latest = answers[-1] if answers else len(messages)
+        saved = sum(max(0, len(messages[i].get("content") or "") - (SHRUNK if i < latest else KEPT_MIN))
+                    for i in range(start, len(messages)) if messages[i]["role"] == "tool")
+        if excess() > saved / ctx.chars_per_token:  # (cutting would lose the results and still not fit)
+            return start, done
+        for i in range(start, latest):
+            m = messages[i]
+            if excess() <= 0:
+                break
+            if m["role"] == "tool" and len(m.get("content") or "") > SHRUNK:
+                m["content"] = clip(m["content"], SHRUNK)
+                done.append("earlier result cut")
+        for i in sorted(range(latest, len(messages)), key=lambda k: -len(messages[k].get("content") or "")):
+            m, over = messages[i], excess()
+            if over <= 0:
+                break
+            text = m.get("content") or ""
+            keep = max(KEPT_MIN, len(text) - int(over * ctx.chars_per_token) - 100)
+            if m["role"] == "tool" and keep < len(text):
+                m["content"] = clip(text, keep)
+                done.append("last result cut")
+        return start, done
 
     def kept_after_tools(self, messages, start, error):
         """A request refused after tool results (llama.cpp's or another server's HTTP error, Claude's

@@ -294,6 +294,129 @@ def voice_cases(check, agent, apps, play, tool, remote):
     results, ui, messages, _ = play([("", [tool("notes_list")]), ("", [tool("notes_list")]), ("Done.", [])], ui=ui)
     check("core-spoken-over-tools", len(results) == 1 and "interrupted me" in messages[-1]["content"]
           and ui.voice.count("request") == 1, (results, messages[-1], ui.voice))
+    fit_cases(check, agent)
+
+
+def fit_cases(check, agent):
+    """One turn too big for the context (run na1, 8 Dec 2026: the 4B with 8,192 tokens ended 125 turns in
+    ERROR once two or three applications were open, the turn alone over the context)."""
+    import io
+    import urllib.error
+    note = '"note": ' + json.dumps(agent.OUTSIDE_NOTE) + "}"
+    # A cut says how much it left out, keeps the head (ok, code) and the outside note at the end
+    long = json.dumps({"ok": True, "code": "OK", "data": {"text": "x" * 5000}, "note": agent.OUTSIDE_NOTE})
+    cut = agent.core.clip(long, 600)
+    check("fit-clip-marks", len(cut) <= 600 and cut.startswith('{"ok": true, "code": "OK"')
+          and "[cut: " in cut and "more chars; ask for a part]" in cut and cut.endswith(note), cut[-160:])
+    check("fit-clip-short-untouched", agent.core.clip('{"ok": true}', 600) == '{"ok": true}')
+    # The compact form of a tool keeps its name, parameters, types and choices
+    t = {"type": "function", "function": {"name": "x_y", "description": "Does y. Then more words here.", "parameters": {
+        "type": "object", "required": ["a"], "properties": {"a": {"type": "string", "description": "long words",
+                                                                  "enum": ["p", "q"]}}}}}
+    c = agent.core.compact_tool(t)["function"]
+    check("fit-compact-tool", c["name"] == "x_y" and c["description"] == "Does y." and c["parameters"]["required"] == ["a"]
+          and c["parameters"]["properties"]["a"] == {"type": "string", "enum": ["p", "q"]}
+          and t["function"]["parameters"]["properties"]["a"].get("description") == "long words", c)
+
+    named = agent.Applications("named")
+    me = agent.Agent(FakeUI(), named, system="s" * 3000, tools=named.definitions)
+
+    def setup(n_ctx, measured=True):
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        sess.ctx.n_ctx, sess.ctx.chars_per_token, sess.ctx.measured = n_ctx, 4.0, measured
+        sess.open_apps = {"notes", "documents", "music"}
+        sess.compact = False
+        big = json.dumps({"ok": True, "code": "OK", "data": {"text": "n" * 3800}, "note": agent.OUTSIDE_NOTE})
+        messages = [{"role": "system", "content": "s" * 3000},
+                    {"role": "user", "content": "old question"}, {"role": "assistant", "content": "old answer"},
+                    {"role": "user", "content": "From the note about Rome, make me a document."},
+                    {"role": "assistant", "content": "", "tool_calls": [
+                        {"id": "1", "type": "function", "function": {"name": "notes_get", "arguments": "{}"}}]},
+                    {"role": "tool", "tool_call_id": "1", "content": big, "falken": "notes"},
+                    {"role": "assistant", "content": "", "tool_calls": [
+                        {"id": "2", "type": "function", "function": {"name": "notes_get", "arguments": '{"n": 2}'}}]},
+                    {"role": "tool", "tool_call_id": "2", "content": big, "falken": "notes"}]
+        return sess, messages
+
+    def size(sess, messages):
+        return sess.ctx.estimate(messages, me.tools_now(True, sess))
+
+    # Room enough: nothing changes
+    sess, messages = setup(10 ** 6)
+    before = json.dumps(messages)
+    start, done = me.fit(messages, 3, sess)
+    check("fit-nothing-when-it-fits", done == [] and start == 3 and json.dumps(messages) == before, done)
+    # Not measured yet (the first request): a guess never cuts
+    full = size(*setup(10 ** 6))
+    sess, messages = setup(full - 500, measured=False)
+    check("fit-waits-for-a-measure", me.fit(messages, 3, sess) == (3, []))
+    # A little over: the older turn goes first, and nothing of this turn is touched
+    sess, messages = setup(full + 512 - 20)
+    start, done = me.fit(messages, 3, sess)
+    check("fit-older-turn-first", done == ["older messages forgotten"] and start == 1
+          and messages[1]["content"].startswith("From the note") and len(messages) == 6 and sess.open_apps ==
+          {"notes", "documents", "music"} and not sess.compact, (done, start, [m["role"] for m in messages]))
+    # More over: music (open, not used in this turn, not named) is closed; notes (used) and documents (named) stay
+    tools_all = len(json.dumps(me.tools_now(True, sess)))
+    sess, messages = setup(full + 512 - 300 - tools_all // 4 // 10)
+    start, done = me.fit(messages, 3, sess)
+    check("fit-closes-unused-app", "closed music" in done and sess.open_apps == {"notes", "documents"}
+          and "use_music" in [t["function"]["name"] for t in me.tools_now(True, sess)], (done, sess.open_apps))
+    # Much more: tools in fewer words, then the earlier result cut, the latest kept whole when that is enough
+    sess, messages = setup(1)
+    sess.open_apps, sess.compact = {"notes", "documents"}, True
+    least = size(sess, messages[:1] + messages[3:])  # (the older turn forgotten, music closed, tools compact)
+    sess, messages = setup(1)
+    sess.ctx.n_ctx = least - 600 + 512
+    plain = len(json.dumps(me.tools_now(True, sess)))
+    start, done = me.fit(messages, 3, sess)
+    tool_msgs = [m for m in messages if m["role"] == "tool"]
+    check("fit-compact-then-earlier-result", sess.compact and len(json.dumps(me.tools_now(True, sess))) < plain
+          and "earlier result cut" in done and "last result cut" not in done
+          and len(tool_msgs[0]["content"]) <= agent.core.SHRUNK and tool_msgs[0]["content"].endswith(note)
+          and "[cut: " in tool_msgs[0]["content"] and tool_msgs[0]["falken"] == "notes"
+          and len(tool_msgs[1]["content"]) > 3800, (done, [len(m["content"]) for m in tool_msgs]))
+    check("fit-fits", size(sess, messages) <= sess.ctx.limit(), (size(sess, messages), sess.ctx.limit()))
+    # As a last resort the latest result is cut to what fits, its outside note kept
+    sess, messages = setup(1)
+    sess.ctx.n_ctx = least - 1500 + 512
+    start, done = me.fit(messages, 3, sess)
+    last = [m for m in messages if m["role"] == "tool"][-1]["content"]
+    check("fit-last-result-cut", "last result cut" in done and agent.core.KEPT_MIN <= len(last) < 3800
+          and last.endswith(note) and last.startswith('{"ok": true, "code": "OK"')
+          and size(sess, messages) <= sess.ctx.limit(), (done, len(last)))
+    # Cutting that could not make it fit is not done: the results stay whole
+    sess, messages = setup(1000)
+    start, done = me.fit(messages, 3, sess)
+    check("fit-no-useless-cut", not any("result" in d for d in done)
+          and all(len(m["content"]) > 3800 for m in messages if m["role"] == "tool"), done)
+
+    # A turn the server refuses as too long ("request (N tokens) exceeds the available context size"):
+    # measured with its count, made to fit and sent again, instead of ending in ERROR
+    ui = FakeUI()
+    me = agent.Agent(ui, named, system="s" * 3000, tools=named.definitions,
+                     handlers={"big": lambda args, s: {"ok": True, "code": "OK", "data": {"text": "z" * 3900}}})
+    sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+    sess.ctx.n_ctx = 4000
+    replies = []
+
+    def complete(messages, s):
+        replies.append(json.dumps(messages))
+        if len(replies) == 1:
+            return "", [{"id": "a", "name": "big", "arguments": "{}"}]
+        if len(replies) == 2:
+            raise urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(
+                b'{"error": {"message": "request (4000 tokens) exceeds the available context size (4000 tokens)"}}'))
+        return "Done.", []
+    me.complete = complete
+    me.tools_now = lambda local=True, s=None: [{"type": "function", "function": {"name": "pad", "description": "d" * 6000}}]
+    sess.ctx.tools_chars = 6000
+    messages = [{"role": "system", "content": "s" * 3000}]
+    me.turn(messages, sess, "show the big thing")
+    result = next(m["content"] for m in messages if m["role"] == "tool")
+    check("fit-refused-sent-again", len(replies) == 3 and messages[-1]["content"] == "Done." and "[cut: " in result
+          and not any(line.startswith("\nERROR") for line in ui.lines)
+          and any("to make room" in line for line in ui.lines) and sess.ctx.measured, (len(replies), ui.lines[-4:]))
 
 
 # --- The same as before (AGENT_BASELINE) ---------------------------------------------------------
