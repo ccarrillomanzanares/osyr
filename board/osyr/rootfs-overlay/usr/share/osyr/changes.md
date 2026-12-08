@@ -3,6 +3,7 @@
 
 ## v0.45.0 — 2026-12-08
 ### changes
+- New News application: choose your own sources from a catalogue of about 140 newspapers and blogs from many countries (or add any site), and ask for "the news" to get a short spoken-style briefing, with its own Technology and AI section. It can prepare the briefing every morning at the time you choose (ready when you sit down, even if the computer was asleep) and warn you when something comes out about a topic you follow. Stories open in the browser; paywalls are respected.
 - New Diagrams application: ask for a flowchart, an org chart, a mind map, a timeline, a system infrastructure diagram (servers, databases, firewalls, networks and zones, with protocols and ports), a C4 diagram (context, containers, components) or a UML diagram (classes, sequence, use cases, states, activity, components and deployment). The assistant lays it out, shows it and exports it to PDF, PNG or SVG. Files are saved in draw.io format, so draw.io opens them.
 - Photo editing by asking: crop, straighten, rotate, more light or contrast, black and white, sepia, blur a part, add a caption, make it smaller to send, change the format, remove the location. The original is never changed and every step can be undone.
 - Presentations are shown as real slides on the screen (arrow keys to move), a sheet's chart can be put on a slide, and PDFs of presentations and sheets are made without LibreOffice.
