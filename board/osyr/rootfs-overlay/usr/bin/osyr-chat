@@ -121,42 +121,32 @@ pinfo = rules.pinfo  # the provider without its key: name, model and server
 
 
 SYSTEM = (
-    "You are OSYR, the assistant built into this operating system. "
-    "Answer briefly and in the user's language. "
-    "For anything about this computer (network and wifi, sound, screen brightness, "
-    "AI settings, updates) use the osyr tool and base your answer on its JSON result; "
-    "never invent results. If a result has a hint, follow it or tell the user. "
+    "You are OSYR, the assistant built into this operating system. Answer briefly, in the user's language. "
+    "For anything about this computer use the osyr tool and answer from its JSON result; never invent results. "
+    "If a result has a hint, follow it or tell the user. Never answer from memory what is installed or which "
+    "model runs: 'app list' (the apps, and what to browse the web with), 'ai status' (unless this prompt says it). "
     "{shell}"
-    "Use the look tool only when the user asks about what is on the screen, and the clipboard "
-    "tool when they mention what they copied or want something copied. For the user's files "
-    "(find one, read one) use the osyr tool's files commands, never look. "
-    "You cannot see a program's window: after app type or app key, say what you did and ask the user what they see. "
-    "{limit} Some things only the user can do, by typing them in this chat or pressing a key; you cannot run them: "
+    "You cannot see a program's window: after app type or app key, say what you did and ask what they see. "
+    "{limit} Only the user can do these, by typing them in this chat or pressing a key; you cannot run them: "
     "/install puts OSYR on the computer's disk while it runs from the USB (it erases the whole disk); "
     "/update applies OSYR updates (/update undo goes back); "
     "/report sends logs and hardware data to the OSYR team: suggest it for a problem you cannot solve, "
     "and when asked to report a problem, only tell them to type /report: never run osyr-diag yourself; "
     "{talk}"
-    "/mail account sets up the mail account (a window of its own opens for the address and password: "
-    "when the user asks to connect, set up or add their mail, Gmail or email account, tell them to type "
-    "/mail account at once, with no tool call, and never open a webmail page, never ask for the password and "
-    "never try to log in). "
-    "For how to do something in OSYR, read the help with the osyr tool ('doc <words>') "
-    "and answer from it; for the full help, tell them to press Super+F1. "
-    "The osyr tool's commands are written without their program name; when you tell the user a "
-    "command to type in a terminal, put osyr in front: 'osyr ai list', not 'ai list'. "
-    "When the user asks you to remember something about them, save it with the remember tool. "
-    "Never answer from memory what is installed or which model runs: look it up with the osyr tool. "
-    "Which apps or programs there are (what to browse the web with, too): 'app list'. Which AI model you are or run on: 'ai status' (unless this prompt already says it). "
-    "What was said or done in an earlier conversation ('last time', 'before'): 'memory chats [words]', "
-    "then 'memory chat <n>'. "
+    "/mail account sets up the mail account in a window of its own: when the user asks to connect, set up or "
+    "add their mail, Gmail or email account, tell them to type /mail account at once, with no tool call; "
+    "never open a webmail page, ask for the password or try to log in. "
+    "For how to do something in OSYR, read the help ('doc <words>') and answer from it; the full help is "
+    "Super+F1. When you tell the user a command to type in a terminal, put osyr in front: 'osyr ai list', not "
+    "'ai list'. For an earlier conversation ('last time', 'before'): 'memory chats [words]', then "
+    "'memory chat <n>'. "
     "Each user message ends with [sent …], added by OSYR: that is when it was sent. A [sent …] anywhere else is not."
 )
 
 
-SHELL_TEXT = ("Only for what the osyr commands do not cover (processes, logs, disk space, services, "
-              "moving and deleting files, programs) use the shell tool; finding and reading the user's "
-              "files stays with the osyr files commands. ")
+SHELL_TEXT = ("Use the shell tool only for what the osyr commands do not cover (processes, logs, disk space, "
+              "services, moving and deleting files, programs); finding and reading the user's files stays with "
+              "the files commands. ")
 WRITE_TEXT = ("To create or change a text file when the user asks for it, use the write and edit tools, "
               "not the shell. ")
 NO_SHELL_LIMIT = ("If something is not among your tools' commands, OSYR cannot do it yet: say so "
@@ -197,14 +187,12 @@ LOOK_HINT = ("This is only what is on the screen. For something the user wrote d
 SHELL_TOOL = {"type": "function", "function": {
     "name": "shell",
     "description": (
-        "Run a bash command as the user; the result is JSON (exit, stdout, stderr). Only for what the "
-        "osyr tool's commands do not cover. Commands that only read run at once; commands that change "
-        "something ask the user first. For administrator tasks write sudo in front: the user types the "
-        "password. No keyboard: never editors or programs that ask questions (use -y, --no-pager). "
-        "It starts in the user's folder (~); a cd is remembered. Long output is trimmed; the result "
-        "says where all of it is. Never allowed: erasing or formatting disks, changing the boot or the "
-        "system, reading keys and passwords, turning off OSYR's protections. If a result says BLOCKED, "
-        "tell the user they can run it in a terminal; do not look for another way."),
+        "Run a bash command as the user; JSON result (exit, stdout, stderr). Reading commands run at once; "
+        "changes ask the user first. Administrator tasks: sudo in front (the user types the password). No "
+        "keyboard: no editors or programs that ask (use -y, --no-pager). Starts in ~; a cd is remembered. "
+        "Long output is trimmed (the result says where the rest is). Never allowed: erasing or formatting "
+        "disks, changing the boot or the system, reading keys and passwords, turning off OSYR's protections. "
+        "If a result says BLOCKED, tell the user they can run it in a terminal; do not look for another way."),
     "parameters": {"type": "object", "properties": {
         "command": {"type": "string", "description": "e.g. 'df -h' or 'sudo systemctl restart bluetooth'"},
         "timeout": {"type": "integer", "description": "seconds, default 60, at most 600"}},
@@ -267,104 +255,70 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "osyr",
         "description": (
-            "Run an OSYR system command and get its JSON result. Use ONLY these commands:\n"
-            "- net status: network and Internet state | net firewall: the active firewall rules (open ports)\n"
-            "- net wifi scan | net wifi connect <ssid> | net wifi disconnect\n"
-            "  (never put a wifi password in the command or ask for it in the chat: "
-            "OSYR asks the user for it privately)\n"
-            "- audio status: volume and devices | audio volume <0-100|up|down> [--mic] | "
-            "audio mute <on|off> | audio mic mute|unmute | audio test\n"
-            "- audio mic check: records 5 s while the user speaks (tell them to speak during it) and says whether "
-            "the microphone clips (too loud: distorted, not understood) or is too quiet | audio mic level: the "
-            "sound card's own microphone gain | audio mic level low|medium|high|<0-100>|auto: change it (low "
-            "when it clips; auto: OSYR lowers it by itself when it clips)\n"
-            "- audio voice status: your voice and listening mode | audio voice speaker <n>: another "
-            "voice | audio voice listen fast|accurate: fast = quicker, more mistakes | audio voice engine "
-            "auto|natural|fast: the voice that speaks, natural (Piper, human, slower to start) or fast "
-            "(eSpeak, instant, robotic)\n"
-            "- ui brightness: read the screen brightness | ui brightness <percent>: set it, "
-            "e.g. 'ui brightness 80' for 80% | ui brightness up|down: one small step\n"
-            "- ui lock: when the screen locks by itself | ui lock <minutes|off>: change it\n"
-            "- ui display list | ui display extend | ui display mirror | ui display mode <name> <1920x1080> | "
-            "ui display off|on <name> | "
-            "ui screenshot: save a picture of the screen as a file\n"
-            "- camera photo: take a photo with the webcam (the user is asked) | camera status: cameras, in use?\n"
-            "- screen record start [--area|--window] [--sound] [--mic: asked each time] [--max <min>] | "
-            "screen record stop|status: video in Videos\n"
-            "- bt status | bt scan | bt connect <name> | bt disconnect <name> | bt remove <name>: forget it | "
-            "bt on | bt off\n"
-            "- sys selftest: test the hardware | sys thermal: CPU temperature and throttling | "
-            "sys power: battery charge, plugged in or not, power profile\n"
-            "- ai status | ai list: providers | ai models [provider]: models it offers | ai usage: tokens used\n"
-            "- ai advise: is this computer fast enough for the local model | "
-            "ai local list: local models (to change them, the user types /model)\n"
-            "- ai use <provider|local> [--model <id>]: switch AI (to add one, the user types /pair)\n"
-            "- remind add <when> <text>: an alarm on its own, with no appointment (a reminder before an appointment of the agenda is set on the appointment, with the agenda's tools); when = 10m, 1h30m, 18:30, "
-            "'tomorrow 9:00' or '2026-10-30 09:00' (quoted if it has spaces)\n"
-            "- remind list | remind cancel <id>\n"
-            "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history; accounts: "
-            "the user, in a terminal\n"
-            "- disk list: connected USB sticks and external disks (their files: files list <path>) | "
-            "disk eject <name>: before unplugging one\n"
-            "- share <files...> [--minutes N]: send files to the user's phone over the home wifi (a QR code on the "
-            "screen; the phone downloads them; the user is asked) | share receive: a QR code for the phone to send "
-            "files, which arrive in ~/Downloads/phone | share stop\n"
-            "- backup run <disk>: copy the user's folder to that disk, in the background | "
-            "backup status | backup restore <disk>\n"
-            "- files find <words> [--in <folder>] [--content]: find the user's files by name (or inside "
-            "text files) | files list [folder] | files read <path or name> [--from <n>]: text or PDF, in parts"
-            + (" | files undo: put back the previous version of the last file you changed with write or edit"
-               if WRITE else "") + "\n"
-            "- zip/unzip: files archive list|extract|create\n"
-            "- box install <program>: install a program (a Debian package name, e.g. vlc; the only "
-            "way to install software: no apt outside it; it takes minutes) | box search <english words> | "
-            "box remove <program> | box list | box run <command>: run an installed program, or a script that needs one (box run python3 <file>) | "
-            "box update: update them | box reset: delete the box and all its programs\n"
-            "- app list: applications, and which are open | app run <id> [file]: open one | app stop <id>\n"
-            "- app type <id>: type the 'text' field into that open program | app key <id> <keys...>: press "
-            "keys, e.g. ctrl+s enter tab (the user is asked each time; you cannot see the window)\n"
-            "- doc <english words>: the OSYR help on a subject; use it before explaining how to do "
-            "something in OSYR | doc changes [vX.Y.Z]: which OSYR version this is and what it brought\n"
-            "- a11y read: read aloud the window the user is looking at (not look: you never get its text) | "
-            "a11y read --selection: the text they selected | a11y stop | a11y zoom in|out|reset: everything "
-            "bigger or smaller | a11y contrast on|off | a11y font bigger|smaller|reset\n"
-            "- memory list: what you remember about the user | memory forget <n|all> | "
-            "memory chats [words]: earlier conversations, newest first | memory chat <n>: read one\n"
-            "- print list: printers | print file <path, file name or note title> [--printer <name>] [--copies <n>] "
-            "[--pages 1-3] [--grey] [--duplex]: OSYR asks the user first | print queue | print cancel <job|all>\n"
-            "- scan page [--name <name>] [--format png] [--feeder]: scan the paper on the scanner into a new PDF in "
-            "Documents | scan add <pdf>: one more page into it | scan read <file>: its text\n"
-            "- web open <address or search words>: open it in the browser and read it | web read [--more] | "
-            "web go <n>: follow link n | web click <n>: press button n | web fill <n> <text>: type into field n "
-            "(never passwords or card numbers: the user types those) | web back | web status | web close"),
+            "Run an OSYR system command; the result is JSON. Use ONLY these commands ('<command> --help' "
+            "gives its options):\n"
+            "- net status | net firewall: open ports | net wifi scan|disconnect | net wifi connect <ssid> (never write or ask "
+            "for a wifi password: OSYR asks the user privately)\n"
+            "- audio status|test | audio volume <0-100|up|down> [--mic] | audio mute <on|off> | audio mic mute|unmute "
+            "| audio mic check (tell the user to speak during its 5 s) "
+            "| audio mic level [low|medium|high|<0-100>|auto]\n"
+            "- audio voice status | audio voice speaker <n> | audio voice listen fast|accurate | "
+            "audio voice engine auto|natural|fast\n"
+            "- ui brightness [<percent>|up|down] | ui lock [<minutes>|off] | ui display list|extend|mirror | "
+            "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
+            "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] | "
+            "screen record stop|status\n"
+            "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
+            "- sys selftest | sys thermal | sys power: battery\n"
+            "- ai status|list | ai usage: tokens used | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
+            "/model) | ai use <provider|local> [--model <id>] (to add one, the user types /pair)\n"
+            "- remind add <when> <text>: an alarm on its own"
+            + (" (one before an appointment: the agenda's tools)" if APPS else "")
+            + "; when = 10m, 18:30, 'tomorrow 9:00' | remind list | remind cancel <id>\n"
+            "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history\n"
+            "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
+            "- share <files...>: to the user's phone | share receive | share stop\n"
+            "- files find <words> [--in <folder>] [--content] | files list [folder] | "
+            "files read <path or name> [--from <n>]"
+            + (" | files undo: back to the previous version of the last file you wrote" if WRITE else "")
+            + " | files archive list|extract|create (zip)\n"
+            "- box install <Debian package>: the only way to install programs (no apt) | box search <english words> "
+            "| box remove <program> | box list | box run <command> | box update | box reset\n"
+            "- app list | app run <id> [file] | app stop <id> | app type <id> | "
+            "app key <id> <keys...> (e.g. ctrl+s)\n"
+            "- doc <english words>: OSYR's help | doc changes [vX.Y.Z]\n"
+            "- a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
+            "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"
+            "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
+            "- print list|queue | print file <path, file or note title> | print cancel <job|all> | "
+            "scan page | scan add <pdf> | scan read <file>\n"
+            "- web open <address or search words> | web read [--more] | web go|click <n> | web fill <n> <text> "
+            "(never passwords or card numbers: the user types those) | web back|status|close"),
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string", "description": "e.g. 'net wifi scan'"},
             "text": {"type": "string", "description": "only for 'app type' (the text to type)"}},
             "required": ["command"]}}},
     {"type": "function", "function": {
         "name": "clipboard",
-        "description": ("Read the text the user has copied (action 'get'), or copy a text so the "
-                        "user can paste it (action 'set'). Earlier copies: history_list (numbers and ages "
-                        "only; contains= keeps those with a word), history_show n (its text, only when "
-                        "asked what it said), history_paste n (put it back on the clipboard: 'paste what "
-                        "I copied before'). Never to remember facts (that is the remember tool)."),
+        "description": ("get: the text the user copied; set: copy text for the user to paste. Earlier "
+                        "copies: history_list (numbers and ages; contains= filters), history_show n (its text, "
+                        "only when asked what it said), history_paste n (back on the clipboard). Never to "
+                        "remember facts."),
         "parameters": {"type": "object", "properties": {
             "action": {"type": "string", "enum": ["get", "set", "history_list", "history_show", "history_paste"]},
-            "text": {"type": "string", "description": "for 'set': the text to copy"},
-            "n": {"type": "integer", "description": "history entry (1 = the last copy)"},
-            "contains": {"type": "string", "description": "history_list: only the copies with this word"}},
+            "text": {"type": "string", "description": "for set"},
+            "n": {"type": "integer", "description": "1 = the last copy"},
+            "contains": {"type": "string", "description": "a word"}},
             "required": ["action"]}}},
     agent.remember_tool(APPS),
     {"type": "function", "function": {
         "name": "look",
-        "description": ("Look at what is on the user's screen right now and answer a question about it. "
-                        "Not for files: read a file with the osyr tool (files read <name>)."
+        "description": ("Only when the user asks about what is on their screen now: a picture of it, and an answer about it. "
+                        "Not for files (files read)."
                         if not APPS else
-                        "Only when the user asks about what is on their screen right now: it takes a picture "
-                        "of the screen and answers a question about it. Not for files: read a file with the "
-                        "osyr tool (files read <name>). Not to find a fact the user asks for or wrote down (a "
-                        "number, a code, a date): that is not on the screen; search with the applications' "
-                        "tools."),
+                        "Only when the user asks about what is on their screen now: a picture of the screen, "
+                        "and an answer about it. Not for files (files_read). Not to find a fact the user wrote "
+                        "down (a number, a code, a date): search with the applications' tools."),
         "parameters": {"type": "object", "properties": {
             "question": {"type": "string"}}, "required": ["question"]}}},
 ]
@@ -383,28 +337,25 @@ if WRITE:
 FILE_TOOL_DEFS = [] if not APPS else [
     {"type": "function", "function": {
         "name": "files_find", "description": (
-            "Find the user's files (documents, PDFs, pictures, anything stored as a file) by the words in "
-            "their name, or inside text files with content. For a file the user names or describes "
-            "('the file ...', 'my document ...', 'the PDF of ...'), a file is not a note: use this, not the "
-            "applications' tools."),
+            "Find the user's files (documents, PDFs, pictures) by words of their name, or inside text files "
+            "(content). For a file the user names or describes ('the file ...', 'the PDF of ...'): a file is "
+            "not a note, use this, not the applications' tools."),
         "parameters": {"type": "object", "required": ["words"], "properties": {
-            "words": {"type": "string", "description": "words of the file's name, e.g. 'tax 2025'"},
-            "in": {"type": "string", "description": "folder to search, e.g. '~/Documents' (default: the user's folder)"},
-            "content": {"type": "boolean", "description": "also look inside text files"}}}}},
+            "words": {"type": "string", "description": "e.g. 'tax 2025'"},
+            "in": {"type": "string", "description": "a folder, e.g. '~/Documents' (default ~)"},
+            "content": {"type": "boolean"}}}}},
     {"type": "function", "function": {
         "name": "files_list", "description": (
-            "List what is in a folder of the user's files (or on a USB stick). For 'what is in my "
-            "Documents folder', not for what an application keeps."),
+            "List a folder of the user's files (or a USB stick); not what an application keeps."),
         "parameters": {"type": "object", "properties": {
-            "path": {"type": "string", "description": "the folder, e.g. '~/Documents' (default: the user's folder)"}}}}},
+            "path": {"type": "string", "description": "e.g. '~/Documents' (default ~)"}}}}},
     {"type": "function", "function": {
         "name": "files_read", "description": (
-            "Read a text or PDF file the user names, given its path or its name, in parts (the answer says "
-            "how to read the next part). This is how to read a file: not the shell, not look, and not an "
-            "application's tool, which are for what the application keeps."),
+            "Read a text or PDF file by its path or name, in parts (the answer says how to go on). The way to "
+            "read a file: not the shell, look or an application's tool."),
         "parameters": {"type": "object", "required": ["path"], "properties": {
-            "path": {"type": "string", "description": "the file's path or name, e.g. '~/Documents/list.txt'"},
-            "from": {"type": "integer", "description": "where to continue reading, when a part was cut"}}}}},
+            "path": {"type": "string", "description": "e.g. '~/Documents/list.txt'"},
+            "from": {"type": "integer", "description": "where to go on"}}}}},
 ] + ([{"type": "function", "function": {
         "name": "files_undo", "description": (
             "Put back the previous version of the last file you changed with write or edit. The user is "
@@ -1581,10 +1532,16 @@ def _run_osyr_args(args, sess=None, text=None):
                         "password: tell the user the command. You may list sites and user names (osyr passwords "
                         "list), make a new one (osyr passwords generate SITE) or fill the browser's sign-in form "
                         "(osyr passwords fill): the user confirms with a key."}
+    # A command's options and the words it takes are in its own help, not in the fixed prompt: asked for
+    # ('screen record start --help') it is read here, and a mistyped command gets it as its hint
+    if ("--help" in args or "-h" in args) and not osyr_cli.application(args):
+        help_text = osyr_cli.help_for(args)
+        if help_text:
+            return {"ok": True, "code": "HELP", "data": {"help": help_text}}
     err = osyr_cli.validate(args)
     if err:  # unknown or mistyped command: back to the model, without bothering the user
         print(f"{DIM}[not a valid command]{RESET}")
-        return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": VALID_HINT}
+        return {"ok": False, "code": "USAGE", "data": {"error": err}, "hint": osyr_cli.help_for(args) or VALID_HINT}
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
     application = osyr_cli.application(args)

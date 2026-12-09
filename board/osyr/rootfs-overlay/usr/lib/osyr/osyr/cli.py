@@ -64,6 +64,39 @@ def validate(argv):
         return "help requested"
 
 
+def help_for(words, limit=1500):
+    """A command's own help, for the assistant ('screen record --help', or a mistyped command): its usage
+    line, its subcommands and its options, each with the parser's help. The fixed prompt names the
+    commands; their options and the words of each are read here, only when used (9 Dec 2026: the prompt
+    was over its limit). None when the first word is not a command of osyr's own."""
+    p = build_parser()
+    words = [w for w in words if w not in ("--json", "--help", "-h")]
+    if not words or words[0] not in p.spaces:
+        return None
+    about = None
+    for w in words:
+        subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
+        if w.startswith("-") or not subs or w not in subs[0].choices:
+            break
+        p = subs[0].choices[w]
+        about = next((c.help for c in subs[0]._choices_actions if c.dest == w), None)
+    # (--confirm and --elevated are never the assistant's to write: osyr-chat refuses them; not shown)
+    usage = re.sub(r" \[--(?:confirm|elevated)(?: [A-Z_]+)?\]", "", " ".join(p.format_usage().split()))
+    lines = [usage.replace("usage: ", "Usage: ", 1).replace(" [-h]", "")]
+    lines += [" ".join(t.split()) for t in (about, p.description) if t and t != argparse.SUPPRESS]
+    for a in p._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            lines += [f"- {c.dest}: {c.help}" if c.help else f"- {c.dest}" for c in a._choices_actions
+                      if c.help != argparse.SUPPRESS]
+        elif (a.option_strings and a.help not in (argparse.SUPPRESS, None) and a.dest != "help"
+              and not {"--confirm", "--elevated"} & set(a.option_strings)):
+            lines.append(f"{'/'.join(a.option_strings)}: {a.help}")
+        elif not a.option_strings and a.help not in (argparse.SUPPRESS, None):
+            lines.append(f"{a.dest}: {a.help}")
+    text = "\n".join(lines).replace("%(default)s", "")
+    return text if len(text) <= limit else text[:limit] + " ..."
+
+
 def command_words(p, words):
     """The command's own words ("box install"), read from the parser: only names of its
     subcommands, never an argument (a program's name, a text, an address)."""

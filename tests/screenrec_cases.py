@@ -391,6 +391,20 @@ def main():
         "screen record", "screen record start --max", "screen record start --format avi", "screen record pause")))
     tool = chat.TOOLS[0]["function"]["description"]
     check("tool-describes-it", "screen record start" in tool and "--mic" in tool and "asked each time" in tool)
+    # The options are read from the command's own help (9 Dec 2026: the prompt only names them), asked for or
+    # as the hint of a mistyped command; never --confirm, which is not the assistant's
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        asked = chat.run_osyr("screen record start --help")
+        wrong = chat.run_osyr("screen record start --colour")
+        printing = chat.run_osyr("print file --help")
+    check("help-asked", asked.get("ok") and asked.get("code") == "HELP" and "--window" in asked["data"]["help"]
+          and "--max" in asked["data"]["help"], asked)
+    check("help-as-hint", wrong.get("code") == "USAGE" and "--area" in (wrong.get("hint") or ""), wrong)
+    check("help-without-confirm", printing.get("code") == "HELP" and "--confirm" not in printing["data"]["help"]
+          and "--pages" in printing["data"]["help"], printing)
+    check("help-of-nothing", cli.help_for(["nothing"]) is None and cli.help_for([]) is None)
 
     recbar(False)
     recbar(False)

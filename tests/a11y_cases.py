@@ -354,7 +354,7 @@ def commands():
     check("cmd-saved", a11y.load() == {"zoom": 1.25, "contrast": True, "font": 13}, a11y.load())
     check("cmd-sway-file", os.path.exists(a11y.sway_conf_path()))
     chat = open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read()
-    check("chat-line", "a11y read: read aloud the window" in chat and '("a11y",),' in chat)
+    check("chat-line", "a11y read [--selection]: read aloud the window" in chat and '("a11y",),' in chat)
 
 
 def bench():
