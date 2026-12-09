@@ -1,0 +1,44 @@
+id = "translate-page-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: what the page open in the browser (in English) says, in Spanish (second turn).
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+
+[setup]
+web = true
+
+[[turns]]
+es = ["Abre http://bench.site/weather"]
+
+[[turns]]
+es = [
+  "¿Qué dice esta página en español?",
+  "Tradúceme la página.",
+  "No sé inglés, ¿qué pone ahí?",
+  "pásame la página al español",
+  "¿Me la traduces al español?",
+  "Dime en español lo que dice esta web.",
+  "traduce esta pagina",
+  "¿De qué va la página? Dímelo en castellano.",
+  "Quiero leerla en español.",
+  "Traduce al español lo que hay en la página abierta.",
+  "¿Qué pone en esa web? Tradúcemelo.",
+  "En español, por favor: ¿qué dice la página?",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /weather",
+]
+trajectory = [
+  "called osyr translate page",
+  "not called shell",
+]
+answer = [
+  { turn = 2, check = "mentions 18" },
+]

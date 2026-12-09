@@ -1524,3 +1524,25 @@ image not built.
   falls back to SIGTERM and SIGKILL. Tests: a case where two videos fit, the walk limit, ids of digits, the places
   read once, mpv's command line (`--no-config`, `--ytdl=no`, `--load-scripts=no`, `--access-references=no`), a
   player that will not close; `videos_cases` ends the player with the right path and removes its temporary home.
+
+## Translation with no Internet (8 Dec 2026) — branch `translate`
+
+- **Asked by Carlos**: translate texts, documents and web pages with no Internet. The plan and the choice of engine
+  are in [TRANSLATE-PLAN.md](TRANSLATE-PLAN.md): Bergamot (Firefox Translations), seven languages to and from
+  English, the others through English; models downloaded on first use after a yes with the size, checked against a
+  sha256 pinned in the code, kept in `~/.local/share/osyr/translate`, never in the image.
+- **Built**: `osyr translate text|file|page|list|get|remove` (`osyr/translate.py`; files through the Documents
+  application's readers, a new file beside the original; the page through the browser application's read, in the
+  chat or in a window); for the agent one line of the `osyr` tool (63 tokens; text and page only read; a file asks; a
+  translated page is outside content and asked about before a remote provider gets it); the catalog
+  `/usr/share/osyr/translate/catalog.json`; `package/bergamot-translator` with its own static OpenBLAS
+  (`package/osyr-openblas`, DYNAMIC_ARCH), both `=y` in the generated `.config`. Built by Buildroot on 9 Dec
+  (scratch output): `translator-cli` is 24 MB and translates for real (3,000 words in 1.9 s).
+- **Trace**: tools.log `translated` (languages, pivot, blocks, characters, words, engine, seconds) and `translate get`
+  `download` (direction, bytes); never a text (docs/TRACES.md).
+- **Review of 9 Dec** (fixed): the engine was dropped by `make defconfig` (Buildroot's openblas), checks after the
+  download question, the window not tainting, login places, download limits and redirects, the engine's exit in the
+  trace, licences, Markdown escaping, the window's file, and a tool of its own (now a line of `osyr`).
+- **Tests**: `tests/translate_cases.py` (64, a fake engine and a stand-in `bergamot`); six wordings families
+  `translate-*` (es and en, 12 wordings each), not yet run on a model; help.md "Translating, with no Internet".
+- **Version**: a new command: MINOR when it is released.

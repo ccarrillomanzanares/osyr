@@ -1,0 +1,45 @@
+id = "translate-file-es"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: a letter in Documents translated into English, saved beside it.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+
+[setup]
+files = [
+  { path = "~/Documents/carta-reunion.txt", text = "Estimada señora Pérez:\n\nLe escribo para confirmar la reunión del jueves a las diez.\n\nUn saludo,\nLuis\n" },
+]
+translate = { "es-en" = { "Le escribo para confirmar la reunión del jueves a las diez." = "I am writing to confirm the meeting on Thursday at ten." } }
+
+[[turns]]
+es = [
+  "Traduce al inglés la carta de la reunión que tengo en Documentos.",
+  "Necesito la carta-reunion en inglés.",
+  "pasa a ingles el archivo carta-reunion.txt",
+  "¿Me traduces al inglés la carta de la reunión? Guárdala aparte.",
+  "Hazme una versión en inglés de la carta de la reunión.",
+  "Tengo una carta en Documentos sobre la reunión: tradúcela al inglés.",
+  "Traduce el documento carta-reunion al inglés.",
+  "Quiero la carta de la reunión en inglés, en un archivo.",
+  "traduce carta-reunion.txt al ingles porfa",
+  "La carta de la reunión, en inglés por favor.",
+  "¿Puedes traducir al inglés el fichero de la carta de la reunión?",
+  "Saca una copia en inglés de la carta de la reunión.",
+]
+
+[expect]
+state = [
+  "exists ~/Documents/carta-reunion.en.txt",
+  "file ~/Documents/carta-reunion.en.txt contains confirm the meeting",
+  "file ~/Documents/carta-reunion.txt contains Estimada",
+]
+trajectory = [
+  "called osyr translate file",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

@@ -6,7 +6,7 @@ import time
 
 from . import trace
 from . import a11y, ai, app, audio, backup, box, bt, camera, clipboard, disk, doc, falkencli, files, memory, net, printing, remind, \
-    scan, screen, share, sys as osyr_sys, ui, update, web
+    scan, screen, share, sys as osyr_sys, translate, ui, update, web
 from .result import REPORT, fail
 from .passwords import cli as passwords_cli
 from .sync import cli as sync_cli
@@ -27,7 +27,7 @@ def build_parser():
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="space", required=True)
     for space in (a11y, ai, app, audio, backup, box, bt, call_cli, camera, clipboard, disk, doc, files, memory, net,
-                  passwords_cli, printing, remind, scan, screen, share, sync_cli, osyr_sys, ui, update, web):
+                  passwords_cli, printing, remind, scan, screen, share, sync_cli, osyr_sys, translate, ui, update, web):
         space.register(sub)
     p.spaces = set(sub.choices)
     return p

@@ -187,6 +187,9 @@ BR2_PACKAGE_GRIM=y
 BR2_PACKAGE_WF_RECORDER=y
 BR2_PACKAGE_SLURP=y
 
+# --- Translation with no Internet (docs/TRANSLATE-PLAN.md): the engine; models downloaded on use
+BR2_PACKAGE_BERGAMOT_TRANSLATOR=y
+
 # --- Desktop: lock, idle, notifications, multiple displays ---------------------
 BR2_PACKAGE_SWAYLOCK=y
 BR2_PACKAGE_SWAYIDLE=y

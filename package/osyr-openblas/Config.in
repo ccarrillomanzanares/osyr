@@ -1,0 +1,13 @@
+config BR2_PACKAGE_OSYR_OPENBLAS
+	bool "osyr-openblas"
+	depends on BR2_x86_64
+	help
+	  OpenBLAS as a static library for OSYR's own programs (the offline
+	  translator). Buildroot's openblas needs a CPU variant in the target
+	  architecture, and OSYR's is the generic x86_64 (one image for every
+	  laptop): this one is built with DYNAMIC_ARCH, so it picks its
+	  kernels at run time (SSE3 up to AVX-512) and loads on any x86_64.
+	  BLAS and LAPACK (its C version: no Fortran), one thread, nothing
+	  installed on the target: it is linked into the program that uses it.
+
+	  https://www.openblas.net/

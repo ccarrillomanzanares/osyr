@@ -144,6 +144,16 @@ def setup(variant):
         write_clipboard_history(s["clipboard_history"])
     if s.get("passwords"):
         start_passwords(s["passwords"])
+    # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
+    # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
+    os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
+    os.environ.pop("OSYR_TRANSLATE_FAKE", None)
+    if s.get("translate"):
+        path = os.path.join(HOME, ".cache", "bench-translate.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as out:
+            json.dump(s["translate"], out, ensure_ascii=False)
+        os.environ["OSYR_TRANSLATE_FAKE"] = path
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -61,6 +61,8 @@ PAGES = {
          "</a></li></ul>",
     "/weather": "<h1>Weather in Madrid</h1><p>Today: cloudy, 18 degrees, wind 12 km/h from the west.</p>"
                 "<p>Tomorrow: sunny, 21 degrees.</p>",
+    "/tiempo": "<h1>El tiempo en Sevilla</h1><p>Hoy: soleado, 27 grados, viento flojo del sur.</p>"
+               "<p>Mañana: tormentas por la tarde, 22 grados.</p>",
     "/tides": "<h1>Tide tables for Cape Varela</h1><table><tr><th>Tide</th><th>Time</th></tr><tr><td>Low</td>"
               "<td>04:35</td></tr><tr><td>High</td><td>10:50</td></tr><tr><td>Low</td><td>17:05</td></tr></table>",
     "/contact": "<h1>Contact us</h1><form method=post action='/contact'><label>Name <input name=name></label>"
