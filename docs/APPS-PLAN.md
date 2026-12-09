@@ -8,6 +8,15 @@ undone, no fixed phrases.
 They are developed in the Falken repository (`~/falken`, `apps/`) and copied into the image by
 `scripts/falken-sync.sh`, as Notes is.
 
+## Where each application stands (v0.47.0)
+
+All are in the image and in `board/osyr/rootfs-overlay/usr/lib/falken/apps/`. Released in: Notes v0.39.0; Agenda
+v0.41.0; Music, Photos, Mail, the Falken browser, Documents, Sheets and Slides v0.42.0; News, Diagrams and photo editing v0.45.0;
+Weather, Maps, Videos and Contacts v0.47.0. The text below is the
+plan as it was decided on 6 Dec; the sections on later applications say what each one decided. What the person
+sees of each is in `help.md`; the plans of the browser, mail, the office, passwords, translation and the camera are
+their own files in this folder.
+
 ## First: which tools the model is given (before any of the three)
 
 Notes alone adds about 1,700 tokens of tools to the prompt (4 Dec). Four applications would be about 7,000: with
@@ -268,7 +277,7 @@ wrote; the benchmark made one by hand).
 - **In OSYR.** Synced, help section, `tests/contacts_cases.py`, `appsdiag` count and `apps/contacts-steps.txt`,
   `setup.contacts` and `contact ...` checks in the benchmark, and ten wordings families `contacts-*` (add, find, a mail
   to a contact, an ambiguous name, a vCard import; es and en, twelve wordings each), not yet run on a model. A new
-  application: MINOR (v0.47.0, not released).
+  application: MINOR (v0.47.0).
 
 ## Training
 

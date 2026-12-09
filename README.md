@@ -8,12 +8,14 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 - **Local AI**: Qwen3.5-4B (with vision) on the CPU through llama.cpp, which picks the fastest code for each processor. The context size adapts to the RAM.
 - **The assistant** runs the system through the `osyr` command line (JSON output): wifi, sound, screens, Bluetooth, brightness, temperature, power, reminders, disks, backups, files, the browser and updates. It asks before changing anything.
-- **Applications for the assistant (Falken)**: Notes and lists, and an Agenda with reminders. There is no program to open: you ask in your own words ("add eggs to the shopping list", "put the dentist on Tuesday at five", "remind me an hour before") and the assistant uses the application's own actions. Deleting asks first, "undo that" takes back the last change, and a window opens only when you ask to see something. Your data stays in standard files (Markdown notes in `~/Notes`, one iCalendar file in `~/Calendar`). [Falken](https://github.com/AI-CCMAI/falken) is the open project these applications are built with.
+- **Applications for the assistant (Falken)**: Notes, Agenda, Music, Photos, Mail, Contacts, Documents, Sheets, Slides, Diagrams, News, Weather, Maps, Videos and a Browser. There is no program to open: you ask in your own words ("add eggs to the shopping list", "put the dentist on Tuesday at five", "will it rain tomorrow?") and the assistant uses the application's own actions. Deleting asks first, "undo that" takes back the last change, and a window opens only when you ask to see something. Your data stays in standard files (Markdown notes in `~/Notes`, one iCalendar file in `~/Calendar`, LibreOffice files in `~/Documents`, vCards in `~/Contacts`). [Falken](https://github.com/AI-CCMAI/falken) is the open project these applications are built with. What each one does: [help](board/osyr/rootfs-overlay/usr/share/osyr/help.md); how they are planned: [docs/APPS-PLAN.md](docs/APPS-PLAN.md).
+- **Also by asking**: zip and other archives, printing and scanning (printers that need no driver), photos with the webcam, screen recording, calls over the internet (SIP), translation with no Internet (seven languages), sending files to a phone over the home wifi (QR code), a password vault, and a history of the last 30 copies (Super+V). The assistant keeps working in a queue when you write while it is busy.
+- **Accessibility**: reading the screen aloud (Super+R), zoom, a bigger font and high contrast. See [docs/ACCESSIBILITY-PLAN.md](docs/ACCESSIBILITY-PLAN.md).
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
 - **Security**: see [Security](#security) below, and [docs/SECURITY.md](docs/SECURITY.md) for every layer and the limits it has by design today.
 - **Installing programs**: `osyr box install <program>` puts them in a Debian container, the box, without touching the system; `osyr app` opens and closes them. See [Installing software](#installing-software-the-box).
-- **Voice**: hold Super+Space and speak (whisper.cpp); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window.
-- **Screen and clipboard**: `/look` shows the screen to the model; it can summarise or translate what you copied.
+- **Voice**: hold Super+Space and speak (whisper.cpp); a hands-free conversation (Super+Alt+Space); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window.
+- **Screen and clipboard**: `/look` shows the screen to the model; it can summarise or translate what you copied, or paste an earlier copy.
 - **Optional remote providers** (your own server, OpenAI, Anthropic, Gemini, Ollama Cloud, OpenRouter, any OpenAI-compatible API). Keys are entered on your phone through an encrypted pairing page, never typed on screen.
 - **Desktop**: sway + foot with a WarGames look, PipeWire sound, Bluetooth, several screens, screen lock, notifications.
 - **Install to disk**: `sudo osyr-install` (erases the disk): system A and B, `/home` optionally encrypted with LUKS2. `osyr update image` puts a new signed image in the other slot, boots it on trial and goes back by itself if it does not start.
@@ -22,15 +24,18 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 ## Status
 
-Early test build, **v0.41.0** (6 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the next applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training: [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
+Early test build, **v0.47.0** (9 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
 
 ### Recent versions
 
-- **v0.41.0**: the Agenda, with reminders on screen and aloud. The first version signed with the new release key, which is kept off the build server; the old key is withdrawn.
-- **v0.40.0**: voice in your own language, Bluetooth pairing only after a yes that shows the device, and an "always" for a shell command that covers only what you read.
-- **v0.39.0**: Notes, the first Falken application.
-- **v0.37.0 and v0.38.0**: the first releases of a security review of the whole system, file by file (the plan, public: [docs/SECURITY-PLAN.md](docs/SECURITY-PLAN.md)). Your own password at the first start, root locked, the classifier stricter, the box and the updater hardened, a password at start-up on unencrypted disks.
-- **v0.35**: image updates download only the files that changed (about a megabyte instead of 0.4 GB).
+- **v0.47.0**: clipboard history, a queue for what you say while the assistant works, files to and from your phone, accessibility keys, the webcam, archives, printing and scanning, Weather, Maps, Videos and Contacts, a password vault, screen recording, SIP calls and translation with no Internet.
+- **v0.46.0**: the microphone adjusts itself (`osyr audio mic`), a choice of voice engine, photo captions in colour.
+- **v0.45.0**: News, Diagrams and photo editing; presentations shown as real slides.
+- **v0.44.0**: voice conversation and push to talk much faster on slow computers; the disk grows to fill a USB stick on the first start.
+- **v0.43.0**: every tool leaves a trace for the problem report ([docs/TRACES.md](docs/TRACES.md)).
+- **v0.42.0**: the Falken browser, Mail, and Documents, Sheets and Slides.
+- **v0.41.0**: the Agenda; the first version signed with the release key that is kept off the build server.
+- **v0.37.0 to v0.40.0**: a security review of the whole system, file by file (the plan, public: [docs/SECURITY-PLAN.md](docs/SECURITY-PLAN.md)); Notes, the first Falken application; voice in your own language.
 
 ## Security
 
@@ -75,7 +80,7 @@ flowchart LR
         guard["<b>Classifier and questions</b>"]
         box["<b>The box</b><br/>programs you install: a Debian container,<br/>no root; key folders covered"]
         model["<b>Local model</b><br/>an account of its own, read-only system,<br/>no view of your files, 127.0.0.1 only"]
-        apps["<b>Falken applications</b><br/>Notes, Agenda: deleting asks,<br/>every change can be undone"]
+        apps["<b>Falken applications</b><br/>Notes, Agenda, Mail...: deleting asks,<br/>every change can be undone"]
         home["<b>Your files</b><br/>/home, LUKS2 encrypted if you choose it"]
         fw["<b>Firewall</b><br/>nothing comes in<br/>that the laptop did not open"]
     end
@@ -173,13 +178,13 @@ Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` wri
 | `configs/osyr_x86_64_defconfig` | Buildroot configuration |
 | `board/osyr/` | kernel fragment, GRUB, image layout, post-build and post-image scripts |
 | `board/osyr/rootfs-overlay/` | everything OSYR adds: the `osyr` CLI (`usr/lib/osyr`), the chat and agent, session, services, themes, help |
-| `board/osyr/rootfs-overlay/usr/lib/falken/` | the Falken applications (Notes, Agenda), synced from their repository by `scripts/falken-sync.sh` |
+| `board/osyr/rootfs-overlay/usr/lib/falken/` | the Falken applications (Notes, Agenda, Mail, the browser and the others), synced from their repository by `scripts/falken-sync.sh` |
 | `bench/` | the assistant's benchmark: task families, wordings, the runner and the verifier |
 | `package/` | extra packages (whisper.cpp, grim, swaylock, wl-clipboard...) |
 | `tests/` | `make test` |
 | `web/` | website templates for ccmai.org/osyr |
 | `scripts/` | publishing, release signing, model download, diagnostics receiver |
-| `sandbox/` | the benchmark's disposable session and model gate (the try-it page at ccmai.org/osyr/try that it also served was removed on 8 Dec 2026, Carlos's decision) |
+| `sandbox/` | the benchmark's disposable session and model gate (the try-it page at ccmai.org/osyr/try that it also served was removed on 8 Dec 2026) |
 
 ## License
 

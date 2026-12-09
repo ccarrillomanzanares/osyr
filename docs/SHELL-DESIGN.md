@@ -1,6 +1,6 @@
 # Shell with protections — design proposal
 
-13 November 2026 · **Approved by Carlos the same day and implemented, write tool included; not in an image yet.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). The decisions are in the last section. Where the text below says "proposal", read it as the design that was built, with the differences listed under "As built".
+13 November 2026 · **Approved by Carlos the same day and implemented, write tool included (the write tool is off by default); the shell is in the published images.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). The decisions are in the last section. Where the text below says "proposal", read it as the design that was built, with the differences listed under "As built".
 
 ## What it is for
 

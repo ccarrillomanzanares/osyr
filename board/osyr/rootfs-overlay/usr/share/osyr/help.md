@@ -450,24 +450,11 @@ search) and it goes back on the clipboard: then press Ctrl+V where you want it.
 
 ## The web browser
 
-The browser is part of the assistant. Ask it "open the weather in Madrid", "search for train times to Valencia" or "read me this page and summarise it": it opens the page, reads it and can follow links. It asks before pressing buttons or filling in forms, and it never types passwords or card numbers: you type those yourself in the browser window.
-
-- Super+O: type an address or what you want to search, and press Enter.
-- The pages open on workspace 2 (Super+2), as tabs. Super+1 goes back to the chat.
-- There is no address bar: use Super+O, or ask the assistant.
-- Google sign-in (Gmail) refuses it: "this browser or app may not be secure". Google refuses browsers that an assistant drives (WebDriver), not this one's encryption. A browser of its own, where you sign in and the assistant then helps, is being planned; meanwhile Gmail can be read with a mail program in the box (`osyr box install thunderbird`).
-- Sites that need DRM (Netflix, Spotify, Disney+) do not play.
-
-## The browser (Falken, being built)
-
-<!-- Draft for the Falken browser (docs/BROWSER-PLAN.md). It replaces the section above when it passes its
-     families and `osyr web` is retired. -->
-
 The browser is yours and the assistant's at once: a plain window where you sign in, click and type as in any
 browser, and that the assistant reads and acts on when you ask. Say what you want as you would to a person:
 
 - "open the weather in Madrid", "search for train times to Valencia", "go to my bank": it opens on workspace 2
-  (Super+2), one tab per page you ask for in another tab
+  (Super+2); a page you ask for in another tab gets a tab of its own
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
@@ -486,6 +473,10 @@ hidden from the assistant's commands and from the box.
 
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
 `osyr browser tabs`.
+
+- Super+O: type an address or what you want to search, and press Enter. This uses `osyr web`, the first browser of OSYR, which the assistant drove with WebDriver. Google refuses to sign in there ("this browser or app may not be secure"); the Falken browser above is not refused, so to sign in anywhere, ask the assistant to open the page.
+- Super+1 goes back to the chat. There is no address bar: use Super+O, or ask the assistant.
+- Sites that need DRM (Netflix, Spotify, Disney+) do not play.
 
 ## Passwords
 
@@ -655,6 +646,11 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
 | `osyr call <name\|number\|sip:address>`, `osyr call answer\|hangup\|status\|history` | calls (see Calls above); `osyr call account add` in a terminal adds your SIP account |
 | `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
+| `osyr browser open <address or words>`, `osyr browser read`, `osyr browser tabs` | the Falken browser (see The web browser above) |
+| `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
+| `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
+| `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
+| `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
 | `osyr files archive list <archive>`, `osyr files archive test <archive>` | what is inside a zip, tar, 7z or rar, and whether it is sound (nothing is extracted) |
 | `osyr files archive extract <archive> [--to <folder>]` | extract into a new folder next to it (or into `--to`; asks before replacing a file); a zip with a password asks for it |
@@ -672,10 +668,6 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |
 | `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session it asks whether to take a picture of the screen now (`--shot-now` takes it without asking), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, contacts, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos, contacts or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, contact, mail, address, web history, password, title or file name |
 
-## Credits
-
-OSYR (MIT License) is built with Buildroot, llama.cpp and the Qwen3.5 model, whisper.cpp for listening, and sherpa-onnx (Apache-2.0) with Piper voices for speaking. The voices and their licences: Spanish "sharvard" (CC BY 3.0), English "libritts_r" (CC BY 4.0), Catalan "upc_ona" (CC BY-SA 3.0 ES, UPC), French "siwis" (CC BY 4.0), German "thorsten" (CC0), Italian "riccardo" (M-AILABS) and Portuguese "faber" (CC0). Each voice's details are in /usr/share/osyr/models/piper/<language>/MODEL_CARD. For other languages OSYR speaks with eSpeak.
-
 ## Screen recording
 
 Ask the assistant ("graba la pantalla", "record the screen") or type `osyr screen record start`. The video is saved in `~/Videos` as `osyr-screen-DATE.webm` (WebM, VP8 with Opus sound; there is no mp4).
@@ -685,3 +677,7 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - `osyr screen record status`: whether it is recording, for how long, how big.
 - While it records, a red band with "REC" is always on top of the screen; nothing but stopping takes it away, and nothing is recorded without it.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
+
+## Credits
+
+OSYR (MIT License) is built with Buildroot, llama.cpp and the Qwen3.5 model, whisper.cpp for listening, and sherpa-onnx (Apache-2.0) with Piper voices for speaking. The voices and their licences: Spanish "sharvard" (CC BY 3.0), English "libritts_r" (CC BY 4.0), Catalan "upc_ona" (CC BY-SA 3.0 ES, UPC), French "siwis" (CC BY 4.0), German "thorsten" (CC0), Italian "riccardo" (M-AILABS) and Portuguese "faber" (CC0). Each voice's details are in /usr/share/osyr/models/piper/<language>/MODEL_CARD. For other languages OSYR speaks with eSpeak.

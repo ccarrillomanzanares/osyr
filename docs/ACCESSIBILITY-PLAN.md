@@ -1,7 +1,7 @@
 # OSYR — Accessibility plan
 
 8 Dec 2026. Approved by Carlos: a screen reader, zoom and high contrast. This page answers the design questions,
-says what the first part builds (`osyr a11y`, branch `a11y`) and what is left for later.
+says what the first part builds (`osyr a11y`, in v0.47.0) and what is left for later.
 
 ## The idea in one paragraph
 
@@ -110,7 +110,7 @@ Every `osyr a11y` command leaves its line in `tools.log` (the CLI does it) with 
 only: `source=terminal chars=1834 lines=41`, `zoom=1.5`. Never the text read, a window title or a file name. The
 take file is deleted as soon as it is read.
 
-## Built in the first part (branch `a11y`)
+## Built in the first part (v0.47.0)
 
 - `osyr/a11y.py`, `osyr a11y status|read [--selection]|stop|zoom|contrast|font|apply`.
 - `osyr-term` (the session's terminal), `osyr-a11y-take`, `foot.ini` (`[colors-light]`, the binding), the bar's id

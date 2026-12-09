@@ -80,7 +80,7 @@ certutil -hashfile osyr.img.xz SHA256      # Windows</pre>
 <ol>
 <li>From OSYR running on the USB, open a terminal (Super+Enter) and run <code>sudo osyr-install</code>.</li>
 <li>Choose the disk, check what will be erased, and type the disk name to confirm.</li>
-<li>Choose a passphrase: your files are encrypted with it and it is asked at every start. If you forget it, they cannot be recovered.</li>
+<li>Choose whether to encrypt your files (recommended on a laptop). If you do, you choose a passphrase of at least 8 characters, and it is asked at every start. If you forget it, the files cannot be recovered.</li>
 <li>When it finishes, turn the laptop off, remove the USB and turn it on.</li>
 </ol>
 
@@ -95,7 +95,7 @@ certutil -hashfile osyr.img.xz SHA256      # Windows</pre>
 <p>If it is very slow: turn on virtualization (VT-x or AMD-V) in your computer's BIOS, and on Windows turn off Hyper-V, which slows VirtualBox down. Without AVX2 in the processor the local AI is very slow: use a server model.</p>
 
 <h2>Updates</h2>
-<p>OSYR checks once a day for a new version signed by the OSYR team and shows a notice; it never installs anything by itself. To install, open a terminal and run <code>sudo osyr update code apply</code>: it shows what will change, asks first, and <code>sudo osyr update code rollback</code> undoes it. Changes that need a new image (new programs, the kernel) are published here. More in the <a href="/osyr/help.html#updates">help page</a>.</p>
+<p>OSYR checks once a day for a new version signed by the OSYR team and shows a notice; it never installs anything by itself. To install, type <code>/update</code> in the assistant, or in a terminal <code>sudo osyr update code apply</code>: it shows what will change and asks first. <code>/update undo</code> (or <code>sudo osyr update code rollback</code>) goes back. Changes that need a new image (new programs, the kernel) are published here. More in the <a href="/osyr/help.html#updates">help page</a>.</p>
 
 <h2>Privacy</h2>
 <p>The AI runs on the laptop. Nothing leaves it unless you connect a remote AI provider (the assistant tells you) or send a diagnostic report with <code>osyr-diag</code>. The report carries logs, hardware details, network names and a hardware test; <b>not your conversations</b> unless you ask for it with <code>/report chats</code>, and never AI keys, wifi passwords or the text of your reminders. It asks before adding your last screenshots.</p>
