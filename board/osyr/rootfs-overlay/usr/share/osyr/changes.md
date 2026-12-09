@@ -3,7 +3,7 @@
 
 ## v0.50.0 — unreleased
 ### changes
-- When the assistant is slow to answer, it now says why and what helps: reading the instructions (first answer), re-reading the conversation because its tools changed (for example "Opening News means re-reading the conversation: about 5 min"), or just reading. When the wait is 2 minutes or more and the conversation is long, it suggests `/new`. In English, Spanish, French, Catalan, German, Italian and Portuguese.
+- When the assistant is slow to answer, it now says why and what helps: reading the instructions (first answer), re-reading the conversation because its tools changed (for example "Opening News means re-reading the conversation: it will take about 5 min"), with the time inside the sentence and the application's name in your language, or just reading. When the wait is 2 minutes or more and the conversation is long, it suggests `/new`. In English, Spanish, French, Catalan, German, Italian and Portuguese.
 
 ## v0.49.0 — 2026-12-09
 ### changes

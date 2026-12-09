@@ -603,7 +603,7 @@ def cold_cases(check, agent):
         me.turn(messages, sess, "¿qué tiempo hace mañana en Sevilla?", spoken_lang="es")
         waits = [kw for e, kw in traces if e == "first_word_wait"]
         check("cold-notice-said-once-es", len(ui.notices) == 1 and ui.notices[0][1] == "es"
-              and re.fullmatch(r"Leo las instrucciones; la primera respuesta tarda: "
+              and re.fullmatch(r"Leyendo mis instrucciones: la primera respuesta tarda "
                                r"(menos de un minuto|unos \d+ min)\.", ui.notices[0][0]),
               ui.notices)  # (the real fixed prompt at 33 a second, 8 s waited: under a minute or about one, as
         #                   the applications shipped make it longer)
@@ -630,7 +630,7 @@ def cold_cases(check, agent):
         sess = me.session(p)
         me.turn([{"role": "system", "content": "fixed"}], sess, "hello")
         check("cold-notice-said-en", len(ui.notices) == 1 and ui.notices[0][0].startswith(
-            "Reading the instructions; the first answer takes a while") and ui.notices[0][1] == "en", ui.notices)
+            "Reading my instructions: the first answer takes") and ui.notices[0][1] == "en", ui.notices)
     finally:
         core.FIRST_NOTICE_S = kept_after
         srv.close()
@@ -671,23 +671,29 @@ def cold_cases(check, agent):
           and not core.answers({"choices": [], "usage": {}}) and core.answers({"choices": [{"delta": {"content": "x"}}]})
           and core.answers({"choices": [{"delta": {"tool_calls": [{"index": 0}]}}]})
           and core.answers({"choices": [{"delta": {"reasoning_content": "h"}}]}))
-    check("cold-notice-line-forms", core.notice_line("es", "other", 30) == "Estoy leyendo; la respuesta tarda: menos de "
-          "un minuto." and core.notice_line("xx", "first", None) == "Reading the instructions; the first answer takes "
-          "a while." and core.notice_line("en", "first", 610, unread=9000) == "Reading the instructions; the first answer "
-          "takes a while: about 10 min.", core.notice_line("es", "other", 30))
+    check("cold-notice-line-forms", core.notice_line("es", "other", 30) == "Estoy leyendo: la respuesta tarda menos de "
+          "un minuto." and core.notice_line("xx", "first", None) == "Reading my instructions: the first answer takes "
+          "a while." and core.notice_line("en", "first", 610, unread=9000) == "Reading my instructions: the first answer "
+          "takes about 10 min.", core.notice_line("es", "other", 30))
     # The cause, per language; /new only when the wait is 2 min or more and over 4000 tokens are to be read
     check("notice-why-app", core.notice_line("es", "tools", 300, "news", 11566) == "Al abrir Noticias tengo que releer "
-          "la conversación: unos 5 min. Con /new irá más rápido." and core.notice_line("en", "tools", 300, "news", 11566)
-          == "Opening News means re-reading the conversation: about 5 min. /new makes it faster.")
+          "la conversación: tardaré unos 5 min. Con /new irá más rápido." and core.notice_line("en", "tools", 300, "news",
+          11566) == "Opening News means re-reading the conversation: it will take about 5 min. /new makes it faster.")
     check("notice-why-no-new", "/new" not in core.notice_line("en", "tools", 90, "news", 11566)
           and "/new" not in core.notice_line("en", "tools", 300, "news", 3000)
           and "/new" not in core.notice_line("en", "first", 300, None, 20000)
-          and core.notice_line("en", "tools", 20, None, 9000) == "Changing my tools means re-reading the conversation: "
-          "under a minute.")
-    check("notice-why-languages", all(len(core.NOTICES[l]) == 7 and "{app}" in core.NOTICES[l][1]
-                                      and "/new" in core.NOTICES[l][6] for l in ("es", "en", "fr", "ca", "de", "it", "pt"))
+          and core.notice_line("en", "tools", 20, None, 9000) == "My tools changed, so I have to re-read the "
+          "conversation: it will take under a minute.")
+    langs = ("es", "en", "fr", "ca", "de", "it", "pt")
+    apps = ("agenda", "browser", "contacts", "diagrams", "documents", "mail", "maps", "music", "news", "notes", "photos",
+            "sheets", "slides", "videos", "weather")
+    check("notice-why-languages", all(len(core.NOTICES[l]) == 8 and "{app}" in core.NOTICES[l][1]
+                                      and all("{t}" in core.NOTICES[l][i] for i in range(4))
+                                      and "/new" in core.NOTICES[l][7] for l in langs)
+          and all(set(core.APP_NAMES[l]) == set(apps) for l in langs)
           and "Actualités" in core.notice_line("fr", "tools", 300, "news", 9000)
-          and "Mail" in core.notice_line("en", "tools", 300, "mail", 9000))
+          and "{" not in "".join(core.notice_line(l, c, x, "mail", 9000) for l in langs
+                                 for c in ("first", "tools", "other") for x in (None, 30, 300)))
     # Which application the change of tools comes from
     me = core.Agent.__new__(core.Agent)
     me.apps = types.SimpleNamespace(groups={"news": [{"function": {"name": "news_read"}}]},

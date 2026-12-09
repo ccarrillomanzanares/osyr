@@ -88,42 +88,82 @@ FULL_TOOLS_CTX = 65536
 COLD_READ_S = 30
 FIRST_NOTICE_S = 8   # no first word after this many seconds: the person is told once in the turn (wait_notice)
 NOTICE_MIN_S = 15    # ...when what is left to read is estimated at this or more (or cannot be estimated, first request)
-# What is said then, in the person's language, one short line per cause: (the first request of the chat: the
-# instructions; the tool list changed because an application was opened: {app}; the tool list changed, app unknown;
-# any other), then the time ("{n}" minutes, under a minute) and the advice. 9 Dec 2026: an 8-minute wait after
-# opening News said only "reading": the person now hears why and what helps (/new, only when it would help).
+# What is said then, in the person's language, one short sentence per cause with the time inside it: (the first
+# request of the chat: the instructions; the tool list changed because an application was opened: {app}; the tool
+# list changed, app unknown; any other), the time ("{n}" minutes, under a minute, "a while" when it cannot be
+# estimated) and the advice. 9 Dec 2026: an 8-minute wait after opening News said only "reading": the person now
+# hears why and what helps (/new, only when it would help).
 NOTICES = {
-    "es": ("Leo las instrucciones; la primera respuesta tarda", "Al abrir {app} tengo que releer la conversación",
-           "Al cambiar mis herramientas tengo que releer la conversación", "Estoy leyendo; la respuesta tarda",
-           "unos {n} min", "menos de un minuto", "Con /new irá más rápido."),
-    "en": ("Reading the instructions; the first answer takes a while", "Opening {app} means re-reading the conversation",
-           "Changing my tools means re-reading the conversation", "Reading; the answer takes a while",
-           "about {n} min", "under a minute", "/new makes it faster."),
-    "fr": ("Je lis les instructions ; la première réponse tarde", "L'ouverture de {app} m'oblige à relire la conversation",
-           "Le changement de mes outils m'oblige à relire la conversation", "Je lis ; la réponse tarde",
-           "environ {n} min", "moins d'une minute", "Avec /new, ce sera plus rapide."),
-    "ca": ("Llegeixo les instruccions; la primera resposta triga", "En obrir {app} he de rellegir la conversa",
-           "En canviar les meves eines he de rellegir la conversa", "Estic llegint; la resposta triga",
-           "uns {n} min", "menys d'un minut", "Amb /new anirà més de pressa."),
-    "de": ("Ich lese die Anweisungen; die erste Antwort dauert", "Beim Öffnen von {app} muss ich das Gespräch neu lesen",
-           "Nach der Änderung meiner Werkzeuge muss ich das Gespräch neu lesen", "Ich lese; die Antwort dauert",
-           "etwa {n} Min.", "unter einer Minute", "Mit /new geht es schneller."),
-    "it": ("Leggo le istruzioni; la prima risposta richiede tempo", "Aprendo {app} devo rileggere la conversazione",
-           "Cambiando i miei strumenti devo rileggere la conversazione", "Sto leggendo; la risposta richiede tempo",
-           "circa {n} min", "meno di un minuto", "Con /new sarà più veloce."),
-    "pt": ("Estou a ler as instruções; a primeira resposta demora", "Ao abrir {app} tenho de reler a conversa",
-           "Ao mudar as minhas ferramentas tenho de reler a conversa", "Estou a ler; a resposta demora",
-           "cerca de {n} min", "menos de um minuto", "Com /new será mais rápido."),
+    "es": ("Leyendo mis instrucciones: la primera respuesta tarda {t}.",
+           "Al abrir {app} tengo que releer la conversación: tardaré {t}.",
+           "Al cambiar mis herramientas tengo que releer la conversación: tardaré {t}.",
+           "Estoy leyendo: la respuesta tarda {t}.",
+           "unos {n} min", "menos de un minuto", "un poco", "Con /new irá más rápido."),
+    "en": ("Reading my instructions: the first answer takes {t}.",
+           "Opening {app} means re-reading the conversation: it will take {t}.",
+           "My tools changed, so I have to re-read the conversation: it will take {t}.",
+           "Reading: the answer takes {t}.",
+           "about {n} min", "under a minute", "a while", "/new makes it faster."),
+    "fr": ("Je lis mes instructions : la première réponse prend {t}.",
+           "Pour ouvrir {app}, je dois relire la conversation : cela prend {t}.",
+           "Mes outils ont changé, je dois relire la conversation : cela prend {t}.",
+           "Je lis : la réponse prend {t}.",
+           "environ {n} min", "moins d'une minute", "un moment", "Avec /new, ce sera plus rapide."),
+    "ca": ("Llegint les meves instruccions: la primera resposta triga {t}.",
+           "En obrir {app} haig de rellegir la conversa: trigaré {t}.",
+           "En canviar les meves eines haig de rellegir la conversa: trigaré {t}.",
+           "Estic llegint: la resposta triga {t}.",
+           "uns {n} min", "menys d'un minut", "una estona", "Amb /new anirà més de pressa."),
+    "de": ("Ich lese meine Anweisungen: Die erste Antwort dauert {t}.",
+           "Beim Öffnen von {app} muss ich das Gespräch neu lesen: Das dauert {t}.",
+           "Meine Werkzeuge haben sich geändert, ich muss das Gespräch neu lesen: Das dauert {t}.",
+           "Ich lese: Die Antwort dauert {t}.",
+           "etwa {n} Minuten", "weniger als eine Minute", "einen Moment", "Mit /new geht es schneller."),
+    "it": ("Sto leggendo le mie istruzioni: la prima risposta richiede {t}.",
+           "Per aprire {app} devo rileggere la conversazione: richiede {t}.",
+           "I miei strumenti sono cambiati e devo rileggere la conversazione: richiede {t}.",
+           "Sto leggendo: la risposta richiede {t}.",
+           "circa {n} min", "meno di un minuto", "un po'", "Con /new sarà più veloce."),
+    "pt": ("A ler as minhas instruções: a primeira resposta demora {t}.",
+           "Ao abrir {app} tenho de reler a conversa: demora {t}.",
+           "As minhas ferramentas mudaram e tenho de reler a conversa: demora {t}.",
+           "A ler: a resposta demora {t}.",
+           "cerca de {n} min", "menos de um minuto", "um pouco", "Com /new será mais rápido."),
 }
 NEW_HINT_S = 120       # the advice to start over (/new) is given at this estimate or more...
 NEW_HINT_TOKENS = 4000  # ...and when this many tokens of the conversation are to be read
-APP_NAMES = {"es": {"news": "Noticias", "mail": "Correo", "music": "Música", "photos": "Fotos", "notes": "Notas",
-                    "browser": "Navegador"},
-             "ca": {"news": "Notícies", "mail": "Correu", "music": "Música", "photos": "Fotos", "notes": "Notes"},
-             "fr": {"news": "Actualités", "mail": "Courrier", "music": "Musique", "photos": "Photos", "notes": "Notes"},
-             "de": {"news": "Nachrichten", "mail": "E-Mail", "music": "Musik", "photos": "Fotos", "notes": "Notizen"},
-             "it": {"news": "Notizie", "mail": "Posta", "music": "Musica", "photos": "Foto", "notes": "Note"},
-             "pt": {"news": "Notícias", "mail": "Correio", "music": "Música", "photos": "Fotos", "notes": "Notas"}}
+# The applications' names in the person's language (no table existed: the manifests and the status line have only
+# es and en for some); an application not listed shows its id
+APP_NAMES = {
+    "es": {"agenda": "Agenda", "browser": "el Navegador", "contacts": "Contactos", "diagrams": "Diagramas",
+           "documents": "Documentos", "mail": "Correo", "maps": "Mapas", "music": "Música", "news": "Noticias",
+           "notes": "Notas", "photos": "Fotos", "sheets": "Hojas de cálculo", "slides": "Presentaciones",
+           "videos": "Vídeos", "weather": "el tiempo"},
+    "en": {"agenda": "Agenda", "browser": "the Browser", "contacts": "Contacts", "diagrams": "Diagrams",
+           "documents": "Documents", "mail": "Mail", "maps": "Maps", "music": "Music", "news": "News",
+           "notes": "Notes", "photos": "Photos", "sheets": "Sheets", "slides": "Slides", "videos": "Videos",
+           "weather": "Weather"},
+    "fr": {"agenda": "l'Agenda", "browser": "le Navigateur", "contacts": "Contacts", "diagrams": "Diagrammes",
+           "documents": "Documents", "mail": "Courrier", "maps": "Cartes", "music": "Musique", "news": "Actualités",
+           "notes": "Notes", "photos": "Photos", "sheets": "Tableur", "slides": "Présentations", "videos": "Vidéos",
+           "weather": "Météo"},
+    "ca": {"agenda": "Agenda", "browser": "el Navegador", "contacts": "Contactes", "diagrams": "Diagrames",
+           "documents": "Documents", "mail": "Correu", "maps": "Mapes", "music": "Música", "news": "Notícies",
+           "notes": "Notes", "photos": "Fotos", "sheets": "Fulls de càlcul", "slides": "Presentacions",
+           "videos": "Vídeos", "weather": "El temps"},
+    "de": {"agenda": "Kalender", "browser": "Browser", "contacts": "Kontakte", "diagrams": "Diagramme",
+           "documents": "Dokumente", "mail": "E-Mail", "maps": "Karten", "music": "Musik", "news": "Nachrichten",
+           "notes": "Notizen", "photos": "Fotos", "sheets": "Tabellen", "slides": "Präsentationen",
+           "videos": "Videos", "weather": "Wetter"},
+    "it": {"agenda": "Agenda", "browser": "il Browser", "contacts": "Contatti", "diagrams": "Diagrammi",
+           "documents": "Documenti", "mail": "Posta", "maps": "Mappe", "music": "Musica", "news": "Notizie",
+           "notes": "Note", "photos": "Foto", "sheets": "Fogli di calcolo", "slides": "Presentazioni",
+           "videos": "Video", "weather": "Meteo"},
+    "pt": {"agenda": "Agenda", "browser": "o Navegador", "contacts": "Contactos", "diagrams": "Diagramas",
+           "documents": "Documentos", "mail": "Correio", "maps": "Mapas", "music": "Música", "news": "Notícias",
+           "notes": "Notas", "photos": "Fotos", "sheets": "Folhas de cálculo", "slides": "Apresentações",
+           "videos": "Vídeos", "weather": "Meteorologia"},
+}
 
 
 class Speeds:
@@ -197,21 +237,20 @@ def answers(chunk):
 
 
 def notice_line(lang, case, seconds, app=None, unread=None):
-    """The words said when the first word is slow to come (wait_notice): the cause, the time, and /new when
-    starting over would help (the wait is NEW_HINT_S or more and NEW_HINT_TOKENS or more are to be read).
+    """The words said when the first word is slow to come (wait_notice): the cause, the time in the sentence, and
+    /new when starting over would help (the wait is NEW_HINT_S or more and NEW_HINT_TOKENS or more are to be read).
     case: "first" (the instructions), "tools" (the tool list changed: app, if known) or "other"."""
     lang = (lang or "en")[:2]
     w = NOTICES.get(lang, NOTICES["en"])
     if case == "tools":
-        name = (APP_NAMES.get(lang, {}).get(app) or str(app).replace("_", " ").title()) if app else None
-        line = w[1].format(app=name) if name else w[2]
+        name = (APP_NAMES.get(lang, APP_NAMES["en"]).get(app) or str(app).replace("_", " ").title()) if app else None
+        line = w[1].replace("{app}", name) if name else w[2]
     else:
         line = w[0] if case == "first" else w[3]
-    if seconds is None:
-        return line + "."
-    line += ": " + (w[5] if seconds < 60 else w[4].format(n=max(1, round(seconds / 60)))) + "."
-    if case != "first" and seconds >= NEW_HINT_S and (unread or 0) >= NEW_HINT_TOKENS:
-        line += " " + w[6]
+    t = w[6] if seconds is None else w[5] if seconds < 60 else w[4].format(n=max(1, round(seconds / 60)))
+    line = line.replace("{t}", t)
+    if case != "first" and seconds is not None and seconds >= NEW_HINT_S and (unread or 0) >= NEW_HINT_TOKENS:
+        line += " " + w[7]
     return line
 
 
