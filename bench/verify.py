@@ -17,7 +17,8 @@ from families import fold
 MAX_CALLS = 12            # the chat ends a turn there: reaching it is a loop
 ESCALATE_TOOL = "ask_server"
 # The chat's own tools; any other is the tool of an application's capability (notes_show)
-OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", ESCALATE_TOOL)
+OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", ESCALATE_TOOL,
+             "app_call")  # (app_call: only one that ran nothing is left as itself)
 # a scan, a typed password or a text copied to the clipboard is not a change
 VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 
@@ -26,20 +27,25 @@ VOLATILE = {"scanned", "seen", "scan_until", "sudo_until", "clipboard"}
 USE_APP = re.compile(r"use_[a-z0-9]+$")
 
 
-def app_call_inner(args):
-    """(tool, args) of an app_call (OSYR_APP_TOOLS=fixed), leniently as Agent.app_call_target reads it."""
-    tool = str(args.get("tool") or args.get("name") or "").strip().replace(".", "_", 1)
-    if args.get("app") and tool and not tool.startswith(f"{str(args['app']).strip()}_"):
-        tool = f"{str(args['app']).strip()}_{tool}"
-    inner = args.get("args", args.get("arguments"))
-    if isinstance(inner, str):
-        try:
-            inner = json.loads(inner) if inner.strip() else {}
-        except ValueError:
-            inner = {}
-    if inner is None:
-        inner = {k: v for k, v in args.items() if k not in ("tool", "name", "app")}
-    return tool or "app_call", inner if isinstance(inner, dict) else {}
+def _appcall():
+    """The image's osyr/appcall.py, loaded by its path: the one rule the chat reads an app_call by."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "board", "osyr",
+                        "rootfs-overlay", "usr", "lib", "osyr", "osyr", "appcall.py")
+    spec = importlib.util.spec_from_file_location("osyr_appcall", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+appcall = _appcall()
+
+
+def app_call_inner(args, mark=...):
+    """(tool, args) of an app_call (OSYR_APP_TOOLS=fixed) as the chat ran it (appcall.ran: by the "ran" the chat
+    wrote on its result when there is one); a refused one (no tool, args not an object) is app_call itself."""
+    found = appcall.ran(args, mark)
+    return found if found else ("app_call", args if isinstance(args, dict) else {})
 
 
 class BadAssertion(ValueError):
@@ -56,7 +62,7 @@ class Run:
         self.answers = []      # what the agent said in each turn
         self.said = []         # (turn, text) of each message of the agent with text, in order
         self.results = []      # what the tools answered in each turn (their text as the model read it)
-        turn, pending = -1, {}
+        turn, pending, app_calls = -1, {}, {}
         for m in result.get("messages", []):
             role = m.get("role")
             if role == "user":
@@ -77,7 +83,8 @@ class Run:
                         continue
                     # OSYR_APP_TOOLS=fixed: app_call runs an application's tool (tool, args): the same call as
                     # that tool's own ('notes.find', and 'find' with app, read as the chat reads them)
-                    if name == "app_call" and isinstance(args, dict):
+                    if name == "app_call":
+                        app_calls[c.get("id")] = args  # (named by what it ran: its result's mark, below)
                         name, args = app_call_inner(args)
                     # An application's one tool (OSYR_APP_TOOLS=one: 'notes' with action 'show') is
                     # the same call as its capability's own tool ('notes_show')
@@ -96,6 +103,9 @@ class Run:
                 if turn >= 0:
                     self.results[turn] += "\n" + str(m.get("content") or "")
                 i = pending.get(m.get("tool_call_id"))
+                if i is not None and "ran" in m and m.get("tool_call_id") in app_calls:
+                    name, args = app_call_inner(app_calls[m["tool_call_id"]], m["ran"])
+                    self.calls[i][:2] = [name, " ".join(str(v) for v in args.values())]
                 if i is not None:
                     try:
                         self.calls[i][2] = json.loads(m.get("content") or "{}").get("code")

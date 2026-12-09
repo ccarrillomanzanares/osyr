@@ -47,10 +47,12 @@ sys.path.insert(0, LIB)
 from osyr import cli, image, security, shell  # noqa: E402
 
 FAILED, COUNT = [], [0]
+FORM = [""]  # the form of the applications' tools chat_cases runs with (OSYR_APP_TOOLS), in the names of its cases
 
 
 def check(name, ok, detail=""):
     COUNT[0] += 1
+    name = f"{FORM[0]}:{name}" if FORM[0] else name
     if not ok:
         FAILED.append(name)
         print(f"FAIL {name} {detail}")
@@ -236,10 +238,21 @@ def setting_cases():
 
 # --- osyr-chat: what it asks, and how it runs an administrator command ---------------------------
 
-def chat_cases():
-    loader = importlib.machinery.SourceFileLoader("osyr_chat_sec", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
-    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_sec", loader))
-    loader.exec_module(chat)
+def chat_cases(form):
+    """The chat's own rules, with the applications' tools in this form (each; fixed, the default since 9 Dec 2026)."""
+    FORM[0] = form
+    old = os.environ.get("OSYR_APP_TOOLS")
+    os.environ["OSYR_APP_TOOLS"] = form
+    try:
+        loader = importlib.machinery.SourceFileLoader("osyr_chat_sec", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
+        chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_sec", loader))
+        loader.exec_module(chat)
+    finally:
+        if old is None:
+            os.environ.pop("OSYR_APP_TOOLS", None)
+        else:
+            os.environ["OSYR_APP_TOOLS"] = old
+    check("chat-form", chat.APP_FORM == form, chat.APP_FORM)
     asked = []
 
     def ask(question, always=None):
@@ -324,9 +337,19 @@ def chat_cases():
     with contextlib.redirect_stdout(io.StringIO()):
         chat.turn([{"role": "system", "content": "test"}], sess, "gracias")
     check("typed-turn-clears-the-taint", sess.tainted is False)
+    if form == "fixed":
+        # app_call is no way around these rules: the osyr tool and the shell are not application tools
+        sess.seen, sess.repeats, sess.refused = {}, 0, set()
+        for inner in ({"tool": "osyr", "args": {"command": "sys sudo always"}},
+                      {"tool": "shell", "args": {"command": "sudo systemctl restart bluetooth"}}):
+            seen.clear()
+            with contextlib.redirect_stdout(io.StringIO()):
+                out = json.loads(chat.AGENT.run_tool({"id": "x", "name": "app_call", "arguments": json.dumps(inner)}, sess))
+            check(f"app-call-never-runs-{inner['tool']}", out.get("code") == "USAGE" and seen == [], (out, seen))
     check("chat-uses-its-sudo-path", all("subprocess.run([\"sudo\"" not in line for line in
                                          open(os.path.join(OVERLAY, "usr", "bin", "osyr-chat")).read().splitlines()))
     set_conf(None)
+    FORM[0] = ""
 
 
 # --- sudoers (0.4, 0.15) --------------------------------------------------------------------------
@@ -637,7 +660,8 @@ def main():
     firewall_cases()
     shell_cases()
     setting_cases()
-    chat_cases()
+    chat_cases("each")
+    chat_cases("fixed")
     sudoers_cases()
     automount_cases()
     python_cases()

@@ -252,6 +252,23 @@ def main():
     check("chats-order-by-last-written", memory.chat_names() == ["20261204-084608.json", "20261204-085044.json"],
           memory.chat_names())
 
+    # An app_call (OSYR_APP_TOOLS=fixed) in the summary is the tool it ran: by the chat's mark on the result, by the
+    # shared rule without one; refused (args not an object), app_call itself, never the tool it named
+    def ac(cid, args):
+        return {"id": cid, "type": "function", "function": {"name": "app_call", "arguments": json.dumps(args)}}
+    talk = [{"role": "user", "content": "x"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                ac("1", {"tool": "find", "app": "notes", "args": {"text": "Rome"}}),
+                ac("2", {"tool": "notes_delete", "args": "garbage"}),
+                ac("3", {"tool": "notes.show", "args": {"note": "Rome"}}),
+                ac("4", {"tool": "notes_nope", "args": {"note": "Rome"}})]},
+            {"role": "tool", "tool_call_id": "1", "content": "{}", "ran": "notes_find"},
+            {"role": "tool", "tool_call_id": "2", "content": "{}", "ran": None},
+            {"role": "tool", "tool_call_id": "4", "content": "{}", "ran": None}]
+    lines = [x for x in memory.transcript(talk).splitlines() if x.startswith("[")]
+    check("transcript-app-call-as-it-ran", lines[0] == "[notes_find: Rome]" and lines[1].startswith("[app_call: ")
+          and lines[2] == "[notes_show: Rome]" and lines[3].startswith("[app_call"), lines)
+
     print("memory cases: " + (f"{len(failed)} failed" if failed else "all passed"))
     return 1 if failed else 0
 

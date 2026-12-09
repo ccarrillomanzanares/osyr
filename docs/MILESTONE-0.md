@@ -1631,14 +1631,23 @@ written first. Now `OSYR_APP_TOOLS=fixed` is the default ([APPS-PLAN.md](APPS-PL
   the "no" that is final, the confirmations, risk, taint, giving up, repeats and the log are the tool's own).
 - An application named in the message: its `use_` call and answer are written after the message. A hint that names
   another application's tool: that tool's description goes in the same result (only the tools named).
-- The local system prompt keeps the memory block it began with for the whole conversation; forgetting older turns
-  goes down to 60 % of the history's share and cuts the older turns' long results to 1,200 characters (both are
-  whole reads, now rare); under 12,288 tokens of context the listed tools are written in fewer words; a listing is
-  never cut by fit().
-- `bench/verify.py` reads an `app_call` as the tool it runs; `memory.call_line` too.
+- The local system prompt keeps the memory block it began with for the whole conversation, except that something
+  forgotten is never kept there (the block is built again when a line of it is gone) and it is built again when
+  older turns are dropped; forgetting older turns goes down to 60 % of the history's share and cuts the older turns'
+  long results to 1,200 characters (both are whole reads, now rare); under 12,288 tokens of context the listed tools
+  are written in fewer words; a listing (marked `listing` on its message, never sent) is never cut by trim nor fit.
+- A hint's listing comes right after `ok` and `code`, whole; the application's answer after it is cut on its own; the
+  tools count as listed only if they are there.
+- An `app_call` refused (no tool, `args` that is not an object) runs nothing and goes through the repeats and giving
+  up as any call. The chat writes on each `app_call` result the tool it ran (`ran`, `null` if refused; never sent);
+  `bench/verify.py` and `memory.call_line` read it, and the one rule of `osyr/appcall.py` without it.
+- Independent review (9 Dec): no way around the rules through `app_call`; its six findings fixed (the above, and
+  `tests/security_cases.py` runs the chat's cases under `each` and `fixed`, with F.5, F.6, giving up and the vault
+  mark through `app_call` in `falken_cases`/`agent_cases`).
 - `OSYR_APP_TOOLS=named` goes back to the tools that change (and all_tools for a fast remote server).
-- Tests: `fixed-*`, `trim-*` in `tests/agent_cases.py`; `fixed-*` in `tests/turn_cases.py`; `the default form is
-  fixed` in `tests/agenda_cases.py`.
+- Tests: `fixed-*`, `trim-*` in `tests/agent_cases.py`; `fixed-*` in `tests/turn_cases.py` and
+  `tests/falken_cases.py`; `fixed:*` in `tests/security_cases.py`; `app-call-*` in `tests/bench_cases.py`;
+  `transcript-app-call-as-it-ran` in `tests/memory_cases.py`; `the default form is fixed` in `tests/agenda_cases.py`.
 
 **Before merging: the benchmark on Lambda (not run).** The same tree, `OSYR_APP_TOOLS=fixed` against `named`, the
 4B and the Qwen4, 2 variants, 1 run, the 4B's servers at `-c 16384` (the laptop's smallest; at 8,192, the earlier

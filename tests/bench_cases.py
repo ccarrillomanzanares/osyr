@@ -240,6 +240,27 @@ def judging(vs):
         check("called-application-app-call", verify.trajectory(fixed, "called osyr notes show dentista")
               and verify.trajectory(fixed, "called notes_show dentista") and verify.trajectory(fixed, "not called app_call")
               and not verify.trajectory(fixed, "called osyr notes show compra"), fixed.calls)
+    # A refused app_call (args not an object, null args, no tool) ran nothing: it is app_call, with its USAGE, never
+    # the tool it named; and with the chat's mark on the result ("ran"), the tool the chat really ran
+    def app_call_with(args, res, **mark):
+        return verify.Run(v, result([{"role": "user", "content": "x"},
+                                     {"role": "assistant", "content": "", "tool_calls": [
+                                         {"id": "c1", "function": {"name": "app_call", "arguments": json.dumps(args)}}]},
+                                     dict({"role": "tool", "tool_call_id": "c1", "content": json.dumps(res)}, **mark),
+                                     {"role": "assistant", "content": "Done."}]))
+    usage = {"ok": False, "code": "USAGE"}
+    refused = [app_call_with({"tool": "notes_delete", "args": "garbage"}, usage, ran=None),
+               app_call_with({"tool": "notes_delete", "args": None, "note": "x"}, usage, ran=None),
+               app_call_with({"args": {"note": "x"}}, usage, ran=None),
+               app_call_with({"tool": "notes_delete", "args": "garbage"}, usage)]
+    check("app-call-refused-is-app-call", all(r.calls and r.calls[0][0] == "app_call" and r.calls[0][2] == "USAGE"
+                                              and verify.trajectory(r, "not called osyr notes delete") for r in refused),
+          [r.calls for r in refused])
+    unknown = app_call_with({"tool": "notes_nope", "args": {}}, usage, ran=None)
+    marked = app_call_with({"tool": "find", "app": "notes", "args": {"text": "x"}}, {"ok": True, "code": "OK"},
+                           ran="notes_find")
+    check("app-call-follows-the-chat-mark", unknown.calls[0][0] == "app_call" and marked.calls[0][:3] == ["notes_find", "x", "OK"],
+          (unknown.calls, marked.calls))
     # use_<app> (OSYR_APP_TOOLS=named|choose) only opens an application: not a step, not a command
     opened = with_call("use_agenda")
     check("use-app-is-neutral", not opened.calls and verify.trajectory(opened, "tool_calls <= 0")

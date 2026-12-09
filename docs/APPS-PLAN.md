@@ -119,7 +119,7 @@ model had made it; a hint that names another application's tool carries that too
 an application costs only its tools, appended: from 443 tokens (Weather) to 2,010 (Sheets), measured with the 4B's tokenizer, about what its tools added to the list under `named`. `app_call` is run as the tool itself (`run_tool`
 unwraps it first): the same "no" is final, the same confirmations with the application's preview, risk, taint,
 giving up and repeats, the same log line. Also, for the same reason: the local memory block of the system prompt
-is the one the conversation began with; and forgetting older turns (a whole read) now goes down to 60 % of the
+is the one the conversation began with (built again when something in it was forgotten, or older turns dropped); and forgetting older turns (a whole read) now goes down to 60 % of the
 history's share at once, cutting the older turns' long results (a page, a news list) to 1,200 characters then, so
 the next whole read is many turns away. In a context under 12,288 tokens the listed tools are written in fewer words.
 

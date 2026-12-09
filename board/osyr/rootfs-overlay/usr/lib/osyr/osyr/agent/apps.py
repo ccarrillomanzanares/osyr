@@ -9,7 +9,7 @@ tools from the same code.
 """
 import re
 
-from .. import falkencli
+from .. import appcall, falkencli
 
 # Each capability is a tool of its own ('notes_show'): a small model chooses a tool by its name far
 # better than a command inside the long description of the osyr tool (measured with the 4B on
@@ -33,7 +33,7 @@ from .. import falkencli
 # first, so under "named" every opened application was the whole conversation read again (9 Dec: 8 such reads,
 # 6 to 25 minutes each, in one day on the VPS's 35B). Under "fixed" opening one only adds its tools at the end.
 FORMS = ("each", "one", "named", "choose", "fixed")
-APP_CALL = "app_call"
+APP_CALL = appcall.NAME
 
 
 def form_of(value):
@@ -141,15 +141,15 @@ class Applications:
                             "parameters": f.get("parameters") or {}})
         return out
 
+    def runnable(self):
+        """The tools an app_call may run: those of the applications that have a use_<app>."""
+        return {n for n, v in self.tools.items() if v[0] in self.groups}
+
     def resolve(self, tool, app=None):
         """The application tool an app_call names: 'notes_find', 'notes.find', or 'find' with app='notes'
-        (None when there is no such tool)."""
-        tool = str(tool or "").strip()
-        app = str(app or "").strip()
-        for name in (tool, tool.replace(".", "_", 1), f"{app}_{tool}" if app else ""):
-            if name and name in self.tools and self.tools[name][0] in self.groups:
-                return name
-        return None
+        (None when there is no such tool). The rule is appcall's, shared with the checker and the summary."""
+        found = appcall.resolve({"tool": tool, "app": app, "args": {}}, self.runnable())
+        return found[0] if found else None
 
     def named_tools(self, hint):
         """The application tools a hint names ('mail.draft' as the model reads it, mail_draft), in order."""

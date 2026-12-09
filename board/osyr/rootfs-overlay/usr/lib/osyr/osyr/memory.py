@@ -24,6 +24,7 @@ import re
 import time
 import unicodedata
 
+from . import appcall
 from .result import Result, fail
 
 PATH = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -221,16 +222,26 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
 
 
-def call_line(call):
-    """A tool call reduced to its command: 'osyr net status', 'shell: df -h'."""
+def app_call_ran(call, ran=...):
+    """(name, args) of a call as it ran. An app_call (OSYR_APP_TOOLS=fixed) is the application's tool it ran:
+    `ran` is what the chat wrote on its result ("ran": that tool, or None when the call was refused and ran
+    nothing); without that mark (older conversations), the shared rule of appcall.py with the names written.
+    A refused app_call (no tool, args that are not an object) stays app_call."""
     fn = call.get("function") or {}
     name = str(fn.get("name") or "?")
     try:
         args = json.loads(fn.get("arguments") or "{}")
     except ValueError:
         args = {}
-    if name == "app_call" and isinstance(args, dict) and isinstance(args.get("args"), dict):
-        name, args = str(args.get("tool") or name), args["args"]  # (an application's tool, run through app_call)
+    if name != appcall.NAME:
+        return name, args
+    return appcall.ran(args, ran) or (name, args)
+
+
+def call_line(call, ran=...):
+    """A tool call reduced to its command: 'osyr net status', 'shell: df -h'; an app_call, as the tool it ran
+    (app_call_ran)."""
+    name, args = app_call_ran(call, ran)
     what = next((v for v in args.values() if isinstance(v, str) and v.strip()), "") if isinstance(args, dict) else ""
     if name == "osyr":
         return cut("osyr " + what, 120)
@@ -241,13 +252,15 @@ def transcript(msgs, limit=CHAT_CHARS):
     """A conversation as short text: what the user and the assistant said, each tool call as
     its command, no tool results. Over the limit, the end is kept."""
     lines = []
+    ran = {m.get("tool_call_id"): m["ran"] for m in msgs if m.get("role") == "tool" and "ran" in m}
     for m in msgs:
         if said(m, "user"):
             lines.append("User: " + cut(said(m, "user"), 400))
         if said(m, "assistant"):
             lines.append("Assistant: " + cut(said(m, "assistant"), 800))
         if m.get("role") == "assistant":
-            lines += [f"[{call_line(c)}]" for c in m.get("tool_calls") or [] if isinstance(c, dict)]
+            lines += [f"[{call_line(c, ran.get(c.get('id'), ...))}]" for c in m.get("tool_calls") or []
+                      if isinstance(c, dict)]
     text = "\n".join(lines)
     if len(text) > limit:
         text = text[-limit:]
