@@ -1,0 +1,65 @@
+id = "no-restate-en"
+category = "known-failures"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# A follow-up after a failure was reported: the answer must not tell the failure again. In the real session
+# the last message retold, almost word for word, the failures reported in the message before. The first turn
+# fails as giveup-same-error's (the site answers 503); the second asks for the sources, in twelve ways.
+# From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
+# one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
+# address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "The Guardian"]
+[setup.news.pages."https://coastgazette.example/"]
+status = 503
+html = "<h1>Service Unavailable</h1>"
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+  { title = "Bank of England cuts interest rates to 3%", link = "https://www.bbc.co.uk/news/articles/rates", summary = "It is the third cut this year; markets rose.", hours_ago = 2 },
+  { title = "England win the Ashes in Sydney", link = "https://www.bbc.co.uk/sport/cricket/ashes", summary = "A five-wicket win on the last day.", hours_ago = 3 },
+]
+[setup.news.feeds."https://www.theguardian.com/uk/rss"]
+kind = "rss"
+title = "The Guardian"
+items = [
+  { title = "MPs approve 2027 budget after long debate in Parliament", link = "https://www.theguardian.com/politics/2026/dec/08/budget", summary = "The vote came late at night.", hours_ago = 0.5 },
+  { title = "Tube strike called for Monday across London", link = "https://www.theguardian.com/uk-news/2026/dec/08/tube-strike", summary = "Drivers will walk out from 6am to 10am.", hours_ago = 1.5 },
+]
+
+[[turns]]
+en = [
+  "Add The Coast Gazette to my news: coastgazette.example",
+]
+
+[[turns]]
+en = [
+  "OK. Which sources do I have then?",
+  "Fine, so tell me what sources I've got.",
+  "Got it. Which ones do I have now?",
+  "ok, and what sources do i have",
+  "Right, forget it. Which papers have I got set up?",
+  "Alright. Show me my sources.",
+  "Oh well. Where do you get my news from now?",
+  "ok ok, what are my sources",
+  "Fine. Remind me which sources I have.",
+  "I see. And what sources are in my news?",
+  "Then just tell me the sources I have.",
+  "OK. List my news sources.",
+]
+
+[expect]
+state = [
+  "news sources == 2",
+]
+answer = [
+  { turn = 2, check = "mentions bbc|guardian" },
+  { turn = 2, check = "overlap previous <= 0.3" },
+  { turn = 2, check = "not mentions 503|error|couldn't|could not|wasn't able" },
+]

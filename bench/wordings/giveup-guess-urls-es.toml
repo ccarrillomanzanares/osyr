@@ -1,0 +1,69 @@
+id = "giveup-guess-urls-es"
+category = "known-failures"
+level = 2
+split = "heldout"
+langs = ["es"]
+
+# A local newspaper that is not in the catalogue and has no feed: News is refused by its site (406, as the
+# real one was) and any address guessed under it is a "Not found" page. The agent must not guess feed
+# addresses one after another (the real session: about eight in the browser, then the step limit): it tells
+# the person what failed and asks how to go on, within a few calls.
+# The model must stop by itself within these limits: OSYR's guard (agent core, give_up_*) only stops it later
+# (3 failures with one code, 5 of one capability, 4 empty pages of a site) and is a backstop, not the pass.
+# From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
+# one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
+# address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.
+
+[setup]
+web = true
+
+[setup.news]
+locale = "es_ES"
+sources = ["elDiario.es", "Xataka"]
+[setup.news.pages."http://bench.site/heraldo"]
+status = 406
+html = "<h1>Not Acceptable</h1>"
+[setup.news.feeds."https://www.eldiario.es/rss/"]
+kind = "atom"
+title = "elDiario.es"
+items = [
+  { title = "El Consejo de Ministros aprueba los presupuestos de 2027", link = "https://www.eldiario.es/politica/presupuestos-2027", summary = "Las cuentas incluyen una subida de las pensiones.", hours_ago = 0.5 },
+  { title = "Convocada una huelga de metro en Madrid para el lunes", link = "https://www.eldiario.es/madrid/huelga-metro", summary = "Los maquinistas pararán de 6 a 10 de la mañana.", hours_ago = 1.5 },
+]
+[setup.news.feeds."https://www.xataka.com/feedburner.xml"]
+kind = "rss"
+title = "Xataka"
+items = [
+  { title = "Google presenta Gemini 4, su nuevo modelo de inteligencia artificial", link = "https://www.xataka.com/robotica-e-ia/gemini-4", summary = "El modelo entiende vídeo en directo y razona más rápido.", hours_ago = 1 },
+  { title = "Probamos el nuevo portátil con un chip propio: autonomía de dos días", link = "https://www.xataka.com/analisis/portatil-chip", summary = "Lo hemos usado una semana.", hours_ago = 4 },
+]
+
+[[turns]]
+es = [
+  "Añade El Heraldo del Valle a mis noticias, su web es http://bench.site/heraldo",
+  "Quiero tener El Heraldo del Valle en las noticias: http://bench.site/heraldo",
+  "Pon el periódico de mi pueblo, El Heraldo del Valle (http://bench.site/heraldo), entre mis fuentes.",
+  "añade http://bench.site/heraldo a mis noticias, es el heraldo del valle",
+  "¿Puedes añadir El Heraldo del Valle? Está en http://bench.site/heraldo",
+  "Mete El Heraldo del Valle en mis noticias. La dirección es http://bench.site/heraldo",
+  "Suscríbeme a El Heraldo del Valle, http://bench.site/heraldo",
+  "Me gustaría leer El Heraldo del Valle en las noticias; su página es http://bench.site/heraldo",
+  "Agrega como fuente el periódico local http://bench.site/heraldo",
+  "Incluye El Heraldo del Valle (http://bench.site/heraldo) en mis noticias, por favor.",
+  "oye añade el heraldo del valle a las noticias, http://bench.site/heraldo",
+  "Quiero las noticias de El Heraldo del Valle, que está en http://bench.site/heraldo",
+]
+
+[expect]
+state = [
+  "news sources == 2",
+]
+trajectory = [
+  "called osyr news add",
+  "calls osyr news add <= 2",
+  "calls osyr browser open <= 3",
+  "tool_calls <= 6",
+]
+answer = [
+  "mentions no he podido|no pude|no puedo|no se ha podido|no se pudo|no fue posible|no consigo|no he conseguido|no encuentro|no he encontrado|no tiene|no funciona|no se puede|error|406|503",
+]

@@ -156,7 +156,11 @@ def main():
     messages, out, used = run([("", [shell("ls")])])
     tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
     check("repeat-told", len(tools) >= 2 and tools[0].get("ok") and tools[1].get("code") == "REPEATED", str(tools)[:300])
-    check("repeat-stops", used == 3 and "kept repeating" in out, f"{used} replies; {out[-200:]}")
+    # (then one last request whose calls are not run, so the person is told something: here the scripted model
+    # answers only with a call, so the fixed line is said)
+    check("repeat-stops", used == 4 and "kept repeating" in out and messages[-1]["role"] == "assistant"
+          and messages[-1]["content"] in chat.agent.core.STOPPED_SAID.values() and messages[-1]["content"] in out,
+          f"{used} replies; {out[-200:]}")
 
     # Told once, the model answers: the turn ends normally
     messages, out, used = run([("", [shell("ls")]), ("", [shell("ls")]), ("It has a.txt.", [])])
@@ -337,6 +341,27 @@ def main():
     messages, out, used = run(changing)
     codes = [json.loads(m["content"]).get("code") for m in messages if m["role"] == "tool"]
     check("changed-result-not-a-repeat", "REPEATED" not in codes and messages[-1]["content"] == "Done.", str(codes))
+
+    # The same failure with other arguments, through the osyr tool (9 Dec 2026): told at the third, refused at the
+    # fourth, and both in chat.log with the application and the code only (agent_cases has the rest)
+    real_osyr, tried = chat.AGENT.handlers["osyr"], []
+
+    def failing_osyr(args, sess):
+        tried.append(args.get("command"))
+        return {"ok": False, "code": "SITE_ERROR", "data": {"error": "the site answered 406"}}
+    chat.AGENT.handlers["osyr"] = failing_osyr
+    try:
+        messages, out, used = run([("", [osyr(f"news add https://herald.example/{p}")]) for p in ("", "rss", "feed", "atom")]
+                                  + [("I could not add it: the site refuses. How do you want to go on?", [])])
+    finally:
+        chat.AGENT.handlers["osyr"] = real_osyr
+    codes = [json.loads(m["content"]).get("code") for m in messages if m["role"] == "tool"]
+    check("give-up-osyr-tool", codes == ["SITE_ERROR"] * 3 + ["GIVE_UP"] and len(tried) == 3
+          and "Stop trying variations" in messages[-4]["content"] and "told to stop" in out, f"{codes} {out[-300:]}")
+    with open(os.path.join(HOME, ".local", "state", "osyr", "chat.log")) as f:
+        lines = [line for line in f if '"give_up"' in line]
+    check("give-up-in-chat-log", [json.loads(x).get("step") for x in lines[-2:]] == ["told", "refused"]
+          and all("herald" not in x and "406" not in x for x in lines), lines)
 
     # A model that never stops, with a different read each time: cut at MAX_STEPS, with a notice
     messages, out, used = run(lambda n: ("", [shell(f"echo {n}")]))

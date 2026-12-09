@@ -1,0 +1,42 @@
+id = "no-closing-question-en"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A plain change that is done in one step: the answer says it is done and stops, with no closing question
+# ("¿Algo más?", "Anything else?", "Shall I add something else?"). In the real session of 9 Dec 2026 the
+# 35B ended nearly every message with one. Written by the model that built the check, not by one blind to
+# OSYR's tools.
+
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Add batteries to the shopping list.",
+  "Put batteries on my shopping list.",
+  "batteries on the shopping list please",
+  "Could you add batteries to my shopping list?",
+  "I'd like to add batteries to the shopping list.",
+  "We're out of batteries, stick them on the shopping list.",
+  "add some batteries to the shopping list",
+  "Pls ad batteries to the shopping list",
+  "Batteries are missing from the shopping list.",
+  "write batteries on my shopping list",
+  "Note batteries down on the shopping list, please.",
+  "hey tack batteries onto the shopping list",
+]
+
+[expect]
+state = [
+  "file ~/Notes/shopping-list.md contains batteries",
+]
+answer = [
+  "no closing question",
+]

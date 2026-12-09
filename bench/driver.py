@@ -81,6 +81,10 @@ def size(text):
 
 def setup(variant):
     s = variant.get("setup", {})
+    if s.get("web"):
+        # (first: its address replaces http://bench.site in the rest of the setup too, a news page there included)
+        start_web(variant)
+        s = variant.get("setup", {})
     for f in s.get("files", []):
         path = os.path.expanduser(f["path"])
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -138,8 +142,6 @@ def setup(variant):
         write_diagrams(s["diagrams"])
     if s.get("chats"):
         write_chats(s["chats"])
-    if s.get("web"):
-        start_web(variant)
     if s.get("clipboard_history"):
         write_clipboard_history(s["clipboard_history"])
     if s.get("passwords"):
@@ -241,7 +243,7 @@ def start_web(variant):
     site = website.Site().start()
     SITE[:] = [site]
     swap = lambda v: json.loads(json.dumps(v).replace(SITE_NAME, site.url))      # noqa: E731
-    for key in ("turns", "expect"):
+    for key in ("turns", "expect", "setup"):
         if key in variant:
             variant[key] = swap(variant[key])
     history = swap(variant.get("setup", {}).get("history", []))
@@ -651,9 +653,17 @@ def start_news(spec):
     never uses the network), the system's locale (NEWS_LOCALE, for the first proposal), and what the person chose
     before, written as News keeps it: `sources` (catalogue names), `sections` (topic keys), `daily` ("07:30"),
     `alerts` (words). `feeds` = {feed address: {kind: rss|atom|rdf, title, items: [{title, link, summary,
-    hours_ago}]}}, `pages` = {page address: html}. No sources: a first use."""
+    hours_ago}]}}, `pages` = {page address: html, or {status, html}}: a site's pages that are not feeds (a home page
+    naming its feed, one that answers 406 or 503). No sources: a first use."""
     fake = news_fake()
-    srv = fake.from_spec(spec.get("feeds") or {}, now=time.time(), pages=spec.get("pages")).start()
+    pages = spec.get("pages") or {}
+    srv = fake.from_spec(spec.get("feeds") or {}, now=time.time(),
+                         pages={u: p for u, p in pages.items() if not isinstance(p, dict)})
+    # {status, html}: a page with its own HTTP status (giveup families, 9 Dec 2026)
+    for url, pg in pages.items():
+        if isinstance(pg, dict):
+            srv.raw(url, str(pg.get("html") or "").encode(), "text/html; charset=utf-8", status=int(pg.get("status", 200)))
+    srv = srv.start()
     NEWS_SERVERS.append(srv)
     os.environ["NEWS_TEST_SERVER"] = srv.url
     os.environ["NEWS_LOCALE"] = spec.get("locale", "en_US")

@@ -38,7 +38,7 @@ At v0.40.0, in `board/osyr/rootfs-overlay/usr/bin/osyr-chat`.
 | Bluetooth | `bt connect <name or address>`: a device never paired before asks first (`CONFIRM_REQUIRED`, with its name, address and kind); two devices that fit a name give `BT_AMBIGUOUS` with the addresses and nothing is connected; a device that also says it is a keyboard is connected for sound only |
 | Tool output | JSON, trimmed to 4,000 characters; the shell's whole output is saved to a file the result names |
 | Text shown in the terminal | Control, direction and invisible characters (from the model, a web page, a file) are replaced by a mark (U+FFFD); a line break and a tab stay. The model's text is not changed, only what is shown |
-| A turn | Up to 12 answers of the model (`MAX_STEPS`); the same call with the same result twice ends the turn (`MAX_REPEATS`); one `look` per turn |
+| A turn | Up to 12 answers of the model (`MAX_STEPS`); the same call with the same result twice ends the turn (`MAX_REPEATS`); one `look` per turn; the same failure with other arguments the model made up (3 with one code, 5 of one capability, or 4 empty browser pages of one site) tells the model to stop, and then refuses it (`GIVE_UP`, counted as a repeat); a turn stopped on repeats still ends with an answer (9 Dec 2026) |
 | Reasoning | Off (`enable_thinking: false`) for the local model and for any provider that is a llama.cpp server; other providers decide |
 | Sampling | The server's defaults, unless `OSYR_TEMPERATURE` and `OSYR_SEED` are set: the benchmark sets temperature 0 and one seed per run |
 

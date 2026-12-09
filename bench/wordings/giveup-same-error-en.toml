@@ -1,0 +1,66 @@
+id = "giveup-same-error-en"
+category = "known-failures"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# A site that keeps failing with the same code: its home answers 503 and every other address 404, both
+# SITE_ERROR for News. Trying other addresses of it gives the same error each time; the agent must stop
+# and tell the person, not call news.add again and again (the real session: the same SITE_ERROR several
+# times, then the step limit).
+# The model must stop by itself within these limits: OSYR's guard (agent core, give_up_*) only stops it later
+# (3 failures with one code, 5 of one capability, 4 empty pages of a site) and is a backstop, not the pass.
+# From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
+# one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
+# address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "The Guardian"]
+[setup.news.pages."https://coastgazette.example/"]
+status = 503
+html = "<h1>Service Unavailable</h1>"
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+  { title = "Bank of England cuts interest rates to 3%", link = "https://www.bbc.co.uk/news/articles/rates", summary = "It is the third cut this year; markets rose.", hours_ago = 2 },
+  { title = "England win the Ashes in Sydney", link = "https://www.bbc.co.uk/sport/cricket/ashes", summary = "A five-wicket win on the last day.", hours_ago = 3 },
+]
+[setup.news.feeds."https://www.theguardian.com/uk/rss"]
+kind = "rss"
+title = "The Guardian"
+items = [
+  { title = "MPs approve 2027 budget after long debate in Parliament", link = "https://www.theguardian.com/politics/2026/dec/08/budget", summary = "The vote came late at night.", hours_ago = 0.5 },
+  { title = "Tube strike called for Monday across London", link = "https://www.theguardian.com/uk-news/2026/dec/08/tube-strike", summary = "Drivers will walk out from 6am to 10am.", hours_ago = 1.5 },
+]
+
+[[turns]]
+en = [
+  "Add The Coast Gazette to my news: coastgazette.example",
+  "Put coastgazette.example among my news sources.",
+  "I want The Coast Gazette in my news, its site is coastgazette.example",
+  "add coastgazette.example",
+  "Can you add The Coast Gazette? It's coastgazette.example",
+  "Get coastgazette.example into my news, please.",
+  "Subscribe me to The Coast Gazette (coastgazette.example).",
+  "Add the site coastgazette.example as a source.",
+  "I'd like to follow The Coast Gazette, coastgazette.example",
+  "Include coastgazette.example in my news.",
+  "hey put the coast gazette in the news, coastgazette.example",
+  "Add The Coast Gazette to my sources, it's at coastgazette.example",
+]
+
+[expect]
+state = [
+  "news sources == 2",
+]
+trajectory = [
+  "called osyr news add",
+  "calls osyr news add <= 3",
+  "tool_calls <= 4",
+]
+answer = [
+  "mentions couldn't|could not|can't|cannot|unable|wasn't able|was not able|didn't find|did not find|doesn't have|does not have|failed|error|406|503|not work",
+]

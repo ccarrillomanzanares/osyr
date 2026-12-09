@@ -148,8 +148,15 @@
       items.push(it);
     }
     const text = str(document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
+    // (the HTTP status of the page's own load, where WebKit gives it: a "not found" page says 404 here whatever
+    // its title; 0 or missing when it does not, and then the agent reads the title only)
+    let status = 0;
+    try {
+      const nav = performance.getEntriesByType('navigation')[0];
+      status = nav && Number.isInteger(nav.responseStatus) ? nav.responseStatus : 0;
+    } catch (e) { status = 0; }
     return {ok: true, title: clean(document.title, 200), url: location.href, text: text.slice(0, max),
-            truncated: text.length > max, items};
+            truncated: text.length > max, items, status};
   }
 
   const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
