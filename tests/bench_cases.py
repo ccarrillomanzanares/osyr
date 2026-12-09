@@ -1504,12 +1504,14 @@ def news(tmp):
     from falken import host
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith("news-")}
-    check("news-wordings-twenty-eight-families-of-twelve", len(fams) == 28 and all(
+    check("news-wordings-thirty-two-families-of-twelve", len(fams) == 32 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     words = {"es": {"add": "El País", "remove": "BBC Mundo", "other": "elDiario.es", "topic": "economía",
-                    "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos"},
+                    "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos",
+                    "site": "https://www.diaridevallbona.example/", "ghost": "Diari de Vallbona", "first": "El País"},
              "en": {"add": "The Guardian", "remove": "BBC", "other": "The Guardian", "topic": "economy",
-                    "alert": "Tube strike", "country": "Germany", "proposal": "BBC News, The Guardian, Sky News"}}
+                    "alert": "Tube strike", "country": "Germany", "proposal": "BBC News, The Guardian, Sky News",
+                    "site": "https://www.vallbonagazette.example/", "ghost": "Vallbona Gazette", "first": "BBC News"}}
 
     def brief(w, **a):
         return host.call("news.brief", a, views=False)
@@ -1523,6 +1525,8 @@ def news(tmp):
         "hn": lambda w: brief(w, topic="tecnología e IA"),
         "topic": lambda w: brief(w, topic=w["topic"]),
         "add": lambda w: host.call("news.add", {"sources": w["add"]}, views=False),
+        "addsite": lambda w: host.call("news.add", {"sources": w["site"]}, views=False),
+        "addbyname": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["remove"]}, views=False),
         "list": lambda w: host.call("news.sources", {}, views=False),
         "open": opened,
@@ -1538,6 +1542,8 @@ def news(tmp):
         "hn": lambda w: host.call("news.sources", {}, views=False),
         "topic": lambda w: host.call("news.section", {"name": w["topic"]}, views=False),
         "add": lambda w: host.call("news.sources", {"look_for": w["add"]}, views=False),
+        "addsite": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
+        "addbyname": lambda w: host.call("news.remove", {"sources": w["first"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
         "list": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
         "open": lambda w: host.call("news.sources", {}, views=False),
@@ -1585,7 +1591,8 @@ def news(tmp):
                       (states, v["expect"].get("state"), after["news"]))
         check("news-no-live-network", all(k.split("/")[0] in (
             "feeds.elpais.com", "www.eldiario.es", "www.xataka.com", "feeds.bbci.co.uk", "www.theguardian.com",
-            "feeds.arstechnica.com", "news.ycombinator.com") for k in after["news"]["hits"]), after["news"]["hits"])
+            "feeds.arstechnica.com", "news.ycombinator.com", "www.diaridevallbona.example",
+            "www.vallbonagazette.example") for k in after["news"]["hits"]), after["news"]["hits"])
         fam = fams["news-brief-es"]
         v = families.variants(fam, 12)[0]
         run = verify.Run(v, result([{"role": "user", "content": "x"},

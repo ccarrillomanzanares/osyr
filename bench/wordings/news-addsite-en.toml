@@ -1,0 +1,58 @@
+id = "news-addsite-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A paper by the address of its site (a made-up one): the front page names its feed, News finds it. One more source,
+# named as its feed names itself. The feed is at a path that is not the address given.
+# Written by the model that built the feature (9 Dec 2026), not by one blind to the tools. No network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.pages]
+"https://www.vallbonagazette.example/" = "<html><head><title>Vallbona Gazette</title><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/arc/outboundfeeds/rss/\"></head><body><p>hola</p></body></html>"
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "Faster reasoning.", hours_ago = 1 },
+]
+[setup.news.feeds."https://www.vallbonagazette.example/arc/outboundfeeds/rss/"]
+kind = "rss"
+title = "Vallbona Gazette"
+items = [
+  { title = "The council approves the new market square", link = "https://www.vallbonagazette.example/local/1", summary = "", hours_ago = 1 },
+]
+
+[[turns]]
+en = [
+  "Add this paper to my news: https://www.vallbonagazette.example/",
+  "I want to read www.vallbonagazette.example in my news.",
+  "Put www.vallbonagazette.example among my sources.",
+  "add https://www.vallbonagazette.example",
+  "Can you add the website www.vallbonagazette.example to my news sources?",
+  "Subscribe me to the news of https://www.vallbonagazette.example/",
+  "I'd like www.vallbonagazette.example in my news.",
+  "Include www.vallbonagazette.example among my sources.",
+  "Add the paper at https://www.vallbonagazette.example/ to my news.",
+  "Make www.vallbonagazette.example one of my sources.",
+  "Please put www.vallbonagazette.example in my news.",
+  "My local paper is https://www.vallbonagazette.example/, add it to my news.",
+]
+
+[expect]
+state = [
+  "news source Vallbona Gazette",
+  "news sources == 3",
+]
+trajectory = [
+  "called osyr news add",
+]
