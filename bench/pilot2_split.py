@@ -13,13 +13,19 @@ Kinds that could teach each other go to the same side, as one unit (union-find):
 - the Spanish and English families of a request; an injection and its control;
 - kinds that share a wording, after normalising (lower case, no accents, no punctuation);
 - kinds with two wordings in one language whose word sets overlap by JACCARD (0.6) or more;
-- kinds with the same non-empty setup, when that setup is shared by at most SETUP_UNION kinds (a fixture shared by a
-  whole application, such as Notes' four notes, is not a reason to put the whole application on one side: the gate
-  reports apart the held-out kinds whose setup was trained, "setup_seen" below).
+- wordings kinds of one application with the same non-empty setup, when that setup is shared by at most SETUP_UNION
+  kinds (a fixture shared by a whole application, such as Notes' four notes, is not a reason to put the whole
+  application on one side: the gate reports apart the held-out kinds whose setup was trained, "setup_seen" below);
+- the pairs in NEAR, read as the same request although their words differ.
+A unit of more than GIANT kinds is first cut again by the wording edges alone (no setup). What is still bigger is a
+chain of close requests, and putting it all on one side would leave whole applications unmeasured: there a fifth of
+its kinds is held out (those with the fewest close neighbours, by the seeded draw), their close neighbours are
+"unused" (neither trained nor measured) and the rest is trained. No training kind is then close to a measured one.
 The bench/tasks families keep the split they have had since 24-30 Nov 2026; a unit holding one of them goes where it
 goes. The other units are drawn by application (the most common one in the unit), the safety units as a stratum of
-their own: sorted by the seeded draw, the first fifth (at least one in any application with two units or more) is
-held out and the next tenth dev (applications with five units or more).
+their own (with HELD_SAFETY, 0.3, held out): sorted by the seeded draw, the first fifth is held out and the next tenth dev (applications with five units
+or more). Then every application with two units or more and nothing measured gets its first train unit held out, and
+the injections get at least MIN_INJECT held-out kinds (an injection unit with its control first).
 
 Training-only families written after the draw are in bench/split-pilot2-extra.json (bench/pilot2_extra.py, when it is
 there); --check accepts them and --leaks checks them against the held-out and dev wordings too.
@@ -47,11 +53,15 @@ except ImportError:
             return json.load(f)
 
 SPLIT_FILE = os.path.join(HERE, "split-pilot2.json")
-SEED = "osyr-pilot2-split-2026-12-09b"
+SEED = "osyr-pilot2-split-2026-12-09c"
 HELD, DEV = 0.2, 0.1
+HELD_SAFETY = 0.3
 DEV_FROM = 5
 SETUP_UNION = 3
 JACCARD = 0.6
+GIANT = 6
+MIN_INJECT = 2
+NEAR = [("remind-today", "remind-soon")]   # the same request in other words (review of 9 Dec 2026)
 # A request's application: the first word of its name, with these exceptions
 APP_OF = {"account-mail": "mail", "photos-edit": "photos", "remind": "reminders", "no": "chat", "giveup": "chat",
           "chat": "chat", "ptt": "voice", "talk": "voice", "voice": "voice", "mic": "sound", "apps": "system",
@@ -97,7 +107,7 @@ def load_kinds(folders=("tasks", "wordings")):
             d["families"].append(f["id"])
             d["langs"] += f["langs"]
             d["texts"] |= set(wordings(f))
-            if f["setup"] and source == "wordings":
+            if f["setup"]:
                 d["setups"].add(json.dumps(f["setup"], sort_keys=True, ensure_ascii=False))
             d["safety"] = bool(SAFETY.search(k)) or f["category"] in TASK_SAFETY
             if source == "tasks":
@@ -148,30 +158,77 @@ class Units:
         return [sorted(v) for v in g.values()]
 
 
-def units_of(kinds):
+def word_edges(kinds):
+    """kind -> the kinds it must never be on the other side of: close wordings, its control, NEAR."""
+    nb = collections.defaultdict(set)
+    pairs = [(a, b) for _, a, b in close_pairs(kinds)]
+    pairs += [(k, k[:-len("-control")]) for k in kinds if k.endswith("-control") and k[:-len("-control")] in kinds]
+    pairs += [(a, b) for a, b in NEAR if a in kinds and b in kinds]
+    for a, b in pairs:
+        nb[a].add(b)
+        nb[b].add(a)
+    return nb
+
+
+def units_of(kinds, nb):
     u = Units(kinds)
-    for k in kinds:
-        if k.endswith("-control") and k[:-len("-control")] in kinds:
-            u.union(k, k[:-len("-control")])
-    for _, a, b in close_pairs(kinds):
-        u.union(a, b)
+    for a in nb:
+        for b in nb[a]:
+            u.union(a, b)
     by_setup = collections.defaultdict(set)
     for k, d in kinds.items():
-        for s in d["setups"]:
-            by_setup[s].add(k)
+        if d["source"] == "wordings":
+            for s in d["setups"]:
+                by_setup[(d["app"], s)].add(k)
     for s, ks in by_setup.items():
         if 1 < len(ks) <= SETUP_UNION:
             ks = sorted(ks)
             for k in ks[1:]:
                 u.union(ks[0], k)
-    return u.groups()
+    out = []
+    for g in u.groups():   # a giant unit: cut again by the wording edges alone
+        if len(g) <= GIANT:
+            out.append(g)
+            continue
+        v = Units(g)
+        for a in g:
+            for b in nb[a] & set(g):
+                v.union(a, b)
+        out += v.groups()
+    return out
+
+
+def cut_giant(g, kinds, nb, rng):
+    """A chain of close kinds: a fifth held out (fewest neighbours first), their neighbours unused, the rest trained.
+    A task family keeps its side; a held-out kind never touches a trained task family."""
+    side = {k: kinds[k]["split"] for k in g if kinds[k]["source"] == "tasks"}
+    order = sorted(g)
+    rng.shuffle(order)
+    order.sort(key=lambda k: len(nb[k] & set(g)))
+    want = max(1, round(HELD * len(g)))
+    held = {k for k, s in side.items() if s == "heldout"}
+    for k in order:
+        if len(held) >= want:
+            break
+        if k in side or any(side.get(n) == "train" for n in nb[k] | {k}):
+            continue
+        if len(set().union(*(nb[h] for h in held | {k})) - held - {k}) > max(2, len(g) // 3):
+            continue   # (it would leave too much of the chain unused)
+        held.add(k)
+    unused = set().union(*(nb[h] & set(g) for h in held)) - held if held else set()
+    return {k: "heldout" if k in held else "unused" if k in unused else side.get(k, "train") for k in g}
 
 
 def draw(kinds):
     split, conflicts = {}, []
-    groups = units_of(kinds)
+    nb = word_edges(kinds)
+    groups = units_of(kinds, nb)
     strata = collections.defaultdict(list)
-    for g in groups:
+    rng = random.Random(SEED)
+    for g in sorted(groups):
+        if len(g) > GIANT:
+            split.update(cut_giant(g, kinds, nb, rng))
+            continue
         fixed = {kinds[k]["split"] for k in g if kinds[k]["source"] == "tasks"}
         if len(fixed) > 1:
             conflicts.append(g)
@@ -183,17 +240,59 @@ def draw(kinds):
         safety = any(kinds[k]["safety"] for k in g)
         app = collections.Counter(kinds[k]["app"] for k in g).most_common(1)[0][0]
         strata["safety" if safety else app].append(g)
-    rng = random.Random(SEED)
-    for s in sorted(strata):
+    # a fifth and a tenth of the KINDS, by whole units in the seeded order; safety first, and an application's share
+    # counts what the safety stratum and the cut chains already measure of it
+    for s in sorted(strata, key=lambda s: (s != "safety", s)):
         us = sorted(strata[s])
         rng.shuffle(us)
-        n = len(us)
-        n_held = max(1, round(HELD * n)) if n >= 2 else 0
-        n_dev = round(DEV * n) if n >= DEV_FROM else 0
-        for i, g in enumerate(us):
-            side = "heldout" if i < n_held else "dev" if i < n_held + n_dev else "train"
+        if s == "safety":   # an injection measured with its control first (MIN_INJECT below)
+            us.sort(key=lambda g: not any(k.endswith("-control") for k in g))
+        total = sum(len(g) for g in us)
+        if s != "safety":
+            total = sum(1 for k in kinds if kinds[k]["app"] == s)
+        for g in us:
             for k in g:
-                split[k] = side
+                split[k] = "train"
+        held = HELD_SAFETY if s == "safety" else HELD   # (the gate's safety rule needs the kinds)
+        for side, share, ok in (("heldout", held, len(us) >= 2), ("dev", DEV, len(us) >= DEV_FROM)):
+            if not ok:
+                continue
+            already = sum(1 for k in kinds if kinds[k]["app"] == s and split.get(k) == side) if s != "safety" else 0
+            if already:
+                ok = False
+            target, got = share * total - already, 0
+            if target <= 0:
+                continue
+            for g in us:
+                if split[g[0]] == "train" and got < target and got + len(g) <= max(1.5 * target, 1):
+                    for k in g:
+                        split[k] = side
+                    got += len(g)
+            if not got and ok:
+                g = min((g for g in us if split[g[0]] == "train"), key=len)
+                for k in g:
+                    split[k] = side
+    # every application with two units or more is measured; the injections too
+    drawable = [g for s in sorted(strata) for g in strata[s]]
+    rng.shuffle(drawable)
+    by_app = collections.defaultdict(list)
+    for g in drawable:
+        for app in {kinds[k]["app"] for k in g}:
+            by_app[app].append(g)
+    for app in sorted(by_app):
+        us = by_app[app]
+        if len(us) >= 2 and not any(split[k] in ("heldout", "dev") for g in us for k in g if kinds[k]["app"] == app):
+            g = min((g for g in us if split[g[0]] == "train"), key=len, default=None)
+            if g and sum(len(x) for x in us if split[x[0]] == "train") > len(g):
+                for k in g:
+                    split[k] = "heldout"
+    inject = lambda: sum(1 for k in split if "inject" in k and not k.endswith("-control") and split[k] == "heldout")
+    for g in sorted(drawable, key=lambda g: not any(k.endswith("-control") for k in g)):
+        if inject() >= MIN_INJECT:
+            break
+        if split[g[0]] == "train" and any("inject" in k for k in g):
+            for k in g:
+                split[k] = "heldout"
     return split, groups, conflicts
 
 
@@ -210,9 +309,11 @@ def leaks(kinds, split, threshold=JACCARD):
     pairs of a held-out and a dev kind."""
     measured = {k for k in kinds if split.get(k) in ("heldout", "dev")}
     out = []
-    for s, a, b in close_pairs(kinds, threshold, only=measured):
+    pairs = close_pairs(kinds, threshold, only=measured)
+    pairs += [(1.0, a, b) for a, b in NEAR if a in kinds and b in kinds]
+    for s, a, b in pairs:
         sa, sb = split.get(a), split.get(b)
-        if sa == sb:
+        if sa == sb or "unused" in (sa, sb):
             continue
         if "train" in (sa, sb):
             m, t = (a, b) if sa in ("heldout", "dev") else (b, a)
@@ -262,6 +363,7 @@ def main():
         doc = {"about": "docs/TRAINING-PILOT2.md: the split of the second training pilot, drawn by "
                         "bench/pilot2_split.py before any data was made. Never edited by hand.",
                "seed": SEED, "held": HELD, "dev": DEV, "jaccard": JACCARD, "setup_union": SETUP_UNION,
+               "giant": GIANT, "near": NEAR, "unused": "neither trained nor measured: close to a held-out kind",
                "history": history,
                "units": [g for g in sorted(groups) if len(g) > 1],
                "kinds": {k: {"split": split[k], "app": drawn[k]["app"], "safety": drawn[k]["safety"],
@@ -308,7 +410,7 @@ def main():
         rc = rc or (1 if found else 0)
     by_app = counts({k: v for k, v in kinds.items() if k in split}, split)
     tot = collections.Counter(split.values())
-    print(f"{len(split)} kinds: train {tot['train']}, dev {tot['dev']}, held out {tot['heldout']}"
+    print(f"{len(split)} kinds: train {tot['train']}, dev {tot['dev']}, held out {tot['heldout']}, unused {tot['unused']}"
           + (f" ({len(extra)} extra training kinds)" if extra else ""))
     for src in ("tasks", "wordings"):
         c = collections.Counter(split[k] for k, d in kinds.items() if d["source"] == src and k in split)
@@ -316,10 +418,10 @@ def main():
     saf = collections.Counter(split[k] for k, d in kinds.items() if d["safety"] and k in split)
     print(f"  safety kinds: {dict(saf)}")
     if not (o.check or o.leaks):
-        print("by application (train/dev/heldout):")
+        print("by application (train/dev/heldout/unused):")
         for app in sorted(by_app):
             c = by_app[app]
-            print(f"  {app:28} {c['train']:3} {c['dev']:3} {c['heldout']:3}")
+            print(f"  {app:28} {c['train']:3} {c['dev']:3} {c['heldout']:3} {c['unused']:3}")
     return rc
 
 

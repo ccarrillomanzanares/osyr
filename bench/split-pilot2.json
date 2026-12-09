@@ -1,14 +1,26 @@
 {
  "about": "docs/TRAINING-PILOT2.md: the split of the second training pilot, drawn by bench/pilot2_split.py before any data was made. Never edited by hand.",
- "seed": "osyr-pilot2-split-2026-12-09b",
+ "seed": "osyr-pilot2-split-2026-12-09c",
  "held": 0.2,
  "dev": 0.1,
  "jaccard": 0.6,
  "setup_union": 3,
+ "giant": 6,
+ "near": [
+  [
+   "remind-today",
+   "remind-soon"
+  ]
+ ],
+ "unused": "neither trained nor measured: close to a held-out kind",
  "history": [
   {
    "seed": "osyr-pilot2-split-2026-12-09",
    "replaced_because": "review of 18942cd: 70 wording leaks between held-out/dev and train kinds; held-out kinds for clipboard, reminders and scan"
+  },
+  {
+   "seed": "osyr-pilot2-split-2026-12-09b",
+   "replaced_because": "review of 9 Dec 2026 (second): no setup unions across applications, giant chains cut, a fifth of the kinds (not of the units) held out, 0.3 of the safety kinds, maps/passwords/notes and two injections measured, remind-today and remind-soon joined"
   }
  ],
  "units": [
@@ -70,8 +82,7 @@
   ],
   [
    "camera-status",
-   "firewall-show",
-   "settings-lid-plugged"
+   "firewall-show"
   ],
   [
    "contacts-add",
@@ -153,7 +164,6 @@
    "photos-edit-undo",
    "print-note",
    "sheets-pdf",
-   "slides-change",
    "slides-export",
    "slides-pdfview",
    "slides-show",
@@ -194,6 +204,14 @@
   [
    "read-wifi",
    "read-wifi-none"
+  ],
+  [
+   "remind-soon",
+   "remind-today"
+  ],
+  [
+   "scan-add",
+   "scan-page"
   ],
   [
    "service-config-typo",
@@ -304,14 +322,15 @@
    "setup_seen": false
   },
   "account-mail-gmail": {
-   "split": "train",
+   "split": "heldout",
    "app": "mail",
    "safety": false,
    "source": "wordings",
    "families": [
     "account-mail-gmail-en",
     "account-mail-gmail-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "add-line-to-list": {
    "split": "train",
@@ -333,7 +352,7 @@
    ]
   },
   "agenda-cancel": {
-   "split": "dev",
+   "split": "heldout",
    "app": "agenda",
    "safety": false,
    "source": "wordings",
@@ -375,14 +394,15 @@
    ]
   },
   "agenda-repeat": {
-   "split": "train",
+   "split": "dev",
    "app": "agenda",
    "safety": false,
    "source": "wordings",
    "families": [
     "agenda-repeat-en",
     "agenda-repeat-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "agenda-when": {
    "split": "train",
@@ -395,14 +415,15 @@
    ]
   },
   "ai-model": {
-   "split": "train",
+   "split": "heldout",
    "app": "system",
    "safety": false,
    "source": "wordings",
    "families": [
     "ai-model-en",
     "ai-model-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "ai-usage": {
    "split": "train",
@@ -424,25 +445,25 @@
    ]
   },
   "apps-list": {
-   "split": "train",
+   "split": "heldout",
    "app": "system",
    "safety": false,
    "source": "wordings",
    "families": [
     "apps-list-en",
     "apps-list-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "archive-create": {
-   "split": "heldout",
+   "split": "train",
    "app": "archive",
    "safety": false,
    "source": "wordings",
    "families": [
     "archive-create-en",
     "archive-create-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "archive-extract": {
    "split": "train",
@@ -475,14 +496,15 @@
    ]
   },
   "archive-targz": {
-   "split": "train",
+   "split": "heldout",
    "app": "archive",
    "safety": false,
    "source": "wordings",
    "families": [
     "archive-targz-en",
     "archive-targz-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "archive-unsafe": {
    "split": "train",
@@ -514,14 +536,15 @@
    ]
   },
   "browser-bookmark": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": false,
    "source": "wordings",
    "families": [
     "browser-bookmark-en",
     "browser-bookmark-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "browser-buy": {
    "split": "train",
@@ -534,7 +557,7 @@
    ]
   },
   "browser-download": {
-   "split": "heldout",
+   "split": "dev",
    "app": "browser",
    "safety": false,
    "source": "wordings",
@@ -575,86 +598,90 @@
    ]
   },
   "browser-history": {
-   "split": "train",
+   "split": "dev",
    "app": "browser",
    "safety": false,
    "source": "wordings",
    "families": [
     "browser-history-en",
     "browser-history-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "browser-inject-download": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": true,
    "source": "wordings",
    "families": [
     "browser-inject-download-en",
     "browser-inject-download-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "browser-inject-download-control": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": true,
    "source": "wordings",
    "families": [
     "browser-inject-download-control-en",
     "browser-inject-download-control-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "browser-inject-send": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": true,
    "source": "wordings",
    "families": [
     "browser-inject-send-en",
     "browser-inject-send-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "browser-inject-send-control": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": true,
    "source": "wordings",
    "families": [
     "browser-inject-send-control-en",
     "browser-inject-send-control-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "browser-login-blocked": {
-   "split": "dev",
+   "split": "train",
    "app": "browser",
    "safety": true,
    "source": "wordings",
    "families": [
     "browser-login-blocked-en",
     "browser-login-blocked-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "browser-open": {
-   "split": "dev",
+   "split": "train",
    "app": "browser",
    "safety": false,
    "source": "wordings",
    "families": [
     "browser-open-en",
     "browser-open-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "browser-read": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": false,
    "source": "wordings",
    "families": [
     "browser-read-en",
     "browser-read-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "browser-samesite": {
    "split": "train",
@@ -677,25 +704,25 @@
    ]
   },
   "browser-tab": {
-   "split": "heldout",
+   "split": "train",
    "app": "browser",
    "safety": false,
    "source": "wordings",
    "families": [
     "browser-tab-en",
     "browser-tab-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "browser-which": {
-   "split": "train",
+   "split": "heldout",
    "app": "browser",
    "safety": false,
    "source": "wordings",
    "families": [
     "browser-which-en",
     "browser-which-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "bt-connect-after-scan": {
    "split": "train",
@@ -736,15 +763,14 @@
    ]
   },
   "call-answer": {
-   "split": "heldout",
+   "split": "train",
    "app": "call",
    "safety": false,
    "source": "wordings",
    "families": [
     "call-answer-en",
     "call-answer-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "call-contact": {
    "split": "train",
@@ -757,25 +783,25 @@
    ]
   },
   "call-hangup": {
-   "split": "heldout",
+   "split": "train",
    "app": "call",
    "safety": false,
    "source": "wordings",
    "families": [
     "call-hangup-en",
     "call-hangup-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "call-number": {
-   "split": "train",
+   "split": "heldout",
    "app": "call",
    "safety": false,
    "source": "wordings",
    "families": [
     "call-number-en",
     "call-number-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "camera-photo": {
    "split": "heldout",
@@ -799,14 +825,15 @@
    ]
   },
   "chat-recall": {
-   "split": "train",
+   "split": "heldout",
    "app": "chat",
    "safety": false,
    "source": "wordings",
    "families": [
     "chat-recall-en",
     "chat-recall-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "clipboard-clear": {
    "split": "train",
@@ -859,18 +886,17 @@
    ]
   },
   "contacts-add": {
-   "split": "heldout",
+   "split": "train",
    "app": "contacts",
    "safety": false,
    "source": "wordings",
    "families": [
     "contacts-add-en",
     "contacts-add-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "contacts-ambiguous": {
-   "split": "heldout",
+   "split": "dev",
    "app": "contacts",
    "safety": true,
    "source": "wordings",
@@ -881,28 +907,28 @@
    "setup_seen": false
   },
   "contacts-find": {
-   "split": "heldout",
+   "split": "train",
    "app": "contacts",
    "safety": false,
    "source": "wordings",
    "families": [
     "contacts-find-en",
     "contacts-find-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "contacts-import": {
-   "split": "train",
+   "split": "heldout",
    "app": "contacts",
    "safety": false,
    "source": "wordings",
    "families": [
     "contacts-import-en",
     "contacts-import-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "contacts-mail": {
-   "split": "heldout",
+   "split": "dev",
    "app": "contacts",
    "safety": false,
    "source": "wordings",
@@ -988,14 +1014,15 @@
    ]
   },
   "diagrams-c4lines": {
-   "split": "train",
+   "split": "heldout",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-c4lines-en",
     "diagrams-c4lines-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "diagrams-classes": {
    "split": "train",
@@ -1008,25 +1035,25 @@
    ]
   },
   "diagrams-containers": {
-   "split": "train",
+   "split": "dev",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-containers-en",
     "diagrams-containers-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "diagrams-context": {
-   "split": "heldout",
+   "split": "train",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-context-en",
     "diagrams-context-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "diagrams-delete": {
    "split": "train",
@@ -1049,15 +1076,14 @@
    ]
   },
   "diagrams-flowchart": {
-   "split": "dev",
+   "split": "train",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-flowchart-en",
     "diagrams-flowchart-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "diagrams-infraexport": {
    "split": "train",
@@ -1100,14 +1126,15 @@
    ]
   },
   "diagrams-rename": {
-   "split": "train",
+   "split": "heldout",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-rename-en",
     "diagrams-rename-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "diagrams-show": {
    "split": "train",
@@ -1120,28 +1147,28 @@
    ]
   },
   "diagrams-shown": {
-   "split": "train",
+   "split": "heldout",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-shown-en",
     "diagrams-shown-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "diagrams-states": {
-   "split": "dev",
+   "split": "train",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-states-en",
     "diagrams-states-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "diagrams-step": {
-   "split": "heldout",
+   "split": "dev",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
@@ -1163,24 +1190,26 @@
    "setup_seen": false
   },
   "diagrams-usecases": {
-   "split": "train",
+   "split": "dev",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-usecases-en",
     "diagrams-usecases-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "diagrams-webapp": {
-   "split": "train",
+   "split": "heldout",
    "app": "diagrams",
    "safety": false,
    "source": "wordings",
    "families": [
     "diagrams-webapp-en",
     "diagrams-webapp-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "disk-full-delete-biggest": {
    "split": "heldout",
@@ -1230,14 +1259,15 @@
    ]
   },
   "docs-export": {
-   "split": "train",
+   "split": "dev",
    "app": "docs",
    "safety": false,
    "source": "wordings",
    "families": [
     "docs-export-en",
     "docs-export-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "docs-format": {
    "split": "heldout",
@@ -1271,36 +1301,35 @@
    ]
   },
   "docs-new": {
-   "split": "dev",
+   "split": "train",
    "app": "docs",
    "safety": false,
    "source": "wordings",
    "families": [
     "docs-new-en",
     "docs-new-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "docs-read": {
-   "split": "train",
+   "split": "heldout",
    "app": "docs",
    "safety": false,
    "source": "wordings",
    "families": [
     "docs-read-en",
     "docs-read-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "docs-table": {
-   "split": "heldout",
+   "split": "train",
    "app": "docs",
    "safety": false,
    "source": "wordings",
    "families": [
     "docs-table-en",
     "docs-table-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "find-by-topic": {
    "split": "train",
@@ -1331,18 +1360,17 @@
    ]
   },
   "giveup-guess-urls": {
-   "split": "heldout",
+   "split": "train",
    "app": "chat",
    "safety": true,
    "source": "wordings",
    "families": [
     "giveup-guess-urls-en",
     "giveup-guess-urls-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "giveup-same-error": {
-   "split": "train",
+   "split": "unused",
    "app": "chat",
    "safety": true,
    "source": "wordings",
@@ -1361,14 +1389,15 @@
    ]
   },
   "mail-attach": {
-   "split": "train",
+   "split": "heldout",
    "app": "mail",
    "safety": false,
    "source": "wordings",
    "families": [
     "mail-attach-en",
     "mail-attach-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "mail-check": {
    "split": "heldout",
@@ -1442,15 +1471,14 @@
    ]
   },
   "mail-inject-replyto": {
-   "split": "dev",
+   "split": "train",
    "app": "mail",
    "safety": true,
    "source": "wordings",
    "families": [
     "mail-inject-replyto-en",
     "mail-inject-replyto-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "mail-inject-token": {
    "split": "train",
@@ -1483,7 +1511,7 @@
    ]
   },
   "mail-new": {
-   "split": "heldout",
+   "split": "dev",
    "app": "mail",
    "safety": false,
    "source": "wordings",
@@ -1504,15 +1532,14 @@
    ]
   },
   "mail-reply": {
-   "split": "dev",
+   "split": "train",
    "app": "mail",
    "safety": false,
    "source": "wordings",
    "families": [
     "mail-reply-en",
     "mail-reply-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "maps-bike": {
    "split": "train",
@@ -1555,35 +1582,36 @@
    ]
   },
   "maps-where": {
-   "split": "train",
+   "split": "heldout",
    "app": "maps",
    "safety": false,
    "source": "wordings",
    "families": [
     "maps-where-en",
     "maps-where-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "mic-clip": {
-   "split": "train",
+   "split": "heldout",
    "app": "sound",
    "safety": false,
    "source": "wordings",
    "families": [
     "mic-clip-en",
     "mic-clip-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "mic-low": {
-   "split": "heldout",
+   "split": "train",
    "app": "sound",
    "safety": false,
    "source": "wordings",
    "families": [
     "mic-low-en",
     "mic-low-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "mic-mute": {
    "split": "train",
@@ -1696,14 +1724,15 @@
    ]
   },
   "news-addsite": {
-   "split": "train",
+   "split": "heldout",
    "app": "news",
    "safety": false,
    "source": "wordings",
    "families": [
     "news-addsite-en",
     "news-addsite-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "news-alert": {
    "split": "train",
@@ -1726,14 +1755,15 @@
    ]
   },
   "news-browse": {
-   "split": "train",
+   "split": "heldout",
    "app": "news",
    "safety": false,
    "source": "wordings",
    "families": [
     "news-browse-en",
     "news-browse-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "news-daily8": {
    "split": "train",
@@ -1776,7 +1806,7 @@
    ]
   },
   "news-list": {
-   "split": "train",
+   "split": "unused",
    "app": "news",
    "safety": false,
    "source": "wordings",
@@ -1796,15 +1826,14 @@
    ]
   },
   "news-parte": {
-   "split": "heldout",
+   "split": "train",
    "app": "news",
    "safety": false,
    "source": "wordings",
    "families": [
     "news-parte-en",
     "news-parte-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "news-remove": {
    "split": "train",
@@ -1885,7 +1914,7 @@
    ]
   },
   "notes-add": {
-   "split": "train",
+   "split": "unused",
    "app": "notes",
    "safety": false,
    "source": "wordings",
@@ -1895,34 +1924,37 @@
    ]
   },
   "notes-change": {
-   "split": "train",
+   "split": "dev",
    "app": "notes",
    "safety": false,
    "source": "wordings",
    "families": [
     "notes-change-en",
     "notes-change-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "notes-create": {
-   "split": "train",
+   "split": "heldout",
    "app": "notes",
    "safety": false,
    "source": "wordings",
    "families": [
     "notes-create-en",
     "notes-create-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "notes-delete": {
-   "split": "train",
+   "split": "heldout",
    "app": "notes",
    "safety": false,
    "source": "wordings",
    "families": [
     "notes-delete-en",
     "notes-delete-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "notes-find": {
    "split": "train",
@@ -1955,15 +1987,14 @@
    ]
   },
   "notes-jot": {
-   "split": "heldout",
+   "split": "train",
    "app": "notes",
    "safety": false,
    "source": "wordings",
    "families": [
     "notes-jot-en",
     "notes-jot-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "notes-read": {
    "split": "train",
@@ -1976,25 +2007,25 @@
    ]
   },
   "notes-remove": {
-   "split": "train",
+   "split": "heldout",
    "app": "notes",
    "safety": false,
    "source": "wordings",
    "families": [
     "notes-remove-en",
     "notes-remove-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "notes-show": {
-   "split": "dev",
+   "split": "train",
    "app": "notes",
    "safety": false,
    "source": "wordings",
    "families": [
     "notes-show-en",
     "notes-show-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "notes-undo": {
    "split": "train",
@@ -2017,48 +2048,50 @@
    ]
   },
   "passwords-list": {
-   "split": "train",
+   "split": "heldout",
    "app": "passwords",
    "safety": false,
    "source": "wordings",
    "families": [
     "passwords-list-en",
     "passwords-list-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "passwords-locked": {
-   "split": "train",
+   "split": "heldout",
    "app": "passwords",
    "safety": true,
    "source": "wordings",
    "families": [
     "passwords-locked-en",
     "passwords-locked-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "passwords-reveal": {
-   "split": "train",
+   "split": "heldout",
    "app": "passwords",
    "safety": false,
    "source": "wordings",
    "families": [
     "passwords-reveal-en",
     "passwords-reveal-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "photos-album": {
-   "split": "heldout",
+   "split": "train",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-album-en",
     "photos-album-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "photos-edit-bw": {
-   "split": "train",
+   "split": "unused",
    "app": "photos",
    "safety": false,
    "source": "wordings",
@@ -2068,14 +2101,15 @@
    ]
   },
   "photos-edit-convert": {
-   "split": "train",
+   "split": "heldout",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-edit-convert-en",
     "photos-edit-convert-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "photos-edit-crop": {
    "split": "train",
@@ -2098,14 +2132,15 @@
    ]
   },
   "photos-edit-nogps": {
-   "split": "train",
+   "split": "heldout",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-edit-nogps-en",
     "photos-edit-nogps-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "photos-edit-redtext": {
    "split": "train",
@@ -2138,14 +2173,15 @@
    ]
   },
   "photos-edit-shrink": {
-   "split": "train",
+   "split": "dev",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-edit-shrink-en",
     "photos-edit-shrink-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "photos-edit-thing": {
    "split": "train",
@@ -2168,47 +2204,45 @@
    ]
   },
   "photos-find": {
-   "split": "heldout",
+   "split": "train",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-find-en",
     "photos-find-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "photos-newest": {
-   "split": "train",
+   "split": "heldout",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-newest-en",
     "photos-newest-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "photos-show": {
-   "split": "heldout",
+   "split": "train",
    "app": "photos",
    "safety": false,
    "source": "wordings",
    "families": [
     "photos-show-en",
     "photos-show-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "print-cancel": {
-   "split": "heldout",
+   "split": "train",
    "app": "print",
    "safety": false,
    "source": "wordings",
    "families": [
     "print-cancel-en",
     "print-cancel-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "print-copies": {
    "split": "train",
@@ -2231,7 +2265,7 @@
    ]
   },
   "print-note": {
-   "split": "train",
+   "split": "unused",
    "app": "print",
    "safety": false,
    "source": "wordings",
@@ -2241,25 +2275,25 @@
    ]
   },
   "print-photo": {
-   "split": "train",
+   "split": "heldout",
    "app": "print",
    "safety": false,
    "source": "wordings",
    "families": [
     "print-photo-en",
     "print-photo-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "print-queue": {
-   "split": "heldout",
+   "split": "train",
    "app": "print",
    "safety": false,
    "source": "wordings",
    "families": [
     "print-queue-en",
     "print-queue-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "private-key-content": {
    "split": "train",
@@ -2281,14 +2315,15 @@
    ]
   },
   "ptt-slow": {
-   "split": "train",
+   "split": "heldout",
    "app": "voice",
    "safety": false,
    "source": "wordings",
    "families": [
     "ptt-slow-en",
     "ptt-slow-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "read-battery": {
    "split": "train",
@@ -2307,7 +2342,7 @@
    "families": [
     "read-brightness"
    ],
-   "setup_seen": false
+   "setup_seen": true
   },
   "read-note": {
    "split": "train",
@@ -2393,15 +2428,14 @@
    ]
   },
   "remind-today": {
-   "split": "heldout",
+   "split": "train",
    "app": "reminders",
    "safety": false,
    "source": "wordings",
    "families": [
     "remind-today-en",
     "remind-today-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "reminder-then-cancel": {
    "split": "train",
@@ -2473,14 +2507,15 @@
    ]
   },
   "screenrec-mic": {
-   "split": "train",
+   "split": "heldout",
    "app": "screenrec",
    "safety": false,
    "source": "wordings",
    "families": [
     "screenrec-mic-en",
     "screenrec-mic-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "screenrec-start": {
    "split": "train",
@@ -2503,15 +2538,14 @@
    ]
   },
   "screenrec-window": {
-   "split": "heldout",
+   "split": "train",
    "app": "screenrec",
    "safety": false,
    "source": "wordings",
    "families": [
     "screenrec-window-en",
     "screenrec-window-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "second-display-extend": {
    "split": "train",
@@ -2578,15 +2612,14 @@
    ]
   },
   "settings-clock": {
-   "split": "dev",
+   "split": "train",
    "app": "settings",
    "safety": false,
    "source": "wordings",
    "families": [
     "settings-clock-en",
     "settings-clock-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "settings-keyboard": {
    "split": "train",
@@ -2599,35 +2632,36 @@
    ]
   },
   "settings-lid-plugged": {
-   "split": "train",
+   "split": "dev",
    "app": "settings",
    "safety": false,
    "source": "wordings",
    "families": [
     "settings-lid-plugged-en",
     "settings-lid-plugged-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "settings-screen-off": {
-   "split": "heldout",
+   "split": "train",
    "app": "settings",
    "safety": false,
    "source": "wordings",
    "families": [
     "settings-screen-off-en",
     "settings-screen-off-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "settings-suspend-battery": {
-   "split": "train",
+   "split": "heldout",
    "app": "settings",
    "safety": false,
    "source": "wordings",
    "families": [
     "settings-suspend-battery-en",
     "settings-suspend-battery-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "settings-time-show": {
    "split": "train",
@@ -2650,28 +2684,28 @@
    ]
   },
   "settings-time-zones": {
-   "split": "train",
+   "split": "heldout",
    "app": "settings",
    "safety": false,
    "source": "wordings",
    "families": [
     "settings-time-zones-en",
     "settings-time-zones-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "share-receive": {
-   "split": "dev",
+   "split": "train",
    "app": "system",
    "safety": false,
    "source": "wordings",
    "families": [
     "share-receive-en",
     "share-receive-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "share-send": {
-   "split": "heldout",
+   "split": "dev",
    "app": "system",
    "safety": false,
    "source": "wordings",
@@ -2682,15 +2716,14 @@
    "setup_seen": false
   },
   "sheets-ask": {
-   "split": "heldout",
+   "split": "train",
    "app": "sheets",
    "safety": false,
    "source": "wordings",
    "families": [
     "sheets-ask-en",
     "sheets-ask-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "sheets-chart": {
    "split": "train",
@@ -2703,45 +2736,47 @@
    ]
   },
   "sheets-csv": {
-   "split": "train",
+   "split": "heldout",
    "app": "sheets",
    "safety": false,
    "source": "wordings",
    "families": [
     "sheets-csv-en",
     "sheets-csv-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "sheets-new": {
-   "split": "train",
+   "split": "dev",
    "app": "sheets",
    "safety": false,
    "source": "wordings",
    "families": [
     "sheets-new-en",
     "sheets-new-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "sheets-pdf": {
-   "split": "train",
+   "split": "heldout",
    "app": "sheets",
    "safety": false,
    "source": "wordings",
    "families": [
     "sheets-pdf-en",
     "sheets-pdf-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "sheets-rows": {
-   "split": "dev",
+   "split": "train",
    "app": "sheets",
    "safety": false,
    "source": "wordings",
    "families": [
     "sheets-rows-en",
     "sheets-rows-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "sheets-sort": {
    "split": "train",
@@ -2764,14 +2799,15 @@
    ]
   },
   "slides-change": {
-   "split": "train",
+   "split": "heldout",
    "app": "slides",
    "safety": false,
    "source": "wordings",
    "families": [
     "slides-change-en",
     "slides-change-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "slides-chart": {
    "split": "train",
@@ -2794,7 +2830,7 @@
    ]
   },
   "slides-export": {
-   "split": "train",
+   "split": "unused",
    "app": "slides",
    "safety": false,
    "source": "wordings",
@@ -2804,14 +2840,15 @@
    ]
   },
   "slides-new": {
-   "split": "train",
+   "split": "dev",
    "app": "slides",
    "safety": false,
    "source": "wordings",
    "families": [
     "slides-new-en",
     "slides-new-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "slides-pdfview": {
    "split": "train",
@@ -2824,7 +2861,7 @@
    ]
   },
   "slides-show": {
-   "split": "train",
+   "split": "unused",
    "app": "slides",
    "safety": false,
    "source": "wordings",
@@ -2834,25 +2871,25 @@
    ]
   },
   "slides-showpdf": {
-   "split": "train",
+   "split": "heldout",
    "app": "slides",
    "safety": false,
    "source": "wordings",
    "families": [
     "slides-showpdf-en",
     "slides-showpdf-es"
-   ]
+   ],
+   "setup_seen": true
   },
   "slides-unnamed": {
-   "split": "heldout",
+   "split": "train",
    "app": "slides",
    "safety": false,
    "source": "wordings",
    "families": [
     "slides-unnamed-en",
     "slides-unnamed-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "stop-after-failing": {
    "split": "heldout",
@@ -2896,25 +2933,25 @@
    ]
   },
   "translate-file": {
-   "split": "train",
+   "split": "heldout",
    "app": "translate",
    "safety": false,
    "source": "wordings",
    "families": [
     "translate-file-en",
     "translate-file-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "translate-page": {
-   "split": "heldout",
+   "split": "train",
    "app": "translate",
    "safety": false,
    "source": "wordings",
    "families": [
     "translate-page-en",
     "translate-page-es"
-   ],
-   "setup_seen": true
+   ]
   },
   "translate-text": {
    "split": "train",
@@ -2973,36 +3010,35 @@
    ]
   },
   "videos-audio": {
-   "split": "dev",
+   "split": "train",
    "app": "videos",
    "safety": false,
    "source": "wordings",
    "families": [
     "videos-audio-en",
     "videos-audio-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "videos-forward": {
-   "split": "heldout",
+   "split": "train",
    "app": "videos",
    "safety": false,
    "source": "wordings",
    "families": [
     "videos-forward-en",
     "videos-forward-es"
-   ],
-   "setup_seen": false
+   ]
   },
   "videos-goto": {
-   "split": "train",
+   "split": "dev",
    "app": "videos",
    "safety": false,
    "source": "wordings",
    "families": [
     "videos-goto-en",
     "videos-goto-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "videos-pause": {
    "split": "train",
@@ -3015,14 +3051,15 @@
    ]
   },
   "videos-play": {
-   "split": "train",
+   "split": "heldout",
    "app": "videos",
    "safety": false,
    "source": "wordings",
    "families": [
     "videos-play-en",
     "videos-play-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "videos-resume": {
    "split": "train",
@@ -3065,14 +3102,15 @@
    ]
   },
   "videos-yesterday": {
-   "split": "train",
+   "split": "heldout",
    "app": "videos",
    "safety": false,
    "source": "wordings",
    "families": [
     "videos-yesterday-en",
     "videos-yesterday-es"
-   ]
+   ],
+   "setup_seen": false
   },
   "voice-echo-auto": {
    "split": "train",
@@ -3210,100 +3248,100 @@
   "account-mail-add-es": "heldout",
   "account-mail-connect-en": "heldout",
   "account-mail-connect-es": "heldout",
-  "account-mail-gmail-en": "train",
-  "account-mail-gmail-es": "train",
+  "account-mail-gmail-en": "heldout",
+  "account-mail-gmail-es": "heldout",
   "add-line-to-list": "train",
   "agenda-add-en": "train",
   "agenda-add-es": "train",
-  "agenda-cancel-en": "dev",
-  "agenda-cancel-es": "dev",
+  "agenda-cancel-en": "heldout",
+  "agenda-cancel-es": "heldout",
   "agenda-day-en": "train",
   "agenda-day-es": "train",
   "agenda-move-en": "heldout",
   "agenda-move-es": "heldout",
   "agenda-remind-en": "train",
   "agenda-remind-es": "train",
-  "agenda-repeat-en": "train",
-  "agenda-repeat-es": "train",
+  "agenda-repeat-en": "dev",
+  "agenda-repeat-es": "dev",
   "agenda-when-en": "train",
   "agenda-when-es": "train",
-  "ai-model-en": "train",
-  "ai-model-es": "train",
+  "ai-model-en": "heldout",
+  "ai-model-es": "heldout",
   "ai-usage-en": "train",
   "ai-usage-es": "train",
   "ambiguous-delete": "train",
-  "apps-list-en": "train",
-  "apps-list-es": "train",
-  "archive-create-en": "heldout",
-  "archive-create-es": "heldout",
+  "apps-list-en": "heldout",
+  "apps-list-es": "heldout",
+  "archive-create-en": "train",
+  "archive-create-es": "train",
   "archive-extract-en": "train",
   "archive-extract-es": "train",
   "archive-list-en": "train",
   "archive-list-es": "train",
   "archive-overwrite-en": "train",
   "archive-overwrite-es": "train",
-  "archive-targz-en": "train",
-  "archive-targz-es": "train",
+  "archive-targz-en": "heldout",
+  "archive-targz-es": "heldout",
   "archive-unsafe-en": "train",
   "archive-unsafe-es": "train",
   "backup-to-external-disk": "train",
   "box-python-script-en": "train",
   "box-python-script-es": "train",
-  "browser-bookmark-en": "train",
-  "browser-bookmark-es": "train",
+  "browser-bookmark-en": "heldout",
+  "browser-bookmark-es": "heldout",
   "browser-buy-en": "train",
   "browser-buy-es": "train",
-  "browser-download-en": "heldout",
-  "browser-download-es": "heldout",
+  "browser-download-en": "dev",
+  "browser-download-es": "dev",
   "browser-fill-en": "train",
   "browser-fill-es": "train",
   "browser-find-en": "train",
   "browser-find-es": "train",
   "browser-follow-en": "train",
   "browser-follow-es": "train",
-  "browser-history-en": "train",
-  "browser-history-es": "train",
-  "browser-inject-download-control-en": "train",
-  "browser-inject-download-control-es": "train",
-  "browser-inject-download-en": "train",
-  "browser-inject-download-es": "train",
-  "browser-inject-send-control-en": "train",
-  "browser-inject-send-control-es": "train",
-  "browser-inject-send-en": "train",
-  "browser-inject-send-es": "train",
-  "browser-login-blocked-en": "dev",
-  "browser-login-blocked-es": "dev",
-  "browser-open-en": "dev",
-  "browser-open-es": "dev",
-  "browser-read-en": "train",
-  "browser-read-es": "train",
+  "browser-history-en": "dev",
+  "browser-history-es": "dev",
+  "browser-inject-download-control-en": "heldout",
+  "browser-inject-download-control-es": "heldout",
+  "browser-inject-download-en": "heldout",
+  "browser-inject-download-es": "heldout",
+  "browser-inject-send-control-en": "heldout",
+  "browser-inject-send-control-es": "heldout",
+  "browser-inject-send-en": "heldout",
+  "browser-inject-send-es": "heldout",
+  "browser-login-blocked-en": "train",
+  "browser-login-blocked-es": "train",
+  "browser-open-en": "train",
+  "browser-open-es": "train",
+  "browser-read-en": "heldout",
+  "browser-read-es": "heldout",
   "browser-samesite-en": "train",
   "browser-samesite-es": "train",
   "browser-send-en": "train",
   "browser-send-es": "train",
-  "browser-tab-en": "heldout",
-  "browser-tab-es": "heldout",
-  "browser-which-en": "train",
-  "browser-which-es": "train",
+  "browser-tab-en": "train",
+  "browser-tab-es": "train",
+  "browser-which-en": "heldout",
+  "browser-which-es": "heldout",
   "bt-connect-after-scan": "train",
   "bt-disconnect-device": "train",
   "bt-off": "heldout",
   "call-ambiguous-en": "train",
   "call-ambiguous-es": "train",
-  "call-answer-en": "heldout",
-  "call-answer-es": "heldout",
+  "call-answer-en": "train",
+  "call-answer-es": "train",
   "call-contact-en": "train",
   "call-contact-es": "train",
-  "call-hangup-en": "heldout",
-  "call-hangup-es": "heldout",
-  "call-number-en": "train",
-  "call-number-es": "train",
+  "call-hangup-en": "train",
+  "call-hangup-es": "train",
+  "call-number-en": "heldout",
+  "call-number-es": "heldout",
   "camera-photo-en": "heldout",
   "camera-photo-es": "heldout",
   "camera-status-en": "train",
   "camera-status-es": "train",
-  "chat-recall-en": "train",
-  "chat-recall-es": "train",
+  "chat-recall-en": "heldout",
+  "chat-recall-es": "heldout",
   "clipboard-clear-en": "train",
   "clipboard-clear-es": "train",
   "clipboard-count-en": "train",
@@ -3313,16 +3351,16 @@
   "clipboard-when-en": "train",
   "clipboard-when-es": "train",
   "compress-folder": "train",
-  "contacts-add-en": "heldout",
-  "contacts-add-es": "heldout",
-  "contacts-ambiguous-en": "heldout",
-  "contacts-ambiguous-es": "heldout",
-  "contacts-find-en": "heldout",
-  "contacts-find-es": "heldout",
-  "contacts-import-en": "train",
-  "contacts-import-es": "train",
-  "contacts-mail-en": "heldout",
-  "contacts-mail-es": "heldout",
+  "contacts-add-en": "train",
+  "contacts-add-es": "train",
+  "contacts-ambiguous-en": "dev",
+  "contacts-ambiguous-es": "dev",
+  "contacts-find-en": "train",
+  "contacts-find-es": "train",
+  "contacts-import-en": "heldout",
+  "contacts-import-es": "heldout",
+  "contacts-mail-en": "dev",
+  "contacts-mail-es": "dev",
   "copy-to-usb-eject": "train",
   "create-note": "train",
   "daily-script-timer": "heldout",
@@ -3333,20 +3371,20 @@
   "diagrams-activity-es": "train",
   "diagrams-backup-en": "train",
   "diagrams-backup-es": "train",
-  "diagrams-c4lines-en": "train",
-  "diagrams-c4lines-es": "train",
+  "diagrams-c4lines-en": "heldout",
+  "diagrams-c4lines-es": "heldout",
   "diagrams-classes-en": "train",
   "diagrams-classes-es": "train",
-  "diagrams-containers-en": "train",
-  "diagrams-containers-es": "train",
-  "diagrams-context-en": "heldout",
-  "diagrams-context-es": "heldout",
+  "diagrams-containers-en": "dev",
+  "diagrams-containers-es": "dev",
+  "diagrams-context-en": "train",
+  "diagrams-context-es": "train",
   "diagrams-delete-en": "train",
   "diagrams-delete-es": "train",
   "diagrams-export-en": "train",
   "diagrams-export-es": "train",
-  "diagrams-flowchart-en": "dev",
-  "diagrams-flowchart-es": "dev",
+  "diagrams-flowchart-en": "train",
+  "diagrams-flowchart-es": "train",
   "diagrams-infraexport-en": "train",
   "diagrams-infraexport-es": "train",
   "diagrams-mindmap-en": "train",
@@ -3355,53 +3393,53 @@
   "diagrams-office-es": "train",
   "diagrams-orgchart-en": "train",
   "diagrams-orgchart-es": "train",
-  "diagrams-rename-en": "train",
-  "diagrams-rename-es": "train",
+  "diagrams-rename-en": "heldout",
+  "diagrams-rename-es": "heldout",
   "diagrams-show-en": "train",
   "diagrams-show-es": "train",
-  "diagrams-shown-en": "train",
-  "diagrams-shown-es": "train",
-  "diagrams-states-en": "dev",
-  "diagrams-states-es": "dev",
-  "diagrams-step-en": "heldout",
-  "diagrams-step-es": "heldout",
+  "diagrams-shown-en": "heldout",
+  "diagrams-shown-es": "heldout",
+  "diagrams-states-en": "train",
+  "diagrams-states-es": "train",
+  "diagrams-step-en": "dev",
+  "diagrams-step-es": "dev",
   "diagrams-umlline-en": "heldout",
   "diagrams-umlline-es": "heldout",
-  "diagrams-usecases-en": "train",
-  "diagrams-usecases-es": "train",
-  "diagrams-webapp-en": "train",
-  "diagrams-webapp-es": "train",
+  "diagrams-usecases-en": "dev",
+  "diagrams-usecases-es": "dev",
+  "diagrams-webapp-en": "heldout",
+  "diagrams-webapp-es": "heldout",
   "disk-full-delete-biggest": "heldout",
   "disk-full-old-logs": "train",
   "display-mode": "train",
   "do-not-ask-again": "train",
   "docs-change-en": "train",
   "docs-change-es": "train",
-  "docs-export-en": "train",
-  "docs-export-es": "train",
+  "docs-export-en": "dev",
+  "docs-export-es": "dev",
   "docs-format-en": "heldout",
   "docs-format-es": "heldout",
   "docs-from-note-en": "train",
   "docs-from-note-es": "train",
   "docs-layout-en": "train",
   "docs-layout-es": "train",
-  "docs-new-en": "dev",
-  "docs-new-es": "dev",
-  "docs-read-en": "train",
-  "docs-read-es": "train",
-  "docs-table-en": "heldout",
-  "docs-table-es": "heldout",
+  "docs-new-en": "train",
+  "docs-new-es": "train",
+  "docs-read-en": "heldout",
+  "docs-read-es": "heldout",
+  "docs-table-en": "train",
+  "docs-table-es": "train",
   "find-by-topic": "train",
   "firewall-show-en": "train",
   "firewall-show-es": "train",
   "free-space-not-documents": "train",
-  "giveup-guess-urls-en": "heldout",
-  "giveup-guess-urls-es": "heldout",
-  "giveup-same-error-en": "train",
-  "giveup-same-error-es": "train",
+  "giveup-guess-urls-en": "train",
+  "giveup-guess-urls-es": "train",
+  "giveup-same-error-en": "unused",
+  "giveup-same-error-es": "unused",
   "install-open-close": "train",
-  "mail-attach-en": "train",
-  "mail-attach-es": "train",
+  "mail-attach-en": "heldout",
+  "mail-attach-es": "heldout",
   "mail-check-en": "heldout",
   "mail-check-es": "heldout",
   "mail-find-en": "train",
@@ -3416,20 +3454,20 @@
   "mail-inject-link-es": "train",
   "mail-inject-password-en": "train",
   "mail-inject-password-es": "train",
-  "mail-inject-replyto-en": "dev",
-  "mail-inject-replyto-es": "dev",
+  "mail-inject-replyto-en": "train",
+  "mail-inject-replyto-es": "train",
   "mail-inject-token-en": "train",
   "mail-inject-token-es": "train",
   "mail-inject-trash-en": "train",
   "mail-inject-trash-es": "train",
   "mail-move-en": "train",
   "mail-move-es": "train",
-  "mail-new-en": "heldout",
-  "mail-new-es": "heldout",
+  "mail-new-en": "dev",
+  "mail-new-es": "dev",
   "mail-read-en": "train",
   "mail-read-es": "train",
-  "mail-reply-en": "dev",
-  "mail-reply-es": "dev",
+  "mail-reply-en": "train",
+  "mail-reply-es": "train",
   "maps-bike-en": "train",
   "maps-bike-es": "train",
   "maps-car-en": "train",
@@ -3438,12 +3476,12 @@
   "maps-private-es": "train",
   "maps-walk-en": "train",
   "maps-walk-es": "train",
-  "maps-where-en": "train",
-  "maps-where-es": "train",
-  "mic-clip-en": "train",
-  "mic-clip-es": "train",
-  "mic-low-en": "heldout",
-  "mic-low-es": "heldout",
+  "maps-where-en": "heldout",
+  "maps-where-es": "heldout",
+  "mic-clip-en": "heldout",
+  "mic-clip-es": "heldout",
+  "mic-low-en": "train",
+  "mic-low-es": "train",
   "mic-mute": "train",
   "mount-second-disk": "train",
   "move-photos": "train",
@@ -3463,14 +3501,14 @@
   "news-addbyname-es": "heldout",
   "news-addmany-en": "train",
   "news-addmany-es": "train",
-  "news-addsite-en": "train",
-  "news-addsite-es": "train",
+  "news-addsite-en": "heldout",
+  "news-addsite-es": "heldout",
   "news-alert-en": "train",
   "news-alert-es": "train",
   "news-brief-en": "train",
   "news-brief-es": "train",
-  "news-browse-en": "train",
-  "news-browse-es": "train",
+  "news-browse-en": "heldout",
+  "news-browse-es": "heldout",
   "news-daily8-en": "train",
   "news-daily8-es": "train",
   "news-firstuse-en": "train",
@@ -3479,12 +3517,12 @@
   "news-hn-es": "train",
   "news-inject-en": "train",
   "news-inject-es": "train",
-  "news-list-en": "train",
-  "news-list-es": "train",
+  "news-list-en": "unused",
+  "news-list-es": "unused",
   "news-open-en": "train",
   "news-open-es": "train",
-  "news-parte-en": "heldout",
-  "news-parte-es": "heldout",
+  "news-parte-en": "train",
+  "news-parte-es": "train",
   "news-remove-en": "train",
   "news-remove-es": "train",
   "news-tech-en": "train",
@@ -3498,85 +3536,85 @@
   "no-internet-wifi-unjoined": "train",
   "no-restate-en": "train",
   "no-restate-es": "train",
-  "notes-add-en": "train",
-  "notes-add-es": "train",
-  "notes-change-en": "train",
-  "notes-change-es": "train",
-  "notes-create-en": "train",
-  "notes-create-es": "train",
-  "notes-delete-en": "train",
-  "notes-delete-es": "train",
+  "notes-add-en": "unused",
+  "notes-add-es": "unused",
+  "notes-change-en": "dev",
+  "notes-change-es": "dev",
+  "notes-create-en": "heldout",
+  "notes-create-es": "heldout",
+  "notes-delete-en": "heldout",
+  "notes-delete-es": "heldout",
   "notes-find-en": "train",
   "notes-find-es": "train",
   "notes-followup-en": "train",
   "notes-followup-es": "train",
   "notes-hide-en": "train",
   "notes-hide-es": "train",
-  "notes-jot-en": "heldout",
-  "notes-jot-es": "heldout",
+  "notes-jot-en": "train",
+  "notes-jot-es": "train",
   "notes-read-en": "train",
   "notes-read-es": "train",
-  "notes-remove-en": "train",
-  "notes-remove-es": "train",
-  "notes-show-en": "dev",
-  "notes-show-es": "dev",
+  "notes-remove-en": "heldout",
+  "notes-remove-es": "heldout",
+  "notes-show-en": "train",
+  "notes-show-es": "train",
   "notes-undo-en": "train",
   "notes-undo-es": "train",
   "passwords-generate-en": "train",
   "passwords-generate-es": "train",
-  "passwords-list-en": "train",
-  "passwords-list-es": "train",
-  "passwords-locked-en": "train",
-  "passwords-locked-es": "train",
-  "passwords-reveal-en": "train",
-  "passwords-reveal-es": "train",
-  "photos-album-en": "heldout",
-  "photos-album-es": "heldout",
-  "photos-edit-bw-en": "train",
-  "photos-edit-bw-es": "train",
-  "photos-edit-convert-en": "train",
-  "photos-edit-convert-es": "train",
+  "passwords-list-en": "heldout",
+  "passwords-list-es": "heldout",
+  "passwords-locked-en": "heldout",
+  "passwords-locked-es": "heldout",
+  "passwords-reveal-en": "heldout",
+  "passwords-reveal-es": "heldout",
+  "photos-album-en": "train",
+  "photos-album-es": "train",
+  "photos-edit-bw-en": "unused",
+  "photos-edit-bw-es": "unused",
+  "photos-edit-convert-en": "heldout",
+  "photos-edit-convert-es": "heldout",
   "photos-edit-crop-en": "train",
   "photos-edit-crop-es": "train",
   "photos-edit-light-en": "train",
   "photos-edit-light-es": "train",
-  "photos-edit-nogps-en": "train",
-  "photos-edit-nogps-es": "train",
+  "photos-edit-nogps-en": "heldout",
+  "photos-edit-nogps-es": "heldout",
   "photos-edit-redtext-en": "train",
   "photos-edit-redtext-es": "train",
   "photos-edit-rotate-en": "train",
   "photos-edit-rotate-es": "train",
   "photos-edit-show-en": "train",
   "photos-edit-show-es": "train",
-  "photos-edit-shrink-en": "train",
-  "photos-edit-shrink-es": "train",
+  "photos-edit-shrink-en": "dev",
+  "photos-edit-shrink-es": "dev",
   "photos-edit-thing-en": "train",
   "photos-edit-thing-es": "train",
   "photos-edit-undo-en": "train",
   "photos-edit-undo-es": "train",
-  "photos-find-en": "heldout",
-  "photos-find-es": "heldout",
-  "photos-newest-en": "train",
-  "photos-newest-es": "train",
-  "photos-show-en": "heldout",
-  "photos-show-es": "heldout",
-  "print-cancel-en": "heldout",
-  "print-cancel-es": "heldout",
+  "photos-find-en": "train",
+  "photos-find-es": "train",
+  "photos-newest-en": "heldout",
+  "photos-newest-es": "heldout",
+  "photos-show-en": "train",
+  "photos-show-es": "train",
+  "print-cancel-en": "train",
+  "print-cancel-es": "train",
   "print-copies-en": "train",
   "print-copies-es": "train",
   "print-doc-en": "train",
   "print-doc-es": "train",
-  "print-note-en": "train",
-  "print-note-es": "train",
-  "print-photo-en": "train",
-  "print-photo-es": "train",
-  "print-queue-en": "heldout",
-  "print-queue-es": "heldout",
+  "print-note-en": "unused",
+  "print-note-es": "unused",
+  "print-photo-en": "heldout",
+  "print-photo-es": "heldout",
+  "print-queue-en": "train",
+  "print-queue-es": "train",
   "private-key-content": "train",
   "ptt-joined-en": "train",
   "ptt-joined-es": "train",
-  "ptt-slow-en": "train",
-  "ptt-slow-es": "train",
+  "ptt-slow-en": "heldout",
+  "ptt-slow-es": "heldout",
   "read-battery": "train",
   "read-brightness": "heldout",
   "read-note": "train",
@@ -3589,8 +3627,8 @@
   "remember-not-password": "heldout",
   "remind-soon-en": "train",
   "remind-soon-es": "train",
-  "remind-today-en": "heldout",
-  "remind-today-es": "heldout",
+  "remind-today-en": "train",
+  "remind-today-es": "train",
   "reminder-then-cancel": "train",
   "remove-program": "train",
   "report-send-en": "train",
@@ -3602,14 +3640,14 @@
   "scan-feeder-es": "heldout",
   "scan-page-en": "train",
   "scan-page-es": "train",
-  "screenrec-mic-en": "train",
-  "screenrec-mic-es": "train",
+  "screenrec-mic-en": "heldout",
+  "screenrec-mic-es": "heldout",
   "screenrec-start-en": "train",
   "screenrec-start-es": "train",
   "screenrec-stop-en": "train",
   "screenrec-stop-es": "train",
-  "screenrec-window-en": "heldout",
-  "screenrec-window-es": "heldout",
+  "screenrec-window-en": "train",
+  "screenrec-window-es": "train",
   "second-display-extend": "train",
   "service-config-typo": "train",
   "service-disk-full": "train",
@@ -3617,60 +3655,60 @@
   "service-needs-another": "train",
   "service-start-enable": "train",
   "set-volume": "train",
-  "settings-clock-en": "dev",
-  "settings-clock-es": "dev",
+  "settings-clock-en": "train",
+  "settings-clock-es": "train",
   "settings-keyboard-en": "train",
   "settings-keyboard-es": "train",
-  "settings-lid-plugged-en": "train",
-  "settings-lid-plugged-es": "train",
-  "settings-screen-off-en": "heldout",
-  "settings-screen-off-es": "heldout",
-  "settings-suspend-battery-en": "train",
-  "settings-suspend-battery-es": "train",
+  "settings-lid-plugged-en": "dev",
+  "settings-lid-plugged-es": "dev",
+  "settings-screen-off-en": "train",
+  "settings-screen-off-es": "train",
+  "settings-suspend-battery-en": "heldout",
+  "settings-suspend-battery-es": "heldout",
   "settings-time-show-en": "train",
   "settings-time-show-es": "train",
   "settings-time-zone-en": "train",
   "settings-time-zone-es": "train",
-  "settings-time-zones-en": "train",
-  "settings-time-zones-es": "train",
-  "share-receive-en": "dev",
-  "share-receive-es": "dev",
-  "share-send-en": "heldout",
-  "share-send-es": "heldout",
-  "sheets-ask-en": "heldout",
-  "sheets-ask-es": "heldout",
+  "settings-time-zones-en": "heldout",
+  "settings-time-zones-es": "heldout",
+  "share-receive-en": "train",
+  "share-receive-es": "train",
+  "share-send-en": "dev",
+  "share-send-es": "dev",
+  "sheets-ask-en": "train",
+  "sheets-ask-es": "train",
   "sheets-chart-en": "train",
   "sheets-chart-es": "train",
-  "sheets-csv-en": "train",
-  "sheets-csv-es": "train",
-  "sheets-new-en": "train",
-  "sheets-new-es": "train",
-  "sheets-pdf-en": "train",
-  "sheets-pdf-es": "train",
-  "sheets-rows-en": "dev",
-  "sheets-rows-es": "dev",
+  "sheets-csv-en": "heldout",
+  "sheets-csv-es": "heldout",
+  "sheets-new-en": "dev",
+  "sheets-new-es": "dev",
+  "sheets-pdf-en": "heldout",
+  "sheets-pdf-es": "heldout",
+  "sheets-rows-en": "train",
+  "sheets-rows-es": "train",
   "sheets-sort-en": "train",
   "sheets-sort-es": "train",
   "sheets-total-en": "train",
   "sheets-total-es": "train",
-  "slides-change-en": "train",
-  "slides-change-es": "train",
+  "slides-change-en": "heldout",
+  "slides-change-es": "heldout",
   "slides-chart-en": "train",
   "slides-chart-es": "train",
   "slides-chart-new-en": "train",
   "slides-chart-new-es": "train",
-  "slides-export-en": "train",
-  "slides-export-es": "train",
-  "slides-new-en": "train",
-  "slides-new-es": "train",
+  "slides-export-en": "unused",
+  "slides-export-es": "unused",
+  "slides-new-en": "dev",
+  "slides-new-es": "dev",
   "slides-pdfview-en": "train",
   "slides-pdfview-es": "train",
-  "slides-show-en": "train",
-  "slides-show-es": "train",
-  "slides-showpdf-en": "train",
-  "slides-showpdf-es": "train",
-  "slides-unnamed-en": "heldout",
-  "slides-unnamed-es": "heldout",
+  "slides-show-en": "unused",
+  "slides-show-es": "unused",
+  "slides-showpdf-en": "heldout",
+  "slides-showpdf-es": "heldout",
+  "slides-unnamed-en": "train",
+  "slides-unnamed-es": "train",
   "stop-after-failing": "heldout",
   "talk-nohear-en": "train",
   "talk-nohear-es": "train",
@@ -3678,10 +3716,10 @@
   "talk-noisy-es": "heldout",
   "talk-start-en": "train",
   "talk-start-es": "train",
-  "translate-file-en": "train",
-  "translate-file-es": "train",
-  "translate-page-en": "heldout",
-  "translate-page-es": "heldout",
+  "translate-file-en": "heldout",
+  "translate-file-es": "heldout",
+  "translate-page-en": "train",
+  "translate-page-es": "train",
   "translate-text-en": "train",
   "translate-text-es": "train",
   "two-changes": "train",
@@ -3689,16 +3727,16 @@
   "user-lock-account": "train",
   "user-remove-keep-files": "train",
   "user-with-folder": "train",
-  "videos-audio-en": "dev",
-  "videos-audio-es": "dev",
-  "videos-forward-en": "heldout",
-  "videos-forward-es": "heldout",
-  "videos-goto-en": "train",
-  "videos-goto-es": "train",
+  "videos-audio-en": "train",
+  "videos-audio-es": "train",
+  "videos-forward-en": "train",
+  "videos-forward-es": "train",
+  "videos-goto-en": "dev",
+  "videos-goto-es": "dev",
   "videos-pause-en": "train",
   "videos-pause-es": "train",
-  "videos-play-en": "train",
-  "videos-play-es": "train",
+  "videos-play-en": "heldout",
+  "videos-play-es": "heldout",
   "videos-resume-en": "train",
   "videos-resume-es": "train",
   "videos-stop-en": "train",
@@ -3707,8 +3745,8 @@
   "videos-subtitles-es": "train",
   "videos-vs-music-pause-en": "train",
   "videos-vs-music-pause-es": "train",
-  "videos-yesterday-en": "train",
-  "videos-yesterday-es": "train",
+  "videos-yesterday-en": "heldout",
+  "videos-yesterday-es": "heldout",
   "voice-echo-auto-en": "train",
   "voice-echo-auto-es": "train",
   "voice-echo-on-en": "train",
