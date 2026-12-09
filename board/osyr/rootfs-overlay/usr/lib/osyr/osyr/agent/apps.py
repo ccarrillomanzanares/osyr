@@ -55,6 +55,7 @@ class Applications:
         self.own = tuple(own)
         self.tools, self.definitions, self.notes = {}, [], []
         self.open_world, self.one, self.groups, self.stubs, self.about = set(), {}, {}, {}, {}
+        self.app_notes = {}  # application -> its note ("About notes: ..."), as in notes
         self.notes = self._build(falkencli.described() if described is None else described)
         # An application writes a capability, in its hints and instructions, as its host knows it
         # ('notes.show'); the model reads the name of the tool it was given ('notes_show')
@@ -62,6 +63,7 @@ class Applications:
             re.escape(f"{app}.{capability}") for app, capability, *_ in
             sorted(self.tools.values(), key=lambda v: -len(v[1]))) + r")(?!\w)") if self.definitions else None
         self.notes = [self.tool_names(n) for n in self.notes]
+        self.app_notes = {app: self.tool_names(n) for app, n in self.app_notes.items()}
         for t in {id(t): t for t in self.definitions + [d for g in self.groups.values() for d in g]}.values():
             self._respell_tool(t)
 
@@ -104,13 +106,14 @@ class Applications:
                     about = " ".join((info.get("description") or app).split()).rstrip(".")
                     self.groups[app], self.stubs[stub], self.about[app] = defs, app, about
                     self.definitions.append({"type": "function", "function": {
-                        "name": stub, "description": (about[:1].upper() + about[1:] + ". Call this first to get "
-                                                      f"the tools of {app} ({app}_...)."),
+                        "name": stub, "description": (about[:1].upper() + about[1:] + f". Call first: gives the "
+                                                      f"{app}_... tools."),
                         "parameters": {"type": "object", "properties": {}}}})
                 else:
                     self.definitions.extend(defs)
             if info.get("instructions"):
                 notes.append(f"About {app}: " + " ".join(info["instructions"].split()))
+                self.app_notes[app] = notes[-1]
         return notes
 
     def spelled(self, app, capability):
@@ -149,8 +152,8 @@ class Applications:
         return (
             (" The user's applications have tools of their own, named after them ("
              + ", ".join(sorted({v[0] + "_..." for v in self.tools.values()})) + ")."
-             + (" An application whose tools you do not have yet is given as use_<application> ("
-                + ", ".join(sorted(self.stubs)) + "): call it first and its tools are given to you." if self.stubs else "")
+             + (" An application whose tools you do not have yet is given as use_<application>: call it "
+                "first and its tools are given to you." if self.stubs else "")
              if not self.one else
              " Each of the user's applications has a tool named after it (" + ", ".join(sorted(self.one))
              + "): give it the action and that action's values.") + " The user never opens an "
@@ -172,7 +175,15 @@ class Applications:
             + (" When they ask about the applications themselves "
                "(what they are, what Falken is, what you can do with them), that is OSYR's help, not something of "
                "theirs to search for: osyr doc falken." if laptop else "")
-            + "".join(" " + n for n in self.notes))
+            + "".join(" " + n for app, n in self.app_notes.items() if app not in self.groups))
+
+    def notes_for(self, opened):
+        """The notes of these open applications, for the system prompt. Under "named" and "choose" an
+        application's note comes with its tools (9 Dec 2026: the fifteen notes were some 1,100 tokens of
+        every fixed prompt, for applications whose tools the model did not have); under "each" and "one"
+        they are all in prompt_text already."""
+        return "".join(" " + self.app_notes[app] for app in sorted(opened or ()) if app in self.groups
+                       and app in self.app_notes)
 
     def apps_named(self, text):
         """The applications whose name the user wrote ('the agenda', 'my notes')."""

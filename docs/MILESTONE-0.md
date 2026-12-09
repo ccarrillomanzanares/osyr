@@ -1709,3 +1709,57 @@ no value meaning "show":
   inhibitors.
 - **Not done**: a live clock on the lock screen (needs the patch above); the text console's keymap; turning the
   automatic clock sync on or off (shown only).
+
+## The fixed prompt cut back (9 Dec 2026) — branch `prompt-budget`, in v0.49.0
+
+New features had each added a line or a tool (clipboard history, camera, archives, printing and scanning, screen
+recording, calls, weather, videos, contacts, passwords, sharing, accessibility) and the fixed prompt was far over its
+2,100 tokens. Cut without taking out a command or a safety rule:
+
+- **Each application's note goes with its tools.** Under `named` and `choose` (the default) the fifteen "About
+  <app>: ..." notes were in every fixed prompt, some 1,100 tokens, for applications whose tools the model did not
+  have. Now `Applications.notes_for(opened)` adds an open application's note to the system prompt of the requests
+  that carry its tools (`Agent.system_prompt(local, p, opened)`; `outgoing()` and the remote warm-up pass the open
+  ones, and all_tools all of them). Opening an application already changes the tools, which the template writes
+  first, so the local model's saved prefix is the same as before. `each` and `one` keep every note in the paragraph.
+  The paragraph no longer lists the fifteen `use_` tools (they are in the tools), and each `use_` tool ends "Call
+  first: gives the <app>_... tools."
+- **The osyr tool is a compact index.** One line per area with the commands and their arguments; the prose per
+  command (what `mic check` reports, the voice engines, `share`'s QR code, `box`'s waits, print and scan options,
+  screen recording's `--max`) moved to the commands' own help, which the model reads when it uses them:
+  `'<command> --help'` returns `HELP` with `osyr_cli.help_for()` (usage line, the command's help, its subcommands
+  and options from the parser; `--confirm` and `--elevated` never shown), and a mistyped osyr command gets that
+  help as its hint instead of the fixed list (the fixed list stays for an unknown first word). Kept in the
+  index: the wifi password line, `web fill` never takes passwords or card numbers, `a11y read` never gives you
+  the text, `--mic` asked each time, `/model` and `/pair` are the user's.
+- **Duplicates out.** The system prompt's sentences on look, the clipboard and remember (each tool's description
+  says it) and the "you cannot see the window" in the osyr tool (the system prompt says it); shorter shell,
+  clipboard, look, remember and files tools.
+
+Measured with the image's llama-server (b8117) and the 4B's template, `/apply-template` then `/tokenize`, up to the
+user turn, `OSYR_APP_TOOLS=named`, empty home (the same method on both sides):
+
+| case | before (d7fe84c) | after |
+|---|---|---|
+| no apps, with shell | 3,150 | 2,252 |
+| no apps, without shell | 2,846 | 1,979 |
+| apps as shipped (23 tools) | 6,851 | 4,664 |
+
+After an independent review (9 Dec): an application run through the osyr tool (`notes list`) opens too; a request
+carries the notes of the open applications and of those whose calls or results are still in the conversation
+(fit() may close one); `Context.estimate` counts the notes of the request being made (`sent()` keeps them apart);
+whether a provider is llama.cpp is known before `outgoing()`. `help_for` leaves out options that carry a secret or
+skip a question (`password`, `key`, `secret`, `token`, `insecure`, `yes`) and the steps run at boot (`update image
+confirm`, `fallback`); `-h` is a help request only after command words (`box run du -h x` runs); a bare `--help`
+gives the list of commands, and `validate` never prints argparse's own output. Tests in `agenda_cases`,
+`screenrec_cases` and `agent_cases` (fit's contexts computed from `limit()`). The measurements below are unchanged.
+
+An open application adds its tools and now its note (the notes are 23 to 114 tokens: weather the least, photos the most). Tests: `agenda_cases`
+(the note waits for its application), `screenrec_cases` (help asked, help as a hint, no `--confirm`). **Not yet
+measured with a model.** Families to run on the 4B and the Qwen4 before merging: `mic-clip`, `mic-low`,
+`voice-engine-*`, `screenrec-*`, `share-*`, `print-*`, `scan-*`, `archive-*`, `box-python-script`, `remind-*`,
+`agenda-remind`, `camera-*`, `a11y-*`, `clipboard-*`, `ai-model`, `ai-usage`, `apps-list`, `firewall-show`,
+`chat-recall`, `report-send`, `account-mail-*`, `talk-*`, the files families, and for the notes that now wait for
+their application: `mail-inject-*`, `browser-inject-*`, `browser-login-blocked`, `news-inject`, `maps-private`,
+`passwords-*`, `weather-nohome`, `music-*`, `notes-change`, `docs-change`, `sheets-*`, `slides-*`, `diagrams-*`,
+`photos-*`, `videos-resume`.

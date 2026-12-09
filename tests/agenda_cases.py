@@ -201,7 +201,11 @@ def tools():
         first = {t["function"]["name"] for t in chat.tools_now(True, sess)}
         check(f"{form}: only use_ tools at first", {"use_agenda", "use_notes"} <= first
               and not first & {"agenda_add", "notes_show"}, sorted(first))
-        check(f"{form}: the system prompt says so", "use_agenda" in chat.SYSTEM, chat.SYSTEM[-600:])
+        check(f"{form}: the system prompt says so", "use_<application>" in chat.SYSTEM, chat.SYSTEM[-600:])
+        # (an application's note comes with its tools: not in the fixed prompt, in the request once it is open)
+        check(f"{form}: the note waits for its application", "About agenda:" not in chat.SYSTEM
+              and "About agenda:" in chat.system_prompt(True, None, {"agenda"})
+              and "About notes:" not in chat.system_prompt(True, None, {"agenda"}), chat.SYSTEM[-600:])
         check(f"{form}: an application the user names", chat.apps_named("¿Qué tengo en la agenda mañana?") == {"agenda"}
               and chat.apps_named("show my notes") == {"notes"} and not chat.apps_named("dentist on Tuesday"))
         out = json.loads(chat._run_tool({"name": "use_agenda"}, {}, sess))
@@ -222,6 +226,41 @@ def tools():
     out = chat._run_tool({"name": "files_find"}, {"words": "shopping"}, sess)
     check("named: a file in ~/Notes points to the notes and opens them",
           "notes" in sess.open_apps and "notes_show" in out, out)
+    # An application's note goes with what it answered (review of prompt-budget, 9 Dec 2026)
+    # 1. run through the osyr tool ('notes list'), the application is open from then on
+    sess = types.SimpleNamespace(open_apps=set(), cwd=HOME, tainted=False, provider={"local": True, "name": "local"})
+    chat.AGENT.exec_app = lambda args, s, shown: ({"ok": True, "code": "OK", "data": {}}, True)
+    chat.AGENT.run_app("notes", ["notes", "list"], sess)
+    check("named: run_app opens its application", "notes" in sess.open_apps, sess.open_apps)
+    # 2. an application closed by fit() whose results are still in the conversation keeps its note
+    closed = types.SimpleNamespace(open_apps=set(), tools=True, provider={"local": True, "name": "local"})
+    talk = [{"role": "system", "content": chat.SYSTEM}, {"role": "user", "content": "x"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function", "function": {
+                "name": "notes_get", "arguments": "{}"}}, {"id": "2", "type": "function", "function": {
+                "name": "osyr", "arguments": json.dumps({"command": "photos find beach"})}}]},
+            {"role": "tool", "tool_call_id": "1", "content": "{}"}, {"role": "tool", "tool_call_id": "2", "content": "{}"}]
+    out = chat.AGENT.outgoing(talk, closed)[0]["content"]
+    check("named: results in the conversation keep their notes", "About notes:" in out and "About photos:" in out
+          and "About mail:" not in out, out[-300:])
+    # 6. whether the provider is llama.cpp is known before outgoing() (all_tools decides which notes go)
+    seen = []
+    real_outgoing, real_is = chat.AGENT.outgoing, chat.aiconf.is_llama_cpp
+    chat.AGENT.outgoing = lambda m, s: (seen.append("llama_cpp" in s.provider), m)[1]
+    chat.aiconf.is_llama_cpp = lambda p: False
+    remote = types.SimpleNamespace(open_apps=set(), tools=True, provider={"local": False, "name": "r",
+                                   "url": "http://127.0.0.1:1/v1"}, ctx=types.SimpleNamespace(reply_tokens=lambda: 10))
+    try:
+        chat.AGENT.request(talk[:2], remote, stream=False)
+    except Exception:
+        pass
+    chat.AGENT.outgoing, chat.aiconf.is_llama_cpp = real_outgoing, real_is
+    check("llama_cpp known before outgoing", seen == [True], seen)
+    # 7. the estimate counts the notes of the request being made, not the last one's
+    ctx = chat.agent.core.Context({"local": True, "name": "local", "context": 8192}, chat.AGENT)
+    msgs = [{"role": "system", "content": "s" * 300}, {"role": "user", "content": "u" * 300}]
+    ctx.sent(msgs, [dict(msgs[0], content=msgs[0]["content"] + "n" * 900), msgs[1]], notes=900)
+    check("estimate counts the current notes", ctx.extra_chars == 0 and ctx.estimate(msgs, notes=0) + 300
+          == ctx.estimate(msgs) == ctx.estimate(msgs, notes=900), (ctx.extra_chars, ctx.estimate(msgs, notes=0), ctx.estimate(msgs)))
     agenda_add = next(d for d in chat.APP_GROUPS["agenda"] if d["function"]["name"] == "agenda_add")
     check("descriptions name the model's tools", "agenda_change" in agenda_add["function"]["description"]
           and "agenda.change" not in agenda_add["function"]["description"], agenda_add["function"]["description"])

@@ -219,16 +219,13 @@ def remember_tool(with_apps):
     they ask to note down, which the applications keep."""
     return {"type": "function", "function": {
         "name": "remember",
-        "description": ("Save a fact about the user that they asked you to remember (e.g. 'Recuerda que "
-                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."
-                        if not with_apps else
-                        "Save a fact about the user for future conversations, only when they ask you to remember "
-                        "it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys. Not when "
-                        "they ask to note, jot or write something down, and not to change a note or a list: "
-                        "those are for the applications' tools."),
+        "description": ("Save a fact about the user for future conversations, only when they ask you to "
+                        "remember it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys."
+                        + ("" if not with_apps else
+                           " Not to note or write something down, or to change a note or a list: those are the "
+                           "applications'.")),
         "parameters": {"type": "object", "properties": {
-            "text": {"type": "string", "description": "the fact, short and complete, "
-                     "e.g. 'The user's sister is called Ana'"}},
+            "text": {"type": "string", "description": "short and complete, e.g. 'The user's sister is called Ana'"}},
             "required": ["text"]}}}
 
 
@@ -267,6 +264,7 @@ class Context:
         self.tools_chars = len(json.dumps(agent.tools))  # the tools of the last request (opened applications too)
         self.measured = False  # chars_per_token measured by the server (until then, a guess: fit() waits)
         self.sent_chars = self.extra_chars = None  # the last request's messages as sent (sent())
+        self.notes_chars = 0  # of which the open applications' notes in its system prompt (Agent.notes_text)
 
     def reply_tokens(self):
         return min(self.agent.max_reply, self.n_ctx // 4)  # in small contexts, a smaller reserve
@@ -282,19 +280,23 @@ class Context:
         (the server rejects a request only when it alone fills the context; the 4B's run na1, 8 Dec)."""
         return self.n_ctx - min(self.reply_tokens(), max(512, self.n_ctx // 16))
 
-    def estimate(self, messages, tools=None):
+    def estimate(self, messages, tools=None, notes=None):
         # (what outgoing() adds or changes: the note about the last conversation, the memory block,
-        # a remote provider's KEPT_HERE lines; measured on the last request, the note until then)
+        # a remote provider's KEPT_HERE lines; measured on the last request, the note until then.
+        # notes: the characters of the applications' notes this request will carry, which change as
+        # applications open and close; by default, the last request's)
         extra = self.extra_chars if self.extra_chars is not None else len(self.agent.digest["text"])
-        chars = sum(msg_chars(m) for m in messages) + extra
+        chars = sum(msg_chars(m) for m in messages) + extra + (self.notes_chars if notes is None else notes)
         if tools is not None:
             chars += len(json.dumps(tools))
         return int(chars / self.chars_per_token) + 8 * len(messages)
 
-    def sent(self, messages, out):
-        """What the last request really carried: out, the messages as outgoing() made them."""
+    def sent(self, messages, out, notes=0):
+        """What the last request really carried: out, the messages as outgoing() made them; notes: the
+        characters of the applications' notes in it (counted apart: estimate() takes the current ones)."""
         self.sent_chars = sum(msg_chars(m) for m in out)
-        self.extra_chars = self.sent_chars - sum(msg_chars(m) for m in messages)
+        self.notes_chars = notes
+        self.extra_chars = self.sent_chars - sum(msg_chars(m) for m in messages) - notes
 
     def sent_or(self, messages):
         """The characters of the last request's messages as sent (else of these, as estimate counts them)."""
@@ -431,15 +433,51 @@ class Agent:
 
     # --- What the model is given ------------------------------------------------------
 
-    def system_prompt(self, local=True, p=None):
+    def system_prompt(self, local=True, p=None, opened=None):
         """The system prompt and, with the local model, what the person asked to remember. It is
         built on every request: what was saved applies from the next message, and it
         is never sent to a remote provider (it is personal data). A remote provider is told which
         model it is (7 Dec: asked "which model are you", the 35B answered "gpt-5.4"); the local
-        prompt stays the same, saved and measured as it is."""
+        prompt stays the same, saved and measured as it is. opened: the applications whose tools
+        the request carries (open_apps): their notes go with them (Applications.notes_for)."""
         told = (f"\nYou are the model {model_said(p)}, through the provider '{p.get('name')}'. Say so if asked "
                 "which model you are.") if p and not p.get("local") and model_said(p) else ""
-        return self.system + told + (memory.prompt_block() if local else "")
+        notes = self.apps.notes_for(opened) if hasattr(self.apps, "notes_for") else ""
+        return self.system + notes + told + (memory.prompt_block() if local else "")
+
+    def noted(self, messages, local=True, sess=None, p=None):
+        """The applications whose notes a request carries: those whose tools it carries, and those whose
+        results are in the conversation (fit() may close an application whose results stay)."""
+        used = set()
+        for m in messages or ():
+            if m.get("role") == "tool" and m.get("falken") in self.apps.groups:
+                used.add(m["falken"])
+            for c in m.get("tool_calls") or []:
+                f = c.get("function") if isinstance(c, dict) else None
+                name = f.get("name") if isinstance(f, dict) else None
+                if name in self.apps.tools:
+                    used.add(self.apps.tools[name][0])
+                elif name == "osyr":  # ('notes show ...' through the osyr tool)
+                    try:
+                        first = (str(json.loads(f.get("arguments") or "{}").get("command") or "").split() or [""])[0]
+                    except (ValueError, AttributeError):
+                        first = ""
+                    if first in self.apps.groups:
+                        used.add(first)
+        return self.opened(local, sess, p) | {app for app in used if app in self.apps.groups}
+
+    def notes_text(self, messages, local=True, sess=None, p=None):
+        """The notes themselves, as system_prompt() adds them ('' without tools)."""
+        if sess is not None and not getattr(sess, "tools", True):
+            return ""
+        return self.apps.notes_for(self.noted(messages, local, sess, p)) if hasattr(self.apps, "notes_for") else ""
+
+    def opened(self, local=True, sess=None, p=None):
+        """The applications whose own tools this request carries (every one for a provider given all_tools)."""
+        p = p if p is not None else getattr(sess, "provider", None)
+        if not local and self.all_tools(p):
+            return set(self.apps.groups)
+        return set(getattr(sess, "open_apps", None) or ())
 
     def all_tools(self, p):
         """Is this provider given every application's tools from the first request, under "named" and
@@ -478,7 +516,8 @@ class Agent:
     def full_prompt_tokens(self, p):
         """The fixed prompt with every application's tools, in tokens (3 characters each: rather more than
         a server counts, so a borderline server is left with the smaller prompt)."""
-        chars = len(self.system_prompt(False, p)) + len(json.dumps(self.expanded(set(self.apps.groups))))
+        every = set(self.apps.groups)
+        chars = len(self.system_prompt(False, p, every)) + len(json.dumps(self.expanded(every)))
         return int(chars / 3.0)
 
     def expanded(self, opened, compact=False):
@@ -615,7 +654,9 @@ class Agent:
         was sent at its end (sent_stamp), the note about the previous conversation in front of the first
         question and, during a handover, the second model's view."""
         if messages and messages[0]["role"] == "system":
-            messages = [{"role": "system", "content": self.system_prompt(sess.provider["local"], sess.provider)}] + messages[1:]
+            local = sess.provider["local"]
+            noted = self.noted(messages, local, sess) if getattr(sess, "tools", True) else None
+            messages = [{"role": "system", "content": self.system_prompt(local, sess.provider, noted)}] + messages[1:]
         messages = [dict(m, content=m["content"] + "\n\n" + m["sent"]) if m.get("role") == "user" and m.get("sent")
                     and isinstance(m.get("content"), str) else m for m in messages]
         messages = self.with_digest(messages, sess.provider)
@@ -664,9 +705,13 @@ class Agent:
         return found[0] if len(found) == 1 else None
 
     def request(self, messages, sess, stream=True):
+        p = sess.provider
+        if "llama_cpp" not in p:
+            p["llama_cpp"] = aiconf.is_llama_cpp(p)  # asked once per session and provider (all_tools needs it,
+            # and outgoing() asks all_tools which notes go)
         raw, messages = messages, self.outgoing(messages, sess)
         if hasattr(sess.ctx, "sent"):
-            sess.ctx.sent(raw, messages)
+            sess.ctx.sent(raw, messages, len(self.notes_text(raw, p["local"], sess)))
         # What Claude answered through the Messages API is kept on its message (claude.py), and
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
@@ -676,9 +721,6 @@ class Agent:
         body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
         if stream:
             body["stream_options"] = {"include_usage": True}
-        p = sess.provider
-        if "llama_cpp" not in p:
-            p["llama_cpp"] = aiconf.is_llama_cpp(p)  # asked once per session and provider (all_tools needs it)
         if sess.tools:
             body["tools"] = self.tools_now(sess.provider["local"], sess)
             if getattr(sess, "no_calls", False):
@@ -713,7 +755,7 @@ class Agent:
         sess.ctx.tools_chars = len(json.dumps(tools or []))  # (what calibrate() counts)
         out = self.outgoing(messages, sess)
         if hasattr(sess.ctx, "sent"):
-            sess.ctx.sent(messages, out)
+            sess.ctx.sent(messages, out, len(self.notes_text(messages, p["local"], sess)))
         b = claude.body(out, p, tools)
 
         def waiting(err, wait):
@@ -785,7 +827,8 @@ class Agent:
         t0 = time.monotonic()
         every = self.all_tools(p)
         key = Speeds.key(p)
-        body = {"messages": [{"role": "system", "content": self.system_prompt(False, p)}, {"role": "user", "content": "."}],
+        body = {"messages": [{"role": "system", "content": self.system_prompt(False, p, self.opened(False, p=p))},
+                             {"role": "user", "content": "."}],
                 "tools": self.tools_now(False, p=p), "max_tokens": 1, "stream": True, "return_progress": True,
                 "stream_options": {"include_usage": True}, "chat_template_kwargs": {"enable_thinking": False}}
         if p.get("model"):
@@ -1183,6 +1226,10 @@ class Agent:
         # The text travels apart from the command: quotes and newlines stay as they are
         if text:
             args = args + ["--text=" + str(text)]
+        if sess is not None and application in self.apps.groups and hasattr(sess, "open_apps"):
+            # (run through the osyr tool, 'notes show ...': open from now on, so its note comes with its results)
+            sess.open_apps.add(application)
+            sess.opened_now = getattr(sess, "opened_now", set()) | {application}
         if sess and not sess.provider["local"] and not self.application_allowed(application, sess):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": f"The user did not allow {sess.provider['name']} to use their {application} in this "
@@ -1609,6 +1656,11 @@ class Agent:
             res = self.run_app_action(name, args, sess)
         elif name in self.apps.tools:
             res = self.run_application(name, args, sess)
+            # (called without its use_ tool: it is open from now on, so its note comes with what it answered)
+            app = self.apps.tools[name][0]
+            if app in self.apps.groups and app not in getattr(sess, "open_apps", {app}):
+                sess.open_apps.add(app)
+                sess.opened_now = getattr(sess, "opened_now", set()) | {app}
         else:
             res = {"ok": False, "code": "UNKNOWN_TOOL", "data": {"name": name}}
         # Under "named" and "choose": an answer whose hint sends the model to another application's capability
@@ -1894,7 +1946,8 @@ class Agent:
             return start, done
 
         def excess():
-            return ctx.estimate(messages, self.tools_now(local, sess) if sess.tools else []) - ctx.limit()
+            return ctx.estimate(messages, self.tools_now(local, sess) if sess.tools else [],
+                                len(self.notes_text(messages, local, sess))) - ctx.limit()
 
         if excess() <= 0:
             return start, done
