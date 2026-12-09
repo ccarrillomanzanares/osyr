@@ -7,6 +7,7 @@
 - Super+O opens an address or a search in the Falken browser, the same browser the assistant reads and acts on, where you can sign in to Google too.
 - On a slow computer, voice conversation now talks without echo cancellation and does not listen while it speaks. If you had turned echo cancellation on with `osyr audio voice echo on` before this version, it is now automatic: run it again to keep it on.
 - News finds a site's feed by itself: "add https://blog.example" works with any page of the site, through the feed the page names or the usual feed addresses, always on that same site (each redirect is checked). A blog's comment feeds are left out, and a site that refuses feed readers is now said so plainly.
+- The assistant gives up on what keeps failing: after a few failed tries of the same kind (the same error from an application, or pages of one site that are not found) it stops, tells you what failed, and asks you. It no longer repeats what it already told you, and does not end its answers with "anything else?".
 - Help: a new "Copy and paste" section (Ctrl+Shift+C and Ctrl+Shift+V in the chat and terminals, Ctrl+C and Ctrl+V in windows, the middle click, Super+V).
 - `osyr audio voice echo auto` is the new default: the first `/talk` measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. `echo on` and `echo off` are kept and win over it.
 ### fixes
