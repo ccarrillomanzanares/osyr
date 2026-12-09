@@ -71,7 +71,7 @@ def validate(argv):
 # Never shown to the assistant in a command's help: options that carry or skip a secret or a question
 # (a password, a key, a token; --insecure, --yes) and the steps the system runs by itself at boot
 HIDDEN_OPTION = re.compile(r"password|key|secret|token|insecure|yes|confirm|elevated")
-HIDDEN_STEP = ("(at boot)", "(emergency")
+HIDDEN_STEP = ("(at boot)", "(emergency", "(desktop start)")
 
 
 def _hidden_step(help_text):

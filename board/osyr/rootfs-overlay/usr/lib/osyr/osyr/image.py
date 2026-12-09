@@ -1615,7 +1615,7 @@ def register(s):
     a.add_parser("status", help="which system slot is running").set_defaults(func=image_status)
     a.add_parser("confirm", help="(at boot) keep the version that just started, once the desktop starts after "
                  "the login").set_defaults(func=image_confirm)
-    a.add_parser("keep", help="keep the new version although its first start was not confirmed").set_defaults(
+    a.add_parser("keep", help="keep the new version that was not kept at its first start").set_defaults(
         func=image_keep)
     a.add_parser("notice", help="(desktop start) say so if a new version was not kept").set_defaults(func=image_notice)
     a.add_parser("fallback", help="(emergency mode) go back if a new version failed").set_defaults(
