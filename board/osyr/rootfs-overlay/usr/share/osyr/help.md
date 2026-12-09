@@ -27,7 +27,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 | `/ai`, `/ai <name> [model]` | list the AI providers, switch to another one |
 | `/pair` | add an AI provider by entering its key on your phone |
 | `/install` | install OSYR on this computer's disk, from the USB (erases the whole disk) |
-| `/update`, `/update undo` | install OSYR updates, or go back to the previous version |
+| `/update`, `/update undo`, `/update keep` | install OSYR updates, go back to the previous version, or keep a new version that was not kept |
 | `/permissions`, `/permissions remove <n>` | what you allowed without asking, and take it back |
 | `/mail account` | set up your mail account: a window of its own opens where you type your address and password (the assistant never sees them) |
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
@@ -428,10 +428,10 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells you
 
 - Only versions signed by the OSYR team are offered, and never an older one.
 - To install: type `/update` in the OSYR chat. It asks for your password, shows what will change and asks before applying it.
-- On a computer where OSYR is installed, a new version arrives whole, without reinstalling: `/update` downloads it (about 4 GB, to your files' disk), writes it next to the current system and starts it on the next restart. Your files, password, wifi and settings stay. If the new version does not start, the computer goes back to the previous one by itself; you can also choose it holding Shift at start-up ("OSYR (previous version)").
+- On a computer where OSYR is installed, a new version arrives whole, without reinstalling: `/update` downloads it (about 4 GB, to your files' disk), writes it next to the current system and starts it on the next restart. Your files, password, wifi and settings stay. The new version is kept once you log in and the desktop starts; it waits for you at the password, however long you take. If the new version does not start (or the computer is restarted before you log in), the computer goes back to the previous one by itself and tells you so with a notice; to try the new one again, type `/update keep` in the OSYR chat. You can also choose the previous version holding Shift at start-up ("OSYR (previous version)").
 - Your own changes to settings files are kept; if one clashes, the new version is saved next to it as `.osyr-new`.
 - Something went wrong? `/update undo` goes back to what you had before the last update.
-- In a terminal: `sudo osyr update apply` and `undo`; `sudo osyr update image check|apply|rollback` (whole versions) and `sudo osyr update code check|apply|rollback` (code only). Turn the daily check off: `AUTO_CHECK=no` in `/etc/osyr/update.conf`.
+- In a terminal: `sudo osyr update apply` and `undo`; `sudo osyr update image check|apply|keep|rollback` (whole versions) and `sudo osyr update code check|apply|rollback` (code only). Turn the daily check off: `AUTO_CHECK=no` in `/etc/osyr/update.conf`.
 - Running from the USB, new versions are not installed: download the new image from ccmai.org/osyr.
 - Which version is this, and what did it bring? Ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.36.0`).
 

@@ -5,9 +5,13 @@ Installed disk (see osyr-install): p1 ESP, p2 root A, p3 root B, p4 /home.
 GRUB reads /osyr/grub/grubenv from the ESP:
   slot=a|b   the good root (the one that always boots)
   try=a|b    boot this other one ONCE (the freshly updated one); GRUB clears it
-             when used. If that boot reaches multi-user, osyr-boot-ok turns it
-             into slot. If not (kernel that does not load, kernel panic with
-             panic=10, emergency mode), the next boot goes back to slot.
+             when used. During that boot osyr-boot-ok turns it into slot once the
+             person logs in and the desktop starts (it waits for the login however
+             long it takes; writing slot= stays possible the whole boot). If not
+             (kernel that does not load, kernel panic with panic=10, emergency mode,
+             no desktop after the login, a restart before it), the next boot goes
+             back to slot and the desktop says so ('osyr update image keep' tries
+             the new one again).
 """
 import os
 import re
