@@ -458,6 +458,10 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
+- Super+O: type an address or what you want to search, and press Enter. The window has no address bar: use
+  Super+O again, or ask the assistant. A page that cannot open shows a notice.
+- Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
+  microphone.
 
 **What it asks first.** Pressing a button that sends a form is asked, with the site and every field and value
 that goes (passwords as dots); a button that pays or buys, and one that deletes, are asked too. An address the
@@ -474,7 +478,7 @@ hidden from the assistant's commands and from the box.
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
 `osyr browser tabs`.
 
-- Super+O: type an address or what you want to search, and press Enter. This uses `osyr web`, the first browser of OSYR, which the assistant drove with WebDriver. Google refuses to sign in there ("this browser or app may not be secure"); the Falken browser above is not refused, so to sign in anywhere, ask the assistant to open the page.
+- Super+O: type an address or what you want to search, and press Enter: it opens in this browser, the same as asking the assistant (a failure shows as a notice).
 - Super+1 goes back to the chat. There is no address bar: use Super+O, or ask the assistant.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play.
 
@@ -592,7 +596,7 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 | Super+C | open the OSYR assistant (also after closing it by mistake; in the first window, Enter opens it again) |
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
-| Super+O | open a web address or search the web |
+| Super+O | open a web address or search the web in the browser |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |
@@ -645,8 +649,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr remind list` | reminders |
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
 | `osyr call <name\|number\|sip:address>`, `osyr call answer\|hangup\|status\|history` | calls (see Calls above); `osyr call account add` in a terminal adds your SIP account |
-| `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
-| `osyr browser open <address or words>`, `osyr browser read`, `osyr browser tabs` | the Falken browser (see The web browser above) |
+| `osyr browser open <address or words>`, `osyr browser read`, `osyr browser tabs` | the browser: open a page or search, read it (see The web browser above) |
 | `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
 | `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |

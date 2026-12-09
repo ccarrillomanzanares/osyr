@@ -906,7 +906,7 @@ class Agent:
         if asked:
             env["FALKEN_REQUEST"] = " ".join(str(asked).split())[:300]
         # The person's own words in this conversation (never a result's, never the model's): Mail sends
-        # only to an address they typed (or one they have written to), as 'web open' opens without asking
+        # only to an address they typed (or one they have written to), as 'browser open' opens without asking
         # only a site they typed (0.6)
         env.pop("FALKEN_TYPED", None)
         typed = getattr(sess, "typed", "")
@@ -948,7 +948,7 @@ class Agent:
 
     def address_asked(self, app, capability, args, sess):
         """A Falken capability that opens a web address (falken/address: the browser's open and follow)
-        gets the rule of 'web open' (0.6): the address comes from its preview, computed by the same function
+        gets the rule of an address the person did not type (0.6): the address comes from its preview, computed by the same function
         that opens it; a search is not asked about, nor a link that stays on the page's own site; any other
         address whose site the person did not type in this conversation is shown and asked about. A preview
         that fails (an address the application refuses) is the answer, and nothing runs."""

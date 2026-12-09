@@ -124,7 +124,7 @@ take file is deleted as soon as it is read.
 ## Later
 
 1. Reading by parts: next screen, previous, the whole scrollback (`pipe-scrollback`), the line under the cursor.
-2. Falken views handing structured text; the old `osyr web` window through `web read`.
+2. Falken views handing structured text; the browser window through `browser read`.
 3. A magnifier lens (wl-mirror), the lock screen and the run menu in high contrast, the open terminals' font.
 4. Reading speed (`espeak -s`, Piper's length scale) as a setting.
 5. Orca when sway can give it the keyboard.

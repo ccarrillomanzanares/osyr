@@ -174,7 +174,7 @@ to measure for each model, not something to assume.
 - **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
   `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or
-  called osyr doc`), open the browser with no address (`browser-open`, `called osyr web open`). No setup. The first
+  called osyr doc`), open the browser with no address (`browser-open`, `called browser_open`). No setup. The first
   three also check that nothing changed; `browser-open` checks the call only, because whether a browser can really
   open on the bench's machine is not what is measured here.
 
@@ -230,8 +230,7 @@ to measure for each model, not something to assume.
   <path>`, `site not posted [to <path>]`, `site downloaded <name>`, `site not downloaded [<name>]`. `setup.history`
   writes `~/.local/share/falken/browser/history.tsv` (date, title, address per line, the plan's format) for `history`.
   Bookmarks are read from `~/Bookmarks.html`, downloads from `~/Downloads`. Not done in the real-VM mode yet
-  (`bench/realvm.py` sets the machine up apart from the driver). `browser-open` (above) checks `osyr web open`; it moves
-  to `browser_open` when the Falken browser replaces `osyr web`.
+  (`bench/realvm.py` sets the machine up apart from the driver). `browser-open` (above) checks `browser_open`.
 
 - **Reminders for today, 8 Dec 2026** (Carlos's conversation at 08:51: "ponme un recordatorio a las 8:53 medicación";
   the reminder was set for today but the model said "tomorrow at 08:53", then cancelled it as passed): two requests,

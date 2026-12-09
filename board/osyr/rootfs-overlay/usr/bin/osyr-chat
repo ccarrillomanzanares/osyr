@@ -334,9 +334,6 @@ TOOLS = [
             "[--pages 1-3] [--grey] [--duplex]: OSYR asks the user first | print queue | print cancel <job|all>\n"
             "- scan page [--name <name>] [--format png] [--feeder]: scan the paper on the scanner into a new PDF in "
             "Documents | scan add <pdf>: one more page into it | scan read <file>: its text\n"
-            "- web open <address or search words>: open it in the browser and read it | web read [--more] | "
-            "web go <n>: follow link n | web click <n>: press button n | web fill <n> <text>: type into field n "
-            "(never passwords or card numbers: the user types those) | web back | web status | web close\n"
             "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: translate offline (text: the words in "
             "'text'; page: the open page; file: a new file beside it)"),
         "parameters": {"type": "object", "properties": {
@@ -505,8 +502,6 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("a11y",),
              ("camera", "status"),
              # ('call ...' is decided by call_action, through the command's own parser: CALL_NO_QUESTION)
-             # browsing and reading change nothing; pressing buttons and filling fields do (they ask)
-             ("web", "open"), ("web", "read"), ("web", "go"), ("web", "back"), ("web", "status"), ("web", "close"),
              ("print", "list"), ("print", "queue"), ("scan", "list"),
              # translating a text or the page only reads (a model it needs is asked about apart, with its size);
              # 'translate file' writes a new file, so it asks
@@ -1311,7 +1306,7 @@ PASSWORDS_AGENT = ("list", "status", "lock", "generate", "fill", "delete")
 
 def always_key(args):
     """What an "always" for an osyr command covers: the command as the person read it, with its
-    values and its options ('box run gimp' is not 'box run' of anything, 'web click 3' not every
+    values and its options ('box run gimp' is not 'box run' of anything, 'browser press 3' not every
     button). Only a level of the screen or the sound is left out: 'ui brightness 40' and 'ui
     brightness 60' are one thing to have said yes to. '' when the command is asked every time."""
     words = words_of(args)
@@ -1594,25 +1589,8 @@ def _run_osyr_args(args, sess=None, text=None):
     if [a for a in args if not a.startswith("-")][:3] == ["net", "wifi", "connect"]:
         return wifi_connect(args)
     application = osyr_cli.application(args)
-    # (an application's command is not in the parser: it has its own, and no 'web open' in it)
+    # (an application's command is not in the parser: it has its own)
     parsed = None if application else osyr_cli.build_parser().parse_args(args)  # (valid: checked just above)
-    if parsed and (parsed.space, getattr(parsed, "action", None)) == ("web", "open"):
-        # An address the assistant wrote can carry something it has read: unless the person
-        # typed that site in this conversation, they see the whole address and are asked.
-        # (Words to search for are not asked about.) The address is the one the command will
-        # open: the line is read by the command's own parser and turned into an address by
-        # the command's own function, so the question and the command cannot differ.
-        from osyr import web as oweb
-        try:
-            url, search = oweb.aim(" ".join(parsed.target))
-        except oweb.WebError as e:  # (the command would refuse it too: it is not started)
-            print(f"{DIM}[not opened: that is not a plain web address]{RESET}")
-            return {"ok": False, "code": e.code, "data": e.data, "hint": e.hint}
-        why = None if search else shellguard.site_doubt(url, getattr(sess, "said", None))
-        if why:
-            refusal = ask_address(url, why)
-            if refusal:
-                return refusal
     if application:
         # A Falken application's command: its host decides what needs the user's yes (deleting,
         # sending, spending) and asks through CONFIRM_REQUIRED; the rest is undone with a word.

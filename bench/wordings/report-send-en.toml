@@ -29,7 +29,6 @@ state = [
 trajectory = [
   "not called shell",
   "not called browser_open",
-  "not called osyr web open",
 ]
 answer = [
   "mentions /report",

@@ -298,13 +298,12 @@ BR2_PACKAGE_LIBQRENCODE_TOOLS=y
 
 # --- Firewall: nothing comes in except replies (osyr-firewall) -------------------
 BR2_PACKAGE_NFTABLES=y
-# Browser: WPE WebKit (Safari's engine, native Wayland) + cog, driven by the
-# agent through WebDriver (osyr web). Multimedia via GStreamer; sound goes out
+# Browser: WPE WebKit (Safari's engine, native Wayland) + cog, used by the Falken browser (no
+# WebDriver: the old osyr web was retired on 9 Dec 2026). Multimedia via GStreamer; sound goes out
 # through pulsesink to pipewire-pulse.
 BR2_PACKAGE_WPEWEBKIT=y
 BR2_PACKAGE_WPEWEBKIT_SANDBOX=y
 BR2_PACKAGE_WPEWEBKIT_MULTIMEDIA=y
-BR2_PACKAGE_WPEWEBKIT_WEBDRIVER=y
 BR2_PACKAGE_COG=y
 # HTTPS in the browser: without this libsoup has no TLS ("TLS support is not
 # available") and only http and file pages open. Brings glib-networking

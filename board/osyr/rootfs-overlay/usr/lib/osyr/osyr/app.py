@@ -227,7 +227,7 @@ def windows(app):
 
 def builtin():
     """What OSYR itself does for the person, which no program list shows: the Falken applications
-    (asked in words, through the assistant) and the browser (osyr web). Without them, "what apps do
+    (asked in words, through the assistant; the browser is one of them). Without them, "what apps do
     you have" answered with the box's programs only, and "which browsers" with "none" (7 Dec)."""
     out = []
     try:
@@ -237,8 +237,6 @@ def builtin():
                         "about": (info.get("description") or "")[:160]})
     except Exception:
         pass
-    out.append({"id": "web", "name": "Web browser", "where": "system",
-                "about": "the assistant's browser: osyr web open <address or words to search>"})
     return out
 
 
@@ -252,7 +250,7 @@ def listing(args):
                                   + [f"{a['name']} (built in, {a['where']}): {a['about']}" for a in own])
                   or "No applications.",
                   hint="To open a program: osyr app run <id>. The built-in ones (Falken applications) are "
-                       "asked for in words, with their own tools; the browser is osyr web. To install another "
+                       "asked for in words, with their own tools; the browser is osyr browser. To install another "
                        "program: osyr box install <program>")
 
 
