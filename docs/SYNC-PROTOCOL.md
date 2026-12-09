@@ -5,8 +5,7 @@ The plan and Carlos's decisions: osyr-mobile's `docs/SYNC-PLAN.md`
 person's server; everything is encrypted on the device before it leaves and the server cannot read it; 2 GB per
 person; on a conflict both versions are kept; the mail password is never synced; deletion marks are kept for ever
 (sealed, tiny; the review of 7 Dec 2026: a server that can delete items can make every device delete its data).
-This file is the contract between the pieces. Branch `sync` of OSYR; nothing of it is merged into main or
-installed on a server without Carlos's word.
+This file is the contract between the pieces. The OSYR side (`osyr sync`, the server in `scripts/sync-server.py`) is merged into main; the timer is off by default and no server is installed for anyone without Carlos's word.
 
 ## 0. Pieces and where they live
 

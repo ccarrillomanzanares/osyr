@@ -15,6 +15,8 @@ In (built, with tests):
 
 Moved to the second training round: VPN and firewall, the camera, mail, printer and scanner. None of them is built. The agent tells the user that OSYR cannot do them yet.
 
+**Since the freeze** (v0.41.0 to v0.47.0) the applications and commands below were added; the freeze text above and the tables below describe v0.40.0 and have not been redone. Built since: Agenda, Music, Photos, Mail, the browser, Documents, Sheets, Slides, Diagrams, News, Weather, Maps, Videos, Contacts, and the commands for the camera, printing and scanning, archives, calls, translation, passwords, the clipboard history, accessibility, screen recording and sending files to a phone. A VPN is still not built. Each change of the tools needs the baseline measured again before the next training round (rule above).
+
 **After the freeze, a change to the tools, the commands, the prompt or the confirmations forces the baseline to be measured again and the affected data to be regenerated** (the plan's rule). Adding an application with its own tools is also a change of the tools. To make changes cheaper, the model is trained to look up `osyr doc` before using something it does not know.
 
 Benchmark today (`bench/tasks`, `bench/wordings`): 54 task families, 44 for training and 10 held out (34 of level 1, 18 of level 2, 2 of level 3). 22 families of wordings (11 requests, Spanish and English), 12 wordings each, 264 conversations, all held out and never training data. The format and the held-out rule are in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md) and `bench/wordings/README.md`.

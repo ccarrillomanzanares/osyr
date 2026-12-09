@@ -70,7 +70,7 @@ The small model has to learn to recognise that a task is beyond it and hand it t
 
 ## Starting point
 
-The system and the agent exist (v0.31.0). The administration features, the benchmark, the sandbox and all the training code are missing.
+The table is the state on 12 Nov 2026 (v0.31.0), kept as the starting point. Since then the shell, the box, the benchmark (`bench/`), the disposable session (`sandbox/`) and the pilot training code have been built, and the applications of [APPS-PLAN.md](APPS-PLAN.md) added; the pilot did not pass its gate on 6 Dec and training is paused ([TRAINING-LOG.md](TRAINING-LOG.md)). The frozen interface is in [TRAINING-READINESS.md](TRAINING-READINESS.md).
 
 | Piece | Status on 12 Nov 2026 |
 | --- | --- |
