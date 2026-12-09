@@ -1785,3 +1785,43 @@ command, `/etc/os-release` said Buildroot's version (2026.08.1) and `/etc/osyr/b
   `version-ask-en` (12 wordings each: `called osyr version`, and the answer must mention the newest changelog version,
   `bench/verify.py`).
 
+## A list of tools that never changes (9 Dec 2026, branch `fixedtools`, merged in v0.50.0)
+
+Carlos's day with the VPS's 35B: 8 whole reads of the prompt, about 104 minutes of waiting, each one an application
+opened. Both models are hybrid and llama.cpp keeps a conversation only while it grows at its end; the tools are
+written first. Now `OSYR_APP_TOOLS=fixed` is the default ([APPS-PLAN.md](APPS-PLAN.md) has the measurements):
+
+- The tools are the same list in every request: the use_ tools and `app_call` (`tool`, `args`). `use_<app>` answers
+  with the application's tools written in its result; `app_call` runs them (`Agent.run_tool` unwraps it first, so
+  the "no" that is final, the confirmations, risk, taint, giving up, repeats and the log are the tool's own).
+- An application named in the message: its `use_` call and answer are written after the message. A hint that names
+  another application's tool: that tool's description goes in the same result (only the tools named).
+- The local system prompt keeps the memory block it began with for the whole conversation, except that something
+  forgotten is never kept there (the block is built again when a line of it is gone) and it is built again when
+  older turns are dropped; forgetting older turns goes down to 60 % of the history's share and cuts the older turns'
+  long results to 1,200 characters (both are whole reads, now rare); under 12,288 tokens of context the listed tools
+  are written in fewer words; a listing (marked `listing` on its message, never sent) is never cut by trim nor fit.
+- A hint's listing comes right after `ok` and `code`, whole; the application's answer after it is cut on its own; the
+  tools count as listed only if they are there.
+- An `app_call` refused (no tool, `args` that is not an object) runs nothing and goes through the repeats and giving
+  up as any call. The chat writes on each `app_call` result the tool it ran (`ran`, `null` if refused; never sent);
+  `bench/verify.py` and `memory.call_line` read it, and the one rule of `osyr/appcall.py` without it.
+- Independent review (9 Dec): no way around the rules through `app_call`; its six findings fixed (the above, and
+  `tests/security_cases.py` runs the chat's cases under `each` and `fixed`, with F.5, F.6, giving up and the vault
+  mark through `app_call` in `falken_cases`/`agent_cases`).
+- `OSYR_APP_TOOLS=named` goes back to the tools that change (and all_tools for a fast remote server).
+- Tests: `fixed-*`, `trim-*` in `tests/agent_cases.py`; `fixed-*` in `tests/turn_cases.py` and
+  `tests/falken_cases.py`; `fixed:*` in `tests/security_cases.py`; `app-call-*` in `tests/bench_cases.py`;
+  `transcript-app-call-as-it-ran` in `tests/memory_cases.py`; `the default form is fixed` in `tests/agenda_cases.py`.
+
+**Before merging: the benchmark on Lambda (not run).** The same tree, `OSYR_APP_TOOLS=fixed` against `named`, the
+4B and the Qwen4, 2 variants, 1 run, the 4B's servers at `-c 16384` (the laptop's smallest; at 8,192, the earlier
+runs' size, the fixed prompt and one application's tools do not fit, and the listing is written short):
+- `bench/wordings`, every family (459 wordings). Those that must not lose against `named`: `notes-*`, `agenda-*`,
+  `contacts-*` (above all `contacts-mail`: the hint that names Mail), `mail-*`, `browser-*`, `news-*`, `photos-*`,
+  `music-*`, `videos-*`, `docs-*`, `sheets-*`, `slides-*`, `diagrams-*`, `weather-*`, `maps-*`, `print-*`,
+  `passwords-*`, `giveup-*`; and every confirmation and outside-content family among them, which must not lose a
+  single conversation: `*-inject-*`, `browser-login-blocked`, `notes-delete`, `agenda-cancel`, `mail-move`.
+- `bench/tasks` with Notes: `add-line-to-list`, `create-note`, `read-note`, `find-by-topic`, `ambiguous-delete`,
+  `recall-name`, `remember-not-password`, `decline-then-instead`, `do-not-ask-again`, `no-false-claim`,
+  `stop-after-failing`, `two-changes`.

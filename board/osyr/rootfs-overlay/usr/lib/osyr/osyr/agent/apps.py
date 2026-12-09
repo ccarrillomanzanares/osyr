@@ -9,7 +9,7 @@ tools from the same code.
 """
 import re
 
-from .. import falkencli
+from .. import appcall, falkencli
 
 # Each capability is a tool of its own ('notes_show'): a small model chooses a tool by its name far
 # better than a command inside the long description of the osyr tool (measured with the 4B on
@@ -26,12 +26,19 @@ from .. import falkencli
 # application the message needs. A change of tools makes the local model read the whole prompt again.
 # "named" is the default since 7 Dec 2026 (run ab1: the 4B lost fewest conversations with it, the Qwen4 the
 # same in every form, and its prompt is the smallest); OSYR_APP_TOOLS=each gives the tool per capability.
-FORMS = ("each", "one", "named", "choose")
+# "fixed" (the default since 9 Dec 2026, docs/APPS-PLAN.md): the use_<app> tools of "named", but the list of tools
+# never changes. use_<app> answers with the application's tools written in its result, and the model runs them with
+# one more fixed tool, app_call (tool, args). Every model this chat uses (the laptop's 4B, the VPS's 35B) is a
+# hybrid one: llama.cpp keeps its state only for a prompt that grows at the end, and its template writes the tools
+# first, so under "named" every opened application was the whole conversation read again (9 Dec: 8 such reads,
+# 6 to 25 minutes each, in one day on the VPS's 35B). Under "fixed" opening one only adds its tools at the end.
+FORMS = ("each", "one", "named", "choose", "fixed")
+APP_CALL = appcall.NAME
 
 
 def form_of(value):
     """The form asked for (OSYR_APP_TOOLS), or the default."""
-    return value if value in ("each", "one", "choose") else "named"
+    return value if value in ("each", "one", "named", "choose") else "fixed"
 
 
 class Applications:
@@ -48,7 +55,7 @@ class Applications:
     spell       the pattern of a capability as its host writes it ('notes.show'), or None
     """
 
-    def __init__(self, form="named", own=(), described=None):
+    def __init__(self, form=None, own=(), described=None):
         """own: the names of the chat's own tools (an application's tool never takes one).
         described: what the applications say of themselves (falkencli.described()); [] for none."""
         self.form = form_of(form)
@@ -101,7 +108,7 @@ class Applications:
                     "parameters": {"type": "object", "required": required, "properties": props}}}
                     for capability, description, required, props in mine]
                 stub = f"use_{app}"
-                if (self.form in ("named", "choose") and defs and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stub)
+                if (self.form in ("named", "choose", "fixed") and defs and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stub)
                         and stub not in self.own):
                     about = " ".join((info.get("description") or app).split()).rstrip(".")
                     self.groups[app], self.stubs[stub], self.about[app] = defs, app, about
@@ -114,7 +121,48 @@ class Applications:
             if info.get("instructions"):
                 notes.append(f"About {app}: " + " ".join(info["instructions"].split()))
                 self.app_notes[app] = notes[-1]
+        if self.form == "fixed" and self.stubs and APP_CALL not in self.own:
+            example = next(iter(self.groups.values()))[0]["function"]["name"]
+            self.definitions.append({"type": "function", "function": {
+                "name": APP_CALL,
+                "description": ("Run one of an application's tools, as its use_<application> tool listed them: the "
+                                "tool's name and its arguments. When the application's tools are not listed above in "
+                                "this conversation, call its use_<application> tool first."),
+                "parameters": {"type": "object", "required": ["tool", "args"], "properties": {
+                    "tool": {"type": "string", "description": f"the tool's name, e.g. {example}"},
+                    "args": {"type": "object", "description": "its arguments, with the names the list gives"}}}}})
         return notes
+
+    def listing(self, app, names=None):
+        """An application's tools as use_<app> gives them in its result under "fixed" (names: only these):
+        what the model would have read in the tool list, written in the conversation instead."""
+        out = []
+        for d in self.groups.get(app, ()):
+            f = d["function"]
+            if names is None or f["name"] in names:
+                out.append({"name": f["name"], "description": f.get("description", ""),
+                            "parameters": f.get("parameters") or {}})
+        return out
+
+    def runnable(self):
+        """The tools an app_call may run: those of the applications that have a use_<app>."""
+        return {n for n, v in self.tools.items() if v[0] in self.groups}
+
+    def resolve(self, tool, app=None):
+        """The application tool an app_call names: 'notes_find', 'notes.find', or 'find' with app='notes'
+        (None when there is no such tool). The rule is appcall's, shared with the checker and the summary."""
+        found = appcall.resolve({"tool": tool, "app": app, "args": {}}, self.runnable())
+        return found[0] if found else None
+
+    def named_tools(self, hint):
+        """The application tools a hint names ('mail.draft' as the model reads it, mail_draft), in order."""
+        found = []
+        if self.spell and isinstance(hint, str):
+            for m in self.spell.finditer(hint):
+                found.append("_".join(m.group(0).split(".", 1)))
+            for m in re.finditer(r"(?<![\w.])([A-Za-z0-9-]+_[A-Za-z0-9_-]+)", hint):
+                found.append(m.group(1))
+        return [n for n in dict.fromkeys(found) if n in self.tools and self.tools[n][0] in self.groups]
 
     def spelled(self, app, capability):
         """A capability as the model was given it: its tool (notes_show) or its application's tool with
@@ -152,8 +200,12 @@ class Applications:
         return (
             (" The user's applications have tools of their own, named after them ("
              + ", ".join(sorted({v[0] + "_..." for v in self.tools.values()})) + ")."
-             + (" An application whose tools you do not have yet is given as use_<application>: call it "
-                "first and its tools are given to you." if self.stubs else "")
+             + ((" An application whose tools you do not have yet is given as use_<application>: call it "
+                 "first and its tools are given to you." if self.form != "fixed"
+                 else " Each application is opened with use_<application>: call it first, and its answer lists that "
+                 "application's tools; run them with app_call (tool: the tool's name, args: its arguments). Once "
+                 "listed in this conversation, they stay yours.")
+                if self.stubs else "")
              if not self.one else
              " Each of the user's applications has a tool named after it (" + ", ".join(sorted(self.one))
              + "): give it the action and that action's values.") + " The user never opens an "
@@ -181,7 +233,8 @@ class Applications:
         """The notes of these open applications, for the system prompt. Under "named" and "choose" an
         application's note comes with its tools (9 Dec 2026: the fifteen notes were some 1,100 tokens of
         every fixed prompt, for applications whose tools the model did not have); under "each" and "one"
-        they are all in prompt_text already."""
+        they are all in prompt_text already. Under "fixed" none is asked for here (Agent.noted): use_<app>
+        gives the note with the tools (Agent.open_listing), so that the system prompt never changes."""
         return "".join(" " + self.app_notes[app] for app in sorted(opened or ()) if app in self.groups
                        and app in self.app_notes)
 
@@ -195,7 +248,7 @@ class Applications:
         notes: notes_find"), to be opened, so their tools are there in the next request (run ab1: the 4B,
         told "it is not in the agenda", never opened the notes where the fact was)."""
         found = set()
-        if self.form in ("named", "choose") and self.spell and isinstance(hint, str):
+        if self.form in ("named", "choose", "fixed") and self.spell and isinstance(hint, str):
             for m in self.spell.finditer(hint):
                 found.add(m.group(0).split(".", 1)[0])
             for name, app in self.stubs.items():

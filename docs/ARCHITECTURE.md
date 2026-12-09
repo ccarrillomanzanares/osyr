@@ -279,6 +279,12 @@ the way for everything else. For every Falken application:
   `use_<app>`, or the conversation has already used it. `choose` adds one short request before the first answer
   that asks the model which application the message needs. Measured on Lambda (run ab1): the untrained 4B lost
   fewest conversations this way and the fixed prompt is the smallest ([APPS-PLAN.md](APPS-PLAN.md)).
+- **A list of tools that never changes (the default since 9 Dec 2026, not merged).** Under `OSYR_APP_TOOLS=fixed`
+  the tools are the use_ tools and `app_call` (`tool`, `args`) in every request: `use_<app>` answers with the
+  application's tools written in its result, and `app_call` runs them, with every rule of the tool itself. Both
+  models are hybrid, and llama.cpp keeps a conversation only while it grows at its end: under `named` an opened
+  application changed the tools, written first, and the whole conversation was read again (minutes; up to 25 on the
+  VPS). Measured and explained in [APPS-PLAN.md](APPS-PLAN.md); the benchmark on Lambda decides before it is merged.
 - **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
   for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
   one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing

@@ -99,6 +99,53 @@ server's tokenizer), read once in the background and kept. The Qwen4 chose as we
 model and the APIs that bill by the token keep the use_ tools. `OSYR_REMOTE_ALL_TOOLS=0` goes back to them.
 Test: `cache-*` in `tests/agent_cases.py`.
 
+**A list of tools that never changes: `fixed`, the default since 9 Dec 2026 (branch `fixedtools`, not merged).**
+Carlos's day with the VPS's 35B on 9 Dec: 8 whole reads of the prompt, 6 to 25 minutes each (about 104 minutes of
+waiting), every one an application opened (a `use_` call, an application named in a message, or a hint naming
+another application's tool: `contacts.find`'s names `mail.draft`, which opened Mail). all_tools was off: a cold read
+of every tool was estimated at 2,097 s, over its 30 s. The cause, measured with the image's llama-server (b8117) and
+the 4B: both models are hybrid (Gated DeltaNet layers with attention every fourth), and llama.cpp can keep a
+recurrent state only for a prompt that grows at its end, or go back to one of the few checkpoints it saves near the
+end of each prompt. A prompt that changes earlier is read whole ("forcing full prompt re-processing due to lack of
+cache data", `n_past` 1,591 of 8,368 in common, cached 0). The tools are written first, so a changed list is the
+whole conversation read again; moving them to the end would not help (the conversation after them changes too).
+
+Under `fixed` (`OSYR_APP_TOOLS` unset or `fixed`) the tools sent are the same in every request: the use_ tools of
+`named` and one more, `app_call` (`tool`, `args`). `use_<app>` answers with the application's tools written in its
+result (name, description and parameters, as the list would have had them; never cut), and the model runs them with
+`app_call`. An application named in the message gets its `use_` call and answer written after the message, as if the
+model had made it; a hint that names another application's tool carries that tool's description in the same result
+(only the tools named, not the whole application). Nothing before the end of the conversation changes, so opening
+an application costs only its tools, appended: from 443 tokens (Weather) to 2,010 (Sheets), measured with the 4B's tokenizer, about what its tools added to the list under `named`. `app_call` is run as the tool itself (`run_tool`
+unwraps it first): the same "no" is final, the same confirmations with the application's preview, risk, taint,
+giving up and repeats, the same log line. Also, for the same reason: the local memory block of the system prompt
+is the one the conversation began with (built again when something in it was forgotten, or older turns dropped); and forgetting older turns (a whole read) now goes down to 60 % of the
+history's share at once, cutting the older turns' long results (a page, a news list) to 1,200 characters then, so
+the next whole read is many turns away. In a context under 12,288 tokens the listed tools are written in fewer words.
+
+Measured on the VPS with the image's llama-server and the 4B (CPU, about 30 tokens/s while busy), a scripted
+conversation of 6 turns that opens Agenda (named), Contacts (use_, and Mail by its hint), the browser and News:
+
+| | `named` (before) | `fixed` (after) |
+|---|---|---|
+| Fixed prompt, system and tools (local / remote) | 6,871 / 6,893 tokens | 7,032 / 7,054 |
+| Requests of the 13 that read the whole prompt again | 5 (8,368, 10,311, 11,985, 13,210 and 15,415 tokens) | 0 |
+| Tokens read after the first request | 60,476 | 7,856 |
+| Seconds reading after the first request (4B, ~30 tokens/s) | 2,080 | 330 to 361 |
+| Opening Agenda / Contacts (+ Mail's two tools by the hint) / the browser / News | the whole prompt each time | 1,614 / 1,740 + 788 / 1,093 / 1,276 tokens appended |
+| The last request | 15,513 tokens | 14,932 |
+
+At the 35B's 17 tokens/s those 60,476 tokens are about an hour and the 7,856 about 8 minutes. The other option
+measured, every application's tools from the start (all_tools for every model), is a fixed prompt of 26,300
+tokens: a cold read of 26 minutes on the VPS, and more than the laptop's 16K context. After the remote warm-up
+(which a proxy only lets through `/v1/chat/completions`), the first question reads about 530 tokens again: llama.cpp
+keeps its checkpoint some 512 tokens before the end of the warm-up's prompt.
+
+What the 4B does with the form is not measured yet beyond a probe (8 requests in Spanish and English through the real chat loop, the 4B at temperature 0 on the VPS: it chose the right application tool through `app_call` in 8 of 8; one, "show the ideas note", without the note's name); the benchmark decides, on Lambda,
+before this is merged: see `docs/MILESTONE-0.md`, "A list of tools that never changes". `OSYR_APP_TOOLS=named`
+goes back to the earlier form. Tests: `fixed-*` and `trim-*` in `tests/agent_cases.py`, `fixed-*` in
+`tests/turn_cases.py`.
+
 ## Agenda
 
 - **What it does.** Appointments and reminders: "put the dentist on Tuesday at five", "what do I have tomorrow?",

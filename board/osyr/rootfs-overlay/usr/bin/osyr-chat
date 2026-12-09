@@ -163,8 +163,9 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
                        talk=TALK_TEXT if talk.capable() else NO_TALK_TEXT)
 # The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
 # them; each says what it can do and osyr/agent/apps.py turns it into tools of their own (a tool per
-# capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose; "named" is
-# the default). Read once, when the chat starts: the tools must be the same in every request of a chat.
+# capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose, fixed; "fixed"
+# is the default: use_<app> answers with its tools and app_call runs them). Read once, when the chat starts:
+# the tools must be the same in every request of a chat.
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
              "files_find", "files_list", "files_read", "files_undo")
 FALKEN = agent.Applications(os.environ.get("OSYR_APP_TOOLS"), OWN_TOOLS,
