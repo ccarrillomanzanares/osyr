@@ -1560,6 +1560,15 @@ user turn, `OSYR_APP_TOOLS=named`, empty home (the same method on both sides):
 | no apps, without shell | 2,846 | 1,979 |
 | apps as shipped (23 tools) | 6,851 | 4,664 |
 
+After an independent review (9 Dec): an application run through the osyr tool (`notes list`) opens too; a request
+carries the notes of the open applications and of those whose calls or results are still in the conversation
+(fit() may close one); `Context.estimate` counts the notes of the request being made (`sent()` keeps them apart);
+whether a provider is llama.cpp is known before `outgoing()`. `help_for` leaves out options that carry a secret or
+skip a question (`password`, `key`, `secret`, `token`, `insecure`, `yes`) and the steps run at boot (`update image
+confirm`, `fallback`); `-h` is a help request only after command words (`box run du -h x` runs); a bare `--help`
+gives the list of commands, and `validate` never prints argparse's own output. Tests in `agenda_cases`,
+`screenrec_cases` and `agent_cases` (fit's contexts computed from `limit()`). The measurements below are unchanged.
+
 An open application adds its tools and now its note (the notes are 23 to 114 tokens: weather the least, photos the most). Tests: `agenda_cases`
 (the note waits for its application), `screenrec_cases` (help asked, help as a hint, no `--confirm`). **Not yet
 measured with a model.** Families to run on the 4B and the Qwen4 before merging: `mic-clip`, `mic-low`,

@@ -1534,7 +1534,7 @@ def _run_osyr_args(args, sess=None, text=None):
                         "(osyr passwords fill): the user confirms with a key."}
     # A command's options and the words it takes are in its own help, not in the fixed prompt: asked for
     # ('screen record start --help') it is read here, and a mistyped command gets it as its hint
-    if ("--help" in args or "-h" in args) and not osyr_cli.application(args):
+    if not osyr_cli.application(args) and osyr_cli.help_request(args):
         help_text = osyr_cli.help_for(args)
         if help_text:
             return {"ok": True, "code": "HELP", "data": {"help": help_text}}

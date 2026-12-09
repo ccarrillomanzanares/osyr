@@ -716,8 +716,14 @@ def fit_cases(check, agent):
                     {"role": "tool", "tool_call_id": "2", "content": big, "falken": "notes"}]
         return sess, messages
 
-    def size(sess, messages):
-        return sess.ctx.estimate(messages, me.tools_now(True, sess))
+    def size(sess, messages):  # (as fit() measures it: with the notes of the open applications)
+        return sess.ctx.estimate(messages, me.tools_now(True, sess), len(me.notes_text(messages, True, sess)))
+
+    def n_for(limit):  # the context whose limit() is this (it keeps max(512, n_ctx // 16) for a call or a short answer)
+        n = limit + 512
+        while n - max(512, n // 16) < limit:
+            n += 1
+        return n
 
     # Room enough: nothing changes
     sess, messages = setup(10 ** 6)
@@ -729,21 +735,21 @@ def fit_cases(check, agent):
     sess, messages = setup(full - 500, measured=False)
     check("fit-waits-for-a-measure", me.fit(messages, 3, sess) == (3, []))
     # A little over: the older turn goes first, and nothing of this turn is touched
-    sess, messages = setup(full + 512 - 20)
+    sess, messages = setup(n_for(full - 20))
     start, done = me.fit(messages, 3, sess)
     check("fit-older-turn-first", done == ["older messages forgotten"] and start == 1
           and messages[1]["content"].startswith("From the note") and len(messages) == 6 and sess.open_apps ==
           {"notes", "documents", "music"} and not sess.compact, (done, start, [m["role"] for m in messages]))
     # More over: music (open, not used in this turn, not named) is closed; notes (used) and documents (named) stay
     tools_all = len(json.dumps(me.tools_now(True, sess)))
-    sess, messages = setup(full + 512 - 300 - tools_all // 4 // 10)
+    sess, messages = setup(n_for(full - 300 - tools_all // 4 // 10))
     start, done = me.fit(messages, 3, sess)
     check("fit-closes-unused-app", "closed music" in done and sess.open_apps == {"notes", "documents"}
           and "use_music" in [t["function"]["name"] for t in me.tools_now(True, sess)], (done, sess.open_apps))
     # An application opened in this turn stays: by the model's use_ tool (even an earlier answer's), by a
     # hint or by choose_app (sess.opened_now), before the model has used it
     for how in ("stub", "now"):
-        sess, messages = setup(full + 512 - 300 - tools_all // 4 // 10)
+        sess, messages = setup(n_for(full - 300 - tools_all // 4 // 10))
         if how == "stub":
             messages[4]["tool_calls"].append({"id": "m", "type": "function", "function": {"name": "use_music",
                                                                                           "arguments": "{}"}})

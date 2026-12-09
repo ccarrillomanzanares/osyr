@@ -404,7 +404,25 @@ def main():
     check("help-as-hint", wrong.get("code") == "USAGE" and "--area" in (wrong.get("hint") or ""), wrong)
     check("help-without-confirm", printing.get("code") == "HELP" and "--confirm" not in printing["data"]["help"]
           and "--pages" in printing["data"]["help"], printing)
-    check("help-of-nothing", cli.help_for(["nothing"]) is None and cli.help_for([]) is None)
+    check("help-of-nothing", cli.help_for(["nothing"]) is None)
+    # No option that carries a secret or skips a question, and no step run at boot (review, 9 Dec 2026)
+    for words, gone, kept in ((["net", "wifi", "connect"], ("--password",), "ssid"),
+                              (["ai", "add"], ("--api-key", "--key-header", "--no-key", "--insecure"), "--url"),
+                              (["files", "archive", "extract"], ("--password",), "--to"),
+                              (["update", "image"], ("confirm", "fallback"), "rollback")):
+        text = cli.help_for(words)
+        check("help-hides-" + "-".join(words), text and kept in text and not any(g in text for g in gone), text)
+    # -h after a program's own words is the program's: 'box run du -h x' runs, it is not a help request
+    check("help-only-for-command-words", cli.help_request(["box", "run", "--help"]) and cli.help_request(["--help"])
+          and not cli.help_request(["box", "run", "du", "-h", "x"]) and not cli.help_request(["box", "run", "ls"])
+          and cli.validate(["box", "run", "du", "-h", "x"]) is None)
+    # A bare --help is the list of commands, and validate never prints argparse's own output
+    with contextlib.redirect_stdout(io.StringIO()) as out_, contextlib.redirect_stderr(io.StringIO()) as err_:
+        printed = cli.validate(["--help"]), cli.validate(["screen", "nothing"])
+    check("validate-prints-nothing", out_.getvalue() == "" and err_.getvalue() == "" and all(printed), printed)
+    with contextlib.redirect_stdout(io.StringIO()):
+        bare = chat.run_osyr("--help")
+    check("help-bare", bare.get("code") == "HELP" and "screen" in bare["data"]["help"], bare)
 
     recbar(False)
     recbar(False)

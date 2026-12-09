@@ -1,5 +1,7 @@
 """Entry point of `osyr`: dispatches to the spaces (net, ui...)."""
 import argparse
+import contextlib
+import io
 import re
 import sys
 import time
@@ -56,7 +58,9 @@ def validate(argv):
         p = build_parser()
         if falken_app(p, [a for a in argv if a != "--json"]):
             return None  # the application itself says what is wrong with its arguments
-        p.parse_args([a for a in argv if a != "--json"])
+        # (argparse prints its help and errors itself: never on the chat's screen)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            p.parse_args([a for a in argv if a != "--json"])
         return None
     except UsageError as e:
         return str(e)
@@ -64,32 +68,68 @@ def validate(argv):
         return "help requested"
 
 
-def help_for(words, limit=1500):
-    """A command's own help, for the assistant ('screen record --help', or a mistyped command): its usage
-    line, its subcommands and its options, each with the parser's help. The fixed prompt names the
-    commands; their options and the words of each are read here, only when used (9 Dec 2026: the prompt
-    was over its limit). None when the first word is not a command of osyr's own."""
-    p = build_parser()
-    words = [w for w in words if w not in ("--json", "--help", "-h")]
-    if not words or words[0] not in p.spaces:
-        return None
-    about = None
+# Never shown to the assistant in a command's help: options that carry or skip a secret or a question
+# (a password, a key, a token; --insecure, --yes) and the steps the system runs by itself at boot
+HIDDEN_OPTION = re.compile(r"password|key|secret|token|insecure|yes|confirm|elevated")
+HIDDEN_STEP = ("(at boot)", "(emergency")
+
+
+def _hidden_step(help_text):
+    return help_text == argparse.SUPPRESS or str(help_text or "").startswith(HIDDEN_STEP)
+
+
+def _walk(words):
+    """The parser the command's leading words reach, its own help, and how many words were its names."""
+    p, about, n = build_parser(), None, 0
     for w in words:
         subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
         if w.startswith("-") or not subs or w not in subs[0].choices:
             break
-        p = subs[0].choices[w]
-        about = next((c.help for c in subs[0]._choices_actions if c.dest == w), None)
-    # (--confirm and --elevated are never the assistant's to write: osyr-chat refuses them; not shown)
-    usage = re.sub(r" \[--(?:confirm|elevated)(?: [A-Z_]+)?\]", "", " ".join(p.format_usage().split()))
-    lines = [usage.replace("usage: ", "Usage: ", 1).replace(" [-h]", "")]
+        helped = next((c.help for c in subs[0]._choices_actions if c.dest == w), None)
+        if _hidden_step(helped):
+            break
+        p, about, n = subs[0].choices[w], helped, n + 1
+    return p, about, n
+
+
+def help_request(words):
+    """Is this command a request for help ('screen record --help', a bare '--help')? Only when every word
+    before -h or --help is the name of a command or subcommand: in 'box run du -h x' the -h is du's."""
+    words = [w for w in words if w != "--json"]
+    at = next((i for i, w in enumerate(words) if w in ("-h", "--help")), None)
+    if at is None:
+        return False
+    return _walk(words[:at])[2] == at
+
+
+def help_for(words, limit=1500):
+    """A command's own help, for the assistant ('screen record --help', or a mistyped command): its usage
+    line, its subcommands and its options, each with the parser's help. The fixed prompt names the
+    commands; their options and the words of each are read here, only when used (9 Dec 2026: the prompt
+    was over its limit). With no words, the list of commands. None when the first word is not a command
+    of osyr's own. Options that carry a secret or skip a question, and the steps run at boot, are left out."""
+    words = [w for w in words if w not in ("--json", "--help", "-h")]
+    if words and words[0] not in build_parser().spaces:
+        return None
+    p, about, _ = _walk(words)
+    for a in p._actions:  # (a fresh parser each time: hiding changes nothing anyone else sees)
+        if a.option_strings and any(HIDDEN_OPTION.search(o) for o in a.option_strings):
+            a.help = argparse.SUPPRESS
+    usage = " ".join(p.format_usage().split()).replace("usage: ", "Usage: ", 1).replace(" [-h]", "")
+    for a in p._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            hidden = {c.dest for c in a._choices_actions if _hidden_step(c.help)}
+            shown = [name for name in a.choices if name not in hidden]
+            if hidden:
+                usage = re.sub(r"\{[^{}]*\}", lambda m: "{" + ",".join(shown) + "}"
+                               if set(m.group(0)[1:-1].split(",")) >= hidden else m.group(0), usage)
+    lines = [usage]
     lines += [" ".join(t.split()) for t in (about, p.description) if t and t != argparse.SUPPRESS]
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
             lines += [f"- {c.dest}: {c.help}" if c.help else f"- {c.dest}" for c in a._choices_actions
-                      if c.help != argparse.SUPPRESS]
-        elif (a.option_strings and a.help not in (argparse.SUPPRESS, None) and a.dest != "help"
-              and not {"--confirm", "--elevated"} & set(a.option_strings)):
+                      if not _hidden_step(c.help)]
+        elif a.option_strings and a.help not in (argparse.SUPPRESS, None) and a.dest != "help":
             lines.append(f"{'/'.join(a.option_strings)}: {a.help}")
         elif not a.option_strings and a.help not in (argparse.SUPPRESS, None):
             lines.append(f"{a.dest}: {a.help}")
