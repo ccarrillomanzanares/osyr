@@ -301,7 +301,11 @@ def admin(tmp):
                         "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "sh", "-c", script],
                        capture_output=True, text=True, timeout=120, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
     lines = p.stdout.strip().splitlines()
-    want = ["failed: 1", "failed", "active", "1", "1", "1", "0", "failed", "restart rc=0", "active", "1", "inactive", "1"]
+    # the restart of a failing cups says nothing if cups is a simple service, and 2 lines ("Job for ...")
+    # if the image ships a cups.service that systemd waits for (Type=notify, since the 9 Dec image)
+    unit = f"{ROOT}/build/output/target/usr/lib/systemd/system/cups.service"
+    waited = os.path.exists(unit) and re.search(r"^Type=(notify|forking|oneshot|dbus)", open(unit).read(), re.M | re.I)
+    want = ["failed: 1", "failed", "active", "1", "1", "1", "2" if waited else "0", "failed", "restart rc=0", "active", "1", "inactive", "1"]
     check("admin-services", lines[:len(want)] == want, p.stdout + p.stderr)
     rest = lines[len(want):]
     check("admin-disk", len(rest) >= 4 and "18G" in rest[0] and "90%" in rest[0] and rest[1] == "6.0G"
