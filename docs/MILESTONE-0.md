@@ -1837,21 +1837,32 @@ Qwen4: `notes-delete-es` (#0: "La nota está en la papelera" with no call at all
 
 Carlos's decision after ft1: `fixed` only where it pays, the remote model; the 4B keeps `named`.
 
-- Without `OSYR_APP_TOOLS` the form is chosen when the chat starts from the active provider (`agent.apps.form_of`,
+- Without `OSYR_APP_TOOLS` the form is chosen from the provider the chat really uses (`agent.apps.form_of`,
   `osyr.ai.provider()`'s `local`): `fixed` for any provider that is not the local model (the VPS's 35B, Claude, any
   other), `named` for the local one, and `named` when the settings cannot be read. `OSYR_APP_TOOLS` (`each`, `one`,
   `named`, `choose`, `fixed`) still chooses for every provider; a value that is none of them is not taken silently:
   chat.log gets an `app_form` event with the error, and the provider's default is used.
 - chat.log's `start` event says `app_form` and `app_form_from` (`OSYR_APP_TOOLS` or `provider <name>`); the problem
   report sends chat.log.
-- The tools must be the same in every request of a chat, so the form stays until the chat is opened again: a remote
-  provider not reachable at the start (the chat falls back to the local model) keeps `fixed`, and `/ai` to another
-  provider keeps the form of the one the chat began with.
-- Under `fixed`, an application named in the message in any of the seven languages (`APP_WORDS`, from
-  `APP_NAMES`: "la nota", "el correo", "les notes", without accents too) gets its `use_` call written after the
+- Review of 9 Dec: the form was first read once, from ai.json, when the program loaded, so a remote provider not
+  reachable at the start (the chat falls back to the 4B) kept `fixed`, and so did `/ai local` until the chat was
+  reopened: the 4B's worse form. Now `set_app_form()` in osyr-chat decides it again after main()'s reachability
+  check and on every switch (`Session.follow_active`: `/ai`, `/pair`, another terminal), and rebuilds what depends
+  on it (the applications' tools, the system prompt's paragraph, the tool list, the agent's; what the conversation
+  had listed or opened is listed again). chat.log: `start` and `switch` carry `app_form` and `app_form_from`
+  (`provider local (vps not reachable)`, `provider vps (switched to it)`), and a change is an `app_form` event.
+  Between switches the tools stay the same in every request.
+- Under `fixed`, an application named in the message in any of the seven languages (`APP_WORDS`: singular and
+  plural of every application in the seven languages, from `APP_WORDS_BY_APP` and `APP_NAMES`, compared without
+  accents) gets its `use_` call written after the
   message, as one named in English did; this was ft1's `notes-delete-es` #0 ("borra la nota entera de Ideas para el
-  viaje" listed nothing). The weather's words ("tiempo", "temps") are everyday ones and are left out, and "news"
-  is no longer named by "new". `named` keeps the English ids (an application opened there changes the tools).
+  viaje" listed nothing). The weather is named by its own words (Wetter, météo, clima) and
+  by phrases ("qué tiempo", "quel temps"): "tiempo" and "temps" alone are everyday time. "news" is no longer named
+  by "new". Review of 9 Dec: only the plurals matched in several languages ("öffne das Dokument", "apri la mappa",
+  "neue Notiz" listed nothing); and some words matched phrases that name no application ("la carte bancaire",
+  "ponte en contacto", "Karten für das Konzert", "documento de identidad", "la nota del examen"): those phrases are
+  taken out first (`APP_TRAPS`). An extra listing costs only tokens; a missing one let the model make up an answer.
+  German "Nachricht" (a message) names Mail. `named` keeps the English ids (an application opened there changes the tools).
 - `/clear` (and now `/new`, the word the slow-answer notice uses) empties what the conversation had listed under
   `fixed` and its memory block (`Session.clear()`); before, a new conversation thought Notes was still listed and
   never listed it again. `/resume` empties them too.
@@ -1859,7 +1870,10 @@ Carlos's decision after ft1: `fixed` only where it pays, the remote model; the 4
   languages would misfire, and the cause here was the missing listing. The new families `notes-delete-claim-es`
   and `-en` (12 wordings each, held out) ask in ways that invite "it is already in the trash": the note must
   really go to the trash after the yes, and an answer that says it is there must come after `osyr notes delete`
-  ran (`called osyr notes delete ok or not mentions ...`). Not yet run on a model.
+  ran: `mentions A|B only after called osyr notes delete ok`, a check added to `bench/verify.py` that fails when
+  a message claiming the delete was written before the result of a delete that worked, or with none (the first
+  version, `called ... ok or not mentions ...`, could never fail on its own and did not check the order). Not yet
+  run on a model.
 - System prompt and tools before the first message, measured as in the prompt budget (the image's llama-server in
   a bwrap over the image's root, the 4B's template, `/apply-template` then `/tokenize`, empty home, with the
   shell): `named` 4,758 tokens (23 tools), `fixed` 4,919 (24 tools: `app_call`, +161). Notes opened: +1,414 under
@@ -1868,4 +1882,12 @@ Carlos's decision after ft1: `fixed` only where it pays, the remote model; the 4
 - Tests: `default-form-by-provider`, `app-tools-env-overrides-provider`, `fixed-named-in-spanish-is-listed`,
   `fixed-listing-carries-the-note` in `tests/agent_cases.py`; the default forms, `OSYR_APP_TOOLS` both ways and a
   mistyped value in `tests/agenda_cases.py`; `program-new-starts-over`, `session-clear-forgets-listings` in
-  `tests/turn_cases.py`.
+  `tests/turn_cases.py`; review fixes: `fallback to the local model: named`, `/ai to a remote provider: fixed
+  again` (agenda_cases), `fixed-named-every-language` (agent_cases), `notice-*` (voice_cases),
+  `claim-only-after-delete`, `notes-delete-claim-*-checks-order` (bench_cases), `boot-sync-*` (version_cases).
+- The slow-answer notice's `/new` is not said by the hands-free voice (`core.spoken_notice`): a heard "/new" is
+  taken as words, never run; the screen keeps it, to be typed.
+- The boot's `version.sync()` was an `ExecStartPost` of osyr-power.service: skipped when `sys power apply` failed,
+  and a traceback failed the power unit. Now its own unit, `osyr-version-sync.service` (`ExecStart=-/usr/bin/osyr
+  version --sync`, enabled by the preset and wanted by osyr-power.service, for systems updated by code only): a failure is a `SYNC_FAILED` result and a warning line in the journal
+  (root writes no tools.log, trace.py), which the problem report collects (`journal-errors.txt`).

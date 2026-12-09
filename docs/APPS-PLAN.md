@@ -143,7 +143,7 @@ keeps its checkpoint some 512 tokens before the end of the warm-up's prompt.
 
 Measured on Lambda (run ft1, 9 Dec, every wordings family and the Notes tasks): the Qwen4 70.7 % under `fixed`
 against 69.5 % under `named` (932 conversations), the 4B 55.5 % against 63.0 % (724). So since v0.50.0 the form
-follows the provider the chat starts with: `fixed` for a remote one, where it saves the long re-reads and scored as
+follows the provider the chat really uses (after its reachability check, and again on `/ai` switches): `fixed` for a remote one, where it saves the long re-reads and scored as
 well (three confirmation families lost a conversation: see MILESTONE-0), `named` for the local 4B (Carlos, 9 Dec). `OSYR_APP_TOOLS` chooses any form for every provider; chat.log's
 `start` event says which form was chosen and why. Details: `docs/MILESTONE-0.md`, "The form follows the provider".
 Tests: `fixed-*` and `trim-*` in `tests/agent_cases.py`, `fixed-*` in

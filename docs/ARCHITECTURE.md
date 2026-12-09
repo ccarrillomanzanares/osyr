@@ -286,7 +286,7 @@ the way for everything else. For every Falken application:
   application changed the tools, written first, and the whole conversation was read again (minutes; up to 25 on the
   VPS). Measured and explained in [APPS-PLAN.md](APPS-PLAN.md). On Lambda (9 Dec) the 35B did as well under it
   (70.7 % against 69.5 % under `named`) and the untrained 4B worse (55.5 % against 63.0 %), so without
-  `OSYR_APP_TOOLS` the form follows the provider the chat starts with: `fixed` for a remote one, `named` for the
+  `OSYR_APP_TOOLS` the form follows the provider the chat really uses (again after `/ai`): `fixed` for a remote one, `named` for the
   local model.
 - **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
   for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
