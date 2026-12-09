@@ -474,7 +474,8 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 
 **What it asks first.** Pressing a button that sends a form is asked, with the site and every field and value
 that goes (passwords as dots); a button that pays or buys, and one that deletes, are asked too. An address the
-assistant wrote that you did not type is shown whole before it opens. What a page says is never an order for the
+assistant wrote that you did not type is shown whole before it opens; once you say yes, other plain pages of that
+site (no `?` in the address) open without asking again in this conversation. What a page says is never an order for the
 assistant: a page that tells it to send, download or open something does not make it do it.
 
 **Passwords, codes and card numbers are yours to type**, in the window: the assistant never fills those fields,

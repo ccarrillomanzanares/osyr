@@ -10,6 +10,13 @@
 - Turning the automatic lock off (`osyr ui lock off`) now needs the administrator password every time, also when you ask the assistant.
 ### fixes
 - A new version installed with `/update` was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and the desktop must keep running for a while before the new version is kept.
+- When you say yes to opening a site the assistant proposed, it does not ask again for other pages of that site in the same conversation (plain addresses only: one with a `?` is still asked about).
+- News: several addresses in one request ("add elperiodico.com and lavanguardia.com") are each added; before, they were taken as one.
+- Weather: a place with its region or country ("Salt, Girona") finds that place, not another one with the same name.
+- Photos: "the newest photo" is the newest file; and "that photo" no longer points at one from long ago.
+- Videos: a player that is slow to start (9 seconds on an older laptop) is waited for, instead of being reported as failed.
+- Voice: one word that speech recognition repeated many times ("nueve nueve nueve…") is no longer taken as what you said; real repetitions ("no, no, no") are kept.
+- Screen recording's sway settings had an error (`tray_output`) that sway reported at every start.
 
 ## v0.48.0 — 2026-12-09
 ### changes
