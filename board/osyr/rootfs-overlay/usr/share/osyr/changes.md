@@ -5,6 +5,7 @@
 ### changes
 - New command `osyr version` (and `--json`): which OSYR this is, with its commit, the build date, the system slot (A or B), the commit of the last code update if there was one, and the AI model in use. The assistant runs it without asking and always uses it to tell the version: asked "osyr version", it once answered "3.1", which it had made up.
 - The system knows its OSYR version: `/etc/osyr/build-info` has `VERSION=`, and `/etc/os-release` says `NAME=OSYR`, `VERSION_ID` and `PRETTY_NAME="OSYR 0.50.0"` (it said Buildroot's version, 2026.08.1; that one is now `BUILDROOT_VERSION`). A code update (`osyr update code apply`) and its undo write them again, and so does every start of the computer, so systems updated by code only catch up too.
+- When the assistant is slow to answer, it now says why and what helps: reading the instructions (first answer), re-reading the conversation because its tools changed (for example "Opening News means re-reading the conversation: it will take about 5 min"), with the time inside the sentence and the application's name in your language, or just reading. When the wait is 2 minutes or more and the conversation is long, it suggests `/new`. In English, Spanish, French, Catalan, German, Italian and Portuguese.
 
 ## v0.49.0 — 2026-12-09
 ### changes

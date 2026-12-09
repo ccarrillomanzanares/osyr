@@ -88,12 +88,81 @@ FULL_TOOLS_CTX = 65536
 COLD_READ_S = 30
 FIRST_NOTICE_S = 8   # no first word after this many seconds: the person is told once in the turn (wait_notice)
 NOTICE_MIN_S = 15    # ...when what is left to read is estimated at this or more (or cannot be estimated, first request)
-# What is said then, in the person's language: (the first request of the chat, any other)
+# What is said then, in the person's language, one short sentence per cause with the time inside it: (the first
+# request of the chat: the instructions; the tool list changed because an application was opened: {app}; the tool
+# list changed, app unknown; any other), the time ("{n}" minutes, under a minute, "a while" when it cannot be
+# estimated) and the advice. 9 Dec 2026: an 8-minute wait after opening News said only "reading": the person now
+# hears why and what helps (/new, only when it would help).
 NOTICES = {
-    "es": ("Estoy leyendo las instrucciones; la primera respuesta tarda un poco",
-           "Estoy leyendo; la respuesta tarda un poco", "unos {n} min", "menos de un minuto"),
-    "en": ("I'm reading the instructions; the first answer takes a while",
-           "I'm reading; the answer takes a while", "about {n} min", "under a minute"),
+    "es": ("Leyendo mis instrucciones: la primera respuesta tarda {t}.",
+           "Al abrir {app} tengo que releer la conversación: tardaré {t}.",
+           "Al cambiar mis herramientas tengo que releer la conversación: tardaré {t}.",
+           "Estoy leyendo: la respuesta tarda {t}.",
+           "unos {n} min", "menos de un minuto", "un poco", "Con /new irá más rápido."),
+    "en": ("Reading my instructions: the first answer takes {t}.",
+           "Opening {app} means re-reading the conversation: it will take {t}.",
+           "My tools changed, so I have to re-read the conversation: it will take {t}.",
+           "Reading: the answer takes {t}.",
+           "about {n} min", "under a minute", "a while", "/new makes it faster."),
+    "fr": ("Je lis mes instructions : la première réponse prend {t}.",
+           "En ouvrant {app}, je dois relire la conversation : cela prend {t}.",
+           "Mes outils ont changé, je dois relire la conversation : cela prend {t}.",
+           "Je lis : la réponse prend {t}.",
+           "environ {n} min", "moins d'une minute", "un moment", "Avec /new, ce sera plus rapide."),
+    "ca": ("Llegint les meves instruccions: la primera resposta triga {t}.",
+           "En obrir {app} haig de rellegir la conversa: trigaré {t}.",
+           "En canviar les meves eines haig de rellegir la conversa: trigaré {t}.",
+           "Estic llegint: la resposta triga {t}.",
+           "uns {n} min", "menys d'un minut", "una estona", "Amb /new anirà més de pressa."),
+    "de": ("Ich lese meine Anweisungen: Die erste Antwort dauert {t}.",
+           "Beim Öffnen von {app} muss ich das Gespräch neu lesen: Das dauert {t}.",
+           "Meine Werkzeuge haben sich geändert, ich muss das Gespräch neu lesen: Das dauert {t}.",
+           "Ich lese: Die Antwort dauert {t}.",
+           "etwa {n} Minuten", "weniger als eine Minute", "einen Moment", "Mit /new geht es schneller."),
+    "it": ("Sto leggendo le mie istruzioni: la prima risposta richiede {t}.",
+           "Aprendo {app} devo rileggere la conversazione: richiede {t}.",
+           "I miei strumenti sono cambiati e devo rileggere la conversazione: richiede {t}.",
+           "Sto leggendo: la risposta richiede {t}.",
+           "circa {n} min", "meno di un minuto", "un po'", "Con /new sarà più veloce."),
+    "pt": ("A ler as minhas instruções: a primeira resposta demora {t}.",
+           "Ao abrir {app} tenho de reler a conversa: demora {t}.",
+           "As minhas ferramentas mudaram e tenho de reler a conversa: demora {t}.",
+           "A ler: a resposta demora {t}.",
+           "cerca de {n} min", "menos de um minuto", "um pouco", "Com /new será mais rápido."),
+}
+NEW_HINT_S = 120       # the advice to start over (/new) is given at this estimate or more...
+NEW_HINT_TOKENS = 4000  # ...and when this many tokens of the conversation are to be read
+# The applications' names in the person's language (no table existed: the manifests and the status line have only
+# es and en for some); an application not listed shows its id
+APP_NAMES = {
+    "es": {"agenda": "Agenda", "browser": "el Navegador", "contacts": "Contactos", "diagrams": "Diagramas",
+           "documents": "Documentos", "mail": "Correo", "maps": "Mapas", "music": "Música", "news": "Noticias",
+           "notes": "Notas", "photos": "Fotos", "sheets": "Hojas de cálculo", "slides": "Presentaciones",
+           "videos": "Vídeos", "weather": "el tiempo"},
+    "en": {"agenda": "Agenda", "browser": "the Browser", "contacts": "Contacts", "diagrams": "Diagrams",
+           "documents": "Documents", "mail": "Mail", "maps": "Maps", "music": "Music", "news": "News",
+           "notes": "Notes", "photos": "Photos", "sheets": "Sheets", "slides": "Slides", "videos": "Videos",
+           "weather": "Weather"},
+    "fr": {"agenda": "l'Agenda", "browser": "le Navigateur", "contacts": "Contacts", "diagrams": "Diagrammes",
+           "documents": "Documents", "mail": "Courrier", "maps": "Cartes", "music": "Musique", "news": "Actualités",
+           "notes": "Notes", "photos": "Photos", "sheets": "Tableur", "slides": "Présentations", "videos": "Vidéos",
+           "weather": "Météo"},
+    "ca": {"agenda": "Agenda", "browser": "el Navegador", "contacts": "Contactes", "diagrams": "Diagrames",
+           "documents": "Documents", "mail": "Correu", "maps": "Mapes", "music": "Música", "news": "Notícies",
+           "notes": "Notes", "photos": "Fotos", "sheets": "Fulls de càlcul", "slides": "Presentacions",
+           "videos": "Vídeos", "weather": "El temps"},
+    "de": {"agenda": "Kalender", "browser": "Browser", "contacts": "Kontakte", "diagrams": "Diagramme",
+           "documents": "Dokumente", "mail": "E-Mail", "maps": "Karten", "music": "Musik", "news": "Nachrichten",
+           "notes": "Notizen", "photos": "Fotos", "sheets": "Tabellen", "slides": "Präsentationen",
+           "videos": "Videos", "weather": "Wetter"},
+    "it": {"agenda": "Agenda", "browser": "il Browser", "contacts": "Contatti", "diagrams": "Diagrammi",
+           "documents": "Documenti", "mail": "Posta", "maps": "Mappe", "music": "Musica", "news": "Notizie",
+           "notes": "Note", "photos": "Foto", "sheets": "Fogli di calcolo", "slides": "Presentazioni",
+           "videos": "Video", "weather": "Meteo"},
+    "pt": {"agenda": "Agenda", "browser": "o Navegador", "contacts": "Contactos", "diagrams": "Diagramas",
+           "documents": "Documentos", "mail": "Correio", "maps": "Mapas", "music": "Música", "news": "Notícias",
+           "notes": "Notas", "photos": "Fotos", "sheets": "Folhas de cálculo", "slides": "Apresentações",
+           "videos": "Vídeos", "weather": "Meteorologia"},
 }
 
 
@@ -167,13 +236,22 @@ def answers(chunk):
     return False
 
 
-def notice_line(lang, first, seconds):
-    """The words said when the first word is slow to come (wait_notice)."""
-    w = NOTICES.get((lang or "en")[:2], NOTICES["en"])
-    line = w[0] if first else w[1]
-    if seconds is None:
-        return line + "."
-    return line + " (" + (w[3] if seconds < 60 else w[2].format(n=max(1, round(seconds / 60)))) + ")."
+def notice_line(lang, case, seconds, app=None, unread=None):
+    """The words said when the first word is slow to come (wait_notice): the cause, the time in the sentence, and
+    /new when starting over would help (the wait is NEW_HINT_S or more and NEW_HINT_TOKENS or more are to be read).
+    case: "first" (the instructions), "tools" (the tool list changed: app, if known) or "other"."""
+    lang = (lang or "en")[:2]
+    w = NOTICES.get(lang, NOTICES["en"])
+    if case == "tools":
+        name = (APP_NAMES.get(lang, APP_NAMES["en"]).get(app) or str(app).replace("_", " ").title()) if app else None
+        line = w[1].replace("{app}", name) if name else w[2]
+    else:
+        line = w[0] if case == "first" else w[3]
+    t = w[6] if seconds is None else w[5] if seconds < 60 else w[4].format(n=max(1, round(seconds / 60)))
+    line = line.replace("{t}", t)
+    if case != "first" and seconds is not None and seconds >= NEW_HINT_S and (unread or 0) >= NEW_HINT_TOKENS:
+        line += " " + w[7]
+    return line
 
 
 def clip(text, limit):
@@ -861,6 +939,23 @@ class Agent:
                    read=read, cached=cached, tps=None if tps is None else round(tps, 1), all_tools=every)
         return True
 
+    def opened_app(self, tools, sent):
+        """The application whose opening changed the tool list since the last request: the one whose own tools
+        appear in `tools` (or whose use_ tool is gone from it), against what was sent. None if it cannot be told."""
+        try:
+            old = {t["function"]["name"] for t in json.loads(sent or "[]")}
+            new = {t["function"]["name"] for t in tools}
+        except Exception:  # noqa: BLE001 (naming the app is a nicety)
+            return None
+        for app, defs in self.apps.groups.items():
+            names = {d["function"]["name"] for d in defs}
+            if (names & new) - old:
+                return app
+        for stub, app in self.apps.stubs.items():
+            if stub in old and stub not in new:
+                return app
+        return None
+
     def wait_notice(self, messages, sess, tools):
         """A timer for the wait before the model's first word: after FIRST_NOTICE_S the person is told, once in
         the turn and in their language, that it is reading and about how long it will take (8 Dec 2026: a first
@@ -874,7 +969,10 @@ class Agent:
             total = sess.ctx.estimate(messages, tools)
         except Exception:  # noqa: BLE001 (an estimate never stops a turn)
             total = None
-        same_tools = json.dumps(tools) == getattr(sess, "sent_tools", None)
+        sent = getattr(sess, "sent_tools", None)
+        same_tools = json.dumps(tools) == sent
+        case = "first" if first else "other" if same_tools else "tools"
+        app = None if case != "tools" else self.opened_app(tools, sent)
         before = ((sess.last or {}).get("prompt_tokens") if not first and same_tools else
                   self.warmed.get(Speeds.key(p)) if first else None)
         unread = None if total is None else max(0, total - (before or 0))
@@ -890,10 +988,11 @@ class Agent:
             left = None if unread is None or not tps else max(0.0, unread / tps - (time.monotonic() - t0))
             said = (left is None and first) or (left is not None and left >= NOTICE_MIN_S)
             self.trace("first_word_wait", waited=round(time.monotonic() - t0, 1), unread=unread,
-                       tps=tps, left_s=None if left is None else round(left), first=first, said=said, all_tools=every)
+                       tps=tps, left_s=None if left is None else round(left), first=first, said=said, all_tools=every,
+                       cause=case, app=app)
             if said:
                 sess.noticed = True
-                self.voice("notice", notice_line(lang, first, left), lang)
+                self.voice("notice", notice_line(lang, case, left, app, unread), lang)
         timer = threading.Timer(FIRST_NOTICE_S, fire)
         timer.daemon = True
         sess.arrived = False
