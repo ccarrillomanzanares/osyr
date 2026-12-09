@@ -1013,7 +1013,7 @@ measured again.
   stopped by hand. `remote/notes.sh` now updates only when a tool is missing, with time limits.
 - Stopping a 35B server takes longer than the script waited, so the next server could not bind port 9020, twice
   (the Qwen4's context, above). `stop_servers` now waits until the port is free.
-- The first instance stayed 8 minutes in "terminating". The owner: no need to wait for that to start the next one.
+- The first instance stayed 8 minutes in "terminating". The owner said there was no need to wait for that to start the next one.
   `confirm-gone.sh` watches an instance by its own id until the API no longer lists it, so the watchdog and the
   deadman of the next run are not touched by the run before.
 - Results: `build/bench/gpu-notes-{4B,35B}-{wordings,old-with,old-without}` (first instance),

@@ -1,6 +1,6 @@
 # The Falken browser
 
-7 December 2026. The owner: "a Falken browser, to be used as a browser for everything". This is the plan; the rules
+7 December 2026. The owner asked for "a Falken browser, to be used as a browser for everything". This is the plan; the rules
 every Falken application follows are in [ARCHITECTURE.md](ARCHITECTURE.md) ("Falken applications"), and the plan of
 the others in [APPS-PLAN.md](APPS-PLAN.md).
 

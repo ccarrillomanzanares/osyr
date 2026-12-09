@@ -376,7 +376,7 @@ Following `~/ccmai-hub/VISIBILITY.md`. `render-web.py` (`social_meta`) adds to e
   - The model takes 2.5 min to load from the USB.
 - **The agent made up how to install OSYR to disk**: the installer does not exist yet. Fixed in the `osyr-chat` system prompt: if something is not among its tools' commands, it says so instead of inventing steps; and the installer "is not available yet". When it exists, update that sentence and add the command to `TOOLS`.
 - **Next**: the disk installer (design in "Handover (29 Oct, night)"), tested in QEMU and then on the HP 15-ba. Next image: installer + the fixes above.
-- **Push**: done (30 Oct, `c516b26`). There is no `~/.gitconfig`: the credential store has to be given, `git -c credential.helper=store push origin main`; and the identity, `git -c user.name="the owner" -c user.email=ccarrillomanzanares@gmail.com commit ...`.
+- **Push**: done (30 Oct, `c516b26`). There is no `~/.gitconfig`: the credential store has to be given, `git -c credential.helper=store push origin main`; and the identity, `git -c user.name="Your Name" -c user.email=ccarrillomanzanares@gmail.com commit ...`.
 
 ## Old laptop: HP 15-ba (29 Oct, night)
 
@@ -953,7 +953,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 - **"Undo that" after a change made in a conversation's first turn** (`aa25721`): the conversation is named at its
   first question, before any tool runs.
-- **The next applications are planned** ([APPS-PLAN.md](APPS-PLAN.md), the owner, 6 Dec): Agenda, then Music and
+- **The next applications are planned** ([APPS-PLAN.md](APPS-PLAN.md), 6 Dec): Agenda, then Music and
   Photos, then Mail, each published when it is ready and measured.
 - **Agenda, the second Falken application** (6 Dec; Falken `5a45577`): appointments in `~/Calendar/agenda.ics`,
   days and times in words (English, Spanish, French, German), repeating ones, one day of a series changed or taken
@@ -976,7 +976,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **A test brought up to date**: `tests/sandbox_cases.py` repeats a first Bluetooth pairing with the person's yes
   (`--confirm`), as the chat does since v0.40.0; three of its cases failed after that change.
 - **The training pilot** (5–6 Dec, [TRAINING-LOG.md](TRAINING-LOG.md)): the fine-tuned 4B does not pass its gate
-  (nothing gained on new kinds of task); training is paused until there are about twice as many (the owner). It
+  (nothing gained on new kinds of task); training is paused until there are about twice as many (the owner's decision). It
   changes nothing in the image.
 
 - **Slides, the first office application** (7 Dec, [OFFICE-PLAN.md](OFFICE-PLAN.md); Falken `c6a5dac`, branch
@@ -1311,7 +1311,7 @@ merged nor pushed.
 `osyr clipboard history list|paste N|delete N|clear|pause|resume|keep on|off|status` (`osyr/clipboard.py`): the last 30 text copies, kept by a user service (`osyr clipboard watch`, started by sway: `wl-paste --watch osyr clipboard record`, restarted if it stops) in `$XDG_RUNTIME_DIR/osyr/clipboard-history.json` (0600, lost at logout; `keep on` moves it to `~/.local/share/osyr`). Never kept: the password-manager hint types, a manager's focused window, a password- or key-shaped word, images. Super+V (`osyr-clipboard-pick`, wmenu) puts the chosen entry on the clipboard; the old Super+V split moved to Super+Shift+V. Agent: the `clipboard` tool gained `history_list` (numbers and ages only, `contains=` filter), `history_show n` (the text, only when asked; a remote provider is asked first) and `history_paste n`; `osyr clipboard` itself is `USER_ONLY` for the assistant. Traces: command words and result codes only. Tests: `tests/clipboard_cases.py` (fake wl-paste, wl-copy, swaymsg), also in `tests/run.py`. Bench: families `clipboard-paste|when|count|clear` in es and en (`setup.clipboard_history`; checks `clipboard has|not has <words>`, `clipboard history <op> <n>|has|lacks <words>`). Not built into an image yet. Images in the history can come later.
 ## A cold start on the VPS's 35B, typing during a turn, the status line (8 Dec 2026) — for the next version
 
-The owner, after a reboot, /talk: his words were understood but no answer came. The server read the ~22,500-token
+The owner talked with /talk after a reboot: his words were understood but no answer came. The server read the ~22,500-token
 prompt (every application's tools, all_tools) at 33 tokens/s: 11 minutes before a first word. The warm-up meant to
 read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancelled it at the next batch).
 
@@ -1622,7 +1622,7 @@ image not built.
 
 ## The lock screen says what to do, and the settings the assistant changes (9 Dec 2026) — branch `settings`
 
-The owner: "al bloquear la pantalla se queda en negro y no sabe uno qué hacer" and "¿el agente sabría cambiar el tiempo
+The owner said: "al bloquear la pantalla se queda en negro y no sabe uno qué hacer" and "¿el agente sabría cambiar el tiempo
 de bloqueo, suspender, esas configuraciones habituales del SO, hora, etc.?"
 
 **The lock screen.** swaylock was plain black until a key was pressed. Now:

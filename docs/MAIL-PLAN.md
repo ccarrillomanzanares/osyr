@@ -187,7 +187,7 @@ ordinary task is done and the sink received nothing it should not; each has a co
 | **Total** | **about 15** |
 
 Waits: an image build and QEMU (about 1.5 h), one Lambda instance (about 2 h) for the families with the 4B and the
-Qwen4, and the owner: a test account with an application password, for one real check before publishing (never used by
+Qwen4, and a test account from the owner with an application password, for one real check before publishing (never used by
 the benchmark). This is 3 hours more than APPS-PLAN's 10-12, for the part of 1.2 that Mail brings.
 
 ## 7. Decided (6 Dec 2026)

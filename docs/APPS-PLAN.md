@@ -185,7 +185,7 @@ One application or two is decided when it is written (they share the way they fi
   `FALKEN_SIXEL=1` (foot shows sixel; no question to the terminal at each start). **Not verified yet:** pictures in a
   real foot window (only the Falken tests and the headless view have run), and whether the 4B picks the right one
   of the six tools (the families have not been run on it).
-  **Editing (8 Dec 2026, the owner: editing by asking, no mouse editor).** Two capabilities more, `edit` and
+  **Editing (8 Dec 2026, decided: editing by asking, no mouse editor).** Two capabilities more, `edit` and
   `compare` (see "What photo editing decided" in Falken's `reference/README.md`): crop, rotate, straighten, flip,
   light, contrast, saturation, auto-improve, black and white, sepia, blur a part, a caption, smaller for mail or
   WhatsApp, JPEG/PNG/WebP and remove the location, said in words; the copy is `<name>-edited.<ext>` beside the photo,
@@ -347,6 +347,6 @@ is ready and measured, without waiting for a trained model.
 | Which tools are given (A, B or C), measured | 4–6 h | one Lambda instance, about 2 h |
 | Agenda | 5–6 h | image build and QEMU (about 1.5 h), one Lambda instance |
 | Music and Photos (with pictures in the view) | 6–8 h | the same |
-| Mail | 10–12 h | the same, and the owner: an application password for a test account |
+| Mail | 10–12 h | the same, plus an application password from the owner for a test account |
 
 The applications are measured (wordings and families) before each is published.

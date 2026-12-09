@@ -1,11 +1,11 @@
 """What happens when the computer is not used: the lock, the screen turning off, sleeping, and the lid.
 
 osyr ui lock [minutes|off]                  minutes without use before the screen locks (1-240; off needs the
-                                            administrator password, typed to sudo itself: the owner, 9 Dec 2026)
+                                            administrator password, typed to sudo itself; decided 9 Dec 2026)
 osyr ui screen-off [minutes|off]            minutes without use before the screen turns off (1-240); below the
                                             lock time the screen locks then too, never a dark unlocked screen
 osyr ui suspend [minutes|off] [--battery|--plugged]   minutes without use before the laptop sleeps (5-480;
-                                            30 on battery and plugged in by default: the owner, 9 Dec 2026)
+                                            30 on battery and plugged in by default; decided 9 Dec 2026)
 osyr ui lid [suspend|lock|nothing] [--plugged]        what closing the lid does: on battery always sleeps;
                                             plugged in it may also only lock, or do nothing
 
@@ -116,7 +116,7 @@ def lock(args):
                       text=describe_lock(s["lock_minutes"], s["screen_off_minutes"]))
     if args.minutes == 0 and s["lock_minutes"] != 0:
         # Turning the lock off needs the administrator password, every time, typed to sudo itself in the
-        # terminal (never to the chat or the model; the owner, 9 Dec 2026): anyone at the computer could use it.
+        # terminal (never to the chat or the model; decided 9 Dec 2026): anyone at the computer could use it.
         from . import security
         if os.geteuid() == 0:
             return fail("RUN_WITHOUT_SUDO", "Run it without sudo: osyr ui lock off. It asks for the password itself.",

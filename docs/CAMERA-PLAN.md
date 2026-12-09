@@ -82,8 +82,8 @@ Cameras that need libcamera (Intel IPU6 MIPI cameras of newer thin laptops) do n
 ## 4. To check on the owner's laptop (HP, `ssh osyr-bench`), never with the camera on without his OK
 
 1. `osyr camera status` (does not open the camera): the webcam named; an IR one flagged if any.
-2. With the owner: "hazme una foto": the question, `● CAM photo` and the "● Camera on" notice before the webcam's
+2. With the owner present: "hazme una foto": the question, `● CAM photo` and the "● Camera on" notice before the webcam's
    light, the file in `Pictures/Camera`, Photos shows it, the notice gone after.
-3. With the owner: `ffmpeg -f v4l2 -i /dev/video0 -t 3 -f null -` in a terminal: `● CAM` and the notice at once; the
+3. With the owner present: `ffmpeg -f v4l2 -i /dev/video0 -t 3 -f null -` in a terminal: `● CAM` and the notice at once; the
    same with a fullscreen window (the notice must stay visible).
 4. A page asking for the camera (any test page with `getUserMedia`): refused, nothing asked, no light.

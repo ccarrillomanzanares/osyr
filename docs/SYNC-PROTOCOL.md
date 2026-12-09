@@ -265,7 +265,7 @@ The invite code travels in a header, so Apache's access log does not hold it. An
 - **Down**: `GET /v1/changes?since=` the last seen seq; for each item: open it; its `vv` is **older or equal**
   to the known one → ignored (a replay); **newer** → written locally, if the local one was not changed since the
   last sync, else it is a conflict; **concurrent** → conflict.
-- **Conflicts** (the owner: nothing lost): note or document → the local one stays, the other is written beside it
+- **Conflicts** (rule: nothing lost): note or document → the local one stays, the other is written beside it
   as `<name> (from <device name>).<ext>`, a new item, and the next turn of the assistant says so; agenda event →
   the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; an edit beats a
   deletion, on either side; an event's `at` is

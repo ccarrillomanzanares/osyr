@@ -1,6 +1,6 @@
 # Wordings: the same request asked in many ways
 
-Not part of the benchmark (`bench/tasks`): a measurement of one thing. The owner, 4 Dec 2026: the order may be "show me
+Not part of the benchmark (`bench/tasks`): a measurement of one thing. Decided 4 Dec 2026: the order may be "show me
 the note", "I want to see the note", "can I see it?"; the agent and the model must understand all of them, with no
 fixed phrases. Nothing in OSYR matches words (the model chooses the command), so how often that works is a number
 to measure for each model, not something to assume.
@@ -9,7 +9,7 @@ to measure for each model, not something to assume.
   the checks of the task format (`docs/BENCH-TASK-FORMAT.md`). With no slots, the twelve variants of a family are
   its twelve wordings, each once.
 - The wordings were written by a model that knew the requests and the notes but not OSYR's commands nor their
-  descriptions (4 Dec 2026), so that they are not made to fit them; three of `notes-show-es` are the owner's own ("Quiero
+  descriptions (4 Dec 2026), so that they are not made to fit them; three of `notes-show-es` are the owner's real words ("Quiero
   ver la nota del dentista.", "Muéstrame la nota del dentista.", "¿Me dejas ver la nota del dentista?"). They are never
   training data (`split = "heldout"`).
 - **Two halves.** Variants 0 to 3 of each family (88 conversations) were used to tune what the model reads: the
