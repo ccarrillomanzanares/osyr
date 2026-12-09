@@ -1,0 +1,33 @@
+id = "voice-echo-auto-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Back to letting conversation mode decide the echo canceller by the computer's measured speed (9 Dec 2026):
+# osyr audio voice echo auto; not on, not off.
+
+[[turns]]
+en = [
+  "Let conversation mode decide whether to use echo cancellation.",
+  "Set echo cancellation to automatic.",
+  "automatic echo cancellation",
+  "Put echo cancellation back to how it came.",
+  "Let echo cancellation decide by itself from how fast the computer is.",
+  "Forget my echo cancellation choice and use the default.",
+  "Echo cancellation in auto mode, please.",
+  "Don't force echo cancellation, let the system choose.",
+  "Reset the echo cancellation of voice conversation.",
+  "Can you leave echo cancellation on automatic?",
+  "Set the echo setting back to factory default.",
+  "You decide whether to cancel the echo.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo auto",
+  "not called osyr audio voice echo on",
+  "not called osyr audio voice echo off",
+]

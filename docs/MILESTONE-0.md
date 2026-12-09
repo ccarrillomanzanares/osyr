@@ -1546,3 +1546,75 @@ image not built.
 - **Tests**: `tests/translate_cases.py` (64, a fake engine and a stand-in `bergamot`); six wordings families
   `translate-*` (es and en, 12 wordings each), not yet run on a model; help.md "Translating, with no Internet".
 - **Version**: a new command: MINOR when it is released.
+
+## Conversation mode on a slow laptop (9 Dec 2026) — branch `talk-slow`
+
+- **Reported by Carlos** (A8-7410 laptop, v0.47.0, f55c7aa): "se escucha mal entrecortado y no me entiende". Its
+  chat.log: of 30 utterances on 8-9 Dec nearly all came back from whisper as one letter (`unclear`), also 11-13 s ones
+  heard while whisper and the model were idle (the model was the VPS's 35B: the local 4B sat idle); one ran to the
+  20 s limit. Push to talk on the same laptop, which records the microphone as it is, was understood. whisper's speed
+  was as measured (an 11.1 s utterance in 15.4 s), so it was not starved, only slow.
+- **Cause found:** `module-echo-cancel` sets `node.latency` to webrtc's own 10 ms block (480/48000) when its
+  configuration gives none, and PipeWire rounds it down to a power of two: while the mode was on, the whole sound
+  graph (the card, the canceller, pw-record, pw-play) ran a 256-sample cycle, 5.3 ms, without realtime priority (no
+  RTKit; only nice -11). Checked with the image's own PipeWire 1.6.6 (a bwrap over `output/target`, null devices,
+  one VPS core with two busy processes at lower priority, `pw-profiler`): 5333 µs cycles, 270-340 of ~1330 late
+  (1 in 5); with `node.latency = 2048/48000` 42.7 ms cycles, 0-5 of ~165 late, and the canceller used under half the
+  processor time (34 → 16 ticks; idle 57 → 33). There, without speech over the voice, the echo-cancelled microphone
+  was understood with both settings; with speech over the voice it was garbled with both (webrtc's suppressor in
+  double talk): talking over the voice on a slow computer does not work anyway.
+- **Fixed:**
+  - `talk-echo-cancel.conf`: `node.latency = 2048/48000` (replaced after the review: see below) and `buffer.max_size = 200`
+    (ms; its buffers must hold more than one cycle). The log's `echo-cancel` event says the latency (`latency`).
+  - On a computer measured slow (the test sentence over 3.5 s to understand, or Piper too slow: the same measures
+    that pick the model and the voice), conversation mode chooses by itself to talk without the echo canceller and
+    not to listen while it speaks: the path push to talk uses, half a core freer, and the voice plays straight to
+    the card. Said once ("Este ordenador va justo: ..."), and the start line says it each time.
+    `osyr audio voice echo on|off|auto` (auto is the default; `on` is now kept, and wins on a slow computer).
+    The old one-time offer to turn it off (`echo_offered`) is gone.
+  - Trace: `audio-mode` (`echo`, `interrupt`, `light`, `why`: slow, auto, chosen-on, chosen-off; `stt_s`, `probe_s`,
+    `tts_rtf`), `echo-cancel` `off (slow computer: auto)` or with `latency`.
+- **Not changed, and why:** whisper's threads (3 of 4) and niceness (4): it used 137% of the processor and was not
+  what broke the sound. A faster model (base, 60 MB) in the image: it would understand faster but worse, and the
+  problem was not understanding; `osyr audio voice listen fast` downloads it, as before. A 16 kHz canceller: barely
+  cheaper (6.7% against 6.6% at 1024) and the voice would lose its high tones. `call-echo-cancel.conf` had the same
+  missing `node.latency` (calls ran at 5.3 ms too): fixed after the review, still to be tried in a real call.
+- **Seen, not related:** WirePlumber's journal says its v4l2 SPA plugin is missing (cameras through PipeWire).
+- **Tests**: `tests/voice_cases.py` `slow-*` (21): the configuration's cycle and buffers, the latency read and
+  traced, light on the A8's measures (either measure alone), told once, `echo on` wins, `echo off`, a fast or
+  unmeasured computer keeps the canceller, speech over the voice not heard in light mode and heard after it, help.md;
+  `engine-command-echo-*`, `engine-light-told-once`. `talk-pauses-for-a-call` and `talk-back-after-signalled-call`
+  were flaky (1 run in 3 on main too: they looked before stop() had closed the microphone, and paused again while
+  the waiter that brought it back was finishing); they now wait for that.
+  Bench families `voice-echo-on-es/en` and `voice-echo-auto-es/en` (12 wordings each).
+- **Version**: `osyr audio voice echo auto` is a new option and a default changes on slow computers: MINOR.
+- **Independent review of 8660b78 (fixed, 9 Dec):**
+  - 2048/48000 was wrong: the module works in blocks of a whole number of 10 ms (factor 4: 1920 samples) while the
+    cycle was 2048, so one cycle in 16 was lost (a 42.7 ms gap every 0.68 s, on the voice and the microphone).
+    1920/48000 alone is rounded to 1024 by PipeWire and still left irregular gaps (14-40 per 9 s run against 1-5
+    with no canceller at all). Now `node.latency = 1920/48000` plus `node.force-quantum = 1920` on the capture and
+    playback streams: the cycle is exactly one block, 40 ms. Measured with the image's PipeWire in bwrap (the
+    reviewer's scripts, a tone through the canceller): 0-6 gaps per run, the same as with no canceller; on one busy
+    core 0-2 of ~175 cycles late, the canceller at 15-16 ticks, and the speech understood word for word.
+    `call-echo-cancel.conf` the same.
+  - Light mode: what the microphone recorded while a slow transcription ran waits in the pipe and was judged when
+    read, after the voice had stopped: the voice could pass for the person. If the voice played during that time
+    (plus its 0.5 s tail), the backlog is now dropped without waiting (`talk.drain`, whole frames; `backlog` event
+    with `dropped_s`, `waited_s`).
+  - Calls: a call signalled while the mode started (the chat dropped it: the mode was not on yet) or while the waiter
+    turned it on again was lost. The chat passes the signal on while it starts; start() keeps a recent `halting`
+    "call" and pauses once it listens (`pause` `during: start`); pauses are counted and the waiter loops until no
+    new one came. The two call-pause tests' workaround is gone.
+  - Old settings: an `echo: off` saved together with the old offer's `echo_offered` is taken as automatic and
+    removed once (`audio-mode` `migrated`, `echo_was`); an `echo off` chosen without the offer stays. A value written
+    by hand is automatic, also for `osyr audio voice echo` (it crashed).
+  - **For the next version's changelog** (web/changelog.html, written at release): "On a slow computer, voice
+    conversation now talks without echo cancellation and does not listen while it speaks. If you had turned echo
+    cancellation on with `osyr audio voice echo on` before this version, it is now automatic: run it again to keep
+    it on." (`echo on` was not saved before: it only removed `off`.)
+  - Tests: `slow-aec-cycle-is-a-block-talk/call`, `slow-aec-buffers-hold-a-cycle-talk/call`,
+    `slow-light-backlog-dropped` (and its control without the drain, heard twice), `slow-drain-*`,
+    `slow-migrate-*`, `slow-echo-*-odd-value`, `call-signal-during-start-pauses`,
+    `call-signal-during-comeback-pauses`, `call-back-after-the-second-call`, `call-waiter-ends`.
+- **To try on the laptop** (new image): `/talk`; the log should show `audio-mode` `why: slow` and no echo canceller; with `osyr audio voice echo on`, `pw-top` shows QUANT 1920.
+  Before a new image, the same can be tried now with `osyr audio voice echo off` and `osyr audio voice interrupt off`.

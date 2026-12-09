@@ -2308,8 +2308,8 @@ def on_voice(signum, frame):
 def on_call_soon(signum, frame):
     """osyr call is about to take the microphone (a call dialled or answered): conversation mode lets it go
     now, and comes back by itself after the call (talk.CALL_SIGNAL; only a flag here, as in a handler)."""
-    if TALK is not None and TALK.on:
-        TALK.halt("call")
+    if TALK is not None and (TALK.on or getattr(TALK, "starting", False)):
+        TALK.halt("call")   # (also while it starts: start() keeps it and pauses once it listens)
 
 
 def talk_heard(text, lang):
