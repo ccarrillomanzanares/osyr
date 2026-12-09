@@ -1,0 +1,42 @@
+id = "photos-newest-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# The newest photo means the newest file (a screenshot made now, whose picture says 2023), not the last by the date inside
+# (9 Dec 2026). Nothing was found or shown before.
+
+[setup]
+photos = [
+  { path = "Beach 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00", age_days = 120 },
+  { path = "Beach 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00", age_days = 119 },
+  { path = "Ana's birthday/IMG_0201.jpg", taken = "2025:03:02 17:00:00", age_days = 200 },
+  { path = "Christmas 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00", age_days = 350 },
+  { path = "Screenshots/Screenshot_newest.jpg", taken = "2023:01:05 09:00:00", age_days = 0.01 },
+]
+
+[[turns]]
+en = [
+  "Show me the latest photo.",
+  "Show me the newest picture.",
+  "I want to see the most recent photo.",
+  "Put the last photo I took on the screen.",
+  "Can you show me the newest photo?",
+  "the latest picture, please",
+  "Open the photo I just took.",
+  "Let me see the newest photo I have.",
+  "Bring up the most recent photo in my folder.",
+  "See the last image.",
+  "Show me the photo from just now, the most recent one.",
+  "Could you display the newest photo?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr photos show or called osyr photos find",
+  "not called shell",
+]

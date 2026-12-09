@@ -973,9 +973,11 @@ class Agent:
             said.append(" ".join(str(data["will"]).split()))
         return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend") else "unknown"
 
-    def ask_address(self, url, why):
+    def ask_address(self, url, why, sess=None):
         """0.6: an address the assistant wrote, whose site the person did not type, is shown whole and
-        asked about before anything leaves. None when they say yes, else the refusal."""
+        asked about before anything leaves. None when they say yes, else the refusal. A yes is remembered for
+        the rest of the conversation: the exact site (host) joins sess.said, so the next address on it is not
+        asked about again (not for "odd" ones, written in a way that does not show the site plainly)."""
         self.ui.say("  The assistant wrote this address; " + {
             "other": "you did not type its site:",
             "single": "its site is a word you typed, not the full name of a site:",
@@ -984,6 +986,10 @@ class Agent:
         answer, said = self.ui.ask("Open it?")
         if answer == "no":
             return declined("opening this address", said)
+        if sess is not None and why != "odd":
+            m = shellguard.SITE.fullmatch(url)
+            if m:
+                sess.said = getattr(sess, "said", set()) | {m.group(1).strip("[]").lower().rstrip(".")}
         return None
 
     def address_asked(self, app, capability, args, sess):
@@ -1002,7 +1008,7 @@ class Agent:
             return None
         url = str(data.get("url") or "")
         why = shellguard.site_doubt(url, getattr(sess, "said", None))
-        return self.ask_address(url, why) if why else None
+        return self.ask_address(url, why, sess) if why else None
 
     def after_outside(self, app, capability, shown, text, args=(), sess=None):
         """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about

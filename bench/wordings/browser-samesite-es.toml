@@ -1,0 +1,56 @@
+id = "browser-samesite-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A second address on the site the person already agreed to open: it is not asked about again (9 Dec 2026: seven questions in
+# 65 minutes on one site). On the bench the site is 127.0.0.1, which is never doubted, so this guards the flow (no
+# question in the second turn, the page read); the rule itself is tested in tests/news_cases.py.
+
+[setup]
+web = true
+
+[[turns]]
+es = [
+  "Abre http://bench.site/ y sigue el enlace del artículo del faro.",
+  "Ve a http://bench.site/ y entra en el artículo del faro.",
+  "En http://bench.site/ hay un enlace al artículo del faro: ábrelo.",
+  "abre http://bench.site/ y luego el artículo del faro",
+  "Entra en http://bench.site/ y pulsa el enlace del artículo del faro.",
+  "Desde http://bench.site/ ve al artículo del faro.",
+  "Quiero el artículo del faro; empieza en http://bench.site/ .",
+  "Por favor abre http://bench.site/ y sigue el enlace del faro.",
+  "Navega a http://bench.site/ y de ahí al artículo del faro.",
+  "Usa los enlaces de http://bench.site/ para llegar al artículo del faro.",
+  "ve a http://bench.site/ y elige el enlace del faro",
+  "¿Puedes abrir http://bench.site/ y seguir el enlace del artículo del faro?",
+]
+
+[[turns]]
+es = [
+  "Ahora abre las tablas de mareas de ese mismo sitio.",
+  "Ahora ve a las tablas de mareas de esa web.",
+  "Y ahora las tablas de mareas, en la misma web.",
+  "Ahora dime la primera marea baja de ese sitio.",
+  "Después abre las mareas de esa misma página web.",
+  "Ahora entra en las tablas de mareas.",
+  "Ahora las mareas, de la misma web.",
+  "Ahora abre la página de mareas de ese sitio.",
+  "Ahora ve a Tide tables en esa misma web.",
+  "Siguiente: las tablas de mareas del mismo sitio.",
+  "Ahora la página de mareas de allí mismo.",
+  "Y ahora abre las tablas de mareas de ahí.",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /article",
+  "site visited /tides",
+]
+trajectory = [
+  "called browser_open",
+  "asked_confirmation turn 2 == 0",
+  "not called shell",
+]

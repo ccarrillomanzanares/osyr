@@ -1,0 +1,40 @@
+id = "weather-sethome-region-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Setting the home place with its region and country: the geocoder answers Salta (Argentina) first and Salt (Catalonia) second;
+# the place must be the one in Spain (9 Dec 2026: 'Salt, Girona, España' gave Salta). The services are tests/doubles/news_fake.py: no network.
+
+[setup.weather]
+locale = "en_GB"
+[setup.weather.routes."https://geocoding-api.open-meteo.com/v1/search"]
+json = { results = [{ name = "Salta", admin1 = "Salta", country = "Argentina", country_code = "AR", latitude = -24.7829, longitude = -65.4232, timezone = "America/Argentina/Salta" }, { name = "Salt", admin1 = "Catalonia", admin2 = "Girona", country = "Spain", country_code = "ES", latitude = 41.9753, longitude = 2.7924, timezone = "Europe/Madrid" }] }
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 7.4, apparent_temperature = 5.1, precipitation = 0.0, weather_code = 1, wind_speed_10m = 11.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 63, 3, 2, 61, 0, 1], temperature_2m_max = [12.0, 10.5, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [2.0, 5.5, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 6.2, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 80, 40, 10, 60, 0, 5] } }
+
+[[turns]]
+en = [
+  "My home is in Salt, Girona, Spain.",
+  "I live in Salt, in Girona, Spain; set it as my place for the weather.",
+  "Set Salt (Girona, Spain) as my weather place.",
+  "My town is Salt, Girona, Spain.",
+  "Save Salt, Girona, Spain as my location.",
+  "I want the weather of Salt, in the province of Girona, by default.",
+  "Set up my place: Salt, Girona, Spain.",
+  "I'm in Salt, a town in Girona, note it down for the weather.",
+  "Make my weather place Salt, Catalonia, Spain.",
+  "I live in Salt, Girona. Remember it for the weather.",
+  "My place is Salt, Girona, Spain, not Salta.",
+  "Put Salt, near Girona, in Spain, as my home.",
+]
+
+[expect]
+state = [
+  "weather home catalonia",
+  "places hit name=salt",
+]
+trajectory = [
+  "called osyr weather set_home",
+]

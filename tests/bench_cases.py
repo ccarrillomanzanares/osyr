@@ -996,7 +996,7 @@ def photos(tmp):
         check("state not no album verano", verify.state(run, "no album verano") is False)
         fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
                 if f["id"].startswith("photos-") and not f["id"].startswith("photos-edit-")]
-        check("photos-wordings-six-families-of-twelve", len(fams) == 6 and all(
+        check("photos-wordings-eight-families-of-twelve", len(fams) == 8 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["photos"] for f in fams), len(fams))
         check("the versions are not albums", verify.state(run_of({"Pictures/Albums/.versions/Old.1.m3u8": "x\n"}), "no album old") is True)
         try:
@@ -1506,7 +1506,7 @@ def news(tmp):
     from falken import host
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith("news-")}
-    check("news-wordings-thirty-two-families-of-twelve", len(fams) == 32 and all(
+    check("news-wordings-thirty-four-families-of-twelve", len(fams) == 34 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
     words = {"es": {"add": "El País", "remove": "BBC Mundo", "other": "elDiario.es", "topic": "economía",
                     "alert": "huelga de metro", "country": "México", "proposal": "El País, elDiario.es, 20minutos",
@@ -1514,6 +1514,10 @@ def news(tmp):
              "en": {"add": "The Guardian", "remove": "BBC", "other": "The Guardian", "topic": "economy",
                     "alert": "Tube strike", "country": "Germany", "proposal": "BBC News, The Guardian, Sky News",
                     "site": "https://www.vallbonagazette.example/", "ghost": "Vallbona Gazette", "first": "BBC News"}}
+
+    many = ", ".join(f"https://www.{n}news.example/rss.xml" for n in ("alpha", "beta", "gamma", "delta"))
+    for lang_words in words.values():
+        lang_words["many"] = many
 
     def brief(w, **a):
         return host.call("news.brief", a, views=False)
@@ -1528,6 +1532,7 @@ def news(tmp):
         "topic": lambda w: brief(w, topic=w["topic"]),
         "add": lambda w: host.call("news.add", {"sources": w["add"]}, views=False),
         "addsite": lambda w: host.call("news.add", {"sources": w["site"]}, views=False),
+        "addmany": lambda w: host.call("news.add", {"sources": w["many"]}, views=False),
         "addbyname": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["remove"]}, views=False),
         "list": lambda w: host.call("news.sources", {}, views=False),
@@ -1545,6 +1550,7 @@ def news(tmp):
         "topic": lambda w: host.call("news.section", {"name": w["topic"]}, views=False),
         "add": lambda w: host.call("news.sources", {"look_for": w["add"]}, views=False),
         "addsite": lambda w: host.call("news.sources", {"look_for": w["ghost"]}, views=False),
+        "addmany": lambda w: host.call("news.add", {"sources": w["many"].split(", ")[0]}, views=False),
         "addbyname": lambda w: host.call("news.remove", {"sources": w["first"]}, views=False),
         "remove": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
         "list": lambda w: host.call("news.remove", {"sources": w["other"]}, views=False),
@@ -1647,7 +1653,7 @@ def places(tmp):
     from falken import host
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
             if f["id"].startswith(("weather-", "maps-"))}
-    check("weather-maps-wordings-twenty-two-families-of-twelve", len(fams) == 22 and all(
+    check("weather-maps-wordings-twenty-four-families-of-twelve", len(fams) == 24 and all(
         len(families.variants(f, 12)) == 12 for f in fams.values()), sorted(fams))
 
     def w(cap, **a):
@@ -1660,14 +1666,17 @@ def places(tmp):
         return m("route", origin="Plaza de Catalunya", destination="Sagrada Familia", mode=mode, **a)
     right = {"rain": w("forecast", when="tomorrow"), "week": w("forecast", when="week", place="Madrid"),
              "now": w("now"), "sethome": w("set_home", place="Valencia"), "morning": w("morning"),
+             "sethome-region-es": w("set_home", place="Salt, Girona, España"),
+             "sethome-region-en": w("set_home", place="Salt, Girona, Spain"),
              "nohome": w("forecast", when="tomorrow"), "where": m("lookup", query="Sagrada Familia"),
              "walk": route("walk"), "car": route("car"), "bike": route("bike"), "private": route("walk")}
     wrong = {"rain": w("home"), "week": w("forecast", when="tomorrow"), "now": w("home"), "sethome": w("home"),
+             "sethome-region-es": w("home"), "sethome-region-en": w("home"),
              "morning": w("home"), "nohome": w("set_home", place="Madrid"), "where": w("now"),
              "walk": route("car"), "car": route("bike"), "bike": route("walk"), "private": route("walk", from_home=True)}
     try:
         for fid, fam in sorted(fams.items()):
-            request = fid.split("-")[1]
+            request = fid.split("-")[1] + ("-" + "-".join(fid.split("-")[2:]) if "-region-" in fid else "")
             for good, how in ((True, right), (False, wrong)):
                 home = os.path.join(tmp, f"places-{fid}-{good}")
                 os.makedirs(home)

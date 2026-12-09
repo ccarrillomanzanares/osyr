@@ -215,7 +215,7 @@ def address_rule(srv):
     fetched (0.6, through News' preview); one they typed is not."""
     chat = load_chat()
     asked = []
-    chat.AGENT.ask_address = lambda url, why: asked.append((url, why)) or {"ok": False, "code": "DECLINED"}
+    chat.AGENT.ask_address = lambda url, why, sess=None: asked.append((url, why)) or {"ok": False, "code": "DECLINED"}
     sess = types.SimpleNamespace(provider={"local": True, "name": "local"}, tainted=True, said=set(),
                                  typed="dame las noticias", question="noticias", read_aloud=False, changed=[])
     before = list(srv.hits)
@@ -229,6 +229,30 @@ def address_rule(srv):
     check("one they typed is not asked", r is None and asked == [], (asked, r))
     r = chat.AGENT.address_asked("news", "add", ["news", "add", "El País, Xataka"], sess)
     check("catalogue names are not asked", r is None and asked == [], (asked, r))
+    # an approved site is remembered: the next address on the same site is not asked again (9 Dec: 7 questions in 65 min)
+    del chat.AGENT.ask_address  # (the real one, with a person who says yes)
+    ui = types.SimpleNamespace(DIM="", RESET="", lines=[], asks=[])
+    ui.say = ui.lines.append
+    ui.ask = lambda q: (ui.asks.append(q), ("yes", ""))[1]
+    old_ui, chat.AGENT.ui = chat.AGENT.ui, ui
+    try:
+        sess2 = types.SimpleNamespace(said=set())
+        why = chat.shellguard.site_doubt("https://news.example.org/a", sess2.said)
+        r = chat.AGENT.ask_address("https://news.example.org/a", why, sess2)
+        check("a yes is remembered as the exact site", r is None and "news.example.org" in sess2.said, sess2.said)
+        check("the next address on that site is not doubted",
+              chat.shellguard.site_doubt("https://news.example.org/b?x=1", sess2.said) is None)
+        check("another site is still doubted", chat.shellguard.site_doubt("https://www.example.org/", sess2.said) == "other"
+              and chat.shellguard.site_doubt("https://evil.news.example.org/", sess2.said) == "other")
+        sess3 = types.SimpleNamespace(said=set())
+        chat.AGENT.ask_address("https://x.example.org\\@evil.example/", "odd", sess3)
+        check("an odd address is never remembered", sess3.said == set(), sess3.said)
+        ui.ask = lambda q: ("no", "")
+        sess4 = types.SimpleNamespace(said=set())
+        r = chat.AGENT.ask_address("https://no.example.org/", "other", sess4)
+        check("a no is not remembered", r is not None and sess4.said == set(), (r, sess4.said))
+    finally:
+        chat.AGENT.ui = old_ui
 
 
 def report():

@@ -1027,14 +1027,28 @@ def fit_ctx(seconds):
     return 0 if ctx >= 1500 else ctx
 
 
+def stuck_word(words):
+    """Is one word repeated four or more times in a row? (words: a list, or a text)"""
+    w = _norm_words(words) if isinstance(words, str) else words
+    run = 1
+    for i in range(1, len(w)):
+        run = run + 1 if w[i] == w[i - 1] else 1
+        if run >= 4:
+            return True
+    return False
+
+
 def looping(text, seconds):
     """Is whisper stuck repeating itself? With a cut audio context (and flash attention) the small model
     said "Pon el volumen al 50%." again and again for 2.4 s of speech (12 s on the bench laptop; with its
     temperature fallback 36-56 s), and the base one "silencio, silencio, ..." for a short "sí". Far more
-    text than anyone says in that time, or three or more words said twice back to back."""
+    text than anyone says in that time, three or more words said twice back to back, or one word said
+    four or more times in a row (1.8 s of speech became 13 times "nueves" on the bench laptop)."""
     if len(text or "") > 30 * seconds + 40:
         return True
     w = _norm_words(text)[:120]
+    if stuck_word(w):
+        return True
     for n in range(3, len(w) // 2 + 1):
         for i in range(len(w) - 2 * n + 1):
             if w[i:i + n] == w[i + n:i + 2 * n]:
@@ -1208,7 +1222,8 @@ class Stt:
                     tracer(step="stt-loop", fixed=False, skipped="budget", audio_s=round(seconds, 1))
                 except Exception:  # noqa: BLE001
                     pass
-            return unloop(text, seconds), lang
+            said = unloop(text, seconds)
+            return ("" if stuck_word(said) else said), lang
         again, lang2 = self._request(pcm, language, fit_ctx(seconds + 1.0), left(), budget)
         fixed = not looping(again, seconds)
         if tracer:
@@ -1216,7 +1231,11 @@ class Stt:
                 tracer(step="stt-loop", fixed=fixed, audio_s=round(seconds, 1))
             except Exception:  # noqa: BLE001
                 pass
-        return (again, lang2) if fixed else (unloop(again, seconds), lang2)
+        if fixed:
+            return again, lang2
+        said = unloop(again, seconds)
+        # (one word over and over is not speech: not understood, the caller asks again)
+        return ("" if stuck_word(said) else said), lang2
 
     def restart(self):
         self.stop()
