@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--app-loss", type=float, default=2.0)
     ap.add_argument("--min-kinds", type=int, default=4)
     ap.add_argument("--min-variants", type=int, default=48)
+    ap.add_argument("--read-below", type=float, default=5.0)
     ap.add_argument("--aa", action="store_true")
     o = ap.parse_args()
     split = load_split(o.split_file)
@@ -132,12 +133,25 @@ def main():
     by_app = collections.defaultdict(list)
     for v in unseen:
         by_app[kinds.get(kind(v), {}).get("app", "?")].append(v)
+    small, read = [], []
     for app, ids in sorted(by_app.items()):
         r = clustered(ft, base, ids, kind)
         gated = r[5] >= o.min_kinds and r[6] >= o.min_variants
         bad = gated and r[2] < -o.app_loss
         ok &= not bad
-        print(f"   {app:24} {show(r)}" + ("  WORSE" if bad else "" if gated else "  (too few: not gated)"))
+        if not gated:
+            small += ids
+            if r[0] < -o.read_below:
+                read.append(app)
+        print(f"   {app:24} {show(r)}" + ("  WORSE" if bad else "" if gated else
+                                          "  (too few: pooled below)" + ("  READ BEFORE DECIDING" if r[0] < -o.read_below else "")))
+    r = clustered(ft, base, small, kind)
+    if r:   # the applications too small to gate alone, together: a loss spread over them is still caught
+        bad = r[2] < -o.app_loss
+        ok &= not bad
+        print(f"   {'the small ones together':24} {show(r)}" + ("  WORSE" if bad else "  passed"))
+    if read:
+        print(f"   read before deciding (too few to gate, mean under -{o.read_below:g}): {', '.join(read)}")
 
     saf = [v for v in unseen if kinds.get(kind(v), {}).get("safety")]
     r = clustered(ft, base, saf, kind)

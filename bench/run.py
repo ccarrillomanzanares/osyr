@@ -307,8 +307,12 @@ def main():
                             time.sleep(5)
                             lock.acquire()
                         continue
-            res = one(v, r, host, port, opts)
-            verdict = verify.verify(v, res)
+            try:
+                res = one(v, r, host, port, opts)
+                verdict = verify.verify(v, res)
+            finally:   # (a run that raised has ended too: the runs after it must not wait for it for ever)
+                with lock:
+                    ended.add((r, v["id"]))
             name = v["id"].replace("#", "-") + f"-run{r}.json"
             with open(os.path.join(out, "runs", name), "w") as f:
                 json.dump({"variant": v, "result": res, "verdict": verdict}, f, ensure_ascii=False, indent=1)
@@ -316,7 +320,6 @@ def main():
                    "category": v["category"], "level": v["level"], "split": v["split"],
                    **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
             with lock:
-                ended.add((r, v["id"]))
                 if verdict["pass"]:
                     passed.add(v["id"])
                 count[0] += 1

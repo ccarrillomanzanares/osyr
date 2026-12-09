@@ -21,10 +21,12 @@ Two stop rules, both on the data (exit 3):
   count: it teaches nothing the 4B does not already do);
 - what the student can learn: with --teacher-runs and --base-runs (the bench/run.py folders of P1), the conversations
   of the mixture whose variant the 4B failed in every sample are counted where both ran, and estimated per kind for
-  the rest; under --min-gain such conversations, or spread over fewer than --min-gain-kinds kinds, there is too little
+  the rest; under --min-gain such conversations, or fewer than --min-gain-kinds kinds with at least one MEASURED
+  teacher-pass, 4B-fail variant, there is too little
   the 4B cannot already do (the first pilot had about 320, in 42 kinds: section 2 of the plan).
 
-Writes OUT (one conversation a line, with "source", "kind", "app" and "lang" added) and OUT.manifest.json.
+Writes OUT.manifest.json always, and OUT (one conversation a line, with "source", "kind", "app" and "lang" added) only
+when neither rule stops: a stopped run leaves no training file behind (an older OUT is removed).
 """
 import argparse
 import collections
@@ -164,9 +166,6 @@ def main():
     dropped[("replay", "over the share")] += len(replay) - len(chosen)
     mix = teacher + chosen
     rng.shuffle(mix)
-    with open(o.out, "w") as f:
-        for c in mix:
-            f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
     t_kind = collections.Counter(c["kind"] for c in teacher)
     with_data = sorted(k for k, n in t_kind.items() if n >= o.fill)
@@ -191,7 +190,7 @@ def main():
             else:
                 g = gain_k[c["kind"]] / seen_k[c["kind"]] if seen_k[c["kind"]] else overall
             est += g
-            if g:
+            if gain_k[c["kind"]]:   # a kind counts only with a measured teacher-pass, 4B-fail variant
                 kinds_gain.add(c["kind"])
         gain = {"conversations": round(est), "kinds": len(kinds_gain), "variants_both_ran": sum(seen_k.values()),
                 "teacher_pass_base_fail_where_both_ran": sum(gain_k.values()), "overall_rate": round(overall, 3)}
@@ -220,9 +219,15 @@ def main():
     if gain is not None and (gain["conversations"] < o.min_gain or gain["kinds"] < o.min_gain_kinds):
         stop.append(gain.get("unmeasured") or f"about {gain['conversations']} conversations the 4B fails, in "
                     f"{gain['kinds']} kinds (needed {o.min_gain} in {o.min_gain_kinds})")
-    if stop:
+    if os.path.exists(o.out):
+        os.remove(o.out)
+    if stop:   # the manifest says why; no training file is written
         print("STOP: " + "; ".join(stop))
         return 3
+    with open(o.out + ".part", "w") as f:
+        for c in mix:
+            f.write(json.dumps(c, ensure_ascii=False) + "\n")
+    os.replace(o.out + ".part", o.out)
     return 0
 
 
