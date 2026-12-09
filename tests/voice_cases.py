@@ -2524,7 +2524,8 @@ def ptt_order_cases():
     os.makedirs(bindir, exist_ok=True)
     with open(os.path.join(bindir, "pw-record"), "w") as f:
         f.write("#!/bin/sh\ntrap 'exit 0' INT\nfor a; do out=$a; done\n"
-                "head -c 64044 /dev/zero > \"$out\"\nwhile :; do sleep 0.05; done\n")
+                "head -c 64044 /dev/zero > \"$out\"\n"
+                "n=0; while [ $n -lt 6000 ] && kill -0 \"${OSYR_TEST_OWNER:-$PPID}\" 2>/dev/null; do sleep 0.05; n=$((n+1)); done\n")
     os.chmod(os.path.join(bindir, "pw-record"), 0o755)
     order = []
     keep = voice.stop_speaking, voice.refresh_bar, os.environ["PATH"]
