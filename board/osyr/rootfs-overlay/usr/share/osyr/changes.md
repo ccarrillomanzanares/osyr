@@ -6,6 +6,8 @@
 - Breaking (in 0.x): the old `osyr web` command is removed, together with its WebDriver. There is one browser now, the Falken one: ask the assistant, or use `osyr browser open`, `osyr browser read` and `osyr browser tabs` in a terminal.
 - Super+O opens an address or a search in the Falken browser, the same browser the assistant reads and acts on, where you can sign in to Google too.
 - On a slow computer, voice conversation now talks without echo cancellation and does not listen while it speaks. If you had turned echo cancellation on with `osyr audio voice echo on` before this version, it is now automatic: run it again to keep it on.
+- News finds a site's feed by itself: "add https://blog.example" works with any page of the site, through the feed the page names or the usual feed addresses, always on that same site (each redirect is checked). A blog's comment feeds are left out, and a site that refuses feed readers is now said so plainly.
+- Help: a new "Copy and paste" section (Ctrl+Shift+C and Ctrl+Shift+V in the chat and terminals, Ctrl+C and Ctrl+V in windows, the middle click, Super+V).
 - `osyr audio voice echo auto` is the new default: the first `/talk` measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. `echo on` and `echo off` are kept and win over it.
 ### fixes
 - The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.

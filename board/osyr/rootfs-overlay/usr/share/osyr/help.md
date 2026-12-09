@@ -336,7 +336,7 @@ The assistant gives you the news from the sources you choose: newspapers, radio 
 
 - "qué fuentes tengo", "qué fuentes hay de México", "newspapers in English", "fuentes de tecnología"
 - "añade El País", "add the BBC and Hacker News", "quita la BBC"
-- any site by its address: "añade https://blog.example": if it is not a feed, the feed it names is used; a site with no feed at all has its headlines read from its page, which is less reliable (no times or summaries), and the assistant says so. Sites are read encrypted (https); a site with only plain http is added only if you write `http://` yourself. An address you did not type (one written in a story, say) is shown and asked about first
+- any site by its address: "añade https://blog.example": if it is not a feed, the assistant finds the site's feed by itself (the one the page names, or the usual feed addresses of that same site; a blog's comment feeds are left out); a site with no feed at all has its headlines read from its page, which is less reliable (no times or summaries), and the assistant says so. Sites are read encrypted (https); a site with only plain http is added only if you write `http://` yourself. An address you did not type (one written in a story, say) is shown and asked about first
 
 **Sections.** "Añade una sección de economía", "a section about Formula 1", "quita deportes". A section takes the stories of your sources on its topic, and the stories of your other sources whose titles speak of it.
 
