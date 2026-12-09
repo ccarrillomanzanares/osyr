@@ -15,8 +15,8 @@ The difference from the previous system is not the base but the design order: th
 | Extra software | sven over the root, which gets modified | A Debian container per user (`osyr box`) |
 | Agent interface | 29 tools, free-text output | 3 fixed tools (`osyr`, `clipboard`, `look`): almost everything goes through the `osyr` CLI with JSON |
 | Fixed prompt | ~7,000 tokens with 8K of context | ≤ 2,100 tokens until the model is fine-tuned (2,200 on machines with a second model, for `ask_server`); ≤ 1,500 after |
-| Local model | Qwen3.5-9B Q4 (6.2 GB) | Qwen3.5-4B fine-tuned for OSYR |
-| Server model | Qwen3.6-35B-A3B untrained | Qwen3.6-35B-A3B fine-tuned (and teacher of the 4B) |
+| Local model | Qwen3.5-9B Q4 (6.2 GB) | Qwen3.5-4B as shipped today; fine-tuning for OSYR is planned ([TRAINING-PLAN.md](TRAINING-PLAN.md)) |
+| Server model | Qwen3.6-35B-A3B untrained | Qwen4-35B-A3B untrained on the VPS since 5 Dec 2026 (Qwen3.6-35B-A3B before); fine-tuning and the choice of teacher of the 4B are planned |
 | Kept | — | Local + server, voice and vision, WarGames look |
 
 ## Design principles
@@ -208,8 +208,8 @@ also compares what the model is given and scripted turns with `osyr-chat` before
 
 **Tiers:**
 
-- **Local:** fine-tuned Qwen3.5-4B, on the machine itself, without a network.
-- **Server:** fine-tuned Qwen3.6-35B-A3B on a VPS or a desktop with ≥ 32 GB. A machine can use it as its main model or only through `ask_server`, which asks the user for permission the first time because it takes data off the machine.
+- **Local:** Qwen3.5-4B, on the machine itself, without a network. It runs as shipped today; the fine-tuning is planned (training is paused, see [TRAINING-PLAN.md](TRAINING-PLAN.md)).
+- **Server:** a 35B model (Qwen4-35B-A3B on the VPS since 5 Dec 2026, untrained; fine-tuning planned) on a VPS or a desktop with ≥ 32 GB. A machine can use it as its main model or only through `ask_server`, which asks the user for permission the first time because it takes data off the machine.
 
 Both models share tokenizer, chat template and tool format: the user sees a single agent.
 
@@ -335,7 +335,7 @@ The three pieces are kept from the previous project, but local by default, with 
 Nothing is trained from scratch: two open models of the Qwen family (Apache 2.0) are fine-tuned with the Lambda credits set aside for training (the training budget). Pretraining our own model with that budget would give a ~1B without vision, worse than current bases.
 
 - **Local:** Qwen3.5-4B (dense, vision, tool calling, 201 languages, linear attention that uses little memory on long context).
-- **Server and teacher:** Qwen3.6-35B-A3B (MoE, ~3B active, vision, tool calling). It already runs on your VPS.
+- **Server and teacher:** a 35B-A3B model (MoE, ~3B active, vision, tool calling). Qwen3.6-35B-A3B was the plan and the first measurements (it is still the one offered for download to 32 GB machines, `lib/models.py`); the VPS serves Qwen4-35B-A3B since 5 Dec 2026, and which one becomes the teacher is open.
 
 Fine-tuning teaches **behaviour**: using the `osyr` CLI, the tool protocol, asking for confirmation, verifying, not getting into loops, answering in the user's language. The concrete OSYR **data** goes in `docs()`, not in the weights.
 
@@ -360,7 +360,7 @@ The floor is an 8 GB x86_64 laptop with a single memory module, like the HP 15s-
 | --- | --- | --- | --- |
 | Minimum | 8 GB, one channel | Qwen3.5-4B Q4 | ~5–7 tok/s |
 | Recommended | 16 GB, dual channel (add a SODIMM) | Qwen3.5-4B Q4–Q6 | ~10–14 tok/s |
-| Server | ≥ 32 GB, or a 16 vCPU / 64 GB VPS | Qwen3.6-35B-A3B Q4–Q8 | to be measured on your VPS |
+| Server | ≥ 32 GB, or a 16 vCPU / 64 GB VPS | 35B-A3B Q4–Q8 (Qwen4 on the VPS) | 8.5 to 10 tok/s on the VPS with 4 threads (5 Dec 2026, Qwen4) |
 
 Measured on real hardware (milestone 0, Qwen3.5-4B Q4_K_M, 4 threads):
 

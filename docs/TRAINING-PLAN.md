@@ -4,7 +4,7 @@
 
 ## Summary
 
-The goal is for the OSYR agent to be as capable as a person who uses and administers Linux. A small fine-tuned model covers user tasks and routine administration locally on 16 GB machines. The fine-tuned Qwen3.6-35B covers hard administration, on the server or on machines with 32 GB or more.
+The goal is for the OSYR agent to be as capable as a person who uses and administers Linux. A small fine-tuned model covers user tasks and routine administration locally on 16 GB machines. The fine-tuned 35B (the VPS serves Qwen4-35B-A3B since 5 Dec 2026; which 35B becomes the teacher is open) covers hard administration, on the server or on machines with 32 GB or more.
 
 To get there the plan spends the training budget: the share of the Lambda credits assigned to this plan, which expire in November 2027. Another share of the credits is reserved for another project and this plan does not touch it. Every percentage in this document refers to the training budget.
 
