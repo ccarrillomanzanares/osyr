@@ -1084,6 +1084,19 @@ def claude_cases(check, complete, request):
     systems, firsts, out = program(["hello"], sandbox=True)
     check("program-sandbox-no-digest", fixed(systems, 1) and firsts == [["hello"]], f"{firsts} {out[-300:]}")
     chat.session_is(None)
+    # /new is /clear (the slow-answer notice tells the person to type it): the next request starts over, and what
+    # the conversation had listed under "fixed" is forgotten with it (its listings are not in the new one)
+    n0 = len(stand.requests)
+    systems, firsts, out = program(["first one?", "/new", "second one?"])
+    bodies = [r["body"] for r in stand.requests[n0:]]
+    check("program-new-starts-over", len(bodies) == 2 and "Conversation cleared." in out
+          and "first one?" in json.dumps(bodies[0]["messages"]) and "first one?" not in json.dumps(bodies[1]["messages"])
+          and "second one?" in json.dumps(bodies[1]["messages"]), [b["messages"] for b in bodies])
+    cleared = chat.SESS[0]
+    cleared.listed, cleared.listed_tools, cleared.memory_block = {"notes"}, {"mail_draft"}, "kept"
+    cleared.clear()
+    check("session-clear-forgets-listings", (cleared.listed, cleared.listed_tools, cleared.memory_block) == (set(), set(), None))
+    chat.session_is(None)
 
     # 'memory chat <n>' asked for by Claude, through the chat's own way of running osyr commands (the
     # real command line, as a program called osyr): a conversation held on this computer is read
@@ -1530,9 +1543,11 @@ def fixed_cases(check):
         return messages, sess
 
     names = {t["function"]["name"] for t in fchat.tools_now(True)}
-    check("fixed-default-form", fchat.APP_FORM == "fixed" and "app_call" in names and "use_notes" in names
+    check("fixed-form-tools", fchat.APP_FORM == "fixed" and "app_call" in names and "use_notes" in names
           and not any(n.startswith("notes_") for n in names), sorted(names)[:12])
-    check("fixed-system-says-app-call", "app_call" in fchat.SYSTEM and "use_notes" in fchat.SYSTEM, fchat.SYSTEM[-700:])
+    # (the paragraph names use_<application>, not each use_ tool: they are in the tools since the prompt budget)
+    check("fixed-system-says-app-call", "app_call" in fchat.SYSTEM and "use_<application>" in fchat.SYSTEM
+          and "use_notes" in names, fchat.SYSTEM[-700:])
     messages, sess = play([("", [call("use_notes")]),
                            ("", [call("app_call", tool="notes_create", args={"title": "fixedlist", "text": "- eggs"})]),
                            ("Done.", [])], "jot eggs on a list called fixedlist")

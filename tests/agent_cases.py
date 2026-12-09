@@ -478,8 +478,14 @@ def fixed_cases(check, agent):
     hint that names another application's tool) must send the same tools in every request and a conversation
     that only grows at its end, for the local model and a remote server alike; and the rest of the rules hold."""
     fixed = agent.Applications("fixed")
-    check("fixed-is-the-default", agent.Applications().form == "fixed" and agent.apps.form_of(None) == "fixed",
-          agent.Applications().form)
+    local, remote = {"name": "local", "local": True}, {"name": "vps", "local": False}
+    form_of = agent.apps.form_of
+    check("default-form-by-provider", (form_of(None), form_of("", local), form_of(None, remote), form_of("x", remote))
+          == ("named", "named", "fixed", "fixed")
+          and agent.Applications(provider=remote).form == "fixed" and agent.Applications(provider=local).form == "named"
+          and agent.Applications().form == "named", (form_of(None), form_of(None, remote)))
+    check("app-tools-env-overrides-provider", (form_of("named", remote), form_of("fixed", local), form_of("each", remote))
+          == ("named", "fixed", "each"))
     names = [t["function"]["name"] for t in fixed.definitions]
     check("fixed-tools", "app_call" in names and "use_mail" in names and not any(n.startswith("mail_") for n in names),
           names)
@@ -547,6 +553,27 @@ def fixed_cases(check, agent):
         out = me._run_tool({"name": "use_mail"}, {}, sess)
         check("fixed-listing-never-cut", "[cut:" not in out and len(out) > me.tool_output
               and json.loads(out)["data"]["tools"][0]["name"].startswith("mail_"), len(out))
+        # The application's note comes with its tools in use_'s answer, never in the system prompt (which would
+        # change its start: everything read again); under "named" it joins the system prompt with the tools
+        note = json.loads(out)["data"].get("note")
+        named_me = agent.Agent(FakeUI(), agent.Applications("named"), system="named")
+        # An application named in the person's language is listed after the message as one named in English is
+        # (bench ft1: "borra la nota entera de ..." listed nothing and the 35B said it was in the trash, no call);
+        # everyday words list nothing, and "named" (whose tools would change: a whole read) keeps the English ids
+        spoken = [{"role": "system", "content": "fixed"}, {"role": "user", "content": "borra la nota entera de Ideas"}]
+        heard = me.session(dict(local))
+        me.open_named(spoken, heard)
+        calm = [{"role": "system", "content": "fixed"}, {"role": "user", "content": "no tengo tiempo para un new plan"}]
+        me.open_named(calm, me.session(dict(local)))
+        check("fixed-named-in-spanish-is-listed", [m["tool_calls"][0]["function"]["name"] for m in spoken
+                                                   if m.get("tool_calls")] == ["use_notes"] and heard.listed == {"notes"}
+              and len(calm) == 2 and agent.Applications("named").apps_named("borra la nota") == set()
+              and fixed.apps_named("pon música y mira el correo", agent.core.APP_WORDS) == {"music", "mail"},
+              [m.get("role") for m in spoken + calm])
+        check("fixed-listing-carries-the-note", note == fixed.app_notes.get("mail") and str(note).startswith("About mail:")
+              and me.noted(messages, True, sess) == set() and "About mail:" not in me.system_prompt(True, local, me.noted(messages, True, sess),
+                                                                         sess=sess)
+              and "About mail:" in named_me.system_prompt(True, local, {"mail"}), note)
         # In a small context the listing is shorter (first sentences, parameters without their descriptions), and an
         # earlier result cut to make room never cuts an application's tools
         sess.ctx.n_ctx = 8192

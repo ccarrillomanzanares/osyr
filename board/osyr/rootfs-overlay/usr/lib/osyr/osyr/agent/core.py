@@ -265,6 +265,30 @@ def notice_line(lang, case, seconds, app=None, unread=None):
     return line
 
 
+# Under "fixed", an application named in the person's language is listed after their message as one named in
+# English is (Agent.open_named; 9 Dec 2026, bench ft1: "borra la nota entera de Ideas para el viaje" listed nothing,
+# and the 35B answered "La nota está en la papelera" without a call). The one-word names of APP_NAMES, without
+# their article, plural and singular, lower case, with and without accents; not the weather's, whose words
+# ("tiempo", "temps") are everyday ones, nor "new".
+def _app_words():
+    import unicodedata
+    out = {}
+    for names in APP_NAMES.values():
+        for app, name in names.items():
+            if app == "weather":
+                continue
+            word = re.sub(r"^(el|la|le|il|o|the|l')\s*", "", name.lower())
+            if not re.fullmatch(r"\w+", word):
+                continue
+            plain = "".join(c for c in unicodedata.normalize("NFD", word) if unicodedata.category(c) != "Mn")
+            out.setdefault(app, set()).update({app, word, plain, word.rstrip("s"), plain.rstrip("s")})
+    out["news"] -= {"new"}  # ("news" without its s: "a new note"; apps_named takes these words instead of the ids)
+    return out
+
+
+APP_WORDS = _app_words()
+
+
 def clip(text, limit):
     """A tool's result cut to `limit` characters, saying how much was left out (the model can ask for a
     part). The fixed line that says the content came from outside (OUTSIDE_NOTE) stays at its end: a cut
@@ -1914,10 +1938,11 @@ class Agent:
                         f"with {APP_CALL} (tool: its name, args: its arguments)."}
 
     def open_named(self, messages, sess):
-        """Under "fixed", an application the person named and this conversation has not listed: its use_ call
+        """Under "fixed", an application the person named (in any of APP_NAMES' languages: APP_WORDS) and this
+        conversation has not listed: its use_ call
         and its answer written after their message, as if the model had made it (its tools are there from the
         first request, as they were under "named", and nothing before the end changes)."""
-        for app in sorted(self.apps.apps_named(messages[-1].get("content")) - getattr(sess, "listed", set())):
+        for app in sorted(self.apps.apps_named(messages[-1].get("content"), APP_WORDS) - getattr(sess, "listed", set())):
             cid = f"open_{app}"
             messages.append({"role": "assistant", "content": "", "provider": sess.provider["name"], "tool_calls": [
                 {"id": cid, "type": "function", "function": {"name": f"use_{app}", "arguments": "{}"}}]})

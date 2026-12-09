@@ -163,14 +163,37 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
                        talk=TALK_TEXT if talk.capable() else NO_TALK_TEXT)
 # The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
 # them; each says what it can do and osyr/agent/apps.py turns it into tools of their own (a tool per
-# capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose, fixed; "fixed"
-# is the default: use_<app> answers with its tools and app_call runs them). Read once, when the chat starts:
-# the tools must be the same in every request of a chat.
+# capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose, fixed). Without
+# OSYR_APP_TOOLS the form follows the active provider when the chat starts (agent.apps.form_of): "fixed" for a
+# remote one (use_<app> answers with its tools and app_call runs them), "named" for the local model. Read once,
+# when the chat starts: the tools must be the same in every request of a chat, so a chat that changes provider
+# later (/ai, /pair, or a remote one not reachable at the start) keeps its form until the next chat.
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
              "files_find", "files_list", "files_read", "files_undo")
-FALKEN = agent.Applications(os.environ.get("OSYR_APP_TOOLS"), OWN_TOOLS,
-                            [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else None)
+
+
+def starting_provider():
+    """The active provider as the chat starts, for the default form of the applications' tools (None if the
+    configuration cannot be read: the local model's form, named)."""
+    try:
+        return aiconf.provider()
+    except Exception as e:  # noqa: BLE001 (the chat starts anyway; main() reads it again and says what is wrong)
+        dbg("app_form", error=f"{type(e).__name__}: {e}"[:200])
+        return None
+
+
+APP_FORM_SET = os.environ.get("OSYR_APP_TOOLS") or ""
+APP_FORM_PROVIDER = starting_provider()
+FALKEN = agent.Applications(APP_FORM_SET, OWN_TOOLS,
+                            [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else None,
+                            provider=APP_FORM_PROVIDER)
 APP_FORM = FALKEN.form
+# Why this form, for the "start" record of the log (which the diagnostic report sends): the setting, or the provider
+APP_FORM_FROM = ("OSYR_APP_TOOLS" if APP_FORM_SET in agent.apps.FORMS
+                 else f'provider {(APP_FORM_PROVIDER or {}).get("name", "unknown")}')
+if APP_FORM_SET and APP_FORM_SET not in agent.apps.FORMS:  # (a mistyped value is never taken silently)
+    dbg("app_form", error=f"OSYR_APP_TOOLS={APP_FORM_SET[:40]!r} is not one of {', '.join(agent.apps.FORMS)}; "
+                          f"{APP_FORM} for the {APP_FORM_FROM}")
 APP_TOOLS = FALKEN.tools                # tool name -> (application, capability, its text parameter, required, all)
 APPLICATION_TOOLS = FALKEN.definitions  # their definitions, as the model gets them
 APP_NOTES = FALKEN.notes                # what each application says about itself as a whole
@@ -2571,7 +2594,7 @@ def permissions(words):
 
 HELP = ("Type a message. /voice to speak (or hold Super+Space), /look [question] to show "
         "the screen,\n/talk for a hands-free conversation (or Super+Alt+Space; /talk off ends it),\n"
-        "/speak on|off, /history, /resume [n], /clear starts over, /exit quits.\n"
+        "/speak on|off, /history, /resume [n], /clear (or /new) starts over, /exit quits.\n"
         "AI: /ai lists them, /ai <name> [model] switches, /pair adds one with its API key,\n"
         "    /ai advise measures this computer and says where the model should run.\n"
         "    /model lists the models on this computer; /model get|use|remove <id> changes them.\n"
@@ -2685,7 +2708,7 @@ def main():
         print(f"{DIM}[OSYR chat updated; the conversation goes on ({n} earlier questions)]{RESET}\n")
     sess = Session(provider)
     SESS[:] = [sess]
-    dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx)
+    dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx, app_form=APP_FORM, app_form_from=APP_FORM_FROM)
     digest_question(sess.provider)
     while True:
         talk_pending()
@@ -2709,11 +2732,11 @@ def main():
             continue
         if text in ("/exit", "/quit"):
             break
-        if text == "/clear":
+        if text in ("/clear", "/new"):  # (/new: the word the slow-answer notice uses)
             messages = messages[:1]
-            sess.open_apps.clear()
-            sess.tainted = False
-            sess.applications, sess.withheld = set(), set()  # a new conversation: asked again (F.6)
+            # a new conversation: no application open or listed (fixed), the memory block built again, nothing read
+            # from outside, and a remote provider asked again (F.6)
+            sess.clear()
             session_is(None)  # (the note about the previous conversation stays: see DIGEST)
             context_said(sess, 0)
             print("Conversation cleared.")
@@ -2788,6 +2811,8 @@ def main():
         if text.startswith("/resume"):
             messages = resume(text[7:].strip(), messages)
             sess.applications, sess.withheld = set(), set()  # another conversation: asked again (F.6)
+            # (fixed: what this conversation had listed is not in that one, and its memory block is built again)
+            sess.listed, sess.listed_tools, sess.memory_block = set(), set(), None
             continue
         if text == "/talk" or text.startswith("/talk "):
             arg = text[5:].strip()

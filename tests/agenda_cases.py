@@ -192,10 +192,37 @@ def tools():
     actions = tool and tool["function"]["parameters"]["properties"]["action"]["enum"]
     check("one tool: agenda with its actions",
           actions == ["list", "find", "show", "add", "birthdays", "change", "delete", "undo", "hide"], actions)
-    plain = load_chat(OSYR_APP_TOOLS="")  # nothing set: fixed, the default since 9 Dec (A with a list that never changes)
+    # Nothing set: the form follows the provider the chat starts with (Carlos, 9 Dec 2026): named for the local
+    # model, fixed (A with a list that never changes) for a remote one; OSYR_APP_TOOLS overrides it either way
+    from osyr import ai as aiconf
+    plain = load_chat(OSYR_APP_TOOLS="")
     first = {t["function"]["name"] for t in plain.tools_now(True)}
-    check("the default form is fixed", plain.APP_FORM == "fixed" and {"use_agenda", "app_call"} <= first
-          and "agenda_add" not in first, (plain.APP_FORM, sorted(first)[:8]))
+    check("the default form with the local model is named", plain.APP_FORM == "named" and "use_agenda" in first
+          and "app_call" not in first and "agenda_add" not in first and plain.APP_FORM_FROM == "provider local",
+          (plain.APP_FORM, plain.APP_FORM_FROM, sorted(first)[:8]))
+    forced = load_chat(OSYR_APP_TOOLS="fixed")
+    check("OSYR_APP_TOOLS=fixed with the local model", forced.APP_FORM == "fixed" and forced.APP_FORM_FROM == "OSYR_APP_TOOLS"
+          and "app_call" in {t["function"]["name"] for t in forced.tools_now(True)}, (forced.APP_FORM, forced.APP_FORM_FROM))
+    # A mistyped value is not taken silently: the provider's default, and the log says why
+    typo = load_chat(OSYR_APP_TOOLS="fixd")
+    with open(typo.LOG) as f:
+        said = [json.loads(line) for line in f if '"app_form"' in line]
+    check("a mistyped OSYR_APP_TOOLS is logged", typo.APP_FORM == "named" and said
+          and "fixd" in said[-1].get("error", "") and "provider local" in said[-1]["error"], said[-1:])
+    os.makedirs(os.path.dirname(aiconf.CONFIG), exist_ok=True)
+    with open(aiconf.CONFIG, "w") as f:
+        json.dump({"active": "vps", "providers": {"vps": {"url": "https://vps.example/v1", "model": "qwen4"}}}, f)
+    try:
+        remote = load_chat(OSYR_APP_TOOLS="")
+        first = {t["function"]["name"] for t in remote.tools_now(False)}
+        check("the default form with a remote provider is fixed", remote.APP_FORM == "fixed"
+              and remote.APP_FORM_FROM == "provider vps" and {"use_agenda", "app_call"} <= first
+              and "agenda_add" not in first, (remote.APP_FORM, remote.APP_FORM_FROM, sorted(first)[:8]))
+        named = load_chat(OSYR_APP_TOOLS="named")
+        check("OSYR_APP_TOOLS=named with a remote provider", named.APP_FORM == "named"
+              and "app_call" not in {t["function"]["name"] for t in named.tools_now(False)}, named.APP_FORM)
+    finally:
+        os.remove(aiconf.CONFIG)
     # A and B (docs/APPS-PLAN.md): each application first as use_<app>, its tools once it is open
     for form in ("named", "choose"):
         chat = load_chat(OSYR_APP_TOOLS=form)

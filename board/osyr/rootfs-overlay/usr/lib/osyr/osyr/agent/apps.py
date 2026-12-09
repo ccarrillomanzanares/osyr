@@ -26,19 +26,26 @@ from .. import appcall, falkencli
 # application the message needs. A change of tools makes the local model read the whole prompt again.
 # "named" is the default since 7 Dec 2026 (run ab1: the 4B lost fewest conversations with it, the Qwen4 the
 # same in every form, and its prompt is the smallest); OSYR_APP_TOOLS=each gives the tool per capability.
-# "fixed" (the default since 9 Dec 2026, docs/APPS-PLAN.md): the use_<app> tools of "named", but the list of tools
-# never changes. use_<app> answers with the application's tools written in its result, and the model runs them with
-# one more fixed tool, app_call (tool, args). Every model this chat uses (the laptop's 4B, the VPS's 35B) is a
-# hybrid one: llama.cpp keeps its state only for a prompt that grows at the end, and its template writes the tools
-# first, so under "named" every opened application was the whole conversation read again (9 Dec: 8 such reads,
-# 6 to 25 minutes each, in one day on the VPS's 35B). Under "fixed" opening one only adds its tools at the end.
+# "fixed" (docs/APPS-PLAN.md): the use_<app> tools of "named", but the list of tools never changes. use_<app>
+# answers with the application's tools written in its result, and the model runs them with one more fixed tool,
+# app_call (tool, args). Every model this chat uses (the laptop's 4B, the VPS's 35B) is a hybrid one: llama.cpp
+# keeps its state only for a prompt that grows at the end, and its template writes the tools first, so under
+# "named" every opened application was the whole conversation read again (9 Dec: 8 such reads, 6 to 25 minutes
+# each, in one day on the VPS's 35B). Under "fixed" opening one only adds its tools at the end.
+# The default depends on the provider the chat starts with (Carlos, 9 Dec 2026, after the Lambda run: the 35B
+# 70.7 % fixed against 69.5 % named, the 4B 55.5 % against 63.0 %): "fixed" for a provider that is not the local
+# model (the laptop with the VPS's 35B through its own provider), "named" for the local model. OSYR_APP_TOOLS
+# chooses any form for every provider.
 FORMS = ("each", "one", "named", "choose", "fixed")
 APP_CALL = appcall.NAME
 
 
-def form_of(value):
-    """The form asked for (OSYR_APP_TOOLS), or the default."""
-    return value if value in ("each", "one", "named", "choose") else "fixed"
+def form_of(value, provider=None):
+    """The form asked for (OSYR_APP_TOOLS), or the default for this provider: "fixed" for one that is not the
+    local model, "named" for the local model and when the provider is not known."""
+    if value in FORMS:
+        return value
+    return "fixed" if isinstance(provider, dict) and provider.get("local") is False else "named"
 
 
 class Applications:
@@ -55,10 +62,11 @@ class Applications:
     spell       the pattern of a capability as its host writes it ('notes.show'), or None
     """
 
-    def __init__(self, form=None, own=(), described=None):
+    def __init__(self, form=None, own=(), described=None, provider=None):
         """own: the names of the chat's own tools (an application's tool never takes one).
-        described: what the applications say of themselves (falkencli.described()); [] for none."""
-        self.form = form_of(form)
+        described: what the applications say of themselves (falkencli.described()); [] for none.
+        provider: the one the chat starts with, for the default form (form_of)."""
+        self.form = form_of(form, provider)
         self.own = tuple(own)
         self.tools, self.definitions, self.notes = {}, [], []
         self.open_world, self.one, self.groups, self.stubs, self.about = set(), {}, {}, {}, {}
@@ -238,10 +246,13 @@ class Applications:
         return "".join(" " + self.app_notes[app] for app in sorted(opened or ()) if app in self.groups
                        and app in self.app_notes)
 
-    def apps_named(self, text):
-        """The applications whose name the user wrote ('the agenda', 'my notes')."""
+    def apps_named(self, text, names=None):
+        """The applications whose name the user wrote ('the agenda', 'my notes'). names: application -> the words
+        that name it (in every language: Agent.open_named), which then stand for its id and its id without the s
+        (so "news" is not named by "a new note")."""
         words = set(re.findall(r"\w+", str(text).lower()))
-        return {app for app in self.groups if app in words or app.rstrip("s") in words}
+        return {app for app in self.groups
+                if words & set((names or {}).get(app) or {app, app.rstrip("s")})}
 
     def opened_by(self, hint):
         """Under "named" and "choose": the applications an answer's hint sends the model to ("look in the
