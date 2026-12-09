@@ -192,7 +192,7 @@ def tools():
     actions = tool and tool["function"]["parameters"]["properties"]["action"]["enum"]
     check("one tool: agenda with its actions",
           actions == ["list", "find", "show", "add", "birthdays", "change", "delete", "undo", "hide"], actions)
-    # Nothing set: the form follows the provider the chat starts with (Carlos, 9 Dec 2026): named for the local
+    # Nothing set: the form follows the provider the chat starts with (9 Dec 2026): named for the local
     # model, fixed (A with a list that never changes) for a remote one; OSYR_APP_TOOLS overrides it either way
     from osyr import ai as aiconf
     plain = load_chat(OSYR_APP_TOOLS="")

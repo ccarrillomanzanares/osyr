@@ -1,6 +1,6 @@
 # Traces: what every tool leaves for the problem report
 
-7 Dec 2026 · Carlos Carrillo
+7 Dec 2026 · ccmai
 
 **The rule** (the owner's, 7 Dec 2026): every tool leaves a trace. When something fails on a real laptop, the report that `osyr-diag` (or `/report` in the chat) sends must already say which tool ran, how it ended and, if it crashed, where; nobody should have to ask the person what happened.
 

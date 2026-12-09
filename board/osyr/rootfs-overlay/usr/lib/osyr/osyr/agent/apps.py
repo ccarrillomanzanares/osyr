@@ -32,7 +32,7 @@ from .. import appcall, falkencli
 # keeps its state only for a prompt that grows at the end, and its template writes the tools first, so under
 # "named" every opened application was the whole conversation read again (9 Dec: 8 such reads, 6 to 25 minutes
 # each, in one day on the VPS's 35B). Under "fixed" opening one only adds its tools at the end.
-# The default depends on the provider the chat starts with (Carlos, 9 Dec 2026, after the Lambda run: the 35B
+# The default depends on the provider the chat starts with (9 Dec 2026, after the Lambda run: the 35B
 # 70.7 % fixed against 69.5 % named, the 4B 55.5 % against 63.0 %): "fixed" for a provider that is not the local
 # model (the laptop with the VPS's 35B through its own provider), "named" for the local model. OSYR_APP_TOOLS
 # chooses any form for every provider.

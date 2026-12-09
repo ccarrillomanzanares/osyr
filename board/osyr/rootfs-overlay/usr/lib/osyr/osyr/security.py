@@ -31,7 +31,7 @@ OSYR = "/usr/bin/osyr"
 CONF = os.environ.get("OSYR_SECURITY_CONF", "/etc/osyr/security.conf")
 KEY = "SUDO_PASSWORD"
 VALUES = ("always", "task", "minutes")
-DEFAULT = "minutes"      # what ships (Carlos, 4 Dec 2026: five minutes, as before)
+DEFAULT = "minutes"      # what ships (4 Dec 2026: five minutes, as before)
 MEANING = {
     "always": "The assistant's administrator commands ask for your password every time.",
     "task": "The assistant's administrator commands ask for your password once for each thing you ask, "

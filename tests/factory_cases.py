@@ -59,15 +59,15 @@ def shadow(**accounts):
 
 # --- the rule for a new password ---------------------------------------------------------------
 GOOD = ["correct-horse-9", "Tr0ub4dor&3x", "mi clave de casa 2026", "12345678a", "qwertyuiopx"]
-REFUSED = [("", "carlos"), ("short1", "carlos"), ("1234567", "carlos"),  # too short
-           ("osyrosyr", "carlos"), ("OSYR", "carlos"),  # the factory one, repeated or in capitals
-           ("Carlos123", "carlos123"), ("carlos123", "carlos123"),  # the user name
-           ("qwertyuiop", "carlos"), ("QWERTYUI", "carlos"), ("poiuytrewq", "carlos"),  # keyboard rows
-           ("asdfghjkl", "carlos"), ("lkjhgfdsa", "carlos"),
-           ("12345678", "carlos"), ("1234567890", "carlos"), ("azertyuiop", "carlos"),
-           ("password", "carlos"), ("PASSWORD", "carlos"), ("aaaaaaaa", "carlos")]
+REFUSED = [("", "marcos"), ("short1", "marcos"), ("1234567", "marcos"),  # too short
+           ("osyrosyr", "marcos"), ("OSYR", "marcos"),  # the factory one, repeated or in capitals
+           ("Marcos123", "marcos123"), ("marcos123", "marcos123"),  # the user name
+           ("qwertyuiop", "marcos"), ("QWERTYUI", "marcos"), ("poiuytrewq", "marcos"),  # keyboard rows
+           ("asdfghjkl", "marcos"), ("lkjhgfdsa", "marcos"),
+           ("12345678", "marcos"), ("1234567890", "marcos"), ("azertyuiop", "marcos"),
+           ("password", "marcos"), ("PASSWORD", "marcos"), ("aaaaaaaa", "marcos")]
 for pw in GOOD:
-    check(f"rule-accepts {pw!r}", factorypw.refusal(pw, "carlos") is None, str(factorypw.refusal(pw, "carlos")))
+    check(f"rule-accepts {pw!r}", factorypw.refusal(pw, "marcos") is None, str(factorypw.refusal(pw, "marcos")))
 for pw, user in REFUSED:
     check(f"rule-refuses {pw!r}", factorypw.refusal(pw, user) is not None, "accepted")
 check("rule-sentence-is-plain", all(factorypw.refusal(pw, "u") for pw in ("short", "osyrosyr", "qwertyuiop")))
@@ -272,7 +272,7 @@ fb = load("osyr_firstboot", os.path.join(OVERLAY, "usr", "bin", "osyr-firstboot"
 fb.security.SUDO = os.path.join(BIN, "sudo")  # the wizard calls sudo by its full path: here, the pretend one
 fb.say = lambda text, delay=0: print(text)
 real_getpwuid = fb.pwd.getpwuid
-fb.pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_name="carlos123")
+fb.pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_name="marcos123")
 os.environ["USER"] = os.environ["LOGNAME"] = "someone-else"  # the environment does not choose the account
 fb.ask = lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"asked {a}"))  # no question may be asked
 
@@ -337,7 +337,7 @@ def drive(fn, *answers):
 
 # Enter, a short one, the factory one, the user name, a keyboard row, a mismatch... then a good one
 state()
-res, out = drive(fb.set_password, "", "short1", "osyrosyr", "carlos123", "qwertyuiop", "12345678",
+res, out = drive(fb.set_password, "", "short1", "osyrosyr", "marcos123", "qwertyuiop", "12345678",
                  "good-pass-9", "other-pass-9", "good-pass-9", "good-pass-9")
 check("wizard-completes", res is True, out)
 check("wizard-password-changed", open(STATE + "/pw").read() == "good-pass-9", open(STATE + "/pw").read())

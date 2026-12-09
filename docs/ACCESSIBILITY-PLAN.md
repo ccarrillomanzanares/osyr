@@ -1,6 +1,6 @@
 # OSYR — Accessibility plan
 
-8 Dec 2026. Approved by Carlos: a screen reader, zoom and high contrast. This page answers the design questions,
+8 Dec 2026. Approved by the owner: a screen reader, zoom and high contrast. This page answers the design questions,
 says what the first part builds (`osyr a11y`, in v0.47.0) and what is left for later.
 
 ## The idea in one paragraph

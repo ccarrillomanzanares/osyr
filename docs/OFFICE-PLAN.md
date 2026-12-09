@@ -111,7 +111,7 @@ convert`).
 An own PDF writer on the host (stdlib, DejaVu embedded, line breaking, tables) is possible, about 8 hours, and would
 make PDF work without the box; it is question 5.
 
-**Built for Slides and Sheets (8 Dec 2026, Carlos's choice: "shows its own presentations and charts and makes PDFs
+**Built for Slides and Sheets (8 Dec 2026, the owner's choice: "shows its own presentations and charts and makes PDFs
 without LibreOffice").** Falken's library has `falken.ttf` (the image's DejaVu Sans read: widths, outlines, a subset
 for the PDF), `falken.draw` (a page as a canvas of marks, written as SVG or drawn as PNG pixel by pixel; the bar,
 line and pie charts) and `falken.pdf` (vector marks, the font subset embedded with a ToUnicode map, JPEG as it is,
@@ -278,7 +278,7 @@ content. The box hardening (4.6) is not needed, because conversion never uses th
 browser touch the same OSYR files (`falken-sync.sh`'s list, the help, the bench setup), so they are merged one after
 the other, not built at the same time in the same tree.
 
-## 7. Questions for Carlos
+## 7. Questions for the owner
 
 1. **Native format.** (a) ODF (`.odt`/`.ods`/`.odp`), with Word, Excel and PowerPoint copies on request through the
    box; (b) OOXML (`.docx`/`.xlsx`/`.pptx`) as the native files, written by hand (about 6 hours more, and Word is
@@ -293,7 +293,7 @@ the other, not built at the same time in the same tree.
    (b) also an own PDF writer on the host for documents, so PDF works offline and without the box (about 8 hours
    more); (c) LibreOffice preinstalled in a box at first start.
 
-**Decided by Carlos (7 Dec 2026):** the documents are kept in LibreOffice's format (ODF: .odt, .ods, .odp) and
+**Decided (7 Dec 2026):** the documents are kept in LibreOffice's format (ODF: .odt, .ods, .odp) and
 exported to PDF (Word, Excel and PowerPoint files are read, and written only as copies to send); three
 applications (documents, sheets, slides); the three are built at the same time. Python's `xml` module
 (`BR2_PACKAGE_PYTHON3_PYEXPAT`) is turned on in the image for them.

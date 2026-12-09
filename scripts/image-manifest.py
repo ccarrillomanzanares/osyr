@@ -18,7 +18,7 @@ Writes OUTPUT (osyr.img.xz.manifest) and OUTPUT.sig, signed with the release
 key (~/.ssh/osyr-release, or --key) in the osyr-image namespace. Machines
 verify it with /etc/osyr/update-signers. With --key - (and KEY - for --renew) nothing is
 signed: since v0.41.0 the key is not on the build server, and the manifest is signed on
-Carlos's computer (scripts/sign-release.sh).
+The owner's computer (scripts/sign-release.sh).
 """
 import argparse
 import hashlib

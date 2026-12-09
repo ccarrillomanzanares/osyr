@@ -1,6 +1,6 @@
 # The next Falken applications: Agenda, Mail, Music and Photos
 
-6 December 2026. Carlos chose the three ("agenda, correo, música y fotos") as the applications after Notes. This is the
+6 December 2026. The owner chose the three ("agenda, correo, música y fotos") as the applications after Notes. This is the
 plan; the rules every application follows are in [ARCHITECTURE.md](ARCHITECTURE.md) ("Falken applications"): the
 agent does the work, the user does not edit, the data are in standard formats the box can open, everything can be
 undone, no fixed phrases.
@@ -49,7 +49,7 @@ passes the plan's gate, C is the way: measured untrained only as its starting po
 teacher on C, the 4B learning from it), and A and B are not built. If it does not pass, the three are measured.
 
 **It did not pass** ([TRAINING-LOG.md](TRAINING-LOG.md), 6 Dec: the fine-tuned 4B learned the trained families and
-nothing carried over to new ones), and Carlos paused training until there are about twice as many kinds of task.
+nothing carried over to new ones), and the owner paused training until there are about twice as many kinds of task.
 So C is measured untrained first (Lambda, 6 Dec, against the tool per capability of today); A and B are built
 only if C loses conversations, since C is the smallest prompt and the same in every chat, the fastest on the laptop.
 
@@ -86,10 +86,10 @@ still fails in every form: notes-change (5 of 24 under A), agenda-remind (14 of 
 also failed notes-hide in every conversation (0 of 24), which the other forms pass. Logs:
 `~/lambda-run/run-ab1/` on the VPS.
 
-**A is the default (Carlos, 7 Dec).** `OSYR_APP_TOOLS` unset now means `named`; `each`, `one` and `choose` stay as
+**A is the default (7 Dec).** `OSYR_APP_TOOLS` unset now means `named`; `each`, `one` and `choose` stay as
 options. A benchmark run meant to compare with the older ones sets `OSYR_APP_TOOLS=each`.
 
-**A remote llama.cpp server gets every application's tools (8 Dec).** Carlos's chat with the VPS's 35B waited
+**A remote llama.cpp server gets every application's tools (8 Dec).** The owner's chat with the VPS's 35B waited
 150-350 s for answers of a few words right after `use_mail` opened Mail. The server's template (Qwen4, checked with
 its `/apply-template`) writes the tools first, before the system prompt and the conversation, so a changed tool list
 is the whole prompt read again (~10,000 tokens at ~35 a second). Under `named` and `choose`, a remote llama.cpp
@@ -100,7 +100,7 @@ model and the APIs that bill by the token keep the use_ tools. `OSYR_REMOTE_ALL_
 Test: `cache-*` in `tests/agent_cases.py`.
 
 **A list of tools that never changes: `fixed`, the default with a remote provider since v0.50.0 (9 Dec 2026).**
-Carlos's day with the VPS's 35B on 9 Dec: 8 whole reads of the prompt, 6 to 25 minutes each (about 104 minutes of
+The owner's day with the VPS's 35B on 9 Dec: 8 whole reads of the prompt, 6 to 25 minutes each (about 104 minutes of
 waiting), every one an application opened (a `use_` call, an application named in a message, or a hint naming
 another application's tool: `contacts.find`'s names `mail.draft`, which opened Mail). all_tools was off: a cold read
 of every tool was estimated at 2,097 s, over its 30 s. The cause, measured with the image's llama-server (b8117) and
@@ -144,7 +144,7 @@ keeps its checkpoint some 512 tokens before the end of the warm-up's prompt.
 Measured on Lambda (run ft1, 9 Dec, every wordings family and the Notes tasks): the Qwen4 70.7 % under `fixed`
 against 69.5 % under `named` (932 conversations), the 4B 55.5 % against 63.0 % (724). So since v0.50.0 the form
 follows the provider the chat starts with: `fixed` for a remote one, where it saves the long re-reads and scored as
-well (three confirmation families lost a conversation: see MILESTONE-0), `named` for the local 4B (Carlos, 9 Dec). `OSYR_APP_TOOLS` chooses any form for every provider; chat.log's
+well (three confirmation families lost a conversation: see MILESTONE-0), `named` for the local 4B (9 Dec). `OSYR_APP_TOOLS` chooses any form for every provider; chat.log's
 `start` event says which form was chosen and why. Details: `docs/MILESTONE-0.md`, "The form follows the provider".
 Tests: `fixed-*` and `trim-*` in `tests/agent_cases.py`, `fixed-*` in
 `tests/turn_cases.py`.
@@ -185,14 +185,14 @@ One application or two is decided when it is written (they share the way they fi
   `FALKEN_SIXEL=1` (foot shows sixel; no question to the terminal at each start). **Not verified yet:** pictures in a
   real foot window (only the Falken tests and the headless view have run), and whether the 4B picks the right one
   of the six tools (the families have not been run on it).
-  **Editing (8 Dec 2026, Carlos: editing by asking, no mouse editor).** Two capabilities more, `edit` and
+  **Editing (8 Dec 2026, the owner: editing by asking, no mouse editor).** Two capabilities more, `edit` and
   `compare` (see "What photo editing decided" in Falken's `reference/README.md`): crop, rotate, straighten, flip,
   light, contrast, saturation, auto-improve, black and white, sepia, blur a part, a caption, smaller for mail or
   WhatsApp, JPEG/PNG/WebP and remove the location, said in words; the copy is `<name>-edited.<ext>` beside the photo,
   made again from it each time, undo one edit at a time. Pillow does the pixels: `BR2_PACKAGE_PYTHON_PILLOW` in the
   defconfig (v0.45.0, about 2.4 MB). Faces are not found (no cropping around one, no red-eye). Every call leaves a
   line in `falken/photos.log` (docs/TRACES.md). Sixteen wordings families (`photos-edit-*`), not yet run on a model.
-- **Videos** (8 Dec 2026, Carlos approved it). "Play Casablanca", "pon la película de ayer", "forward two minutes",
+- **Videos** (8 Dec 2026, the owner approved it). "Play Casablanca", "pon la película de ayer", "forward two minutes",
   "subtitles in Spanish", "stop". Found by name (accents aside) and by the day the file arrived, in `~/Videos`,
   `~/Downloads` and USB sticks; played full screen by **mpv** (`BR2_PACKAGE_MPV`; ffmpeg had no player, only the
   libraries) driven through its IPC socket; the place of each video is remembered and playing one that was left
@@ -239,12 +239,12 @@ save, move; the model's tools `mail_recent`…), the account set up only by the 
 copy in `~/Mail`, the cleaning of what the model reads, the recipient rule, the question with the whole mail, the
 limits and undo. In OSYR: synced, its section in the help, `tests/mail_cases.py`, the chat giving the person's own
 words (`FALKEN_TYPED`), the benchmark's `setup.mail` with its checks, six wordings families and eight injection
-families (`mail-*`). **Not verified yet:** a real account (Carlos's test account with an application password),
+families (`mail-*`). **Not verified yet:** a real account (the owner's test account with an application password),
 the window of `osyr mail account` in a real session, and the families on the 4B and the Qwen4.
 
 ## Diagrams
 
-Asked by Carlos on 8 Dec 2026: diagrams as draw.io does them, made and changed by the assistant from what the person
+Asked by the owner on 8 Dec 2026: diagrams as draw.io does them, made and changed by the assistant from what the person
 says, with no mouse editor; `.drawio` files so draw.io opens and retouches them.
 
 **Status (8 Dec 2026).** Built in Falken (branch `diagrams`; see "What Diagrams decided" at the end of
@@ -263,7 +263,7 @@ through the real draw.io.
 
 ## News
 
-Asked by Carlos on 8 Dec 2026: the news (noticias, el parte) from the sources each person chooses, told as a short
+Asked by the owner on 8 Dec 2026: the news (noticias, el parte) from the sources each person chooses, told as a short
 spoken briefing, with a daily briefing at a time they set and alerts on a topic. His preferences of the same day: the
 suggested time is 07:30; a section **"Tecnología e IA"** on by default after the general news; nothing about Spain
 hard-wired (people live anywhere): the catalogue is by country or region, language and topic, and the first time a
@@ -299,7 +299,7 @@ same site meaning the same host, and the daily notice replaced under one tag and
 
 ## Weather and Maps
 
-Asked by Carlos on 8 Dec 2026. Built in Falken (branch `weather`, `apps/weather/`, `apps/maps/`) and synced into OSYR
+Asked by the owner on 8 Dec 2026. Built in Falken (branch `weather`, `apps/weather/`, `apps/maps/`) and synced into OSYR
 (branch `weather`); the details and limits of each service are in [MILESTONE-0.md](MILESTONE-0.md), "Weather and Maps",
 and what leaves the computer in [SECURITY.md](SECURITY.md) (11). Weather: Open-Meteo (geocoding and forecast), the home
 place by name, units by locale, 30-minute cache, an optional morning line in the news briefing. Maps: OpenStreetMap's
@@ -308,7 +308,7 @@ places opened in the browser. Twenty-two wordings families, not yet measured on 
 
 ## Contacts (8 Dec 2026)
 
-Carlos approved it. The people the user knows, which Mail and Agenda already needed (Mail read a `contacts.vcf` nobody
+The owner approved it. The people the user knows, which Mail and Agenda already needed (Mail read a `contacts.vcf` nobody
 wrote; the benchmark made one by hand).
 
 - **What it does.** Add (name, several emails and phones, birthday, address, notes, groups, company), find (without
@@ -335,11 +335,11 @@ Each application adds tools, so it changes what the model sees (the freeze of v0
 [TRAINING-READINESS.md](TRAINING-READINESS.md)). The pilot of 6 Dec measured what a round costs: about 11 hours of
 instances, the teacher's conversations, training and measuring together. Every application comes with its
 benchmark families and wordings, and the next round is trained on the interface as it is then, when the families
-are about twice today's 42 (Carlos, 6 Dec).
+are about twice today's 42 (6 Dec).
 
 ## Order and time
 
-Decided by Carlos on 6 Dec: in the order below (from less risk to more), and each application is published when it
+Decided on 6 Dec: in the order below (from less risk to more), and each application is published when it
 is ready and measured, without waiting for a trained model.
 
 | Step | My work | Waits |
@@ -347,6 +347,6 @@ is ready and measured, without waiting for a trained model.
 | Which tools are given (A, B or C), measured | 4–6 h | one Lambda instance, about 2 h |
 | Agenda | 5–6 h | image build and QEMU (about 1.5 h), one Lambda instance |
 | Music and Photos (with pictures in the view) | 6–8 h | the same |
-| Mail | 10–12 h | the same, and Carlos: an application password for a test account |
+| Mail | 10–12 h | the same, and the owner: an application password for a test account |
 
 The applications are measured (wordings and families) before each is published.

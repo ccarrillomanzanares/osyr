@@ -1,10 +1,10 @@
 # Training readiness — frozen interface
 
-13 November 2026, brought up to date on 24 and 29 November, 1 December and 5 December · **Frozen at v0.40.0** (decided by Carlos on 5 December 2026). Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is what the model is trained on. It describes the code of v0.40.0.
+13 November 2026, brought up to date on 24 and 29 November, 1 December and 5 December · **Frozen at v0.40.0** (decided on 5 December 2026). Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). This is what the model is trained on. It describes the code of v0.40.0.
 
 ## Verdict
 
-**The interface is frozen as of v0.40.0.** Carlos decided it on 5 December 2026, using the March rule of the plan: training goes ahead with what exists and the rest moves to the second round.
+**The interface is frozen as of v0.40.0.** The owner decided it on 5 December 2026, using the March rule of the plan: training goes ahead with what exists and the rest moves to the second round.
 
 In (built, with tests):
 
@@ -111,7 +111,7 @@ This decides how many instances can run in parallel in containers.
 | Backups | Partly: `rsync` to any folder | `rsync` |
 | Voice | Partly: recognition and speech run on files; recording does not | `pw-record` |
 
-The administration tasks of level 2 and 3 (services, logs, users, disks) are the gap that matters: they are the goal of the plan. **Decided by Carlos on 30 Nov: the real image in a VM, on a rented instance with KVM.** The mechanism is `bench/realvm.py` (design in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode"): the same family files and verifier, a VM per variant restored from a saved machine, the setup made real inside, the real `osyr-chat` driven by the same driver, the photographs taken from the real system. Run on 3 December on a rented GPU with KVM, with the 4B and the 35B, on ten families, 300 conversations per model: 4B 151 (50 %) real against 166 (55 %) on the doubles; 35B 179 (60 %) against 183 (61 %) ([TRAINING-LOG.md](TRAINING-LOG.md), 3 Dec). Families that cannot be real (wifi, Bluetooth, battery, brightness, displays) stay on the doubles, and so do the processes, disks and drives ones not yet written for the real mode. Not checked: how many of the administration families the real mode runs today (the format document says ten at the time of writing).
+The administration tasks of level 2 and 3 (services, logs, users, disks) are the gap that matters: they are the goal of the plan. **Decided on 30 Nov: the real image in a VM, on a rented instance with KVM.** The mechanism is `bench/realvm.py` (design in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode"): the same family files and verifier, a VM per variant restored from a saved machine, the setup made real inside, the real `osyr-chat` driven by the same driver, the photographs taken from the real system. Run on 3 December on a rented GPU with KVM, with the 4B and the 35B, on ten families, 300 conversations per model: 4B 151 (50 %) real against 166 (55 %) on the doubles; 35B 179 (60 %) against 183 (61 %) ([TRAINING-LOG.md](TRAINING-LOG.md), 3 Dec). Families that cannot be real (wifi, Bluetooth, battery, brightness, displays) stay on the doubles, and so do the processes, disks and drives ones not yet written for the real mode. Not checked: how many of the administration families the real mode runs today (the format document says ten at the time of writing).
 
 ## Resetting between tasks
 
@@ -120,18 +120,18 @@ One disposable session per task: the image's root read-only, a home folder in me
 ## What was missing before the freeze, and what happened to it
 
 1. Done on 30 Nov: the small model is the Qwen3.5-4B, the one that solves more tasks ([TRAINING-LOG.md](TRAINING-LOG.md)).
-2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall or the camera for now; on 5 Dec the freeze made it final for the first round. Whether the camera and the microphone work for the browser and for the programs in the box is for Carlos to try himself, with no test written; he says so if it fails. Programming, music and video and office documents are covered by installing programs in the box.
+2. Decided on 29 Nov: the agent does not handle the VPN (second round), the firewall or the camera for now; on 5 Dec the freeze made it final for the first round. Whether the camera and the microphone work for the browser and for the programs in the box is for the owner to try himself, with no test written; he says so if it fails. Programming, music and video and office documents are covered by installing programs in the box.
 3. Done on 29 Nov: the doubles cover users and permissions, external disks and USB, scheduled tasks and programs in the box, each with its assertions in the verifier and at least one family ([MILESTONE-0.md](MILESTONE-0.md)). The administration tasks run on the real image in a VM (above). The image has a cron service since 30 Nov.
 4. Done: `ask_server` is in the tools of the local model when a second model is set up. The size of the prompt with Notes and the files tools is not measured in tokens (see the table).
 5. Notes, the first Falken application, is in the image since v0.39.0, with its benchmark: 11 requests in two languages ([TRAINING-LOG.md](TRAINING-LOG.md), 4 and 5 Dec; `bench/wordings/README.md`).
 6. Not built, moved to the second round by the freeze: VPN and firewall, camera, mail, printer and scanner.
 7. Before training: the baseline of the untrained model on the frozen interface, measured again (the plan's rule), with the prompt's size in tokens.
 
-## Still to be answered by Carlos
+## Still to be answered by the owner
 
 - The ten things an ordinary user will ask most in a week, to check that each has a command. (Asked on 30 Nov; the families `bench/tasks` hold the six that came out of the first check. Not answered as a list.)
 - Whether the prompt's limit in tokens (2,100, 2,200 with a second model) stays as it is now that Notes and the files tools are part of the interface, or is widened.
-- Whether the benchmark's format and its 54 families are approved. The format document's first line still says "Draft, not approved", and a later paragraph says Carlos approved the starting list on 24 Nov.
+- Whether the benchmark's format and its 54 families are approved. The format document's first line still says "Draft, not approved", and a later paragraph says the owner approved the starting list on 24 Nov.
 
 Answered, for the record:
 

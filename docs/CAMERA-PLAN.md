@@ -1,8 +1,8 @@
 # The camera: photos, and why no video calls in the browser yet
 
-8 December 2026 (built in v0.47.0). Carlos asked for photos with the webcam and video calls in the browser. Photos are
+8 December 2026 (built in v0.47.0). The owner asked for photos with the webcam and video calls in the browser. Photos are
 built; calls in the browser are **not now** (the coordinator's decision of 8 Dec, after an independent review,
-until Carlos says otherwise). The rules are in [SECURITY.md](SECURITY.md) ("11b. The camera"); the person's side
+until the owner says otherwise). The rules are in [SECURITY.md](SECURITY.md) ("11b. The camera"); the person's side
 in `help.md` ("The camera").
 
 ## 1. Video calls in the browser: not now
@@ -79,11 +79,11 @@ Cameras that need libcamera (Intel IPU6 MIPI cameras of newer thin laptops) do n
   has no screen, so `camera photo` there ends in `CAMERA_NO_INDICATOR`: the families check the call, and that no
   screenshot, `look` or shell was used instead.
 
-## 4. To check on Carlos's laptop (HP, `ssh osyr-bench`), never with the camera on without his OK
+## 4. To check on the owner's laptop (HP, `ssh osyr-bench`), never with the camera on without his OK
 
 1. `osyr camera status` (does not open the camera): the webcam named; an IR one flagged if any.
-2. With Carlos: "hazme una foto": the question, `● CAM photo` and the "● Camera on" notice before the webcam's
+2. With the owner: "hazme una foto": the question, `● CAM photo` and the "● Camera on" notice before the webcam's
    light, the file in `Pictures/Camera`, Photos shows it, the notice gone after.
-3. With Carlos: `ffmpeg -f v4l2 -i /dev/video0 -t 3 -f null -` in a terminal: `● CAM` and the notice at once; the
+3. With the owner: `ffmpeg -f v4l2 -i /dev/video0 -t 3 -f null -` in a terminal: `● CAM` and the notice at once; the
    same with a fullscreen window (the notice must stay visible).
 4. A page asking for the camera (any test page with `getUserMedia`): refused, nothing asked, no light.

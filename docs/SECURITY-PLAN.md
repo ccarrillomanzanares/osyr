@@ -1,4 +1,4 @@
-> **Published whole on 5 Dec 2026, by Carlos's decision: the project is open source.** Everything below this note
+> **Published whole on 5 Dec 2026, by the owner's decision: the project is open source.** Everything below this note
 > is the plan as an outside review wrote it on 4 Dec 2026, byte for byte; nothing was taken out. It was written
 > against the commit `77f82a7`, and it names weaknesses that are not fixed yet.
 >
@@ -9,15 +9,15 @@
 
 # OSYR security plan — hand-off
 
-4 Dec 2026. Written for the Claude Code session that builds OSYR and Falken on the VPS, at Carlos's request. He will pass it to you himself. Updated the same night: Carlos answered the decisions (section 12, with what each answer changes), and the check-list of his separate audit was tried against the code (section 14). Five new findings came of that: three in 0.14, one in 1.9, one in F.2a; the passwordless helpers were read too and held (0.15). His answers brought three new parts: verified boot now (5.1, appendix D), servers (phase S), and confirming by voice (F.9, appendix H).
+4 Dec 2026. Written for the Claude Code session that builds OSYR and Falken on the VPS, at the owner's request. He will pass it to you himself. Updated the same night: the owner answered the decisions (section 12, with what each answer changes), and the check-list of his separate audit was tried against the code (section 14). Five new findings came of that: three in 0.14, one in 1.9, one in F.2a; the passwordless helpers were read too and held (0.15). His answers brought three new parts: verified boot now (5.1, appendix D), servers (phase S), and confirming by voice (F.9, appendix H).
 
-**Where this file lives (decision D14).** Carlos chose "public now". The reviewer had advised waiting: the file lists holes that are not fixed yet, some on the VPS (2.1, 0.8, 2.6) and some that need no skill once read (0.1, 0.14). That advice still stands for those few: fix them first, they are days of work, or publish with the "Attack" and "Evidence" parts of those tasks left out until their fix is released (D22 asks him). Publishing is yours to do, with Carlos's approval each time, as your rules say; nothing in this file is an order to publish.
+**Where this file lives (decision D14).** The owner chose "public now". The reviewer had advised waiting: the file lists holes that are not fixed yet, some on the VPS (2.1, 0.8, 2.6) and some that need no skill once read (0.1, 0.14). That advice still stands for those few: fix them first, they are days of work, or publish with the "Attack" and "Evidence" parts of those tasks left out until their fix is released (D22 asks him). Publishing is yours to do, with the owner's approval each time, as your rules say; nothing in this file is an order to publish.
 
 ## 0. How to read and use this
 
 **Where it comes from.** A read-only review from a cloud session with no access to the VPS or to any laptop. It read the public code: OSYR `main` at `77f82a7` (4 Dec, 13:28) and Falken `main` at `5ca2ef7`. It did not build or boot OSYR. So every finding is a reading of the code, to be checked on the real system before fixing: each task says how.
 
-**What was run.** Three things, none of them on OSYR: OSYR's own classifier (`shellguard.classify()` from `77f82a7`) on a list of test commands, in a scratch folder, executing none of them (appendix G); three behaviour checks of standard tools on another Linux (`git grep -O`, `sort --compress-program`, `uniq IN OUT`); and a prototype of the box proposed in 1.1, on bubblewrap 0.9.0 with a pretend home (appendix A). Later the same day: the forms named in Carlos's audit list through the same classifier (276 commands, appendix G); what a saved "always" covers (`shellguard.rule()` and `allowed_by()`, task 1.9); and a box with the layout of today's program box, on bubblewrap, to see whether a hidden folder can be replaced (F.2a).
+**What was run.** Three things, none of them on OSYR: OSYR's own classifier (`shellguard.classify()` from `77f82a7`) on a list of test commands, in a scratch folder, executing none of them (appendix G); three behaviour checks of standard tools on another Linux (`git grep -O`, `sort --compress-program`, `uniq IN OUT`); and a prototype of the box proposed in 1.1, on bubblewrap 0.9.0 with a pretend home (appendix A). Later the same day: the forms named in the owner's audit list through the same classifier (276 commands, appendix G); what a saved "always" covers (`shellguard.rule()` and `allowed_by()`, task 1.9); and a box with the layout of today's program box, on bubblewrap, to see whether a hidden folder can be replaced (F.2a).
 
 **Evidence marks.**
 - **[V]** read in the code at the commit named, by the reviewer.
@@ -30,11 +30,11 @@ Line numbers are for `77f82a7` (OSYR) and `5ca2ef7` (Falken) unless a task says 
 
 **Sizes.** S = hours, M = days, L = weeks. They are the reviewer's guesses.
 
-**Working rules that apply** (you already have them; listed so the plan does not fight them): English in the repositories; every change comes with its test; nothing is published without Carlos's approval; what the model sees on training day is what it learns, so changes to commands, questions and result codes go in before the first big round; decisions are asked of Carlos as multiple-choice questions with the recommendation first (section 12 has them ready).
+**Working rules that apply** (you already have them; listed so the plan does not fight them): English in the repositories; every change comes with its test; nothing is published without the owner's approval; what the model sees on training day is what it learns, so changes to commands, questions and result codes go in before the first big round; decisions are asked of the owner as multiple-choice questions with the recommendation first (section 12 has them ready).
 
-**How to work on a finding** (Carlos's audit rules, adopted here). Reproduce it in a QEMU machine built from the tree, from a snapshot; never on the host, on a laptop in daily use, or against the live `ccmai.org` (run `scripts/diag-server.py` and the pairing endpoint locally). Then fix it, add the case under `tests/`, run `tests/run.py`. No finding is closed without a test. Section 14 says how this plan and the audit fit.
+**How to work on a finding** (the owner's audit rules, adopted here). Reproduce it in a QEMU machine built from the tree, from a snapshot; never on the host, on a laptop in daily use, or against the live `ccmai.org` (run `scripts/diag-server.py` and the pairing endpoint locally). Then fix it, add the case under `tests/`, run `tests/run.py`. No finding is closed without a test. Section 14 says how this plan and the audit fit.
 
-**What this plan is not.** It is not a list of orders from Carlos. He asked for a plan; the order of work and each decision in section 12 are his. Where a task touches a decision already recorded in `docs/TRAINING-PLAN.md`, it says so.
+**What this plan is not.** It is not a list of orders from the owner. He asked for a plan; the order of work and each decision in section 12 are his. Where a task touches a decision already recorded in `docs/TRAINING-PLAN.md`, it says so.
 
 ## 1. What OSYR protects, and from whom
 
@@ -54,9 +54,9 @@ Line numbers are for `77f82a7` (OSYR) and `5ca2ef7` (Falken) unless a task says 
 
 **Where the line is for A2.** A program in a box is the attacker this plan confines. A process of the user outside every box has what the person has: it can read the settings and write the permissions file and the start-up files. The plan does not pretend otherwise. Its answer is that nothing foreign runs outside a box (1.1, F.1, 4.6), that such a process still cannot become administrator (0.1, 0.4, 0.15), and that it cannot erase the system's log (1.7).
 
-**Decided by Carlos (section 12).** Both sides of A3 are in scope now: theft, and "changed and given back" (D1: phase 5 is no longer for later). Servers are in scope after the first training round (D3: phase S).
+**Decided (section 12).** Both sides of A3 are in scope now: theft, and "changed and given back" (D1: phase 5 is no longer for later). Servers are in scope after the first training round (D3: phase S).
 
-**Out of scope.** An attacker with administrator rights already on the running system; hardware implants; several mutually distrusting users on one machine; and denial of service (Carlos's audit rule), with two exceptions that are about integrity: an attacker who can keep updates from arriving (2.2), and filling the disk of the machine that builds (2.6).
+**Out of scope.** An attacker with administrator rights already on the running system; hardware implants; several mutually distrusting users on one machine; and denial of service (the owner's audit rule), with two exceptions that are about integrity: an attacker who can keep updates from arriving (2.2), and filling the disk of the machine that builds (2.6).
 
 ## 2. The rules (what "secure" means in OSYR)
 
@@ -95,10 +95,10 @@ Each task below serves one of these. They would also be the core of a public `SE
 | Now, days | Phase 0 (urgent fixes) and F.2a, F.3, F.4 | Small, no design decisions, and Falken is being wired in right now |
 | Before the first big training round (D4) | Phase 1 (confine the assistant) and F.1, F.5; and the wording of whatever else the model sees: the `sudo` setting (0.4), the voice confirmations (F.9), the update commands and messages under verified boot (5.1) | They change what the model sees: new questions, a few fixed hints, and commands that now fail for a reason it must understand |
 | In parallel, does not touch the model | Phase 2 (VPS and signing) | The widest damage if it goes wrong: every installed OSYR |
-| Now, alongside (D1) | Phase 5.1, 5.2, 5.4 (verified boot, TPM, closed kernel), and 3.1 the whole way | Carlos chose "both now" and accepted that the round moves. Only what the model sees of it has to be final before the round; the rest (the signing chain, enrolment on real machines) can go on while the round is prepared and runs, if he prefers not to wait for all of it |
+| Now, alongside (D1) | Phase 5.1, 5.2, 5.4 (verified boot, TPM, closed kernel), and 3.1 the whole way | the owner chose "both now" and accepted that the round moves. Only what the model sees of it has to be final before the round; the rest (the signing chain, enrolment on real machines) can go on while the round is prepared and runs, if he prefers not to wait for all of it |
 | Before 1.0 | The rest of phase 3 (stolen laptop), phase 4 (running system) | |
 | After the first round | Phase S (servers, D3); 5.3 (hardware key, D2); the linked device of F.9 beyond its first step | New commands for the model: they go into a later round, with the applications that will exist by then |
-| Always | Phase 6 (process); Carlos's audit beside it (section 14) | |
+| Always | Phase 6 (process); the owner's audit beside it (section 14) | |
 
 Dependencies worth knowing before starting:
 
@@ -208,7 +208,7 @@ A second effect of the shared terminal: a command can open `/dev/tty` and write 
 
 **Evidence.** As quoted. The four files in the overlay's `etc/sudoers.d/` hold no `Defaults` line [V], so everything comes from the sudo package: five minutes and one ticket per terminal are sudo's built-in values, and its own `/etc/sudoers` sets `secure_path` (read in the sources on 4 Dec, see 0.15) [?: `sudo -V` as root on the image prints all of them].
 
-**Decided (D7).** Carlos wants this to be a setting that is easy to change, not a fixed rule. In his words (translated): "I would like to be able to configure it, as an option that is easy to set".
+**Decided (D7).** The owner wants this to be a setting that is easy to change, not a fixed rule. In his words (translated): "I would like to be able to configure it, as an option that is easy to set".
 
 **Do.**
 1. Commands that are not administrator commands start in a new session with no controlling terminal (`start_new_session=True`, drop the `setpgid`; kill the session's process group on timeout). `sudo -n` then finds no ticket and `/dev/tty` cannot be opened. This part is not a setting: with no value of it can a command that was not approved as administrator use the password.
@@ -221,7 +221,7 @@ A second effect of the shared terminal: a command can open `/dev/tty` and write 
 
    Where it lives: a file of root's (for example `/etc/osyr/security.conf`), changed by an `osyr` command the person gives. Changing it asks for the password every time, whatever its value (`sudo -k` first), and is on the list of 1.9 (no "always"). The assistant can explain the setting; it cannot change it without that question.
 
-   Not asked of Carlos: which value ships (D16). The reviewer wrote `always`, the safest; it is one word to change.
+   Not asked of the owner: which value ships (D16). The reviewer wrote `always`, the safest; it is one word to change.
 3. `etc/sudoers.d/00-osyr-defaults`: `Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"`, `Defaults env_reset`, `Defaults use_pty`, `Defaults timestamp_type=tty`, and call sudo by full path (`/usr/bin/sudo`) from OSYR's own code.
 
 **Test.** With `always`: right after an administrator command, a script run through the shell tool that calls `sudo -n true` exits non-zero. With every value: the same script fails when the command before it was not an administrator command (point 1); `sudo -n true` typed by the person in their own terminal is unaffected; changing the setting from the chat asks for the password even one second after another administrator command.
@@ -338,7 +338,7 @@ And writing it needs no question today [R]: `uniq ~/Downloads/a ~/.inputrc` and 
 
 **Do.** Read the number without running the file: `LOCK_MINUTES=$(sed -n 's/^LOCK_MINUTES=\([0-9]\{1,3\}\)$/\1/p' "$CONF" | tail -1)`.
 
-### 0.14 Three forms the classifier misreads · S · R1 · [R] (4 Dec, from Carlos's audit list)
+### 0.14 Three forms the classifier misreads · S · R1 · [R] (4 Dec, from the owner's audit list)
 
 **Problem.** Run through `shellguard.classify()` at `77f82a7`; nothing was executed. Appendix G has the whole run.
 
@@ -359,7 +359,7 @@ In 1 to 3 the list of files read comes back empty or wrong, so with a remote pro
 
 **After 1.1** the read box holds no HIDDEN place, so 2 and 3 show nothing, and what follows a line break in a command that "passes" fails in a read-only home. Fix them now all the same: the classifier still chooses the lane, and the fixes are small.
 
-### 0.15 The passwordless administrator helpers · S · R9 · [V] (4 Dec, from Carlos's audit list)
+### 0.15 The passwordless administrator helpers · S · R9 · [V] (4 Dec, from the owner's audit list)
 
 Three rules in `etc/sudoers.d/` need no password. Read whole at `77f82a7`. **Result: no way in was found.** One check on the image is left, and three small things to tidy.
 
@@ -595,7 +595,7 @@ Read by the reviewer: public Falken at `5ca2ef7` (`host.py`, `app.py`, `mcp.py` 
 
 **Do.** In the image, applications come from `/usr/lib/falken/apps` only: they arrive signed. `~/.local/share/falken/apps` is not read until third-party applications exist as a feature; when they do: installed by a command the person gives, always in the strict box of F.1, and their texts (`instructions`, `hint`, `say`) are outside content (F.5), never part of the tool description. The test switches (`FALKEN_APPS`, `FALKEN_AUDIT`, `FALKEN_STATE`, `NOTES_DIR`; [S] `FALKEN_VIEW_CMD`, `OSYR_FALKEN`, `FALKEN_REQUEST`) are ignored unless a marker file of the image, absent in releases, turns them on.
 
-**Decision D9.** Carlos gave no choice. His point: Falken is his own idea, only the notepad exists, more applications come little by little, and ordinary programs have to keep working meanwhile. Nothing in this task touches ordinary programs: they are installed and run through the program box as today (4.6). So the recommended answer is taken until he says otherwise: applications come from the image only. It costs nothing today, because Notes ships in the image, and it closes the planted manifest.
+**Decision D9.** The owner gave no choice. His point: Falken is his own idea, only the notepad exists, more applications come little by little, and ordinary programs have to keep working meanwhile. Nothing in this task touches ordinary programs: they are installed and run through the program box as today (4.6). So the recommended answer is taken until he says otherwise: applications come from the image only. It costs nothing today, because Notes ships in the image, and it closes the planted manifest.
 
 **Test.** A manifest planted in the home does not show up in the list of applications. With `FALKEN_APPS=/tmp/x` set, the list does not change.
 
@@ -638,11 +638,11 @@ Task 4.6 closes them. The minimum of 4.6 should be in before the box is recommen
 
 `docs/ARCHITECTURE.md:190-212` lets a view be answered with keyboard, mouse or voice. The microphone also hears a video, a call or a web page saying "yes, confirm". Questions are keyboard-only today (`osyr-chat:749-774`), so this is a rule to write down before voice answers are built.
 
-**Decided (D10).** Carlos wants the voice to be able to confirm `delete`, `send` and `spend`, in at least two ways. In his words (translated): "at least two options: if there is a network, linking with a device; if there is none, reading a code". The reviewer had recommended "a key only"; the ways below keep what that rule was for: a sound that is played cannot say "yes".
+**Decided (D10).** The owner wants the voice to be able to confirm `delete`, `send` and `spend`, in at least two ways. In his words (translated): "at least two options: if there is a network, linking with a device; if there is none, reading a code". The reviewer had recommended "a key only"; the ways below keep what that rule was for: a sound that is played cannot say "yes".
 
 - **A key press** always works.
 - **A code read aloud** (no network needed). The question shows three digits, made by the chat's code for that one question; the person reads them out. Appendix H has the rules that make it worth something: the digits are on the screen only, never spoken by OSYR, never in the log or in what the model reads; the laptop's own speakers are muted while it listens; one try.
-- **A linked device** (the person's phone). The "yes" is given on the phone and checked by the laptop against what it stored when the device was linked. First step, which needs no network and nothing new on a server: the six digits of an authenticator application, read out. Second step, with a network: a tap on a page, through the relay. Appendix H; D18 asks Carlos whether that order suits him.
+- **A linked device** (the person's phone). The "yes" is given on the phone and checked by the laptop against what it stored when the device was linked. First step, which needs no network and nothing new on a server: the six digits of an authenticator application, read out. Second step, with a network: a tap on a page, through the relay. Appendix H; D18 asks the owner whether that order suits him.
 
 The voice alone still chooses, dictates, and answers what can be undone.
 
@@ -670,9 +670,9 @@ The widest damage: one false signed update reaches every installed OSYR. Nothing
 
 **Problem.** The key is a file, `~/.ssh/osyr-release`, on the build VPS (`scripts/release.sh:9`; the comment in `etc/osyr/update-signers` says so too). The same key signs the version tags (`release.sh:20`, namespace `git`) and the image manifests (`scripts/image-manifest.py:211`, namespace `osyr-image`). No script uses a passphrase, an agent or a hardware key for it: whoever can read that file can sign for every laptop. On the same machine: the GitHub credentials in clear (`~/.git-credentials`, `scripts/publish.sh:103-109`), the download site (`publish.sh:30`), and services open to the Internet (the diagnostics receiver, the pairing page, the web demo, which `publish.sh` installs there).
 
-**Decided (D5).** The key goes to Carlos's laptop, as a file on its disk with a passphrase. He was offered a hardware key and a separate USB stick, and chose this.
+**Decided (D5).** The key goes to the owner's laptop, as a file on its disk with a passphrase. He was offered a hardware key and a separate USB stick, and chose this.
 
-**Do.** The VPS builds; Carlos signs on his laptop. A **new** key is made on the laptop (`ssh-keygen -t ed25519 -a 100`, a long passphrase). The present one has lived as a file on a machine with open services and has to be treated as possibly copied, so it is replaced, not moved: the bridge release of appendix C. Split `image-manifest.py` in two steps, "write" and "sign", so the VPS produces the manifest and receives only the `.sig`. One key per namespace costs nothing and halves what one theft gives. The GitHub token leaves the VPS with it: Carlos pushes the signed tag from the laptop (2.4). Appendix C has the steps, how the file is kept on the laptop, and the change of key that does not break installed systems.
+**Do.** The VPS builds; the owner signs on his laptop. A **new** key is made on the laptop (`ssh-keygen -t ed25519 -a 100`, a long passphrase). The present one has lived as a file on a machine with open services and has to be treated as possibly copied, so it is replaced, not moved: the bridge release of appendix C. Split `image-manifest.py` in two steps, "write" and "sign", so the VPS produces the manifest and receives only the `.sig`. One key per namespace costs nothing and halves what one theft gives. The GitHub token leaves the VPS with it: the owner pushes the signed tag from the laptop (2.4). Appendix C has the steps, how the file is kept on the laptop, and the change of key that does not break installed systems.
 
 **Test.** On the VPS, `ls ~/.ssh/osyr-release` finds nothing and nothing in `~/.git-credentials` can push a tag; a release still verifies on a laptop with `osyr update check`.
 
@@ -708,11 +708,11 @@ brings the stolen key back (written down).
 
 `scripts/publish.sh` checks a good deal before publishing (clean tree at build time, changelog entry, signed tag, commit on `main`, archive test, manifest signature). Gaps: `FORCE=1` skips the clean-tree check and still tags and signs (`publish.sh:72`); the push comes before the manifest is built (`:109` against `:194`); files ignored by git (`models/`, `local/`) never count as "dirty" although `post-build.sh` copies them into the image (2.9).
 
-**Do.** `FORCE=1` never signs. Build and verify the manifest before the push. On GitHub: second factor with a hardware key; a token limited to this repository, or none on the VPS at all if Carlos pushes the signed tag himself (2.1); `main` and `v*` tags protected against force-push and deletion.
+**Do.** `FORCE=1` never signs. Build and verify the manifest before the push. On GitHub: second factor with a hardware key; a token limited to this repository, or none on the VPS at all if the owner pushes the signed tag himself (2.1); `main` and `v*` tags protected against force-push and deletion.
 
 ### 2.5 The "try" demo · M · decision D6 (answered: it stays on the VPS once the key is gone) · [V at `77f82a7`, read on 4 Dec]
 
-**8 Dec 2026: closed by removal.** Carlos decided to remove the demo: its service, page, installer and accounts are gone from the repository and the VPS, with no copy kept. What follows is the history; the session and its filter stay as the benchmark's.
+**8 Dec 2026: closed by removal.** The owner decided to remove the demo: its service, page, installer and accounts are gone from the repository and the VPS, with no copy kept. What follows is the history; the session and its filter stay as the benchmark's.
 
 **Problem.** Visitors run real programs on the machine that signs. The isolation is good: bubblewrap with every namespace unshared, nested user namespaces off, an empty environment, a read-only system, small temporary folders, the diagnostics token covered, and limits on memory, tasks and CPU through `systemd-run` (`sandbox/session:109-131, 160-163`). Its system-call filter is a list of forbidden calls with "allow" as the last line (`sandbox/seccomp.py:19-33, 80`): everything the list does not name is open, so one kernel hole behind any other call reaches the account, and today the key.
 
@@ -724,7 +724,7 @@ brings the stolen key back (written down).
 
 **Problem.** The upload token ships inside every image (`board/osyr/permissions.txt:11`: `/etc/osyr/diag.token`), so anyone can upload. `MAX_UPLOAD` is 64 MB and `MAX_TOTAL` 2 GB (`scripts/diag-server.py:26-27`): 32 uploads fill it, and nothing expires. The client's address is taken from the last element of `X-Forwarded-For` (`:108`), which is right only behind exactly one proxy.
 
-And `scripts/bench-setup.sh` (around 66-70) sends a machine's SSH public key through this channel and waits for the server to accept it. An anonymous upload must never end in `authorized_keys` without Carlos confirming by another way.
+And `scripts/bench-setup.sh` (around 66-70) sends a machine's SSH public key through this channel and waits for the server to accept it. An anonymous upload must never end in `authorized_keys` without the owner confirming by another way.
 
 **Do.** Uploads expire; a limit per real address; reports are opened as an account that can neither sign nor publish, and are outside content if an assistant reads them (1.2). For test machines: the key's fingerprint is read out by the person at the machine and compared before it is accepted.
 
@@ -757,7 +757,7 @@ Related [A, checked]: `osyr ai add --insecure` turns certificate checks off for 
 - Models: only the default quantization has a recorded hash (`scripts/download-model.sh:29`), files already present are never checked again, and `board/osyr/post-build.sh:36` copies every `models/*.gguf` into the image. A checked-in `models.sha256`, verified in `post-build.sh` on what is actually copied.
 - The program box pulls `docker.io/library/debian:stable` by tag (`lib/box.py:36`). Pin a digest per OSYR version.
 - All 13 of OSYR's own packages have hashes for their sources: good. Two are prebuilt binaries (`sherpa-onnx`, `sof-bin`): write down where they come from.
-- The demo's page ships third-party scripts in `web/try/vendor` (`xterm.js`, `addon-fit.js`; Carlos's audit list): record their versions and hashes, and check them when publishing. [?]: seen, not read. (8 Dec 2026: gone with the demo.)
+- The demo's page ships third-party scripts in `web/try/vendor` (`xterm.js`, `addon-fit.js`; the owner's audit list): record their versions and hashes, and check them when publishing. [?]: seen, not read. (8 Dec 2026: gone with the demo.)
 
 ### 2.10 Test switches that work in production · S · R9 · [A, checked]
 
@@ -876,7 +876,7 @@ Also `usr/lib/osyr/osyr-automount` runs as root through a `NOPASSWD` rule (`etc/
 
 ### 4.5 Radio and firewall details · S · [A] [V]
 
-Bluetooth starts at every boot (`board/osyr/post-build.sh:140`): off until used (`AutoEnable=false`). `etc/iwd/main.conf` sets no `AddressRandomization`: use `network`. The firewall accepts every ICMP type and has no output chain (`etc/nftables.conf`, read by the reviewer): limit ICMP to what is needed, with a rate. Confirm the closed firewall from outside, with a scan from a second virtual machine over IPv4 and IPv6 (Carlos's audit list).
+Bluetooth starts at every boot (`board/osyr/post-build.sh:140`): off until used (`AutoEnable=false`). `etc/iwd/main.conf` sets no `AddressRandomization`: use `network`. The firewall accepts every ICMP type and has no output chain (`etc/nftables.conf`, read by the reviewer): limit ICMP to what is needed, with a rate. Confirm the closed firewall from outside, with a scan from a second virtual machine over IPv4 and IPv6 (the owner's audit list).
 
 ### 4.6 The program box · M–L · R3 R4 R5 · [V] [R] · decision D13 (answered: the box has its own settings)
 
@@ -911,7 +911,7 @@ The kernel has it and there are no profiles. Decide between profiles for the bro
 
 ## 11. Phase 5 — Verified boot (now: decision D1) and a hardware key (D2); phase 6 — process
 
-Carlos answered "both now" to D1: OSYR must also resist a laptop that is taken for ten minutes, changed and given back, and he accepted that the first big round moves. What the model sees of this phase (the update commands and their messages, one status command) has to be final before the round; the rest can go on beside it (section 3).
+The owner answered "both now" to D1: OSYR must also resist a laptop that is taken for ten minutes, changed and given back, and he accepted that the first big round moves. What the model sees of this phase (the update commands and their messages, one status command) has to be final before the round; the rest can go on beside it (section 3).
 
 ### 5.1 Verified boot · L · R7 · decision D1 (answered) · appendix D · a design: nothing of it was run
 
@@ -941,7 +941,7 @@ Carlos answered "both now" to D1: OSYR must also resist a laptop that is taken f
 **One system layout, two ways to start it.** BIOS machines keep GRUB, which reads the same kernel and initramfs as loose files on the ESP, with the same command line in `grub.cfg`. The slots, the encrypted volume and the updater are the same on both kinds of machine; only the last step before the kernel differs.
 
 **What it does not cover.** Print it per machine in a new `osyr security status`: firmware kind, Secure Boot and whose keys, TPM, what unlocks the disk, whether the system is verified, lockdown. The model reads it to answer "is this laptop protected?".
-- **BIOS machines.** There is no Secure Boot there, and whatever starts the kernel can be replaced. They get steps 1, 2 and 4: everything personal encrypted, and a system that cannot be changed while it runs. Against "changed and given back" that is no protection, and OSYR says so on those machines. [?]: which of Carlos's laptops are UEFI with TPM 2.0 (`ls /sys/firmware/efi`; `cat /sys/class/tpm/tpm0/tpm_version_major`).
+- **BIOS machines.** There is no Secure Boot there, and whatever starts the kernel can be replaced. They get steps 1, 2 and 4: everything personal encrypted, and a system that cannot be changed while it runs. Against "changed and given back" that is no protection, and OSYR says so on those machines. [?]: which of the owner's laptops are UEFI with TPM 2.0 (`ls /sys/firmware/efi`; `cat /sys/class/tpm/tpm0/tpm_version_major`).
 - **UEFI without TPM 2.0.** Secure Boot alone. Whoever can enter the firmware menus can switch it off, and nothing tells the person. The firmware password is then the only wall.
 - **An old signed version.** An older boot file with its older system still starts: Secure Boot knows no dates. The answers are 2.2 for what gets installed, and the firmware's list of forbidden signatures for a version known to be bad.
 - **A false screen.** Someone who replaces the whole chain can show a screen that asks for the PIN and looks the same. The TPM gives that system nothing, so he needs the real machine again, with the PIN he saw. `tpm2-totp` (in Buildroot) lets the person check the machine before typing; later.
@@ -973,7 +973,7 @@ For the disk, for `sudo` by touch (a program cannot touch a key), and for the re
 
 ### 6.1 `SECURITY.md` and the threat model · S
 
-Sections 1 and 2 of this plan, shortened: what OSYR protects, what it does not, a private address to report holes, and the fingerprints of the signing keys, so that a person can check them by another way (Carlos's audit list asks for the same file). When a finding becomes public is D22.
+Sections 1 and 2 of this plan, shortened: what OSYR protects, what it does not, a private address to report holes, and the fingerprints of the signing keys, so that a person can check them by another way (the owner's audit list asks for the same file). When a finding becomes public is D22.
 
 ### 6.2 Every task arrives with its test · always
 
@@ -993,13 +993,13 @@ A new tool or `osyr` command gets, in the same change: its row in the outside-co
 
 ### 6.6 An outside review before 1.0 · M
 
-Carlos's audit (section 14) is a first pass, run by another session with the code in front of it. It does not stand in for a reviewer who did not build the system: before 1.0, someone from outside reads phases 1, F and 2 and tries the boxes.
+The owner's audit (section 14) is a first pass, run by another session with the code in front of it. It does not stand in for a reviewer who did not build the system: before 1.0, someone from outside reads phases 1, F and 2 and tries the boxes.
 
 ---
 
 ## 11b. Phase S — OSYR on a server (after the first training round; decision D3)
 
-Carlos answered "servers too" to D3, and "after the first training round" to when. Nothing here was read in the code as a server: OSYR is a laptop system today. This phase says what is different on a server, so that nothing built now has to be undone, and gives the tasks in the order they would be done. It needs its own decisions first (D17, D19, D20, D21 in section 12).
+The owner answered "servers too" to D3, and "after the first training round" to when. Nothing here was read in the code as a server: OSYR is a laptop system today. This phase says what is different on a server, so that nothing built now has to be undone, and gives the tasks in the order they would be done. It needs its own decisions first (D17, D19, D20, D21 in section 12).
 
 **What is different on a server.**
 - **Nobody is at the keyboard.** R4 says a "yes" comes only from the person. On a server the person is far away, or asleep.
@@ -1227,12 +1227,12 @@ What these print can carry text someone else chose (network names, device names,
 
 ## Appendix C — Keeping the signing key
 
-**The aim.** The VPS builds. Carlos signs, on his laptop, with a key that has never been on a machine that faces the Internet.
+**The aim.** The VPS builds. The owner signs, on his laptop, with a key that has never been on a machine that faces the Internet.
 
 **Decided (D5).** The key is a file on the laptop's disk, protected by a passphrase. A hardware key and a separate USB stick were offered; this is his choice. It is far better than today, and weaker than a hardware key in one way: a program that runs in the same account while the passphrase is typed can copy the file and the passphrase, and a hardware key never gives its key out. The rules below make that program unlikely. If a hardware key arrives later (D2, 5.3), the release key moves to it with one more bridge release.
 
 **Keeping the file on the laptop.**
-- **Its own account.** The key lives in the home of a second account made only for signing (say `release`): the file 0600, the folder 0700. The account where the assistant, the browser and the program box run cannot read it and cannot watch its keyboard. Carlos signs from a text console (Ctrl+Alt+F2), logged in as that account, not from the desktop session. This one rule is worth more than the others together: it puts the key outside everything that phases 0, 1 and 4 are still fixing. [?]: a console on tty2 and `adduser` exist on the image.
+- **Its own account.** The key lives in the home of a second account made only for signing (say `release`): the file 0600, the folder 0700. The account where the assistant, the browser and the program box run cannot read it and cannot watch its keyboard. The owner signs from a text console (Ctrl+Alt+F2), logged in as that account, not from the desktop session. This one rule is worth more than the others together: it puts the key outside everything that phases 0, 1 and 4 are still fixing. [?]: a console on tty2 and `adduser` exist on the image.
 - **A new key**, made there: `ssh-keygen -t ed25519 -a 100 -C "OSYR release 2026-12"`. The `-a 100` makes every guess of the passphrase slow for someone who copied the file.
 - **A passphrase of five or six random words**, typed at each signing. Never stored, never in an agent that keeps keys open, never used anywhere else.
 - **An encrypted disk** (it is, when the laptop was installed with encryption; after 5.1 the TPM and the PIN stand in front as well).
@@ -1242,12 +1242,12 @@ What these print can carry text someone else chose (network names, device names,
 
 **A release, step by step.**
 1. VPS: build the image; write the manifest, unsigned; print the manifest's sha256 and the commit.
-2. Laptop, signing account: fetch the commit; check that it is the one Carlos means to release; sign the tag (`git tag -s` with `gpg.format=ssh`); push it with a GitHub credential limited to these repositories (2.4).
+2. Laptop, signing account: fetch the commit; check that it is the one the owner means to release; sign the tag (`git tag -s` with `gpg.format=ssh`); push it with a GitHub credential limited to these repositories (2.4).
 3. Laptop: fetch the manifest (a small text file); check that its `COMMIT` is the tag just signed and that its sha256 is the one the VPS printed; sign it (`ssh-keygen -Y sign -n osyr-image`); upload the `.sig`.
 4. With verified boot (5.1): in the same sitting, sign the root hash of the system image (a few bytes; `openssl smime -sign`, and `openssl` is in the image [V]); and, in the releases where the kernel or the initramfs changed, fetch the boot files (tens of MB), check their hashes against the manifest, sign them and upload them. The key for both is a second file with its certificate, kept in the same way, with its own passphrase.
 5. VPS: verify every signature as a laptop would, then publish.
 
-**What this buys and what it does not.** An intruder on the VPS can no longer sign whenever he likes, unseen. He can still try to slip a bad image into the next release Carlos signs: Carlos signs a hash and does not see what is inside. Closing that needs a second build elsewhere that gives the same hash (reproducible builds), a project of its own; Buildroot has `BR2_REPRODUCIBLE` and the configuration does not set it [V]. Until then the VPS must be kept clean too (0.8, 2.5, 2.6).
+**What this buys and what it does not.** An intruder on the VPS can no longer sign whenever he likes, unseen. He can still try to slip a bad image into the next release the owner signs: the owner signs a hash and does not see what is inside. Closing that needs a second build elsewhere that gives the same hash (reproducible builds), a project of its own; Buildroot has `BR2_REPRODUCIBLE` and the configuration does not set it [V]. Until then the VPS must be kept clean too (0.8, 2.5, 2.6).
 
 **Changing the key without stranding installed systems (the bridge release).** The present key has been a file on a machine with services open to the Internet. Nobody can show that it was not copied, so it is replaced, not moved.
 1. Fix 2.2 first: a locally changed `update-signers` must not block the new one.
@@ -1260,7 +1260,7 @@ If the old key is known to be stolen, step 2 cannot be trusted: people download 
 
 ## Appendix D — Disk and boot
 
-**What verified boot adds.** Today someone with the laptop for ten minutes can change the unencrypted system so that it records the passphrase next time. Disk encryption does not stop that; a verified boot chain does. Carlos asked for it now (D1). The steps are in 5.1; this appendix is about the disk and about the one real conflict.
+**What verified boot adds.** Today someone with the laptop for ten minutes can change the unencrypted system so that it records the passphrase next time. Disk encryption does not stop that; a verified boot chain does. The owner asked for it now (D1). The steps are in 5.1; this appendix is about the disk and about the one real conflict.
 
 **The disk after 5.1.** The same four partitions, so the MBR layout still does:
 1. ESP: systemd-boot, `osyr-a.efi`, `osyr-b.efi`; and, for BIOS machines, GRUB with the kernel and initramfs as loose files.
@@ -1273,13 +1273,13 @@ If the old key is known to be stolen, step 2 cannot be trusted: people download 
 - **(b) Verify file by file.** Each file kept as an object with fs-verity, and the root a small signed index over them (composefs). It keeps the small download and verifies everything. Newer ground: the kernel side is there (`EROFS_FS`, `OVERLAY_FS`, `FS_VERITY` built in [V]); the tools are not in Buildroot [V].
 - **(c) Build on the laptop, and let the signed hash judge.** Keep the file-by-file download as it is. From the verified files the laptop builds the read-only image itself, computes its dm-verity root hash and compares it with the one in the signed manifest. Equal: the slot is good, and it is bit for bit the published image. Different: throw it away and take way (a). Safety does not rest on the laptop's build being right: the signed hash is the only judge.
 
-**Recommended: (c), built on top of (a).** D15 asks Carlos. (a) comes first in any case: it is the fall-back of (c), and it is how the chain of 5.1 gets tested. (c) keeps what the 30 Nov design was made for, and the design already has the right shape: it too falls back to the whole image on any failed check.
+**Recommended: (c), built on top of (a).** D15 asks the owner. (a) comes first in any case: it is the fall-back of (c), and it is how the chain of 5.1 gets tested. (c) keeps what the 30 Nov design was made for, and the design already has the right shape: it too falls back to the whole image on any failed check.
 
 What (c) needs:
 - **An image that comes out the same on two machines:** the same files in the same order, fixed times, a fixed UUID, the same tool. The list of files is already signed and ordered. `mkfs.erofs` has options for the times and the UUID, and can write an image from a stream, with no second copy of the files on disk (`--tar=f`) [?: build one tree twice, on the VPS and in QEMU, and compare the hashes, before anything else]. Use the `mkfs.erofs` of the *new* version, taken from the files just verified, so that a newer tool on the build machine cannot leave old laptops unable to match.
 - **State out of the system first** (5.1 step 1): while the root holds machine state, no two roots can match.
 - **The models out of the system image.** They are 3.6 GB that no small update should rebuild, and today the laptop copies its own into every new root and reads them again (`docs/MILESTONE-0.md:492`). Keep them on the encrypted volume, each one protected by fs-verity, with its digest listed inside the system image and checked by `osyr-llama` before it loads one [?: ext4 needs its `verity` feature on that volume; the digest is not the file's sha256, so the build has to compute it]. A changed model is a changed assistant, so they are verified; they are public files, so they need no secrecy.
-- **The manifest gains** the image's size, the dm-verity root hash and salt, and the hash of each boot file; the signature of the root hash is published beside it. All of it is made in the sitting that 2.1 moves to Carlos's laptop. A release that changes one script is then: the list of files, the objects that changed, and a new signature of a few hundred bytes. The boot file is fetched only when it changed.
+- **The manifest gains** the image's size, the dm-verity root hash and salt, and the hash of each boot file; the signature of the root hash is published beside it. All of it is made in the sitting that 2.1 moves to the owner's laptop. A release that changes one script is then: the list of files, the objects that changed, and a new signature of a few hundred bytes. The boot file is fetched only when it changed.
 
 **What changes for the person.** Every update, even of one script, ends in a restart. The quick code update stays for test machines that are not verified. In the VM on 1 Dec the file-by-file update took about as long as the whole-image one, because copying and reading again 7 GB is what takes the time, not the download (`docs/MILESTONE-0.md`, the note on that test): with the models out of the image, both get shorter.
 
@@ -1368,7 +1368,7 @@ command substitution, backticks, `<( )`, here-documents · `curl` · `wget` · `
 
 Checked on another Linux (git 2.43, coreutils 9.4): `git grep -O'<command>' pattern` runs the command; `sort -S 64K --compress-program=PROG bigfile` runs PROG; `uniq IN OUT` overwrites OUT.
 
-### Second run, 4 Dec (late): the forms of Carlos's audit list
+### Second run, 4 Dec (late): the forms of the owner's audit list
 
 276 commands, the same way: `shellguard.classify()` at `77f82a7`, a scratch home with a pretend key in `~/.ssh/id_test` and a link `~/Documents/s` to `~/.ssh`; nothing was executed. 187 ask, 52 are blocked, 37 pass. `<NL>` is a line break.
 
@@ -1427,7 +1427,7 @@ Every question is answered in one place today, by the keyboard (`osyr-chat:757-7
 
 ---
 
-## 12. Decisions for Carlos
+## 12. Decisions for the owner
 
 ### Answered on 4 Dec 2026
 
@@ -1440,7 +1440,7 @@ He answered through a form, one question at a time, with the recommended answer 
 | D3 | Which machines? | **Servers too**; asked when: **after the first training round** | New phase S and attacker A7. Nothing to build now; five cheap habits in phase S so that nothing has to be undone |
 | D4 | The changes the model sees: when? | **Before the first big round** | Phase 1, F.1, F.5, and the wording of 0.4, F.9 and 5.1, before the round |
 | D5 | Where does the signing key live? | **On his laptop**; asked where exactly: **on the laptop's disk** | Not the recommended answer (a hardware key). 2.1 and appendix C: a new key, in an account of its own, with a passphrase; a spare on paper; the old key withdrawn |
-| D6 | The web demo? | **It stays on the VPS**, once the key is gone; 8 Dec 2026: **removed** by Carlos's decision | 2.5 |
+| D6 | The web demo? | **It stays on the VPS**, once the key is gone; 8 Dec 2026: **removed** by the owner's decision | 2.5 |
 | D7 | Does `sudo` remember the password? | "I would like to be able to configure it, as an option that is easy to set" | 0.4: a setting with three values. One part is not a setting: a command that was not approved as administrator can never use the password. Which value ships: D16 |
 | D8 | Installing without encryption? | **Yes, with a clear warning** | 3.3: allowed, said in plain words, and then no automatic login |
 | D9 | Where may Falken applications come from? | No choice: "this is an idea of mine that Falken reflects; for now we are only making the notepad, little by little we make more, and meanwhile conventional applications will still have to be used… so I do not quite know what to say" | The recommended answer is taken until he says otherwise: the image only (F.4). Ordinary programs are untouched: they go through the program box (4.6) |
@@ -1492,7 +1492,7 @@ Ready to ask as they are: one question, the recommended answer first.
 | who runs the editor in busybox `crontab -e` (0.15) | `ps -o user,args` during an edit |
 | whether bash has network redirections (0.14) | `bash -c 'echo > /dev/tcp/127.0.0.1/9'` and read the error |
 | the descriptors a demo session inherits (2.5) | `ls -l /proc/<pid>/fd` of a running session on the VPS |
-| which of Carlos's laptops have UEFI and a TPM 2.0 (5.1) | `ls /sys/firmware/efi`; `cat /sys/class/tpm/tpm0/tpm_version_major` |
+| which of the owner's laptops have UEFI and a TPM 2.0 (5.1) | `ls /sys/firmware/efi`; `cat /sys/class/tpm/tpm0/tpm_version_major` |
 | the kernel options named in 5.1, as built | `zcat /proc/config.gz` (the fragment turns `IKCONFIG_PROC` on) |
 | a tool to sign EFI files on the image (5.1) | `ls /usr/lib/systemd/systemd-sbsign` |
 | an image that comes out the same twice (appendix D) | build one tree twice with `mkfs.erofs`, on the VPS and in QEMU; compare the hashes |
@@ -1505,9 +1505,9 @@ Ready to ask as they are: one question, the recommended answer first.
 
 **Found in passing, not security** [A, read not run]. `lib/update.py:221-223` gives a file mode 0755 only if git records it as executable. `usr/bin/osyr` and six more scripts are 100644 in git and are made executable at image build (`board/osyr/post-build.sh:15`). A code update that rewrites one of them would leave it non-executable, and then no later update could run. One test in QEMU settles it.
 
-## 14. Carlos's audit and this plan
+## 14. The owner's audit and this plan
 
-Carlos has a second document, "Security audit plan for OSYR", which he runs in another session. It is not a rival of this plan, and neither replaces the other.
+The owner has a second document, "Security audit plan for OSYR", which he runs in another session. It is not a rival of this plan, and neither replaces the other.
 
 - **The audit looks for holes and proves them.** It goes component by component, reproduces each finding in a virtual machine, and keeps a log of findings (id, component, severity, how to reproduce, fix, test), on a branch of its own.
 - **This plan says what to build and in what order**, so that a whole kind of hole stops mattering: boxes, the rule for outside content, the signing key off the VPS, verified boot. It also covers what an audit of the code on a laptop does not see: Falken, the VPS, the decisions.
@@ -1538,7 +1538,7 @@ Carlos has a second document, "Security audit plan for OSYR", which he runs in a
 - The voice (F.9, appendix H); backups and the locked screen (3.4, 3.5).
 - Servers (phase S).
 
-**Three suggestions for the audit**, for Carlos to pass on or not.
+**Three suggestions for the audit**, for the owner to pass on or not.
 1. **Order by damage, not by component.** First what reaches every installed OSYR (updates, the key: its phase 4), then what needs no skill (passwords, the classifier: phases 1 and 2), then the rest.
 2. **"The worst case must stay 'the user is asked'" is not enough as a goal** for text that the assistant reads. A person who is asked ten times says yes, and a question can describe a command without saying what it leads to. The goal that holds is rule R2: after outside content arrives, nothing leaves the computer and nothing is saved for later without a question that says so (1.2, 1.4); and what cannot be undone is confirmed in a way text cannot imitate (F.9).
 3. **A public log with "how to reproduce" is a manual until the fix is released.** D22.

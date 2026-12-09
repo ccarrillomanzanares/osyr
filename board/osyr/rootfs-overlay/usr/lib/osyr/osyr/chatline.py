@@ -1,4 +1,4 @@
-"""The chat's input line and status line while a turn runs (osyr-chat; 8 Dec 2026, Carlos: the person must always
+"""The chat's input line and status line while a turn runs (osyr-chat; 8 Dec 2026, the owner: the person must always
 be able to type or speak, also while the assistant reads, thinks or runs tools, and always see what is happening).
 
     Queue       what was typed, heard (conversation mode) or dictated (push to talk) during a turn: answered right

@@ -1,6 +1,6 @@
 # OSYR — Architecture of the new system
 
-28 Oct 2026 · Carlos Carrillo
+28 Oct 2026 · ccmai
 
 
 ## Summary
@@ -213,7 +213,7 @@ also compares what the model is given and scripted turns with `osyr-chat` before
 
 Both models share tokenizer, chat template and tool format: the user sees a single agent.
 
-## Falken applications (decided by Carlos, 4 Dec 2026)
+## Falken applications (decided, 4 Dec 2026)
 
 OSYR will not be 100 % Falken applications ([the profile](https://github.com/AI-CCMAI/falken)): programs such as
 Blender or LibreOffice are not going to be rewritten and live in the box. The rule is Falken first, with the box as
@@ -238,7 +238,7 @@ the way for everything else. For every Falken application:
 - Consequences accepted: views need visible references (paragraph, page, line) so the user can point with words;
   everything must be undoable ("undo that"); capabilities must be fine enough for such orders. Notes is the first
   application built to them (below).
-- **No fixed phrases** (Carlos, 4 Dec: "the problem is fixed rules"). The user may ask in any way ("show me the
+- **No fixed phrases** (4 Dec: "the problem is fixed rules"). The user may ask in any way ("show me the
   note", "I want to see the note", "can I see it?"): nothing in OSYR matches words. The model reads what each
   application can do and chooses the command; how often it gets it right is measured, not assumed
   (`bench/wordings`, numbers in [MILESTONE-0.md](MILESTONE-0.md)).
@@ -321,7 +321,7 @@ the way for everything else. For every Falken application:
   (capitals and accents do not count); its text is in numbered parts (a paragraph, a heading, each list item), the
   numbers the window shows, so "delete the third one" is `notes remove <note> 3`. The version before every change
   goes to `~/Notes/.versions` and a deleted note to `~/Notes/.trash`.
-- **Proposed, not yet confirmed by Carlos:** the part numbers are shown by default in a window (`n` hides them);
+- **Proposed, not yet confirmed by the owner:** the part numbers are shown by default in a window (`n` hides them);
   the question before a remote provider reads an application's data.
 - **Tests.** `tests/falken_cases.py` (the command line, what the model is told, who is asked, the window with no
   screen), the `[falken]` section of `tests/vm-checks.sh` (a real window in sway) and, in the Falken repository, the

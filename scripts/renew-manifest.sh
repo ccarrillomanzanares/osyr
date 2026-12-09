@@ -9,7 +9,7 @@
 # out: nothing else in the manifest changes.
 #
 # Since v0.41.0 the release key is not on this server. The first run writes the renewed
-# manifest, unsigned, in build/renew/ and prints what Carlos runs on his computer
+# manifest, unsigned, in build/renew/ and prints what the owner runs on his computer
 # (scripts/sign-release.sh renew SHA256: it signs it and sends the signature back here). The
 # same command again, once the signature is here, checks it and publishes. Needs sudo.
 set -eu
@@ -37,7 +37,7 @@ fi
 if [ ! -f "$m.sig" ]; then
     cat <<EOT
 WAITING FOR THE SIGNATURE: nothing is published yet ($(grep '^EXPIRES=' "$m")).
-On Carlos's computer (where the key osyr-release-2026 is):
+On the owner's computer (where the key osyr-release-2026 is):
 
     curl -fsSLo sign-release.sh https://raw.githubusercontent.com/ccarrillomanzanares/osyr/main/scripts/sign-release.sh
     sh sign-release.sh renew $(sha256sum "$m" | cut -d' ' -f1)

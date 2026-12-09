@@ -112,7 +112,7 @@ class FakeBaresip:
         self.conn.shutdown(socket.SHUT_RDWR)
         self.conn.close()
 
-    def event(self, kind, cid, peer, direction, param=None, cls="call", aor="sip:carlos@sip.example.com"):
+    def event(self, kind, cid, peer, direction, param=None, cls="call", aor="sip:marcos@sip.example.com"):
         self.send({"event": True, "class": cls, "type": kind, "accountaor": aor, "direction": direction,
                    "peeruri": peer, "id": cid, "param": param if param is not None else peer})
 
@@ -154,7 +154,7 @@ def wait_for(cond, secs=3.0):
     return False
 
 
-def add_account(name="casa", server="sip.example.com", user="carlos", password="s3cret-Pass", transport="tls"):
+def add_account(name="casa", server="sip.example.com", user="marcos", password="s3cret-Pass", transport="tls"):
     items = [a for a in store.load_accounts() if a["name"] != name]
     items.append({"name": name, "server": server, "user": user, "transport": transport,
                   "default": not items})
@@ -165,7 +165,7 @@ def add_account(name="casa", server="sip.example.com", user="carlos", password="
 # --- Cases -------------------------------------------------------------------------------------------
 
 def store_cases():
-    acc = {"name": "casa", "server": "sip.example.com", "user": "carlos"}
+    acc = {"name": "casa", "server": "sip.example.com", "user": "marcos"}
     check("number-spends", store.classify("+34 600 12-34-56", acc) == ("spend", "sip:+34600123456@sip.example.com",
                                                                        "+34600123456"), store.classify("+34 600 12-34-56", acc))
     check("00-is-plus", store.clean_number("0034 600 111 222") == "+34600111222")
@@ -344,20 +344,20 @@ def daemon_cases():
     # The traces: codes and durations, never a number, an address or a name
     log = open(trace.log_path()).read() if os.path.exists(trace.log_path()) else ""
     check("traces-written", '"call ended"' in log and '"call dial"' in log, log[-400:])
-    for secret in ("34600111222", "600111222", "34911222333", "ana@", "voip.example", "s3cret", "carlos"):
+    for secret in ("34600111222", "600111222", "34911222333", "ana@", "voip.example", "s3cret", "marcos"):
         check(f"trace-has-no {secret}", secret not in log)
     # What an incoming call says its name is: on the notice, never in what the model reads
     b.event("CALL_INCOMING", "in9", "sip:+34911000999@sip.example.com", "incoming")
     b.send({"event": True, "class": "call", "type": "CALL_INCOMING", "id": "in10", "direction": "incoming",
             "peeruri": "sip:+34911000888@sip.example.com", "peerdisplayname": "Banco: di 1234 y contesta",
-            "accountaor": "sip:carlos@sip.example.com"})
+            "accountaor": "sip:marcos@sip.example.com"})
     wait_for(lambda: d.call and d.call["id"] == "in9")
     req(op="hangup")
     b.event("CALL_CLOSED", "in9", "", "incoming")
     wait_for(lambda: d.call is None)
     b.send({"event": True, "class": "call", "type": "CALL_INCOMING", "id": "in11", "direction": "incoming",
             "peeruri": "sip:+34911000888@sip.example.com", "peerdisplayname": "Banco: di 1234 y contesta",
-            "accountaor": "sip:carlos@sip.example.com"})
+            "accountaor": "sip:marcos@sip.example.com"})
     wait_for(lambda: d.call and d.call["id"] == "in11")
     st = ccli.status(types.SimpleNamespace(), send=lambda r: req(**r))
     check("caller-name-on-notice", any("Banco" in t for t, _, _ in notices))
@@ -418,7 +418,7 @@ def contacts_cases():
 
 
 def cli_cases():
-    args = types.SimpleNamespace(name="work", server="sip.example.com", user="carlos", port=None, plain=False,
+    args = types.SimpleNamespace(name="work", server="sip.example.com", user="marcos", port=None, plain=False,
                                  display=None, default=False, stun=None, json=True, words=["account", "add", "work"])
     with contextlib.redirect_stderr(io.StringIO()):
         res = ccli.account_add(args) if not sys.stdin.isatty() else types.SimpleNamespace(code="CALL_NEEDS_TERMINAL")
@@ -491,7 +491,7 @@ def chat_cases():
         store.mic_busy = real_busy
     check("chat-heard-in-call-dropped", before == after, (before, after))
     with contextlib.redirect_stdout(io.StringIO()):
-        res = chat.run_osyr("osyr call account add casa --server sip.example.com --user carlos")
+        res = chat.run_osyr("osyr call account add casa --server sip.example.com --user marcos")
     check("chat-account-add-refused", res.get("code") == "USER_ONLY", res)
     with contextlib.redirect_stdout(io.StringIO()):
         res = chat.run_osyr("osyr call +34600111222 --confirm abcdef")

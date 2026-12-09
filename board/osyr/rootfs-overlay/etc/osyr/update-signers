@@ -2,7 +2,7 @@
 # and the image manifests of 'osyr update image' (namespace osyr-image).
 # ssh-keygen allowed_signers format.
 #   osyr-release-2026     the key that signs, made on 5 Dec 2026 and kept off the build server:
-#                         versions are signed on Carlos's computer (scripts/sign-release.sh).
+#                         versions are signed on the owner's computer (scripts/sign-release.sh).
 #   osyr-release-spare    its spare, kept offline: it signs only if the other one is lost.
 # The first key (osyr-release, a file on the build server) signed up to v0.40.0, the release that
 # brought the two above; v0.41.0 withdraws it (/etc/osyr/update-revoked).

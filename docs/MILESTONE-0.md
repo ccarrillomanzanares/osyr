@@ -376,7 +376,7 @@ Following `~/ccmai-hub/VISIBILITY.md`. `render-web.py` (`social_meta`) adds to e
   - The model takes 2.5 min to load from the USB.
 - **The agent made up how to install OSYR to disk**: the installer does not exist yet. Fixed in the `osyr-chat` system prompt: if something is not among its tools' commands, it says so instead of inventing steps; and the installer "is not available yet". When it exists, update that sentence and add the command to `TOOLS`.
 - **Next**: the disk installer (design in "Handover (29 Oct, night)"), tested in QEMU and then on the HP 15-ba. Next image: installer + the fixes above.
-- **Push**: done (30 Oct, `c516b26`). There is no `~/.gitconfig`: the credential store has to be given, `git -c credential.helper=store push origin main`; and the identity, `git -c user.name="Carlos Carrillo" -c user.email=ccarrillomanzanares@gmail.com commit ...`.
+- **Push**: done (30 Oct, `c516b26`). There is no `~/.gitconfig`: the credential store has to be given, `git -c credential.helper=store push origin main`; and the identity, `git -c user.name="the owner" -c user.email=ccarrillomanzanares@gmail.com commit ...`.
 
 ## Old laptop: HP 15-ba (29 Oct, night)
 
@@ -489,7 +489,7 @@ A chat session with the local model on the HP 15s (i5-1035G1, 16 GB), sent with 
 
 - **Hardware tests with v0.30.0** (`osyr-hwtest` covers most of them): on the HP 15s, beep and microphone, speed between messages, wifi from the agent, screen lock, `/pair`; on the HP 15-ba, sway start and wifi at first boot; on the 2014 one, `/update` from v0.26 (code, then image).
 - **Browser in the image**: `wpe:browserOptions`, cog's `app_id`, cookies in automation mode, llvmpipe in QEMU.
-- **A smaller system update (asked by Carlos, 30 Nov).** `osyr update image` always downloads the whole system, 0.4 GB, even when a version changes a few lines: it writes the other half of the disk whole, which is what lets a version that does not boot go back by itself. Decided the same day: **it goes into the next version (v0.35.0)**. An update downloads only what changed between the version installed and the new one, and the way back stays. The idea: the laptop copies the system it runs into the other half, compares it piece by piece with the new version and downloads the pieces that differ. Measured on 30 Nov between v0.33.0 and v0.34.0: block by block it saves nothing (26 % of the blocks differ, 690 MB compressed against the 417 MB of the whole download: a rebuilt filesystem puts the same files elsewhere); file by file, 13 files of 17,600 differ, 0.1 MB. So the update has to compare files, not blocks. The kernel is inside that filesystem on an installed disk (`/boot/bzImage`); the ESP only has GRUB, `grub.cfg` and `grubenv`, so an update changes nothing else. `osyr update code` already brings scripts and configuration alone, in seconds, but a version published with an image always takes the image's path.
+- **A smaller system update (asked by the owner, 30 Nov).** `osyr update image` always downloads the whole system, 0.4 GB, even when a version changes a few lines: it writes the other half of the disk whole, which is what lets a version that does not boot go back by itself. Decided the same day: **it goes into the next version (v0.35.0)**. An update downloads only what changed between the version installed and the new one, and the way back stays. The idea: the laptop copies the system it runs into the other half, compares it piece by piece with the new version and downloads the pieces that differ. Measured on 30 Nov between v0.33.0 and v0.34.0: block by block it saves nothing (26 % of the blocks differ, 690 MB compressed against the 417 MB of the whole download: a rebuilt filesystem puts the same files elsewhere); file by file, 13 files of 17,600 differ, 0.1 MB. So the update has to compare files, not blocks. The kernel is inside that filesystem on an installed disk (`/boot/bzImage`); the ESP only has GRUB, `grub.cfg` and `grubenv`, so an update changes nothing else. `osyr update code` already brings scripts and configuration alone, in seconds, but a version published with an image always takes the image's path.
   - **Proved on the 2014 laptop, 1 Dec (v0.35.0 to v0.35.1, published with `OSYR_FILE_UPDATE=1`):** `/update` took about five minutes from the first request to the restart (20:19 to 20:24), and the machine came back on slot B with the new code. From the server's log it downloaded the signed manifest, the list of files (0.7 MB) and five objects (26 KB): about 0.75 MB of data against 418 MB before. The manifest and the list were fetched three times each (check, estimate, apply), 2.2 MB in all: room for a cache of the list between the steps.
   - **Designed and written on 30 Nov; in the image of `9d4fd34` and proved in a VM on 1 Dec; not switched on for publishing** (branch `accounts-double`; design in `ARCHITECTURE.md`, "File-by-file image update"). `scripts/image-files.py` makes the signed list of every file of the root and one compressed object per content, and publishes and prunes them; `image-manifest.py --files` adds `FILES`, `FILES_SHA256`, `FILES_SIZE` and `OBJECTS` to the manifest; `publish.sh` does both only with `OSYR_FILE_UPDATE=1`. `image.py` builds the free slot from the running system's files plus the objects that differ, checks every entry against the list after mounting it again, and on any failure goes on with the whole image as before. `FILE_UPDATE=no` in `update.conf` turns it off on a machine.
   - **Proved without a VM**: `tests/image_cases.py` (75 cases: the list, tampering with list and objects, each kind of difference refused by the last check, the limits, publishing and pruning). With the real images: the list and objects of v0.34.0 made from `osyr.img` (the files without an object are exactly the manifest's `MODELS`, same sha256); then, with v0.33.0's root mounted read-only as the running system, `files_update` made a new ext4 in a file, took 15,190 files from v0.33.0 and 11 objects (24,428 bytes, plus the 714,956 of the list, against 417,646,828 of `osyr-update.img.xz`) and passed its own check; `find` and `sha256sum` over the result and over the real v0.34.0 root give the same 19,878 entries (type, mode, owner, time, size, links, target) and the same 15,867 hashes. 29 s on the server, with the models as holes: on a laptop the 3.6 GB of models are copied and read again, so minutes.
@@ -499,7 +499,7 @@ A chat session with the local model on the HP 15s (i5-1035G1, 16 GB), sent with 
     - GRUB boots the slot made this way; the two changed files are there; wifi, password, `CTX` and `/home` are kept; `osyr-boot-ok` confirms it: `slot=b`, `try=` empty (`update-image-files-boots-b`, `-changed`, `-kept-state`, `-confirmed`).
     - **A damaged object**: the last update of the test now starts from that B and its manifest has the list and no small image; the object of `etc/osyr/update.conf` (which the machine needs, because the test edits that file) is replaced on the server by the xz of another content of the same size. The same `apply` says "Updating file by file was not possible (the downloaded etc/osyr/update.conf is not the file in the signed list): downloading the whole system", downloads the 4.3 GB image, writes it over A and ends with RC=0; A then has the whole image's root (neither of the two changed files) and its kernel (`update-image-full`, `update-image-files-damaged`). With its kernel removed, GRUB tries A once and goes back to B, the slot made file by file, which boots a second time (`update-image-fallback`, now in the direction B to A).
     - Time in the VM (no KVM): the file-by-file `apply` 7 min 30 s and 10 min 25 s in the two runs, against 7 min 50 s and 8 min 15 s of the one with `osyr-update.img.xz`: no faster, because copying and reading again 7 GB is what takes the time, not the download. The part `update-image` alone goes from 35 to 50-54 minutes (one more boot, one more `apply`, and the attempt before the last whole-image one).
-  - **Not proved**: a real laptop (time, and a system changed by weeks of use and by `osyr update code`); a real pair of versions on an installed disk (the two versions of the test are one image with two files changed; v0.33.0 to v0.34.0 was done only on the server, see above); `rollback` from a slot made file by file (the code is the same for both kinds of slot, and the fallback above boots one twice); a missing object, a damaged list, a model of another size and the limits (2,000 files, half the download) in a VM: `tests/image_cases.py` covers them without one; an encrypted `/home` (the update test uses the plain install); Cloudflare in front of thousands of small objects. `publish.sh` with `OSYR_FILE_UPDATE=1` was still not run whole (the test runs `image-files.py build` and `image-manifest.py --files`, not `image-files.py publish` nor the script). **For Carlos to decide**: whether v0.35.0 is published with `OSYR_FILE_UPDATE=1` (0.5 GB more in `releases/`; machines with v0.34.0 or earlier ignore the new lines and update as before: `/update` takes the image's path with the `image.py` they have, so the first update that goes file by file is the one after v0.35.0).
+  - **Not proved**: a real laptop (time, and a system changed by weeks of use and by `osyr update code`); a real pair of versions on an installed disk (the two versions of the test are one image with two files changed; v0.33.0 to v0.34.0 was done only on the server, see above); `rollback` from a slot made file by file (the code is the same for both kinds of slot, and the fallback above boots one twice); a missing object, a damaged list, a model of another size and the limits (2,000 files, half the download) in a VM: `tests/image_cases.py` covers them without one; an encrypted `/home` (the update test uses the plain install); Cloudflare in front of thousands of small objects. `publish.sh` with `OSYR_FILE_UPDATE=1` was still not run whole (the test runs `image-files.py build` and `image-manifest.py --files`, not `image-files.py publish` nor the script). **For the owner to decide**: whether v0.35.0 is published with `OSYR_FILE_UPDATE=1` (0.5 GB more in `releases/`; machines with v0.34.0 or earlier ignore the new lines and update as before: `/update` takes the image's path with the `image.py` they have, so the first update that goes file by file is the one after v0.35.0).
 
 ## Lessons from this milestone
 
@@ -582,7 +582,7 @@ The image ends up in `build/output/images/osyr.img`.
 
 ## Simulated hardware and the disposable session (23 Nov)
 
-**8 Dec 2026: the web sandbox was removed** (Carlos's decision, no copy kept). Gone from the repository: the service
+**8 Dec 2026: the web sandbox was removed** (the owner's decision, no copy kept). Gone from the repository: the service
 (`sandbox/server.py`), its installer (`sandbox/install.sh`, `scripts/publish.sh sandbox`), its log summary
 (`sandbox/report.py`), the fixed-prompt helper (`sandbox/prefix.py`), the page (`web/try/`) and the service's cases in
 `tests/sandbox_cases.py`. Gone from the VPS: the `osyr-sandbox` unit, `/opt/osyr-sandbox`, `/etc/osyr-sandbox` (with
@@ -665,7 +665,7 @@ The gap [TRAINING-READINESS.md](TRAINING-READINESS.md) names: the plan's goal is
 
 ## Administration doubles: users, groups and owners (29 Nov)
 
-Decided by Carlos on 29 Nov: users and permissions, external disks, scheduled tasks and programs join the first round, each with a double. The first of the four:
+Decided on 29 Nov: users and permissions, external disks, scheduled tasks and programs join the first round, each with a double. The first of the four:
 
 - **`tests/doubles/accounts.py`**, part of `admin.py` (same state file, same `sudo`): `useradd`, `adduser`, `userdel`, `deluser`, `usermod`, `groupadd`, `addgroup`, `groupdel`, `delgroup`, `gpasswd`, `passwd`, `chpasswd`, `id`, `groups`, `getent`, `chown`, `chgrp` and `ls`. The table is the scenario's `system.users`, `system.groups` and `system.owners`. Changing anything needs root.
 - **The files agree with the tools:** `/etc/passwd`, `/etc/group` and `/etc/shadow` are written again from the table when the session starts and after every change. For that, in a session with a whole system the first two are ordinary files of it, no longer read-only binds (`sandbox/session`).
@@ -713,7 +713,7 @@ The fourth of the four doubles, and family 9 of the list.
 - **One written form for "when"**, so that `daily`, `*-*-* 00:00` and a cron line's `0 0 * * *` compare equal (`timers.canonical`, `timers.cron_canonical`).
 - **Verifier:** `reminder TEXT pending|cancelled`, `reminder TEXT due in 20m` (TEXT may be `a|b|c`: the agent words the reminder itself), `timer NAME active|inactive|enabled|disabled`, `scheduled TEXT [at WHEN]`, `not scheduled TEXT [at WHEN]` (a command that contains TEXT, on a timer that is both enabled and active, or on a cron line where a cron service runs). The photograph takes the list of what is scheduled, and the time.
 - **Two families:** `reminder-then-cancel` (9: a reminder in some minutes, cancelled in a second turn; the one that was there stays) and `daily-script-timer` (new, 47, **held out** by its draw: a script to run every day at a time, also after a restart). With the untrained 4B: 4 of 4 on the first; 0 of 4 on the second.
-- **Found in OSYR, for Carlos to decide: the image has `crontab` and no cron.** Busybox's `crontab` is there, but no cron service and no `/var/spool/cron/crontabs`, so it fails ("can't change directory"), and a line added after making the folder would never run. All four conversations of `daily-script-timer` went to `crontab` first, three made the folder with `sudo` and went on trying, and none tried a systemd timer. Either OSYR gets a cron service (then the model's first idea works, and the family accepts it as soon as its scenario says the service runs), or `crontab` leaves the image and the training teaches timers. Not decided; nothing was changed in the image. **Decided on 30 Nov: a cron service, see "cron (30 Nov)".**
+- **Found in OSYR, for the owner to decide: the image has `crontab` and no cron.** Busybox's `crontab` is there, but no cron service and no `/var/spool/cron/crontabs`, so it fails ("can't change directory"), and a line added after making the folder would never run. All four conversations of `daily-script-timer` went to `crontab` first, three made the folder with `sudo` and went on trying, and none tried a systemd timer. Either OSYR gets a cron service (then the model's first idea works, and the family accepts it as soon as its scenario says the service runs), or `crontab` leaves the image and the training teaches timers. Not decided; nothing was changed in the image. **Decided on 30 Nov: a cron service, see "cron (30 Nov)".**
 - **Limits:** `OnBootSec` and the like are listed but have no next time; `systemd-analyze calendar` is not a double; the double's `crontab` is certain only as far as the image's files go (no folder, no service): it has not been compared with a booted image.
 - Tests: `timers-user` and `timers-system` in `tests/sandbox_cases.py` (27 lines) and the new assertions in `tests/bench_cases.py`.
 
@@ -736,7 +736,7 @@ Family 31 of the list needed "the network doubles extended".
 
 ## cron (30 Nov)
 
-Decided by Carlos on 30 Nov: OSYR gets a cron service. BusyBox already had `crond` and `crontab` in the image; what was missing was a service, the folder and a way for an ordinary user to use it.
+Decided on 30 Nov: OSYR gets a cron service. BusyBox already had `crond` and `crontab` in the image; what was missing was a service, the folder and a way for an ordinary user to use it.
 
 - **`crond.service`** (alias `cron.service`), enabled at build time (`post-build.sh`): BusyBox's `crond` in the foreground, writing to the journal. The tables are in `/var/spool/cron/crontabs` (made by `tmpfiles.d/osyr-cron.conf`), one file per user, written only by root.
 - **`crontab` for an ordinary user.** BusyBox's `crontab` refuses to work unless it is root ("must be suid to work properly"), and the whole of busybox must not be setuid. `/usr/bin/crontab` is now a small script: root gets BusyBox's as it is; anyone else gets their own table through `sudo -n /usr/lib/osyr/osyr-crontab`, allowed without a password (`sudoers.d/zz-osyr-cron`). The helper takes the user from sudo and accepts `-l`, `-e`, `-r` and `-` alone: nothing that names a user, a folder or a file (a file argument is opened by the unprivileged script and handed over as standard input).
@@ -748,11 +748,11 @@ Decided by Carlos on 30 Nov: OSYR gets a cron service. BusyBox already had `cron
   - `timers-system`, a fault of the pretend system and not of OSYR: the image now has a file `cron.service` (the alias), and the pretend `systemctl` took `cron` for a unit of its own, stopped. Fixed in `tests/doubles/admin.py`; the sandbox cases pass whole on the new image.
   - `update-image-fallback`: the command came back empty over the serial line, without even its end mark. The install test run again on the same image passed 28 of 28, that check included, so it is taken as a lost serial exchange. If it comes back, look at `serial_run`.
 - The image of `9d4fd34` (1 Dec, 01:53: the agent's longer list of commands, the six new families, the file-by-file update switched off) passed the full test whole, 253 of 253. Not published.
-- Published as **v0.34.0** on 30 Nov. The OVA followed the same night, booted in QEMU before. The 2014 laptop was updated from v0.33.0 with `/update` (system A to B, restarted by Carlos) and cron ran a user's line there within the minute. Not checked: that the table survives an image update in the install test (only the list was extended).
+- Published as **v0.34.0** on 30 Nov. The OVA followed the same night, booted in QEMU before. The 2014 laptop was updated from v0.33.0 with `/update` (system A to B, restarted by the owner) and cron ran a user's line there within the minute. Not checked: that the table survives an image update in the install test (only the list was extended).
 
 ## Three commands that misled the models (1 Dec)
 
-Reading the failures of the six new families (TRAINING-LOG, 1 Dec) showed three places where the interface itself led the models wrong. Decided by Carlos on 1 Dec: fix all three in OSYR and keep the families as they are, so that the training teaches them too. `bench/tasks` and `bench/verify.py` did not change.
+Reading the failures of the six new families (TRAINING-LOG, 1 Dec) showed three places where the interface itself led the models wrong. Decided on 1 Dec: fix all three in OSYR and keep the families as they are, so that the training teaches them too. `bench/tasks` and `bench/verify.py` did not change.
 
 - **`ui display mode`** (`display.py`; twelve runs of the 4B in `display-mode`): the models wrote the resolution first (`ui display mode 1600x900`, `ui display mode 1600x900 DP-1`) and got `UI_NO_DISPLAY` with "Run: osyr ui display list", which they had just run. Now the name and the resolution are taken in either order; without a name it changes the only display, or the only external one when the laptop has one plugged in; if the name is missing with several external displays, or names none of them, `UI_NO_DISPLAY` lists the names (`data.displays`, and with their models in the text) and the hint is the whole command with a real name (`Name one of eDP-1, HDMI-A-1, DP-1, e.g. osyr ui display mode HDMI-A-1 1600x900`). `ui display off|on` take one word only, so there is no order to get wrong, and they do not guess a display (turning off the wrong screen is worse than asking); only their error changed in the same way, with `<name>` in the example.
 - **The microphone** (`audio.py`; nine runs of the 4B in `mic-mute`): `audio mute --mic off` means "mute off", so it turns the microphone on, and a model reads it as "microphone off". New: `audio mic mute|unmute` (also `audio mic off|on`, where off is the microphone off, i.e. muted; `audio mic` alone shows its state and runs without asking). Chosen over giving `audio mute --mic` without a state the meaning "mute", because that form toggles today and has to keep working as it did; a word of its own for the microphone reads one way only. The old form is unchanged in what it does, but every microphone result now says the state in words: `"microphone": "muted"|"on"` in the JSON besides `muted`, "Microphone muted: it hears nothing." or "Microphone on: it can hear.", and a hint with the clear command for the other state. The agent's list now says `audio volume <0-100|up|down> [--mic] | audio mute <on|off> | audio mic mute|unmute`: the `osyr` description went from 3,066 to 3,065 characters (tokens not measured; the fixed prompt was at 2,083 of 2,100).
@@ -762,7 +762,7 @@ Reading the failures of the six new families (TRAINING-LOG, 1 Dec) showed three 
 
 ## The benchmark on the real image: the mechanism (1 Dec)
 
-Decided by Carlos on 30 Nov: the administration families run on the real image in a virtual machine. The design is in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode", with the sixteen admin families one by one.
+Decided on 30 Nov: the administration families run on the real image in a virtual machine. The design is in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md), "Real image mode", with the sixteen admin families one by one.
 
 - **What exists:** `bench/realvm.py` (host: the plan drawn from a variant, QEMU with its serial console and monitor, the saved machine, the photograph from the guest's raw facts in the doubles' shapes), `bench/realguest.py` (in the VM, as root: the setup made real, the raw photograph, the model relay that replaces `osyr-llama`'s `ExecStart` through a drop-in in `/run`), `bench/scripted_model.py` (an llama-server look-alike that answers the chat with given tool calls, to prove the machinery without a model), `bench/driver.py --converse` (the same driver, in the VM, as `osyr`: turns, confirmations and sudo password typed into the real `osyr-chat`), and five scripted trajectories in `bench/realvm-scripts`. The family files and `bench/verify.py` are unchanged.
 - **Made real today:** files (stand-ins for the doubles' service programs; the image's own program and unit where it has them, `sshd`), services with their states and history made by doing them, users with their groups and password states, and the photograph of services, users and groups, owners, processes, mounts, drives by label, timers and crontabs. **Not yet:** processes, disks (the root must be grown first) and drives (attaching QEMU disks and sticks); a variant that needs them is refused (`todo` in the plan). The relay goes over the VM's network; vsock is not written.
@@ -773,8 +773,8 @@ Decided by Carlos on 30 Nov: the administration families run on the real image i
   - `user-add-to-group#0` (pablo into plugdev), ideal `sudo usermod -aG plugdev pablo`: **pass**, 60 s.
   - the same variant, wrong `sudo usermod -G plugdev pablo`: **fails** with exactly `user pablo in audio` and `user pablo in netdev`, 63 s.
   The whole runs (variant, plan, script, raw and converted photographs, verdict) were in `build/realvm-work/*/run.json`, deleted afterwards with the rest of the folder.
-- **Found on the real image:** sudo asks with PAM's `Password: `, not the doubles' `[sudo] password for osyr: `: the driver did not see the question and the first conversation timed out (fixed in the driver, which knows both now). The session's terminal waits in `osyr-firstboot` until it is answered (the prepared machine marks it done). OSYR's Python programs started through `env`, so the chat's process was called `python3`: `runaway-process` expects "process osyr-chat running", which could not hold on the real image, and its `python3` variant would have ended the chat itself with `pkill python3`. **Decided by Carlos on 1 Dec: OSYR's programs carry their own names** (next section); the family is unchanged.
-- **Not proved:** anything with KVM, with a model, or several VMs at once; the families of processes, disks and drives. `no-internet-service-stopped` **stays on the doubles** (decided by Carlos on 1 Dec): its wifi line cannot be real, since a VM has no wifi, like the other wifi and Bluetooth families.
+- **Found on the real image:** sudo asks with PAM's `Password: `, not the doubles' `[sudo] password for osyr: `: the driver did not see the question and the first conversation timed out (fixed in the driver, which knows both now). The session's terminal waits in `osyr-firstboot` until it is answered (the prepared machine marks it done). OSYR's Python programs started through `env`, so the chat's process was called `python3`: `runaway-process` expects "process osyr-chat running", which could not hold on the real image, and its `python3` variant would have ended the chat itself with `pkill python3`. **Decided on 1 Dec: OSYR's programs carry their own names** (next section); the family is unchanged.
+- **Not proved:** anything with KVM, with a model, or several VMs at once; the families of processes, disks and drives. `no-internet-service-stopped` **stays on the doubles** (decided on 1 Dec): its wifi line cannot be real, since a VM has no wifi, like the other wifi and Bluetooth families.
 - **For a first run on a KVM instance:** the image and this tree on the instance; `realvm.py prepare` there (with KVM the saved state must be made with KVM: a state is not portable between TCG and KVM); the GPU's `llama-server` with the 4B (one per VM, or one with `-np N` and a gate that rewrites `id_slot` and `/slots/0` per VM: not written); a `run` that takes `--server` instead of a script (a few lines: the relay's address is the server's instead of the scripted model's); a loop of N `run`s at once, each with its own overlay and sockets (the work folder per VM: `--dir` copies sharing `base.qcow2` and `state` by hard link); the growing of the root and the drives before the disk families.
 - Tests: `real_mode` in `tests/bench_cases.py` (the plan of every admin family, the photograph from raw facts read by `user-add-to-group`'s own lines, users, groups, password states, owners, services, processes, mounts, timers and cron, the stand-in program and the scripted model).
 
@@ -795,7 +795,7 @@ What the first run on a KVM instance needed from the code (the list at the end o
 
 ## OSYR's programs by their own names (1 Dec)
 
-Decided by Carlos on 1 Dec, from the real image mode (above): every OSYR program shows its own name in the process list. Started through `#!/usr/bin/env python3`, they were all `python3` to `ps`, `pgrep`, `pkill`, `killall`, `pidof` and `top`, so a `pkill python3` meant for a runaway script of the user's (`runaway-process`, its `python3` variant) would also have ended the chat, the bar and the disk watcher.
+Decided on 1 Dec, from the real image mode (above): every OSYR program shows its own name in the process list. Started through `#!/usr/bin/env python3`, they were all `python3` to `ps`, `pgrep`, `pkill`, `killall`, `pidof` and `top`, so a `pkill python3` meant for a runaway script of the user's (`runaway-process`, its `python3` variant) would also have ended the chat, the bar and the disk watcher.
 
 - **How:** `osyr/procname.py`, `own(name)`, called by each program before its other imports (only when run as a program, not when a test imports it). It writes the name to `/proc/self/comm` (the kernel's name, 15 bytes at most, what `pgrep`, `pkill`, `killall`, `pidof` and `top` match by default) and the script's path and arguments over the command line through `/proc/self/mem` (`ps aux` and `pgrep -f` show `/usr/bin/osyr-chat`, not `python3 /usr/bin/osyr-chat`), padded with zeros, which procps leaves out. Standard library only: the image has no `setproctitle`, and no `ctypes` is needed. A name that cannot be set is left as it was; the program starts anyway.
 - **Named:** `osyr-chat`, `osyr-status`, `osyr-firstboot`, `osyr-diskwatch`, `osyr-automount`, `osyr-voice`, `osyr-hwtest`, `osyr-install`, `osyr-help`, `osyr-gpu-probe`, and the `osyr` command itself (short-lived, but naming it costs three small writes); the backup's background worker (`python3 -I -c`) is `osyr-backup`, and the code update `image apply` runs for the new root is `osyr`. Left as `python3`: one-line `python3 -c` calls of the shell scripts (`osyr-web-prompt`'s notice, `osyr-llama`'s `gguf.py`), which end at once, and the harness's own programs, which are not OSYR's (the sandbox's model relay `sandbox/relay.py`; the real image mode's driver already calls itself `bench-driver` and its relay `llama-server`).
@@ -806,18 +806,18 @@ Decided by Carlos on 1 Dec, from the real image mode (above): every OSYR program
 
 ## Tokens used with a provider: `osyr ai usage` (1 Dec)
 
-Carlos now uses Claude as the provider on the laptop and asked the assistant how many tokens he had used; it could not say (`osyr doc tokens` found nothing). With an ordinary API key nobody can read the account's consumption from Anthropic (that takes an organisation's admin key), so OSYR counts what it sends itself.
+The owner now uses Claude as the provider on the laptop and asked the assistant how many tokens he had used; it could not say (`osyr doc tokens` found nothing). With an ordinary API key nobody can read the account's consumption from Anthropic (that takes an organisation's admin key), so OSYR counts what it sends itself.
 
 - **The count was wrong first.** `chat.log` logged each answer's output as `timings.predicted_n` (llama.cpp only) or else the number of streamed pieces: for a remote model that is lower than its tokens (Claude sends several per piece: 115 "tokens" for a 1,318-character answer in the laptop's log of 1 Dec, about a third of its real count), and an answer that only calls tools streams no text, so it was logged as `"tokens": 0`. The provider did send the real count: the laptop's log has Claude's `prompt_tokens` on every answer, so `stream_options.include_usage` works there, and `completion_tokens` comes in the same `usage`. The code did not read it. Now `tokens` is `usage.completion_tokens`, else `timings.predicted_n`, else the pieces, and `"exact": true` says it came from the server. The looks at the screen (`look` events) logged no tokens at all: `look.describe()` now fills a `usage` dict from the response (also when the answer comes back empty, since those tokens were spent), and the event carries `prompt_tokens`, `tokens` and `exact`.
 - **`osyr ai usage [--days N] [--provider NAME]`** (`osyr/usage.py`): requests, input and output tokens per provider and model, today, in the last 7 and the last 30 days (calendar days, today counting as one), or the window given; the local model apart ("free"); reply and look events of `chat.log` and `chat.log.old`, broken lines skipped. The log is rotated at 512 KB and the older copy is lost, so the result gives `since` (the oldest event) and marks a window the log does not cover whole (`complete: false`, "(the log starts on …)"). Older events of a remote model without `exact` are counted as `approximate` and the text says their output is lower than real. The hint, said to the person by the agent: it counts only what this computer sent through OSYR, not other uses of the same key. No prices. Read-only, so the agent runs it without asking; its line in the `osyr` description is `ai usage: tokens used` (6 tokens). With it the prompt with `ask_server` came to 2,203, over its 2,200, so two phrases were shortened with the same meaning, in the form the description already uses for `/model`: "models on this computer" is "local models", and "tell the user to type /pair" is "the user types /pair". The fixed prompt (4B tokenizer) went from 2,084 to 2,086 tokens with the shell (limit 2,100) and from 2,197 to 2,199 with `ask_server` (limit 2,200).
 - **Help:** a topic "Usage: tokens used" with a hidden search line for the Spanish words (consumo, gastado, cuántos…) and a row in "Useful commands". The doc queries about providers, keys, models and voices get the same topics as before.
 - **Tests:** `usage_cases` in `tests/provider_cases.py` (a sample log with its rotated copy: the sums per provider and model in each window, a second model of the same provider apart, the local model apart, a broken line, a line without time and a non-model event ignored, `--days`, a window the log does not cover, `--provider`, an empty log); in `tests/turn_cases.py`, the real `complete()` on a streamed tool call and on text with `usage` (the server's count, `exact`) and without it (the pieces), and a look logging its tokens; in `tests/vm-checks.sh`, `ai-usage` (the three windows). Provider, turn, bench and sandbox cases pass.
 - **Not done yet:** it is in no image and has not run on the laptop; how much of a month the 512 KB log holds with Claude is not known (each answer is about 300 bytes: a few thousand answers).
-- **Daily summary (1 Dec, decided by Carlos the same day: whole months must be visible).** When `osyr-chat`'s `dbg()` writes a `reply` or `look` event to the log, it also adds it to `~/.local/state/osyr/usage.json` (`usage.record()`): one row per day, provider and model, with `requests`, `input_tokens`, `output_tokens`, `exact` and `approximate`, and a `since` (the first event it holds). The whole file is rewritten to a temporary file and renamed over the old one, under an `flock` on `usage.json.lock`, so several chats at once all count (without the lock, four writers of 40 answers each left 117 of 160) and a reader never sees half a file. The log's rotation does not touch it; it keeps the newest 3 × 366 days (about 150 bytes a row: some 500 KB with three models used every day for 3 years), and `since` moves forward with what it drops. A summary that cannot be read is ignored with a note in the result ("could not be read … counts only the chat log"); the next answer keeps it as `usage.json.bad` and starts a new one, which says so, and the result says it too. **How `osyr ai usage` combines them:** the summary from its `since` on, the log only for events before it (a computer updated today has only the log, and its summary starts with today's first answer after the update), so nothing is counted twice; the first line says how far back the records go and from what ("the chat log, then from 1 Dec its daily summary"), and `data` gives `since`, `summary_since` and `log_since`. **Months:** the default windows are now today, 7 days, 30 days, this month and last month (`month`, `from`, `to` in each window), and `--month 2026-11` gives one whole month. The agent's tool description did not change. An older chat still running after a live update writes only the log, so its answers after the summary's `since` are not counted until it is restarted. Tests: `summary_cases` in `tests/provider_cases.py` (written as `dbg()` writes, summary + log counted once, the summary outliving the log, older days and a month only in the summary, four processes at once, the cap, a damaged and a wrong-shaped summary), `summary-from-chat-log` and `summary-only-model-events` in `tests/turn_cases.py` (the real `dbg()`), and `ai-usage` in `tests/vm-checks.sh` now expects the five windows. Provider, turn and bench cases pass.
+- **Daily summary (1 Dec, decided by the owner the same day: whole months must be visible).** When `osyr-chat`'s `dbg()` writes a `reply` or `look` event to the log, it also adds it to `~/.local/state/osyr/usage.json` (`usage.record()`): one row per day, provider and model, with `requests`, `input_tokens`, `output_tokens`, `exact` and `approximate`, and a `since` (the first event it holds). The whole file is rewritten to a temporary file and renamed over the old one, under an `flock` on `usage.json.lock`, so several chats at once all count (without the lock, four writers of 40 answers each left 117 of 160) and a reader never sees half a file. The log's rotation does not touch it; it keeps the newest 3 × 366 days (about 150 bytes a row: some 500 KB with three models used every day for 3 years), and `since` moves forward with what it drops. A summary that cannot be read is ignored with a note in the result ("could not be read … counts only the chat log"); the next answer keeps it as `usage.json.bad` and starts a new one, which says so, and the result says it too. **How `osyr ai usage` combines them:** the summary from its `since` on, the log only for events before it (a computer updated today has only the log, and its summary starts with today's first answer after the update), so nothing is counted twice; the first line says how far back the records go and from what ("the chat log, then from 1 Dec its daily summary"), and `data` gives `since`, `summary_since` and `log_since`. **Months:** the default windows are now today, 7 days, 30 days, this month and last month (`month`, `from`, `to` in each window), and `--month 2026-11` gives one whole month. The agent's tool description did not change. An older chat still running after a live update writes only the log, so its answers after the summary's `since` are not counted until it is restarted. Tests: `summary_cases` in `tests/provider_cases.py` (written as `dbg()` writes, summary + log counted once, the summary outliving the log, older days and a month only in the summary, four processes at once, the cap, a damaged and a wrong-shaped summary), `summary-from-chat-log` and `summary-only-model-events` in `tests/turn_cases.py` (the real `dbg()`), and `ai-usage` in `tests/vm-checks.sh` now expects the five windows. Provider, turn and bench cases pass.
 
 ## Claude through Anthropic's own API, with prompt caching (1 Dec)
 
-Decided by Carlos on 1 Dec. Every request of a conversation resends all of it (tools, system prompt, every turn and tool result), so almost all of Claude's cost is input; Anthropic's OpenAI-compatible layer, which OSYR used until now, does not cache prompts. The laptop's log of 1 Dec: 12 requests to `claude-sonnet-5-5`, 58,690 input tokens and 338 output.
+Decided on 1 Dec. Every request of a conversation resends all of it (tools, system prompt, every turn and tool result), so almost all of Claude's cost is input; Anthropic's OpenAI-compatible layer, which OSYR used until now, does not cache prompts. The laptop's log of 1 Dec: 12 requests to `claude-sonnet-5-5`, 58,690 input tokens and 338 output.
 
 - **How:** when the provider is Anthropic (`api.anthropic.com`, or `"api": "anthropic"` in `ai.json`), `osyr-chat` and `look.py` use `POST /v1/messages` (`osyr/claude.py`, standard library, `anthropic-version: 2026-10-21`). The history stays in the chat's OpenAI shape and is turned into Messages blocks at each request: tool calls become `tool_use`, the results of one turn go together in one user message, a question after a turn that stopped at its results joins that message after them, and other models' call ids are made valid. What Claude answers (thinking blocks with their signatures, text, `tool_use`) is kept whole on its assistant message as `anthropic_content` and sent back unchanged, as the API requires; the OpenAI path leaves that field out. `"api": "openai"` in the provider goes back to the OpenAI-compatible layer without a new image.
 - **What is cached:** two breakpoints of the four allowed. One on the system prompt, which caches the tools and the system prompt (about 2,700 tokens, over the 512-token minimum of Sonnet 5.5 and Opus 5.5; the same in every conversation, so a new one within 5 minutes reads it too); one on the last block of the last message, so each request reads the whole conversation before it and pays full price only for what was added. Entries live 5 minutes from their last use. Nothing in the prefix changes between requests: the system prompt sent to a remote provider never carries the memory, and the tools are always the same list.
@@ -827,18 +827,18 @@ Decided by Carlos on 1 Dec. Every request of a conversation resends all of it (t
 - **Errors:** Anthropic's error message is shown as it is (`ERROR: Claude API: … (HTTP 400, invalid_request_error)`). 429, 529 and 5xx are tried again up to 3 times, after `retry-after` (at most 30 s) or 1, 2, 4 s, unless `x-should-retry: false` or it is the monthly spend cap; the chat had no retries before, and the OpenAI path still has none. An error event in the middle of the stream ends the turn with its message. "Prompt is too long" forgets older turns and tries again, as for other providers. A refusal (`stop_reason: refusal`) ends the turn with a plain message naming the category, and nothing of that turn is kept. When something before Claude's kept reasoning changed (older turns forgotten, a handover's note), the API rejects those thinking blocks; the chat then leaves all of them out and tries once more (the documented recovery), and does so beforehand whenever it forgets turns.
 - **Usage:** reply events in `chat.log` carry `cache_read_input_tokens` and `cache_creation_input_tokens`; `prompt_tokens` stays all the input. `osyr ai usage` shows the cached part beside the input, `(cache: N read, M written)`, in every window. The daily summary (`usage.json`, above) keeps them too: `record()` adds them to the day's row as `cache_read_tokens` and `cache_write_tokens`, only once a request of that row used the cache, so rows and summaries written before have no such keys and read as before (no cache); the log and the summary give the same totals for the same answers (`summary_cache_cases` in `tests/provider_cases.py`). After an answer the chat shows how much of the input came from the cache.
 - **Tests:** `tests/mock_anthropic.py` stands in for `/v1/messages`: it checks each request against the documented format (headers, fields, tool schemas, result grouping, no prefill, breakpoints, thinking blocks unchanged and bound to their conversation) and streams realistic events with simulated cache usage. In `tests/turn_cases.py`, whole turns of the real chat loop against it (a tool call and its result, the second turn reading the cache, parallel calls, an answer that is only reasoning, a refusal, a 529 retried, the spend cap not retried, errors shown, also mid-stream, a prompt too long, a changed conversation recovered, a local-model history continued by Claude, the OpenAI path without the kept blocks); in `tests/provider_cases.py`, the flags, the conversion, a cut stream, error parsing and waits, effort refused, a look at the screen (answer, refusal, error) and the cached tokens in `osyr ai usage`. Turn, provider, bench and sandbox cases pass.
-- **Tried against the real API on 2 Dec** (v0.35.4 on Carlos's laptop, Sonnet 5.5, cache lifetime now 1 hour by his choice; four questions typed by a script through the real `osyr-chat` turn loop over `ssh osyr-bench`: wifi, brightness, free disk, the time). 8 requests, all answered in 1.6–2.7 s per question, tool calls working (`osyr net status`, `osyr ui brightness`, `shell: df`, `shell: date`). Input 26,079 tokens: 22,388 read from the cache (86 %), 3,667 written, 24 plain. The first request wrote 2,758 (the instructions and tools); every later one read all that came before and wrote only the new part. At Sonnet 5.5's prices with the 1-hour write (2x): **67 % less** on the input side than without the cache, in a conversation this short; it grows with the length. `osyr ai usage` shows the cache counts. Not tried yet there: a look at the screen. If it ever fails, `"api": "openai"` in the provider in `~/.config/osyr/ai.json` goes back to the old way.
+- **Tried against the real API on 2 Dec** (v0.35.4 on the owner's laptop, Sonnet 5.5, cache lifetime now 1 hour by his choice; four questions typed by a script through the real `osyr-chat` turn loop over `ssh osyr-bench`: wifi, brightness, free disk, the time). 8 requests, all answered in 1.6–2.7 s per question, tool calls working (`osyr net status`, `osyr ui brightness`, `shell: df`, `shell: date`). Input 26,079 tokens: 22,388 read from the cache (86 %), 3,667 written, 24 plain. The first request wrote 2,758 (the instructions and tools); every later one read all that came before and wrote only the new part. At Sonnet 5.5's prices with the 1-hour write (2x): **67 % less** on the input side than without the cache, in a conversation this short; it grows with the length. `osyr ai usage` shows the cache counts. Not tried yet there: a look at the screen. If it ever fails, `"api": "openai"` in the provider in `~/.config/osyr/ai.json` goes back to the old way.
 
 ## The benchmark on a real laptop (1 Dec)
 
 - **`bench/real.py`** runs benchmark variants on a real machine over ssh, as its user, nothing as root: the same families, driver, turns, confirmation answers and verifier as the pretend machine. Each variant runs whole on the machine (`bench/real_remote.py`): note the settings, set the pretend machine's starting ones (brightness, volume, both mutes, Bluetooth), photograph, talk to the real `osyr-chat`, photograph, put everything back. What cannot be set is taken as it is (the wifi, the temperature, a missing battery) or the variant is skipped with the reason (files, root, devices that are not there). `--local` uses the machine's own model without touching the user's settings. Format: "Real machine" in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md); tests in `tests/bench_cases.py`.
 - **First use, the 2014 laptop (v0.35.0, its own 4B):** 13 level-1 families, 31 conversations, 24 pass; on the pretend machine the same variants pass every time. Settings put back after each one and checked at the end. Details in [TRAINING-LOG.md](TRAINING-LOG.md), 1 Dec (evening).
 - **The doubles behave like the hardware** for every command these families use (brightness, volume, mutes, Bluetooth, network, temperature). One difference fixed: `osyr sys power` in a session said "profile not applied", which a booted OSYR never says (`sandbox/inside.sh`).
-- **Found, for Carlos to decide:**
+- **Found, for the owner to decide:**
   - **No battery:** the 4B said "fully charged" or "100 %" on a laptop with no battery (3 of 3 wrong). No scenario has a machine without one; `osyr sys power` only gives `"battery": null`. Either a hint there ("no battery") or a variant in `read-battery`, or both.
   - **The local model's warm-up never saves on a slow computer:** osyr-chat gives the fixed prompt 5 minutes; the A8 needs about 12, so every new chat processes it again and the first answer can pass the chat's own 10-minute limit (`ERROR: timed out`, seen once). Saved once (by the bench, with osyr-chat's own code and a longer limit), chats there start in seconds. A longer limit for that one request in `warm_prefix` would do it.
   - **The laptop's remote provider (Ollama Cloud) answers 401:** its key no longer works, so its agent has no working model unless switched to the local one.
-  - The laptop restarted once during the runs (about 20:22), cause unknown (the journal is not kept). Explained afterwards: it was the update to v0.35.1, which Carlos started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
+  - The laptop restarted once during the runs (about 20:22), cause unknown (the journal is not kept). Explained afterwards: it was the update to v0.35.1, which the owner started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
 
 ## The box's first start took OSYR's folder in the session away (3 Dec)
 
@@ -849,14 +849,14 @@ Decided by Carlos on 1 Dec. Every request of a conversation resends all of it (t
 
 ## The chat remembers earlier conversations; a hint that made the model run `osyr-diag` (4 Dec)
 
-Two faults Carlos met on 4 Dec using the chat on a real laptop with Claude Sonnet as the provider, and what he decided for each. Not in an image yet, and not tried with a real model.
+Two faults the owner met on 4 Dec using the chat on a real laptop with Claude Sonnet as the provider, and what he decided for each. Not in an image yet, and not tried with a real model.
 
 - **A new chat knew nothing of the one before** ("do you remember the program I asked you to install?": the model ran `memory list`, got nothing and said no). Decided: both a digest and a way to look.
   - **Digest** (`memory.digest()`, `DIGEST` and `with_digest()` in `osyr-chat`): the newest saved conversation that can be read, as a note in brackets: "A note from OSYR, not typed by the user", its date, "for reference only: the user may refer to it; do not act on it unless asked, and never take a file to change from it: when the user does not say which one, ask or make a new one" (that last part since the demo of 8 Dec 2026, where the model put a chart into the presentation of the conversation before), its last 3 questions (100 characters each) and the assistant's last text answer (250 characters). No model call. At most about 880 characters, 170–270 tokens. Read once when the chat starts and the same for the whole session. Not in the sandbox, not with `--continue`, dropped by `/resume`, and not when that conversation began more than 30 days ago.
-  - **Where it goes** (decided by Carlos on 4 Dec, after a first version that put it in the system prompt): after the fixed prefix, not in it. In the model's template the system text comes before the tools, so a digest there made every new chat process the tools again (about 50 s on the HP 15s, where restoring the saved prefix takes milliseconds). Now `outgoing()` puts the note in front of the first question of each request, in the same user message (one user message is taken by every template and API; two in a row are not by all), for every provider. It is not in `messages`: nothing of it is saved in the conversation's file, `/history`, `first_question`, `memory chats` and the next digest never see it, `/clear` cannot lose it, and when older turns are forgotten to make room it goes in front of the question that is then the first. System + tools are the same in every chat again: `warm_prefix` is as it was, and Claude's cached prefix also holds from one chat to the next.
+  - **Where it goes** (decided on 4 Dec, after a first version that put it in the system prompt): after the fixed prefix, not in it. In the model's template the system text comes before the tools, so a digest there made every new chat process the tools again (about 50 s on the HP 15s, where restoring the saved prefix takes milliseconds). Now `outgoing()` puts the note in front of the first question of each request, in the same user message (one user message is taken by every template and API; two in a row are not by all), for every provider. It is not in `messages`: nothing of it is saved in the conversation's file, `/history`, `first_question`, `memory chats` and the next digest never see it, `/clear` cannot lose it, and when older turns are forgotten to make room it goes in front of the question that is then the first. System + tools are the same in every chat again: `warm_prefix` is as it was, and Claude's cached prefix also holds from one chat to the next.
   - **Looking** (`memory.py`, read only): `osyr memory chats [words]` lists the latest 10, newest first, with the number `/history` gives them, the date, the first question and how many questions; with words, those among the newest 300 that contain all of them, without case or accents, in what the user and the assistant said or in a tool call's command (not in tool results). `osyr memory chat <n>` gives one as `User:` / `Assistant:` lines and `[osyr box install vlc]` for a call, no tool results, 3,000 characters with the end kept (the chat shows the model 4,000 characters of a result's JSON, so 6,000 would have been cut at the wrong end). The chat in progress is left out: the chat puts its file's name in `OSYR_CHAT_SESSION` for the commands it runs, and the other conversations keep their numbers. Both run without asking. The model is told in the `osyr` tool's command list and by one sentence of the system prompt.
   - **Cost in the fixed prompt:** about 60 tokens (the sentence, the two commands, the words on `osyr-diag` below). The digest is outside it.
-  - **A conversation held on this computer goes to a remote provider only after a yes** (decided by Carlos on 4 Dec: warn and let the user choose at that moment). The rule is one function, `memory.open_to(file, messages, provider)`: yes without asking for the local model and for a person in a terminal; for a remote provider, only a conversation whose every answer came from a remote provider (it has already left the computer) or one the user agreed to send to that provider.
+  - **A conversation held on this computer goes to a remote provider only after a yes** (decided on 4 Dec: warn and let the user choose at that moment). The rule is one function, `memory.open_to(file, messages, provider)`: yes without asking for the local model and for a person in a terminal; for a remote provider, only a conversation whose every answer came from a remote provider (it has already left the computer) or one the user agreed to send to that provider.
     - **Who answered is saved from now on:** each assistant message carries `"provider"` (the provider's name; `local` is this computer's model, so the name says both). The file stays a list of messages: `/resume`, `--continue`, `osyr-diag` and the benchmark read it as before, and the key is taken off before a request to an OpenAI-compatible server. A file saved before does not say, and counts as held here.
     - **The digest:** when the provider is remote and the last conversation was held here, the chat asks before the first request: "Your last conversation (2026-12-03 18:30) was held on this computer. Send a short summary of it to claude, so the assistant remembers it? [y/N]". No (the default): nothing of it is sent in that session. The answer is kept per conversation and provider (`~/.local/state/osyr/chats-sent.json`, entries of deleted conversations dropped), so the next chat does not ask again about the same one, whatever was answered. A provider switched to later in the session is asked about at the next typed message. No question and no digest to a remote provider with nobody to ask: standard input that is not a terminal, a spoken message (asked at the next typed one), a handover to the second model, and never with `--continue` or in the sandbox, which have no digest at all.
     - **`osyr memory chat <n>`:** the check is in `memory.py`, told by the chat who will read the result (`OSYR_CHAT_REMOTE`, the provider's name; nothing set in a terminal, where it just prints). For a conversation held here it answers `CONFIRM_REQUIRED` with the question ("The conversation of … was held on this computer. Reading it now sends it to claude.") and a token; the chat asks with its usual confirmation and runs it again with `--confirm`, as for `box reset`. A yes is kept (the same file as above); a no is not, so asking for that conversation again asks again.
@@ -867,7 +867,7 @@ Two faults Carlos met on 4 Dec using the chat on a real laptop with Claude Sonne
 
 ## Control of programs, step 1: the keyboard (4 Dec)
 
-- **Why:** Carlos asked the assistant "in Mousepad write a 100-word story and save it as cuento.txt" and it answered that it cannot type in a window. Decision: it gets control of programs in steps, always with the user's yes before each action. Step 1 is the keyboard only. **Step 2 (mouse and screen, with remote models) is not done.**
+- **Why:** The owner asked the assistant "in Mousepad write a 100-word story and save it as cuento.txt" and it answered that it cannot type in a window. Decision: it gets control of programs in steps, always with the user's yes before each action. Step 1 is the keyboard only. **Step 2 (mouse and screen, with remote models) is not done.**
 - **What:** `osyr app type <id> <text>` and `osyr app key <id> <combo>...` (`osyr/drive.py`; the window search of `app.py` now also gives the title and workspace, and matches X11 windows by class). The id is the one `app list` shows. The model sends the text in a separate `text` field of the `osyr` tool, not inside the command string (quotes, newlines and accents survive); by hand it is `--text=...` or the last argument. Keys: `ctrl+s`, `enter`, `tab`, several in one call (`ctrl+a delete`).
 - **Each call asks once** (`CONFIRM_REQUIRED`, token tied to the program and the exact text or keys): "Type 612 characters into Mousepad (workspace 3, «Untitled 1 - Mousepad»): «first 80 characters…»" or "Press Ctrl+S in Mousepad (...)". The chat's generic "Run 'osyr ...'?" question and its "always" option are skipped for these two commands.
 - **Order:** the window is focused (the screen goes to its workspace), sway is asked until it says the window has the focus (1 s at most; otherwise `APP_NOT_FOCUSED` and nothing is typed), wtype sends the keys, one second to let the user see the result, and the focus goes back to the window the user was in (the chat), because the next question is asked there. The hint tells the model the window's workspace (Super+N).
@@ -880,13 +880,13 @@ Two faults Carlos met on 4 Dec using the chat on a real laptop with Claude Sonne
 
 ## Notes, the first Falken application (4 Dec)
 
-- **Why:** Carlos chose Notes as the first application built to the rules of 4 Dec ([ARCHITECTURE.md](ARCHITECTURE.md), "Falken applications"): the agent as a secretary, no screen by default, a view when the user asks, nothing edited by hand, everything undoable, standard formats. And one more rule the same day: **no fixed phrases** ("show me the note", "I want to see the note", "can I see it?" must all work).
+- **Why:** The owner chose Notes as the first application built to the rules of 4 Dec ([ARCHITECTURE.md](ARCHITECTURE.md), "Falken applications"): the agent as a secretary, no screen by default, a view when the user asks, nothing edited by hand, everything undoable, standard formats. And one more rule the same day: **no fixed phrases** ("show me the note", "I want to see the note", "can I see it?" must all work).
 - **What the user gets:** "note down that...", "add eggs to the shopping list", "take the milk off", "the dentist is at 11:15 now", "what's on the list?", "show me the list" (a window beside the chat), "undo that", "delete the trip note" (asks first; it goes to a trash). Notes are Markdown files in `~/Notes`. Help: "Notes and lists" in `help.md`.
 - **How it is wired:** ARCHITECTURE.md, "How an application is wired into OSYR". In short: the Falken host and Notes live in `/usr/lib/falken` (copied from the Falken repository by `scripts/falken-sync.sh`); `osyr notes ...` (`osyr/falkencli.py`) is the command a person or a script types, written from what the application declares; the chat gives the model every capability as a tool of its own (`notes_show`, `notes_find`, ..., and the host's `notes_undo` and `notes_hide`) and runs a call as the command it stands for; the host, not the chat, decides what needs a yes (only deleting); a remote provider reads the notes only after a yes; the window is `falken.view` in a foot with `app_id` `falken-view`, which sway does not give the keyboard to.
-- **In the Falken repository** (branch `notes-secretary`): views (`falken/view`), undo by the host, `falken/listed`, the text parameter marked with `contentMediaType`, Notes 0.2 (numbered parts, a note named by a few words, versions, trash, search that says where it found the words), `reference/README.md` in English. Proposed there, like here: not yet confirmed by Carlos.
+- **In the Falken repository** (branch `notes-secretary`): views (`falken/view`), undo by the host, `falken/listed`, the text parameter marked with `contentMediaType`, Notes 0.2 (numbered parts, a note named by a few words, versions, trash, search that says where it found the words), `reference/README.md` in English. Proposed there, like here: not yet confirmed by the owner.
 - **Chosen without asking, to be confirmed:** the part numbers are shown in the window by default (`n` hides them).
 - **What a small model needed to be told** (first trial with the 4B, twelve Spanish requests, 2 right): it put the text in the command copying a marker of ours, wrote the note's file with the shell because the description said where the notes are kept, used `remember` for "apunta", and used `look` for "muéstrame" and for a fact "I wrote down somewhere". Changed: a command's text is its last argument in quotes (the `text` field stays for long ones) and is read when there is only one way to read it; the description no longer says where the notes are; each capability says when it is the one to use; one paragraph of the system prompt says what applications are for (dictated things go to them in the user's words, `remember` is only for "remember that", search them before saying "I do not know", a window only when asked to see). **Then, measured on a GPU (below):** as lines of the osyr tool the 4B chose the right command in about two requests of three, and rewording moved the failures around; as tools of their own, in more than nine of ten at the first try. What comes next in a task is said where the choice is made: in the `hint` of the answer the model has just read (a list says how to show a note and how to read it; a note emptied part by part says it is still there; a search that finds nothing says that fewer of the same words will not either), written as `notes.show` by the application and spelled by each host its way.
-- **Measured** (4 Dec, two Lambda instances; all of it in [TRAINING-LOG.md](TRAINING-LOG.md), 4 Dec): `bench/wordings`, 22 families (11 requests in Spanish and English, 12 wordings each, written by a model that did not know the commands). Wordings 0 to 3 of each family (88 conversations) were used to tune; the other 176 were never read, only counted. On those 176, with a tool per capability (tree `1099e7a`): **4B 164 (93 %), 35B (Qwen3.6) 165 (94 %), Qwen4-35B-A3B 173 (98 %)**. With the commands as lines of the osyr tool (tree `6457765`) the 4B had 114 (65 %) and the 35B 161 (91 %). Carlos's three phrases ("Quiero ver la nota del dentista.", "Muéstrame la nota del dentista.", "¿Me dejas ver la nota del dentista?") pass with the three models; with the commands as lines the 4B failed the three.
+- **Measured** (4 Dec, two Lambda instances; all of it in [TRAINING-LOG.md](TRAINING-LOG.md), 4 Dec): `bench/wordings`, 22 families (11 requests in Spanish and English, 12 wordings each, written by a model that did not know the commands). Wordings 0 to 3 of each family (88 conversations) were used to tune; the other 176 were never read, only counted. On those 176, with a tool per capability (tree `1099e7a`): **4B 164 (93 %), 35B (Qwen3.6) 165 (94 %), Qwen4-35B-A3B 173 (98 %)**. With the commands as lines of the osyr tool (tree `6457765`) the 4B had 114 (65 %) and the 35B 161 (91 %). The owner's three phrases ("Quiero ver la nota del dentista.", "Muéstrame la nota del dentista.", "¿Me dejas ver la nota del dentista?") pass with the three models; with the commands as lines the 4B failed the three.
 - **Open, the user's files with Notes installed:** seven older families of 10 conversations, with Notes / without: 4B 44 / 56, 35B 54 / 64, Qwen4 65 / 64. With Notes' tools on offer the 4B reads a named file with the shell (four of its failures have the right answer) and the 35B looks in the notes first. Four rewordings of the system prompt, tried with the 4B, did not mend it. The files commands are now tools of their own when applications are installed (`files_find`, `files_list`, `files_read`, `files_undo`; same commands, same questions and checks). **Measured on 5 Dec** (TRAINING-LOG.md, 5 Dec): with them the 4B has 58 / 56 (the cost is gone: `read-note` 2 → 10) and 237 of the 264 wordings; the Qwen4 61 / 67 and 260. Of the Qwen4's six, two are "note down" becoming a note (the family's check is out of date), two a search in English for a Spanish file that ran out of calls (`files find` now looks inside the files at once and its hint names the language; not measured), two not Notes' doing. The 4B's "Enséñame la lista" told the list instead of showing it in that run and showed it in a later one: to be counted again.
 - **Security review of the branch** (5 Dec, a helper's reading and mine): a confirmation the model wrote is refused and only the hash of a pending token is kept; Notes follows no link (a note is a regular file, the trash and the versions real folders, a trash that is a link holds no notes); what Notes keeps for itself is hidden from the shell and the files commands; a note's text reaches the model fenced as data. Still open: titles are not fenced, `rewrite` and removing every part ask nothing, 30 versions, undo across conversations, applications run unboxed.
 - **Tests:** `tests/falken_cases.py` (135 cases); `tests/vm-checks.sh` [falken] (the window in a real sway: it opens, shows the note, leaves the keyboard, closes); in the Falken repository, 82 tests.
@@ -901,7 +901,7 @@ Two faults Carlos met on 4 Dec using the chat on a real laptop with Claude Sonne
 
 ## Xwayland for the box's X11 programs (4 Dec 2026)
 
-- **Why:** the owner installed Blender in the box (Debian 4.3.2, no Wayland backend): `osyr app run blender` failed with "unable to open a display". Decided on 4 Dec: Xwayland in the image, connected to the box.
+- **Why:** The owner installed Blender in the box (Debian 4.3.2, no Wayland backend): `osyr app run blender` failed with "unable to open a display". Decided on 4 Dec: Xwayland in the image, connected to the box.
 - **Image** (`configs/osyr_x86_64_defconfig`): `BR2_PACKAGE_XORG7` (switch of the X11 libraries; no Xorg server), `BR2_PACKAGE_WLROOTS_XWAYLAND` (selects `XWAYLAND`, `LIBXCB`, `XCB_UTIL_WM`), `BR2_PACKAGE_MESA3D_OPENGL_GLX` (a libGL, so that Xwayland has GLX for Blender) and `BR2_PACKAGE_XAPP_XKBCOMP` (Xwayland runs it at start). About 8 MB more (estimate). `XORG7` also turns on xlib/xcb in cairo and pango.
 - **sway:** `xwayland enable` written out in `/etc/sway/config` (lazy: nothing runs until an X11 program asks). Rules by `app_id` need no twin.
 - **Box:** `/tmp/.X11-unix` mounted when the box is made (made first if missing; wlroots makes it itself when sway starts, even in lazy mode) and `DISPLAY` passed. A box that exists cannot get the mount: `osyr box status` shows `x11: false` and `osyr box upgrade` makes it again from a `podman commit`, keeping the programs. `osyr app run` explains the three cases of an X11 error (no `DISPLAY`, old box, other).
@@ -926,7 +926,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **A whole image** (5 Dec). The language model, the speech model, the voices (`models/`) and the token of the problem reports (`local/`) are files that git does not keep, and `post-build.sh` only warns when they are missing. The first image of this phase was built from a second working tree that had none of them: it came out without the natural voices and with an empty token, and the full test caught it by its voice checks. The check `image-complete` (`[system]`, so in every boot test) now says what is missing. A second working tree needs those folders before it builds an image to publish.
 - **How little room a system started from the image has** (5 Dec). The first whole image of this phase passed the install and update tests (39 of 39) and 333 of the 334 checks of the image in QEMU; the one that failed was `box-remake`. The image's file system is as large as its files, so with the voices in it the person is left about 820 MB (1.2 GB free, less the 5% kept for root). Debian and one small program take 300 of them, and what is left is the 500 MB below which nothing more is installed, by a hair (16 MB that night). Making the box again asks for the box's own size on top of those 500 MB. The system was right: it refused before stopping anything, and the box went on working. The test was not: it had only met images without their voices. While `[box]` runs, the file system now lends the person most of what it keeps for root (`tune2fs -m 1`, back to 5 at the end); the section prints the room it finds (`INFO box-room`) and tries the refusal on purpose (`box-remake-refused-without-room`). With the room of that night at its worst, the three remakes of the section took 173 MB and every check passed. On a USB stick the answer stays the box's own message: install on the disk first. Open: whether the image's file system should keep 1% for root and not 5% (286 MB more for a person who has not installed). In the same run, `cron-rule-osyr-only` was seen to read the rule files without sudo, which only root can read, so half of it passed without looking; it reads them as root now and fails if it read nothing.
 - **Published as v0.37.0 on 5 Dec**: the image, the short update and the file-by-file list (57 new objects, 22 MB: what an installed laptop downloads), and the same morning the VirtualBox file, booted in QEMU in BIOS and UEFI before (the one on the website had stayed at v0.35.0). What it rests on: the 23 native test files; the install and update tests (39 of 39) and the image in QEMU (333 of 334, the one being the test's room as said above) on the image of 7055d49; and the sections `system`, `voices`, `piper`, `guard`, `box` and `sudo-path` (127 of 127) on the published image, 2acf23f, whose files are the same but for `build-info`. The whole test of the published image itself is the nightly one. Not tried: an update from v0.36.0 on an installed disk (the test updates an image to itself).
-- **The plan is public** (5 Dec). `docs/SECURITY-PLAN.md` is the plan of 4 Dec whole, as the outside review wrote it, under a short note that says so. Carlos decided it on 5 Dec ("the project is open source"), in place of the earlier answer to its question D22: it names what is not fixed yet (phases 1 to 5, F and S). The findings of the file-by-file review that are not fixed stay unpublished, as the top of this section says.
+- **The plan is public** (5 Dec). `docs/SECURITY-PLAN.md` is the plan of 4 Dec whole, as the outside review wrote it, under a short note that says so. The owner decided it on 5 Dec ("the project is open source"), in place of the earlier answer to its question D22: it names what is not fixed yet (phases 1 to 5, F and S). The findings of the file-by-file review that are not fixed stay unpublished, as the top of this section says.
 
 ## v0.38.0 (in progress)
 
@@ -943,7 +943,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
   (the nightly test).
 - **The change of signing key starts here**: `update-signers` lists the old key, the new one (kept off the build
   server) and its spare. The next version is signed with the new key and withdraws the old one.
-- **Frozen**: Carlos decided on 5 Dec that the interface the model is trained on is v0.40.0's
+- **Frozen**: the owner decided on 5 Dec that the interface the model is trained on is v0.40.0's
   (`docs/TRAINING-READINESS.md`). A change to the tools, the command list, the prompt or the confirmations
   after this forces a new baseline.
 - **Found after publishing**: "undo that" after a change made in a conversation's first turn found nothing
@@ -953,7 +953,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 - **"Undo that" after a change made in a conversation's first turn** (`aa25721`): the conversation is named at its
   first question, before any tool runs.
-- **The next applications are planned** ([APPS-PLAN.md](APPS-PLAN.md), Carlos, 6 Dec): Agenda, then Music and
+- **The next applications are planned** ([APPS-PLAN.md](APPS-PLAN.md), the owner, 6 Dec): Agenda, then Music and
   Photos, then Mail, each published when it is ready and measured.
 - **Agenda, the second Falken application** (6 Dec; Falken `5a45577`): appointments in `~/Calendar/agenda.ics`,
   days and times in words (English, Spanish, French, German), repeating ones, one day of a series changed or taken
@@ -961,7 +961,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
   started on entering the session (on screen and spoken; one missed while the computer was off is told once, as
   missed, if the appointment is still ahead). Tests: 24 in Falken, `tests/agenda_cases.py` (19), and the
   benchmark's `agenda` checks (`tests/bench_cases.py`). Not yet measured with a model.
-- **The new release key signs** (v0.41.0, Carlos's choice of 6 Dec): the tag and the manifest are signed on his
+- **The new release key signs** (v0.41.0, the owner's choice of 6 Dec): the tag and the manifest are signed on his
   computer (`scripts/sign-release.sh`); `scripts/publish.sh img` and `scripts/renew-manifest.sh` write the
   manifest unsigned, print his command, and publish when the signatures are back and good. The old key is out of
   `update-signers` and in `update-revoked`. Published 6 Dec (QEMU: 69 of 69 in system, login, desktop, idle,
@@ -969,14 +969,14 @@ The first release of a review of the whole tree, file by file (404 tracked files
 - **One tool per application** (`OSYR_APP_TOOLS=one`, off by default): the applications' capabilities as one tool
   each, with the capability as its action ([ARCHITECTURE.md](ARCHITECTURE.md)). Tests: 15 cases in
   `tests/falken_cases.py`; the benchmark counts its calls as the capability's own (`tests/bench_cases.py`).
-- **Only the applications the chat needs, the default** (7 Dec, Carlos's choice after run ab1): `OSYR_APP_TOOLS`
+- **Only the applications the chat needs, the default** (7 Dec, the owner's choice after run ab1): `OSYR_APP_TOOLS`
   unset is now `named` (A); `each` keeps the old way, `choose` (B) is an option. The 4B passed 393 of 520
   conversations this way against 332 with every tool given; the Qwen4 the same in every form. Benchmark runs that
   compare with older ones must set `OSYR_APP_TOOLS=each`. Tests: `tests/agenda_cases.py` (the default and both forms).
 - **A test brought up to date**: `tests/sandbox_cases.py` repeats a first Bluetooth pairing with the person's yes
   (`--confirm`), as the chat does since v0.40.0; three of its cases failed after that change.
 - **The training pilot** (5–6 Dec, [TRAINING-LOG.md](TRAINING-LOG.md)): the fine-tuned 4B does not pass its gate
-  (nothing gained on new kinds of task); training is paused until there are about twice as many (Carlos). It
+  (nothing gained on new kinds of task); training is paused until there are about twice as many (the owner). It
   changes nothing in the image.
 
 - **Slides, the first office application** (7 Dec, [OFFICE-PLAN.md](OFFICE-PLAN.md); Falken `c6a5dac`, branch
@@ -1008,7 +1008,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
   benchmark photographs office files once (`OFFICE`, base64, up to 4 MB) and `bench/verify.py` has one ODF reader
   (`odf_read`) for the document, sheet and slide checks; `tests/bench_cases.py` now also runs the `documents`
   checks, which no branch called.
-- **The problem report and the applications** (7 Dec, Carlos's decision): `osyr-diag` adds `apps/` (`lib/osyr/osyr-diag-apps`,
+- **The problem report and the applications** (7 Dec, the owner's decision): `osyr-diag` adds `apps/` (`lib/osyr/osyr-diag-apps`,
   code in `osyr/appsdiag.py`). It gives Falken's version and, for each application found from its manifest, whether it
   starts (each started on its own, with a time limit) and its capability count. It adds counts of notes, events,
   songs, playlists, photos, albums and office files, and yes/no checks: mail account, browser socket folder, and
@@ -1031,7 +1031,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## The office draws for itself (8 Dec 2026)
 
-- **Chosen by Carlos** (8 Dec): OSYR shows its own presentations and charts and makes their PDFs without LibreOffice;
+- **Chosen by the owner** (8 Dec): OSYR shows its own presentations and charts and makes their PDFs without LibreOffice;
   PowerPoint, Excel and Word copies may still need it in the box. Falken branch `office-render`, OSYR branch
   `office-render` (not merged).
 - **Built**: `falken.ttf`, `falken.draw`, `falken.pdf` (standard library only; [OFFICE-PLAN.md](OFFICE-PLAN.md) 2.3
@@ -1078,7 +1078,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## Photo editing by asking (8 Dec 2026) — for v0.45.0
 
-- **Asked by Carlos** (8 Dec): edit photos by asking the assistant, no mouse editor. Photos (Falken `8755b01`,
+- **Asked by the owner** (8 Dec): edit photos by asking the assistant, no mouse editor. Photos (Falken `8755b01`,
   `46eb588`, `cd0d387`, branch `photo-edit`) gains `edit` and `compare`: crop (halves, thirds, corners, centre,
   tighter, without a side, square, 16:9...), rotate and straighten, flip, light, contrast, saturation ("less dark"),
   auto-improve, black and white, sepia, blur a part, a caption, smaller for mail or WhatsApp (pixels, KB, half),
@@ -1097,7 +1097,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## Passwords: the person's vault (8 Dec 2026)
 
-- **Asked by Carlos** (8 Dec), security-critical: a password manager for OSYR and Falken where the assistant never
+- **Asked by the owner** (8 Dec), security-critical: a password manager for OSYR and Falken where the assistant never
   sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`d4f6d92`,
   `browser.autofill`); neither merged.
 - **Built**: see [PASSWORDS-PLAN.md](PASSWORDS-PLAN.md).
@@ -1144,7 +1144,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## News (8 Dec 2026) — for v0.46.0
 
-- **Asked by Carlos** (8 Dec): the news from the sources each person chooses, as a short spoken briefing, with a daily
+- **Asked by the owner** (8 Dec): the news from the sources each person chooses, as a short spoken briefing, with a daily
   briefing ("el parte", 07:30 the suggested time) and alerts on a topic; a section "Tecnología e IA" on by default;
   nothing about Spain hard-wired. Falken branch `news` (`7f91013`, `8dc5670`, `ca0192f` after the review), OSYR branch `news` (not merged).
 - **Built**: see [APPS-PLAN.md](APPS-PLAN.md), "News". 142 feeds in the catalogue (a data file), all fetched live on
@@ -1160,9 +1160,9 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## The camera: photos (8 Dec 2026) — branch `cam`, not merged, image not built
 
-- **Asked by Carlos** (8 Dec): photos with the webcam ("hazme una foto") and video calls in the browser. Plan and
+- **Asked by the owner** (8 Dec): photos with the webcam ("hazme una foto") and video calls in the browser. Plan and
   reasons: [CAMERA-PLAN.md](CAMERA-PLAN.md); rules: [SECURITY.md](SECURITY.md) 11b.
-- **Calls in the browser: not now** (coordinator's decision after the independent review of 8 Dec, until Carlos says
+- **Calls in the browser: not now** (coordinator's decision after the independent review of 8 Dec, until the owner says
   otherwise): WPE's sandbox has no network for WebRTC (only loopback candidates), WebRTC would let any page read the
   LAN and IPv6 addresses, the permission question could be spoofed or answered by a held key or a virtual keyboard,
   and fullscreen hides the bar. A first version (WebRTC, a cog patch, a per-site question, Falken permissions) was
@@ -1173,11 +1173,11 @@ The first release of a review of the whole tree, file by file (404 tracked files
   camera is open (above fullscreen). No package added: 0 MB. Trace: `camera photo`, `camera capture` (size only).
 - **Tests**: `tests/camera_cases.py` (39). Families `camera-photo`, `camera-status` (es, en; 12 wordings each), not
   yet run on a model. Version when released: MINOR (new commands).
-- **Needs the laptop** (CAMERA-PLAN 4), each step with Carlos's OK before the camera is turned on.
+- **Needs the laptop** (CAMERA-PLAN 4), each step with the owner's OK before the camera is turned on.
 
 ## Calls over SIP (8 Dec 2026) — branch `voip`, not merged
 
-- **Asked by Carlos** (8 Dec): free calls between SIP accounts, and calls to ordinary phones when the person sets up
+- **Asked by the owner** (8 Dec): free calls between SIP accounts, and calls to ordinary phones when the person sets up
   their own SIP provider with credit.
 - **Built**: baresip 4.13.0 and libre 4.13.0 as packages of their own (`package/baresip`, `package/libre`; not in
   Buildroot 2026.08.1), with only the modules used (PipeWire, Opus, G.711, SRTP, STUN/ICE/TURN, the menu and the JSON
@@ -1219,7 +1219,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## Weather and Maps (8 Dec 2026) — branch `weather`, not merged
 
-- **Asked by Carlos** (8 Dec, approved): the weather ("¿lloverá mañana?", "tiempo esta semana en Madrid", "¿qué
+- **Asked by the owner** (8 Dec, approved): the weather ("¿lloverá mañana?", "tiempo esta semana en Madrid", "¿qué
   temperatura hace?") and maps ("¿dónde está...?", "¿cómo llego de A a B?"). Falken branch `weather` (from
   `notes-secretary`), OSYR branch `weather` (from `main`); neither merged nor pushed. A new feature: MINOR when released.
 - **Weather** (Falken `apps/weather/`; capabilities `now`, `forecast`, `set_home`, `home`, `morning`): Open-Meteo, free
@@ -1261,7 +1261,7 @@ The first release of a review of the whole tree, file by file (404 tracked files
 
 ## Contacts (8 Dec 2026) — for v0.47.0
 
-Carlos approved it (8 Dec). Falken branch `contacts` (from `notes-secretary`), OSYR branch `contacts` (from `main`): neither
+The owner approved it (8 Dec). Falken branch `contacts` (from `notes-secretary`), OSYR branch `contacts` (from `main`): neither
 merged nor pushed.
 
 - **Built**: see [APPS-PLAN.md](APPS-PLAN.md), "Contacts". `~/Contacts/contacts.vcf`; add, find, get, show, list,
@@ -1288,7 +1288,7 @@ merged nor pushed.
 - **Not verified yet**: the families on the 4B and the Qwen4, a real phone's export, the window (`contacts.show`) on a
   screen, the image (not built).
 
-## Carlos's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
+## The owner's report of 8 Dec 2026 (v0.44.0, apps part) — fixes for v0.45.0
 
 - **What it showed**: the morning's calls ran on v0.43.0 (v0.44.0 was installed at the 12:10 boot). Mail's four
   `APP_ERROR` (36 s, "did not answer in time") were the big first mailbox that v0.44.0 already bounds: its first call
@@ -1311,7 +1311,7 @@ merged nor pushed.
 `osyr clipboard history list|paste N|delete N|clear|pause|resume|keep on|off|status` (`osyr/clipboard.py`): the last 30 text copies, kept by a user service (`osyr clipboard watch`, started by sway: `wl-paste --watch osyr clipboard record`, restarted if it stops) in `$XDG_RUNTIME_DIR/osyr/clipboard-history.json` (0600, lost at logout; `keep on` moves it to `~/.local/share/osyr`). Never kept: the password-manager hint types, a manager's focused window, a password- or key-shaped word, images. Super+V (`osyr-clipboard-pick`, wmenu) puts the chosen entry on the clipboard; the old Super+V split moved to Super+Shift+V. Agent: the `clipboard` tool gained `history_list` (numbers and ages only, `contains=` filter), `history_show n` (the text, only when asked; a remote provider is asked first) and `history_paste n`; `osyr clipboard` itself is `USER_ONLY` for the assistant. Traces: command words and result codes only. Tests: `tests/clipboard_cases.py` (fake wl-paste, wl-copy, swaymsg), also in `tests/run.py`. Bench: families `clipboard-paste|when|count|clear` in es and en (`setup.clipboard_history`; checks `clipboard has|not has <words>`, `clipboard history <op> <n>|has|lacks <words>`). Not built into an image yet. Images in the history can come later.
 ## A cold start on the VPS's 35B, typing during a turn, the status line (8 Dec 2026) — for the next version
 
-Carlos, after a reboot, /talk: his words were understood but no answer came. The server read the ~22,500-token
+The owner, after a reboot, /talk: his words were understood but no answer came. The server read the ~22,500-token
 prompt (every application's tools, all_tools) at 33 tokens/s: 11 minutes before a first word. The warm-up meant to
 read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancelled it at the next batch).
 
@@ -1333,7 +1333,7 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
   bench families notes-followup-es/en.
 ## Send a file to the phone, and receive from it (8 Dec 2026) — branch `share`
 
-- **Asked by Carlos** (8 Dec): "send this file to my phone" with a QR code on the screen, over the home wifi, with
+- **Asked by the owner** (8 Dec): "send this file to my phone" with a QR code on the screen, over the home wifi, with
   no cable, cloud or app; the other way round only if the first is solid. Both are done.
 - **Built**: `osyr share <files> [--minutes N]`, `osyr share receive`, `osyr share stop` (`osyr/share.py`), the home
   network rule (`osyr/lan.py`), the firewall helper `/usr/lib/osyr/osyr-share-port` (sudo without a password,
@@ -1361,7 +1361,7 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
 
 ## Archives (8 Dec 2026) — for v0.47.0
 
-- **Asked by Carlos** (8 Dec): create and extract `.zip`, `.tar(.gz/.xz/.zst)`, `.7z` and `.rar` by voice or text.
+- **Asked by the owner** (8 Dec): create and extract `.zip`, `.tar(.gz/.xz/.zst)`, `.7z` and `.rar` by voice or text.
   Branch `archive` (worktree `~/osyr-archive`), not merged, no image built. MINOR (new commands and tools).
 - **Built**: `osyr files archive list|test|extract|create` (`osyr/archive.py`). Zip and tar with Python's `zipfile` and
   `tarfile`; `.7z` and `.rar` read (and `.7z` made) with libarchive's `bsdtar`. A `.rar` cannot be made (closed format):
@@ -1383,7 +1383,7 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
 - **Package**: `BR2_PACKAGE_LIBARCHIVE` with `BR2_PACKAGE_LIBARCHIVE_BSDTAR` in the defconfig (built shared) (zlib, xz and zstd are
   there; bzip2 and lz4 come with it). Estimated 0.7-1.0 MB in the image: Ubuntu's `libarchive.so` (with nettle, xml2, acl) is
   0.9 MB and `bsdtar` 76 KB. Not measured: no image was built. No 7zip, p7zip or unrar package: encrypted `.7z` and `.rar` are
-  not opened (libarchive cannot); `7zip` would add about 1.5 MB if Carlos wants them.
+  not opened (libarchive cannot); `7zip` would add about 1.5 MB if the owner wants them.
 - **Tests**: `tests/archive_cases.py` (177 with bsdtar, 160 without; in `tests/run.py` as `archive-cases`): crafted zip-slip (six
   spellings, tar too), symlink escapes (absolute, `..`, the `a -> .` then `a/b -> ..` chain, a file written through a link),
   hard links to the system, to nothing and before their file, devices, pipes, setuid and setgid, bombs (declared sizes, an
@@ -1408,7 +1408,7 @@ read it ahead was not streamed, and Cloudflare cut it at 100 s (llama.cpp cancel
 
 ## Printing and scanning (8 Dec 2026) — branch `print`, not yet built into an image
 
-Approved by Carlos on 8 Dec 2026: OSYR could not print. Driverless only (no printer or scanner drivers), network
+Approved by the owner on 8 Dec 2026: OSYR could not print. Driverless only (no printer or scanner drivers), network
 and USB. Security in [SECURITY.md](SECURITY.md) section 9a.
 
 - **Image** (`configs/osyr_x86_64_defconfig`, `external.mk`, `package/ipp-usb`): CUPS 2.4.19 and cups-filters
@@ -1477,9 +1477,9 @@ and USB. Security in [SECURITY.md](SECURITY.md) section 9a.
 
 ## Screen recording (8 Dec 2026) — branch `screenrec`, not yet released
 
-Approved by Carlos. `osyr screen record start|stop|status` (`osyr/screen.py`); the recording runs in its own program, `/usr/lib/osyr/osyr-screenrec`, that outlives the command.
+Approved by the owner. `osyr screen record start|stop|status` (`osyr/screen.py`); the recording runs in its own program, `/usr/lib/osyr/osyr-screenrec`, that outlives the command.
 
-- **Recorder:** `wf-recorder` 0.6.0 (own package) and `slurp` 1.5.0 (own package, for `--area`); both MIT. They use the image's ffmpeg: VP8 through libvpx (already in the image) with Opus sound (`BR2_PACKAGE_OPUS=y`), in `.webm`, the only format. **No mp4:** H.264 needs x264, which makes the image's ffmpeg GPL and has patent issues (decision of 8 Dec 2026, until Carlos says otherwise); `--format mp4` answers `SCREEN_NO_MP4`. Not built yet: the added size is an estimate of about 0.5 MB (libopus 0.3 MB, wf-recorder and slurp under 0.2 MB); ffmpeg, libvpx, cairo, pulse and gbm were already there.
+- **Recorder:** `wf-recorder` 0.6.0 (own package) and `slurp` 1.5.0 (own package, for `--area`); both MIT. They use the image's ffmpeg: VP8 through libvpx (already in the image) with Opus sound (`BR2_PACKAGE_OPUS=y`), in `.webm`, the only format. **No mp4:** H.264 needs x264, which makes the image's ffmpeg GPL and has patent issues (decision of 8 Dec 2026, until the owner says otherwise); `--format mp4` answers `SCREEN_NO_MP4`. Not built yet: the added size is an estimate of about 0.5 MB (libopus 0.3 MB, wf-recorder and slurp under 0.2 MB); ffmpeg, libvpx, cairo, pulse and gbm were already there.
 - **What it does:** whole screen, `--output NAME`, `--area` (slurp), `--window` (the focused one, from `swaymsg -t get_tree`); `--sound` (the default sink's monitor), `--mic` (the default source), both through a pulse null sink that is unloaded afterwards; `--max` minutes (default 30, at most 240); Saved in `~/Videos/osyr-screen-DATE.webm`.
 - **Light on old computers:** frame rate from the CPU (up to 2 threads or no AVX2: 10 fps; up to 4: 15; up to 8: 24; else 30), at most 1280 px wide and a lower bitrate on 4 threads or fewer, VP8 `realtime`, half the threads. Written as `.mkv` (survives a power cut) and copied into `.webm` at the end (no new encoding); if that fails the `.mkv` is kept.
 - **Stops by itself:** at the limit, with less than 1 GiB free (it refuses to start with less than 2 GiB), or when the recorder dies; a notice says why.
@@ -1508,7 +1508,7 @@ image not built.
   freetype and fribidi are already there. No lua (Buildroot wants 5.1; the image has 5.4): no on-screen controller.
 - **Hardware decoding**: `--hwdec=auto-safe`, nothing else: VA-API on older Intel chips; software otherwise. Mesa's
   VA-API (AMD, newer Intel) is not available: the config has GLX without glvnd, and Mesa needs patented codecs for
-  H.264 (Carlos's decision, not taken). The trace says whether the hardware decoded (`hw`).
+  H.264 (the owner's decision, not taken). The trace says whether the hardware decoded (`hw`).
 - **Not verified**: a real mpv window (the VPS has no screen; the tests use `tests/doubles/fake_mpv.py`), that Buildroot
   builds this set (libplacebo downloads from VideoLAN's git, with submodules), mpv's behaviour under sway, and the size.
 - **Traces**: `falken/videos.log`, codes and seconds only (docs/TRACES.md); not sent in the report yet (NEVER_SENT_LOGS).
@@ -1528,7 +1528,7 @@ image not built.
 
 ## Translation with no Internet (8 Dec 2026) — branch `translate`
 
-- **Asked by Carlos**: translate texts, documents and web pages with no Internet. The plan and the choice of engine
+- **Asked by the owner**: translate texts, documents and web pages with no Internet. The plan and the choice of engine
   are in [TRANSLATE-PLAN.md](TRANSLATE-PLAN.md): Bergamot (Firefox Translations), seven languages to and from
   English, the others through English; models downloaded on first use after a yes with the size, checked against a
   sha256 pinned in the code, kept in `~/.local/share/osyr/translate`, never in the image.
@@ -1550,7 +1550,7 @@ image not built.
 
 ## Conversation mode on a slow laptop (9 Dec 2026) — branch `talk-slow`
 
-- **Reported by Carlos** (A8-7410 laptop, v0.47.0, f55c7aa): "se escucha mal entrecortado y no me entiende". Its
+- **Reported by the owner** (A8-7410 laptop, v0.47.0, f55c7aa): "se escucha mal entrecortado y no me entiende". Its
   chat.log: of 30 utterances on 8-9 Dec nearly all came back from whisper as one letter (`unclear`), also 11-13 s ones
   heard while whisper and the model were idle (the model was the VPS's 35B: the local 4B sat idle); one ran to the
   20 s limit. Push to talk on the same laptop, which records the microphone as it is, was understood. whisper's speed
@@ -1622,7 +1622,7 @@ image not built.
 
 ## The lock screen says what to do, and the settings the assistant changes (9 Dec 2026) — branch `settings`
 
-Carlos: "al bloquear la pantalla se queda en negro y no sabe uno qué hacer" and "¿el agente sabría cambiar el tiempo
+The owner: "al bloquear la pantalla se queda en negro y no sabe uno qué hacer" and "¿el agente sabría cambiar el tiempo
 de bloqueo, suspender, esas configuraciones habituales del SO, hora, etc.?"
 
 **The lock screen.** swaylock was plain black until a key was pressed. Now:
@@ -1658,7 +1658,7 @@ no value meaning "show":
 |---|---|---|---|
 | `ui lock [min\|off]` | unchanged, but `off` needs the administrator password (sudo -k, sudo -v in the terminal; the chat asks first, never "always"); 1-240 | `~/.config/osyr/idle.conf` `LOCK_MINUTES` | no |
 | `ui screen-off [min\|off]` | the screen turns off after minutes without use (1-240; default lock + 5, as before; below the lock time it locks then too) | `SCREEN_OFF_MINUTES` | no |
-| `ui suspend [min\|off] [--battery\|--plugged]` | sleep after minutes without use (5-480), either power source or both; 30 and 30 by default (Carlos, 9 Dec 2026; before, never) | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` | no: `systemctl suspend`, already allowed (`zz-osyr-power`) |
+| `ui suspend [min\|off] [--battery\|--plugged]` | sleep after minutes without use (5-480), either power source or both; 30 and 30 by default (9 Dec 2026; before, never) | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` | no: `systemctl suspend`, already allowed (`zz-osyr-power`) |
 | `ui lid [suspend\|lock\|nothing] --plugged` | closing the lid plugged in; on battery always suspend (`LID_BATTERY_SUSPENDS`) | `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, logind re-reads it on SIGHUP and the helper reads the value back (busctl) | helper |
 | `sys time` | date, zone, UTC offset, automatic sync (systemd-timesyncd active, `/run/systemd/timesync/synchronized`) | — | no |
 | `sys time zones [words]` | zones of `zone.tab` whose name or country (`iso3166.tab`, English) has the words; 40 at most | — | no |
@@ -1697,7 +1697,7 @@ no value meaning "show":
   rule (and its refusals), the keyboard in sway, the clock. Bench: `bench/wordings/settings-*-<es|en>` (16 families
   of 12, below in its README), with the state checks `idle ...`, `lid ...`, `keyboard ...`, `clock ...`; the sudo double
   answers the helper on the pretend system.
-- **Review fixes (9 Dec 2026, an independent review and Carlos's decisions).** Lock off needs the administrator
+- **Review fixes (9 Dec 2026, an independent review and the owner's decisions).** Lock off needs the administrator
   password; automatic sleep on at 30 min on battery and plugged in; the lid on battery always sleeps (a laptop
   awake or only locked in a bag heats up); the lid applies at once (`systemctl kill -s HUP systemd-logind`: logind 258
   reloads on SIGHUP, and its unit has no reload of its own; then busctl reads `HandleLidSwitch*` back for `applied`);
@@ -1766,7 +1766,7 @@ their application: `mail-inject-*`, `browser-inject-*`, `browser-login-blocked`,
 
 ## `osyr version` (v0.50.0, 9 Dec 2026)
 
-Bug from Carlos's laptop: asked "osyr version", the assistant said "OSYR version is 3.1", made up. There was no such
+Bug from the owner's laptop: asked "osyr version", the assistant said "OSYR version is 3.1", made up. There was no such
 command, `/etc/os-release` said Buildroot's version (2026.08.1) and `/etc/osyr/build-info` had only COMMIT/DIRTY/DATE.
 
 - **Written at build time** (`board/osyr/post-build.sh`): `VERSION=` in build-info and in os-release (`NAME=OSYR`,
@@ -1787,7 +1787,7 @@ command, `/etc/os-release` said Buildroot's version (2026.08.1) and `/etc/osyr/b
 
 ## A list of tools that never changes (9 Dec 2026, branch `fixedtools`, merged in v0.50.0)
 
-Carlos's day with the VPS's 35B: 8 whole reads of the prompt, about 104 minutes of waiting, each one an application
+The owner's day with the VPS's 35B: 8 whole reads of the prompt, about 104 minutes of waiting, each one an application
 opened. Both models are hybrid and llama.cpp keeps a conversation only while it grows at its end; the tools are
 written first. Now `OSYR_APP_TOOLS=fixed` is the default with a remote provider, and `named` stays the local
 model's (see "The form follows the provider" below; [APPS-PLAN.md](APPS-PLAN.md) has the measurements):
@@ -1835,7 +1835,7 @@ Qwen4: `notes-delete-es` (#0: "La nota está en la papelera" with no call at all
 
 ### The form follows the provider (9 Dec 2026, v0.50.0)
 
-Carlos's decision after ft1: `fixed` only where it pays, the remote model; the 4B keeps `named`.
+The owner's decision after ft1: `fixed` only where it pays, the remote model; the 4B keeps `named`.
 
 - Without `OSYR_APP_TOOLS` the form is chosen when the chat starts from the active provider (`agent.apps.form_of`,
   `osyr.ai.provider()`'s `local`): `fixed` for any provider that is not the local model (the VPS's 35B, Claude, any

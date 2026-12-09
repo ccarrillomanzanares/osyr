@@ -1332,7 +1332,7 @@ def scan_read_refused(args, sess):
 
 def lock_off(args):
     """'ui lock off' (or never, 0): asked every time, never with "always", and the command then asks for the
-    administrator password itself (Carlos, 9 Dec 2026): anyone at the computer could use it."""
+    administrator password itself (9 Dec 2026): anyone at the computer could use it."""
     words = words_of(args)
     if words[:2] != ["ui", "lock"] or len(words) != 3:
         return False

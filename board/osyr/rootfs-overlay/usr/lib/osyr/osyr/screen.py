@@ -5,7 +5,7 @@
     osyr screen record stop
     osyr screen record status
 
-What it keeps to the rules of OSYR (8 Dec 2026, approved by Carlos):
+What it keeps to the rules of OSYR (8 Dec 2026, approved by the owner):
 - While a recording runs a red band is always on the top of the screen (a second sway bar, shown by
   start before the recorder begins: if it cannot be shown, nothing is recorded). Nothing in OSYR turns it off
   but stopping: Super+Alt+R, `osyr screen record stop`, "para de grabar" to the assistant, or the limit.

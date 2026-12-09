@@ -1,6 +1,6 @@
 # If the release key may be stolen
 
-A runbook for the maintainer (Carlos). Written 6 Dec 2026 from the real scripts (`scripts/sign-release.sh`,
+A runbook for the maintainer (the owner). Written 6 Dec 2026 from the real scripts (`scripts/sign-release.sh`,
 `scripts/publish.sh`, `update.py`, `image.py`). Rehearsed in QEMU with throwaway keys on 7 Dec 2026 and
 corrected where the rehearsal showed it was wrong (section 6).
 
@@ -12,7 +12,7 @@ needs the key **and** a way to put a file where laptops look: GitHub (code updat
 
 | Name | Fingerprint | Where it is |
 |---|---|---|
-| `osyr-release-2026` (signs today) | `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` | the passphrase-protected file on Carlos's computer |
+| `osyr-release-2026` (signs today) | `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` | the passphrase-protected file on the owner's computer |
 | `osyr-release-spare` | `SHA256:aQXQysc2u4EpgxxOPtzzcxkaeoWnaI0UfRKIORl7KyQ` | on paper and on a stick, offline |
 
 Both public halves are in `board/osyr/rootfs-overlay/etc/osyr/update-signers`. Laptops that have v0.41.0 or
@@ -147,7 +147,7 @@ What the person does by hand:
    - the website (`osyr.img.xz.sha256`, and the page);
    - GitHub: the version's signed tag (from the version after v0.41.0) says `osyr.img.xz sha256 ...` inside. See it at
      `https://github.com/ccarrillomanzanares/osyr/releases/tag/vX.Y.Z`, or with
-     `git cat-file tag vX.Y.Z` in a clone. Carlos chose GitHub (6 Dec 2026). The line is written by
+     `git cat-file tag vX.Y.Z` in a clone. The owner chose GitHub (6 Dec 2026). The line is written by
      `sign-release.sh` on his computer, under his signature, not by the server: a thief on the server
      can push to GitHub with the server's key, but cannot sign a tag without a release key, and a
      version already published keeps its tag (protect `v*` tags on GitHub so they cannot be moved).

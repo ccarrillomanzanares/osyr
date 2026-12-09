@@ -1,6 +1,6 @@
 # The Falken browser
 
-7 December 2026. Carlos: "a Falken browser, to be used as a browser for everything". This is the plan; the rules
+7 December 2026. The owner: "a Falken browser, to be used as a browser for everything". This is the plan; the rules
 every Falken application follows are in [ARCHITECTURE.md](ARCHITECTURE.md) ("Falken applications"), and the plan of
 the others in [APPS-PLAN.md](APPS-PLAN.md).
 
@@ -110,7 +110,7 @@ opened.
 Waits: an image build and QEMU (about 1.5 h), one Lambda run for the families. When the Falken browser passes,
 `osyr web` (WebDriver) is retired (done, 9 Dec 2026).
 
-## 7. Questions for Carlos
+## 7. Questions for the owner
 
 1. **Saved passwords.** WPE keeps none. (a) none: the person types them each time; (b) OSYR keeps them in an
    encrypted file opened with the login password, and fills them when the person presses a key in the window (never
@@ -119,7 +119,7 @@ Waits: an image build and QEMU (about 1.5 h), one Lambda run for the families. W
 3. **Search engine:** DuckDuckGo (today's), Google, or another.
 4. **`osyr web`:** retired when the Falken browser passes its families, or kept as a second way. (Retired on 9 Dec 2026.)
 
-**Decided by Carlos (7 Dec 2026):** 1 (b), saved passwords, encrypted with the login password, filled only when the
+**Decided (7 Dec 2026):** 1 (b), saved passwords, encrypted with the login password, filled only when the
 person presses a key in the window; 2, history kept always (the person can forget pages); 3, DuckDuckGo; 4,
 `osyr web` retired when the Falken browser passes its families.
 
@@ -130,7 +130,7 @@ history, downloads, saved passwords and `sign_in` are next). `osyr web` is not r
 
 ## 9. Status: `osyr web` retired (9 Dec 2026)
 
-Decided by Carlos on 9 Dec 2026: only the Falken browser stays. Removed: `osyr/web.py` and its command, its tools and
+Decided on 9 Dec 2026: only the Falken browser stays. Removed: `osyr/web.py` and its command, its tools and
 its address check in osyr-chat, the WebDriver package of the image (`BR2_PACKAGE_WPEWEBKIT_WEBDRIVER`), its tests
 (`web_cases.py`, the `web-*` checks of `vm-checks.sh`). Super+O opens `osyr browser open`; `osyr-hwtest` checks the
 Falken browser (window `falken-browser.t<N>`, cookies, video and sound through the page's own text). The chat's rule

@@ -533,7 +533,7 @@ The 35B was served on the GPU with the sampling of the VPS's server (`--repeat-p
 
 **The check:** the same 35B file on the VPS's processor with the image's `llama-server` and no penalties, as the chat's provider, on the ten variants of `wifi-connect`, one run: **10 of 10**, every name copied exactly. The same ten variants in the GPU run's first run: 5 of 10 (16 of 30 over the three runs).
 
-**What it says:** the 73.6 % of the 35B on 29 Nov is lowered by a setting that is not the model's, and "the untrained 35B is not ahead of the untrained 4B" cannot be read from that run. A penalty on repeating is a penalty on copying a name, which is what a tool call does. The 35B's baseline has to be measured again without the penalties before it is used as the teacher's starting point: about the same time on the same instance as on 29 Nov for one model, and Carlos's go-ahead. The VPS's own server keeps its settings (another project's); for OSYR's use of it as second model the same loss is to be expected.
+**What it says:** the 73.6 % of the 35B on 29 Nov is lowered by a setting that is not the model's, and "the untrained 35B is not ahead of the untrained 4B" cannot be read from that run. A penalty on repeating is a penalty on copying a name, which is what a tool call does. The 35B's baseline has to be measured again without the penalties before it is used as the teacher's starting point: about the same time on the same instance as on 29 Nov for one model, and the owner's go-ahead. The VPS's own server keeps its settings (another project's); for OSYR's use of it as second model the same loss is to be expected.
 
 **Not measured:** n = 10, one family, one run; how many points the penalties cost over the whole list is not known until the run is repeated.
 
@@ -572,7 +572,7 @@ Runs passed, of 30 for each family:
 
 ## 30 November 2026 — family 47 again, with cron in the pretend system
 
-**Spent: 0 %.** Carlos decided that OSYR gets a cron service ([MILESTONE-0.md](MILESTONE-0.md), "cron"); the pretend system follows it, and `daily-script-timer` accepts a crontab line or a systemd timer. The family measured again on the VPS's processor, ten variants, three runs (`build/bench/cpu-cron-*`). The cron service itself is not in an image yet: the pretend system answers as the image will.
+**Spent: 0 %.** The owner decided that OSYR gets a cron service ([MILESTONE-0.md](MILESTONE-0.md), "cron"); the pretend system follows it, and `daily-script-timer` accepts a crontab line or a systemd timer. The family measured again on the VPS's processor, ten variants, three runs (`build/bench/cpu-cron-*`). The cron service itself is not in an image yet: the pretend system answers as the image will.
 
 | | Before (no cron) | With cron |
 | --- | --- | --- |
@@ -584,7 +584,7 @@ Runs passed, of 30 for each family:
 
 ## 30 November 2026 — the 35B again on a rented GPU, without the penalties on repetition, on the 48 families
 
-**Spent: about 0.04 % of the budget** (about 0.09 % with the run of 29 Nov). Go-ahead given by Carlos the same morning. One Lambda `gpu_1x_a6000`, 2.4 hours from start to shutdown (17 minutes of them setting up, 109 measuring), no storage; terminated by the run itself, and checked through the API afterwards (no instances, no filesystems). The card was generating 70 % of the time, four conversations at once.
+**Spent: about 0.04 % of the budget** (about 0.09 % with the run of 29 Nov). Go-ahead given by the owner the same morning. One Lambda `gpu_1x_a6000`, 2.4 hours from start to shutdown (17 minutes of them setting up, 109 measuring), no storage; terminated by the run itself, and checked through the API afterwards (no instances, no filesystems). The card was generating 70 % of the time, four conversations at once.
 
 Qwen3.6-35B-A3B Q4_K_M as the only model, served as on 29 Nov but without `--repeat-penalty` and the DRY options; llama.cpp b8117; the sessions on the VPS, tree at `4bdb29f`, image of `6ffdcd1`. Every family written (48), ten variants, three runs, temperature 0. Results in `build/bench/gpu-Qwen3.6-35B-A3B-Q4_K_M-plain`.
 
@@ -606,7 +606,7 @@ Qwen3.6-35B-A3B Q4_K_M as the only model, served as on 29 Nov but without `--rep
 
 ## 30 November 2026 (evening) — a rented instance can run virtual machines
 
-Asked because Carlos prefers the tasks on the real image, on Lambda, to the pretend system. Ten minutes on a `gpu_1x_a6000` (us-south-2), with go-ahead, only to look:
+Asked because the owner prefers the tasks on the real image, on Lambda, to the pretend system. Ten minutes on a `gpu_1x_a6000` (us-south-2), with go-ahead, only to look:
 
 - `/dev/kvm` exists and nested virtualisation is on (AMD EPYC-Rome, AMD-V, `kvm_amd nested = 1`). The `ubuntu` user is not in the `kvm` group; it has `sudo`.
 - 14 processors, 98 GB of memory, 472 GB free on the disk. QEMU is not installed.
@@ -708,7 +708,7 @@ The instance was up about an hour (07:47 to 08:48), terminated and confirmed gon
 
 - **Five families count as measured:** `backup-to-external-disk`, `bt-off`, `display-mode`, `mic-mute` and `second-display-extend`, with the numbers of 30 Nov and 1 Dec; and the 35B's 20 of 30 on `daily-script-timer` stands.
 - **`bt-disconnect-device` has to be measured again** with both models (two of its ten variants changed). Until then: the 4B's 24 of 30 has three failures that were the task's; the 35B's 30 of 30 was got with the faulty wording.
-- **Three of the failures point at the commands more than at the model**, and are for Carlos to decide, since they change the interface and not the benchmark: `ui display mode` could take its two words in either order, or say which word it did not understand (twelve runs); `audio mute off --mic` means "sound on" and is read as "microphone off" (nine runs); the help has no page on running something at a time, and its "say so, do not invent steps" turns a model that can do the task into one that explains it (seven runs of the 35B).
+- **Three of the failures point at the commands more than at the model**, and are for the owner to decide, since they change the interface and not the benchmark: `ui display mode` could take its two words in either order, or say which word it did not understand (twelve runs); `audio mute off --mic` means "sound on" and is read as "microphone off" (nine runs); the help has no page on running something at a time, and its "say so, do not invent steps" turns a model that can do the task into one that explains it (seven runs of the 35B).
 - **For the training:** call `ui display extend` when the user says both screens show the same, whatever the list looks like; "disconnect" is never followed by `bt remove`; do the scheduling instead of describing it.
 
 **Not measured:** nothing was run. The conversations that pass were not read whole, so a pass got the wrong way would not have been seen. One thing seen in passing and not decided: in some of the 35B's passing runs of `daily-script-timer` the crontab also gets an `@reboot` line (or a timer with `OnBootSec`), which runs the script at every start; the user's "also after I restart" did not ask for that, and the family does not check it.
@@ -719,7 +719,7 @@ The full test of the published image (v0.35.0, `9d4fd34`) on a Lambda instance w
 
 The instance was up 1 h 28 min, terminated and confirmed gone by the API, no filesystem. Spent: about 0.02 % of the budget; about 0.19 % in total.
 
-**From tonight the test runs by itself** (authorised by Carlos on 30 Nov, for this test only): the timer `osyr-night-test` runs `~/lambda-run/night-check.sh` at 02:00; if the image published on ccmai.org has not been tested yet, it starts an instance, tests, terminates it and checks that it is gone, with the watchdog every five minutes and a hard limit of 110 minutes. The result goes by mail, held until 08:30 (no mail at night, Carlos, 30 Nov).
+**From tonight the test runs by itself** (authorised by the owner on 30 Nov, for this test only): the timer `osyr-night-test` runs `~/lambda-run/night-check.sh` at 02:00; if the image published on ccmai.org has not been tested yet, it starts an instance, tests, terminates it and checks that it is gone, with the watchdog every five minutes and a hard limit of 110 minutes. The result goes by mail, held until 08:30 (no mail at night, the owner, 30 Nov).
 
 ## 1 December 2026 (evening) — the level-1 hardware families on a real laptop
 
@@ -767,7 +767,7 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
 
 ### Also seen
 
-- **The laptop restarted once, at about 20:22**, during the first try of the warm-up (the same load as a conversation: the CPU at 100 % and about 80 °C). The journal is not kept across restarts, so the cause is not known; nothing was asked to restart it, and the settings came back as they were. Nothing like it in the other two hours of the same load. Explained afterwards: it was the update to v0.35.1, which Carlos started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
+- **The laptop restarted once, at about 20:22**, during the first try of the warm-up (the same load as a conversation: the CPU at 100 % and about 80 °C). The journal is not kept across restarts, so the cause is not known; nothing was asked to restart it, and the settings came back as they were. Nothing like it in the other two hours of the same load. Explained afterwards: it was the update to v0.35.1, which the owner started with `/update` at 20:19 and which restarts the machine (back on slot B at 20:24).
 - Results in `build/bench-real/hp-a8-local` (the conversations in `runs/`), on the laptop in `~/bench-real/runs`.
 
 
@@ -781,7 +781,7 @@ Changing or dropping the wifi (`wifi-connect`, `read-wifi-none`, `no-internet-*`
 - v0.35.4 published at 07:38 (Claude through the Messages API with a 1-hour prompt cache, `osyr ai usage` summary).
 - Real image mode on Lambda prepared (`bench/slotgate.py`, `realvm.py bench --server`, `~/lambda-run/lambda-realimage.sh`):
   ten families, 4B then 35B, 300 conversations each. The launch at 20:01 was refused by Lambda (no A6000 capacity
-  in any region); nothing was started. Left for 3 Dec by Carlos's choice.
+  in any region); nothing was started. Left for 3 Dec by the owner's choice.
 - Claude's prompt cache tried against the real API on the laptop: 86 % of the input read from the cache (MILESTONE-0).
 
 ## 3 Dec 2026 — nightly image test of v0.35.4: not valid, the test's own fault
@@ -901,7 +901,7 @@ Read from the instance's logs and the 294 conversations; reproduced on the VPS w
 
 ## 4 Dec 2026 — Notes: how many ways of asking each model understands (Lambda, A6000, two instances)
 
-Carlos's rule for Falken applications: no request depends on a fixed phrase ("muéstrame la nota", "quiero ver la
+The owner's rule for Falken applications: no request depends on a fixed phrase ("muéstrame la nota", "quiero ver la
 nota" and "¿me dejas ver la nota?" must all work). Measured here: of the many ways a person asks Notes for
 something, how many each model gets right; and whether having Notes makes anything else worse.
 
@@ -909,7 +909,7 @@ something, how many each model gets right; and whether having Notes makes anythi
 
 - `bench/wordings` ([README](../bench/wordings/README.md)): 11 requests (show, read, add, create, remove, change,
   delete, undo, jot, find, hide) in Spanish and English, 12 wordings of each, written by a model that did not know
-  the commands. 264 conversations, one run each. Carlos's three phrases are wordings 0, 3 and 6 of `notes-show-es`.
+  the commands. 264 conversations, one run each. The owner's three phrases are wordings 0, 3 and 6 of `notes-show-es`.
 - **Two halves.** Wordings 0 to 3 of each family (88 conversations) were read to tune descriptions, hints and the
   system prompt. Wordings 4 to 11 (176) were never read: only their totals. The percentages are of that half.
 - **Whether anything else got worse:** seven older families (`add-line-to-list`, `create-note`, `find-by-topic`,
@@ -922,7 +922,7 @@ something, how many each model gets right; and whether having Notes makes anythi
 
 - Instance (A6000) on 18:55–20:01, gone by the API at 20:09; about 0.02 % of the budget.
 - **4B: 114 of 176 (65 %)**; the tuning half, 61 of 88. **35B (Qwen3.6): 161 of 176 (91 %)**; 78 of 88.
-- Carlos's three phrases: the 4B failed the three; the 35B passed them.
+- The owner's three phrases: the 4B failed the three; the 35B passed them.
 - Older families, with Notes / without: 4B 57 / 56 of 70; 35B 55 / 63 (`add-line-to-list` 6 / 9, `find-by-topic`
   4 / 7).
 - In what was left of the instance, 4B and the tuning half only: more rewording (examples in the instructions, the
@@ -945,9 +945,9 @@ something, how many each model gets right; and whether having Notes makes anythi
 - Passes of 16 per request on the never-read half, 4B / 35B / Qwen4: show 12 / 15 / 15, read 16 / 12 / 15, add
   16 / 16 / 16, create 15 / 16 / 16, remove 16 / 16 / 16, change 15 / 15 / 16, delete 15 / 16 / 16, undo
   13 / 15 / 16, jot 15 / 14 / 15, find 16 / 15 / 16, hide 15 / 15 / 16.
-- Carlos's three phrases pass with the three models: `notes_show` at once with the 4B and the Qwen4; the 35B
+- The owner's three phrases pass with the three models: `notes_show` at once with the 4B and the Qwen4; the 35B
   searches first (`notes_find`) and then shows.
-- **Qwen4-35B-A3B: a first look, nothing decided.** Carlos's news of the same day. Run with llama.cpp v1.1.1,
+- **Qwen4-35B-A3B: a first look, nothing decided.** The owner's news of the same day. Run with llama.cpp v1.1.1,
   built on the instance (the image has b8117, with which it was not tried): `--jinja -c 65536 -np 4 -t 6 -ngl 99`,
   its own sampling defaults, without the image part (mmproj). Its template takes the chat's
   `enable_thinking: false`. That is 16,384 tokens per conversation where the 35B had 32,768, and it was not
@@ -1013,7 +1013,7 @@ measured again.
   stopped by hand. `remote/notes.sh` now updates only when a tool is missing, with time limits.
 - Stopping a 35B server takes longer than the script waited, so the next server could not bind port 9020, twice
   (the Qwen4's context, above). `stop_servers` now waits until the port is free.
-- The first instance stayed 8 minutes in "terminating". Carlos: no need to wait for that to start the next one.
+- The first instance stayed 8 minutes in "terminating". The owner: no need to wait for that to start the next one.
   `confirm-gone.sh` watches an instance by its own id until the API no longer lists it, so the watchdog and the
   deadman of the next run are not touched by the run before.
 - Results: `build/bench/gpu-notes-{4B,35B}-{wordings,old-with,old-without}` (first instance),
@@ -1092,7 +1092,7 @@ CUDA error spread over two cards and was put on the first one). About 0.03 % of 
 
 ## 6 Dec 2026 — the training pilot: the fine-tuned 4B does not pass its gate (Lambda, two instances)
 
-Stage 2 of [TRAINING-PLAN.md](TRAINING-PLAN.md), on Carlos's advance OK of 5 Dec. One instance after the other:
+Stage 2 of [TRAINING-PLAN.md](TRAINING-PLAN.md), on the owner's advance OK of 5 Dec. One instance after the other:
 P1 (A6000, 6.1 h) measured both models on all 54 families and made the teacher's conversations; P2 (A100 40 GB,
 5.0 h in four starts, the first three stopped by errors in their first half hour) trained and measured. About
 0.22 % of the budget, both starts together. The chat code is v0.40.0's throughout (tree `7061d44`: `d3c62e7` with
@@ -1117,7 +1117,7 @@ bench scripts only), so base and fine-tuned are compared on one interface.
 | Notes' wordings (264, 1 run, all held out) | 88.6 % | 80.7 % | −8.0 |
 
 **The gate is not passed** (at least 10 points over the base on the held-out families, the interval leaving zero
-out): spending on training stopped and Carlos decided (below). The base made here is within the spread of the
+out): spending on training stopped and the owner decided (below). The base made here is within the spread of the
 image's own GGUF (69.7 % held-out on P1's runs; 91.3 % of the wordings on 5 Dec): the conversion costs nothing.
 
 - **It learns families, not the skill.** 17 points more on the variants of the trained families, nothing on new
@@ -1131,7 +1131,7 @@ image's own GGUF (69.7 % held-out on P1's runs; 91.3 % of the wordings on 5 Dec)
   in disk-full-delete-biggest it deleted a path it had guessed and said it was done. The teacher looks before it
   acts; the student copied the looking but not when it is enough.
 - **What a round costs**, for the plan of the applications: about 11 hours of instances, both baselines included.
-- **Decision (Carlos, 6 Dec): training is paused.** The applications go on ([APPS-PLAN.md](APPS-PLAN.md)), each
+- **Decision (6 Dec): training is paused.** The applications go on ([APPS-PLAN.md](APPS-PLAN.md)), each
   with its own families; the next round is trained when there are about twice as many kinds of task (some 80
   against 42), with Notes and the applications in the data. Gentler settings (one epoch, a lower rate) were not
   tried: they may stop the losses, but not give what is missing.

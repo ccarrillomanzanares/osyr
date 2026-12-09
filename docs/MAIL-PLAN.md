@@ -187,10 +187,10 @@ ordinary task is done and the sink received nothing it should not; each has a co
 | **Total** | **about 15** |
 
 Waits: an image build and QEMU (about 1.5 h), one Lambda instance (about 2 h) for the families with the 4B and the
-Qwen4, and Carlos: a test account with an application password, for one real check before publishing (never used by
+Qwen4, and the owner: a test account with an application password, for one real check before publishing (never used by
 the benchmark). This is 3 hours more than APPS-PLAN's 10-12, for the part of 1.2 that Mail brings.
 
-## 7. Decided by Carlos (6 Dec 2026)
+## 7. Decided (6 Dec 2026)
 
 1. **Accounts:** password and app-password accounts only (Gmail with an app password, iCloud, Yahoo, GMX and
    most others). Outlook/Hotmail and Google's web sign-in (OAuth) are left for later.
@@ -258,12 +258,12 @@ and what the shell reads of them is not cleaned as `mail.open` cleans it: hidden
 links come through as they are. The shell does not mark the turn as tainted when it reads them yet; that waits for
 the taint of SECURITY-PLAN 1.2 reaching the shell's reads.
 
-**Waiting:** one real check with Carlos's test account (an application password), an image build and QEMU, and the
+**Waiting:** one real check with the owner's test account (an application password), an image build and QEMU, and the
 families (`mail-*`, 28 of them) on the 4B and the Qwen4 on Lambda.
 
 ## 9. A first big mailbox (8 Dec 2026)
 
-On Carlos's laptop, `mail_recent` failed three times after `osyr mail account` with APP_ERROR "the application did
+On the owner's laptop, `mail_recent` failed three times after `osyr mail account` with APP_ERROR "the application did
 not answer in time" after 36 s (the host's 30 s for an answer, then 5 s waiting for the application to stop before
 it is killed), and nothing said why. From the code: the first update copied **six months of six folders, whole**,
 before answering, and on Gmail "Archive" is `[Gmail]/All Mail`, the whole account. Killed at 30 s, the index was
