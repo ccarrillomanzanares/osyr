@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""OSYR — the password vault's window: the person presses the key it shows (osyr/passwords/prompt.py)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+procname.own("osyr-vault-prompt")
+from osyr.passwords import prompt  # noqa: E402
+
+sys.exit(prompt.main(sys.argv[1:]))

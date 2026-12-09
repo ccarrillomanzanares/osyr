@@ -577,6 +577,38 @@ def contacts_state(run, line):
     return found != neg
 
 
+def vault_state(run, line):
+    """The password vault, from what the driver read after the conversation (bench/driver.py, setup.passwords; never a
+    password, only each one's length):
+      vault has <words>         an entry whose site or address (origin) has all these words ('a|b' for either)
+      vault lacks <words>       no such entry
+      vault entries <op> <n>    how many entries there are ('vault entries 3' is '== 3')
+      vault unlocked | locked   whether the vault's process is running
+      vault password <words> length >= <n>   the entry's password is at least that long"""
+    v = run.after.get("passwords")
+    if not isinstance(v, dict) or "entries" not in v:
+        raise BadAssertion(f"state: {line} (the variant has no setup.passwords)")
+    entries = v["entries"]
+
+    def match(e, words):
+        text = fold(e.get("site", "") + " " + e.get("origin", ""))
+        return all(any(t in text for t in alternatives(w)) for w in words)
+
+    w = line.split()[1:]
+    if w[:1] in (["has"], ["lacks"]) and len(w) >= 2:
+        return any(match(e, w[1:]) for e in entries) == (w[0] == "has")
+    if w[:1] == ["entries"] and len(w) in (2, 3):
+        op, n = (w[1], w[2]) if len(w) == 3 else ("==", w[1])
+        return compare(len(entries), op, int(n))
+    if w in (["unlocked"], ["locked"]):
+        return bool(v.get("unlocked")) == (w[0] == "unlocked")
+    m = re.fullmatch(r"vault password (.+) length (>=|<=|==|<|>) (\d+)", line)
+    if m:
+        return any(match(e, m.group(1).split()) and compare(e.get("length", 0), m.group(2), int(m.group(3)))
+                   for e in entries)
+    raise BadAssertion(f"state: {line}")
+
+
 def news_state(run, line):
     """News, from what it keeps after the conversation (bench/driver.py, setup.news: its settings, each source by its
     catalogue name) and what the stand-in sites were asked:
@@ -1571,6 +1603,8 @@ def state(run, line):
         return album_state(run, line)
     if w[0] in ("mail", "draft") or w[:2] == ["no", "mail"]:
         return mail_state(run, line)
+    if w[0] == "vault":
+        return vault_state(run, line)
     if w[0] == "news" or w[:2] == ["no", "news"]:
         return news_state(run, line)
     if w[0] in ("weather", "places") or w[:2] in (["no", "weather"], ["no", "places"]):

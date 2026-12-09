@@ -79,7 +79,7 @@ def core_cases(check):
                         "print(' '.join(m for m in ('termios', 'readline', 'pty', 'tty', 'getpass', 'curses') "
                         "if m in sys.modules))", LIB], capture_output=True, text=True)
     check("core-imports-without-a-terminal", p.returncode == 0 and p.stdout.strip() == "", p.stdout + p.stderr)
-    from osyr import agent
+    from osyr import agent, falkencli
     apps = agent.Applications("each")
     check("core-builds-the-tools", "notes_add" in apps.tools and "notes_delete" in apps.tools
           and agent.Applications("named").stubs.get("use_notes") == "notes", sorted(apps.tools)[:5])
@@ -130,6 +130,47 @@ def core_cases(check):
     out = json.loads(me.to_model({"ok": False, "code": "CONFIRM_REQUIRED", "confirm": "abc123", "hint": "run with --confirm abc123"},
                                  types.SimpleNamespace(from_app=None)))
     check("core-sealed", out.get("code") == "CONFIRM_FAILED" and "abc123" not in json.dumps(out), out)
+    # After a fill of the password vault in this session (its list "filled"), every browser result is marked and
+    # a remote model gets it only after a yes; other applications are not touched
+    def vault_page(answers, provider, application="browser"):
+        ui = FakeUI(answers)
+        me = agent.Agent(ui, apps)
+        me.exec_app = lambda args, sess, shown: ({"ok": True, "code": "OK", "data": {"text": "the page"}}, True)
+        me.application_allowed = lambda application, sess: True
+        sess = me.session(provider)
+        return me.run_app(application, [application, "read"], sess), ui
+    remote = {"local": False, "name": "Claude", "url": "https://api.example/v1"}
+    local = {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"}
+    res, ui = vault_page([], remote)
+    check("core-no-fill-browser-not-marked", res.get("ok") and "vault_filled" not in res["data"] and not ui.asked,
+          (res, ui.asked))
+    noted = os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr", "passwords")
+    os.makedirs(noted, mode=0o700, exist_ok=True)
+    os.chmod(os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr"), 0o700)
+    with open(os.path.join(noted, "filled"), "w") as fh:
+        fh.write('"https://shop.example"\n')
+    res, ui = vault_page(["no"], remote)
+    check("core-vault-filled-page-asked-before-remote", res.get("code") == "USER_DECLINED" and len(ui.asked) == 1
+          and "password vault" in ui.asked[0], (res, ui.asked))
+    res, ui = vault_page(["yes"], remote)
+    check("core-vault-filled-page-sent-after-yes", res.get("ok") and res["data"]["text"] == "the page"
+          and res["data"]["vault_filled"] is True, (res, ui.asked))
+    def nested(args, sess, shown):   # (an application whose call reaches the browser, as news.open does)
+        falkencli.host().note_browser_reached()
+        return {"ok": True, "code": "OK", "data": {"page": {"text": "the page"}}}, True
+    ui = FakeUI(["no"])
+    me = agent.Agent(ui, apps)
+    me.exec_app, me.application_allowed = nested, (lambda application, sess: True)
+    res = me.run_app("news", ["news", "open"], me.session(remote))
+    check("core-vault-filled-nested-browser-call-asked", res.get("code") == "USER_DECLINED"
+          and "password vault" in (ui.asked or [""])[0], (res, ui.asked))
+    res, ui = vault_page([], remote, "notes")
+    check("core-vault-filled-other-app-untouched", res.get("ok") and "vault_filled" not in res["data"]
+          and not ui.asked, (res, ui.asked))
+    res, ui = vault_page([], local)
+    check("core-vault-filled-page-local-not-asked", res.get("ok") and not ui.asked
+          and res["data"]["vault_filled"] is True, (res, ui.asked))
+    os.unlink(os.path.join(noted, "filled"))
     # Older turns forgotten to make room (na1, 8 Dec 2026): the turn went on with an index into the
     # messages from before the trim and died with IndexError on an 8K context
     named = agent.Applications("named")

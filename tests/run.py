@@ -355,6 +355,10 @@ def native():
         # question per site (tests/camera_cases.py: a pretend /dev and /sys, no camera opened)
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/camera_cases.py"], capture_output=True, text=True)
         report("camera-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_cases.py"], capture_output=True, text=True)
+        report("passwords-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_kdbx_cases.py"], capture_output=True, text=True)
+        report("passwords-kdbx-cases", p.returncode == 0, cases_detail(p))
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),

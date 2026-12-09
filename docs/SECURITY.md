@@ -635,6 +635,50 @@ From the review of 5 Dec 2026, on the project's server:
 - A program that crashes no longer starts the system's crash reporter as administrator: it is turned off.
 - The web server's own status page is turned off, and the site is reached only through the CDN in front.
 
+### 13. The password vault
+
+From the branch `passwords` (8 Dec 2026, not released yet; design in [`PASSWORDS-PLAN.md`](PASSWORDS-PLAN.md)).
+The person's passwords are kept in an age file (scrypt and ChaCha20-Poly1305, on the system's OpenSSL), 0600 in a
+folder the assistant and the box never see. The assistant never sees, reads, speaks, logs or sends a password,
+a one-time code or a card number:
+
+- The vault's process holds the key only while it is unlocked. Its memory cannot be dumped or read by the
+  person's other programs. It locks after 10 minutes without use, when the screen locks, and before the laptop
+  sleeps.
+- No request to it answers a password. The assistant may list sites and user names (it asks first in a turn
+  that read outside content), generate a password straight into the vault, start an autofill, lock it, and
+  delete an entry (asked).
+- Showing, copying, adding, importing, exporting and unlocking need the terminal the person typed in, which the
+  assistant's commands do not have. Showing and copying also need the master password every time, and osyr-chat
+  refuses those commands before they start.
+- A copied password is marked as one (`x-kde-passwordManagerHint`) and cleared after 30 seconds. The assistant's
+  clipboard tool does not read it.
+- An autofill happens only on a page whose origin is exactly the entry's, in the main frame, never in an
+  iframe. The person presses a random letter in the vault's own window, which a page cannot draw over and the
+  assistant's keyboard tool does not type into. The password goes from the vault to the page's extension through
+  the browser link's private socket, and never through the assistant.
+- The assistant does not look at the screen (the look tool, `osyr ai look`, `osyr ui screenshot`) while a
+  password may be on it: shown in a terminal, in the vault's window, or, after a fill, while the browser has
+  any tab open (until it closes, the person logs out or runs `osyr passwords forget-fills`; when unsure, it
+  does not look).
+- A plain copy of a filled password that a page makes, whole or a piece of 4 characters or more, is replaced by
+  `[hidden]` in what the browser tells the assistant. Only plain copies: a hostile page of the filled site can
+  still write the password encoded (reversed, base64...) for the assistant to read. The site already has it;
+  what is at stake is the assistant, or a remote provider, seeing it. So after any fill, until logout (or
+  `osyr passwords forget-fills`), every result of the browser is marked (also an application's that reached
+  the browser, such as News), and a remote provider gets one only
+  after the person says yes, each time. A local model can still read a password the site writes back encoded.
+- Export is encrypted (KeePass or age) unless the person asks for plain text and confirms.
+- A test sends five test secrets through every path, then searches every log a problem report collects, and a
+  real report bundle, for them.
+
+Limits: Python cannot zero its strings, so a password may linger in the memory of the vault's process (not
+dumpable) until it is reused. A program of the person's that runs outside the box can still do what the person
+can, such as watch the screen while a password is shown, or read the page's fields after a fill. The
+autofill's JavaScript has not yet been run in a real WebKit (the plan lists what to check on a laptop). A
+program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
+sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
+
 ## Priorities
 
 The sound (PipeWire and WirePlumber, and the echo canceller of conversation mode) may lower its niceness to -11,

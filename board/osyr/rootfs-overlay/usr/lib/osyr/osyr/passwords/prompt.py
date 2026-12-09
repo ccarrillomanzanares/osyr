@@ -1,0 +1,79 @@
+"""The vault's window: where the person confirms an autofill with a key (docs/PASSWORDS-PLAN.md, section 2).
+
+The vault (daemon.py) starts it in a terminal window of its own (foot, app id falken-passwords: sway floats it, a
+web page cannot draw over another window, and `osyr app type` never types into a falken- window nor while this
+window is up). It connects to the one-shot socket the vault gave it, says the token it was given, and is told the
+site and the user names, each with a random letter. The person presses the letter of the account to fill (any
+other key does nothing; Esc or q cancels). Only the letter goes back. No password ever reaches this window.
+
+What was typed before the window came up is thrown away, and keys are not taken for the first half second, so an
+Enter meant for the page cannot confirm here.
+"""
+import json
+import os
+import socket
+import sys
+import termios
+import time
+import tty
+
+SETTLE = 0.5   # seconds before a key counts
+
+
+def plain(text, n=80):
+    """Printable characters only: a user name from an imported file cannot move the cursor or change colours."""
+    return "".join(c for c in str(text or "") if c.isprintable())[:n]
+
+
+def show(question):
+    site = plain(question.get("site"))
+    lines = ["", "  OSYR passwords", "", f"  Fill your sign-in on  {site}", ""]
+    for c in question.get("choices") or []:
+        lines.append(f"    press  {c['key']}   for  {plain(c['user'])}")
+    lines += ["", "    Esc    to cancel", "", "  The assistant cannot press these keys for you, and never sees the "
+              "password.", ""]
+    sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines))
+    sys.stdout.flush()
+
+
+def wait_key(keys, fd=0):
+    """The letter pressed (one of keys), or None for Esc, q, Ctrl+C or the end of input."""
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setraw(fd)
+        termios.tcflush(fd, termios.TCIFLUSH)
+        start = time.monotonic()
+        while True:
+            b = os.read(fd, 1)
+            if not b or b in (b"\x1b", b"\x03", b"\x04", b"q", b"Q"):
+                return None
+            if time.monotonic() - start < SETTLE:
+                continue
+            k = b.decode("ascii", "replace").upper()
+            if k in keys:
+                return k
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def main(argv):
+    if len(argv) != 2:
+        return 2
+    path, token = argv
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(path)
+        f = s.makefile("rwb")
+        f.write(json.dumps({"token": token}).encode() + b"\n")
+        f.flush()
+        question = json.loads(f.readline(65536).decode("utf-8"))
+        show(question)
+        keys = {str(c["key"]) for c in question.get("choices") or []}
+        key = wait_key(keys)
+        f.write(json.dumps({"key": key}).encode() + b"\n")
+        f.flush()
+    except (OSError, ValueError, KeyError, termios.error):
+        return 1
+    finally:
+        s.close()
+    return 0

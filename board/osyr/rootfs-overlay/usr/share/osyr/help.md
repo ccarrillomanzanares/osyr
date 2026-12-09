@@ -468,6 +468,32 @@ hidden from the assistant's commands and from the box.
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
 `osyr browser tabs`.
 
+## Passwords
+
+OSYR keeps your passwords in a vault: one encrypted file that only your master password opens. The assistant
+never sees them. It can tell you which sites you have saved, make a new strong password and save it, and fill a
+sign-in page for you. You confirm the fill by pressing the letter shown in the vault's own window. Showing or
+copying a password is something you do yourself, in a terminal:
+
+- `osyr passwords unlock`: open the vault (it locks again after 10 minutes without use, and when the screen
+  locks). The first time, it asks you to choose the master password. If you forget it, nobody can open the
+  vault, OSYR included.
+- `osyr passwords add bank.example --user ana`: save a password. You type the password in the terminal.
+- `osyr passwords list`: your sites and user names.
+- `osyr passwords show bank` / `osyr passwords copy bank`: see a password (Enter hides it), or copy it for 30
+  seconds. Both ask for the master password every time.
+- **Super+P** on a sign-in page: fill your user name and password. Then press the page's sign-in button.
+  After a fill, until you log out, the assistant does not look at the screen while the browser has any tab
+  open, and with a remote model it asks you before sending anything the browser answers (also through News). `osyr passwords forget-fills`
+  ends that sooner.
+- `osyr passwords import passwords.csv`: bring in the passwords your browser exported, or a KeePass `.kdbx` file.
+  Delete the CSV afterwards: it holds every password in plain text.
+- `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a
+  copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`.
+
+Ask the assistant "what passwords do I have saved?", "make a new password for shop.example" or "fill in my
+password here". If you ask it to read a password to you, it tells you the command instead.
+
 ## Installing programs and applications
 
 Ask the assistant: "install VLC", "is there a program to edit photos?", "open VLC", "close it". OSYR itself has no package manager: its system is replaced as a whole by updates and stays clean. What you install goes into **the box**, a small Debian system that lives in your folder, is created the first time you install something (it downloads about 50 MB) and survives OSYR updates. Each user of the computer has their own.
@@ -558,6 +584,7 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
+| Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |
 | Super+Alt+Space | a hands-free conversation with the assistant, on or off |
 | Hold Super+Ctrl+Space | dictate into the window you are using |

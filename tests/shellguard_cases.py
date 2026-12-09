@@ -227,6 +227,10 @@ CASES = [
     ("osyr ui brightness 80", B, U),
     ("sudo osyr update apply", B, U),
     # the problem report is the user's to send (/report in the chat): minutes, and it asks questions
+    ("wl-paste", B, "USE_OSYR_TOOL"),
+    ("wl-paste -n -t text | wc -c", B, "USE_OSYR_TOOL"),
+    ("bash -c 'xclip -o -selection clipboard'", B, "USE_OSYR_TOOL"),
+    ("grim -g '0,0 100x100' /tmp/s.png", B, "USE_OSYR_TOOL"),
     ("osyr-diag", B, "USER_ONLY"),
     ("osyr-diag --local --quick", B, "USER_ONLY"),
     ("sudo osyr-diag --chats", B, "USER_ONLY"),

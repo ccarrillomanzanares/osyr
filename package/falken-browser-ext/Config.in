@@ -10,4 +10,7 @@ config BR2_PACKAGE_FALKEN_BROWSER_EXT
 	  finds words for the Falken application apps/browser, over a
 	  Unix socket in $XDG_RUNTIME_DIR/falken/browser. It refuses
 	  password, one-time-code and card fields and never returns
-	  their values. See docs/BROWSER-PLAN.md.
+	  their values. The password vault (osyr passwords) fills a
+	  sign-in form through it, after the person's key, on the exact
+	  origin and in the main frame only. See docs/BROWSER-PLAN.md
+	  and docs/PASSWORDS-PLAN.md.

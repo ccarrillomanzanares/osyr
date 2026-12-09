@@ -164,7 +164,13 @@ def relaunch_idle():
 
 
 def screenshot(args):
-    """A picture of the screen as a file (the Print Screen key does the same)."""
+    """A picture of the screen as a file (the Print Screen key does the same). Not while a password may be on the
+    screen: the assistant could look at the file (the Print Screen key, the person's own, still takes it)."""
+    from .passwords import onscreen
+    code = onscreen.reason()
+    if code:
+        return fail("UI_PASSWORD_ON_SCREEN", "No picture is taken while a password may be on the screen. Try again "
+                    "once it is hidden.", {"error": onscreen.why(code)})
     try:
         p = subprocess.run(["osyr-screenshot"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as e:

@@ -1,0 +1,721 @@
+"""osyr-vault: the vault's own process, alive only while the vault is unlocked (docs/PASSWORDS-PLAN.md, 1 and 2).
+
+`osyr passwords unlock`, typed by the person in a terminal, opens the vault with the master password and starts
+this process with the file key on a pipe. It keeps that key (16 bytes, in a bytearray) and nothing else: every
+request reads the vault file again. It ends, zeroing the key, when:
+- nobody used it for LOCK_MINUTES (10 by default; LOCK_MINUTES= in ~/.config/osyr/passwords.conf, 1 to 240),
+- the screen locks (a swaylock of this user's is running: looked at every second),
+- it is told to (`osyr passwords lock`, SIGTERM, SIGHUP, SIGINT: the laptop going to sleep sends one).
+
+Its memory is not dumpable (no core file, no ptrace or /proc/PID/mem for the user's other programs; secure.py).
+
+It listens on $XDG_RUNTIME_DIR/osyr/passwords/vault.sock (a folder of 0700; zones.py keeps the assistant's shell
+out of $XDG_RUNTIME_DIR/osyr) and answers only this user's programs (SO_PEERCRED), one JSON line each:
+
+    {"op": "status"}                                      unlocked, entries, seconds before it locks
+    {"op": "list", "words": "..."}                        [{id, site, origin, user}]: never a password
+    {"op": "add", "site", "user", "password", "notes", "url"}
+    {"op": "generate", "site", "user", "url", "length", "symbols"}   a new entry; the password is not answered
+    {"op": "delete", "id"}
+    {"op": "import", "entries": [...]}
+    {"op": "fill", "tab": "t1"}                           autofill in the browser's tab, after the person's key
+    {"op": "lock"}
+
+No answer ever carries a password, a one-time code, a note or a card number. Only `fill` sends a password
+anywhere: to the page's own web extension, through the browser's link, after the person pressed the key shown in
+a window of their own (prompt.py), and only into a page whose origin is exactly the entry's.
+"""
+import json
+import os
+import secrets
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+from . import secure, vault
+
+LOCK_MINUTES = 10
+LOCK_MINUTES_MAX = 240
+LINE_MAX = 8 << 20        # bytes of a request (an import of thousands of entries)
+PROMPT_WAIT = 60          # seconds the person has to press the key
+PAGE_WAIT = 5             # seconds for the page's answer
+DEPTH = 8                 # parents walked up from the prompt's process to the window it was started in
+KEYS = "ACDEFGHJKLMPRTUVWXZ"   # the letters a prompt asks for (not Y, N, Q, S, O, I, B: easy to press by habit)
+EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed"}
+LOG_MAX = 64 * 1024
+
+
+def runtime():
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base:
+        raise vault.VaultError("NO_SESSION", "Run it from the graphical session.")
+    d = os.path.join(base, "osyr", "passwords")
+    for p in (os.path.dirname(d), d):
+        try:
+            os.mkdir(p, 0o700)
+        except FileExistsError:
+            pass
+        st = os.lstat(p)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+            raise vault.VaultError("UNSAFE_RUNTIME", f"{p} is not a private folder of this user.")
+    return d
+
+
+def socket_path():
+    return os.path.join(runtime(), "vault.sock")
+
+
+def prompt_marker():
+    """There while a prompt of the vault is on the screen: `osyr app type` types nothing then (drive.py)."""
+    return os.path.join(runtime(), "prompt.up")
+
+
+def lock_minutes():
+    test = os.environ.get("OSYR_TEST_PASSWORDS_LOCK_SECONDS")  # (tests only: a lock after a few seconds)
+    if test:
+        return max(1, int(test)) / 60
+    conf = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "osyr",
+                        "passwords.conf")
+    try:
+        with open(conf, encoding="utf-8") as fh:
+            for line in fh:
+                k, _, v = line.split("#", 1)[0].partition("=")
+                if k.strip() == "LOCK_MINUTES":
+                    n = int(v.strip().strip('"\''))
+                    return max(1, min(n, LOCK_MINUTES_MAX))
+    except (OSError, ValueError):
+        pass
+    return LOCK_MINUTES
+
+
+def log_path():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "osyr", "passwords.log")
+
+
+def note(event, why=None):
+    """One line in passwords.log: fixed words only (an event and a reason code), never a site, a user or a
+    password. A problem report never sends this file (osyr-diag NEVER_SENT_LOGS); only its counts. Never fails."""
+    if event not in EVENTS:
+        return
+    try:
+        p = log_path()
+        os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+        try:
+            if os.lstat(p).st_size > LOG_MAX:
+                os.replace(p, p + ".old")
+        except FileNotFoundError:
+            pass
+        entry = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event}
+        if why and why.replace("_", "").isalnum():
+            entry["why"] = why[:40]
+        fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "a") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
+
+
+def peer(sock):
+    pid, uid, _ = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+    return pid, uid
+
+
+def parent(pid):
+    try:
+        with open(f"/proc/{int(pid)}/stat") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def start_time(pid):
+    """When a process started (clock ticks since boot), or None: with its number, it names one process."""
+    try:
+        with open(f"/proc/{int(pid)}/stat") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def descends(pid, ancestor):
+    for _ in range(DEPTH):
+        if pid == ancestor:
+            return True
+        pid = parent(pid)
+        if not pid or pid <= 1:
+            return False
+    return False
+
+
+def screen_locked(uid=None):
+    """A swaylock of this user's is running."""
+    uid = os.getuid() if uid is None else uid
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return False
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{n}").st_uid != uid:
+                continue
+            with open(f"/proc/{n}/comm") as fh:
+                if fh.read().strip() == "swaylock":
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+# The codes a page's extension may give back (anything else a page says is not passed on: a page could put words in
+# it that would reach the assistant)
+PAGE_CODES = {"NO_LOGIN_FORM", "NOT_MAIN_FRAME", "STALE_TICKET", "ORIGIN_CHANGED", "PAGE_CHANGED", "PAGE_ERROR",
+              "PAGE_NOT_READY", "PAGE_GONE", "BAD_REQUEST"}
+
+
+def page_code(code, default):
+    return code if code in PAGE_CODES else default
+
+
+class Refused(Exception):
+    def __init__(self, code, hint=None, data=None):
+        super().__init__(code)
+        self.code, self.hint, self.data = code, hint, data or {}
+
+
+# --- The browser, through Falken's browser link ---------------------------------------------------------------
+
+LINK_PROGRAM = "/usr/lib/falken/apps/browser/browser_link.py"
+
+
+def link_program():
+    # (tests only: the tree's copy of the link)
+    return os.environ.get("OSYR_TEST_PASSWORDS_LINK") or LINK_PROGRAM
+
+
+class Browser:
+    """The Falken browser's link (apps/browser/browser_link.py): its control socket, in the application's private
+    folder $XDG_RUNTIME_DIR/falken/browser, which no page's sandbox sees. Nothing is sent to it unless it is this
+    user's and is the link program as the browser application starts it (link_ok)."""
+
+    def __init__(self):
+        base = os.environ.get("XDG_RUNTIME_DIR") or ""
+        self.dir = os.path.join(base, "falken", "browser")
+
+    def private(self):
+        for d in (os.path.dirname(self.dir), self.dir):
+            try:
+                st = os.lstat(d)
+            except OSError:
+                return False
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+                return False
+        return True
+
+    def tabs(self):
+        if not self.private():
+            raise Refused("NO_BROWSER", "The browser is not open.")
+        try:
+            with open(os.path.join(self.dir, "tabs.json"), encoding="utf-8") as fh:
+                st = json.load(fh)
+        except (OSError, ValueError):
+            raise Refused("NO_BROWSER", "The browser is not open.")
+        if not isinstance(st, dict):
+            raise Refused("NO_BROWSER", "The browser is not open.")
+        ids = [t.get("id") for t in st.get("tabs") or [] if isinstance(t, dict) and isinstance(t.get("id"), str)]
+        return ids, st.get("current")
+
+    def link_ok(self, pid):
+        """The process at the other end is the link: the system's Python (/proc/PID/exe), started exactly as the
+        browser application starts it (python3 -I -B <the link's file>, which the system owns), and the one that
+        wrote link.pid. (Its parent is not checked: the application that starts it ends after each call, and the
+        link is then a child of the session's service manager.) Limits in docs/PASSWORDS-PLAN.md: a program of
+        the person's own can still start the real link itself, or stand in front of the folder before it."""
+        try:
+            exe = os.path.realpath(f"/proc/{pid}/exe")
+            with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                argv = [a.decode("utf-8", "replace") for a in fh.read().split(b"\0")[:-1]]
+            with open(os.path.join(self.dir, "link.pid")) as fh:
+                wrote = int(fh.read().strip() or 0)
+        except (OSError, ValueError):
+            return False
+        pythons = {os.path.realpath(p) for p in ("/usr/bin/python3", sys.executable) if p}
+        return exe in pythons and argv[1:4] == ["-I", "-B", link_program()] and wrote == pid
+
+    def request(self, req, timeout=PAGE_WAIT):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(timeout + 2)
+        try:
+            path = os.path.join(self.dir, "control.sock")
+            st = os.lstat(path)
+            if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
+                raise Refused("NO_BROWSER", "The browser is not open.")
+            s.connect(path)
+            pid, uid = peer(s)
+            if uid != os.getuid() or not self.link_ok(pid):
+                raise Refused("NO_BROWSER", "The browser's link is not the one OSYR ships: nothing is sent to it.")
+            line = json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n"
+            s.sendall(line)
+            buf = b""
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) > (1 << 20):
+                    raise Refused("PAGE_NOT_ANSWERING", "The page gave too long an answer.")
+        except OSError:
+            raise Refused("NO_BROWSER", "The browser is not open.")
+        finally:
+            s.close()
+        try:
+            out = json.loads(buf.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise Refused("PAGE_NOT_ANSWERING", "The page's answer could not be read.")
+        return out if isinstance(out, dict) else {}
+
+    def ask(self, page, req, timeout=PAGE_WAIT):
+        out = self.request({"op": "ask", "page": page, "req": req, "timeout": timeout}, timeout)
+        if not out.get("ok") or not isinstance(out.get("answer"), dict):
+            raise Refused("PAGE_NOT_ANSWERING", "The page does not answer: it may still be loading.")
+        return out["answer"]
+
+    def page_on_show(self, tab):
+        out = self.request({"op": "pages", "tab": tab})
+        found = []
+        for p in out.get("pages") or []:
+            try:
+                h = self.ask(str(p), {"op": "hello"}, timeout=1.5)
+            except Refused:
+                continue
+            if h.get("ok"):
+                found.append((str(p), h))
+        if not found:
+            raise Refused("PAGE_NOT_READY", "The page is not ready yet.")
+        found.sort(key=lambda ph: (not ph[1].get("hidden"), ph[1].get("stamp") or 0), reverse=True)
+        return found[0][0]
+
+
+# --- The person's key: a window of the vault's own ------------------------------------------------------------
+
+PROMPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "osyr-vault-prompt")
+
+
+def prompt_command(sock, token):
+    custom = os.environ.get("OSYR_TEST_PASSWORDS_PROMPT")
+    if custom:
+        words = json.loads(custom)
+    elif os.environ.get("WAYLAND_DISPLAY"):
+        # A terminal window of its own: app id falken-passwords (sway floats it; `osyr app type` never types in a
+        # falken- window), and a page cannot draw over another window
+        words = ["foot", "--log-level=error", "--app-id=falken-passwords", "--title", "OSYR passwords",
+                 "--window-size-chars=72x14", sys.executable, "-I", "-B", PROMPT, "{sock}", "{token}"]
+    else:
+        raise Refused("NO_SCREEN", "The vault asks for the person's key in a window: there is no screen.")
+    return [str(w).replace("{sock}", sock).replace("{token}", token) for w in words]
+
+
+def ask_person(question):
+    """Shows the question in the vault's own window and waits for the person's key.
+    question: {"action": "fill", "site": ..., "choices": [user, ...]}. Returns the index chosen, or None."""
+    d = runtime()
+    token = secrets.token_hex(16)
+    path = os.path.join(d, f"prompt-{secrets.token_hex(6)}.sock")
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o077)
+    try:
+        srv.bind(path)
+    finally:
+        os.umask(old)
+    srv.listen(2)
+    srv.settimeout(1)
+    letters = []
+    pool = list(KEYS)
+    for _ in question["choices"]:
+        k = secrets.choice(pool)
+        pool.remove(k)
+        letters.append(k)
+    marker = prompt_marker()
+    proc = None
+    try:
+        with open(marker, "w") as fh:
+            fh.write(str(os.getpid()))
+        try:
+            proc = subprocess.Popen(prompt_command(path, token), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        except OSError:
+            note("prompt_failed", "start")
+            raise Refused("NO_SCREEN", "The vault's window did not open.")
+        deadline = time.monotonic() + PROMPT_WAIT
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                note("prompt_failed", "closed")
+                return None
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            with conn:
+                conn.settimeout(max(1, deadline - time.monotonic()))
+                try:
+                    pid, uid = peer(conn)
+                    # Only the window this process started answers (its process or one under it)
+                    if uid != os.getuid() or not descends(pid, proc.pid):
+                        continue
+                    f = conn.makefile("rwb")
+                    hello = json.loads(f.readline(4096).decode("utf-8"))
+                    if not isinstance(hello, dict) or not secrets.compare_digest(str(hello.get("token")), token):
+                        continue
+                    f.write(json.dumps({"action": question["action"], "site": question["site"],
+                                        "choices": [{"user": u, "key": k} for u, k in
+                                                    zip(question["choices"], letters)]}).encode("utf-8") + b"\n")
+                    f.flush()
+                    answer = json.loads(f.readline(4096).decode("utf-8"))
+                except (OSError, ValueError, UnicodeDecodeError):
+                    note("prompt_failed", "talk")
+                    return None
+                key = answer.get("key") if isinstance(answer, dict) else None
+                return letters.index(key) if key in letters else None
+        note("prompt_failed", "timeout")
+        return None
+    finally:
+        srv.close()
+        for p in (path, marker):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+
+# --- The process --------------------------------------------------------------------------------------------------
+
+class Vault:
+    def __init__(self, session):
+        self.session = session
+        self.minutes = lock_minutes()
+        self.used = time.monotonic()
+        self.lock = threading.Lock()       # one request at a time touches the file key
+        self.filling = threading.Lock()    # one autofill at a time
+        self.closed = False
+
+    def seconds_left(self):
+        return max(0, int(self.minutes * 60 - (time.monotonic() - self.used)))
+
+    def close(self, why):
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+            self.session.close()
+        note("lock", why)
+
+    # --- requests ---
+    def answer(self, req):
+        op = req.get("op") if isinstance(req, dict) else None
+        if self.closed:
+            return {"ok": False, "code": "LOCKED"}
+        if op != "status":
+            self.used = time.monotonic()
+        try:
+            if op == "status":
+                with self.lock:
+                    n = len(self.session.load()["entries"])
+                return {"ok": True, "unlocked": True, "entries": n, "locks_in": self.seconds_left()}
+            if op == "list":
+                with self.lock:
+                    content = self.session.load()
+                found = vault.find(content, req.get("words") or "")
+                return {"ok": True, "entries": [vault.public(e) for e in found]}
+            if op == "add":
+                e = vault.new_entry(req.get("site"), req.get("user"), req.get("password"), req.get("notes") or "",
+                                    req.get("otp") or "", req.get("group") or "", req.get("url"))
+                with self.lock:
+                    self.session.change(lambda c: vault.add(c, e))
+                return {"ok": True, "entry": vault.public(e)}
+            if op == "generate":
+                length = req.get("length") or vault.GEN_LENGTH
+                if isinstance(length, bool) or not isinstance(length, int):
+                    raise vault.VaultError("BAD_ENTRY", "The length is a number.")
+                e = vault.new_entry(req.get("site"), req.get("user"),
+                                    vault.generate(length, req.get("symbols") is not False), url=req.get("url"))
+                with self.lock:
+                    self.session.change(lambda c: vault.add(c, e))
+                return {"ok": True, "entry": vault.public(e), "length": length}
+            if op == "delete":
+                want = str(req.get("id") or "")
+
+                def drop(c):
+                    for i, e in enumerate(c["entries"]):
+                        if e["id"] == want:
+                            return c["entries"].pop(i)
+                    raise vault.VaultError("NOT_FOUND", "No entry has that id: osyr passwords list.")
+                with self.lock:
+                    gone = self.session.change(drop)
+                return {"ok": True, "entry": vault.public(gone)}
+            if op == "import":
+                items = req.get("entries")
+                if not isinstance(items, list):
+                    raise vault.VaultError("BAD_ENTRY", "Nothing to import.")
+                made = [vault.new_entry(i.get("site") or i.get("url") or i.get("title"), i.get("user"),
+                                        i.get("password"), i.get("notes") or "", i.get("otp") or "",
+                                        i.get("group") or "", i.get("url"), origin_from_site=False)
+                        for i in items if isinstance(i, dict)]
+                with self.lock:
+                    added = self.session.change(lambda c: merge(c, made))
+                return {"ok": True, "added": added, "skipped": len(made) - added}
+            if op == "fill":
+                return self.fill(req)
+            if op == "lock":
+                return {"ok": True, "lock": True}
+            return {"ok": False, "code": "BAD_REQUEST"}
+        except vault.VaultError as e:
+            return {"ok": False, "code": e.code, "hint": e.hint}
+        except Refused as e:
+            return {"ok": False, "code": e.code, "hint": e.hint, "data": e.data}
+
+    def fill(self, req):
+        if not self.filling.acquire(blocking=False):
+            raise Refused("BUSY", "The vault is already asking the person about a fill.")
+        try:
+            return self._fill(req)
+        except Refused as e:
+            note("fill_refused", e.code)
+            raise
+        finally:
+            self.filling.release()
+
+    def _fill(self, req):
+        b = Browser()
+        ids, current = b.tabs()
+        tab = req.get("tab") or current
+        if tab not in ids:
+            raise Refused("NO_BROWSER", "The browser is not open.")
+        page = b.page_on_show(tab)
+        login = b.ask(page, {"op": "login"})
+        if not login.get("ok"):
+            raise Refused(page_code(login.get("code"), "NO_LOGIN_FORM"),
+                          "This page has no sign-in form in the main page that the vault fills.")
+        page_origin = str(login.get("origin") or "")
+        with self.lock:
+            content = self.session.load()
+        found = vault.for_origin(content, page_origin)
+        site = page_origin.split("://", 1)[-1]
+        if not found:
+            raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
+                                               "The person adds one: osyr passwords add.", {"site": site})
+        users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
+        choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
+        if choice is None:
+            return {"ok": False, "code": "CANCELLED", "hint": "The person did not confirm: nothing was filled.",
+                    "data": {"site": site}}
+        entry_id = found[choice]["id"]
+        # The page and the form must still be the ones asked about: the extension checks the ticket and the origin
+        with self.lock:
+            content = self.session.load()
+        entry = next((e for e in content["entries"] if e["id"] == entry_id), None)
+        if entry is None:
+            raise Refused("NOT_FOUND", "That entry was deleted meanwhile.")
+        # Before the page gets it, whatever happens next (a page that never answers has it all the same): from now
+        # on nothing takes a picture of the screen for the assistant while a tab shows this site (onscreen.py)
+        mark_filled(page_origin)
+        done = b.ask(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""), "origin": page_origin,
+                            "user": entry.get("user") or "", "password": entry.get("password") or ""})
+        entry = content = None
+        if not done.get("ok"):
+            raise Refused(page_code(done.get("code"), "NOT_FILLED"),
+                          "The page changed before the fill: nothing was filled.")
+        note("fill")
+        return {"ok": True, "site": site, "user": users[choice], "user_filled": bool(done.get("user_filled"))}
+
+
+def filled_path():
+    return os.path.join(runtime(), "filled")
+
+
+def mark_filled(origin):
+    """Adds the origin to the list of sites the vault filled in this session (one per line; the session's runtime
+    folder empties at logout). Refuses the fill if it cannot be written: the screen guard depends on it."""
+    try:
+        fd = os.open(filled_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, (json.dumps(origin) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+    except OSError:
+        raise Refused("NOT_FILLED", "The vault could not note the fill: nothing was filled.")
+
+
+def filled_origins():
+    try:
+        with open(filled_path(), encoding="utf-8") as fh:
+            out = []
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, str) and o not in out:
+                    out.append(o)
+            return out
+    except OSError:
+        return []
+
+
+def merge(content, made):
+    """Adds the entries that are not there yet (same origin or site, user and password); how many were added."""
+    have = {(e.get("origin") or e.get("site"), e.get("user"), e.get("password")) for e in content["entries"]}
+    added = 0
+    for e in made:
+        k = (e.get("origin") or e.get("site"), e.get("user"), e.get("password"))
+        if k in have or not e.get("password"):
+            continue
+        vault.add(content, e)
+        have.add(k)
+        added += 1
+    return added
+
+
+def serve(v, srv):
+    def handle(conn):
+        with conn:
+            try:
+                _, uid = peer(conn)
+                if uid != os.getuid():
+                    return
+                conn.settimeout(PROMPT_WAIT + 30)
+                f = conn.makefile("rwb")
+                line = f.readline(LINE_MAX + 1)
+                if not line or len(line) > LINE_MAX:
+                    return
+                try:
+                    req = json.loads(line.decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    req = None
+                out = v.answer(req) if isinstance(req, dict) else {"ok": False, "code": "BAD_REQUEST"}
+                f.write(json.dumps(out, ensure_ascii=False).encode("utf-8") + b"\n")
+                f.flush()
+                if out.get("lock"):
+                    v.close("asked")
+            except OSError:
+                pass
+
+    while not v.closed:
+        try:
+            c, _ = srv.accept()
+        except socket.timeout:
+            continue
+        except OSError:
+            return
+        threading.Thread(target=handle, args=(c,), daemon=True).start()
+
+
+def read_key(fd):
+    """The start message on stdin: header length (4 bytes, big-endian), the header, the file key (16 bytes)."""
+    def exactly(n, into=None):
+        buf = into if into is not None else bytearray(n)
+        view, got = memoryview(buf), 0
+        while got < n:
+            k = os.readv(fd, [view[got:]])
+            if not k:
+                raise EOFError
+            got += k
+        view.release()
+        return buf
+    n = int.from_bytes(exactly(4), "big")
+    if not 0 < n <= 4096:
+        raise EOFError
+    header = bytes(exactly(n))
+    key = exactly(16)
+    return vault.Session(key, header)
+
+
+def main():
+    try:
+        from .. import procname
+        procname.own("osyr-vault")  # (first: once not dumpable, /proc/self/comm is root's and cannot be written)
+    except Exception:
+        pass
+    secure.harden()
+    try:
+        session = read_key(0)
+    except (EOFError, OSError):
+        return 2
+    os.close(0)
+    v = Vault(session)
+    try:
+        session.load()
+        d = runtime()
+    except (vault.VaultError, OSError):
+        session.close()
+        return 3
+    import fcntl
+    lockfd = os.open(os.path.join(d, "vault.pid"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lockfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        session.close()
+        return 4  # another one is unlocked already
+    os.ftruncate(lockfd, 0)
+    os.write(lockfd, str(os.getpid()).encode())
+    path = socket_path()
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o077)
+    try:
+        srv.bind(path)
+    finally:
+        os.umask(old)
+    srv.listen(16)
+    srv.settimeout(0.5)
+    ino = os.stat(path).st_ino
+
+    def stop(signum, frame):
+        v.close("signal")
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(s, stop)
+    threading.Thread(target=serve, args=(v, srv), daemon=True).start()
+    note("start")
+    try:
+        os.write(1, b"ready\n")
+        os.close(1)
+    except OSError:
+        pass
+    check_screen = os.environ.get("OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK") != "1"
+    while not v.closed:
+        time.sleep(0.5)
+        if v.seconds_left() <= 0 and not v.filling.locked():
+            v.close("idle")
+        elif check_screen and screen_locked():
+            v.close("screen")
+        else:
+            try:
+                if os.stat(path).st_ino != ino:
+                    v.close("replaced")
+            except OSError:
+                v.close("gone")
+    srv.close()
+    try:
+        if os.stat(path).st_ino == ino:
+            os.unlink(path)
+    except OSError:
+        pass
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

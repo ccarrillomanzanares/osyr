@@ -21,6 +21,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import time
 
@@ -605,8 +606,21 @@ def wl_copy(argv):
 
 
 def wl_paste(argv):
+    """With --watch: the command, once, with the copy on its stdin and CLIPBOARD_STATE ("sensitive" when the state
+    file says clipboard_sensitive, as wl-copy --sensitive would; "nil" with nothing copied). --list-types too."""
     with Machine() as s:
         text = s.get("clipboard")
+        sensitive = bool(s.get("clipboard_sensitive"))
+    if "--list-types" in argv:
+        if text is not None:
+            print("text/plain;charset=utf-8" + ("\nx-kde-passwordManagerHint" if sensitive else ""))
+        return
+    if "--watch" in argv:
+        command = argv[argv.index("--watch") + 1:]
+        env = dict(os.environ, CLIPBOARD_STATE="nil" if text is None else "sensitive" if sensitive else "data")
+        subprocess.run(command, input=(text or "").encode(), env=env)
+        time.sleep(30)   # (wl-paste --watch waits for the next copy: the command ends it)
+        return
     if text is None:
         die("Nothing is copied", 1)
     sys.stdout.write(text if "--no-newline" in argv or "-n" in argv else text + "\n")

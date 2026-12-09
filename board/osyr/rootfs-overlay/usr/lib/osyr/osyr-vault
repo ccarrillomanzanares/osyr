@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""OSYR — the password vault's own process while it is unlocked (osyr/passwords/daemon.py).
+Started only by `osyr passwords unlock`, with the vault's file key on its standard input."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+procname.own("osyr-vault")
+from osyr.passwords import daemon  # noqa: E402
+
+sys.exit(daemon.main())

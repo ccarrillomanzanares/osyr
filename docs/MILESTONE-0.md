@@ -1094,6 +1094,53 @@ The first release of a review of the whole tree, file by file (404 tracked files
   `photos_edit`, `photos_compare`, `photos_undo`); `tests/bench_cases.py` runs each family's ask through the real
   application. Sixteen wordings families `photos-edit-*` (8 requests, es and en), not yet run on a model.
 
+## Passwords: the person's vault (8 Dec 2026)
+
+- **Asked by Carlos** (8 Dec), security-critical: a password manager for OSYR and Falken where the assistant never
+  sees, reads, speaks, logs or sends a password. OSYR branch `passwords`, Falken branch `passwords` (`d4f6d92`,
+  `browser.autofill`); neither merged.
+- **Built**: see [PASSWORDS-PLAN.md](PASSWORDS-PLAN.md).
+  - The vault is an age file (scrypt and ChaCha20-Poly1305 on OpenSSL's libcrypto, no new package).
+  - `osyr passwords unlock|lock|status|list|add|generate|show|copy|delete|fill|import|export|change-master`.
+  - `osyr-vault` holds the key only while unlocked and is not dumpable. It locks after 10 minutes without use,
+    with the screen lock, and before sleep (`osyr-idle sleep-lock`).
+  - Autofill: Super+P or `browser.autofill`. It fills only on the exact origin, in the main frame, after a
+    random letter pressed in the vault's own window (`falken-passwords`).
+  - Import from CSV, KeePass KDBX 4 and age. Export to KDBX 4 or age, and to plain CSV only with `--plain`.
+  - osyr-chat lets the assistant run only `list|status|lock|generate|fill|delete`. The clipboard tool refuses a
+    copy marked `x-kde-passwordManagerHint`, and `osyr app type` types nothing while the vault's window is up.
+  - New commands: MINOR at the next release.
+- **Review fixes** (8 Dec, independent review): `look`, `osyr ai look` and `osyr ui screenshot` refuse while a
+  password may be on the screen (`show`, the vault's window, a page showing a filled one: `onscreen.py`); every
+  copy a page makes of a filled password is `[hidden]` in the reader's and the link's answers; the chat runs
+  `passwords` commands without its terminal; the link is checked by `/proc/PID/exe`, exact arguments and
+  `link.pid`; hosts IDNA 2003 would change get no origin, and imports take it from the address only; every
+  command is hardened; OpenSSL output goes straight into bytearrays; the clipboard tool reads state and text in
+  one `wl-paste --watch` call, and the shell does not run `wl-paste`, `xclip` or `grim`. The fixed prompt grows
+  by 27 tokens with the browser's instructions in it (5,843 → 5,870 with every application, 4B tokenizer), 0
+  without applications. Box programs reaching the Wayland socket stay a stated limit (sway's security context is
+  possible, not applied).
+- **Second review** (9 Dec): `show` wipes the screen on SIGTERM/SIGHUP and ignores Ctrl+C; the fill is noted
+  (vault `filled`, link) before the page gets it; look refuses while any tab is on a filled site (link
+  `exposed`, fails closed); pages of a filled site carry `vault_filled` and a remote model gets them only after a
+  yes; the plain-copy limit is stated.
+- **Third check** (9 Dec): one rule in one place: after any fill in the session, every browser result carries
+  `vault_filled` (agent core `run_app`, from the vault's `filled`), and a remote model gets it only after a yes;
+  the link reads `filled` at start; new person-only `osyr passwords forget-fills`.
+- **Fourth check** (9 Dec): a result is marked whenever its call reached the browser, nested ones too (the
+  Falken host counts browser calls in `browser-reached`; news.open); after a fill, look refuses while the browser
+  has any tab.
+- **Trace**: `~/.local/state/osyr/passwords.log` (fixed words only; never sent by the report).
+- **Tests**:
+  - `tests/passwords_cases.py` (228): RFC vectors, an age reader and writer made apart with `cryptography`, the
+    daemon, the terminal-only commands on a pty, an end-to-end fill through Falken's real link and the stand-in
+    page, and test secrets searched for in every state file and in an `osyr-diag --local` bundle.
+  - `tests/passwords_kdbx_cases.py`: KeePass, against an encoder and decoder made apart.
+  - Falken `tests/test_browser.py` (four new tests).
+  - Eight bench families `passwords-*` (es and en), not yet run on a model.
+- **Left for a laptop**: the window under sway, `reader.js` in a real WebKit (there is no JS engine on the build
+  machine), the locks, the clipboard, `age -d` and KeePassXC interop (PASSWORDS-PLAN, last section).
+
 ## News (8 Dec 2026) — for v0.46.0
 
 - **Asked by Carlos** (8 Dec): the news from the sources each person chooses, as a short spoken briefing, with a daily

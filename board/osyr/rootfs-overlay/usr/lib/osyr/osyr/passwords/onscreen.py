@@ -1,0 +1,147 @@
+"""onscreen: whether a password may be on the screen now, for what takes a picture of it for the assistant (the
+`look` tool, `osyr ai look`, `osyr ui screenshot`; docs/PASSWORDS-PLAN.md, 4). Nothing here opens the vault.
+
+The screen may hold a password while:
+- `osyr passwords show` shows one in a terminal (a marker shown.PID in the vault's runtime folder, there while it
+  shows; one whose process has ended is not counted),
+- a window of the vault (app id falken-passwords: its key prompt, `fill --window`) is open, or its prompt is up,
+- the vault filled a password in this session (the list "filled", written before the page gets the password)
+  and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
+  and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
+  `osyr passwords forget-fills`. Fails closed: a list of tabs that cannot be read counts as a tab running.
+
+reason() gives None, or a short word for why; the caller refuses then. Cheap when nothing was ever filled.
+"""
+import json
+import os
+import stat
+import subprocess
+
+APP_ID = "falken-passwords"
+
+
+def folder():
+    """The vault's runtime folder if it exists and is this user's own (never made here)."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base:
+        return None
+    d = os.path.join(base, "osyr", "passwords")
+    try:
+        st = os.lstat(d)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        return None
+    return d
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def showing(d):
+    for name in os.listdir(d):
+        if name.startswith("shown."):
+            try:
+                pid = int(name.split(".", 1)[1])
+            except ValueError:
+                continue
+            if alive(pid):
+                return True
+            try:
+                os.unlink(os.path.join(d, name))
+            except OSError:
+                pass
+    return False
+
+
+def vault_window():
+    """A window of the vault on any workspace (sway's tree). False when sway does not answer: no screen then."""
+    try:
+        out = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, text=True, timeout=5).stdout
+        tree = json.loads(out)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+    todo = [tree]
+    while todo:
+        node = todo.pop()
+        if not isinstance(node, dict):
+            continue
+        if node.get("app_id") == APP_ID:
+            return True
+        todo += (node.get("nodes") or []) + (node.get("floating_nodes") or [])
+    return False
+
+
+def browser_open():
+    """Whether the Falken browser has a tab running: True also when that cannot be told (its folder is not a
+    private one of this user's, or its list of tabs cannot be read). False only when there is no browser folder,
+    no list, or every tab in it has ended."""
+    from .daemon import Browser, start_time
+    b = Browser()
+    if not os.path.lexists(b.dir) and not os.path.lexists(os.path.dirname(b.dir)):
+        return False   # the browser never ran in this session
+    if not b.private():
+        return True
+    path = os.path.join(b.dir, "tabs.json")
+    if not os.path.lexists(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        return True
+    if not isinstance(st, dict) or not isinstance(st.get("tabs") or [], list):
+        return True
+    for t in st.get("tabs") or []:
+        if not isinstance(t, dict) or isinstance(t.get("pid"), bool) or not isinstance(t.get("pid"), int):
+            return True
+        if alive(t["pid"]) and (t.get("start") is None or start_time(t["pid"]) in (None, t.get("start"))):
+            return True
+    return False
+
+
+def fills_noted():
+    """Whether the vault filled a password in this login session (its list "filled" is there and not empty),
+    until the person logs out or clears it (osyr passwords forget-fills). After any fill, every result of the
+    browser is marked for the assistant (agent/core.py run_app), whatever the tab, the site or the capability: a
+    hostile site can pass the password on to another origin (postMessage, window.open, a URL)."""
+    d = folder()
+    if d is None:
+        return False
+    try:
+        st = os.lstat(os.path.join(d, "filled"))
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size > 0
+
+
+def reason():
+    d = folder()
+    if d is None:
+        return "window" if vault_window() else None
+    if os.path.exists(os.path.join(d, "prompt.up")):
+        return "prompt"
+    if showing(d):
+        return "show"
+    if vault_window():
+        return "window"
+    if fills_noted() and browser_open():
+        return "browser"
+    return None
+
+
+TEXT = {"prompt": "a window of the password vault is open",
+        "show": "a password is shown in a terminal (osyr passwords show)",
+        "window": "a window of the password vault is open",
+        "browser": "the password vault filled a password in this session and the browser is open"}
+
+
+def why(code):
+    return TEXT.get(code, "a password may be on the screen")

@@ -147,6 +147,8 @@ def target(args):
         # (that window is where the person reads what an application will change and says yes)
         return None, None, fail("TYPE_REFUSED", "Windows of Falken applications are not driven by keyboard: the "
                                 "user answers there. Tell the user to do it in that window.", {"id": app["id"]})
+    if vault_prompt_up():
+        return None, None, fail("TYPE_REFUSED", VAULT_UP + " Wait for the user.", {"id": app["id"]})
     if SECRET.search(title):
         return None, None, fail("TYPE_REFUSED", "The window looks like it asks for a password or a login "
                                 "(by its title). Tell the user to type it themselves.",
@@ -166,8 +168,20 @@ def confirmed(args, token, question):
     return Result(False, "CONFIRM_REQUIRED", {}, question, confirm=token, text=question)
 
 
+def vault_prompt_up():
+    """The password vault's window is on the screen (docs/PASSWORDS-PLAN.md): it takes the keyboard, so no key is
+    sent while it is there, whatever window was meant."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    return bool(base) and os.path.lexists(os.path.join(base, "osyr", "passwords", "prompt.up"))
+
+
+VAULT_UP = "The password vault is asking the user something in its own window: nothing is typed while it is there."
+
+
 def wtype(wargs):
     """None if it worked, else what went wrong."""
+    if vault_prompt_up():
+        return VAULT_UP
     # wtype decodes its arguments with the locale and fails on an accent outside UTF-8. A session
     # without a UTF-8 locale (a serial console, ssh) gets one the image has (C.UTF-8 was not enough
     # in the VM on 4 Dec: "Failed to deencode input argv").
@@ -204,6 +218,10 @@ def act(args, what, wargs, secret, done, hint_of):
         return fail("APP_NOT_FOCUSED", f"The window did not take the focus, so nothing was typed. Try once more; "
                     f"if it fails again, tell the user to click on {app['name']}.", {"id": app["id"]})
     seen = {w.get("id") for w in apps.window_nodes(app)}
+    if focused_id() != win["id"]:  # (another window took the focus meanwhile: the keys would go there)
+        if before:
+            apps.sway(f"[con_id={before}]", "focus")
+        return fail("APP_NOT_FOCUSED", "Another window took the focus, so nothing was typed.", {"id": app["id"]})
     err = wtype(wargs)
     time.sleep(LOOK_SECONDS)
     if before and before != win["id"]:
