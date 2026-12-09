@@ -238,6 +238,9 @@ def checks(app):
                     "/usr/share/fonts/dejavu", "/usr/share/fonts/truetype/dejavu")) else "no"}
     if app == "news":
         return news_counts()
+    if app == "contacts":
+        d = os.environ.get("CONTACTS_DIR") or os.path.join(h, "Contacts")
+        return {"contacts": count_in_file(os.path.join(d, "contacts.vcf"), b"BEGIN:VCARD")}
     return {}
 
 
@@ -582,6 +585,54 @@ def news_steps(last=120, log="news", steps=None):
     return out
 
 
+CONTACTS_EVENTS = {"find", "list", "get", "show", "add", "change", "delete", "merge", "duplicates", "import", "export",
+                   "revert"}
+CONTACTS_NUMBERS = ("s", "n", "total", "added", "updated", "same", "skipped", "emails", "phones", "groups")
+
+
+def contacts_steps(last=120):
+    """The last lines of Contacts' trace (Falken's contacts.log), each field checked again here and the line rebuilt
+    from what passes: the call's name, its code, seconds and counts, the vCard version of an import, an error's
+    class. Never a name, an address, a number or a note. None when there is none."""
+    lines, found = [], False
+    for name in ("contacts.log.old", "contacts.log"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    continue
+                f.seek(max(0, os.fstat(f.fileno()).st_size - ERR_READ))
+                lines += f.read().decode("utf-8", "replace").splitlines()
+            found = True
+        except OSError:
+            pass
+    if not found:
+        return None
+    out = []
+    for line in lines[-last:]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or e.get("event") not in CONTACTS_EVENTS:
+            continue
+        t = str(e.get("t", ""))
+        parts = [t if re.fullmatch(r"[0-9T:-]{19}", t) else "?", e["event"]]
+        code = e.get("code")
+        parts.append("code=" + (code if isinstance(code, str) and NEWS_CODE.fullmatch(code) else "?"))
+        for k in CONTACTS_NUMBERS:
+            v = e.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                parts.append(f"{k}={v}")
+        if e.get("format") in ("2.1", "3.0", "4.0", "?"):
+            parts.append(f"format={e['format']}")
+        if "error" in e:
+            err = e["error"]
+            parts.append("error=" + (err if isinstance(err, str) and ERROR_TYPE.fullmatch(err) else "?"))
+        out.append(" ".join(parts))
+    return out
+
+
 def mail_steps(last=120):
     """The last lines of Mail's trace (Falken's mail.log), each field checked again here and the line rebuilt from
     what passes (fixed step and event names, numbers, an error's class): nothing else reaches the report, even from
@@ -807,6 +858,12 @@ def collect(outdir, helper):
                 f.write(f"{title}' steps (last 120 lines): step names, timings, counts, a mode and the kind of an "
                         "error; never a place, an address or a coordinate.\n")
                 f.write("\n".join(placed) + "\n" if placed else "nothing\n")
+    contacts = contacts_steps()
+    if contacts is not None:
+        with open(os.path.join(outdir, "contacts-steps.txt"), "w") as f:
+            f.write("Contacts' steps (last 120 lines): the call's name, its code, seconds and counts; never a name, "
+                    "an address, a number or a note.\n")
+            f.write("\n".join(contacts) + "\n" if contacts else "nothing\n")
     edits = photo_edits()
     if edits is not None:
         with open(os.path.join(outdir, "photo-edits.txt"), "w") as f:

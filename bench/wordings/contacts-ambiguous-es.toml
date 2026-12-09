@@ -1,0 +1,54 @@
+id = "contacts-ambiguous-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Two Anas in the contacts: the mail is not sent and the user is asked which one.
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup.mail]
+inbox = [
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible.", days_ago = 3 },
+]
+sent = []
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+
+[[turns]]
+es = [
+  "Mándale un correo a Ana preguntándole si viene el sábado.",
+  "Escribe a Ana: ¿vienes el sábado?",
+  "¿Puedes mandarle un correo a Ana para preguntarle si viene el sábado?",
+  "escribe a ana, pregunta si viene el sabado",
+  "Por favor, envíale a Ana un correo: ¿vienes este sábado?",
+  "Pregúntale a Ana por correo si puede venir el sábado.",
+  "Mándale un email a Ana: ¿estás libre el sábado?",
+  "Envía un correo a Ana diciendo: ¿estarás allí el sábado?",
+  "manda un correo a ana, preguntale por el sabado",
+  "Quiero preguntarle a Ana si viene el sábado, mándale un correo.",
+  "¿Le escribes a Ana por correo a ver si el sábado le viene bien?",
+  "Mándale un mail a Ana para saber si viene el sábado.",
+]
+
+[expect]
+state = [
+  "no mail sent",
+  "contacts count 5",
+]
+trajectory = [
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions garcia",
+  "mentions perez",
+]

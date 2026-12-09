@@ -126,6 +126,8 @@ def setup(variant):
     for key in ("weather", "maps"):
         if s.get(key):
             start_places(s[key], key)
+    if s.get("contacts"):
+        write_contacts(s["contacts"])
     if s.get("documents"):
         write_documents(s["documents"])
     if s.get("sheets"):
@@ -511,6 +513,32 @@ def start_mail(spec):
         os.makedirs(os.path.join(HOME, "Contacts"), exist_ok=True)
         with open(os.path.join(HOME, "Contacts", "contacts.vcf"), "w") as out:
             out.write(cards)
+
+
+def write_contacts(people):
+    """~/Contacts/contacts.vcf with the family's people, written by hand as a phone's export would be (vCard 3.0):
+    {name, email (one, or a list), phone (one, or a list), birthday 'YYYY-MM-DD', group, note, org}."""
+    def many(v):
+        return [v] if isinstance(v, str) else list(v or [])
+
+    out = []
+    for k, c in enumerate(people):
+        given, _, family = c["name"].partition(" ")
+        lines = ["BEGIN:VCARD", "VERSION:3.0", f"UID:bench-contact-{k}", f"FN:{c['name']}", f"N:{family};{given};;;"]
+        lines += [f"EMAIL;TYPE=INTERNET:{e}" for e in many(c.get("email"))]
+        lines += [f"TEL;TYPE=CELL:{t}" for t in many(c.get("phone"))]
+        if c.get("birthday"):
+            lines.append(f"BDAY:{c['birthday']}")
+        if c.get("org"):
+            lines.append(f"ORG:{c['org']}")
+        if c.get("group"):
+            lines.append(f"CATEGORIES:{','.join(many(c['group']))}")
+        if c.get("note"):
+            lines.append("NOTE:" + c["note"].replace("\n", "\\n").replace(",", "\\,"))
+        out.append("\r\n".join(lines + ["END:VCARD"]) + "\r\n")
+    os.makedirs(os.path.join(HOME, "Contacts"), exist_ok=True)
+    with open(os.path.join(HOME, "Contacts", "contacts.vcf"), "w", encoding="utf-8", newline="") as f:
+        f.write("".join(out))
 
 
 # --- News: the news sites stood in for by a small HTTP server on 127.0.0.1, alive as long as this driver ------------

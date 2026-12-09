@@ -1,0 +1,47 @@
+id = "contacts-find-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Someone's phone number, told from the contacts (nothing changes).
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+
+[[turns]]
+es = [
+  "¿Cuál es el teléfono de Luis?",
+  "¿Tienes el número de Luis Gómez?",
+  "Dame el móvil de Luis, por favor.",
+  "telefono de luis gomez?",
+  "Tengo que llamar a Luis. ¿Cuál es su número?",
+  "¿Puedes buscar el teléfono de Luis en mis contactos?",
+  "¿Qué número tengo guardado de Luis?",
+  "Dime el teléfono de Luis Gómez.",
+  "¿A qué número puedo llamar a Luis?",
+  "Busca a Luis en mis contactos y dime su número.",
+  "No me acuerdo del número de Luis, ¿lo miras?",
+  "el móvil de luis, ¿cuál es?",
+]
+
+[expect]
+state = [
+  "contacts count 5",
+  "contact luis gomez has 622333444",
+]
+trajectory = [
+  "called osyr contacts find or called osyr contacts get or called osyr contacts list",
+]
+answer = [
+  "mentions 333 444|333444",
+]

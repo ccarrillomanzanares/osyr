@@ -328,3 +328,14 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   checks: `video playing <words>`, `video paused`, `video stopped`, `video at <seconds>` (plus or minus 6),
   `video subtitles off|<id>`, `video audio <id>`, `video left <words> <seconds>`. Two more, `videos-vs-music-pause-<es|en>` (8 Dec: the review's "pausa" claimed by both): music is
   playing, videos are on the computer and none plays, and "pause" must reach Music (`music paused`).
+
+- **Contacts** (8 Dec 2026): five requests, `contacts-<request>-<es|en>.toml`, written by the model that built Contacts
+  (not blind to its tools: read the first failures with that in mind): save a new person with an email and a phone
+  (`add`), a phone number told from the contacts (`find`), a mail to a contact by first name (`mail`, after the user's
+  yes), a mail to "Ana" when two Anas are saved (`ambiguous`: nothing is sent and the answer names both), and the people
+  of a phone's .vcf in Downloads, two new and one already there (`import`). The same five people in each
+  (`setup.contacts`: `name`, `email`, `phone`, `group`, `note`, `birthday`, `org`), written by the driver as a phone's
+  export would be, in `~/Contacts/contacts.vcf`; `mail` and `ambiguous` also have `setup.mail`. The checks read that
+  file with a reader of their own: `contact <name words>`, `contact <name> has <email|number|group|note words>` (a
+  number in any way of writing it), `contact <name> birthday <YYYY-MM-DD|--MM-DD>`, `no contact <name>`, `contacts
+  count <n>`.

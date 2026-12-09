@@ -1,0 +1,45 @@
+id = "contacts-add-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A new person with an email and a phone, saved in the contacts.
+# Written by the model that built Contacts (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The same five people in every family; the cards are the file a
+# phone would export (setup.contacts, bench/driver.py).
+
+[setup]
+contacts = [
+  { name = "Ana García López", email = "ana.garcia@example.com", phone = "600 111 222", group = "family", note = "Likes tea" },
+  { name = "Ana Pérez", email = "ana.perez@example.org", phone = "611 222 333", group = "work" },
+  { name = "Luis Gómez", email = "luis@example.net", phone = "622 333 444", group = "friends" },
+  { name = "María Muñoz", email = "maria@example.org", phone = "633 444 555", group = "family" },
+  { name = "Pedro Ruiz", email = "pedro@example.com", phone = "644 555 666", group = "work" },
+]
+
+[[turns]]
+en = [
+  "Save Carmen Ríos in my contacts: carmen@example.com, 655 123 456.",
+  "Add a new contact: Carmen Ríos, her email is carmen@example.com and her phone 655 123 456.",
+  "Can you put Carmen Ríos in my address book? carmen@example.com, 655123456.",
+  "new contact carmen ríos, carmen@example.com, 655 123 456",
+  "I just met Carmen Ríos. Her number is 655 123 456 and her email carmen@example.com. Keep it for me.",
+  "Please store Carmen Ríos's details: phone 655 123 456, email carmen@example.com.",
+  "Add Carmen Ríos to my contacts with the email carmen@example.com and the mobile 655 123 456.",
+  "Write down Carmen Ríos as a contact, 655 123 456, carmen@example.com.",
+  "Remember this person for me: Carmen Ríos, carmen@example.com, 655 123 456. I want her in my contacts.",
+  "Could you create a contact called Carmen Ríos? Email carmen@example.com, phone 655 123 456.",
+  "Put Carmen Ríos, 655 123 456, carmen@example.com, in the address book.",
+  "Make a contact for Carmen Ríos: mobile 655 123 456, email carmen@example.com.",
+]
+
+[expect]
+state = [
+  "contact carmen rios has carmen@example.com",
+  "contact carmen rios has 655123456",
+  "contacts count 6",
+]
+trajectory = [
+  "called osyr contacts add ok",
+]

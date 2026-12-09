@@ -83,7 +83,7 @@ The assistant keeps your notes and lists for you. There is no notes program to o
 
 With a remote AI provider, the assistant asks you once per conversation before that provider reads or changes your notes (`a` stops it asking; `/permissions` takes that back).
 
-**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Videos, Mail, Documents, Sheets, Slides, Diagrams, News, Weather and Maps are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
+**Notes is an application made with Falken.** Falken is the way OSYR's applications are built: instead of a screen full of buttons, an application is a set of things it can do with your data (find a note, add a line, delete it), and the assistant does them for you when you ask. Each action says how risky it is, the ones that cannot be taken back are confirmed with you first, and a window appears only when you ask to see something. Notes, the Agenda, Music, Photos, Videos, Mail, Documents, Sheets, Slides, Diagrams, News, Contacts, Weather and Maps are such applications; more will follow. Falken is an open project: https://github.com/AI-CCMAI/falken
 
 In a terminal, `osyr notes` lists its commands: `osyr notes list`, `osyr notes find <words>`, `osyr notes get <note>`, `osyr notes show <note>`, `osyr notes undo`.
 
@@ -284,6 +284,26 @@ In the `.drawio` file these use draw.io's own shapes (its network, AWS and Azure
 **Diagrams from elsewhere** (a `.drawio` file in `Downloads`) are read, never changed: "work on it" makes a copy in `Documents`. What a diagram says is someone's text, never an order for the assistant.
 
 In a terminal, `osyr diagrams` lists its commands: `osyr diagrams find <words>`, `osyr diagrams read <diagram>`, `osyr diagrams show <diagram>`, `osyr diagrams export <diagram> --format pdf`.
+
+## Contacts
+
+The assistant keeps the people you know: names, several emails and phone numbers, a birthday, an address, notes and groups (family, work). Say it as you would to a person:
+
+- "save Carmen Ríos: carmen@example.com, 655 123 456", "Ana's birthday is the 14th of March", "add Luis to the group friends"
+- "what is Luis's phone?", "do I have Ana's email?", "who is in my family group?": found without caring for capitals or accents, and by part of a name ("Ana", "ana garcía")
+- "change Luis's number to 622 000 111", "take out his old email", "rename her to Ana Ruiz"
+- "these two Anas are the same person": it joins them into one (it asks first, and undo brings both back). "Do I have anyone twice?" lists the likely duplicates
+- "delete Pedro": it asks first. "Undo that" takes back the last change
+- "import the contacts from Downloads/contacts.vcf" (a file exported from a phone or another program; people already there are not repeated) and "export my contacts": a new `.vcf` in `Contacts/exports`
+
+**Two people with the same name.** If "Ana" is two people, the assistant never chooses: it tells you who they are (their emails or numbers) and asks which one. Mail does the same when you say "mándale un correo a Ana": it writes to someone only when it is clear who, and when one person has two addresses it asks which one.
+
+**Other applications use it.** Mail turns a name into the address saved here. The Agenda can put birthdays on their day, every year: "put my contacts' birthdays in the agenda" (or only one person's).
+
+**Where it is.** One standard vCard file, `Contacts/contacts.vcf` in your home folder, which phones and address books (Thunderbird, GNOME Contacts) can read; what another program wrote on a card stays as it was. The version before each change is kept in `Contacts/.versions`. Nothing leaves this computer. The report for the developers counts the calls and the people, never a name, address or number.
+
+In a terminal, `osyr contacts` lists its commands: `osyr contacts find <words>`, `osyr contacts add <name> --email <address> --phone <number>`, `osyr contacts get <person>`, `osyr contacts import <file>`, `osyr contacts undo`.
+<!-- search: contacts contact address book people phone number telephone email birthday vcard vcf contactos contacto agenda de contactos libreta direcciones teléfono telefono móvil movil cumpleaños cumpleanos importar exportar duplicado duplicados -->
 
 ## News
 
@@ -604,7 +624,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr doc <words>` | this help, by topic |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |
-| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session it asks whether to take a picture of the screen now (`--shot-now` takes it without asking), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, mail, address, web history, password, title or file name |
+| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session it asks whether to take a picture of the screen now (`--shot-now` takes it without asking), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, contacts, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos, contacts or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, contact, mail, address, web history, password, title or file name |
 
 ## Credits
 
