@@ -337,6 +337,27 @@ def main():
     codes = [json.loads(m["content"]).get("code") for m in messages if m["role"] == "tool"]
     check("changed-result-not-a-repeat", "REPEATED" not in codes and messages[-1]["content"] == "Done.", str(codes))
 
+    # The same failure with other arguments, through the osyr tool (9 Dec 2026): told at the third, refused at the
+    # fourth, and both in chat.log with the application and the code only (agent_cases has the rest)
+    real_osyr, tried = chat.AGENT.handlers["osyr"], []
+
+    def failing_osyr(args, sess):
+        tried.append(args.get("command"))
+        return {"ok": False, "code": "SITE_ERROR", "data": {"error": "the site answered 406"}}
+    chat.AGENT.handlers["osyr"] = failing_osyr
+    try:
+        messages, out, used = run([("", [osyr(f"news add https://herald.example/{p}")]) for p in ("", "rss", "feed", "atom")]
+                                  + [("I could not add it: the site refuses. How do you want to go on?", [])])
+    finally:
+        chat.AGENT.handlers["osyr"] = real_osyr
+    codes = [json.loads(m["content"]).get("code") for m in messages if m["role"] == "tool"]
+    check("give-up-osyr-tool", codes == ["SITE_ERROR"] * 3 + ["GIVE_UP"] and len(tried) == 3
+          and "Stop trying variations" in messages[-4]["content"] and "told to stop" in out, f"{codes} {out[-300:]}")
+    with open(os.path.join(HOME, ".local", "state", "osyr", "chat.log")) as f:
+        lines = [line for line in f if '"give_up"' in line]
+    check("give-up-in-chat-log", [json.loads(x).get("step") for x in lines[-2:]] == ["told", "refused"]
+          and all("herald" not in x and "406" not in x for x in lines), lines)
+
     # A model that never stops, with a different read each time: cut at MAX_STEPS, with a notice
     messages, out, used = run(lambda n: ("", [shell(f"echo {n}")]))
     check("steps-limit", used == chat.MAX_STEPS and f"stopped after {chat.MAX_STEPS} steps" in out,

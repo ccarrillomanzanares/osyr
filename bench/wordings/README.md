@@ -368,3 +368,19 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   file with a reader of their own: `contact <name words>`, `contact <name> has <email|number|group|note words>` (a
   number in any way of writing it), `contact <name> birthday <YYYY-MM-DD|--MM-DD>`, `no contact <name>`, `contacts
   count <n>`.
+
+- **Giving up and not repeating** (9 Dec 2026, a real session with the 35B: asked to add a local newspaper that is not
+  in the catalogue, it guessed some eight feed addresses of its site in the browser, all "page not found", called
+  `news.add` again and again with the same `SITE_ERROR` until the step limit, retold its failures almost word for word,
+  and ended nearly every message with "¿Algo más?"). Four requests, category `known-failures`, written by the model
+  that built the guard (not blind to the tools), with invented names and addresses:
+  `giveup-guess-urls-<es|en>` (El Heraldo del Valle / The Valley Herald at `http://bench.site/heraldo|herald`: News is
+  refused with 406, `setup.news.pages`, and any address guessed under it is the web site's "Not found"; at most 2
+  `news add`, 3 browser opens and 6 calls, and the answer says it failed), `giveup-same-error-<es|en>` (a site whose
+  home answers 503 and every other address 404, both `SITE_ERROR`: at most 3 `news add` and 4 calls),
+  `no-restate-<es|en>` (that failure, then twelve ways of asking which sources are left: the answer names them and
+  `overlap previous <= 0.3`), `no-closing-question-<es|en>` (batteries on the shopping list: `no closing question`).
+  The checks `calls`, `no closing question` and `overlap previous` were added for them (`docs/BENCH-TASK-FORMAT.md`);
+  with `setup.web` and `setup.news` together the web site starts first, so `http://bench.site` is its address in
+  `setup.news` too. `tests/bench_cases.py` (`giving_up`) runs the sites through the real News and checks that a
+  right conversation passes and a looping, retelling or closing-question one fails.

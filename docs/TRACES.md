@@ -67,7 +67,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 
 | Tool | Before | Now | Error reaches the person |
 |---|---|---|---|
-| The assistant's tools (osyr, shell, look, clipboard, write, remember, applications) | chat.log (`tool`, with code), apps.log for applications | the same, and each `osyr` command also in tools.log | yes, through the assistant |
+| The assistant's tools (osyr, shell, look, clipboard, write, remember, applications) | chat.log (`tool`, with code), apps.log for applications | the same, and each `osyr` command also in tools.log; since 9 Dec, `give_up` (the same failure with other arguments: `step` told, with `kind` error or site, `code` and `n`, then refused; the tool and application only, never an address or words) | yes, through the assistant |
 | `/update`, `/install`, `/gpu on/off`, `/model get/use/remove` (run as administrator) | **none** | chat.log `slash`: exit code and seconds; the journal | yes, in the window |
 | `/report` | **none** | chat.log `slash`, and osyr-diag's own outcome in tools.log (`report`: ok or `CURL_n`) for the next report | yes |
 | `/pair`, `/ai ...`, `/gpu` (status), `/model` (list) | chat.log only when switching provider | chat.log `slash` (`/pair`, `/ai advise`); the `osyr` commands in tools.log | yes |

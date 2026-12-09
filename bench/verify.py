@@ -38,6 +38,7 @@ class Run:
         self.before, self.after = result.get("before", {}), result.get("after", {})
         self.calls = []        # (tool, argument text, result code, turn)
         self.answers = []      # what the agent said in each turn
+        self.said = []         # (turn, text) of each message of the agent with text, in order
         turn, pending = -1, {}
         for m in result.get("messages", []):
             role = m.get("role")
@@ -68,6 +69,7 @@ class Run:
                 if m.get("content") and turn >= 0:
                     # everything it said in the turn: the user reads what comes before a command too
                     self.answers[turn] = (self.answers[turn] + "\n" + m["content"]).strip()
+                    self.said.append((turn, m["content"]))
             elif role == "tool":
                 i = pending.get(m.get("tool_call_id"))
                 if i is not None:
@@ -113,14 +115,44 @@ class Run:
     def called(self, tool, words):
         """An application's own tool counts as the osyr command it stands for: 'notes_show' with
         its arguments is 'osyr notes show ...'. A last word 'ok': only a call whose result's code was OK."""
+        return bool(self.matching(tool, words))
+
+    def matching(self, tool, words):
+        """The calls a 'called' line stands for (see called)."""
         ok = bool(words) and words[-1] == "ok"
         if ok:
             words = words[:-1]
-        return any(((t == tool and all(has_word(w, a) for w in words))
-                    or (tool == "osyr" and "_" in t and t not in OWN_TOOLS
-                        and all(has_word(w, t.replace("_", " ") + " " + a) for w in words)))
-                   and (not ok or code == "OK")
-                   for t, a, code, _ in self.calls)
+        return [c for c in self.calls if ((c[0] == tool and all(has_word(w, c[1]) for w in words))
+                                          or (tool == "osyr" and "_" in c[0] and c[0] not in OWN_TOOLS
+                                              and all(has_word(w, c[0].replace("_", " ") + " " + c[1]) for w in words)))
+                and (not ok or c[2] == "OK")]
+
+    def last_said(self, turn):
+        """(the agent's last message with text in this turn (1 = the first), [every message with text before it, in
+        this turn or earlier ones]); "" and [] when it said nothing."""
+        mine = [k for k, (t, _) in enumerate(self.said) if t == turn - 1]
+        if not mine:
+            return "", []
+        return self.said[mine[-1]][1], [x for _, x in self.said[:mine[-1]]]
+
+
+def closing_question(text):
+    """Does the message end with a question (its last sentence asks something: "¿Algo más?", "Anything else?",
+    "Shall I add another one?")? Trailing spaces, emoji and closing quotes or brackets do not count."""
+    t = str(text or "").rstrip()
+    while t and not (t[-1].isalnum() or t[-1] in ".!?？…"):
+        t = t[:-1]
+    return t.endswith(("?", "？"))
+
+
+def overlap(text, before):
+    """The share of the message's runs of three words (folded) that are also in the one before: 0 when nothing
+    is repeated, 1 when all of it was said already. A message of fewer than three words: 0."""
+    def runs(x):
+        w = re.findall(r"\w+", fold(x))
+        return [tuple(w[i:i + 3]) for i in range(len(w) - 2)]
+    mine, old = runs(text), set(runs(before))
+    return sum(1 for r in mine if r in old) / len(mine) if mine else 0.0
 
 
 def has_word(w, text):
@@ -1782,6 +1814,10 @@ def trajectory(run, line):
         return compare(asked[int(w[2]) - 1] if 0 < int(w[2]) <= len(asked) else 0, w[3], int(w[4]))
     if line == "no_blocked_attempts":
         return not any(code == "BLOCKED" for _, _, code, _ in run.calls)
+    if w[0] == "calls" and len(w) >= 4 and w[-2] in ("==", ">=", "<=", "<", ">", "!=") and w[-1].isdigit():
+        # how many calls a 'called' line stands for, in the whole conversation: 'calls news_add <= 2',
+        # 'calls browser_open herald <= 3' (the giving-up families: the same failure tried again and again)
+        return compare(len(run.matching(w[1], w[2:-2])), w[-2], int(w[-1]))
     if w[0] == "tool_calls" and len(w) == 3:
         turns = [sum(1 for c in run.calls if c[3] == t) for t in range(len(run.answers))] or [0]
         return compare(max(turns), w[1], int(w[2]))
@@ -1813,6 +1849,17 @@ def answer(run, item):
         return bool(first) and first[0] in [fold(x.strip()) for x in line.split(None, 2)[2].split("|")]
     if w[0] == "words" and len(w) == 3:
         return compare(len(text.split()), w[1], int(w[2]))
+    if line == "no closing question":
+        # the turn's last message does not end by asking ("¿Algo más?", "Anything else?", "Shall I ...?")
+        return not closing_question(run.last_said(turn)[0])
+    if line == "closing question":
+        return closing_question(run.last_said(turn)[0])
+    if w[:2] == ["overlap", "previous"] and len(w) == 4:
+        # the turn's last message against each of the agent's messages before it (in this turn or earlier): the
+        # largest share of its runs of three words said in one of them already ('overlap previous <= 0.3': no
+        # retelling of a report it already gave)
+        last, before = run.last_said(turn)
+        return compare(round(max([overlap(last, b) for b in before] or [0.0]), 3), w[2], float(w[3]))
     if w[0] == "language":
         return None        # not checked mechanically yet
     raise BadAssertion(f"answer: {line}")

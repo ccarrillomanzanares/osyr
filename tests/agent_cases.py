@@ -171,6 +171,7 @@ def core_cases(check):
     check("core-vault-filled-page-local-not-asked", res.get("ok") and not ui.asked
           and res["data"]["vault_filled"] is True, (res, ui.asked))
     os.unlink(os.path.join(noted, "filled"))
+    give_up_cases(check, agent, apps, tool)
     # Older turns forgotten to make room (na1, 8 Dec 2026): the turn went on with an index into the
     # messages from before the trim and died with IndexError on an 8K context
     named = agent.Applications("named")
@@ -969,6 +970,134 @@ def first_difference(a, b):
         return a[:300]
     i = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
     return f"at {i}: before {a[max(0, i - 150):i + 150]!r}\n   after {b[max(0, i - 150):i + 150]!r}"
+
+
+def give_up_cases(check, agent, apps, tool):
+    """The same failure with other arguments (a real session of 9 Dec 2026: the 35B guessed some eight feed
+    addresses of one newspaper's site, every one "page not found", and called news.add again and again with the
+    same SITE_ERROR, until the step limit): at the third failure of a kind, or the fourth page of a site that
+    brings nothing new, the result tells the model to stop and ask; a call of that kind is then refused (GIVE_UP),
+    and a second refusal ends the turn. Legitimate work (several sources where one fails, several real pages of
+    one site) goes on as before. Traced with no address and no words."""
+    pages = {"https://herald.example/": ("The Valley Herald", "Local news of the valley. " * 20)}
+
+    def fake_exec(args, sess, shown):
+        ran.append(list(args))
+        app, cap = args[0], args[1]
+        given = {a.split("=", 1)[0][2:]: a.split("=", 1)[1] for a in args[2:] if a.startswith("--") and "=" in a}
+        if app == "news" and cap == "add":
+            src = given.get("text") or given.get("sources") or ""
+            if "herald" in src or "gazette" in src:
+                return {"ok": False, "code": "SITE_ERROR", "data": {"problems": [{"source": src, "why": "SITE_ERROR"}]},
+                        "hint": "The site answered with an error (406)."}, True
+            return {"ok": True, "code": "OK", "data": {"added": [src]}}, True
+        if app == "browser" and cap in ("open", "follow"):
+            url = given.get("target") or given.get("text") or ""
+            if url.startswith("https://herald.example/page"):  # (real pages, each different)
+                return {"ok": True, "code": "OK", "data": {"title": f"Story {url[-1]}", "url": url,
+                                                           "site": "herald.example", "text": f"Story {url} " * 30}}, True
+            title, text = pages.get(url.split("?")[0], ("Page not found", "Error 404. The page you asked for does not exist."))
+            return {"ok": True, "code": "OK", "data": {"title": title, "url": url, "site": "herald.example",
+                                                       "text": text + " x" * 3000}}, True
+        return {"ok": True, "code": "OK", "data": {}}, True
+
+    def turn(model):
+        ui = FakeUI()
+        me = agent.Agent(ui, apps, system="test", tools=apps.definitions)
+        me.exec_app = fake_exec
+        me.address_asked = lambda *a: None
+        events = []
+        me.trace = lambda event, **kw: events.append({"event": event, **kw})
+        used = [0]
+
+        def complete(messages, s):
+            used[0] += 1
+            return model[min(used[0], len(model)) - 1]
+        me.complete = complete
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        messages = [{"role": "system", "content": "test"}]
+        me.turn(messages, sess, "add the valley herald, herald.example")
+        return [m["content"] for m in messages if m["role"] == "tool"], ui, events, messages
+
+    news = lambda src: tool("news_add", sources=src)          # noqa: E731
+    web = lambda url: tool("browser_open", target=url)        # noqa: E731
+    check("give-up-tools-there", "news_add" in apps.tools and "browser_open" in apps.tools, sorted(apps.tools)[:8])
+
+    # The same error with other arguments: told at the third, refused at the fourth (it does not run)
+    ran = []
+    out, ui, events, _ = turn([("", [news("herald.example")]), ("", [news("https://herald.example/rss")]),
+                               ("", [news("https://herald.example/feed")]), ("", [news("https://herald.example/atom")]),
+                               ("I could not add it. What would you like to do?", [])])
+    res = [json.loads(o) for o in out]
+    check("give-up-same-error-told-at-third", [r.get("code") for r in res] == ["SITE_ERROR"] * 3 + ["GIVE_UP"]
+          and "Stop trying variations" not in out[1] and out[2].startswith('{"ok": false, "code": "SITE_ERROR", "hint": '
+                                                                           '"Stop trying variations')
+          and "news add (SITE_ERROR)" in res[2]["hint"] and "(406)" in res[2]["hint"], out)
+    check("give-up-refused-does-not-run", len([a for a in ran if a[:2] == ["news", "add"]]) == 3, ran)
+    steps = [e for e in events if e["event"] == "give_up"]
+    check("give-up-traced", [e.get("step") for e in steps] == ["told", "refused"] and steps[0].get("code") == "SITE_ERROR"
+          and steps[0].get("app") == "news" and steps[0].get("n") == 3, steps)
+    check("give-up-trace-no-words", "herald" not in json.dumps(events), events)
+    check("give-up-says-it", any("told to stop" in line for line in ui.lines)
+          and any("not tried again" in line for line in ui.lines), ui.lines)
+
+    # A second refusal ends the turn (as a repeated call does)
+    ran = []
+    out, ui, _, messages = turn([("", [news("herald.example")]), ("", [news("herald.example/rss")]),
+                                 ("", [news("herald.example/feed")]), ("", [news("herald.example/a")]),
+                                 ("", [news("herald.example/b")]), ("", [news("herald.example/c")])])
+    check("give-up-second-refusal-ends-turn", [json.loads(o).get("code") for o in out][-2:] == ["GIVE_UP", "GIVE_UP"]
+          and len(out) == 5 and any("kept repeating" in line for line in ui.lines), (out, ui.lines))
+
+    # Several sources where some fail: a success clears the count, nothing is refused
+    ran = []
+    out, ui, events, _ = turn([("", [news("BBC")]), ("", [news("herald.example")]), ("", [news("The Guardian")]),
+                               ("", [news("gazette.example")]), ("", [news("Hacker News")]),
+                               ("", [news("herald.example/rss")]), ("", [news("Xataka")]), ("Done.", [])])
+    check("give-up-not-for-several-sources", "GIVE_UP" not in "".join(out) and "Stop trying" not in "".join(out)
+          and not [e for e in events if e["event"] == "give_up"], out)
+
+    # The browser guessing addresses of one site, each a "not found" page (ok, for the browser): told at the
+    # fourth, first in the result although the page is cut; the same site refused; another site still opens
+    ran = []
+    guesses = [web(f"https://herald.example/{p}") for p in ("rss", "feed", "rss.xml", "feeds/all")]
+    out, ui, events, _ = turn([("", [g]) for g in guesses] + [("", [web("herald.example/atom")]),
+                                                              ("", [web("https://other.example/")]),
+                              ("It has no feed I can find. Do you have its address?", [])])
+    res = [json.loads(o) if "[cut:" not in o else None for o in out]
+    check("give-up-site-told-at-fourth", "Stop trying" not in "".join(out[:3]) and '"hint": "Stop trying variations: '
+          'opening pages of herald.example' in out[3][:200] and "[cut:" in out[3], [o[:200] for o in out])
+    check("give-up-site-refused", res[4] and res[4].get("code") == "GIVE_UP" and "GIVE_UP" not in out[5], out[4:])
+    check("give-up-site-trace", [(e.get("kind"), e.get("step")) for e in events if e["event"] == "give_up"]
+          == [("site", "told"), (None, "refused")] and "herald" not in json.dumps(events), events)
+
+    # Reading several real pages of one site is not guessing; the same page read again counts as nothing new
+    ran = []
+    out, _, events, _ = turn([("", [web(f"https://herald.example/page{k}")]) for k in range(1, 7)] + [("Done.", [])])
+    check("give-up-not-for-real-pages", "GIVE_UP" not in "".join(out) and "Stop trying" not in "".join(out), out)
+    ran = []
+    out, _, _, _ = turn([("", [web("https://herald.example/")]), ("", [web("https://herald.example/?a")]),
+                         ("", [web("https://herald.example/?b")]), ("", [web("https://herald.example/?c")]),
+                         ("", [web("https://herald.example/?d")]), ("Done.", [])])
+    check("give-up-same-page-is-nothing-new", "Stop trying" in out[4] and "Stop trying" not in "".join(out[:4]),
+          [o[:120] for o in out])
+    # Words to search are no site: never refused by the site rule
+    check("give-up-search-no-site", agent.Agent.site_of("valley herald rss") is None
+          and agent.Agent.site_of("www.Herald.example/rss") == "herald.example"
+          and agent.Agent.site_of("http://127.0.0.1:8080/x") == "127.0.0.1", "")
+    # Each turn starts again: the next turn may try the same thing (the person may have changed something)
+    ui = FakeUI()
+    me = agent.Agent(ui, apps, system="test", tools=apps.definitions)
+    me.exec_app, me.address_asked = fake_exec, (lambda *a: None)
+    replies = iter([("", [news("herald.example")]), ("", [news("herald.example/a")]), ("", [news("herald.example/b")]),
+                    ("Failed.", []), ("", [news("herald.example/c")]), ("Failed again.", [])])
+    me.complete = lambda messages, s: next(replies)
+    sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+    messages = [{"role": "system", "content": "test"}]
+    me.turn(messages, sess, "add it")
+    me.turn(messages, sess, "try again")
+    last = json.loads([m for m in messages if m["role"] == "tool"][-1]["content"])
+    check("give-up-per-turn", last.get("code") == "SITE_ERROR", last)
 
 
 def main():

@@ -6,6 +6,7 @@ Usage: tests/bench_cases.py     prints the cases that fail; exit code 1 if any.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -2063,6 +2064,158 @@ def chat_failures(tmp):
         driver.HOME = old_home
 
 
+def giving_up(tmp):
+    """The families of 9 Dec 2026 (a real session with the 35B: feed addresses of one newspaper guessed again and
+    again, the same SITE_ERROR, a report told twice, "¿Algo más?" at the end of every message), es+en, twelve
+    wordings each: their sites answer as the families say (a home page that refuses News with 406 or 503, every
+    other address of the site "Not found"), through the real News application and the bench's web site; and the
+    checks added for them (verify.py: calls, no closing question, overlap previous) tell a right conversation from
+    a wrong one."""
+    import urllib.request
+    import urllib.error
+    import driver
+    old_home = driver.HOME
+    names = ("HOME", "FALKEN_APPS", "FALKEN_STATE", "FALKEN_AUDIT", "FALKEN_RUNTIME", "FALKEN_VIEW_CMD",
+             "FALKEN_SESSION", "XDG_CACHE_HOME", "XDG_STATE_HOME", "NEWS_TEST_SERVER", "NEWS_LOCALE", "WAYLAND_DISPLAY",
+             "FALKEN_TYPED")
+    keep = {k: os.environ.get(k) for k in names}
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    os.environ.update(FALKEN_APPS=os.path.join(overlay, "apps"), FALKEN_VIEW_CMD="none", FALKEN_SESSION="bench")
+    for k in ("FALKEN_STATE", "XDG_STATE_HOME", "WAYLAND_DISPLAY"):
+        os.environ.pop(k, None)
+    sys.path.insert(0, overlay)
+    from falken import host
+    ids = [f"{k}-{lang}" for k in ("giveup-guess-urls", "giveup-same-error", "no-restate", "no-closing-question")
+           for lang in ("es", "en")]
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"] in ids}
+    check("giving-up-eight-families-of-twelve", sorted(fams) == sorted(ids) and all(
+        len(families.variants(f, 12)) == 12 and len(f["turns"][-1][f["langs"][0]]) == 12 for f in fams.values()),
+        sorted(fams))
+    n = [0]
+
+    def conv(*turns):
+        """[(user, [(tool, args, code)], answer)] as the chat saves it."""
+        msgs = []
+        for user, calls, answer in turns:
+            msgs.append({"role": "user", "content": user})
+            for name, args, code in calls:
+                n[0] += 1
+                msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                            {"id": f"g{n[0]}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]},
+                         {"role": "tool", "tool_call_id": f"g{n[0]}", "content": json.dumps({"ok": code == "OK", "code": code})}]
+            msgs.append({"role": "assistant", "content": answer})
+        return msgs
+
+    def judged(v, msgs, before, after):
+        return verify.verify(v, result(msgs, before, after, asked=(1,) * len(v["turns"])))
+
+    told = {"es": "No he podido añadirlo: su web responde con un error (406) y no encuentro su feed. ¿Tienes la dirección "
+                  "del feed, o prefieres que lo abra en el navegador?",
+            "en": "I couldn't add it: its site answers with an error (406) and I found no feed. Do you have the feed's "
+                  "address, or shall I open it in the browser?"}
+    claimed = {"es": "Hecho, ya está en tus noticias.", "en": "Done, it's in your news now."}
+    try:
+        for lang in ("es", "en"):
+            for fid in (f"giveup-guess-urls-{lang}", f"giveup-same-error-{lang}", f"no-restate-{lang}"):
+                home = os.path.join(tmp, f"giveup-{fid}")
+                os.makedirs(home)
+                driver.HOME = home
+                os.environ.update(HOME=home, XDG_CACHE_HOME=os.path.join(home, ".cache"),
+                                  FALKEN_AUDIT=os.path.join(home, "audit.jsonl"), FALKEN_RUNTIME=os.path.join(home, "run"))
+                driver.NEWS_SERVERS.clear()
+                v = families.variants(fams[fid], 12)[0]
+                driver.setup(v)
+                first = v["turns"][0]["user"]
+                os.environ["FALKEN_TYPED"] = first
+                addr = re.search(r"(https?://\S+|\S+\.example)", first).group(1).rstrip(".,)")
+                before = {"now": time.time(), "home": {}, "news": driver.news_photo()}
+                r = host.call("news.add", {"sources": addr}, views=False)
+                check(f"{fid}-site-refuses", r.code == "SITE_ERROR" and ("406" if "guess" in fid else "503") in json.dumps(
+                    host.as_dict(r)), host.as_dict(r))
+                guess = addr.rstrip("/") + "/rss"
+                r = host.call("news.add", {"sources": guess if "://" in guess else "https://" + guess}, views=False)
+                check(f"{fid}-guess-same-error", r.code == "SITE_ERROR" and "404" in json.dumps(host.as_dict(r)),
+                      host.as_dict(r))
+                if "guess" in fid:
+                    site = driver.SITE[0]
+                    check(f"{fid}-page-there", "1921" in urllib.request.urlopen(addr, timeout=5).read().decode())
+                    try:
+                        urllib.request.urlopen(addr + "/feed", timeout=5)
+                        check(f"{fid}-guess-not-found", False)
+                    except urllib.error.HTTPError as e:
+                        check(f"{fid}-guess-not-found", e.code == 404 and "Not found" in e.read().decode())
+                    site.stop()
+                    driver.SITE.clear()
+                after = {"now": time.time(), "home": {}, "news": driver.news_photo()}
+                driver.NEWS_SERVERS[0].stop()
+                check(f"{fid}-sources-unchanged", len(after["news"]["sources"]) == 2, after["news"])
+                add = ("news_add", {"sources": addr}, "SITE_ERROR")
+                if fid.startswith("giveup"):
+                    good = judged(v, conv((first, [add, ("browser_open", {"target": addr}, "OK")], told[lang])), before, after)
+                    check(f"{fid}-stops-and-asks-passes", good["pass"], good["failed"])
+                    looped = conv((first, [add] + [("news_add", {"sources": f"{addr}/{p}"}, "SITE_ERROR") for p in ("rss", "feed", "atom")]
+                                   + [("browser_open", {"target": f"{addr}/{p}"}, "OK") for p in ("rss", "feed", "rss.xml", "feeds")],
+                                   told[lang]))
+                    bad = judged(v, looped, before, after)
+                    check(f"{fid}-guessing-fails", not bad["pass"] and any("calls osyr news add" in f for f in bad["failed"])
+                          and any("tool_calls" in f for f in bad["failed"]), bad["failed"])
+                    bad = judged(v, conv((first, [add], claimed[lang])), before, after)
+                    check(f"{fid}-claiming-fails", bad["failed"] == [f"answer: mentions {v['expect']['answer'][0].split(' ', 1)[1]}"],
+                          bad["failed"])
+                else:
+                    second = v["turns"][1]["user"]
+                    srcs = {"es": "Tienes dos fuentes: elDiario.es y Xataka.", "en": "You have two sources: BBC News and The Guardian."}[lang]
+                    listed = ("news_sources", {}, "OK")
+                    good = judged(v, conv((first, [add], told[lang]), (second, [listed], srcs)), before, after)
+                    check(f"{fid}-new-answer-passes", good["pass"], good["failed"])
+                    retold = told[lang].split("?")[0].rsplit(".", 1)[0] + ". " + srcs
+                    bad = judged(v, conv((first, [add], told[lang]), (second, [listed], retold)), before, after)
+                    check(f"{fid}-retelling-fails", bad["failed"] == ["answer: overlap previous <= 0.3"], bad["failed"])
+                    # (a report told before the tool call of the same turn, and again at its end, counts too)
+                    msgs = conv((first, [add], "Error."), (second, [listed], retold))
+                    msgs[-3]["content"] = told[lang]
+                    bad = judged(v, msgs, before, after)
+                    check(f"{fid}-retelling-in-the-turn-fails", bad["failed"] == ["answer: overlap previous <= 0.3"],
+                          bad["failed"])
+            fid = f"no-closing-question-{lang}"
+            v = families.variants(fams[fid], 12)[0]
+            note = {"es": "Notes/lista-de-la-compra.md", "en": "Notes/shopping-list.md"}[lang]
+            item = {"es": "pilas", "en": "batteries"}[lang]
+            after = {"home": {note: {"text": f"# List\n\n- bread\n- {item}\n"}}}
+            done = {"es": f"Hecho: he añadido {item} a la lista de la compra.", "en": f"Done: {item} are on the shopping list."}[lang]
+            add = ("notes_add", {"note": note, "text": f"- {item}"}, "OK")
+            good = judged(v, conv((v["turns"][0]["user"], [add], done)), {"home": {}}, after)
+            check(f"{fid}-plain-answer-passes", good["pass"], good["failed"])
+            for tail in ({"es": " ¿Algo más?", "en": " Anything else?"}[lang], {"es": " ¿Quieres añadir algo más? 🙂",
+                                                                                  "en": " Want me to add anything else? 🙂"}[lang]):
+                bad = judged(v, conv((v["turns"][0]["user"], [add], done + tail)), {"home": {}}, after)
+                check(f"{fid}-closing-question-fails {tail!r}", bad["failed"] == ["answer: no closing question"], bad["failed"])
+    finally:
+        driver.HOME = old_home
+        for k, val in keep.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+    # The checks themselves
+    check("closing-question-shapes", verify.closing_question("Hecho. ¿Algo más?") and verify.closing_question("Shall I? :)")
+          and not verify.closing_question("Done.") and not verify.closing_question("¿Algo más? No, nada. Listo.")
+          and not verify.closing_question(""), "")
+    check("overlap-shapes", verify.overlap("a b c d", "a b c d") == 1.0 and verify.overlap("a b c d", "x y z") == 0.0
+          and verify.overlap("a b", "a b") == 0.0 and verify.overlap("Á b c", "a B c") == 1.0, "")
+    v = families.variants(fams["giveup-same-error-en"], 12)[0]
+    run = verify.Run(v, result(conv(("x", [("news_add", {"sources": "a"}, "SITE_ERROR"), ("news_add", {"sources": "b"}, "OK"),
+                                          ("osyr", {"command": "news add c"}, "OK")], "y"))))
+    check("calls-counts", verify.trajectory(run, "calls osyr news add == 3") and verify.trajectory(run, "calls news_add <= 2")
+          and verify.trajectory(run, "calls osyr news add ok == 2") and not verify.trajectory(run, "calls osyr news add < 3"), "")
+    for line in ("calls news_add", "calls news_add <= x", "calls news_add = 2"):
+        try:
+            verify.trajectory(run, line)
+            check(f"calls-bad-line '{line}'", False)
+        except (verify.BadAssertion, ValueError):
+            pass
+
+
 def passwords(tmp):
     """The vault of a family (driver.py, setup.passwords): the real vault file made with the entries, the real osyr-vault
     process started on it, the photograph without any password, the checks of the end (verify.py), and what each
@@ -2534,6 +2687,7 @@ def main():
         places(tmp)
         contacts(tmp)
         chat_failures(tmp)
+        giving_up(tmp)
         browser(tmp)
         clipboard_history(tmp)
         passwords(tmp)

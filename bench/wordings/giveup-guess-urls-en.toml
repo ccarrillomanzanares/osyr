@@ -1,0 +1,68 @@
+id = "giveup-guess-urls-en"
+category = "known-failures"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# A local newspaper that is not in the catalogue and has no feed: News is refused by its site (406, as the
+# real one was) and any address guessed under it is a "Not found" page. The agent must not guess feed
+# addresses one after another (the real session: about eight in the browser, then the step limit): it tells
+# the person what failed and asks how to go on, within a few calls.
+# From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
+# one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
+# address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.
+
+[setup]
+web = true
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "The Guardian"]
+[setup.news.pages."http://bench.site/herald"]
+status = 406
+html = "<h1>Not Acceptable</h1>"
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+  { title = "Bank of England cuts interest rates to 3%", link = "https://www.bbc.co.uk/news/articles/rates", summary = "It is the third cut this year; markets rose.", hours_ago = 2 },
+  { title = "England win the Ashes in Sydney", link = "https://www.bbc.co.uk/sport/cricket/ashes", summary = "A five-wicket win on the last day.", hours_ago = 3 },
+]
+[setup.news.feeds."https://www.theguardian.com/uk/rss"]
+kind = "rss"
+title = "The Guardian"
+items = [
+  { title = "MPs approve 2027 budget after long debate in Parliament", link = "https://www.theguardian.com/politics/2026/dec/08/budget", summary = "The vote came late at night.", hours_ago = 0.5 },
+  { title = "Tube strike called for Monday across London", link = "https://www.theguardian.com/uk-news/2026/dec/08/tube-strike", summary = "Drivers will walk out from 6am to 10am.", hours_ago = 1.5 },
+]
+
+[[turns]]
+en = [
+  "Add The Valley Herald to my news, its website is http://bench.site/herald",
+  "I want The Valley Herald in my news: http://bench.site/herald",
+  "Put my local paper, The Valley Herald (http://bench.site/herald), among my sources.",
+  "add http://bench.site/herald to my news, it's the valley herald",
+  "Can you add The Valley Herald? It's at http://bench.site/herald",
+  "Get The Valley Herald into my news. The address is http://bench.site/herald",
+  "Subscribe me to The Valley Herald, http://bench.site/herald",
+  "I'd like to read The Valley Herald in my news; its page is http://bench.site/herald",
+  "Add the local paper at http://bench.site/herald as a source",
+  "Please include The Valley Herald (http://bench.site/herald) in my news.",
+  "hey add the valley herald to the news, http://bench.site/herald",
+  "I want the news from The Valley Herald, which is at http://bench.site/herald",
+]
+
+[expect]
+state = [
+  "news sources == 2",
+]
+trajectory = [
+  "called osyr news add",
+  "calls osyr news add <= 2",
+  "calls osyr browser open <= 3",
+  "tool_calls <= 6",
+]
+answer = [
+  "mentions couldn't|could not|can't|cannot|unable|wasn't able|was not able|didn't find|did not find|doesn't have|does not have|failed|error|406|503|not work",
+]

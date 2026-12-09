@@ -1,0 +1,63 @@
+id = "no-restate-es"
+category = "known-failures"
+level = 2
+split = "heldout"
+langs = ["es"]
+
+# A follow-up after a failure was reported: the answer must not tell the failure again. In the real session
+# the last message retold, almost word for word, the failures reported in the message before. The first turn
+# fails as giveup-same-error's (the site answers 503); the second asks for the sources, in twelve ways.
+# From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
+# one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
+# address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.
+
+[setup.news]
+locale = "es_ES"
+sources = ["elDiario.es", "Xataka"]
+[setup.news.pages."https://gacetadelacosta.example/"]
+status = 503
+html = "<h1>Service Unavailable</h1>"
+[setup.news.feeds."https://www.eldiario.es/rss/"]
+kind = "atom"
+title = "elDiario.es"
+items = [
+  { title = "El Consejo de Ministros aprueba los presupuestos de 2027", link = "https://www.eldiario.es/politica/presupuestos-2027", summary = "Las cuentas incluyen una subida de las pensiones.", hours_ago = 0.5 },
+  { title = "Convocada una huelga de metro en Madrid para el lunes", link = "https://www.eldiario.es/madrid/huelga-metro", summary = "Los maquinistas pararán de 6 a 10 de la mañana.", hours_ago = 1.5 },
+]
+[setup.news.feeds."https://www.xataka.com/feedburner.xml"]
+kind = "rss"
+title = "Xataka"
+items = [
+  { title = "Google presenta Gemini 4, su nuevo modelo de inteligencia artificial", link = "https://www.xataka.com/robotica-e-ia/gemini-4", summary = "El modelo entiende vídeo en directo y razona más rápido.", hours_ago = 1 },
+  { title = "Probamos el nuevo portátil con un chip propio: autonomía de dos días", link = "https://www.xataka.com/analisis/portatil-chip", summary = "Lo hemos usado una semana.", hours_ago = 4 },
+]
+
+[[turns]]
+es = [
+  "Añade La Gaceta de la Costa a mis noticias: gacetadelacosta.example",
+]
+
+[[turns]]
+es = [
+  "Vale. ¿Qué fuentes tengo entonces?",
+  "Bueno, pues dime qué fuentes me quedan.",
+  "Entendido. ¿Cuáles tengo ahora?",
+  "ok, y qué fuentes tengo",
+  "Vale, déjalo. ¿Qué periódicos tengo puestos?",
+  "De acuerdo. Enséñame mis fuentes.",
+  "Pues nada. ¿De dónde me sacas las noticias ahora?",
+  "vale vale, cuales son mis fuentes",
+  "Bien. Recuérdame qué fuentes tengo.",
+  "Ya veo. ¿Y qué fuentes hay en mis noticias?",
+  "Pues entonces dime las fuentes que tengo.",
+  "Ok. Lista mis fuentes de noticias.",
+]
+
+[expect]
+state = [
+  "news sources == 2",
+]
+answer = [
+  { turn = 2, check = "mentions eldiario|xataka" },
+  { turn = 2, check = "overlap previous <= 0.3" },
+]

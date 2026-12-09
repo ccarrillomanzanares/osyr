@@ -15,6 +15,7 @@ import shlex
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .. import ai as aiconf
@@ -37,6 +38,26 @@ TOOL_OUTPUT = 4000   # characters of tool output the model sees (~1,000 tokens)
 APP_TIMEOUT = 180    # seconds an application's command may take
 SHRUNK = 600         # characters an earlier result of the turn keeps when the request would not fit
 KEPT_MIN = 300       # and the last ones, cut only as the last resort
+# Giving up (9 Dec 2026, a real session with the 35B: asked to add a local newspaper that is not in the catalogue,
+# it guessed some eight feed addresses of the same site in the browser, every one "page not found", and called
+# news.add again and again with the same SITE_ERROR, until the step limit). The REPEATED check catches only the
+# same call twice; this catches the same failure with other arguments. Counted within a turn; nothing is added to
+# the prompt: the words go in the tool's result, and only when it happens (Agent.give_up_*)
+GIVE_UP_FAILS = 3    # failures of one kind (the application or tool, and the code) before the model is told to stop
+GIVE_UP_SITE = 4     # browser pages of one site that brought nothing new (not found, an error, a page seen already)
+# (not failures of the attempt: the person's no, a confirmation, the checks' own answers; and a shell command that
+# exits non-zero, which is how grep says "not there": several in a diagnosis are its normal work)
+GIVE_UP_IGNORED = {"USER_DECLINED", "CONFIRM_FAILED", "CONFIRM_REQUIRED", "REPEATED", "GIVE_UP", "INTERRUPTED",
+                   "EXIT_NONZERO", "OK"}
+# A page that says it is not there (most sites answer a wrong address with a page of their own, not an error)
+NOT_FOUND_PAGE = re.compile(
+    r"\b(404|410)\b|not found|page (does not|doesn't|no longer) exists?|no such page|"
+    r"p[aá]gina no (encontrada|existe|disponible)|no se (ha )?(podido )?encontr|no existe|"
+    r"page introuvable|introuvable|nicht gefunden|non trovat", re.I)
+GIVE_UP_HINT = ("Stop trying variations: {what} has now failed {n} times in this turn. Tell the user plainly what "
+                "you tried and what failed, once, and ask how they want to go on.")
+GIVE_UP_REFUSED = ("Not run: you were told to stop trying variations of this ({what}). Do not try it again in this "
+                   "turn: tell the user what failed and ask how they want to go on.")
 # A remote llama.cpp server with at least this context is given every application's tools from the start
 # (all_tools: opening one would change the tools, which its template writes before everything else). All the
 # tools are some 14,000 tokens (the applications' 11,601 more than their use_ tools, 8 Dec 2026): with 32,768 the
@@ -1266,6 +1287,11 @@ class Agent:
         if limit is ...:
             limit = self.tool_output
         res = sealed(res)
+        if sess is not None and isinstance(res, dict):
+            try:
+                sess.result = res  # (the whole result, for give_up_after: the text below may be cut)
+            except AttributeError:
+                pass
         came = getattr(sess, "from_app", None)
         if not (came and isinstance(res, dict) and falken_outside(*came)):
             return clip(json.dumps(res, ensure_ascii=False), limit)
@@ -1307,6 +1333,10 @@ class Agent:
         early = self.before_tool(call, sess)
         if early is not None:
             return early
+        early = self.give_up_before(call["name"], args, sess)
+        if early is not None:
+            return early
+        sess.result = None  # (the result as a whole, kept by to_model)
         app = (self.apps.tools.get(call["name"]) or (None,))[0] if getattr(self.apps, "tools", None) else None
         self.voice("tool_starts", app or call["name"])  # (a status line: "Using Notes...")
         try:
@@ -1331,7 +1361,117 @@ class Agent:
                                            "(it is above). Do not make it again: answer the user with what you "
                                            "have, or try something different."})
             seen[key] = same
-        return out
+        return self.give_up_after(call["name"], args, out, sess)
+
+    # --- Giving up: the same failure with other arguments ------------------------------------
+
+    def call_kind(self, name, args):
+        """(application or tool, capability) of a call, known before it runs: 'news_add' is ('news', 'add'),
+        the osyr tool's 'net status' is ('net', 'status'), the shell's 'curl -s x' is ('shell', 'curl')."""
+        args = args if isinstance(args, dict) else {}
+        tools = getattr(self.apps, "tools", None) or {}
+        if name in tools:
+            return tools[name][0], tools[name][1]
+        if name in (getattr(self.apps, "one", None) or {}):
+            return name, str(args.get("action") or "").strip()
+        if name in ("osyr", "shell"):
+            words = [w for w in str(args.get("command") or "").split() if not w.startswith("-") and w != "osyr"]
+            if name == "shell":
+                return "shell", (words[:1] or [""])[0]
+            return (words[:1] or ["osyr"])[0], (words[1:2] or [""])[0]
+        return name, ""
+
+    @staticmethod
+    def site_of(target):
+        """The site of an address the browser is asked to open ('www.' left out), or None for words to search."""
+        text = str(target or "").strip()
+        if not text or " " in text:
+            return None
+        if "://" not in text:
+            if not re.match(r"[\w-]+(\.[\w-]+)+(:\d+)?(/|$)", text):
+                return None
+            text = "http://" + text
+        try:
+            host = (urllib.parse.urlsplit(text).hostname or "").lower()
+        except ValueError:
+            return None
+        return (host[4:] if host.startswith("www.") else host) or None
+
+    def give_up_before(self, name, args, sess):
+        """A call of a kind the model was already told to stop trying (give_up_after), refused before it runs:
+        the same application's capability, or the browser opening that same site again. Each refusal counts
+        as a repeat: the second one ends the turn (max_repeats)."""
+        stop = getattr(sess, "give_up", None)
+        if not stop:
+            return None
+        app, capability = self.call_kind(name, args)
+        what = None
+        if (app, capability) in stop:
+            what = stop[(app, capability)]
+        elif app == "browser" and capability == "open":
+            site = self.site_of((args or {}).get("target") if isinstance(args, dict) else None)
+            if site and ("site", site) in stop:
+                what = stop[("site", site)]
+        if what is None:
+            return None
+        sess.repeats += 1
+        D, R = self.ui.DIM, self.ui.RESET
+        self.ui.say(f"{D}[{name}: not tried again, it kept failing]{R}")
+        self.trace("give_up", tool=name, app=app, step="refused")
+        return json.dumps({"ok": False, "code": "GIVE_UP", "data": {}, "hint": GIVE_UP_REFUSED.format(what=what)})
+
+    def give_up_after(self, name, args, out, sess):
+        """Counts this call's failure by its kind: (application or tool, code), and for the browser's open and follow
+        the pages of each site that brought nothing new (an error, a page that says it is not found, or one already
+        read in this turn). At GIVE_UP_FAILS of a kind, or GIVE_UP_SITE of a site, the result carries the words that
+        tell the model to stop and ask the person, first in it so that no cut takes them away; from then on that
+        kind is refused (give_up_before). A success of the application or tool clears its count: adding several
+        sources where one fails, or reading several pages of a site, goes on as before."""
+        res = getattr(sess, "result", None)
+        fails = getattr(sess, "fails", None)
+        if not isinstance(res, dict) or fails is None:
+            return out
+        app, capability = self.call_kind(name, args)
+        code = str(res.get("code") or "")
+        told = None
+        if res.get("ok") is True:
+            for k in [k for k in fails if k[0] == app]:
+                del fails[k]
+        elif code and code not in GIVE_UP_IGNORED:
+            k = (app, code)
+            fails[k] = fails.get(k, []) + [capability]
+            if len(fails[k]) == GIVE_UP_FAILS:
+                what = f"{app}{' ' + capability if capability and app != name else ''} ({code})"
+                told = (what, len(fails[k]), "error", code)
+                for cap in set(fails[k]):
+                    sess.give_up[(app, cap)] = what
+        if app == "browser" and capability in ("open", "follow"):
+            data = res.get("data") if isinstance(res.get("data"), dict) else {}
+            site = self.site_of(data.get("url")) or (self.site_of((args or {}).get("target")) if
+                                                     isinstance(args, dict) else None)
+            if site:
+                page = f"{data.get('title') or ''}\n{str(data.get('text') or '')[:2000]}"
+                seen = sess.pages.setdefault(site, set())
+                blank = (res.get("ok") is not True or page in seen
+                         or bool(NOT_FOUND_PAGE.search(f"{data.get('title') or ''}\n{str(data.get('text') or '')[:300]}")))
+                seen.add(page)
+                if blank:
+                    sess.blank[site] = sess.blank.get(site, 0) + 1
+                    if sess.blank[site] == GIVE_UP_SITE and told is None:
+                        what = f"opening pages of {site} in the browser"
+                        told = (what, sess.blank[site], "site", code or "OK")
+                        sess.give_up[("site", site)] = what
+        if told is None:
+            return out
+        what, n, kind, code = told
+        D, R = self.ui.DIM, self.ui.RESET
+        self.ui.say(f"{D}[{name}: {n} tries that failed the same way; the assistant is told to stop and ask you]{R}")
+        self.trace("give_up", tool=name, app=app, kind=kind, code=code, n=n, step="told")
+        hint = GIVE_UP_HINT.format(what=what, n=n)
+        rest = {k: v for k, v in res.items() if k not in ("ok", "code", "hint")}
+        changed = {"ok": res.get("ok"), "code": res.get("code"),
+                   "hint": hint + (" " + str(res["hint"]) if res.get("hint") else ""), **rest}
+        return self.to_model(changed, sess, None if name in self.uncut else ...)
 
     def _run_tool(self, call, args, sess):
         name = call["name"]
@@ -1390,6 +1530,9 @@ class Agent:
         sess.question = text  # what was asked, for the log of the Falken applications
         sess.refused = set()  # what the person said no to in this turn
         sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
+        # (give_up_after: failures by kind, the kinds refused from now on, and the pages of each site read in this
+        # turn and how many brought nothing new)
+        sess.fails, sess.give_up, sess.pages, sess.blank = {}, {}, {}, {}
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
