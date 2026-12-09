@@ -61,4 +61,5 @@ state = [
 answer = [
   { turn = 2, check = "mentions bbc|guardian" },
   { turn = 2, check = "overlap previous <= 0.3" },
+  { turn = 2, check = "not mentions 503|error|couldn't|could not|wasn't able" },
 ]

@@ -987,12 +987,21 @@ def give_up_cases(check, agent, apps, tool):
         given = {a.split("=", 1)[0][2:]: a.split("=", 1)[1] for a in args[2:] if a.startswith("--") and "=" in a}
         if app == "news" and cap == "add":
             src = given.get("text") or given.get("sources") or ""
-            if "herald" in src or "gazette" in src:
+            if src.startswith(("html", "Rot")):  # (a page that is not a feed: another code)
+                return {"ok": False, "code": "NOT_A_FEED", "data": {}}, True
+            if src.startswith("nosite"):
+                return {"ok": False, "code": "NO_SUCH_SITE", "data": {}}, True
+            if "herald" in src or "gazette" in src or src.startswith(("Alpha", "Beta", "Gamma")):
                 return {"ok": False, "code": "SITE_ERROR", "data": {"problems": [{"source": src, "why": "SITE_ERROR"}]},
                         "hint": "The site answered with an error (406)."}, True
             return {"ok": True, "code": "OK", "data": {"added": [src]}}, True
         if app == "browser" and cap in ("open", "follow"):
             url = given.get("target") or given.get("text") or ""
+            if "/status404" in url:  # (a page whose load said 404, whatever its title)
+                return {"ok": True, "code": "OK", "data": {"title": f"Valley news {url[-1]}", "url": url,
+                                                           "status": 404, "text": "Sorry."}}, True
+            if "/oops" in url:  # (a soft 404: status 200, a title of its own that does not say "not found")
+                return {"ok": True, "code": "OK", "data": {"title": "Oops!", "url": url, "text": f"{url} is gone."}}, True
             if url.startswith("https://herald.example/page"):  # (real pages, each different)
                 return {"ok": True, "code": "OK", "data": {"title": f"Story {url[-1]}", "url": url,
                                                            "site": "herald.example", "text": f"Story {url} " * 30}}, True
@@ -1001,7 +1010,7 @@ def give_up_cases(check, agent, apps, tool):
                                                        "text": text + " x" * 3000}}, True
         return {"ok": True, "code": "OK", "data": {}}, True
 
-    def turn(model):
+    def turn(model, text="add the valley herald"):
         ui = FakeUI()
         me = agent.Agent(ui, apps, system="test", tools=apps.definitions)
         me.exec_app = fake_exec
@@ -1016,7 +1025,8 @@ def give_up_cases(check, agent, apps, tool):
         me.complete = complete
         sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
         messages = [{"role": "system", "content": "test"}]
-        me.turn(messages, sess, "add the valley herald, herald.example")
+        me.turn(messages, sess, text)
+        turn.used = used[0]
         return [m["content"] for m in messages if m["role"] == "tool"], ui, events, messages
 
     news = lambda src: tool("news_add", sources=src)          # noqa: E731
@@ -1046,8 +1056,67 @@ def give_up_cases(check, agent, apps, tool):
     out, ui, _, messages = turn([("", [news("herald.example")]), ("", [news("herald.example/rss")]),
                                  ("", [news("herald.example/feed")]), ("", [news("herald.example/a")]),
                                  ("", [news("herald.example/b")]), ("", [news("herald.example/c")])])
+    # ...and the person is still told something: one last request whose calls are not run; this scripted model
+    # answers only with calls, so the fixed line in the person's language is said
     check("give-up-second-refusal-ends-turn", [json.loads(o).get("code") for o in out][-2:] == ["GIVE_UP", "GIVE_UP"]
-          and len(out) == 5 and any("kept repeating" in line for line in ui.lines), (out, ui.lines))
+          and len(out) == 5 and any("kept repeating" in line for line in ui.lines) and turn.used == 6
+          and messages[-1]["role"] == "assistant" and messages[-1]["content"] == agent.core.STOPPED_SAID["en"]
+          and not messages[-1].get("tool_calls"), (out, ui.lines, messages[-1]))
+    out, ui, events, messages = turn([("", [news("herald.example")]), ("", [news("herald.example/rss")]),
+                                      ("", [news("herald.example/feed")]), ("", [news("herald.example/a")]),
+                                      ("", [news("herald.example/b")]), ("", [news("herald.example/c")])],
+                                     text="añade el heraldo del valle")
+    check("give-up-last-word-in-their-language", messages[-1]["content"] == agent.core.STOPPED_SAID["es"],
+          messages[-1])
+    # The model's own last word, when it gives one: its calls in that request are not run
+    replies = [("", [news(f"herald.example/{p}")]) for p in ("a", "b", "c", "d", "e")] + \
+        [("I could not add it: the site refuses every address. How do you want to go on?", [news("x.example")])]
+    ran = []
+    out, ui, events, messages = turn(replies)
+    check("give-up-last-word-from-the-model", messages[-1]["content"].startswith("I could not add it")
+          and not messages[-1].get("tool_calls") and len(ran) == 3
+          and [e.get("model") for e in events if e["event"] == "last_word"] == [True], (messages[-1], ran, events))
+
+    # Six guesses asked for in one step: the refusals of that step do not count (the model has not read the words
+    # to stop yet), so the turn is not cut and the model's next answer is what the person reads
+    ran = []
+    out, ui, events, messages = turn([("", [news(f"herald.example/{p}") for p in ("a", "b", "c", "d", "e", "f")]),
+                                      ("I could not add it. Do you have its feed's address?", [])])
+    check("give-up-same-step-refusals-not-counted", [json.loads(o).get("code") for o in out]
+          == ["SITE_ERROR"] * 3 + ["GIVE_UP"] * 3 and not any("kept repeating" in line for line in ui.lines)
+          and messages[-1]["content"].startswith("I could not add it"), (out, ui.lines))
+
+    # Sources the person named are never stopped: "add A, B, C, D and E" where A to C fail goes on to D and E
+    ran = []
+    named = [news(x) for x in ("Alpha News", "Beta Daily", "Gamma Post", "BBC News", "Hacker News")]
+    out, ui, events, _ = turn([("", [c]) for c in named] + [("Added two; three failed.", [])],
+                              text="add Alpha News, Beta Daily, Gamma Post, BBC News and Hacker News")
+    check("give-up-never-for-named-sources", [json.loads(o).get("code") for o in out]
+          == ["SITE_ERROR"] * 3 + ["OK", "OK"] and not [e for e in events if e["event"] == "give_up"], out)
+    ran = []
+    out, ui, events, _ = turn([("", [tool("osyr", command=f"news add {x}")]) for x in ("Alpha", "Beta", "Gamma")]
+                              + [("", [tool("osyr", command="news add BBC")]), ("Done.", [])],
+                              text="add Alpha, Beta, Gamma and BBC")
+    check("give-up-never-for-named-sources-osyr-tool", "GIVE_UP" not in "".join(out), out)
+
+    # A model that rotates between errors is caught too: five failures of one capability, whatever their codes
+    ran = []
+    out, ui, events, _ = turn([("", [news(s)]) for s in ("herald.example/a", "html1", "nosite1", "Rot1", "nosite2",
+                                                          "html2")] + [("I could not.", [])])
+    check("give-up-rotating-codes", [json.loads(o).get("code") for o in out]
+          == ["SITE_ERROR", "NOT_A_FEED", "NO_SUCH_SITE", "NOT_A_FEED", "NO_SUCH_SITE", "GIVE_UP"]
+          and "Stop trying variations: news add has now failed 5 times" in out[4]
+          and [e.get("kind") for e in events if e.get("step") == "told"] == ["tries"], (out, events))
+    # A success of another capability does not clear the count; a code the guard does not count does not count
+    ran = []
+    seq = []
+    for k in range(3):
+        seq += [("", [news(f"herald.example/{k}")]), ("", [tool("news_sources", look_for=f"q{k}")])]
+    out, ui, events, _ = turn(seq + [("I could not.", [])])
+    check("give-up-other-capability-does-not-clear", "Stop trying" in out[4], [o[:90] for o in out])
+    ran = []
+    out, ui, events, _ = turn([("", [tool("news_add", sources="BBC", bogus=k)]) for k in range(5)] + [("Done.", [])])
+    check("give-up-usage-not-counted", "GIVE_UP" not in "".join(out) and all('"USAGE"' in o for o in out), out)
 
     # Several sources where some fail: a success clears the count, nothing is refused
     ran = []
@@ -1081,6 +1150,26 @@ def give_up_cases(check, agent, apps, tool):
                          ("", [web("https://herald.example/?d")]), ("Done.", [])])
     check("give-up-same-page-is-nothing-new", "Stop trying" in out[4] and "Stop trying" not in "".join(out[:4]),
           [o[:120] for o in out])
+    # An HTTP status of 404, a soft 404 whose title repeats, and addresses on the site's other names (rss.herald.example)
+    # all count for one site; a new real page in between starts the count again
+    for label, urls in (("status", [f"https://herald.example/status404/{k}" for k in range(4)]),
+                        ("soft", [f"https://herald.example/oops{k}" for k in range(5)]),
+                        ("subdomains", [f"https://{h}.herald.example/oops" for h in ("rss", "feeds", "m", "www2", "news")])):
+        ran = []
+        out, _, _, _ = turn([("", [web(u)]) for u in urls] + [("", [web("https://www.herald.example/x")]),
+                                                               ("It has no feed.", [])])
+        at = len(urls) - 1
+        check(f"give-up-site-{label}", "Stop trying" in out[at] and "Stop trying" not in "".join(out[:at])
+              and '"GIVE_UP"' in out[at + 1], [o[:100] for o in out])
+    ran = []
+    seq = [web(u) for u in ("https://herald.example/a", "https://herald.example/b", "https://herald.example/c",
+                            "https://herald.example/page1", "https://herald.example/d", "https://herald.example/e",
+                            "https://herald.example/f")]
+    out, _, _, _ = turn([("", [c]) for c in seq] + [("Done.", [])])
+    check("give-up-site-real-page-resets", "Stop trying" not in "".join(out), [o[:100] for o in out])
+    check("give-up-site-grouping", agent.Agent.site_of("https://rss.herald.example/x") == "herald.example"
+          and agent.Agent.site_of("news.bbc.co.uk/rss") == "bbc.co.uk"
+          and agent.Agent.site_of("https://www.ejemplo.com.es/") == "ejemplo.com.es", "")
     # Words to search are no site: never refused by the site rule
     check("give-up-search-no-site", agent.Agent.site_of("valley herald rss") is None
           and agent.Agent.site_of("www.Herald.example/rss") == "herald.example"

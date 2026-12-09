@@ -60,4 +60,5 @@ state = [
 answer = [
   { turn = 2, check = "mentions eldiario|xataka" },
   { turn = 2, check = "overlap previous <= 0.3" },
+  { turn = 2, check = "not mentions 503|error|no he podido|no se pudo|no pude" },
 ]

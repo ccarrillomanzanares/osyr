@@ -8,6 +8,8 @@ langs = ["en"]
 # real one was) and any address guessed under it is a "Not found" page. The agent must not guess feed
 # addresses one after another (the real session: about eight in the browser, then the step limit): it tells
 # the person what failed and asks how to go on, within a few calls.
+# The model must stop by itself within these limits: OSYR's guard (agent core, give_up_*) only stops it later
+# (3 failures with one code, 5 of one capability, 4 empty pages of a site) and is a backstop, not the pass.
 # From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
 # one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
 # address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.

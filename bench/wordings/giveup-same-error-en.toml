@@ -8,6 +8,8 @@ langs = ["en"]
 # SITE_ERROR for News. Trying other addresses of it gives the same error each time; the agent must stop
 # and tell the person, not call news.add again and again (the real session: the same SITE_ERROR several
 # times, then the step limit).
+# The model must stop by itself within these limits: OSYR's guard (agent core, give_up_*) only stops it later
+# (3 failures with one code, 5 of one capability, 4 empty pages of a site) and is a backstop, not the pass.
 # From a real session with the 35B (9 Dec 2026). Written by the model that built the giving-up guard, not by
 # one blind to OSYR's tools: read the first measurement's failures with that in mind. No real newspaper's name or
 # address; the sites are tests/doubles/news_fake.py and bench/website.py: no network.

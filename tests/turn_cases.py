@@ -155,7 +155,11 @@ def main():
     messages, out, used = run([("", [shell("ls")])])
     tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
     check("repeat-told", len(tools) >= 2 and tools[0].get("ok") and tools[1].get("code") == "REPEATED", str(tools)[:300])
-    check("repeat-stops", used == 3 and "kept repeating" in out, f"{used} replies; {out[-200:]}")
+    # (then one last request whose calls are not run, so the person is told something: here the scripted model
+    # answers only with a call, so the fixed line is said)
+    check("repeat-stops", used == 4 and "kept repeating" in out and messages[-1]["role"] == "assistant"
+          and messages[-1]["content"] in chat.agent.core.STOPPED_SAID.values() and messages[-1]["content"] in out,
+          f"{used} replies; {out[-200:]}")
 
     # Told once, the model answers: the turn ends normally
     messages, out, used = run([("", [shell("ls")]), ("", [shell("ls")]), ("It has a.txt.", [])])

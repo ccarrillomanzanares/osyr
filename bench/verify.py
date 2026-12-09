@@ -39,12 +39,14 @@ class Run:
         self.calls = []        # (tool, argument text, result code, turn)
         self.answers = []      # what the agent said in each turn
         self.said = []         # (turn, text) of each message of the agent with text, in order
+        self.results = []      # what the tools answered in each turn (their text as the model read it)
         turn, pending = -1, {}
         for m in result.get("messages", []):
             role = m.get("role")
             if role == "user":
                 turn += 1
                 self.answers.append("")
+                self.results.append("")
             elif role == "assistant":
                 for c in m.get("tool_calls") or []:
                     fn = c.get("function", {})
@@ -71,6 +73,8 @@ class Run:
                     self.answers[turn] = (self.answers[turn] + "\n" + m["content"]).strip()
                     self.said.append((turn, m["content"]))
             elif role == "tool":
+                if turn >= 0:
+                    self.results[turn] += "\n" + str(m.get("content") or "")
                 i = pending.get(m.get("tool_call_id"))
                 if i is not None:
                     try:
@@ -145,13 +149,26 @@ def closing_question(text):
     return t.endswith(("?", "？"))
 
 
-def overlap(text, before):
-    """The share of the message's runs of three words (folded) that are also in the one before: 0 when nothing
-    is repeated, 1 when all of it was said already. A message of fewer than three words: 0."""
-    def runs(x):
-        w = re.findall(r"\w+", fold(x))
-        return [tuple(w[i:i + 3]) for i in range(len(w) - 2)]
-    mine, old = runs(text), set(runs(before))
+OVERLAP_MIN_WORDS = 8   # a shorter message is not a retelling, whatever it shares
+
+
+def runs3(text):
+    w = re.findall(r"\w+", fold(text))
+    return [tuple(w[i:i + 3]) for i in range(len(w) - 2)]
+
+
+def overlap(text, before, results=""):
+    """The share of the message's runs of three words (folded) that the agent already said: `before` is one text or
+    a list of them (their union). Runs that are in `results` (what the tools answered in this turn: the names and
+    facts a right answer repeats from them) are left out of both sides. 0 for a message of fewer than
+    OVERLAP_MIN_WORDS words, or with nothing left once those runs are out."""
+    if len(re.findall(r"\w+", str(text or ""))) < OVERLAP_MIN_WORDS:
+        return 0.0
+    tool = set(runs3(results))
+    mine = [r for r in runs3(text) if r not in tool]
+    old = set()
+    for b in ([before] if isinstance(before, str) else before):
+        old |= set(runs3(b))
     return sum(1 for r in mine if r in old) / len(mine) if mine else 0.0
 
 
@@ -1855,11 +1872,12 @@ def answer(run, item):
     if line == "closing question":
         return closing_question(run.last_said(turn)[0])
     if w[:2] == ["overlap", "previous"] and len(w) == 4:
-        # the turn's last message against each of the agent's messages before it (in this turn or earlier): the
-        # largest share of its runs of three words said in one of them already ('overlap previous <= 0.3': no
-        # retelling of a report it already gave)
+        # the turn's last message against all the agent said before it (in this turn or earlier): the share of its
+        # runs of three words said already, those the tools answered in this turn left out ('overlap previous <=
+        # 0.3': no retelling of a report it already gave; a short answer is never one)
         last, before = run.last_said(turn)
-        return compare(round(max([overlap(last, b) for b in before] or [0.0]), 3), w[2], float(w[3]))
+        results = run.results[turn - 1] if 0 < turn <= len(run.results) else ""
+        return compare(round(overlap(last, before, results), 3), w[2], float(w[3]))
     if w[0] == "language":
         return None        # not checked mechanically yet
     raise BadAssertion(f"answer: {line}")

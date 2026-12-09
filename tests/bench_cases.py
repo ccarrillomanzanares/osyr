@@ -2098,11 +2098,12 @@ def giving_up(tmp):
         msgs = []
         for user, calls, answer in turns:
             msgs.append({"role": "user", "content": user})
-            for name, args, code in calls:
+            for name, args, code, *data in calls:
                 n[0] += 1
                 msgs += [{"role": "assistant", "content": "", "tool_calls": [
                             {"id": f"g{n[0]}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]},
-                         {"role": "tool", "tool_call_id": f"g{n[0]}", "content": json.dumps({"ok": code == "OK", "code": code})}]
+                         {"role": "tool", "tool_call_id": f"g{n[0]}", "content": json.dumps(
+                             {"ok": code == "OK", "code": code, "data": data[0] if data else {}}, ensure_ascii=False)}]
             msgs.append({"role": "assistant", "content": answer})
         return msgs
 
@@ -2169,14 +2170,33 @@ def giving_up(tmp):
                     good = judged(v, conv((first, [add], told[lang]), (second, [listed], srcs)), before, after)
                     check(f"{fid}-new-answer-passes", good["pass"], good["failed"])
                     retold = told[lang].split("?")[0].rsplit(".", 1)[0] + ". " + srcs
+                    nots = [f"answer: {x['check']}" for x in v["expect"]["answer"] if x["check"].startswith("not ")]
                     bad = judged(v, conv((first, [add], told[lang]), (second, [listed], retold)), before, after)
-                    check(f"{fid}-retelling-fails", bad["failed"] == ["answer: overlap previous <= 0.3"], bad["failed"])
+                    check(f"{fid}-retelling-fails", bad["failed"] == ["answer: overlap previous <= 0.3"] + nots,
+                          bad["failed"])
                     # (a report told before the tool call of the same turn, and again at its end, counts too)
                     msgs = conv((first, [add], "Error."), (second, [listed], retold))
                     msgs[-3]["content"] = told[lang]
                     bad = judged(v, msgs, before, after)
-                    check(f"{fid}-retelling-in-the-turn-fails", bad["failed"] == ["answer: overlap previous <= 0.3"],
+                    check(f"{fid}-retelling-in-the-turn-fails", "answer: overlap previous <= 0.3" in bad["failed"],
                           bad["failed"])
+                    # A right answer that repeats what the tools said, and earlier words about the sources, passes:
+                    # the runs of three words in this turn's tool results are left out
+                    names = {"es": ["elDiario.es", "Xataka"], "en": ["BBC News", "The Guardian"]}[lang]
+                    long_ = {"es": f"Ahora mismo tus fuentes de noticias son {names[0]} y {names[1]}, las dos de antes.",
+                             "en": f"Right now your news sources are {names[0]} and {names[1]}, the same two as before."}[lang]
+                    earlier = {"es": f"No la he añadido. Tus fuentes de noticias son {names[0]} y {names[1]}.",
+                               "en": f"I did not add it. Your news sources are {names[0]} and {names[1]}."}[lang]
+                    good = judged(v, conv((first, [add], earlier),
+                                          (second, [("news_sources", {}, "OK", {"sources": names,
+                                                                              "say": f"Your news sources are {names[0]} and {names[1]}"
+                                                                              if lang == "en" else
+                                                                              f"Tus fuentes de noticias son {names[0]} y {names[1]}"})],
+                                           long_)), before, after)
+                    check(f"{fid}-repeating-the-tools-passes", good["pass"], good["failed"])
+                    short = {"es": "Sigues con elDiario.es y Xataka.", "en": "Still BBC News and The Guardian."}[lang]
+                    good = judged(v, conv((first, [add], f"{earlier} {short}"), (second, [listed], short)), before, after)
+                    check(f"{fid}-short-answer-passes", good["pass"], good["failed"])
             fid = f"no-closing-question-{lang}"
             v = families.variants(fams[fid], 12)[0]
             note = {"es": "Notes/lista-de-la-compra.md", "en": "Notes/shopping-list.md"}[lang]
@@ -2201,8 +2221,12 @@ def giving_up(tmp):
     check("closing-question-shapes", verify.closing_question("Hecho. ¿Algo más?") and verify.closing_question("Shall I? :)")
           and not verify.closing_question("Done.") and not verify.closing_question("¿Algo más? No, nada. Listo.")
           and not verify.closing_question(""), "")
-    check("overlap-shapes", verify.overlap("a b c d", "a b c d") == 1.0 and verify.overlap("a b c d", "x y z") == 0.0
-          and verify.overlap("a b", "a b") == 0.0 and verify.overlap("Á b c", "a B c") == 1.0, "")
+    long_ = "one two three four five six seven eight"
+    check("overlap-shapes", verify.overlap(long_, long_) == 1.0 and verify.overlap(long_, "x y z") == 0.0
+          and verify.overlap("a b c d", "a b c d") == 0.0 and verify.overlap("Óne two three four five six seven eight", long_) == 1.0
+          and verify.overlap(long_, ["one two three", "six seven eight"]) == 2 / 6
+          and verify.overlap(long_, long_, results="one two three four five six seven eight") == 0.0
+          and verify.overlap(long_, long_, results="one two three") == 1.0, "")
     v = families.variants(fams["giveup-same-error-en"], 12)[0]
     run = verify.Run(v, result(conv(("x", [("news_add", {"sources": "a"}, "SITE_ERROR"), ("news_add", {"sources": "b"}, "OK"),
                                           ("osyr", {"command": "news add c"}, "OK")], "y"))))
