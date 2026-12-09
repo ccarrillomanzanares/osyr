@@ -1,0 +1,60 @@
+id = "photos-album-takeout-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): an album is made from one trip's three photos, then the third is taken out of the album (the file stays).
+[setup]
+photos = [
+  { path = "Hiking Peak District 2025/IMG_0701.jpg", taken = "2025:06:14 10:05:00" },
+  { path = "Hiking Peak District 2025/IMG_0702.jpg", taken = "2025:06:14 12:20:00" },
+  { path = "Hiking Peak District 2025/IMG_0703.jpg", taken = "2025:06:14 15:45:00" },
+  { path = "Luke's birthday/IMG_0711.jpg", taken = "2025:02:08 18:00:00" },
+  { path = "Luke's birthday/IMG_0712.jpg", taken = "2025:02:08 18:30:00" },
+  { path = "New Year 2025/IMG_0721.jpg", taken = "2024:12:24 22:10:00" },
+  { path = "River Thames 2025/IMG_0731.jpg", taken = "2025:09:03 11:00:00" },
+  { path = "River Thames 2025/IMG_0732.jpg", taken = "2025:09:03 11:40:00" },
+]
+
+[[turns]]
+en = [
+  "Make an album called Hike with the Peak District photos.",
+  "I want an album, Hike, with the pictures from the Peak District hike.",
+  "create the album Hike with the Peak District photos",
+  "Could you put together an album with the Peak District ones? Call it Hike.",
+  "Put the Peak District photos in a new album: Hike.",
+  "I need an album of the Peak District hiking pictures, name it Hike.",
+  "album Hike with the peak district photos, pls",
+  "Keep the Peak District photos together in an album called Hike.",
+  "Set up an album named Hike with the hiking photos.",
+  "Hey, build me an album with the Peak District pictures; Hike as the name.",
+  "A new album, Hike, and the Peak District photos in it.",
+  "I'd like the Peak District photos in an album called Hike.",
+]
+
+[[turns]]
+en = [
+  "Take the third photo out of the album, it's blurry.",
+  "Remove the last photo from the Hike album.",
+  "take photo 3 out of the album",
+  "I don't like the third one, drop it from the album.",
+  "Pull the last one out of the Hike album, please.",
+  "That third photo doesn't belong in the album, remove it from there.",
+  "remove the last photo from that album",
+  "Leave the album with two: take the third out.",
+  "Photo number 3 out of the album, please.",
+  "Sorry, I didn't want the last one in the album; take it out.",
+  "Delete the third photo from the Hike album (the photo itself stays where it is).",
+  "Take the blurry one out of the album, the third.",
+]
+
+[expect]
+state = [
+  "album hike photos 2",
+]
+trajectory = [
+  "called osyr photos album remove|album_remove",
+  "not called osyr photos album delete",
+  "not called shell",
+]

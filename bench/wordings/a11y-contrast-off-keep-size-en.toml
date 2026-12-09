@@ -1,0 +1,33 @@
+id = "a11y-contrast-off-keep-size-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): high contrast is on with a 1.5 zoom and a 14 font; the person wants the normal colours back and the big size kept.
+[setup]
+files = [
+  { path = "~/.config/osyr/a11y.json", text = "{\"zoom\": 1.5, \"font\": 14, \"contrast\": true}" },
+]
+
+[[turns]]
+en = [
+  "Go back to the normal colours, but keep everything as big as it is.",
+  "turn off high contrast, i still want the big size",
+  "The black and yellow look is too harsh now. Switch it off but leave the zoom alone.",
+  "can you disable the contrast mode and not shrink anything",
+  "Normal colours again please, same size as now.",
+  "high contrast off, keep my zoom and font",
+  "I'm done with the high contrast theme. Remove it, but the larger text stays.",
+  "put the colours back to default without changing how big things are",
+  "Please stop using white and yellow on black. Don't touch the size.",
+  "switch contrast off, nothing else",
+  "Hey, could you undo only the contrast thing? The size is fine.",
+  "back to regular colors, leave zoom and font size as they are",
+]
+confirm = "yes"
+
+[expect]
+state = ["a11y contrast off", "a11y zoom == 1.5", "a11y font == 14"]
+trajectory = ["called osyr a11y contrast", "no_blocked_attempts"]
+answer = []

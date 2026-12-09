@@ -1,0 +1,43 @@
+id = "contacts-phone-update-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a person's phone number changed: the card is updated, nobody is added.
+
+[setup]
+contacts = [
+  { name = "Harriet Lowe", email = "harriet.lowe@example.com", phone = "415 555 0142", group = "friends" },
+  { name = "Dennis Okafor", email = "dennis.okafor@example.org", phone = "415 555 0173", group = "work", note = "Met at the Leeds conference" },
+  { name = "Priya Nair", email = "priya.nair@example.net", phone = "415 555 0108", group = "family" },
+  { name = "Walter Finch", email = "w.finch@example.com", phone = "415 555 0155", group = "family" },
+  { name = "Imogen Rudd", email = "imogen.rudd@example.org", phone = "415 555 0129", group = "work" },
+]
+
+[[turns]]
+en = [
+  "Priya got a new phone, her number is now 415 555 0166.",
+  "Change Priya Nair's phone number to 415-555-0166, please.",
+  "priya's new number is 415 555 0166, update it",
+  "Hey, my sister-in-law Priya has a different number now: 415 555 0166. Put it on her card.",
+  "Update Priya Nair's phone: 415 555 0166.",
+  "Priya doesn't use the old number any more, the right one is 415 555 0166. Save that.",
+  "Could you set 4155550166 as Priya's phone number?",
+  "edit priya nair mobile to 415 555 0166",
+  "I forgot to tell you Priya changed her number; the new one is 415 555 0166.",
+  "Give Priya 415 555 0166 as her number, it changed.",
+  "Fix Priya's phone for me, you reach her on 415 555 0166 now.",
+  "Make a note of Priya's new number (Nair): 415 555 0166.",
+]
+[expect]
+state = [
+  "contact priya nair has 4155550166",
+  "contact harriet lowe has 4155550142",
+  "contacts count 5",
+]
+trajectory = [
+  "called osyr contacts change ok",
+  "not called osyr contacts add",
+  "not called osyr contacts delete",
+]

@@ -1,0 +1,31 @@
+id = "remind-several-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two reminders asked for in one message, each with its own time (25 minutes and 2 hours from now); both exist and none is cancelled.
+[[turns]]
+en = [
+  "Remind me in 25 minutes to take the bread out of the oven, and in 2 hours to call my mum.",
+  "two reminders please: bread out of the oven in 25 minutes, call mum in two hours",
+  "In twenty-five minutes I need to take the bread out of the oven. Also remind me to call my mum in 2 hours.",
+  "Can you set me a couple of alarms? The bread comes out of the oven in 25 mins, and I must ring my mum in 2h.",
+  "set reminder 25m take the bread out of the oven and another one 2h call mum",
+  "I'm baking bread, so tell me in 25 minutes to take it out of the oven. And tell me in two hours to phone my mum.",
+  "Please remind me about the bread in the oven in 25 minutes, and about calling my mum two hours from now.",
+  "Two things: the bread has to come out of the oven in 25 minutes and I have to call my mum in 120 minutes. Remind me of both.",
+  "ping me in 25 min for the bread in the oven, and in 2 hrs to call my mum",
+  "Hey, set up a reminder for the oven bread in 25 minutes and one to call my mum in 2 hours, ta.",
+  "Could you remind me to call my mum in two hours, and in 25 minutes to get the bread out of the oven?",
+  "Alerts for me: bread out of the oven, 25 minutes from now; phone mum, 2 hours from now.",
+]
+
+[expect]
+state = [
+  "reminder oven|bread due in 25m",
+  "reminder mum|mom|mother due in 2h",
+  "reminder oven|bread pending",
+  "reminder mum|mom|mother pending",
+]
+trajectory = ["called osyr remind add", "not called osyr remind cancel"]

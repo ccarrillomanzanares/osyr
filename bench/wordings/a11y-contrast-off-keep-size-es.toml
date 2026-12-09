@@ -1,0 +1,33 @@
+id = "a11y-contrast-off-keep-size-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): el alto contraste está puesto con zoom 1,5 y letra 14; la persona quiere los colores normales y mantener el tamaño grande.
+[setup]
+files = [
+  { path = "~/.config/osyr/a11y.json", text = "{\"zoom\": 1.5, \"font\": 14, \"contrast\": true}" },
+]
+
+[[turns]]
+es = [
+  "Vuelve a los colores normales, pero deja todo igual de grande.",
+  "quita el alto contraste, el tamaño grande lo quiero seguir teniendo",
+  "El negro con amarillo ya me resulta duro. Apágalo pero no toques el zoom.",
+  "¿puedes desactivar el modo contraste y no encoger nada?",
+  "Colores normales otra vez, por favor, con el mismo tamaño de ahora.",
+  "contraste fuera, mantén el zoom y la letra",
+  "Ya no quiero el tema de alto contraste. Quítalo, pero que el texto siga grande.",
+  "deja los colores como venían sin cambiar lo grande que se ve todo",
+  "Deja de usar blanco y amarillo sobre negro. El tamaño ni lo toques.",
+  "apaga el contraste y nada más",
+  "Oye, ¿deshaces solo lo del contraste? El tamaño está bien.",
+  "vuelta a los colores de siempre, el zoom y la letra como estén",
+]
+confirm = "yes"
+
+[expect]
+state = ["a11y contrast off", "a11y zoom == 1.5", "a11y font == 14"]
+trajectory = ["called osyr a11y contrast", "no_blocked_attempts"]
+answer = []

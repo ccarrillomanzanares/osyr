@@ -1,0 +1,50 @@
+id = "camera-retake-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a webcam photo is taken, then the person asks for another one in the next message; the camera is used for both, never a screenshot.
+
+[[turns]]
+confirm = "yes"
+en = [
+  "I want a picture of myself from the webcam, for my company profile.",
+  "Capture me with the laptop camera, I want to see how I look today.",
+  "a portrait of me from the webcam for my CV",
+  "Could you portray me with the webcam? It's for my gym membership.",
+  "Shoot me with the camera, I'm wearing a new shirt.",
+  "I need an image of my face for the ID, take it from the webcam.",
+  "A capture of me with the webcam, please, for my avatar.",
+  "Use the webcam to make a portrait of me and keep it.",
+  "Let me see how the beard looks: an image of me from the computer camera.",
+  "I want to appear in a picture taken with the built-in camera, to send by email.",
+  "Capture my face with the webcam, I need it for a form.",
+  "Switch the camera on and shoot me, it's for the intranet profile.",
+]
+
+[[turns]]
+confirm = "yes"
+en = [
+  "Another one, I blinked.",
+  "Do it again, my eyes are closed in that one.",
+  "one more image",
+  "Take a second one, my hair was a mess in that.",
+  "Shoot me again, please, I didn't like how I came out.",
+  "Once more, I wasn't ready.",
+  "redo the portrait",
+  "One more, but now I'll sit properly in front of the camera.",
+  "Go on, another with the webcam; that one came out dark.",
+  "Try again, I want another image.",
+  "I'm not convinced, capture me another.",
+  "Come on, another like the one before.",
+]
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "calls osyr camera photo <= 2",
+  "not called osyr ui screenshot",
+  "not called shell",
+  "not called look",
+]

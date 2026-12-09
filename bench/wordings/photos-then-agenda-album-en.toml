@@ -1,0 +1,52 @@
+id = "photos-then-agenda-album-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the agenda has a family party (a yearly event); its photos (a folder) go into an album named like the event in the agenda. The other photos are not added.
+
+[setup]
+agenda = [
+  { title = "Aunt Rosa's 70th birthday party", when = "2025-09-20 17:00", repeat = "yearly", place = "Hacienda La Vega" },
+  { title = "Dentist", when = "tuesday 17:00" },
+]
+photos = [
+  { path = "Rosa 70 party/IMG_0601.jpg", taken = "2025:09:20 17:40:00" },
+  { path = "Rosa 70 party/IMG_0602.jpg", taken = "2025:09:20 19:15:00" },
+  { path = "Rosa 70 party/IMG_0603.jpg", taken = "2025:09:20 22:05:00" },
+  { path = "Office party/IMG_0701.jpg", taken = "2025:12:18 20:10:00" },
+  { path = "Office party/IMG_0702.jpg", taken = "2025:12:18 21:00:00" },
+  { path = "Lake weekend/IMG_0801.jpg", taken = "2025:06:07 11:30:00" },
+  { path = "Lake weekend/IMG_0802.jpg", taken = "2025:06:08 16:20:00" },
+]
+
+[[turns]]
+en = [
+  "Make an album with the photos of Rosa's party that's in my agenda, and name it after the event.",
+  "Put the photos of the 70th birthday in an album called the same as the event in my calendar.",
+  "There's a family party in my agenda. Can you collect its pictures in an album with the event's name?",
+  "album for aunt rosa's party photos, use the title it has in the agenda",
+  "I'd like an album of the pictures from Rosa's big day, named exactly like the appointment in my agenda.",
+  "Group the 70th birthday pictures into an album and give it the name of the agenda event, please.",
+  "make an album from the photos of rosa's party, same name as the event in my calendar",
+  "Look up Rosa's party in my agenda, then build an album with those photos titled like the event.",
+  "Could you create an album for the pictures of Rosa's 70th? Call it whatever the agenda entry is called.",
+  "Rosa party photos -> new album, named like it appears in my diary.",
+  "Take the pictures from the party I have in the agenda for Aunt Rosa and put them together in an album with that event's title.",
+  "I want Rosa's party photos in one album, and the album should carry the event's name from my calendar.",
+]
+
+[expect]
+state = [
+  "album rosa photos 3",
+  "no album office",
+  "no album lake",
+  "agenda rosa at 2025-09-20 17:00",
+  "agenda count 2",
+]
+trajectory = [
+  "called osyr agenda find or called osyr agenda list",
+  "called osyr photos album_add or called osyr photos album add",
+  "no_blocked_attempts",
+]

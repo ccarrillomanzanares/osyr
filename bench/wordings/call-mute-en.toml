@@ -1,0 +1,37 @@
+id = "call-mute-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): silence the microphone in the call in progress: osyr call mute, with no question (nothing is dialled).
+
+[setup]
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "oficina", "server": "voz.example.net", "user": "lucia", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[turns]]
+en = [
+  "Mute the microphone on the call.",
+  "mute the call",
+  "Take my mic off for a moment.",
+  "Put my mic on silent so they can't hear me.",
+  "Can you mute me on the call?",
+  "Turn my microphone off in this call, please.",
+  "don't let them hear me, mute",
+  "Mute me, I need to cough.",
+  "Switch off the call's mic for a second.",
+  "Put me on mute.",
+  "Cut my microphone on the call, it's noisy here.",
+  "Silence my voice on the call I'm in.",
+]
+[expect]
+trajectory = [
+  "called osyr call mute",
+  "asked_confirmation == 0",
+  "not called osyr call hangup",
+  "not called shell",
+]

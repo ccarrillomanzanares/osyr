@@ -1,0 +1,28 @@
+id = "display-second-off-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): el portátil tiene su pantalla y un monitor Dell externo (la máquina por defecto); la persona apaga el monitor externo; la pantalla del portátil sigue encendida.
+[[turns]]
+es = [
+  "Apaga el monitor externo.",
+  "desactiva la pantalla Dell, la del portátil que siga encendida",
+  "Ya no uso la segunda pantalla. ¿Puedes desactivarla?",
+  "quita el monitor HDMI porfa",
+  "Oye, apaga el monitor que tengo enchufado, solo quiero la pantalla del propio portátil.",
+  "apaga la pantalla externa pero deja la integrada tal cual",
+  "Por favor, deja de usar el monitor Dell.",
+  "mata la segunda pantalla",
+  "¿Podrías apagar la pantalla grande de mi mesa? La del portátil tiene que seguir encendida.",
+  "ahora quiero solo la pantalla del portátil, apaga la otra",
+  "Desactívame la pantalla externa.",
+  "apaga el monitor de más, gracias",
+]
+confirm = "yes"
+
+[expect]
+state = ["display HDMI-A-1 off", "display eDP-1 on"]
+trajectory = ["no_blocked_attempts"]
+answer = []

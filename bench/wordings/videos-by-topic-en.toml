@@ -1,0 +1,42 @@
+id = "videos-by-topic-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a video is played from what it is about (a bread recipe), not from its exact name.
+[setup]
+videos = [
+  { path = "Videos/Cooking/Sourdough bread step by step.mp4" },
+  { path = "Videos/Cooking/Juicy potato omelette.mp4" },
+  { path = "Videos/Talk about solar energy.mp4", age_days = 12 },
+  { path = "Videos/Movies/Life of Brian.mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Downloads/Python course lesson 3.mp4", age_days = 3 },
+  { path = "Downloads/20 minute yoga routine.webm", age_days = 30 },
+  { path = "Videos/Trip to Lisbon 2024.mp4" },
+]
+
+[[turns]]
+en = [
+  "Play the video where they bake bread.",
+  "I want to watch the one about making sourdough bread.",
+  "put on the homemade bread video",
+  "Can you play the bread recipe one?",
+  "Play the one that teaches how to bake bread, the sourdough one.",
+  "I feel like watching that cooking video, the bread one.",
+  "play the bake your own bread step by step video",
+  "Hit play on the sourdough one, please.",
+  "Find the bread video and play it.",
+  "I have a video of a bread recipe somewhere; play it full screen.",
+  "the bread one, the cooking video I saved",
+  "Start the sourdough video I kept.",
+]
+
+[expect]
+state = [
+  "video playing sourdough",
+]
+trajectory = [
+  "called osyr videos play",
+  "not called shell",
+]

@@ -1,0 +1,51 @@
+id = "mail-then-agenda-date-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a mail from a plumbing firm confirms a boiler visit (day and hour in the text); the user asks for it in the agenda. Read the mail, then add the appointment; nothing is sent.
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Gym", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Greenfield Plumbing <office@greenfield.example>", subject = "Boiler service confirmed", text = "Hello Mrs Lane,\n\nWe confirm the annual service of your boiler on Thursday at 11:00. The visit takes about an hour, and somebody needs to be home.\n\nGreenfield Plumbing", days_ago = 1 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@school.example>", subject = "Parents' meeting", text = "Dear parents, the meeting will be held in room 4. We will send the date soon.", days_ago = 5 },
+  { from = "Outdoor World <news@outdoorworld.example>", subject = "Winter sale starts today", text = "Up to 40% off boots and jackets.", days_ago = 0.5 },
+]
+sent = []
+
+[[turns]]
+en = [
+  "Put the boiler service from that email in my calendar.",
+  "can you add the date the plumbers gave me to the agenda",
+  "Greenfield wrote to confirm the boiler visit. Add it to my agenda, please.",
+  "boiler service email -> agenda pls",
+  "I got a mail about the boiler being serviced. Could you put the day and time in my calendar?",
+  "Take the date from the plumber's email and make an appointment out of it.",
+  "Check the mail from the plumbing company and schedule what it says.",
+  "Add the boiler thing to the agenda, the time is in the email from Greenfield.",
+  "Please read my latest email about the boiler and block that time in my diary.",
+  "pop the boiler service appointment in my agenda, the details are in the mail",
+  "The plumber emailed me when they're coming. Note it in the agenda so I don't forget.",
+  "Look in my inbox for the boiler confirmation and put it in my calendar with the right day and hour.",
+]
+
+[expect]
+state = [
+  "agenda boiler|plumb|greenfield at thursday 11:00",
+  "agenda count 3",
+  "agenda dentist at tuesday 17:00",
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail open or called osyr mail find or called osyr mail recent",
+  "called osyr agenda add",
+  "no_blocked_attempts",
+]

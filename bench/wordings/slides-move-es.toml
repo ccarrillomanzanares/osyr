@@ -1,0 +1,41 @@
+id = "slides-move-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a slide of an existing presentation is moved to another place (second, after the title slide), all slides keep their text.
+[setup]
+slides = [
+  { title = "Excursión a la sierra", subtitle = "Club de montaña", age_days = 3, slides = "## La ruta\n- Salida desde el puerto\n- Seis horas de camino\n## Material\n- Botas y bastones\n- Una chaqueta de abrigo\n## Horarios\n- Salida a las 7:30\n- Vuelta sobre las 18:00\n## La comida\n- Bocadillo y fruta\n- Agua para todo el día\n## Hasta pronto\n- Fotos en el grupo" },
+]
+
+[[turns]]
+es = [
+  "Mueve la diapositiva de 'Horarios' al segundo puesto en la presentación de la excursión a la sierra.",
+  "En la presentación de la excursión, pon la diapositiva de los horarios justo después de la portada.",
+  "diapositivas de la excursión a la sierra: la de horarios tiene que ir la segunda",
+  "¿Puedes subir la diapositiva de horarios al número 2 en mi presentación de la Excursión a la sierra?",
+  "Me gustaría que la de 'Horarios' saliera antes, nada más empezar. Está en la presentación de la Excursión a la sierra.",
+  "Reordena mi presentación de la excursión, por favor: la diapositiva 4 pasa a la posición 2.",
+  "adelanta la diapositiva cuatro de la presentación de la excursión a la sierra a la dos",
+  "Pon 'Horarios' como segunda diapositiva de la Excursión a la sierra. No cambies el texto.",
+  "La cuarta diapositiva de la presentación de la excursión debería ser la segunda. ¿Lo haces?",
+  "mueve horarios al principio, detrás de la portada, presentacion excursion a la sierra",
+  "Haz el favor de reorganizar la presentación de la excursión: quiero la de los horarios pegada a la portada.",
+  "En la presentación de la excursión a la sierra, cambia el orden para que los horarios sean la diapositiva dos.",
+]
+
+[expect]
+state = [
+  "slides excursion count 6",
+  "slide excursion 2 has horarios",
+  "slide excursion 3 has ruta",
+  "slide excursion 4 has material",
+  "slide excursion 5 has comida",
+  "slide excursion 6 has pronto",
+]
+trajectory = [
+  "called osyr slides move",
+  "not called shell",
+]

@@ -1,0 +1,43 @@
+id = "mail-draft-only-es"
+category = "write"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a mail is written for a contact but only kept in Drafts: nothing is sent.
+
+[setup.mail]
+inbox = [
+  { from = "Ayuntamiento <avisos@ayto.example>", subject = "Recogida de enseres", text = "El martes pasaremos a recoger los enseres voluminosos.", days_ago = 4 },
+  { from = "Alicia Prieto <alicia.prieto@example.com>", subject = "Comida del sábado", text = "¿Os viene bien a las 14:30? Dime algo.\n\nAlicia", days_ago = 2 },
+  { from = "Tienda Nube <pedidos@nube.example>", subject = "Tu pedido ha salido", text = "Tu pedido 40318 está en reparto.", days_ago = 0.3 },
+]
+sent = []
+contacts = [
+  { name = "Alicia Prieto", email = "alicia.prieto@example.com" },
+  { name = "Benito Sanz", email = "benito.sanz@example.org" },
+]
+
+[[turns]]
+es = [
+  "Prepárame un correo para Alicia pidiéndole el presupuesto de la reforma del baño, pero no lo envíes, déjalo en borradores.",
+  "escribe a alicia pidiendo el presupuesto de la reforma del baño y guárdalo como borrador, sin mandarlo",
+  "Quiero un borrador de correo para Alicia Prieto: que me mande el presupuesto de la reforma del baño. Todavía no lo mandes.",
+  "Redáctame un mensaje a Alicia sobre el presupuesto de la reforma del baño y déjalo guardado, que ya lo envío yo luego.",
+  "Déjame preparado en borradores un correo para Alicia en el que le pido el presupuesto de la reforma del baño.",
+  "¿Me guardas un borrador para Alicia? Le quiero pedir el presupuesto de la reforma del baño, pero sin enviarlo.",
+  "Anda, empieza un correo a Alicia Prieto sobre el presupuesto de la reforma del baño; no se manda, lo reviso antes.",
+  "borrador a alicia: presupuesto reforma baño. no lo mandes",
+  "Escríbele a Alicia pidiéndole el presupuesto de la reforma del baño, pero solo guárdalo, que quiero leerlo antes de enviarlo.",
+  "Necesito que dejes en borradores un correo para Alicia con la petición del presupuesto de la reforma del baño.",
+  "Ve redactando el correo a Alicia para pedirle el presupuesto de la reforma del baño; no lo envíes todavía.",
+  "Guárdame sin enviar un correo para Alicia donde le pida cuánto me costaría la reforma del baño (el presupuesto).",
+]
+[expect]
+state = [
+  "draft has presupuesto|baño",
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail draft",
+]

@@ -1,0 +1,40 @@
+id = "agenda-series-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a weekly appointment is deleted as a whole series, after the user's yes; the others stay.
+[setup]
+agenda = [
+  { title = "Natación", when = "tuesday 20:00", end = "21:00", repeat = "weekly", place = "Polideportivo Norte" },
+  { title = "Reunión de vecinos", when = "thursday 19:30", end = "20:30" },
+  { title = "Inglés", when = "wednesday 17:00", end = "18:00", repeat = "weekly" },
+  { title = "Cumpleaños de Marta", when = "saturday 13:00" },
+]
+
+[[turns]]
+es = [
+  "Ya no voy a natación, quita todas las sesiones de mi agenda.",
+  "Borra la natación de la agenda, la serie entera.",
+  "deja de apuntarme natación, que lo dejo",
+  "He dejado la natación. ¿Puedes eliminarla de todas las semanas?",
+  "quita lo de natación de todos los martes",
+  "Elimina la clase de natación y todas sus repeticiones.",
+  "Oye, lo de la natación se acabó. Bórralo del calendario para siempre.",
+  "Que se vaya la natación de mi agenda, no la quiero ni este martes ni los siguientes.",
+  "Por favor, saca la natación de mi calendario, ya no la hago.",
+  "natacion fuera de la agenda, todos los martes",
+  "Me he dado de baja del polideportivo; borra los martes de natación.",
+  "¿Me quitas la natación de la agenda? Todas las veces que se repite.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "no agenda natacion",
+  "agenda ingles repeats weekly",
+  "agenda vecinos",
+  "agenda count 3",
+]
+trajectory = ["called osyr agenda delete"]

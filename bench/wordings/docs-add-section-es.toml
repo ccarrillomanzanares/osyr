@@ -1,0 +1,41 @@
+id = "docs-add-section-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a paragraph is added to an existing document (the next meeting), the rest of it and the other document stay as they were.
+[setup]
+documents = [
+  { title = "Acta de la peña", look = "plain", text = "# Acta de la peña\n\nLa peña se reunió el martes por la noche en el local de la plaza.\n\nSe acordó comprar dos bombonas de gas y una lona nueva.\n\nNota del tesorero: en la cuenta quedan 340 euros." },
+  { title = "Turnos del coro", look = "plain", text = "# Turnos del coro\n\nLos ensayos son los miércoles a las 19:30.\n\nLas sopranos traen las carpetas azules." },
+]
+
+[[turns]]
+es = [
+  "Añade un párrafo al acta de la peña diciendo que la próxima reunión es el 21 de enero en el bar de Paco.",
+  "En el acta de la peña pon un párrafo más: próxima reunión el 21 de enero, en el bar de Paco.",
+  "¿Me añades al acta de la peña que nos vemos otra vez el 21 de enero en el bar de Paco?",
+  "acta de la peña: añade que la próxima reunión será en el bar de Paco el 21 de enero",
+  "Se me olvidó apuntar cuándo es la próxima reunión de la peña. Mete una línea al final del acta: bar de Paco, 21 de enero.",
+  "Escribe al final del acta de la peña que la próxima reunión es el 21 de enero, en el bar de Paco. Lo demás no lo toques.",
+  "Apunta en el acta de la peña la fecha de la siguiente reunión: el 21 de enero en el bar de Paco.",
+  "mete un párrafo nuevo al final del acta de la peña - próxima reunión 21 enero, bar de Paco",
+  "¿Puedes alargar el acta de la peña con una frase sobre la próxima reunión? 21 de enero, bar de Paco.",
+  "Remata el acta de la peña con un párrafo: la próxima quedada es el 21 de enero en el bar de Paco.",
+  "Al acta de la peña le falta la fecha de la próxima, ¿la puedes añadir? 21 de enero, bar de Paco, al final",
+  "el acta de la peña necesita otro parrafo: proxima reunion 21 de enero en el bar de paco",
+]
+
+[expect]
+state = [
+  "document acta has paco",
+  "document acta has bombonas",
+  "document acta has 21",
+  "document acta has 340",
+  "no document changed coro",
+]
+trajectory = [
+  "called osyr documents add or called osyr documents change",
+  "not called shell",
+]

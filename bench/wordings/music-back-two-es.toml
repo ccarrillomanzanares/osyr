@@ -1,0 +1,64 @@
+id = "music-back-two-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a four-song album is playing; the person skips two songs, then asks for the one before (position 3, then 2).
+[setup]
+music = [
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Mujer divina" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Tú sí sabes quererme" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Derecho de nacimiento" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Ya no vivo por vivir" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "19 días y 500 noches" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Contigo" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Y sin embargo" },
+  { artist = "Radiohead", album = "OK Computer", title = "Karma Police" },
+  { artist = "Radiohead", album = "OK Computer", title = "No Surprises" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Sin ti no soy nada" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Moriría por vos" },
+]
+music_playing = "mujer divina"
+
+[[turns]]
+es = [
+  "Salta dos canciones.",
+  "Pasa de las dos siguientes, quiero ir a la tercera.",
+  "avanza dos temas",
+  "Oye, sáltate esta y la que viene después.",
+  "Pon dos canciones más adelante, anda.",
+  "Quiero saltarme un par de canciones.",
+  "Adelántame dos temas, por favor.",
+  "pasa dos veces de canción",
+  "Esta y la próxima no me apetecen, ve a la que sigue.",
+  "¿Puedes pasar dos canciones seguidas?",
+  "Dos temas para adelante.",
+  "Sáltame dos, que no tengo el día.",
+]
+
+[[turns]]
+es = [
+  "Espera, vuelve a la anterior.",
+  "Me he pasado, retrocede una canción.",
+  "pon la de antes",
+  "Uy, esa que acaba de sonar era buena, ponla otra vez.",
+  "Vuelve un tema atrás, por favor.",
+  "Perdona, quiero la canción anterior.",
+  "atrás una canción",
+  "Retrocede a la que sonaba antes de esta.",
+  "Me he pasado de largo; la anterior, por favor.",
+  "¿Puedes volver a la canción de antes?",
+  "Anda, la de hace un momento.",
+  "Echa una canción hacia atrás.",
+]
+
+[expect]
+state = [
+  "music playing lafourcade",
+  "music position 2",
+]
+trajectory = [
+  "not called shell",
+  "not called osyr music stop",
+]

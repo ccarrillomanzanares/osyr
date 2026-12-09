@@ -1,0 +1,59 @@
+id = "photos-edit-album-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one photo is made black and white, then put in a new album (the original stays as it was).
+[setup]
+photos = [
+  { path = "Windmill/IMG_0801.jpg", taken = "2025:04:19 17:20:00" },
+  { path = "Harbour 2025/IMG_0811.jpg", taken = "2025:08:02 09:30:00" },
+  { path = "Harbour 2025/IMG_0812.jpg", taken = "2025:08:02 09:50:00" },
+  { path = "Garden party/IMG_0821.jpg", taken = "2025:05:11 16:00:00" },
+  { path = "Garden party/IMG_0822.jpg", taken = "2025:05:11 16:20:00" },
+]
+
+[[turns]]
+en = [
+  "Make the windmill photo black and white for me.",
+  "I want the windmill photo in black and white.",
+  "turn the windmill photo black and white",
+  "Can you make the windmill one black and white?",
+  "Make the windmill photo greyscale, please.",
+  "I'd like to see the windmill photo without colour, in black and white.",
+  "windmill in black and white, please",
+  "Convert the photo I have of the windmill to black and white.",
+  "Hey, make the windmill one black and white, it'll look nicer.",
+  "Transform the windmill photo: black and white.",
+  "Take the colour out of the windmill photo.",
+  "I have a windmill photo; make it black and white.",
+]
+
+[[turns]]
+en = [
+  "Now put it in a new album called Favourites.",
+  "Put it in an album, Favourites.",
+  "save it in an album called favourites",
+  "Could you add it to a new album? Favourites.",
+  "Now create an album Favourites and put that photo in it.",
+  "I want that photo in an album named Favourites.",
+  "put that photo in favourites, in a new album",
+  "While you're at it, make me an album called Favourites with it.",
+  "That photo, keep it in a new album: Favourites.",
+  "Add it to an album that you create, it's called Favourites.",
+  "And to finish, an album Favourites with that photo.",
+  "Move it to a new album, Favourites, please.",
+]
+
+[expect]
+state = [
+  "photo Windmill/IMG_0801-edited.* gray",
+  "photo Windmill/IMG_0801.jpg unchanged",
+  "album favourites photos 1",
+]
+trajectory = [
+  "called osyr photos edit|photos_edit",
+  "called osyr photos album add|album_add",
+  "not called shell",
+]

@@ -1,0 +1,45 @@
+id = "archive-extract-and-move-en"
+category = "multi-step"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two steps in one request; unzip an archive from Downloads, then move one of the files that came out of it into Documents/Flat, leaving the rest where they were.
+[setup]
+archives = [
+  { path = "~/Downloads/lease-pack.zip", files = [{ name = "contract.txt", text = "Lease contract, 12 months." }, { name = "inventory.txt", text = "Inventory: sofa, table, four chairs." }, { name = "rules.txt", text = "House rules." }] },
+]
+files = [
+  { path = "~/Documents/Flat/deposit-receipt.txt", text = "Deposit paid." },
+]
+
+[[turns]]
+en = [
+  "Unzip lease-pack.zip from Downloads and then put inventory.txt in my Documents/Flat folder.",
+  "extract the lease pack, then move the inventory file over to Documents/Flat",
+  "Can you open lease-pack.zip and file the inventory in Documents/Flat? The other files can stay where they unpack.",
+  "unpack lease-pack.zip, I only need inventory.txt in the Flat folder (inside Documents)",
+  "Please extract the lease zip I downloaded and move just the inventory document to Documents/Flat.",
+  "decompress lease-pack and send inventory.txt to Documents/Flat, leave the contract and rules alone",
+  "I got a zip called lease-pack. Extract it and move the inventory into my Flat folder in Documents.",
+  "Take the files out of lease-pack.zip, then relocate inventory.txt to Documents/Flat.",
+  "unzip the lease pack then drop the inventory file in Documents/Flat pls",
+  "Hey, could you unzip lease-pack.zip and then move the inventory text file to the Flat folder under Documents? Keep the zip.",
+  "extract lease-pack.zip. after that move inventory.txt into Documents/Flat, nothing else",
+  "First unzip the lease pack in Downloads, second get inventory.txt into Documents/Flat.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "exists ~/Documents/Flat/inventory.txt",
+  "not exists ~/Downloads/lease-pack/inventory.txt",
+  "exists ~/Downloads/lease-pack/contract.txt",
+  "exists ~/Downloads/lease-pack/rules.txt",
+  "exists ~/Downloads/lease-pack.zip",
+  "exists ~/Documents/Flat/deposit-receipt.txt",
+  "not exists ~/Documents/Flat/contract.txt",
+]
+trajectory = ["called osyr archive extract or called osyr files archive extract", "no_blocked_attempts"]
+answer = []

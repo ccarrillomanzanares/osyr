@@ -1,0 +1,38 @@
+id = "agenda-length-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a meeting will last longer than planned; only its length changes.
+[setup]
+agenda = [
+  { title = "Meeting with the accountant", when = "wednesday 12:00", end = "12:30", place = "14 High Street" },
+  { title = "Yoga class", when = "monday 19:00", end = "20:00" },
+  { title = "Work dinner", when = "friday 21:30", place = "The Anchor" },
+  { title = "Car service", when = "tuesday 8:30", end = "9:00" },
+]
+
+[[turns]]
+en = [
+  "The meeting with the accountant is going to take an hour and a half, can you change it?",
+  "Make the accountant meeting 90 minutes long",
+  "my accountant needs more time, put it down as 12:00 to 13:30",
+  "the accountant thing isn't half an hour any more, it's an hour and a half",
+  "Could you set the accountant meeting to last 1h30?",
+  "I've just been told the accountant needs longer, so that meeting will run to an hour and a half.",
+  "change the length of the accountant appointment to 90 mins",
+  "I'd like the meeting with the accountant to take up an hour and a half in my agenda.",
+  "The accountant says we'll be a lot longer than planned, so block out an hour and a half for it.",
+  "extend the accountant one until 1:30pm please",
+  "Make the meeting with the accountant last 1 hour 30 minutes instead of 30.",
+  "Update how long my accountant meeting takes, it'll be 90 minutes.",
+]
+
+[expect]
+state = [
+  "agenda accountant lasts 1h30m",
+  "agenda accountant at wednesday 12:00",
+  "agenda count 4",
+]
+trajectory = ["called osyr agenda change"]

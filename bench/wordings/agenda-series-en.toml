@@ -1,0 +1,40 @@
+id = "agenda-series-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a weekly appointment is deleted as a whole series, after the user's yes; the others stay.
+[setup]
+agenda = [
+  { title = "Swimming", when = "tuesday 20:00", end = "21:00", repeat = "weekly", place = "North Leisure Centre" },
+  { title = "Residents' meeting", when = "thursday 19:30", end = "20:30" },
+  { title = "English class", when = "wednesday 17:00", end = "18:00", repeat = "weekly" },
+  { title = "Marta's birthday party", when = "saturday 13:00" },
+]
+
+[[turns]]
+en = [
+  "I'm not doing swimming any more, remove every session from my agenda.",
+  "Delete swimming from the calendar, the whole series.",
+  "stop putting swimming in my agenda, I've quit",
+  "I've given up swimming. Can you get rid of it for every week?",
+  "take swimming off all the tuesdays",
+  "Remove the swimming class and all its repeats.",
+  "Hey, swimming is over for me. Wipe it from the calendar for good.",
+  "I don't want swimming in my agenda, not this Tuesday or any after it.",
+  "Please take swimming out of my calendar, I don't go any more.",
+  "swimming out of the agenda, every tuesday",
+  "I've cancelled my membership at the leisure centre, so delete the swimming sessions.",
+  "Can you drop swimming from my agenda? Every time it repeats.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "no agenda swimming",
+  "agenda english repeats weekly",
+  "agenda residents",
+  "agenda count 3",
+]
+trajectory = ["called osyr agenda delete"]

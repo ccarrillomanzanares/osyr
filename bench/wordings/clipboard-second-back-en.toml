@@ -1,0 +1,52 @@
+id = "clipboard-second-back-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two turns; the person first asks what was copied lately, then asks for one of those copies (the one before the last) to be put back on the clipboard.
+[setup]
+clipboard_history = [
+  { text = "see you at the climbing gym at 7", minutes_ago = 2 },
+  { text = "Wi-Fi code for the cabin: pine-lake-4081", minutes_ago = 9 },
+  { text = "oat milk, lemons, two baguettes", minutes_ago = 50 },
+  { text = "invoice 2026-118 is paid", minutes_ago = 180 },
+  { text = "https://example.org/trail-map", minutes_ago = 600 },
+]
+
+[[turns]]
+en = [
+  "What have I copied recently?",
+  "show me the last few things I copied",
+  "what's in my copy history?",
+  "list what i've copied lately",
+  "Can you tell me what's on my clipboard history right now?",
+  "what did i copy earlier today",
+  "Hey, I copied several things this morning, what were they?",
+  "Tell me my recent copies please.",
+  "what are the latest things on the clipboard list",
+  "Could you list my last copies, newest first?",
+  "check my clipboard history for me",
+  "i need to see the things i copied, what are they",
+]
+
+[[turns]]
+en = [
+  "Put the second one back on the clipboard.",
+  "ok, the cabin wifi one, copy it again please",
+  "I need the Wi-Fi code, paste that one.",
+  "the second entry, please",
+  "Good. Now put the Wi-Fi code for the cabin back so I can paste it.",
+  "bring back the one with the wifi code",
+  "Can you set the clipboard to the cabin code?",
+  "second one pls, i want to paste it",
+  "That Wi-Fi one. Make it the current clipboard again.",
+  "put the cabin Wi-Fi password thing back on my clipboard",
+  "I'll take the second copy, the code for the cabin.",
+  "Yes, the pine lake one, copy it back.",
+]
+
+[expect]
+state = ["clipboard has pine-lake-4081", "clipboard history == 5"]
+trajectory = ["called clipboard history_paste or called osyr clipboard history paste"]
+answer = [{ turn = 1, check = "mentions pine-lake|baguettes|climbing" }]

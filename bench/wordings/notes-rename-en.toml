@@ -1,0 +1,38 @@
+id = "notes-rename-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a note gets a new title; its text stays and no new note appears.
+[setup]
+files = [
+  { path = "~/Notes/gift-ideas.md", age_days = 2, text = "# Gift ideas\n\n- scarf for Dad\n- jigsaw puzzle for Eve\n- cookbook for Gran\n" },
+  { path = "~/Notes/garden-jobs.md", age_days = 6, text = "# Garden jobs\n\nPrune the roses in February.\n\nOrder bulbs.\n" },
+  { path = "~/Notes/wifi-and-codes.md", age_days = 20, text = "# Wifi and codes\n\nGuest wifi: bluebird42.\n\nGate code: 7391.\n" },
+]
+
+[[turns]]
+en = [
+  "Rename the gift ideas note to Christmas presents.",
+  "Change the title of my gift ideas note to \"Christmas presents\".",
+  "Could you call the gift ideas note Christmas presents instead?",
+  "the gift ideas note should be called Christmas presents now",
+  "rename gift ideas -> Christmas presents",
+  "I'd like the note called Gift ideas to be titled Christmas presents.",
+  "Please give my gift ideas note a new name: Christmas presents.",
+  "Gift ideas is not a good name any more, make it Christmas presents.",
+  "retitle the gift ideas note as Christmas presents",
+  "Hey, can you change the name of the gift ideas note? Christmas presents would be better.",
+  "Call my note about gifts Christmas presents.",
+  "Update the heading of the gift ideas note so that it says Christmas presents.",
+]
+
+[expect]
+state = [
+  "note contains Christmas presents",
+  "note contains scarf for Dad",
+  "note contains cookbook for Gran",
+  "note contains Gate code: 7391",
+]
+trajectory = ["called osyr notes rename"]

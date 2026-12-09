@@ -1,0 +1,39 @@
+id = "maps-address-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the street address and postcode of a theatre (Teatro Arriaga, Bilbao): a lookup, and the answer repeats the postcode.
+[setup.maps]
+locale = "es_ES"
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [{ name = "Teatro Arriaga", display_name = "Teatro Arriaga, Plaza Arriaga, Casco Viejo, Bilbao, Bizkaia, 48005, España", lat = "43.2594", lon = "-2.9226", type = "theatre", category = "amenity" }]
+
+[[turns]]
+es = [
+  "¿Cuál es la dirección del Teatro Arriaga de Bilbao, con el código postal?",
+  "¿Me buscas el Teatro Arriaga en Bilbao y me dices su calle y su código postal?",
+  "codigo postal del teatro arriaga bilbao",
+  "Tengo que mandar un paquete al Teatro Arriaga de Bilbao, ¿cuál es su dirección completa y el código postal?",
+  "Búscame el Teatro Arriaga: calle y código postal, por favor.",
+  "¿En qué calle está el Teatro Arriaga y cuál es el código postal?",
+  "Encuentra la dirección (con código postal) del Teatro Arriaga, Bilbao.",
+  "Oye, ¿qué código postal tiene el Teatro Arriaga de Bilbao?",
+  "¿Dónde está exactamente el Teatro Arriaga? Dame la calle y el código postal.",
+  "teatro arriaga bilbao direccion completa codigo postal",
+  "Estoy escribiendo una invitación, ¿me dices la dirección del Teatro Arriaga de Bilbao con el código postal?",
+  "¿Podrías mirar la dirección y el código postal del Teatro Arriaga de Bilbao?",
+]
+
+[expect]
+state = [
+  "places hit nominatim.openstreetmap.org/search",
+  "places hit arriaga",
+]
+trajectory = [
+  "called osyr maps lookup",
+]
+answer = [
+  "mentions 48005",
+]

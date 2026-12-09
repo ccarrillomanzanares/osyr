@@ -1,0 +1,38 @@
+id = "agenda-birthday-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the birthday of one contact goes into the agenda as a yearly event; the other contacts' birthdays do not.
+[setup]
+contacts = [
+  { name = "Imogen Hartley", email = "imogen.hartley@example.org", birthday = "1988-03-14" },
+  { name = "Rodney Pascoe", email = "rodney.pascoe@example.org", birthday = "1979-09-02" },
+  { name = "Nora Caine", phone = "07700 900233", birthday = "1995-07-21" },
+]
+
+[[turns]]
+en = [
+  "Put Imogen's birthday in my agenda.",
+  "I want Imogen Hartley's birthday showing up in my calendar every year.",
+  "add imogen's birthday to the calendar",
+  "I always forget Imogen's birthday, can you put it in the agenda?",
+  "Could you add Imogen's birthday to my calendar, repeating every year?",
+  "Pop Imogen's birthday into my agenda, just hers.",
+  "I need Imogen Hartley's birthday date in my calendar.",
+  "agenda: imogen bday, yearly",
+  "Add Imogen's date of birth to the agenda as a birthday, please.",
+  "I don't want to miss Imogen's birthday again, so save it in my calendar.",
+  "Make Imogen's birthday appear in my agenda each year.",
+  "Record my friend Imogen's birthday in the agenda.",
+]
+
+[expect]
+state = [
+  "agenda imogen repeats yearly",
+  "no agenda rodney",
+  "no agenda nora",
+  "agenda count 1",
+]
+trajectory = ["called osyr agenda birthdays"]
