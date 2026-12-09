@@ -76,6 +76,10 @@ sudo -k; fwr=$(osyr --json net firewall 2>&1)
 echo "$fwr" | grep -q '"source": "active"' && echo "$fwr" | grep -q '"default": "blocked"' && pass firewall-readable || \
     fail firewall-readable "$(echo "$fwr" | cut -c1-200)"
 open=$(ss -ltnuH 2>/dev/null | awk '{print $5}' | grep -vE '^(127\.|\[::1\]|.*%lo:|10\.0\.2\.15%.*:68$)' | tr '\n' ' ')
+# mDNS (udp 5353) is Avahi's, for finding printers and scanners (v0.47.0); allowed only when Avahi owns it
+avahi_only=$(S ss -lunpH 'sport = :5353' 2>/dev/null | grep -v 'avahi-daemon' | awk '{print $5}' | tr '\n' ' ')
+open=$(echo "$open" | tr ' ' '\n' | grep -vE '^(0\.0\.0\.0|\[::\]|\*):5353$' | tr '\n' ' ' | sed 's/ *$//')
+open="$open${avahi_only:+ not-avahi:$avahi_only}"
 [ -z "$open" ] && pass no-open-ports || fail no-open-ports "$open"
 grep -q '^COMMIT=' /etc/osyr/build-info && pass build-info || fail build-info "missing"
 # (BusyBox's passwd has no -S: the status is read from /etc/shadow)

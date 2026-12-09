@@ -156,6 +156,10 @@ for unit in iwd.service systemd-networkd.service systemd-resolved.service blueto
         fi
     done
 done
+# CUPS ships an LPD listener (port 515, cups-lpd.socket) that systemd's presets enable: OSYR never
+# serves printers to others, so it is masked (the v0.47.0 boot test found it open, 9 Dec 2026)
+ln -sf /dev/null "$TARGET_DIR/etc/systemd/system/cups-lpd.socket"
+ln -sf /dev/null "$TARGET_DIR/etc/systemd/system/cups-lpd@.service"
 # resolv.conf managed by systemd-resolved
 ln -sf ../run/systemd/resolve/stub-resolv.conf "$TARGET_DIR/etc/resolv.conf"
 
