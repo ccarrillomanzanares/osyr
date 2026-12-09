@@ -1653,7 +1653,8 @@ def print_state(run, line):
 def settings_state(run, line):
     """The settings of 9 Dec 2026, as the osyr ui commands write them:
       idle lock|screen-off <n|off>, idle suspend battery|plugged <n|off>   ~/.config/osyr/idle.conf (what osyr-idle
-                                                         reads; no line: lock 20, screen off 5 min after the lock)
+                                                         reads; no line: lock 20, screen off 5 min after the lock,
+                                                         sleep 30 on battery and plugged in)
       lid battery|plugged suspend|lock|nothing           the pretend system's lid (the sudo double's helper)
       keyboard <code>                                    ~/.config/sway/config.d/10-osyr-keyboard.conf (es without it)
       clock 12|24                                        ~/.config/osyr/clock.conf (24 without it)"""
@@ -1668,8 +1669,8 @@ def settings_state(run, line):
         lock = vals.get("LOCK_MINUTES", 20)
         got = {"lock": lock,
                "screen-off": vals.get("SCREEN_OFF_MINUTES", lock + 5 if lock else 0),
-               "suspend battery": vals.get("SUSPEND_BATTERY_MINUTES", 0),
-               "suspend plugged": vals.get("SUSPEND_PLUGGED_MINUTES", 0)}
+               "suspend battery": vals.get("SUSPEND_BATTERY_MINUTES", 30),
+               "suspend plugged": vals.get("SUSPEND_PLUGGED_MINUTES", 30)}
         key, want = " ".join(w[1:-1]), w[-1]
         if key not in got or not (want.isdigit() or want == "off"):
             raise BadAssertion(f"state: {line}")

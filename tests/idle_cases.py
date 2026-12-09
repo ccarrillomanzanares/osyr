@@ -47,9 +47,12 @@ def run(conf):
 
 def minutes(args):
     """The lock time swayidle got, in minutes (0: only the lock before sleep)."""
-    if "timeout" not in args:
-        return 0 if "before-sleep" in args else None
-    return int(args[args.index("timeout") + 1]) // 60
+    if "before-sleep" not in args:
+        return None
+    for i in range(len(args) - 2):    # (the other timeouts: screen off, sleep on battery or plugged in)
+        if args[i] == "timeout" and args[i + 2] == "osyr-idle" and args[i + 3] == "lock":
+            return int(args[i + 1]) // 60
+    return 0
 
 
 def main():

@@ -1,6 +1,13 @@
 # OSYR: what each version brought
 
 
+## v0.49.0 — 2026-12-09
+### changes
+- The lock screen says what to do: "Locked", the green ring always visible, "Type your password and press Enter." in your language, and the time it was locked. It never shows notifications, names or windows. Super+Ctrl+L, the idle lock and the lock before sleeping are the same lock, and Super+R on it says aloud that it is locked and how to unlock it.
+- The laptop now sleeps by itself after 30 minutes without use, on battery and plugged in (before, never). It does not sleep by itself during a call, a screen or voice recording, dictation or an update, and it always locks first. Change it with `osyr ui suspend` or ask the assistant.
+- Ask the assistant to change the usual settings, or use the commands: when the screen turns off (`osyr ui screen-off`), when the laptop sleeps (`osyr ui suspend`, on battery or plugged in), what closing the lid does while plugged in (`osyr ui lid`: sleep, only lock, or nothing; on battery it always sleeps), the time zone (`osyr sys time`, `osyr sys time zones`, `osyr sys time zone`), the keyboard layout (`osyr ui keyboard`) and the bar's clock in 24 or 12 hours (`osyr ui clock`).
+- Turning the automatic lock off (`osyr ui lock off`) now needs the administrator password every time, also when you ask the assistant.
+
 ## v0.48.0 — 2026-12-09
 ### changes
 - Breaking (in 0.x): the old `osyr web` command is removed, together with its WebDriver. There is one browser now, the Falken one: ask the assistant, or use `osyr browser open`, `osyr browser read` and `osyr browser tabs` in a terminal.
@@ -95,18 +102,3 @@
 - In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.
 - A request that opened several applications at once could be too big for a small model and end in an error; it now makes room by itself.
 - After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
-
-## v0.43.0 — 2026-12-07
-### new
-- Mail: `/mail account` in the chat opens the window where you set up your mail account (also `osyr mail account` in a terminal). The window stays open so you can read how it went. Asked to "connect my mail", the assistant points you there instead of opening a webmail page.
-- Every tool, application and key leaves a short trace of what it did and where it failed (never your words, passwords, mail, pages or files), and the problem report carries it, so a report says where something broke. Failures that used to pass silently are now told on screen.
-- The problem report has a voice part: the voice models, the microphone, and each step of the last conversations by voice.
-### changes
-- When Gmail, iCloud or Yahoo refuse the password, the mail window says plainly that they need an app password and where to make one; the spaces of a Gmail app password don't matter.
-- Voice conversation listens to a real microphone even when the system's default input is something else, works with quieter built-in microphones, and says so on screen when the microphone gives no sound, speech recognition does not start or the voice cannot speak.
-### fixes
-- Voice conversation could show `● TALK` and hear nothing, because it listened to the speakers' output instead of the microphone.
-- The apps part of the problem report was lost on a computer with the browser open.
-- The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.
-### security
-- A code update (`osyr update code`) now also brings the new list of keys that sign versions when a version changes it, as image updates already did, so withdrawing a stolen key reaches every computer. A copy of the old list is kept.

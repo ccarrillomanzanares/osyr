@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +56,9 @@ SUDO = os.path.join(BIN, "sudo")
 with open(SUDO, "w") as f:
     f.write(f"""#!/bin/sh
 echo "$*" >> {TMP}/sudo.log
+[ "$1" = -k ] && exit 0
+# -v: the password typed to sudo (here: the file says whether it was given)
+[ "$1" = -v ] && {{ [ -e {TMP}/password-given ]; exit $?; }}
 [ "$1" = -n ] && shift
 [ "$1" = /usr/lib/osyr/osyr-settings-root ] || exit 1
 shift
@@ -117,12 +121,12 @@ def helper_cases():
         rc, r = helper("timezone", bad)
         check(f"helper-zone-refused {bad!r}", rc == 1 and r["code"] == "TIME_ZONE_UNKNOWN", str(r))
     check("helper-zone-unchanged", os.path.realpath(link) == os.path.join(ZONES, "Europe/Lisbon"))
-    rc, r = helper("lid", "lock", "ignore")
+    rc, r = helper("lid", "ignore")
     conf = open(os.path.join(ETC, "systemd", "logind.conf.d", "50-osyr-lid.conf")).read()
-    check("helper-lid", rc == 0 and "HandleLidSwitch=lock\n" in conf and "HandleLidSwitchExternalPower=ignore\n" in conf
-          and "HandleLidSwitchDocked=ignore" in conf and conf.count("[Login]") == 1, conf)
-    for bad in (("lid", "ignore", "suspend"), ("lid", "poweroff", "suspend"), ("lid", "suspend", "poweroff"),
-                ("lid", "suspend"), ("timezone",), ("reboot",), ("lid", "suspend", "lock", "x")):
+    check("helper-lid", rc == 0 and "HandleLidSwitch=suspend\n" in conf and "HandleLidSwitchExternalPower=ignore\n" in conf
+          and "HandleLidSwitchDocked=ignore" in conf and conf.count("[Login]") == 1 and r["battery"] == "suspend", conf)
+    for bad in (("lid", "poweroff"), ("lid", "lock", "ignore"), ("lid", "suspend", "suspend"), ("lid",),
+                ("timezone",), ("reboot",), ("lid", "hibernate")):
         rc, r = helper(*bad)
         check(f"helper-refused {' '.join(bad)}", rc == 1 and not r["ok"], str(r))
     head = open(HELPER).readline().strip()
@@ -130,6 +134,9 @@ def helper_cases():
     src = open(HELPER).read()
     check("helper-only-procname", [l.strip() for l in src.splitlines() if "from osyr" in l] == ["from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)"])
     rule = [l for l in open(os.path.join(OVERLAY, "etc", "sudoers.d", "zz-osyr-settings")) if not l.startswith("#")]
+    src_reload = src.replace(" ", "")
+    check("helper-lid-hup-and-read-back", '"kill","-s","HUP","systemd-logind.service"' in src_reload
+          and '"HandleLidSwitchExternalPower"' in src_reload and "busctl" in src, "")
     check("sudoers-exact", [l.strip() for l in rule if l.strip()] == [
         "osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, "
         "/usr/lib/osyr/osyr-settings-root lid *"], str(rule))
@@ -147,20 +154,31 @@ def idle_cases():
     check("lock-set", r["ok"] and "LOCK_MINUTES=30" in idle_conf(), str(r))
     r = osyr("ui", "lock", "0.5")
     check("lock-under-a-minute-refused", r["code"] == "USAGE", str(r))
+    # turning the lock off: the administrator password, typed to sudo itself (sudo -k, then sudo -v)
+    open(os.path.join(TMP, "sudo.log"), "a").close()
+    before = open(os.path.join(TMP, "sudo.log")).read()
     r = osyr("ui", "lock", "off")
-    check("lock-off-asks", r["code"] == "CONFIRM_REQUIRED" and r["confirm"] and "LOCK_MINUTES=30" in idle_conf(), str(r))
-    r = osyr("ui", "lock", "off", "--confirm", "wrong")
-    check("lock-off-wrong-token", r["code"] == "CONFIRM_REQUIRED" and "LOCK_MINUTES=30" in idle_conf(), str(r))
-    r = osyr("ui", "lock", "off", "--confirm", idle.LOCK_OFF_TOKEN)
-    check("lock-off-confirmed", r["ok"] and "LOCK_MINUTES=0" in idle_conf(), str(r))
+    asked = open(os.path.join(TMP, "sudo.log")).read()[len(before):].split("\n")
+    check("lock-off-password-not-given", r["code"] == "SUDO_FAILED" and "LOCK_MINUTES=30" in idle_conf(), str(r))
+    check("lock-off-forgets-then-asks", asked[:2] == ["-k", "-v"], str(asked))
+    r = osyr("ui", "lock", "off", "--confirm", "x")
+    check("lock-off-no-token-way", r["code"] == "USAGE" and "LOCK_MINUTES=30" in idle_conf(), str(r))
+    open(os.path.join(TMP, "password-given"), "w").close()
+    r = osyr("ui", "lock", "off")
+    os.unlink(os.path.join(TMP, "password-given"))
+    check("lock-off-with-password", r["ok"] and "LOCK_MINUTES=0" in idle_conf(), str(r))
+    r = osyr("ui", "lock", "off")
+    check("lock-off-again-no-question", r["ok"], str(r))
     osyr("ui", "lock", "20")
     r = osyr("ui", "screen-off", "10")
     check("screen-off-set", r["ok"] and "SCREEN_OFF_MINUTES=10" in idle_conf() and "LOCK_MINUTES=20" in idle_conf(),
           idle_conf())
     r = osyr("ui", "screen-off", "999")
     check("screen-off-bound", r["code"] == "USAGE", str(r))
+    r = osyr("ui", "suspend")
+    check("suspend-default-30", r["data"]["battery_minutes"] == 30 and r["data"]["plugged_minutes"] == 30, str(r))
     r = osyr("ui", "suspend", "15", "--battery")
-    check("suspend-battery", r["ok"] and r["data"]["battery_minutes"] == 15 and r["data"]["plugged_minutes"] == 0, str(r))
+    check("suspend-battery", r["ok"] and r["data"]["battery_minutes"] == 15 and r["data"]["plugged_minutes"] == 30, str(r))
     r = osyr("ui", "suspend", "60")
     check("suspend-both", r["data"]["battery_minutes"] == 60 and r["data"]["plugged_minutes"] == 60, str(r))
     r = osyr("ui", "suspend", "off", "--plugged")
@@ -177,16 +195,19 @@ def idle_cases():
     # the lid
     r = osyr("ui", "lid")
     check("lid-show-default", r["data"] == {"battery": "suspend", "plugged": "suspend"}, str(r))
-    r = osyr("ui", "lid", "nothing")
-    check("lid-nothing-on-battery-refused", r["code"] == "LID_NOTHING_ON_BATTERY", str(r))
+    for w in ("nothing", "lock"):
+        r = osyr("ui", "lid", w)
+        check(f"lid-{w}-on-battery-refused", r["code"] == "LID_BATTERY_SUSPENDS", str(r))
     r = osyr("ui", "lid", "nothing", "--plugged")
     check("lid-plugged-nothing", r["ok"] and r["data"] == {"battery": "suspend", "plugged": "nothing", "applied": False},
           str(r))
     check("lid-shown-again", osyr("ui", "lid")["data"] == {"battery": "suspend", "plugged": "nothing"})
-    r = osyr("ui", "lid", "lock")
-    check("lid-battery-keeps-plugged-nothing", r["data"]["battery"] == "lock" and r["data"]["plugged"] == "nothing", str(r))
+    r = osyr("ui", "lid", "suspend")
+    check("lid-battery-suspend-changes-nothing", r["ok"] and r["data"]["plugged"] == "nothing"
+          and osyr("ui", "lid")["data"] == {"battery": "suspend", "plugged": "nothing"}, str(r))
     log = open(os.path.join(TMP, "sudo.log")).read()
-    check("lid-through-sudo-n", "-n /usr/lib/osyr/osyr-settings-root lid lock ignore" in log, log)
+    check("lid-through-sudo-n", "-n /usr/lib/osyr/osyr-settings-root lid ignore" in log
+          and "lid suspend" not in log, log)
 
 
 # --- osyr sys time ---------------------------------------------------------------------------------
@@ -257,46 +278,220 @@ def ui_cases():
 
 def osyr_idle_cases():
     args = os.path.join(TMP, "idle-args")
-    for name, body in (("swayidle", f'echo "$@" > {args}'),
-                       ("swaylock", f'echo "$@" > {TMP}/swaylock-args'),
-                       ("pgrep", "exit 1")):
+    traces = os.path.join(TMP, "idle-traces")
+    run_dir = os.path.join(TMP, "run")
+    marker = os.path.join(run_dir, "osyr", "locked")
+    sysfs = os.path.join(TMP, "sys")
+    # swaylock stand-in: SWAYLOCK=ok (locks, then unlocked: exit 0), hold (stays locked 3 s), fail (exit 1 at once),
+    # fail-image (fails only with a picture), killed (locks, then dies: exit 143)
+    stand_ins = (("swayidle", f'echo "$@" > {args}'),
+                 ("swaylock", f'''echo "$@" >> {TMP}/swaylock-args
+case "$SWAYLOCK" in
+  fail) exit 1 ;;
+  fail-image) case "$*" in *" -i "*) exit 1 ;; esac ;;
+esac
+echo >&3
+case "$SWAYLOCK" in hold) sleep 3 ;; killed) exit 143 ;; esac
+exit 0'''),
+                 ("pgrep", "exit 1"),
+                 ("swaymsg", f'echo "$@" >> {TMP}/swaymsg-args'),
+                 ("systemd-detect-virt", "exit 1"),
+                 ("osyr", f'echo "$*" >> {TMP}/osyr-args; echo "${{BUSY-NONE}}"'),
+                 ("lockimage", 'echo picture > "$1"'),
+                 ("trace", f'echo "$*" >> {traces}'),
+                 ("suspend-sudo", f'echo "$*" >> {TMP}/suspended'))
+    for name, body in stand_ins:
         with open(os.path.join(BIN, name), "w") as f:
             f.write(f"#!/bin/sh\n{body}\n")
         os.chmod(os.path.join(BIN, name), 0o755)
     conf = os.path.join(HOME, "idle-conf")
     os.makedirs(os.path.join(conf, "osyr"), exist_ok=True)
+    os.makedirs(run_dir, exist_ok=True)
 
-    def run(text, *words):
+    def power(ac, battery=True):
+        import shutil
+        shutil.rmtree(sysfs, ignore_errors=True)
+        for name, kind, online in (("AC", "Mains", "1" if ac else "0"), ("BAT0", "Battery", None)):
+            if kind == "Battery" and not battery:
+                continue
+            d = os.path.join(sysfs, "class", "power_supply", name)
+            os.makedirs(d)
+            open(os.path.join(d, "type"), "w").write(kind + "\n")
+            if online:
+                open(os.path.join(d, "online"), "w").write(online + "\n")
+
+    def run(text, *words, **env):
         with open(os.path.join(conf, "osyr", "idle.conf"), "w") as f:
             f.write(text)
-        for p in (args, f"{TMP}/swaylock-args"):
+        for p in (args, f"{TMP}/swaylock-args", traces, f"{TMP}/suspended", f"{TMP}/swaymsg-args"):
             if os.path.exists(p):
                 os.unlink(p)
-        subprocess.run(["/bin/sh", IDLE, *words], env=dict(os.environ, XDG_CONFIG_HOME=conf), capture_output=True,
-                       timeout=30)
+        e = dict(os.environ, XDG_CONFIG_HOME=conf, XDG_RUNTIME_DIR=run_dir, OSYR_TRACE=os.path.join(BIN, "trace"),
+                 OSYR_LOCKIMAGE=os.path.join(BIN, "lockimage"), OSYR_TEST_SUDO=os.path.join(BIN, "suspend-sudo"),
+                 OSYR_SYSFS=sysfs, OSYR_NO_IDLE=os.path.join(TMP, "no-idle"), **env)
+        subprocess.run(["/bin/sh", IDLE, *words], env=e, capture_output=True, timeout=60)
         try:
             return open(args).read().split()
         except OSError:
             return []
+
+    def read(p):
+        try:
+            return open(p).read()
+        except OSError:
+            return ""
+
     a = " ".join(run("LOCK_MINUTES=20\n"))
     check("idle-default", "timeout 1200 osyr-idle lock" in a and "timeout 1500 osyr-idle screen-off" in a
-          and "suspend" not in a.replace("before-sleep", "") and "lock osyr-idle lock-now" in a, a)
-    a = " ".join(run("LOCK_MINUTES=20\nSCREEN_OFF_MINUTES=10\nSUSPEND_BATTERY_MINUTES=15\nSUSPEND_PLUGGED_MINUTES=0\n"))
-    check("idle-screen-off-and-suspend", "timeout 600 osyr-idle screen-off" in a
+          and "timeout 1800 osyr-idle suspend battery" in a and "timeout 1800 osyr-idle suspend plugged" in a
+          and "before-sleep osyr-idle sleep-lock" in a and "lock osyr-idle lock-fast" in a, a)
+    a = " ".join(run("LOCK_MINUTES=20\nSCREEN_OFF_MINUTES=30\nSUSPEND_BATTERY_MINUTES=15\nSUSPEND_PLUGGED_MINUTES=0\n"))
+    check("idle-screen-off-and-suspend", "timeout 1800 osyr-idle screen-off" in a
           and "timeout 900 osyr-idle suspend battery" in a and "suspend plugged" not in a, a)
-    a = " ".join(run("LOCK_MINUTES=0\n"))
+    a = " ".join(run("LOCK_MINUTES=20\nSCREEN_OFF_MINUTES=10\n"))
+    check("idle-screen-off-before-lock-locks", "timeout 600 osyr-idle lock-off" in a
+          and "osyr-idle screen-off" not in a, a)
+    a = " ".join(run("LOCK_MINUTES=0\nSUSPEND_BATTERY_MINUTES=0\nSUSPEND_PLUGGED_MINUTES=0\n"))
     check("idle-lock-off-no-screen-off", "timeout" not in a and "before-sleep osyr-idle sleep-lock" in a, a)
-    a = " ".join(run("LOCK_MINUTES=0\nSCREEN_OFF_MINUTES=7\n"))
+    a = " ".join(run("LOCK_MINUTES=0\nSCREEN_OFF_MINUTES=7\nSUSPEND_BATTERY_MINUTES=0\nSUSPEND_PLUGGED_MINUTES=0\n"))
     check("idle-screen-off-without-lock", a.count("timeout") == 1 and "timeout 420 osyr-idle screen-off" in a, a)
-    # the lock: a picture (when it can be drawn) and the same swaylock for the key and the idle time
-    run("", "lock-now")
-    got = open(f"{TMP}/swaylock-args").read() if os.path.exists(f"{TMP}/swaylock-args") else ""
-    check("lock-now-swaylock", got.startswith("-f -C /etc/swaylock/config"), got)
+
+    # the lock: a picture, swaylock watched (not -f), the marker until it is unlocked
+    run("", "lock-now", SWAYLOCK="ok")
+    got, tr = read(f"{TMP}/swaylock-args"), read(traces)
+    check("lock-now-picture", got.startswith("-C /etc/swaylock/config -i ") and " -s center --ready-fd 3" in got
+          and "-f" not in got.split() and "by=key image=yes" in tr, got + tr)
+    time.sleep(0.5)
+    check("lock-marker-gone-after-unlock", not os.path.exists(marker))
+    run("", "lock-now", SWAYLOCK="hold")
+    check("lock-marker-while-locked", os.path.exists(marker))
+    time.sleep(4)
+    check("lock-marker-gone-after-hold", not os.path.exists(marker))
+    run("", "lock-now", SWAYLOCK="killed")
+    time.sleep(0.5)
+    check("lock-marker-kept-when-killed", os.path.exists(marker))
+    os.unlink(marker)
+    run("", "lock-now", SWAYLOCK="fail-image")
+    got, tr = read(f"{TMP}/swaylock-args").splitlines(), read(traces)
+    check("lock-retry-without-picture", len(got) == 2 and " -i " in got[0] and " -i " not in got[1]
+          and "retry=plain" in tr and "OK  by=key image=no" in tr.replace("ok OK", "OK"), str(got) + tr)
+    run("", "lock-now", SWAYLOCK="fail")
+    tr = read(traces)
+    check("lock-failure-traced", "fail EXIT_1" in tr and os.path.exists(marker), tr)
+    os.unlink(marker)
+    # the locks that cannot wait: the picture drawn last minute, never a new one
+    ready = os.path.join(run_dir, "osyr", "lock-ready.png")
+    open(ready, "w").write("ready")
+    run("", "sleep-lock", SWAYLOCK="ok")
+    got, tr = read(f"{TMP}/swaylock-args"), read(traces)
+    check("sleep-lock-ready-picture", f"-i {ready} " in got and "by=sleep image=yes" in tr, got + tr)
+    run("", "lock-fast", SWAYLOCK="ok")
+    check("logind-lock-ready-picture", f"-i {ready} " in read(f"{TMP}/swaylock-args") and "by=logind" in read(traces))
+    os.unlink(ready)
+    run("", "sleep-lock", SWAYLOCK="ok")
+    got, tr = read(f"{TMP}/swaylock-args"), read(traces)
+    check("sleep-lock-no-picture-no-wait", " -i " not in got and "by=sleep image=no" in tr, got + tr)
+    # a screen-off time below the lock time: it locks, then the screen turns off
+    run("", "lock-off", SWAYLOCK="ok")
+    check("lock-off-locks-then-dark", "by=idle image=yes" in read(traces) and "output * power off" in read(f"{TMP}/swaymsg-args"))
+
+    # automatic sleep: only on its power source, not paused, not busy
+    power(ac=False)
+    run("", "suspend", "battery")
+    check("suspend-battery-sleeps", read(f"{TMP}/suspended").strip() == "-n /usr/bin/systemctl suspend"
+          and "idle suspend ok OK  on=battery" in read(traces), read(traces))
+    run("", "suspend", "plugged")
+    check("suspend-other-power", not read(f"{TMP}/suspended") and "OTHER_POWER" in read(traces), read(traces))
+    power(ac=True)
+    run("", "suspend", "plugged")
+    check("suspend-plugged-sleeps", read(f"{TMP}/suspended") and "on=plugged" in read(traces), read(traces))
+    power(ac=False, battery=False)
+    run("", "suspend", "battery")
+    check("suspend-desktop-is-plugged", not read(f"{TMP}/suspended") and "on=plugged set=battery" in read(traces))
+    power(ac=False)
+    for busy in ("IN_CALL", "RECORDING_SCREEN", "RECORDING_VOICE", "UPDATING", "INHIBITED"):
+        run("", "suspend", "battery", BUSY=busy)
+        check(f"suspend-not-while-{busy}", not read(f"{TMP}/suspended") and f"ok {busy}" in read(traces), read(traces))
+    run("", "suspend", "battery", BUSY="")
+    check("suspend-unknown-busy-stays-awake", not read(f"{TMP}/suspended") and "BUSY_UNKNOWN" in read(traces))
+    open(os.path.join(TMP, "no-idle"), "w").close()
+    run("", "suspend", "battery")
+    check("suspend-paused", not read(f"{TMP}/suspended") and "PAUSED" in read(traces), read(traces))
+    os.unlink(os.path.join(TMP, "no-idle"))
+
     sway = open(os.path.join(OVERLAY, "etc", "sway", "config")).read()
     check("key-uses-osyr-idle", "bindsym $mod+Ctrl+l exec osyr-idle lock-now" in sway
           and "exec swaylock" not in sway)
     lock = open(os.path.join(OVERLAY, "etc", "swaylock", "config")).read()
     check("indicator-always", "\nindicator-idle-visible\n" in lock)
+
+
+# --- may it sleep now; is the screen locked (fails closed) ----------------------------------------------
+
+def busy_cases():
+    names = ("_in_call", "_recording_screen", "_recording_voice", "_updating", "_inhibited")
+    saved = {n: getattr(idle, n) for n in names}
+    try:
+        for n in names:
+            setattr(idle, n, lambda: False)
+        check("busy-none", idle.busy() is None)
+        for n, code in zip(names, ("IN_CALL", "RECORDING_SCREEN", "RECORDING_VOICE", "UPDATING", "INHIBITED")):
+            setattr(idle, n, lambda: True)
+            check(f"busy-{code}", idle.busy() == code)
+            setattr(idle, n, lambda: False)
+
+        def broken():
+            raise OSError("cannot tell")
+        idle._updating = broken
+        check("busy-unknown-is-busy", idle.busy() == "UPDATING")
+    finally:
+        for n, f in saved.items():
+            setattr(idle, n, f)
+    inh = os.path.join(BIN, "systemd-inhibit")
+    for listing, want in (("osyr 1000 osyr 42 osyr-screenrec sleep:idle Recording block\n", True),
+                          ("swayidle 1000 osyr 7 swayidle sleep Lock delay\n", False), ("", False)):
+        open(inh, "w").write(f"#!/bin/sh\nprintf '%s' '{listing}'\n")
+        os.chmod(inh, 0o755)
+        check(f"inhibited {listing.split(' ')[0] or 'none'}", idle._inhibited() == want)
+    os.unlink(inh)
+    r = osyr("ui", "idle-busy")
+    check("idle-busy-command", r["ok"] and "busy" in r["data"], str(r))
+
+    # is_locked: the marker, a swaylock, and anything that cannot be told
+    m = lockscreen.marker()
+    os.makedirs(os.path.dirname(m), exist_ok=True)
+    pg = os.path.join(BIN, "pgrep")
+    for body, want in (("exit 1", False), ("exit 0", True), ("exit 3", True), ("sleep 30", True)):
+        open(pg, "w").write(f"#!/bin/sh\n{body}\n")
+        check(f"is-locked pgrep {body}", lockscreen.is_locked() == want)
+    open(pg, "w").write("#!/bin/sh\nexit 1\n")
+    open(m, "w").close()
+    check("is-locked-marker", lockscreen.is_locked())
+    os.unlink(m)
+    os.unlink(pg)
+    saved_path = os.environ["PATH"]
+    os.environ["PATH"] = BIN    # no pgrep at all
+    try:
+        check("is-locked-no-pgrep", lockscreen.is_locked())
+    finally:
+        os.environ["PATH"] = saved_path
+    # the screen reader while locked: says it is locked, reads nothing else
+    from osyr import voice
+    open(m, "w").close()
+    spoken, saved_speak = [], voice.speak
+    voice.speak = lambda words, lang=None, *a, **k: spoken.append(words) or 0
+    try:
+        r = osyr("a11y", "read")
+        check("a11y-read-while-locked", r["ok"] and r["data"].get("source") == "lock"
+              and spoken == [lockscreen.spoken()[0]], str(r) + str(spoken))
+    finally:
+        voice.speak = saved_speak
+        os.unlink(m)
+    # the picture's words, in the person's language
+    t, line, stamp = lockscreen.lines(0, "es")
+    check("lock-words-es", t == lockscreen.WORDS["es"][0] and "contraseña" in line.lower() and "Intro" in line, line)
+    t, line, stamp = lockscreen.lines(0, "en")
+    check("lock-words-en", line == "Type your password and press Enter." and stamp.startswith("Locked at "), line + stamp)
 
 
 # --- the chat: what it asks, and what the model is told -------------------------------------------------
@@ -334,6 +529,7 @@ def main():
     time_cases()
     ui_cases()
     osyr_idle_cases()
+    busy_cases()
     chat_cases()
     print(f"settings cases: {COUNT[0] - len(FAILED)}/{COUNT[0]} passed")
     return 1 if FAILED else 0

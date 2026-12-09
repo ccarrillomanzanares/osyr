@@ -286,7 +286,7 @@ TOOLS = [
             "- ui brightness: read the screen brightness | ui brightness <percent>: set it, "
             "e.g. 'ui brightness 80' for 80% | ui brightness up|down: one small step\n"
             "- ui lock|screen-off|suspend [--battery|--plugged] <minutes|off>: lock, screen off, sleep after minutes "
-            "unused | ui lid suspend|lock|nothing [--plugged]: closing the lid | ui keyboard <layout> | ui clock 24|12 "
+            "unused | ui lid suspend|lock|nothing --plugged: closing the lid plugged in | ui keyboard <layout> | ui clock 24|12 "
             "(no value: show)\n"
             "- sys time: date, time zone, automatic sync | sys time zones <country or city> | sys time zone <Area/City>\n"
             "- ui display list | ui display extend | ui display mirror | ui display mode <name> <1920x1080> | "
@@ -1356,8 +1356,8 @@ def scan_read_refused(args, sess):
 
 
 def lock_off(args):
-    """'ui lock off' (or never, 0): the command asks its own question every time (CONFIRM_REQUIRED), never with
-    "always": anyone at the computer could use it. The generic "Run ...?" would be a second question."""
+    """'ui lock off' (or never, 0): asked every time, never with "always", and the command then asks for the
+    administrator password itself (Carlos, 9 Dec 2026): anyone at the computer could use it."""
     words = words_of(args)
     if words[:2] != ["ui", "lock"] or len(words) != 3:
         return False
@@ -1637,7 +1637,7 @@ def _run_osyr_args(args, sess=None, text=None):
     refusal = scan_read_refused(args, sess)
     if refusal:
         return refusal
-    unasked = any(tuple(words_of(args)[:len(u)]) == u for u in UNASKED) or lock_off(args)
+    unasked = any(tuple(words_of(args)[:len(u)]) == u for u in UNASKED)
     if not typing and (vault_list_tainted or (not sharing and not unasked and not is_read_only(args))):
         key = always_key(args)
         undoing = edits.last() if key == "files undo" else None
@@ -1646,9 +1646,10 @@ def _run_osyr_args(args, sess=None, text=None):
             if undoing:
                 print(f"{DIM}  puts back {edits.short(undoing['path'])} as it was before the change "
                       f"of {undoing['time']}{RESET}")
-        if words_of(args)[:2] == ["sys", "sudo"]:
-            # Changing how often the password is asked: never "always", whatever was saved; the
-            # command itself then asks for the password (sudo -k first), so it cannot be skipped
+        if words_of(args)[:2] == ["sys", "sudo"] or lock_off(args):
+            # Changing how often the password is asked, or turning the screen lock off: never "always",
+            # whatever was saved; the command itself then asks for the administrator password (sudo -k
+            # first), typed to sudo in the terminal, so it cannot be skipped nor given by the model
             answer, said = ask(f"Run 'osyr {shown}'?")
             if answer == "no":
                 return declined("this command", said)

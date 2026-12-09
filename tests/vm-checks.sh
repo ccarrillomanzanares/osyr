@@ -880,8 +880,31 @@ osyr ui lock 30 >/dev/null; sleep 2
 grep -q '^LOCK_MINUTES=30$' ~/.config/osyr/idle.conf && echo "$(idleargs)" | grep -q 'timeout 1800 osyr-idle lock' \
     && [ "$(osyr ui lock --json | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().strip().splitlines()[-1])["data"]["lock_minutes"])')" = 30 ] \
     && pass ui-lock-set || fail ui-lock-set "$(idleargs)"
-osyr ui lock off >/dev/null; sleep 2
-! echo "$(idleargs)" | grep -q timeout && echo "$(idleargs)" | grep -q before-sleep && pass ui-lock-off || fail ui-lock-off "$(idleargs)"
+# Lock off needs the administrator password, typed to sudo itself (here through a terminal: pwtty)
+pwtty() { python3 - "$PW" "$@" <<'PYEOF'
+import os, pty, sys, time
+pw, argv = sys.argv[1], sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(argv[0], argv)
+out, sent, end = b"", False, time.time() + 60
+while time.time() < end:
+    try:
+        b = os.read(fd, 1024)
+    except OSError:
+        break
+    if not b:
+        break
+    out += b
+    if not sent and b"assword" in out:
+        os.write(fd, pw.encode() + b"\n"); sent = True
+os.waitpid(pid, 0)
+sys.stdout.write(out.decode(errors="replace"))
+PYEOF
+}
+pwtty osyr ui lock off >/dev/null; sleep 2
+! echo "$(idleargs)" | grep -q 'osyr-idle lock' && echo "$(idleargs)" | grep -q before-sleep && grep -q '^LOCK_MINUTES=0$' ~/.config/osyr/idle.conf \
+    && pass ui-lock-off || fail ui-lock-off "$(idleargs)"
 [ "$(osyr ui lock 999 --json | jcode)" = USAGE ] && pass ui-lock-bad || fail ui-lock-bad "?"
 osyr ui lock 20 >/dev/null; sleep 2
 pkill -STOP -x swayidle  # paused again during the checks (see above)
@@ -896,35 +919,63 @@ S rm -f /run/osyr/no-idle
 # --- [settings] The lock screen says what to do; the settings the assistant changes (9 Dec 2026) -------------
 jval() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1])["data"]; print(d'"$1"')'; }
 grep -qx indicator-idle-visible /etc/swaylock/config && pass lock-indicator-always || fail lock-indicator-always "$(cat /etc/swaylock/config | tail -3)"
+# The picture: black, the size of the screen, writing above the ring (the title) and below it (what to do, when),
+# and those words in the person's language (there is no OCR in the image: the words are the ones drawn)
 rm -f /tmp/lock.png; /usr/lib/osyr/osyr-lockimage /tmp/lock.png && python3 -c "
-from PIL import Image; im=Image.open('/tmp/lock.png'); w,h=im.size
-import sys; sys.exit(0 if w>=640 and h>=480 and im.getpixel((2,2))==(0,0,0) and any(p[1]>200 for p in im.getdata()) else 1)" \
+from PIL import Image; im=Image.open('/tmp/lock.png').convert('RGB'); w,h=im.size
+lit=lambda y0,y1: any(im.getpixel((x,y))[1]>150 for y in range(y0,y1) for x in range(0,w,2))
+import sys; sys.exit(0 if w>=640 and h>=480 and im.getpixel((2,2))==(0,0,0) and lit(h//2-200,h//2-100) and lit(h//2+100,h//2+200) else 1)" \
+    && PYTHONPATH=/usr/lib/osyr python3 -c "
+from osyr import lockscreen, voice; t,l,s=lockscreen.lines(lang=voice.usual_language())
+import sys; sys.exit(0 if t in ('Locked','Bloqueado') and ('Enter' in l or 'Intro' in l) and s[:3] in ('Loc','Blo') else 1)" \
     && pass lock-picture || fail lock-picture "$(ls -la /tmp/lock.png 2>&1)"
 pkill -x swaylock; sleep 1
 osyr-idle lock-now; sleep 2
 args=$(tr '\0' ' ' < "/proc/$(pgrep -xn swaylock)/cmdline" 2>/dev/null)
 echo "$args" | grep -q -- "-i /run/user/$(id -u)/osyr/lock.png -s center" && pass lock-key-picture || fail lock-key-picture "$args"
+[ -e "/run/user/$(id -u)/osyr/locked" ] && pass lock-marker || fail lock-marker "no marker while locked"
 osyr a11y read --json > /tmp/a11y-lock.json 2>/dev/null
 grep -q '"source": "lock"' /tmp/a11y-lock.json && pass a11y-on-lock || fail a11y-on-lock "$(cat /tmp/a11y-lock.json)"
 pkill -x swaylock; sleep 1
+# killed, not unlocked: the marker stays (the screen reader keeps taking the screen as locked)
+[ -e "/run/user/$(id -u)/osyr/locked" ] && pass lock-marker-kept || fail lock-marker-kept "gone after a kill"
+rm -f "/run/user/$(id -u)/osyr/locked"
 tail -n 20 ~/.local/state/osyr/tools.log | grep -q '"idle lock".*by=key image=yes' && pass lock-traced || fail lock-traced "$(tail -n 3 ~/.local/state/osyr/tools.log)"
 osyr ui screen-off 9 >/dev/null; osyr ui suspend 15 --battery >/dev/null; sleep 2
-echo "$(idleargs)" | grep -q 'timeout 540 osyr-idle screen-off' && echo "$(idleargs)" | grep -q 'timeout 900 osyr-idle suspend battery' \
-    && echo "$(idleargs)" | grep -q 'lock osyr-idle lock-now' && pass idle-screen-off-suspend || fail idle-screen-off-suspend "$(idleargs)"
+echo "$(idleargs)" | grep -q 'timeout 540 osyr-idle lock-off' && echo "$(idleargs)" | grep -q 'timeout 900 osyr-idle suspend battery' \
+    && echo "$(idleargs)" | grep -q 'timeout 1800 osyr-idle suspend plugged' \
+    && echo "$(idleargs)" | grep -q 'lock osyr-idle lock-fast' && pass idle-screen-off-suspend || fail idle-screen-off-suspend "$(idleargs)"
+[ -s "/run/user/$(id -u)/osyr/lock-ready.png" ] && pass lock-ready-picture || fail lock-ready-picture "not drawn at swayidle start"
+# Not asleep in the middle of something: a block inhibitor of sleep, as a recording or an update would hold
+systemd-inhibit --what=idle:sleep --why=test sleep 20 & inh=$!; sleep 1
+[ "$(osyr ui idle-busy 2>/dev/null | tail -n 1)" = INHIBITED ] && pass idle-busy-inhibited || fail idle-busy-inhibited "$(osyr ui idle-busy 2>&1)"
+kill $inh 2>/dev/null
 osyr ui suspend off >/dev/null; sed -i '/^SCREEN_OFF_MINUTES=/d' ~/.config/osyr/idle.conf; osyr ui lock 20 >/dev/null; sleep 2
 pkill -STOP -x swayidle
-[ "$(osyr ui lock off --json | jcode)" = CONFIRM_REQUIRED ] && grep -q '^LOCK_MINUTES=20$' ~/.config/osyr/idle.conf \
-    && pass lock-off-asks || fail lock-off-asks "$(cat ~/.config/osyr/idle.conf)"
+# (sudo remembered from S above: the command forgets it and asks; with no terminal it cannot be given)
+S true; [ "$(osyr ui lock off --json </dev/null | jcode)" = SUDO_FAILED ] && grep -q '^LOCK_MINUTES=20$' ~/.config/osyr/idle.conf \
+    && pass lock-off-password || fail lock-off-password "$(cat ~/.config/osyr/idle.conf)"
 # The lid and the time zone: the root helper with no password, through the exact sudoers rule
 sudo -k
 osyr ui lid nothing --plugged >/dev/null 2>&1
 grep -q '^HandleLidSwitchExternalPower=ignore$' /etc/systemd/logind.conf.d/50-osyr-lid.conf && \
     [ "$(osyr ui lid --json | jval '["plugged"]')" = nothing ] && pass lid-plugged-nothing || fail lid-plugged-nothing "$(cat /etc/systemd/logind.conf.d/50-osyr-lid.conf 2>&1)"
-[ "$(osyr ui lid nothing --json | jcode)" = LID_NOTHING_ON_BATTERY ] && pass lid-battery-refused || fail lid-battery-refused "?"
-osyr ui lid suspend >/dev/null 2>&1
-sudo -n /usr/lib/osyr/osyr-settings-root reboot >/dev/null 2>&1; r1=$?
-sudo -n /usr/lib/osyr/osyr-settings-root timezone ../../etc/shadow >/dev/null 2>&1; r2=$?
-[ "$r1" != 0 ] && [ "$r2" != 0 ] && pass settings-helper-narrow || fail settings-helper-narrow "reboot=$r1 shadow=$r2"
+# applied at once: logind holds the new value (no restart)
+busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitchExternalPower | grep -q '"ignore"' \
+    && busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch | grep -q '"suspend"' \
+    && pass lid-applied-now || fail lid-applied-now "$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitchExternalPower 2>&1)"
+[ "$(osyr ui lid nothing --json | jcode)" = LID_BATTERY_SUSPENDS ] && [ "$(osyr ui lid lock --json | jcode)" = LID_BATTERY_SUSPENDS ] \
+    && pass lid-battery-refused || fail lid-battery-refused "?"
+osyr ui lid suspend --plugged >/dev/null 2>&1
+# Narrow: sudo itself refuses any other form (sudo -l -n: allowed or not, without running it), and the helper
+# refuses what sudo lets through but is not a zone or the lid's word
+sudo -k
+sudo -n -l /usr/lib/osyr/osyr-settings-root reboot >/dev/null 2>&1; r1=$?
+sudo -n -l /usr/lib/osyr/osyr-settings-root timezone Europe/Madrid >/dev/null 2>&1; r2=$?
+c3=$(sudo -n /usr/lib/osyr/osyr-settings-root timezone ../../etc/shadow 2>/dev/null | jcode)
+c4=$(sudo -n /usr/lib/osyr/osyr-settings-root lid suspend ignore 2>/dev/null | jcode)
+[ "$r1" != 0 ] && [ "$r2" = 0 ] && [ "$c3" = TIME_ZONE_UNKNOWN ] && [ "$c4" = USAGE ] && pass settings-helper-narrow \
+    || fail settings-helper-narrow "sudo-reboot=$r1 sudo-zone=$r2 helper-shadow=$c3 helper-old-lid=$c4"
 zone=$(osyr sys time --json | jval '["zone"]')
 osyr sys time zone lisbon >/dev/null 2>&1
 [ "$(readlink /etc/localtime)" = ../usr/share/zoneinfo/Europe/Lisbon ] && [ "$(osyr sys time zone --json | jval '["zone"]')" = Europe/Lisbon ] \

@@ -1,16 +1,19 @@
 """What happens when the computer is not used: the lock, the screen turning off, sleeping, and the lid.
 
-osyr ui lock [minutes|off]                  minutes without use before the screen locks (1-240; off asks first)
-osyr ui screen-off [minutes|off]            minutes without use before the screen turns off (1-240)
-osyr ui suspend [minutes|off] [--battery|--plugged]   minutes without use before the laptop sleeps (5-480)
-osyr ui lid [suspend|lock|nothing] [--plugged]        what closing the lid does
+osyr ui lock [minutes|off]                  minutes without use before the screen locks (1-240; off needs the
+                                            administrator password, typed to sudo itself: Carlos, 9 Dec 2026)
+osyr ui screen-off [minutes|off]            minutes without use before the screen turns off (1-240); below the
+                                            lock time the screen locks then too, never a dark unlocked screen
+osyr ui suspend [minutes|off] [--battery|--plugged]   minutes without use before the laptop sleeps (5-480;
+                                            30 on battery and plugged in by default: Carlos, 9 Dec 2026)
+osyr ui lid [suspend|lock|nothing] [--plugged]        what closing the lid does: on battery always sleeps;
+                                            plugged in it may also only lock, or do nothing
 
 The first three are the person's own, in ~/.config/osyr/idle.conf, which osyr-idle reads as numbers (never runs)
 and hands to swayidle. The lid is logind's, a setting of the system: written by a root helper with sudo and no
 password, for these words only (/usr/lib/osyr/osyr-settings-root, /etc/sudoers.d/zz-osyr-settings).
 """
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -22,11 +25,11 @@ LOCK_DEFAULT, LOCK_MAX = 20, 240
 SCREEN_OFF_AFTER_LOCK = 5        # with no screen-off setting: 5 min after the lock, as before
 SCREEN_MAX = 240
 SUSPEND_MIN, SUSPEND_MAX = 5, 480
+SUSPEND_DEFAULT = 30
 KEYS = ("LOCK_MINUTES", "SCREEN_OFF_MINUTES", "SUSPEND_BATTERY_MINUTES", "SUSPEND_PLUGGED_MINUTES")
 HELPER = "/usr/lib/osyr/osyr-settings-root"
 LID_CONF = os.environ.get("OSYR_LID_CONF", "/etc/systemd/logind.conf.d/50-osyr-lid.conf")
 LID_WORDS = {"suspend": "suspend", "lock": "lock", "ignore": "nothing"}     # logind's word -> ours
-LOCK_OFF_TOKEN = hashlib.sha256(b"ui-lock-off").hexdigest()[:12]
 
 
 def conf_path():
@@ -67,8 +70,8 @@ def settings():
     else:
         off = lock + SCREEN_OFF_AFTER_LOCK if lock else None
     return {"lock_minutes": lock, "screen_off_minutes": off,
-            "suspend_battery_minutes": v.get("SUSPEND_BATTERY_MINUTES", 0),
-            "suspend_plugged_minutes": v.get("SUSPEND_PLUGGED_MINUTES", 0)}
+            "suspend_battery_minutes": v.get("SUSPEND_BATTERY_MINUTES", SUSPEND_DEFAULT),
+            "suspend_plugged_minutes": v.get("SUSPEND_PLUGGED_MINUTES", SUSPEND_DEFAULT)}
 
 
 def minutes_arg(lo, hi):
@@ -111,21 +114,22 @@ def lock(args):
     if args.minutes is None:
         return Result(True, "OK", {"lock_minutes": s["lock_minutes"]},
                       text=describe_lock(s["lock_minutes"], s["screen_off_minutes"]))
-    if args.minutes == 0:
-        # Turning the lock off is asked every time, by the command itself (never an "always")
-        q = ("Turn off the automatic screen lock? Anyone at this computer could use it while you are away "
-             "(it still locks before sleeping and with Super+Ctrl+L).")
-        if getattr(args, "confirm", None) != LOCK_OFF_TOKEN:
-            if not args.json and sys.stdin.isatty() and getattr(args, "confirm", None) is None:
-                print(q)
-                try:
-                    ans = input("Continue? [y/N] ").strip().lower()
-                except EOFError:
-                    ans = ""
-                if ans not in ("y", "yes", "s", "si", "sí"):
-                    return fail("CANCELLED", text="The lock was left as it was.")
-            else:
-                return Result(False, "CONFIRM_REQUIRED", {"lock_minutes": 0}, q, confirm=LOCK_OFF_TOKEN, text=q)
+    if args.minutes == 0 and s["lock_minutes"] != 0:
+        # Turning the lock off needs the administrator password, every time, typed to sudo itself in the
+        # terminal (never to the chat or the model; Carlos, 9 Dec 2026): anyone at the computer could use it.
+        from . import security
+        if os.geteuid() == 0:
+            return fail("RUN_WITHOUT_SUDO", "Run it without sudo: osyr ui lock off. It asks for the password itself.",
+                        text="Run it without sudo: it asks for the password itself.")
+        security.forget()
+        try:
+            asked = subprocess.run([security.SUDO, "-v"]).returncode == 0
+        except (OSError, KeyboardInterrupt):
+            asked = False
+        security.forget()
+        if not asked:
+            return fail("SUDO_FAILED", "The user did not give the administrator password. Do not ask for it in the chat.",
+                        text="The password was not given: the lock was left as it was.")
     v = read()
     v["LOCK_MINUTES"] = args.minutes
     write(v)
@@ -152,6 +156,9 @@ def screen_off(args):
     applied = relaunch()
     text = (f"The screen turns off after {args.minutes} min without use." if args.minutes
             else "The screen never turns off by itself.")
+    lock_m = settings()["lock_minutes"]
+    if args.minutes and lock_m and args.minutes < lock_m:
+        text += " It locks then too (before its own time, which is longer)."
     r = Result(True, "OK", {"screen_off_minutes": args.minutes, "applied": applied}, text=text + later(applied))
     r.trace = f"minutes={args.minutes} applied={str(applied).lower()}"
     return r
@@ -202,7 +209,7 @@ def lid_now():
     return battery, plugged or battery
 
 
-def describe_lid(b, p):
+def describe_lid(b, p):  # (b is always suspend now; an older file may still say lock)
     words = {"suspend": "the laptop sleeps (the screen locks first)", "lock": "the screen locks and the laptop stays on",
              "nothing": "nothing happens"}
     return f"Closing the lid on battery: {words[b]}; plugged in: {words[p]}."
@@ -223,30 +230,95 @@ def lid(args):
     b, p = lid_now()
     if args.action is None:
         return Result(True, "OK", {"battery": b, "plugged": p}, text=describe_lid(b, p))
-    if args.plugged:
-        p = args.action
-    else:
-        if args.action == "nothing":
-            return fail("LID_NOTHING_ON_BATTERY", "On battery the lid must suspend or lock (a laptop left on in a "
-                        "bag heats up). Plugged in it can do nothing: osyr ui lid nothing --plugged",
-                        text="On battery closing the lid always suspends or locks.")
-        b = args.action
-        if p != "nothing":   # one word for both, unless plugged in was set to nothing on purpose
-            p = args.action
-    res = run_helper("lid", b, "ignore" if p == "nothing" else p)
+    if not args.plugged and args.action == "suspend":
+        return Result(True, "OK", {"battery": "suspend", "plugged": p, "applied": True},
+                      text="On battery closing the lid always puts the laptop to sleep. " + describe_lid("suspend", p))
+    if not args.plugged:
+        # On battery the lid always sleeps: a laptop left on or only locked in a bag heats up and empties its
+        # battery. Plugged in it can only lock, or do nothing (an external screen)
+        return fail("LID_BATTERY_SUSPENDS", f"On battery closing the lid always sleeps. Plugged in it can: "
+                    f"osyr ui lid {args.action} --plugged",
+                    text="On battery closing the lid always puts the laptop to sleep.")
+    p = args.action
+    res = run_helper("lid", "ignore" if p == "nothing" else p)
     if not res.get("ok"):
         return fail(res.get("code") or "ADMIN_FAILED", "The setting could not be written.",
                     {"error": str(res.get("error") or "")[:200]}, text="Nothing was changed.")
-    r = Result(True, "OK", {"battery": b, "plugged": p, "applied": bool(res.get("applied"))},
-               text=describe_lid(b, p) + ("" if res.get("applied") else " (from the next start)"))
-    r.trace = f"battery={b} plugged={p}"
+    applied = bool(res.get("applied"))
+    r = Result(True, "OK", {"battery": "suspend", "plugged": p, "applied": applied},
+               text=describe_lid("suspend", p) + ("" if applied else " (from the next start)"))
+    r.trace = f"plugged={p} applied={str(applied).lower()}"
+    return r
+
+
+# --- may the laptop sleep by itself now? (osyr-idle suspend asks before it does) ------------------------
+
+def busy():
+    """Why the laptop must not sleep by itself right now, or None: a call, a screen recording, the voice being
+    recorded (push to talk, conversation mode), an update being written, or any program holding a logind
+    inhibitor of sleep or idle (systemd-inhibit). The automatic sleep only; the lid and the menu still sleep."""
+    checks = (("IN_CALL", _in_call), ("RECORDING_SCREEN", _recording_screen), ("RECORDING_VOICE", _recording_voice),
+              ("UPDATING", _updating), ("INHIBITED", _inhibited))
+    for code, fn in checks:
+        try:
+            if fn():
+                return code
+        except Exception:   # noqa: BLE001 (a check that cannot tell: assume busy, never sleep on a guess)
+            return code
+    return None
+
+
+def _in_call():
+    from .call import store
+    return bool(store.in_call())
+
+
+def _recording_screen():
+    from . import screen
+    st = screen.read_state()
+    return bool(st and st.get("phase") in ("starting", "recording", "finishing") and screen.pid_alive(st.get("pid")))
+
+
+def _recording_voice():
+    from . import talk, voice
+    return bool(voice.recording() or talk.active())
+
+
+def _updating():
+    """An 'osyr update ... apply|rollback|undo' running (as root, writing the other slot or the code)."""
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+        except OSError:
+            continue
+        words = [a for a in argv if not a.startswith("-")]
+        if "update" in words and any(w in ("apply", "rollback", "undo") for w in words) and any(
+                os.path.basename(a) == "osyr" for a in argv[:3]):
+            return True
+    return False
+
+
+def _inhibited():
+    p = subprocess.run(["systemd-inhibit", "--list", "--no-legend", "--no-pager"], capture_output=True, text=True,
+                       timeout=5)
+    if p.returncode != 0:
+        return False   # (no logind to ask: the other checks stand)
+    return any(("sleep" in l or "idle" in l) and "block" in l for l in p.stdout.splitlines())
+
+
+def idle_busy(args):
+    code = busy()
+    r = Result(True, "OK", {"busy": code}, text=code or "NONE")
+    r.trace = f"busy={code or 'none'}"
     return r
 
 
 def register(s):
     lk = s.add_parser("lock", help="show or set when the screen locks by itself")
     lk.add_argument("minutes", nargs="?", type=minutes_arg(1, LOCK_MAX), help=f"minutes without use (1-{LOCK_MAX}) or off")
-    lk.add_argument("--confirm", help=argparse.SUPPRESS)
     lk.set_defaults(func=lock)
     so = s.add_parser("screen-off", help="show or set when the screen turns off by itself")
     so.add_argument("minutes", nargs="?", type=minutes_arg(1, SCREEN_MAX), help=f"minutes without use (1-{SCREEN_MAX}) or off")
@@ -262,3 +334,4 @@ def register(s):
     li.add_argument("action", nargs="?", choices=("suspend", "lock", "nothing"))
     li.add_argument("--plugged", action="store_true", help="only when plugged in (nothing is allowed only there)")
     li.set_defaults(func=lid)
+    s.add_parser("idle-busy", help=argparse.SUPPRESS).set_defaults(func=idle_busy)

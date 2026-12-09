@@ -57,6 +57,16 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.49.0 — 2026-12-09</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The lock screen says what to do: "Locked", the green ring always visible, "Type your password and press Enter." in your language, and the time it was locked. It never shows notifications, names or windows. Super+Ctrl+L, the idle lock and the lock before sleeping are the same lock, and Super+R on it says aloud that it is locked and how to unlock it.</li>
+<li>The laptop now sleeps by itself after 30 minutes without use, on battery and plugged in (before, never). It does not sleep by itself during a call, a screen or voice recording, dictation or an update, and it always locks first. Change it with <code>osyr ui suspend</code> or ask the assistant.</li>
+<li>Ask the assistant to change the usual settings, or use the commands: when the screen turns off (<code>osyr ui screen-off</code>), when the laptop sleeps (<code>osyr ui suspend</code>, on battery or plugged in), what closing the lid does while plugged in (<code>osyr ui lid</code>: sleep, only lock, or nothing; on battery it always sleeps), the time zone (<code>osyr sys time</code>, <code>osyr sys time zones</code>, <code>osyr sys time zone</code>), the keyboard layout (<code>osyr ui keyboard</code>) and the bar's clock in 24 or 12 hours (<code>osyr ui clock</code>).</li>
+<li>Turning the automatic lock off (<code>osyr ui lock off</code>) now needs the administrator password every time, also when you ask the assistant.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.48.0 — 2026-12-09</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

@@ -53,14 +53,23 @@ def spoken(lang=None):
     return w[3], lang
 
 
+def marker():
+    """Written by osyr-idle before swaylock starts, removed only after swaylock ends with 0 (unlocked)."""
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "osyr", "locked")
+
+
 def is_locked():
-    """swaylock of this person is running: the screen is locked."""
+    """Is the screen locked? Fails closed: True with the marker, with a swaylock of this person running, and
+    whenever it cannot be told (pgrep missing or stuck). A screen reader must never read what is behind the lock."""
     import subprocess
+    if os.path.lexists(marker()):
+        return True
     try:
-        return subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), "swaylock"],
-                              capture_output=True, timeout=5).returncode == 0
+        rc = subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), "swaylock"],
+                            capture_output=True, timeout=5).returncode
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return True
+    return rc != 1      # 0: running; 1: none; anything else: pgrep could not tell
 
 
 def screen_size():
@@ -78,11 +87,9 @@ def screen_size():
     return o["current_mode"]["width"], o["current_mode"]["height"], float(o.get("scale") or 1)
 
 
-def render(path, now=None, lang=None, size=None):
-    """Draws the picture into path (PNG). Raises when it cannot: osyr-idle then locks without it."""
-    from PIL import Image, ImageDraw, ImageFont
+def lines(now=None, lang=None):
+    """The three lines of the picture: (title, what to do, when it was locked)."""
     from . import ui
-    width, height, scale = size or screen_size()
     lang, (title, line, when, _) = words(lang)
     try:
         locale.setlocale(locale.LC_TIME, "")
@@ -90,7 +97,14 @@ def render(path, now=None, lang=None, size=None):
         pass
     lt = time.localtime(now)
     date = f'{time.strftime("%A", lt)} {lt.tm_mday} {time.strftime("%B", lt)}'
-    stamp = when.format(t=time.strftime(ui.clock_format(), lt).lstrip("0")) + " · " + date
+    return title, line, when.format(t=time.strftime(ui.clock_format(), lt).lstrip("0")) + " · " + date
+
+
+def render(path, now=None, lang=None, size=None):
+    """Draws the picture into path (PNG). Raises when it cannot: osyr-idle then locks without it."""
+    from PIL import Image, ImageDraw, ImageFont
+    width, height, scale = size or screen_size()
+    title, line, stamp = lines(now, lang)
     img = Image.new("RGB", (width, height), (0, 0, 0))
     d = ImageDraw.Draw(img)
     unit = max(14, height // 30)
