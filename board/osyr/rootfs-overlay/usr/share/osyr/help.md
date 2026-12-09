@@ -435,6 +435,15 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells you
 - Running from the USB, new versions are not installed: download the new image from ccmai.org/osyr.
 - Which version is this, and what did it bring? Ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.36.0`).
 
+## Copy and paste
+
+- **In the chat and in terminals** (both are foot): **Ctrl+Shift+C** copies and **Ctrl+Shift+V** pastes. Plain Ctrl+C
+  stays what terminals always make it: it stops the running program.
+- Selecting text with the mouse copies it too (the "selection"), and a **middle click** pastes it where you click.
+  This selection is separate from the Ctrl+Shift+C clipboard.
+- **In applications with a window** (the browser, the office programs): **Ctrl+C** and **Ctrl+V**.
+- **Super+V** shows the last things you copied, to pick one again (next section).
+
 ## The clipboard history
 
 OSYR remembers the last 30 pieces of text you copied. Press **Super+V**, pick one (arrows and Enter, or type to
