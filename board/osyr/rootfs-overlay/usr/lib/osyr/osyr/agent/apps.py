@@ -8,6 +8,7 @@ Moved here from osyr-chat (7 Dec 2026) so that the laptop's chat and the phone's
 tools from the same code.
 """
 import re
+import unicodedata
 
 from .. import appcall, falkencli
 
@@ -248,11 +249,19 @@ class Applications:
 
     def apps_named(self, text, names=None):
         """The applications whose name the user wrote ('the agenda', 'my notes'). names: application -> the words
-        that name it (in every language: Agent.open_named), which then stand for its id and its id without the s
-        (so "news" is not named by "a new note")."""
-        words = set(re.findall(r"\w+", str(text).lower()))
-        return {app for app in self.groups
-                if words & set((names or {}).get(app) or {app, app.rstrip("s")})}
+        that name it (in every language, without accents: core.APP_WORDS), which then stand for its id and its id
+        without the s (so "news" is not named by "a new note"); a word with a space is a phrase, and the phrases
+        in its 'traps' (compiled patterns) are taken out of the text first ("la carte bancaire")."""
+        text = "".join(c for c in unicodedata.normalize("NFD", str(text).lower()) if unicodedata.category(c) != "Mn")
+        for trap in getattr(names, "traps", ()):
+            text = trap.sub(" ", text)
+        words = set(re.findall(r"\w+", text))
+        spaced = " " + " ".join(re.findall(r"[^\W_]+", text)) + " "
+
+        def named(app):
+            given = (names or {}).get(app) or {app, app.rstrip("s")}
+            return bool(words & given) or any(f" {w} " in spaced for w in given if " " in w)
+        return {app for app in self.groups if named(app)}
 
     def opened_by(self, hint):
         """Under "named" and "choose": the applications an answer's hint sends the model to ("look in the

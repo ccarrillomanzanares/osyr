@@ -570,6 +570,26 @@ def fixed_cases(check, agent):
               and len(calm) == 2 and agent.Applications("named").apps_named("borra la nota") == set()
               and fixed.apps_named("pon música y mira el correo", agent.core.APP_WORDS) == {"music", "mail"},
               [m.get("role") for m in spoken + calm])
+        # Singular and plural in the seven languages, the weather's phrases, and the phrases where a word names
+        # no application (review of 9 Dec 2026)
+        every = agent.Applications("fixed", described=[
+            {"name": a, "tools": [{"name": "show", "description": "x", "inputSchema": {"type": "object", "properties": {}}}]}
+            for a in agent.core.APP_WORDS_BY_APP])
+        cases = {"pon la presentación de ventas": {"slides"}, "öffne das Dokument": {"documents"},
+                 "zeig mir die Karte": {"maps"}, "neue Notiz": {"notes"}, "Nachricht an Ana": {"mail"},
+                 "Präsentation öffnen": {"slides"}, "apri la mappa": {"maps"}, "leggi la notizia": {"news"},
+                 "abre la apresentação": {"slides"}, "Wie wird das Wetter morgen?": {"weather"},
+                 "Météo de demain": {"weather"}, "Meteo a Roma": {"weather"}, "¿Qué tiempo hace en Sevilla?": {"weather"},
+                 "clima en Lisboa": {"weather"}, "Quin temps farà demà?": {"weather"}, "weather in Paris": {"weather"},
+                 "borra la nota entera de Ideas": {"notes"}, "ouvre la carte de Lyon": {"maps"},
+                 "öffne Karten": {"maps"}, "abre el documento del proyecto": {"documents"},
+                 "add a contact for Ana": {"contacts"}, "busca el contacto de Ana": {"contacts"},
+                 "paga con la carte bancaire": set(), "ponte en contacto con el banco": set(),
+                 "Ich habe Karten für das Konzert gekauft": set(), "Kann ich mit Karte zahlen?": set(),
+                 "Wir haben gestern Karten gespielt": set(), "trae el documento de identidad": set(),
+                 "la nota del examen": set(), "¿qué nota media tengo?": set(), "no tengo tiempo para un new plan": set()}
+        got = {t: every.apps_named(t, agent.core.APP_WORDS) for t in cases}
+        check("fixed-named-every-language", got == cases, {t: g for t, g in got.items() if g != cases[t]})
         check("fixed-listing-carries-the-note", note == fixed.app_notes.get("mail") and str(note).startswith("About mail:")
               and me.noted(messages, True, sess) == set() and "About mail:" not in me.system_prompt(True, local, me.noted(messages, True, sess),
                                                                          sess=sess)

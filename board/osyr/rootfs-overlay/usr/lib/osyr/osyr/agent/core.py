@@ -265,24 +265,87 @@ def notice_line(lang, case, seconds, app=None, unread=None):
     return line
 
 
+def spoken_notice(line, lang):
+    """The notice as the hands-free voice says it: without the advice to type /new (a heard "/new" is never run as a
+    command: osyr-chat takes heard words as words), which stays on the screen, where it can be typed."""
+    w = NOTICES.get((lang or "en")[:2], NOTICES["en"])
+    return line[:-len(w[7]) - 1] if line.endswith(" " + w[7]) else line
+
+
 # Under "fixed", an application named in the person's language is listed after their message as one named in
 # English is (Agent.open_named; 9 Dec 2026, bench ft1: "borra la nota entera de Ideas para el viaje" listed nothing,
-# and the 35B answered "La nota está en la papelera" without a call). The one-word names of APP_NAMES, without
-# their article, plural and singular, lower case, with and without accents; not the weather's, whose words
-# ("tiempo", "temps") are everyday ones, nor "new".
+# and the 35B answered "La nota está en la papelera" without a call). The words that name each application in the
+# seven languages, singular and plural (APP_NAMES alone gave only the plurals: "öffne das Dokument", "apri la
+# mappa" listed nothing), with the one-word names of APP_NAMES. Listing an extra application costs only tokens and
+# missing one let the model make up an answer, so they lean to finding it; but a word that names an application
+# only in some phrases is taken out of those (APP_TRAPS: "la carte bancaire" is no map, "ponte en contacto" no
+# contact, "la nota del examen" no note). A word with a space is matched as a phrase (the weather's "qué tiempo":
+# "tiempo" alone is everyday time). apps_named compares them without accents and in lower case.
+APP_WORDS_BY_APP = {
+    "agenda": "agenda agendas calendar calendars calendario calendarios calendrier calendriers calendari calendaris "
+              "kalender termin termine calendário calendários appointment appointments cita citas",
+    "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web",
+    "contacts": "contact contacts contacto contactos contacte contactes kontakt kontakte contatto contatti",
+    "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
+                "flowchart flowcharts organigrama",
+    "documents": "document documents documento documentos dokument dokumente documenti doc docs",
+    "mail": "mail mails email emails correo correos correu correus courrier courriel courriels posta "
+            "correio correios nachricht",
+    "maps": "map maps mapa mapas mapes carte cartes karte karten mappa mappe",
+    "music": "music musica musicas musique musik song songs cancion canciones chanson chansons cancao cancoes "
+             "canco cancons lied lieder canzone canzoni",
+    "news": "news noticia noticias noticies actualite actualites nachrichten notizia notizie headlines titulares",
+    "notes": "note notes nota notas notiz notizen",
+    "photos": "photo photos foto fotos fotografia fotografias fotografie fotografies picture pictures",
+    "sheets": "sheet sheets spreadsheet spreadsheets tableur tabelle tabellen excel calculo calcul calcolo",
+    "slides": "slide slides presentacion presentaciones presentacio presentacions presentation presentations "
+              "prasentation prasentationen presentazione presentazioni apresentacao apresentacoes diapositiva "
+              "diapositivas diapositives diapo diapos",
+    "videos": "video videos",
+    "weather": "weather forecast clima wetter wettervorhersage meteo meteorologia meteorologie pronostico "
+               "previsao|qué tiempo|que tiempo|el tiempo en|el tiempo de|el tiempo para|el tiempo mañana|"
+               "el tiempo hoy|tiempo hace|tiempo hará|tiempo va a hacer|quel temps|el temps a|el temps de|"
+               "quin temps|che tempo|il tempo a|il tempo di|que tempo|o tempo em|o tempo para|tempo faz|"
+               "esta el tiempo|estara el tiempo|temps qu il fait|quin temps|va a llover|va a nevar|will it rain|will it snow|is it going to rain",
+}
+# Phrases in which a word above names no application (taken out of the text before the words are looked for)
+APP_TRAPS = (
+    r"\b(?:en|in|em|im|nel|am)\s+(?:contact[eo]?|kontakt|contatto)\b",
+    r"\bcontact(?:ar|e|er|ez|o|a)?\s+(?:con|with|avec|amb|com)\b", r"\bkontakt\s+(?:mit|zu|auf)\b",
+    r"\bcartes?\s+(?:bancaire|de\s+cr[eé]dit|bleue|vitale|d'identit[eé]|de\s+visite|grise|cadeau|sim|postale|"
+    r"de\s+fid[eé]lit[eé]|de\s+paiement|de\s+d[eé]bit)s?", r"\b[aà]\s+la\s+carte\b",
+    r"\b(?:mit|per)\s+(?:der\s+)?karte\b", r"\bkarten?\s+(?:zahlen|bezahlen|spielen|für|fürs|zum|kaufen|"
+    r"reservieren)\b", r"\bkarten\s+(?:gespielt|gekauft)\b",
+    r"\bdocumentos?\s+(?:de\s+identi\w+|nacional|oficial(?:es)?|del\s+coche)\b", r"\bdocument\s+d'identit[eé]",
+    r"\bdocumento\s+d'identit[aà]", r"\bnot[ae]s?\s+(?:del|de\s+la|de|en\s+el|dell'|del\s+l')?\s*"
+    r"(?:examen|ex[aá]menes|esame|esami|exame|exames|selectividad|evaluaci[oó]n|asignatura|curso|trimestre)\b",
+    r"\bnot[ae]s?\s+(?:media|final|finales|medias)\b", r"\b(?:sacar|saqu[eé]|sacado|sac[oó])\s+(?:una|buena|mala)?\s*nota\b",
+    r"\bnota\s+bene\b",
+)
+
+
+class _AppWords(dict):
+    """application -> its words (APP_WORDS_BY_APP and the one-word names of APP_NAMES), with the phrases that name
+    none (traps)."""
+    traps = ()
+
+
 def _app_words():
     import unicodedata
-    out = {}
+
+    def plain(word):
+        return "".join(c for c in unicodedata.normalize("NFD", word.lower()) if unicodedata.category(c) != "Mn")
+
+    out = _AppWords()
+    out.traps = tuple(re.compile(plain(t)) for t in APP_TRAPS)
+    for app, words in APP_WORDS_BY_APP.items():
+        first, *phrases = words.split("|")
+        out.setdefault(app, set()).update(plain(w) for w in first.split() + phrases)
     for names in APP_NAMES.values():
         for app, name in names.items():
-            if app == "weather":
-                continue
-            word = re.sub(r"^(el|la|le|il|o|the|l')\s*", "", name.lower())
-            if not re.fullmatch(r"\w+", word):
-                continue
-            plain = "".join(c for c in unicodedata.normalize("NFD", word) if unicodedata.category(c) != "Mn")
-            out.setdefault(app, set()).update({app, word, plain, word.rstrip("s"), plain.rstrip("s")})
-    out["news"] -= {"new"}  # ("news" without its s: "a new note"; apps_named takes these words instead of the ids)
+            word = re.sub(r"^(el|la|le|il|o|the|l')\s*", "", plain(name))
+            if app != "weather" and re.fullmatch(r"\w+", word):
+                out.setdefault(app, set()).update({app, word})
     return out
 
 

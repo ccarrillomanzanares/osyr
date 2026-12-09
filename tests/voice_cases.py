@@ -2948,6 +2948,31 @@ def slow_cases():
     voice.save_prefs({})
 
 
+def notice_advice_cases():
+    """Review of 9 Dec 2026: the notice of a slow first word advised "/new", and conversation mode said it aloud;
+    but heard words are never run as a command. The voice says it without the advice; the screen keeps it (typed)."""
+    from osyr.agent import core
+    langs = ("es", "en", "fr", "ca", "de", "it", "pt")
+    lines = {lang: core.notice_line(lang, "tools", 300, "news", 11566) for lang in langs}
+    spoken = {lang: core.spoken_notice(line, lang) for lang, line in lines.items()}
+    check("notice-spoken-without-new", all("/new" in lines[g] and "/new" not in spoken[g]
+                                           and lines[g].startswith(spoken[g]) and spoken[g].endswith(".")
+                                           for g in langs), spoken)
+    plain = core.notice_line("es", "other", 30)
+    check("notice-spoken-plain-unchanged", core.spoken_notice(plain, "es") == plain, plain)
+    t = fake_talk("es")
+    was, printed = chat.talking, []
+    chat.talking = lambda: t
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            chat.AGENT.ui.notice(lines["es"], "es")
+        printed = out.getvalue()
+    finally:
+        chat.talking = was
+    check("notice-talk-mode-voice-has-no-new", t.speaker.said == [(spoken["es"], t.speech_lang("es"))]
+          and ("/new" in printed or chat.STATUS), (t.speaker.said, printed))
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -2969,6 +2994,7 @@ def main():
     ptt_order_cases()
     engine_cases()
     slow_cases()
+    notice_advice_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

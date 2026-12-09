@@ -164,10 +164,11 @@ SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRIT
 # The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
 # them; each says what it can do and osyr/agent/apps.py turns it into tools of their own (a tool per
 # capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose, fixed). Without
-# OSYR_APP_TOOLS the form follows the active provider when the chat starts (agent.apps.form_of): "fixed" for a
-# remote one (use_<app> answers with its tools and app_call runs them), "named" for the local model. Read once,
-# when the chat starts: the tools must be the same in every request of a chat, so a chat that changes provider
-# later (/ai, /pair, or a remote one not reachable at the start) keeps its form until the next chat.
+# OSYR_APP_TOOLS the form follows the provider the chat really uses (agent.apps.form_of): "fixed" for a remote
+# one (use_<app> answers with its tools and app_call runs them), "named" for the local model. Decided by main()
+# after the provider was found reachable (a remote one that is not falls back to the local model, which gets
+# "named"), and again when the chat switches provider (/ai, /pair: Session.follow_active), rebuilding what depends
+# on it (set_app_form). Between switches the tools stay the same in every request of a chat.
 OWN_TOOLS = ("osyr", "shell", "write", "edit", "clipboard", "remember", "look", "ask_server",
              "files_find", "files_list", "files_read", "files_undo")
 
@@ -183,28 +184,52 @@ def starting_provider():
 
 
 APP_FORM_SET = os.environ.get("OSYR_APP_TOOLS") or ""
-APP_FORM_PROVIDER = starting_provider()
-FALKEN = agent.Applications(APP_FORM_SET, OWN_TOOLS,
-                            [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else None,
-                            provider=APP_FORM_PROVIDER)
-APP_FORM = FALKEN.form
-# Why this form, for the "start" record of the log (which the diagnostic report sends): the setting, or the provider
-APP_FORM_FROM = ("OSYR_APP_TOOLS" if APP_FORM_SET in agent.apps.FORMS
-                 else f'provider {(APP_FORM_PROVIDER or {}).get("name", "unknown")}')
+APP_DESCRIBED = [] if SANDBOX or os.environ.get("OSYR_FALKEN_APPS") == "0" else None
+SYSTEM_BASE = SYSTEM  # (without the applications' paragraph, which depends on the form)
+
+
+def app_form_from(provider, why=""):
+    """Why the form is what it is, for chat.log (which the diagnostic report sends): the setting, or the provider."""
+    if APP_FORM_SET in agent.apps.FORMS:
+        return "OSYR_APP_TOOLS"
+    return f'provider {(provider or {}).get("name", "unknown")}' + (f" ({why})" if why else "")
+
+
+def set_app_form(provider, why="", first=False):
+    """The applications' tools in the form for this provider (agent.apps.form_of): built again, with everything
+    that depends on them (the system prompt's paragraph, the tool list, AGENT), when the form changes. The reason
+    goes to chat.log. Returns True if the form changed."""
+    global FALKEN, APP_FORM, APP_FORM_FROM, APP_TOOLS, APPLICATION_TOOLS, APP_NOTES, OPEN_WORLD, APP_ONE, \
+        APP_GROUPS, APP_STUBS, APP_ABOUT, APPS, APP_SPELL, spelled, tool_names, tools_for, apps_named, APPS_TEXT, SYSTEM
+    form = agent.apps.form_of(APP_FORM_SET, provider)
+    APP_FORM_FROM = app_form_from(provider, why)
+    if not first and form == APP_FORM:
+        return False
+    old = None if first else APPLICATION_TOOLS
+    FALKEN = agent.Applications(APP_FORM_SET, OWN_TOOLS, APP_DESCRIBED, provider=provider)
+    APP_FORM = FALKEN.form
+    APP_TOOLS = FALKEN.tools                # tool name -> (application, capability, its text parameter, required, all)
+    APPLICATION_TOOLS = FALKEN.definitions  # their definitions, as the model gets them
+    APP_NOTES = FALKEN.notes                # what each application says about itself as a whole
+    OPEN_WORLD = FALKEN.open_world          # tools that read the open world (the browser's pages)
+    APP_ONE, APP_GROUPS, APP_STUBS, APP_ABOUT = FALKEN.one, FALKEN.groups, FALKEN.stubs, FALKEN.about
+    APPS = bool(FALKEN)
+    APP_SPELL = FALKEN.spell
+    spelled, tool_names, tools_for, apps_named = FALKEN.spelled, FALKEN.tool_names, FALKEN.tools_for, FALKEN.apps_named
+    APPS_TEXT = FALKEN.prompt_text()
+    SYSTEM = SYSTEM_BASE + (APPS_TEXT if APPS else "")
+    if old is not None:  # (the chat is running: its tool list and its agent take the new form)
+        TOOLS[1:1 + len(old)] = APPLICATION_TOOLS
+        AGENT.apps, AGENT.system, AGENT.tools = FALKEN, SYSTEM, TOOLS
+        AGENT.plans.clear()  # (decided with the old tools: Agent.tool_plan)
+        dbg("app_form", form=APP_FORM, app_form_from=APP_FORM_FROM)
+    return True
+
+
+set_app_form(starting_provider(), first=True)  # (main() decides again, once it knows the provider used)
 if APP_FORM_SET and APP_FORM_SET not in agent.apps.FORMS:  # (a mistyped value is never taken silently)
     dbg("app_form", error=f"OSYR_APP_TOOLS={APP_FORM_SET[:40]!r} is not one of {', '.join(agent.apps.FORMS)}; "
                           f"{APP_FORM} for the {APP_FORM_FROM}")
-APP_TOOLS = FALKEN.tools                # tool name -> (application, capability, its text parameter, required, all)
-APPLICATION_TOOLS = FALKEN.definitions  # their definitions, as the model gets them
-APP_NOTES = FALKEN.notes                # what each application says about itself as a whole
-OPEN_WORLD = FALKEN.open_world          # tools that read the open world (the browser's pages)
-APP_ONE, APP_GROUPS, APP_STUBS, APP_ABOUT = FALKEN.one, FALKEN.groups, FALKEN.stubs, FALKEN.about
-APPS = bool(FALKEN)
-APP_SPELL = FALKEN.spell
-spelled, tool_names, tools_for, apps_named = FALKEN.spelled, FALKEN.tool_names, FALKEN.tools_for, FALKEN.apps_named
-APPS_TEXT = FALKEN.prompt_text()
-if APPS:
-    SYSTEM += APPS_TEXT
 # A small model asked for a fact of the user's looks at the screen (minutes, on a laptop's CPU):
 # the look's answer says where such a fact is
 LOOK_HINT = ("This is only what is on the screen. For something the user wrote down, search their "
@@ -936,8 +961,8 @@ class Terminal(agent.UI):
         if not STATUS:
             print(f"\n{DIM}[{line}]{RESET}", flush=True)
         t = talking()
-        if t:
-            t.notice(line, lang)
+        if t:  # (said without "/new": a heard command is never run; it stays on the screen, to be typed)
+            t.notice(agent.core.spoken_notice(line, lang), lang)
 
     def reading(self, info):
         WAIT.clear()
@@ -1089,8 +1114,13 @@ class Session(agent.Session):
                 return
         elif not wait_for_server():
             return
+        if set_app_form(p, "switched to it"):
+            # (a conversation's applications were listed or opened in the old form's tools: listed again)
+            self.open_apps.clear()
+            self.listed, self.listed_tools = set(), set()
+            self.memory_block = None
         self.provider, self.ctx, self.tools = p, AGENT.context(p), True
-        dbg("switch", **pinfo(p), n_ctx=self.ctx.n_ctx)
+        dbg("switch", **pinfo(p), n_ctx=self.ctx.n_ctx, app_form=APP_FORM, app_form_from=APP_FORM_FROM)
         self.start_warm()
         where = "this computer" if p["local"] else p["url"]
         print(f'{DIM}[now using {p["name"]}: {p.get("model") or "local model"}, {where}]{RESET}')
@@ -2651,6 +2681,7 @@ def main():
             typewriter(random.choice(QUOTES).upper(), delay=0.05)
             print()
         provider = aiconf.provider()
+        why = ""  # (said only when the chat does not use the active provider)
         if not provider["local"]:
             ok, err = aiconf.reachable(provider)
             if not ok:
@@ -2663,8 +2694,10 @@ def main():
                 print(f'REMOTE AI: {provider["name"]} ({provider["url"]})')
             else:
                 print(f'REMOTE AI {provider["name"]} NOT REACHABLE ({err}). USING LOCAL MODEL.')
+                why = f'{provider["name"]} not reachable'
                 provider = aiconf.provider("local")
         ready = provider["local"] is False or wait_for_server()
+        set_app_form(provider, why)  # (the provider really used: the fallback to the local model gets its form)
     if not ready:
         return 1
     if not cont:

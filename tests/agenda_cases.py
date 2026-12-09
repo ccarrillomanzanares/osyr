@@ -218,6 +218,33 @@ def tools():
         check("the default form with a remote provider is fixed", remote.APP_FORM == "fixed"
               and remote.APP_FORM_FROM == "provider vps" and {"use_agenda", "app_call"} <= first
               and "agenda_add" not in first, (remote.APP_FORM, remote.APP_FORM_FROM, sorted(first)[:8]))
+        # The form follows the provider really used: a remote one not reachable falls back to the local model
+        # (main), and /ai switches (Session.follow_active); both build the tools again and log why
+        local = remote.aiconf.provider("local")
+        changed = remote.set_app_form(local, "vps not reachable")
+        now = {t["function"]["name"] for t in remote.tools_now(True)}
+        with open(remote.LOG) as f:
+            said = [json.loads(line) for line in f if '"app_form"' in line]
+        check("fallback to the local model: named", changed and remote.APP_FORM == "named"
+              and remote.AGENT.apps.form == "named" and "app_call" not in now and "use_agenda" in now
+              and "app_call" not in remote.AGENT.system and remote.SYSTEM == remote.AGENT.system
+              and said and said[-1].get("form") == "named" and "vps not reachable" in said[-1].get("app_form_from", ""),
+              (remote.APP_FORM, sorted(now)[:6], said[-1:]))
+        vps = remote.aiconf.provider("vps")
+        sess = remote.Session(local)
+        sess.listed, sess.open_apps = {"notes"}, {"notes"}
+        was = remote.aiconf.provider, remote.aiconf.reachable
+        remote.aiconf.provider, remote.aiconf.reachable = (lambda *a: vps), (lambda p: (True, None))
+        try:
+            sess.follow_active()
+        finally:
+            remote.aiconf.provider, remote.aiconf.reachable = was
+        now = {t["function"]["name"] for t in remote.tools_now(False)}
+        check("/ai to a remote provider: fixed again", remote.APP_FORM == "fixed" and sess.provider["name"] == "vps"
+              and {"use_agenda", "app_call"} <= now and not sess.listed and not sess.open_apps
+              and remote.APP_FORM_FROM.startswith("provider vps"), (remote.APP_FORM, sorted(now)[:6]))
+        same = remote.set_app_form(vps, "again")
+        check("the same form is not built again", not same and remote.APP_FORM == "fixed", same)
         named = load_chat(OSYR_APP_TOOLS="named")
         check("OSYR_APP_TOOLS=named with a remote provider", named.APP_FORM == "named"
               and "app_call" not in {t["function"]["name"] for t in named.tools_now(False)}, named.APP_FORM)
