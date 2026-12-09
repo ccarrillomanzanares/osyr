@@ -8,6 +8,7 @@ writes the version into build-info and os-release, and that the assistant runs t
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -55,7 +56,7 @@ def main():
     check("shows-commit-and-date", d["commit"] == "a" * 40 and d["built"] == "2026-12-09T10:00:00Z" and not d["dirty"], d)
     check("no-slot-without-a-disk", d["slot"] is None and "none" in r.text, r.text)
     check("no-code-update-no-code-commit", d["code_commit"] is None and "Code updated" not in r.text, r.text)
-    check("model-never-breaks-it", set(d["ai"]) == {"provider", "model", "local"}, d["ai"])
+    check("model-never-breaks-it", set(d["ai"]) == {"provider", "model", "local", "error"}, d["ai"])
     check("text-starts-with-the-version", r.text.splitlines()[0] == "OSYR 0.50.0", r.text)
     os.makedirs(update.STATE, exist_ok=True)
     put(update.CURRENT, "b" * 40 + "\n")
@@ -88,10 +89,43 @@ def main():
     version.sync()
     check("sync-twice-is-the-same", open(OSREL).read() == before)
 
+    # sync raises when it cannot write (and leaves no temporary file); a code update runs it from the new code
+    os.chmod(os.path.join(FAKE, "usr/lib"), 0o500)
+    put(INFO, "COMMIT=x\nVERSION=0.1.0\n")
+    os.chmod(os.path.join(FAKE, "etc/osyr"), 0o500)
+    try:
+        raised = False
+        try:
+            version.sync()
+        except OSError:
+            raised = True
+        check("sync-raises-when-it-cannot-write", raised or os.geteuid() == 0)
+        check("sync-leaves-no-temporary-file", not [f for f in os.listdir(os.path.dirname(INFO)) if f.endswith(".osyr-tmp")])
+    finally:
+        os.chmod(os.path.join(FAKE, "etc/osyr"), 0o755)
+        os.chmod(os.path.join(FAKE, "usr/lib"), 0o755)
+    put(INFO, "COMMIT=x\nVERSION=0.1.0\n")
+    code_dir = os.path.join(FAKE, "usr/lib/osyr")
+    os.makedirs(code_dir, exist_ok=True)
+    shutil.rmtree(code_dir)
+    shutil.copytree(os.path.join(SHIPPED, "lib", "osyr"), code_dir, ignore=shutil.ignore_patterns("__pycache__"))
+    check("update-runs-sync-from-the-new-code", update.sync_version() is None and update.read_kv(INFO)["VERSION"] == "0.50.0",
+          open(INFO).read())
+    shutil.rmtree(code_dir)
+    err = update.sync_version()
+    check("update-says-when-sync-fails", err and err.startswith("exit "), err)
+    version.slots.INSTALL_INFO = os.path.join(FAKE, "etc/osyr/install.conf")
+    r0 = version.show(None)
+    check("not-installed-is-not-a-fault", r0.data["slot_error"] is None, r0.data)
+    put(version.slots.INSTALL_INFO, "DISK_ID=0x11223344\n")
+    r = version.show(None)
+    check("slot-fault-is-shown", r.data["slot_error"] and r.data["slot_error"] in r.text, r.data)
+    os.unlink(version.slots.INSTALL_INFO)
+
     # the command through the real parser, with --json
     p = run("version", "--json")
     j = json.loads(p.stdout or "{}")
-    check("json-output", p.returncode == 0 and j.get("ok") and j["data"]["version"] == "0.50.0"
+    check("json-output", p.returncode == 0 and j.get("ok") and j["data"].get("version") == "0.50.0"
           and {"version", "commit", "built", "slot", "code_commit", "ai"} <= set(j["data"]), p.stdout + p.stderr)
     check("valid-command", cli.validate(["version"]) is None)
 
@@ -110,9 +144,6 @@ def main():
                            capture_output=True, text=True)
         page = open(os.path.join(ROOT, "web", "changelog.html"), encoding="utf-8").read()
         want = re.search(r"<h2>v(\d+\.\d+\.\d+) ", page).group(1)
-        tag = subprocess.run(["git", "-C", ROOT, "tag", "--points-at", "HEAD", "-l", "v*"], capture_output=True, text=True).stdout.split()
-        if tag:
-            want = sorted(tag)[-1].lstrip("v")
         bi = update.read_kv(os.path.join(t, "etc/osyr/build-info"))
         rel = update.read_kv(os.path.join(t, "etc/os-release"))
         check("post-build-build-info", p.returncode == 0 and bi.get("VERSION") == want and "COMMIT" in bi, p.stdout + p.stderr)
@@ -129,4 +160,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code_ = main()
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    sys.exit(code_)

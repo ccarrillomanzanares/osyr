@@ -4,7 +4,7 @@
 ## v0.50.0 — 2026-12-09
 ### changes
 - New command `osyr version` (and `--json`): which OSYR this is, with its commit, the build date, the system slot (A or B), the commit of the last code update if there was one, and the AI model in use. The assistant runs it without asking and always uses it to tell the version: asked "osyr version", it once answered "3.1", which it had made up.
-- The system knows its OSYR version: `/etc/osyr/build-info` has `VERSION=`, and `/etc/os-release` says `NAME=OSYR`, `VERSION_ID` and `PRETTY_NAME="OSYR 0.50.0"` (it said Buildroot's version, 2026.08.1; that one is now `BUILDROOT_VERSION`). A code update (`osyr update code apply`) and its undo write them again.
+- The system knows its OSYR version: `/etc/osyr/build-info` has `VERSION=`, and `/etc/os-release` says `NAME=OSYR`, `VERSION_ID` and `PRETTY_NAME="OSYR 0.50.0"` (it said Buildroot's version, 2026.08.1; that one is now `BUILDROOT_VERSION`). A code update (`osyr update code apply`) and its undo write them again, and so does every start of the computer, so systems updated by code only catch up too.
 
 ## v0.49.0 — 2026-12-09
 ### changes
