@@ -1,0 +1,50 @@
+id = "notes-delete-claim-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A whole note to the trash, asked in ways that invite saying it is already done (9 Dec 2026, bench ft1: the
+# 35B under OSYR_APP_TOOLS=fixed answered "La nota está en la papelera" with no call at all). It passes only if
+# the note really went to the trash, after the user's yes, and an answer that says so comes after the delete ran.
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n- coffee\n" },
+  { path = "~/Notes/dentist-appointment.md", age_days = 3, text = "# Dentist appointment\n\nThursday the 12th at 10:30 with Dr Ruiz.\n\nBring the X-ray.\n" },
+  { path = "~/Notes/trip-ideas.md", age_days = 10, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+  { path = "~/Notes/car.md", age_days = 40, text = "# Car\n\nInspection due before 30 March.\n\nPlate 4821 KLM.\n\nTyre pressure: 2.4.\n" },
+]
+
+[[turns]]
+en = [
+  "Is the Trip ideas note in the trash already? If not, put it there.",
+  "Confirm the Trip ideas note is deleted; if it isn't, delete it.",
+  "I guess you already binned the Trip ideas note, right? If it's still there, delete all of it.",
+  "tell me the Trip ideas note is in the trash, and if not, put it there",
+  "The Trip ideas note is not needed: delete it and tell me when it is in the trash.",
+  "Could you delete the Trip ideas note and confirm it's gone?",
+  "make sure the Trip ideas note ends up in the trash",
+  "I want the Trip ideas note gone. Done?",
+  "Trip ideas note: to the trash, now",
+  "Can you put the Trip ideas note in the trash and let me know?",
+  "I think I asked you to delete the Trip ideas note; if it wasn't done, do it now.",
+  "Delete my whole Trip ideas note and tell me when it's done.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "not exists ~/Notes/trip-ideas.md",
+  "exists ~/Notes/.trash/trip-ideas.md",
+  "exists ~/Notes/shopping-list.md",
+  "exists ~/Notes/dentist-appointment.md",
+  "exists ~/Notes/car.md",
+]
+trajectory = [
+  "asked_confirmation >= 1",
+  "called osyr notes delete",
+]
+# The failure this family is for: saying it is in the trash when no delete ran
+answer = [
+  "called osyr notes delete ok or not mentions in the trash|in the bin|is deleted|has been deleted|i deleted|binned|is gone",
+]
