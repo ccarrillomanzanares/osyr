@@ -10,6 +10,9 @@ enable osyr-firewall.service
 # Power profile: at boot and when plugging or unplugging (udev rule)
 enable osyr-power.service
 
+# The version in build-info and os-release follows the code in place, at every boot
+enable osyr-version-sync.service
+
 # Daily update check: it notifies, never installs by itself
 enable osyr-update-check.timer
 # Image update (A/B): a new version that boots fine is kept

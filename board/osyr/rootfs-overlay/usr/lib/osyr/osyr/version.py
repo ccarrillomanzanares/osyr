@@ -5,8 +5,10 @@ image when it is built (post-build.sh: VERSION in /etc/osyr/build-info and in /e
 update writes it again (sync(), from the list of changes the update brings). Shown: the version, the
 commit and date of the build, the A/B slot, the code commit if a code update was applied, and the AI model.
 """
+import argparse
 import os
 import re
+import sys
 
 from . import ai, doc, slots, update as code
 from .result import Result
@@ -59,7 +61,7 @@ def _rewrite(path, changes):
 
 def sync():
     """build-info and os-release say the version of the code in place (after a code update or its rollback, and at
-    every boot, osyr-power.service). Raises OSError when a file cannot be read or written; None if no version is known."""
+    every boot, osyr-version-sync.service: 'osyr version --sync'). Raises OSError when a file cannot be read or written; None if no version is known."""
     v = newest()
     if not v:
         return None
@@ -118,6 +120,26 @@ def show(args):
     return Result(True, "OK", data, text="\n".join(lines))
 
 
+def sync_command(args):
+    """'osyr version --sync' (osyr-version-sync.service, at every boot, as root): sync(), never an exception. Its own
+    unit since 9 Dec 2026 (it was an ExecStartPost of osyr-power.service: skipped when the power profile failed, and
+    a traceback failed the power unit). A failure is a result with its reason and, under systemd, a warning line in
+    the journal (root writes no tools.log: trace.py), which the problem report collects (journal-errors.txt)."""
+    try:
+        v = sync()
+    except Exception as e:  # noqa: BLE001 (the boot goes on; the reason is said)
+        error = f"{type(e).__name__}: {e}"[:300]
+        if os.environ.get("INVOCATION_ID"):  # (run by systemd: '<4>' is the journal's warning priority)
+            print(f"<4>osyr version --sync failed: {error}", file=sys.stderr, flush=True)
+        return Result(False, "SYNC_FAILED", {"error": error}, "build-info and os-release were not updated.")
+    return Result(True, "OK", {"version": v}, text=f"OSYR {v}" if v else "OSYR: the version is not known.")
+
+
+def run(args):
+    return sync_command(args) if getattr(args, "sync", False) else show(args)
+
+
 def register(sub):
     p = sub.add_parser("version", help="which OSYR this is: version, commit, build date, slot, AI model")
-    p.set_defaults(func=show)
+    p.add_argument("--sync", action="store_true", help=argparse.SUPPRESS)
+    p.set_defaults(func=run)

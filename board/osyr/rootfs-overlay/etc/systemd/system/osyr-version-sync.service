@@ -1,0 +1,12 @@
+[Unit]
+Description=OSYR version in build-info and os-release follows the code in place
+# Every boot (systems updated by code only). Its own unit: it runs whether or not the power profile was applied,
+# and never fails the boot ('-'): a failure is a warning in the journal, which the problem report collects
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/osyr version --sync
+
+[Install]
+WantedBy=multi-user.target

@@ -4,12 +4,14 @@ Documentation=file:/etc/osyr/power.conf
 # At boot, before the model: so it starts with the profile's threads already
 Before=osyr-llama.service
 After=local-fs.target
+# The version's sync at boot is its own unit (it runs whether or not the profile applies); pulled in from here too, for
+# systems updated by code only, where the preset that enables it was never applied (a plug or unplug runs it again:
+# it writes only when the version differs)
+Wants=osyr-version-sync.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/osyr sys power apply
-# every boot: the version in build-info and os-release follows the code in place (systems updated by code only)
-ExecStartPost=/usr/bin/python3 -I -c "import sys; sys.path.insert(0, '/usr/lib/osyr'); from osyr import version; version.sync()"
 
 [Install]
 WantedBy=multi-user.target

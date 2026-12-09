@@ -101,6 +101,18 @@ def main():
             raised = True
         check("sync-raises-when-it-cannot-write", raised or os.geteuid() == 0)
         check("sync-leaves-no-temporary-file", not [f for f in os.listdir(os.path.dirname(INFO)) if f.endswith(".osyr-tmp")])
+        # at boot (osyr-version-sync.service: 'osyr version --sync') a failure is a result, never a traceback, and
+        # under systemd a warning line in the journal
+        import contextlib
+        import io
+        os.environ["INVOCATION_ID"] = "test"
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as err_out:
+                r = version.sync_command(None)
+        finally:
+            os.environ.pop("INVOCATION_ID", None)
+        check("boot-sync-failure-is-a-result", os.geteuid() == 0 or (not r.ok and r.code == "SYNC_FAILED"
+              and "PermissionError" in r.data["error"] and err_out.getvalue().startswith("<4>")), (r.code, err_out.getvalue()))
     finally:
         os.chmod(os.path.join(FAKE, "etc/osyr"), 0o755)
         os.chmod(os.path.join(FAKE, "usr/lib"), 0o755)
@@ -122,6 +134,16 @@ def main():
     check("slot-fault-is-shown", r.data["slot_error"] and r.data["slot_error"] in r.text, r.data)
     os.unlink(version.slots.INSTALL_INFO)
 
+    # the boot's sync: its own unit (not after the power profile), whose failure never fails it, enabled by the preset
+    etc = os.path.join(SHIPPED, "..", "etc", "systemd")
+    unit = open(os.path.join(etc, "system", "osyr-version-sync.service")).read()
+    power = open(os.path.join(etc, "system", "osyr-power.service")).read()
+    check("boot-sync-own-unit", "ExecStart=-/usr/bin/osyr version --sync" in unit and "ExecStartPost" not in power
+          and "version.sync" not in power and "Wants=osyr-version-sync.service" in power
+          and "enable osyr-version-sync.service" in open(os.path.join(etc, "system-preset", "10-osyr.preset")).read())
+    p = run("version", "--sync", "--json")
+    j = json.loads(p.stdout or "{}")
+    check("sync-command", p.returncode == 0 and j.get("ok") and j["data"].get("version") == "0.50.0", p.stdout + p.stderr)
     # the command through the real parser, with --json
     p = run("version", "--json")
     j = json.loads(p.stdout or "{}")

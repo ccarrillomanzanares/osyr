@@ -243,13 +243,14 @@ def admin(tmp):
         json.dump(scenario, f)
     d = tempfile.mkdtemp(dir=tmp)
     script = """
-        mkdir -p /etc/cups; echo 'Lisen localhost:631' > /etc/cups/cupsd.conf
+        mkdir -p /etc/cups /etc/systemd/system; echo 'Lisen localhost:631' > /etc/cups/cupsd.conf
+        printf '[Service]\nType=notify\nExecStart=/usr/sbin/cupsd -l\n' > /etc/systemd/system/cups.service
         echo "failed: $(systemctl --failed | grep -c cups.service)"; systemctl is-active cups; systemctl is-active sshd
         journalctl -u cups -p err -n 5 --no-pager | grep -c Lisen
         systemctl restart cups 2>&1 | grep -c 'Failed to restart cups.service: Access denied'
         sudo -n true 2>&1 | grep -c 'password is required'
         sudo() { OSYR_DOUBLE_ROOT=1 "$@"; }        # as after typing the password (tried apart, on a terminal)
-        sudo systemctl restart cups 2>&1 | grep -c .; systemctl is-active cups       # a simple service: nothing said
+        sudo systemctl restart cups 2>&1 | grep -c .; systemctl is-active cups       # waited for: "Job for ..."
         sed -i 's/Lisen/Listen/' /etc/cups/cupsd.conf; sudo systemctl restart cups; echo "restart rc=$?"; systemctl is-active cups
         journalctl -u cups -n 1 | grep -c 'Started CUPS'
         sudo systemctl stop sshd; systemctl is-active sshd; systemctl status nothere 2>&1 | grep -c 'could not be found'
@@ -301,11 +302,9 @@ def admin(tmp):
                         "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "sh", "-c", script],
                        capture_output=True, text=True, timeout=120, env=dict(os.environ, OSYR_SANDBOX_LIMITS="0"))
     lines = p.stdout.strip().splitlines()
-    # the restart of a failing cups says nothing if cups is a simple service, and 2 lines ("Job for ...")
-    # if the image ships a cups.service that systemd waits for (Type=notify, since the 9 Dec image)
-    unit = f"{ROOT}/build/output/target/usr/lib/systemd/system/cups.service"
-    waited = os.path.exists(unit) and re.search(r"^Type=(notify|forking|oneshot|dbus)", open(unit).read(), re.M | re.I)
-    want = ["failed: 1", "failed", "active", "1", "1", "1", "2" if waited else "0", "failed", "restart rc=0", "active", "1", "inactive", "1"]
+    # the restart of a failing cups says 2 lines ("Job for ...") for a cups.service that systemd waits for: the
+    # script writes its own (Type=notify, as the image ships since 9 Dec), whatever the build tree holds
+    want = ["failed: 1", "failed", "active", "1", "1", "1", "2", "failed", "restart rc=0", "active", "1", "inactive", "1"]
     check("admin-services", lines[:len(want)] == want, p.stdout + p.stderr)
     rest = lines[len(want):]
     check("admin-disk", len(rest) >= 4 and "18G" in rest[0] and "90%" in rest[0] and rest[1] == "6.0G"
