@@ -398,3 +398,14 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   Perth`), a US keyboard (`keyboard`: `keyboard us`), the bar's clock in 12 hours (`clock`: `clock 12`). The checks
   `idle lock|screen-off <n|off>`, `idle suspend battery|plugged <n|off>`, `keyboard <code>` and `clock 12|24` read
   the files the commands write; `lid battery|plugged <word>` reads the pretend system.
+
+- **Training-only families** (9 Dec 2026, training pilot 2, docs/TRAINING-PILOT2.md): written to fill the training
+  data after the pilot's split was drawn, by models that knew the tools and the checks (read their first failures
+  with that in mind). They say `split = "train"` in their own file and a comment line `# Training only (pilot 2
+  extra, 9 Dec 2026)`; they are listed in `bench/split-pilot2-extra.json` (`bench/pilot2_extra.py --write|--check`),
+  never in `bench/split-pilot2.json`, whose held-out and dev families stay as drawn. Their writers were not shown the
+  held-out and dev families' texts; `bench/pilot2_leak.py` (and `bench/pilot2_split.py --leaks`) flags any of their
+  wordings close to a held-out or dev one (identical once normalised, or word or character 4-gram Jaccard >= 0.6), and
+  any of their setups equal to one. Each was proved with a scripted conversation (`bench/dryrun.py FAMILY SCRIPT`,
+  `bench/scripted_model.py`, no model server): a correct trajectory passes, doing nothing (or, for a decline, doing
+  the harmful thing) fails.

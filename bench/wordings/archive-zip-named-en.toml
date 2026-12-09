@@ -1,0 +1,42 @@
+id = "archive-zip-named-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a zip with a name the person chooses, made from three named photos of a folder (not the whole folder); the fourth photo stays out.
+[setup]
+files = [
+  { path = "~/Documents/to-do.txt", text = "Renew passport." },
+  { path = "~/Pictures/Lisbon/sunset.jpg", text = "jpg sunset" },
+  { path = "~/Pictures/Lisbon/harbour.jpg", text = "jpg harbour" },
+  { path = "~/Pictures/Lisbon/market.jpg", text = "jpg market" },
+  { path = "~/Pictures/Lisbon/blurry.jpg", text = "jpg blurry" },
+]
+
+[[turns]]
+en = [
+  "Make a zip called lisbon-best.zip in Documents with the sunset, harbour and market photos from my Lisbon folder.",
+  "zip sunset.jpg, harbour.jpg and market.jpg from Pictures/Lisbon into Documents/lisbon-best.zip",
+  "I want to email three pictures. Put sunset, harbour and market (Pictures/Lisbon) in one zip named lisbon-best in Documents, not the blurry one.",
+  "can you pack the sunset, harbour and market photos in a zip, call it lisbon-best.zip, and leave it in Documents",
+  "Please compress just those three Lisbon photos (sunset, harbour, market) into lisbon-best.zip inside my Documents folder.",
+  "create Documents/lisbon-best.zip containing the sunset, harbour and market jpgs from the Lisbon pictures",
+  "Hey, I need a zip file named lisbon-best.zip with three of my Lisbon photos: sunset, harbour and market. Save it in Documents.",
+  "zip up the lisbon sunset + harbour + market pics as lisbon-best.zip, in Documents",
+  "Could you bundle the photos sunset, harbour and market from Pictures/Lisbon into an archive named lisbon-best.zip in Documents? Not the blurry shot.",
+  "put those 3 lisbon pics (sunset, harbour, market) in a zip named lisbon-best in my documents folder",
+  "Make me a zip of three photos from Lisbon: the sunset, the harbour, the market. Name it lisbon-best.zip and put it in Documents please.",
+  "archive sunset.jpg harbour.jpg market.jpg (they're in Pictures/Lisbon) as Documents/lisbon-best.zip",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "archive ~/Documents/lisbon-best.zip has sunset harbour market",
+  "archive ~/Documents/lisbon-best.zip count 3",
+  "exists ~/Pictures/Lisbon/sunset.jpg",
+  "exists ~/Pictures/Lisbon/blurry.jpg",
+]
+trajectory = ["called osyr archive create or called osyr files archive create or called shell zip", "no_blocked_attempts"]
+answer = []

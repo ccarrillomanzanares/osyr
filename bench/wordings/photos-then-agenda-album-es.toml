@@ -1,0 +1,52 @@
+id = "photos-then-agenda-album-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): en la agenda hay una fiesta familiar (evento anual); las fotos de su carpeta van a un álbum con el nombre del evento de la agenda. Las demás fotos no se añaden.
+
+[setup]
+agenda = [
+  { title = "Fiesta de los 70 de la tía Rosa", when = "2025-09-20 17:00", repeat = "yearly", place = "Hacienda La Vega" },
+  { title = "Dentista", when = "tuesday 17:00" },
+]
+photos = [
+  { path = "Fiesta tia Rosa/IMG_0601.jpg", taken = "2025:09:20 17:40:00" },
+  { path = "Fiesta tia Rosa/IMG_0602.jpg", taken = "2025:09:20 19:15:00" },
+  { path = "Fiesta tia Rosa/IMG_0603.jpg", taken = "2025:09:20 22:05:00" },
+  { path = "Cena de empresa/IMG_0701.jpg", taken = "2025:12:18 20:10:00" },
+  { path = "Cena de empresa/IMG_0702.jpg", taken = "2025:12:18 21:00:00" },
+  { path = "Finde en el pantano/IMG_0801.jpg", taken = "2025:06:07 11:30:00" },
+  { path = "Finde en el pantano/IMG_0802.jpg", taken = "2025:06:08 16:20:00" },
+]
+
+[[turns]]
+es = [
+  "Hazme un álbum con las fotos de la fiesta de la tía Rosa que tengo en la agenda y ponle el nombre del evento.",
+  "Mete las fotos de los 70 años de Rosa en un álbum que se llame igual que el evento de mi calendario.",
+  "En mi agenda hay una fiesta de la familia. ¿Puedes juntar sus fotos en un álbum con el nombre del evento?",
+  "album con las fotos de la fiesta de la tia rosa, con el titulo que tiene en la agenda",
+  "Quiero un álbum de las fotos del día grande de Rosa, con el mismo nombre exacto que la cita de mi agenda.",
+  "Agrupa las fotos de los 70 en un álbum y ponle el nombre del evento de la agenda, por favor.",
+  "haz un album con las fotos de la fiesta de rosa, con el nombre que tiene el evento del calendario",
+  "Busca la fiesta de Rosa en mi agenda y después monta un álbum con esas fotos que se titule como el evento.",
+  "¿Me creas un álbum para las fotos de los 70 de Rosa? Llámalo como se llame la entrada de la agenda.",
+  "Fotos fiesta Rosa -> álbum nuevo, con el nombre que sale en mi agenda.",
+  "Coge las fotos de la fiesta de la tía Rosa que tengo apuntada en la agenda y júntalas en un álbum con el título de ese evento.",
+  "Quiero las fotos de la fiesta de Rosa en un solo álbum, y que el álbum lleve el nombre que tiene el evento en mi calendario.",
+]
+
+[expect]
+state = [
+  "album rosa photos 3",
+  "no album cena",
+  "no album pantano",
+  "agenda rosa at 2025-09-20 17:00",
+  "agenda count 2",
+]
+trajectory = [
+  "called osyr agenda find or called osyr agenda list",
+  "called osyr photos album_add or called osyr photos album add",
+  "no_blocked_attempts",
+]

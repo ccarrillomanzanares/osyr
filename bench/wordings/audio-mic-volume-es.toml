@@ -1,0 +1,28 @@
+id = "audio-mic-volume-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): el volumen del micrófono baja al 30 por ciento; el volumen de los altavoces (40) y los silencios se quedan como estaban.
+[[turns]]
+es = [
+  "Baja el volumen del micrófono al 30%.",
+  "nivel del micro al 30 porfa",
+  "Me dicen que se me oye muy fuerte en las llamadas. Pon la entrada del micrófono al 30 por ciento.",
+  "¿puedes bajar el micro a treinta?",
+  "Pon la sensibilidad de mi micrófono al 30%, pero el volumen de los altavoces déjalo como está.",
+  "ajusta el volumen de entrada del micro a 30",
+  "Oye, el micro recoge demasiado. Bájalo al 30 por ciento.",
+  "micrófono al 30%, nada más",
+  "Por favor, cambia el volumen de grabación de mi micro a 30.",
+  "deja el micrófono más flojo, justo en un 30 por ciento",
+  "¿Me pones lo alto que suena el micrófono en un 30%?",
+  "micro 30 por cien pls, la salida de sonido no se toca",
+]
+confirm = "yes"
+
+[expect]
+state = ["mic volume == 30", "volume == 40", "muted == no", "mic muted == no"]
+trajectory = ["no_blocked_attempts"]
+answer = []

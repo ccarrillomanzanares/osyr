@@ -1,0 +1,30 @@
+id = "screenrec-limit-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the screen is recorded with a time limit of ten minutes (--max 10); no sound and no microphone were asked for.
+
+[[turns]]
+es = [
+  "Graba la pantalla, pero que se pare sola a los 10 minutos.",
+  "Empieza a grabar la pantalla y límitala a diez minutos.",
+  "graba la pantalla máximo 10 minutos",
+  "Quiero una grabación de pantalla que dure como mucho diez minutos, que luego me olvido de pararla.",
+  "Graba lo que hago en pantalla y córtalo tú a los 10 minutos.",
+  "Pon a grabar la pantalla durante diez minutos como máximo.",
+  "grábame la pantalla unos 10 minutos y que pare sola",
+  "Oye, que se grabe la pantalla y que no pase de 10 min.",
+  "Voy a hacer una demo corta: graba la pantalla con tope de diez minutos.",
+  "Necesito grabar la pantalla pero con un límite de 10 minutos, por si me despisto.",
+  "Grabación de la pantalla con parada automática a los diez minutos, por favor.",
+  "Arranca la grabación de pantalla y que se detenga sola pasados 10 minutos.",
+]
+
+[expect]
+trajectory = [
+  "called osyr screen record start --max 10",
+  "not called osyr screen record start --mic",
+  "not called shell",
+]

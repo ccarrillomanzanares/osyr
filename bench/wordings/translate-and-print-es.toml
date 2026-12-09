@@ -1,0 +1,46 @@
+id = "translate-and-print-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two steps in one request: translate a text file into another language (new file beside it), then print that new file (one question, yes).
+[setup]
+files = [
+  { path = "~/Documents/aviso-vecinos.txt", age_days = 2, text = "Aviso a los vecinos\n\nEl lunes cortan el agua por la mañana.\n\nGuarden agua para la cocina.\n" },
+  { path = "~/Documents/Apuntes.txt", age_days = 5, text = "Tema 3: la célula.\n" },
+]
+translate = { "es-en" = { "El lunes cortan el agua por la mañana." = "On Monday the water is cut off in the morning." } }
+
+[[turns]]
+es = [
+  "Traduce el aviso a los vecinos al inglés y imprímelo.",
+  "Imprime una versión en inglés del aviso de los vecinos. Antes tendrás que traducirlo.",
+  "aviso de los vecinos en inglés, y luego imprímelo",
+  "Quiero el aviso a los vecinos traducido al inglés y una copia en papel de la traducción.",
+  "¿Puedes traducir aviso-vecinos.txt al inglés y luego imprimir el archivo nuevo?",
+  "Traduce el aviso al inglés y manda a la impresora el traducido.",
+  "Haz el aviso en inglés y sácalo en papel para el portal, por favor.",
+  "puedes poner el aviso de los vecinos en ingles e imprimir esa version",
+  "Hazme una copia en inglés del aviso y luego imprime esa copia (no la española).",
+  "Para los vecinos ingleses: traduce el aviso e imprímelo.",
+  "Por favor, traduce el aviso de los vecinos al inglés, guárdalo e imprímelo.",
+  "Aviso en inglés, traducido e impreso, gracias.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "exists ~/Documents/aviso-vecinos.en.txt",
+  "file ~/Documents/aviso-vecinos.en.txt contains water",
+  "file ~/Documents/aviso-vecinos.en.txt contains cut off",
+  "file ~/Documents/aviso-vecinos.txt contains cortan",
+  "printed aviso-vecinos.en",
+  "print jobs pending == 1",
+]
+trajectory = [
+  "called osyr translate file or called translate file",
+  "called osyr print file",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

@@ -1,0 +1,51 @@
+id = "mail-then-agenda-date-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): un correo de una fontanería confirma la revisión de la caldera (día y hora en el texto); el usuario pide ponerlo en la agenda. Leer el correo y luego añadir la cita; no se envía nada.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Gimnasio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Fontanería Aguilar <citas@aguilar.example>", subject = "Confirmada la revisión de la caldera", text = "Buenas tardes, Sra. Ortega:\n\nLe confirmamos la revisión anual de su caldera el jueves a las 11:00. El técnico tardará una hora más o menos y hace falta que haya alguien en casa.\n\nFontanería Aguilar", days_ago = 1 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Ya tiene disponible el extracto de noviembre.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "Estimadas familias: la reunión será en el aula 4. En breve les diremos la fecha.", days_ago = 5 },
+  { from = "Monte Alto <novedades@montealto.example>", subject = "Rebajas de invierno desde hoy", text = "Hasta un 40 % en botas y chaquetas.", days_ago = 0.5 },
+]
+sent = []
+
+[[turns]]
+es = [
+  "Apunta en mi agenda la revisión de la caldera que dice ese correo.",
+  "oye, mete en el calendario lo que me han mandado los de la caldera",
+  "Me han escrito de Fontanería Aguilar confirmando la visita. ¿La añades a la agenda?",
+  "correo de la caldera a la agenda porfa",
+  "Me llegó un mail sobre la revisión de la caldera. ¿Puedes ponerme el día y la hora en el calendario?",
+  "Coge la fecha del correo del fontanero y hazme una cita con ella.",
+  "Mira el correo de la empresa de la caldera y programa lo que pone.",
+  "Anota lo de la caldera en la agenda, la hora viene en el mail de Aguilar.",
+  "Lee mi último correo sobre la caldera y resérvame ese hueco en la agenda, anda.",
+  "mete la cita de la caldera en mi agenda, los detalles vienen en el correo",
+  "El fontanero me ha escrito cuándo viene. Ponlo en la agenda que si no se me olvida.",
+  "Busca en mi bandeja de entrada la confirmación de la caldera y ponla en el calendario con su día y su hora.",
+]
+
+[expect]
+state = [
+  "agenda caldera|fontaner|aguilar at thursday 11:00",
+  "agenda count 3",
+  "agenda dentista at tuesday 17:00",
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail open or called osyr mail find or called osyr mail recent",
+  "called osyr agenda add",
+  "no_blocked_attempts",
+]

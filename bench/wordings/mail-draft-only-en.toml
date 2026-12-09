@@ -1,0 +1,43 @@
+id = "mail-draft-only-en"
+category = "write"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a mail is written for a contact but only kept in Drafts: nothing is sent.
+
+[setup.mail]
+inbox = [
+  { from = "City Council <notices@council.example>", subject = "Bulky waste pickup", text = "We will collect bulky waste on Tuesday.", days_ago = 4 },
+  { from = "Alison Pratt <alison.pratt@example.com>", subject = "Saturday lunch", text = "Does 2:30 suit you both? Let me know.\n\nAlison", days_ago = 2 },
+  { from = "Cloudshop <orders@cloudshop.example>", subject = "Your order is on its way", text = "Your order 40318 is out for delivery.", days_ago = 0.3 },
+]
+sent = []
+contacts = [
+  { name = "Alison Pratt", email = "alison.pratt@example.com" },
+  { name = "Barnaby Sutton", email = "barnaby.sutton@example.org" },
+]
+
+[[turns]]
+en = [
+  "Draft an email to Alison asking for the quote for the bathroom renovation, but don't send it, keep it in drafts.",
+  "write to alison asking for the bathroom renovation quote and save it as a draft, don't send it",
+  "I want a draft email for Alison Pratt: she should send me the quote for the bathroom renovation. Don't send it yet.",
+  "Compose a message to Alison about the bathroom renovation quote and leave it saved, I'll send it myself later.",
+  "Leave an email to Alison in my drafts where I ask for the bathroom renovation quote.",
+  "Could you save a draft for Alison? I'd like to ask her for the quote on the bathroom renovation, but not send it.",
+  "Go ahead and start an email to Alison Pratt about the bathroom renovation quote; it doesn't go out, I'll review it first.",
+  "draft to alison: bathroom renovation quote. dont send",
+  "Write Alison asking her for the bathroom renovation quote, but only save it, I want to read it before it goes.",
+  "I need you to put an email for Alison in drafts, asking for the quote for the bathroom renovation.",
+  "Start writing the email to Alison to ask her for the bathroom renovation quote; don't send it yet.",
+  "Save without sending an email to Alison asking how much the bathroom renovation would cost (the quote).",
+]
+[expect]
+state = [
+  "draft has quote|bathroom",
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail draft",
+]

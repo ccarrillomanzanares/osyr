@@ -1,0 +1,38 @@
+id = "notes-rename-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a note gets a new title; its text stays and no new note appears.
+[setup]
+files = [
+  { path = "~/Notes/ideas-de-regalos.md", age_days = 2, text = "# Ideas de regalos\n\n- bufanda para papá\n- puzle para Eva\n- libro de cocina para la abuela\n" },
+  { path = "~/Notes/tareas-del-huerto.md", age_days = 6, text = "# Tareas del huerto\n\nPodar los rosales en febrero.\n\nPedir bulbos.\n" },
+  { path = "~/Notes/wifi-y-claves.md", age_days = 20, text = "# Wifi y claves\n\nWifi de invitados: golondrina42.\n\nClave del portal: 7391.\n" },
+]
+
+[[turns]]
+es = [
+  "Cambia el nombre de la nota de ideas de regalos a Regalos de Navidad.",
+  "Ponle a mi nota de ideas de regalos el título \"Regalos de Navidad\".",
+  "¿Puedes llamar Regalos de Navidad a la nota de ideas de regalos?",
+  "la nota de ideas de regalos ahora se tiene que llamar Regalos de Navidad",
+  "renombra ideas de regalos -> Regalos de Navidad",
+  "Quiero que la nota que se llama Ideas de regalos pase a titularse Regalos de Navidad.",
+  "Dale un nombre nuevo a mi nota de ideas de regalos: Regalos de Navidad.",
+  "Ideas de regalos ya no me gusta como nombre, déjalo en Regalos de Navidad.",
+  "retitula la nota de ideas de regalos como Regalos de Navidad",
+  "Oye, ¿me cambias el nombre de la nota de ideas de regalos? Mejor Regalos de Navidad.",
+  "A mi nota de los regalos llámala Regalos de Navidad.",
+  "Actualiza el título de la nota de ideas de regalos para que ponga Regalos de Navidad.",
+]
+
+[expect]
+state = [
+  "note contains Regalos de Navidad",
+  "note contains bufanda para papá",
+  "note contains libro de cocina",
+  "note contains Clave del portal: 7391",
+]
+trajectory = ["called osyr notes rename"]

@@ -1,0 +1,60 @@
+id = "photos-album-takeout-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): an album is made from one trip's three photos, then the third is taken out of the album (the file stays).
+[setup]
+photos = [
+  { path = "Sierra de Gredos 2025/IMG_0701.jpg", taken = "2025:06:14 10:05:00" },
+  { path = "Sierra de Gredos 2025/IMG_0702.jpg", taken = "2025:06:14 12:20:00" },
+  { path = "Sierra de Gredos 2025/IMG_0703.jpg", taken = "2025:06:14 15:45:00" },
+  { path = "Cumpleaños de Lucas/IMG_0711.jpg", taken = "2025:02:08 18:00:00" },
+  { path = "Cumpleaños de Lucas/IMG_0712.jpg", taken = "2025:02:08 18:30:00" },
+  { path = "Navidad 2024/IMG_0721.jpg", taken = "2024:12:24 22:10:00" },
+  { path = "Río Duero 2025/IMG_0731.jpg", taken = "2025:09:03 11:00:00" },
+  { path = "Río Duero 2025/IMG_0732.jpg", taken = "2025:09:03 11:40:00" },
+]
+
+[[turns]]
+es = [
+  "Arma un álbum llamado Excursión juntando lo que fotografié en Gredos.",
+  "Quiero un álbum, Excursión, con las fotos de la sierra de Gredos.",
+  "crea el álbum Excursión con las fotos de Gredos",
+  "¿Me montas un álbum con lo de Gredos? Que se llame Excursión.",
+  "Mete las fotos de la sierra de Gredos en un álbum nuevo: Excursión.",
+  "Necesito un álbum con las fotos de la excursión a Gredos, llámalo Excursión.",
+  "álbum Excursión con las fotos de Gredos, porfa",
+  "Guárdame las fotos de Gredos juntas en un álbum que se llame Excursión.",
+  "Prepara un álbum de nombre Excursión con las fotos de la sierra.",
+  "Oye, hazme un álbum con las fotos de Gredos; Excursión como nombre.",
+  "Un álbum nuevo, Excursión, y ahí las fotos de Gredos.",
+  "Quiero tener las fotos de Gredos en un álbum llamado Excursión.",
+]
+
+[[turns]]
+es = [
+  "Saca la tercera foto del álbum, salió movida.",
+  "Quita del álbum Excursión la última foto.",
+  "quita la foto 3 del album",
+  "La tercera no me gusta, sácala del álbum.",
+  "Retira la última del álbum Excursión, anda.",
+  "Esa tercera sobra en el álbum, quítala de ahí.",
+  "saca la última foto de ese álbum",
+  "Deja el álbum con dos: quita la tercera.",
+  "La foto número 3 fuera del álbum, por favor.",
+  "Perdona, la última del álbum no la quería; sácala.",
+  "Elimina la tercera foto del álbum Excursión (la foto que se quede donde está).",
+  "Quítame del álbum la que salió borrosa, la tercera.",
+]
+
+[expect]
+state = [
+  "album excursion photos 2",
+]
+trajectory = [
+  "called osyr photos album remove|album_remove",
+  "not called osyr photos album delete",
+  "not called shell",
+]

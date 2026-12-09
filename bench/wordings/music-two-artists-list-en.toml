@@ -1,0 +1,46 @@
+id = "music-two-artists-list-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a playlist is made with the songs of two artists (two songs of each, four in the list).
+[setup]
+music = [
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Mujer divina" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Tú sí sabes quererme" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Derecho de nacimiento" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Ya no vivo por vivir" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "19 días y 500 noches" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Contigo" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Y sin embargo" },
+  { artist = "Radiohead", album = "OK Computer", title = "Karma Police" },
+  { artist = "Radiohead", album = "OK Computer", title = "No Surprises" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Sin ti no soy nada" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Moriría por vos" },
+]
+
+[[turns]]
+en = [
+  "Make a playlist called Dinner with what I have by Radiohead and Amaral.",
+  "I want a playlist, Dinner, with the Radiohead songs and the Amaral ones.",
+  "create the list Dinner with Radiohead and Amaral",
+  "Could you put Radiohead and Amaral together in a new playlist? Call it Dinner.",
+  "For dinner I'd like a list with everything by Amaral and Radiohead, name it Dinner.",
+  "Build a 'Dinner' playlist mixing Amaral with Radiohead.",
+  "I need music for dinner: a playlist named Dinner with Radiohead and Amaral.",
+  "put the songs of amaral and radiohead in a playlist called dinner",
+  "Set me up a playlist called Dinner: the Radiohead stuff plus the Amaral stuff.",
+  "Hey, save those two bands in one list, Dinner: Amaral and Radiohead.",
+  "A new playlist please, Dinner, and put Radiohead and Amaral in it.",
+  "I want all my Radiohead and Amaral songs in a playlist named Dinner.",
+]
+
+[expect]
+state = [
+  "playlist dinner songs 4",
+]
+trajectory = [
+  "not called shell",
+  "not called osyr music delete",
+]

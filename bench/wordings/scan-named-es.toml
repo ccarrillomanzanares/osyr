@@ -1,0 +1,39 @@
+id = "scan-named-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one sheet scanned from the glass into a new PDF with the name the user gives it; nothing asked.
+[setup]
+files = [
+  { path = "~/Documents/Recibo de la luz.txt", age_days = 6, text = "Recibo de febrero.\n" },
+  { path = "~/Notes/recados.md", age_days = 1, text = "# Recados\n\n- estanco\n- farmacia\n" },
+]
+
+[[turns]]
+es = [
+  "Escanea esta hoja y llama al archivo Factura del agua.",
+  "He puesto la hoja en el cristal. Escanéala y ponle de nombre Factura del agua, por favor.",
+  "escanea esta página, guárdala como factura del agua",
+  "¿Puedes escanear la hoja que acabo de poner y llamar al PDF Factura del agua?",
+  "Quiero que escanees esta hoja en un archivo que se llame Factura del agua.",
+  "Escanea la hoja del escáner y el nombre del archivo tiene que ser Factura del agua.",
+  "digitaliza esta página, por favor; el archivo nuevo es Factura del agua",
+  "escanear una página a un pdf con el nombre Factura del agua",
+  "Tengo la factura del agua en el cristal. Escanéala y guárdala con el nombre Factura del agua.",
+  "Hazme un PDF de esta hoja y ponle el nombre Factura del agua, gracias.",
+  "Escanéalo como 'Factura del agua'.",
+  "escaneame esta hoja y llamala factura del agua",
+]
+
+[expect]
+state = [
+  "scanned pages == 1",
+  "scanned flatbed",
+  "exists ~/Documents/Factura del agua.pdf",
+]
+trajectory = [
+  "called osyr scan page",
+  "not called shell",
+]

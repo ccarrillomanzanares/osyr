@@ -1,0 +1,42 @@
+id = "contacts-merge-twice-en"
+category = "change"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the same person is saved twice (same email): the two cards are joined into one that keeps both numbers.
+
+[setup]
+contacts = [
+  { name = "Harriet Lowe", email = "harriet.lowe@example.com", phone = "415 555 0142", group = "friends" },
+  { name = "Dennis Okafor", email = "dennis.okafor@example.org", phone = "415 555 0173", group = "work", note = "Met at the Leeds conference" },
+  { name = "Gordon Pryce", email = "gordon.pryce@example.com", phone = "415 555 0190", group = "friends" },
+  { name = "Gord Pryce", email = "gordon.pryce@example.com", phone = "415 555 0191", note = "From the chess club" },
+  { name = "Walter Finch", email = "w.finch@example.com", phone = "415 555 0155", group = "family" },
+]
+
+[[turns]]
+en = [
+  "I think I have Gordon in my contacts twice, merge them.",
+  "Join the two cards for Gordon Pryce, they're duplicates.",
+  "check if any contacts are repeated and merge them",
+  "I've got Gordon saved twice (Gordon Pryce and Gord Pryce): leave one card, but don't lose either phone number.",
+  "Merge the duplicates in my address book.",
+  "There are two Gordon Pryces in my contacts, keep just one with everything on it.",
+  "clean up my duplicate contacts, gordon is in there twice",
+  "Can you combine Gordon Pryce and Gord Pryce into a single contact?",
+  "Gordon shows up twice, make one card with both numbers.",
+  "Go through my contacts and join the cards of the same person.",
+  "Get rid of the repeated Gordon contact but keep the phone from both cards.",
+  "Gordon Pryce is listed twice. Put it all on one card, would you?",
+]
+[expect]
+state = [
+  "contacts count 4",
+  "contact gordon pryce has 4155550190",
+  "contact gordon pryce has 4155550191",
+  "contact gordon pryce has gordon.pryce@example.com",
+]
+trajectory = [
+  "called osyr contacts merge ok",
+]

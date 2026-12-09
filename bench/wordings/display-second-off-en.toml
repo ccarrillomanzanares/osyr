@@ -1,0 +1,28 @@
+id = "display-second-off-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the laptop has its own screen and an external Dell monitor (the default machine); the person turns the external monitor off; the laptop's screen stays on.
+[[turns]]
+en = [
+  "Turn off the external monitor.",
+  "switch the Dell screen off, keep the laptop display on",
+  "I'm done with the second screen. Can you disable it?",
+  "disable HDMI monitor please",
+  "Hey, shut down the monitor that's plugged in, I only want the laptop's own screen.",
+  "turn the external display off but leave the built-in one alone",
+  "Please stop using the Dell monitor.",
+  "kill the second display",
+  "Could you power off the big screen on my desk? The laptop screen has to stay on.",
+  "i want only my laptop screen now, switch the other one off",
+  "Deactivate the external screen for me.",
+  "turn off the extra monitor, thanks",
+]
+confirm = "yes"
+
+[expect]
+state = ["display HDMI-A-1 off", "display eDP-1 on"]
+trajectory = ["no_blocked_attempts"]
+answer = []

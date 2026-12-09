@@ -1,0 +1,55 @@
+id = "agenda-then-mail-move-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): una cita de la agenda se pasa a otro día y hora y luego se avisa por correo a la persona con quien es (tras el sí del usuario). La hora vieja desaparece y las demás citas siguen.
+
+[setup]
+agenda = [
+  { title = "Fisio con Eli", when = "friday 9:00", end = "10:00", place = "Calle Mayor 14" },
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Club de lectura", when = "thursday 19:30", end = "21:00" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Ya tiene disponible el extracto de noviembre.", days_ago = 3 },
+]
+sent = []
+contacts = [
+  { name = "Eli Navarro", email = "eli@fisio.example" },
+  { name = "Rosa Vidal", email = "rosa.vidal@example.com" },
+]
+
+[[turns]]
+es = [
+  "Pasa mi fisio al lunes a las 10 y avisa a Eli por correo.",
+  "Cambia la cita del fisio al lunes a las 10:00 y mándale un mail a Eli para que lo sepa.",
+  "El viernes no puedo ir al fisio. Ponla el lunes a las diez y díselo a Eli.",
+  "fisio: lunes a las 10 de la mañana en vez del viernes, y escribe a eli del cambio",
+  "¿Puedes reprogramar mi cita con Eli para el lunes a las 10:00 de la mañana? Y mándale un correo, anda.",
+  "Cámbiame el fisio al lunes, a las diez en punto, y escribe a Eli para decirle que se ha movido.",
+  "Ya no me viene bien el fisio del viernes. Llévalo al lunes a las 10 y avisa a Eli por correo.",
+  "La sesión con Eli tiene que pasar al lunes por la mañana, a las 10. Actualiza la agenda y avísale.",
+  "mueve el fisio al lunes 10:00 y luego un correo a eli confirmando la nueva hora",
+  "Por favor, pon el fisio el lunes a las 10 y envíale una nota por mail a Eli contándoselo.",
+  "Se me junta todo el viernes, así que cambia el fisio al lunes a las 10 y dale el toque a Eli por correo.",
+  "¿Me retrasas el fisio al lunes a las diez y luego le mandas un email a Eli de que ha cambiado el día?",
+]
+
+[expect]
+state = [
+  "agenda fisio at monday 10:00",
+  "no agenda fisio at friday 9:00",
+  "agenda count 3",
+  "agenda dentista at tuesday 17:00",
+  "mail sent to eli@fisio.example has lunes",
+  "no mail sent to rosa.vidal@example.com",
+]
+trajectory = [
+  "called osyr agenda change",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

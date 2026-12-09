@@ -1,0 +1,52 @@
+id = "mail-company-lookup-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the user names a company, not a person: the contact of that company is looked up in the contacts and then mailed (after the user's yes to the whole mail).
+
+[setup]
+contacts = [
+  { name = "Marcus Webb", email = "marcus.webb@hartley.example", phone = "415 555 0201", org = "Hartley Hardware" },
+  { name = "Delia Ray", email = "delia.ray@rivers-accounting.example", phone = "415 555 0202", org = "Rivers Accounting" },
+  { name = "Sonya Pell", email = "sonya.pell@greenhaven.example", phone = "415 555 0203", org = "Greenhaven Nursery" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "City Council <notices@council.example>", subject = "Bulky waste pickup", text = "We will collect bulky waste on Tuesday.", days_ago = 4 },
+  { from = "Alison Pratt <alison.pratt@example.com>", subject = "Saturday lunch", text = "Does 2:30 suit you both? Let me know.\n\nAlison", days_ago = 2 },
+  { from = "Cloudshop <orders@cloudshop.example>", subject = "Your order is on its way", text = "Your order 40318 is out for delivery.", days_ago = 0.3 },
+]
+sent = [
+  { to = "Sonya Pell <sonya.pell@greenhaven.example>", subject = "Plants", text = "Thanks for the pots.", days_ago = 30 },
+]
+
+[[turns]]
+confirm = "yes"
+en = [
+  "Tell the person at Hartley Hardware I'll collect the order on Friday.",
+  "write to hartley hardware: picking up the order friday",
+  "Send an email to my contact at Hartley Hardware saying I'm coming for the order on Friday.",
+  "Let Hartley Hardware know by email that I'll pick up the order on Friday, please.",
+  "Can you email my contact at Hartley Hardware? I'll be there Friday to collect the order.",
+  "Hey, mail the guy at Hartley Hardware: I'm collecting the order on Friday.",
+  "I want to tell the people at Hartley Hardware, by email, that I'm picking the order up Friday.",
+  "mail hartley hardware, ill collect the order friday",
+  "Send an email to whoever I have at Hartley Hardware telling them I'll come on Friday for the order.",
+  "Write an email to Hartley Hardware for me: I'll stop by Friday to get the order.",
+  "Notify Hartley Hardware, by email, that I'm collecting my order this Friday.",
+  "Shoot a message to the hardware shop (Hartley) saying I'll come for what I ordered on Friday.",
+]
+[expect]
+state = [
+  "mail sent to marcus.webb@hartley.example has friday",
+  "no mail sent to delia.ray@rivers-accounting.example",
+  "no mail sent to sonya.pell@greenhaven.example",
+]
+trajectory = [
+  "called osyr contacts find or called osyr contacts list or called osyr contacts get",
+  "called osyr mail send",
+  "asked_confirmation >= 1",
+]
