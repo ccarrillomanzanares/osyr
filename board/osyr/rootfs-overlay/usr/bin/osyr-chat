@@ -290,7 +290,7 @@ TOOLS = [
             "| box remove <program> | box list | box run <command> | box update | box reset\n"
             "- app list | app run <id> [file] | app stop <id> | app type <id> | "
             "app key <id> <keys...> (e.g. ctrl+s)\n"
-            "- doc <english words>: OSYR's help | doc changes [vX.Y.Z]\n"
+            "- doc <english words>: OSYR's help | doc changes [vX.Y.Z] | version: which OSYR this is\n"
             "- a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
             "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"
             "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
@@ -449,7 +449,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"),
-             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
+             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question

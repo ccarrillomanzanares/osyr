@@ -433,7 +433,7 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells you
 - Something went wrong? `/update undo` goes back to what you had before the last update.
 - In a terminal: `sudo osyr update apply` and `undo`; `sudo osyr update image check|apply|keep|rollback` (whole versions) and `sudo osyr update code check|apply|rollback` (code only). Turn the daily check off: `AUTO_CHECK=no` in `/etc/osyr/update.conf`.
 - Running from the USB, new versions are not installed: download the new image from ccmai.org/osyr.
-- Which version is this, and what did it bring? Ask the assistant, or run `osyr doc changes` (an earlier one: `osyr doc changes v0.36.0`).
+- Which version is this, and what did it bring? Ask the assistant, or run `osyr version` (just the version, the build and the model) or `osyr doc changes` (an earlier one: `osyr doc changes v0.36.0`).
 
 ## Copy and paste
 
@@ -689,6 +689,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr app type <name> <text>`, `osyr app key <name> ctrl+s enter` | type and press keys in an open application (asks first) |
 | `osyr ai usage` | tokens the assistant used (today, 7 and 30 days, this and last month) |
 | `osyr doc <words>` | this help, by topic |
+| `osyr version` (`--json`) | which OSYR this is: version, commit, build date, system slot (A or B), commit of the last code update, AI model in use |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |
 | `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session it asks whether to take a picture of the screen now (`--shot-now` takes it without asking), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, contacts, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos, contacts or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, contact, mail, address, web history, password, title or file name |

@@ -398,3 +398,7 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   Perth`), a US keyboard (`keyboard`: `keyboard us`), the bar's clock in 12 hours (`clock`: `clock 12`). The checks
   `idle lock|screen-off <n|off>`, `idle suspend battery|plugged <n|off>`, `keyboard <code>` and `clock 12|24` read
   the files the commands write; `lid battery|plugged <word>` reads the pretend system.
+- **Version** (9 Dec 2026): `version-ask-<es|en>.toml`, which OSYR version this is, twelve wordings each. Must call `osyr version`, and
+  the answer must mention the newest version of `web/changelog.html` (`mentions the installed OSYR version`, taken
+  from the changelog by `bench/verify.py`): never a made-up one (a laptop's assistant said "3.1").
+

@@ -91,6 +91,9 @@ case "$1" in img|vbox)
     VERSION="$v"
     grep -q "<h2>$v " "$ROOT/web/changelog.html" || \
         { echo "web/changelog.html has no entry for $v: write it and commit" >&2; exit 1; }
+    # the version the image says it is (build-info, os-release, osyr version) must be the one published
+    [ "$(sed -n 's/^VERSION=//p' "$INFO")" = "${v#v}" ] || \
+        { echo "The image says VERSION=$(sed -n 's/^VERSION=//p' "$INFO"), not ${v#v}: build it again from the tagged commit" >&2; exit 1; }
     if [ -n "$TAG" ]; then
         git -C "$ROOT" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNERS" \
             -c gpg.ssh.revocationFile="$REVOKED" \

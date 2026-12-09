@@ -8,6 +8,8 @@ After=local-fs.target
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/osyr sys power apply
+# every boot: the version in build-info and os-release follows the code in place (systems updated by code only)
+ExecStartPost=/usr/bin/python3 -I -c "import sys; sys.path.insert(0, '/usr/lib/osyr'); from osyr import version; version.sync()"
 
 [Install]
 WantedBy=multi-user.target

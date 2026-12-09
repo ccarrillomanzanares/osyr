@@ -82,6 +82,13 @@ open=$(echo "$open" | tr ' ' '\n' | grep -vE '^(0\.0\.0\.0|\[::\]|\*):5353$' | t
 open="$open${avahi_only:+ not-avahi:$avahi_only}"
 [ -z "$open" ] && pass no-open-ports || fail no-open-ports "$open"
 grep -q '^COMMIT=' /etc/osyr/build-info && pass build-info || fail build-info "missing"
+# 'osyr version' says what build-info and os-release say (the OSYR version, not Buildroot's)
+bv=$(sed -n 's/^VERSION=//p' /etc/osyr/build-info)
+ov=$(osyr --json version 2>&1 | sed -n 's/.*"version": "\([^"]*\)".*/\1/p')
+rel() { sed -n "s/^$1=//p" /etc/os-release | tr -d '"'; }
+[ -n "$bv" ] && [ "$ov" = "$bv" ] && [ "$(rel VERSION_ID)" = "$bv" ] && [ "$(rel VERSION)" = "$bv" ] && [ "$(rel NAME)" = OSYR ] \
+    && [ "$(rel PRETTY_NAME)" = "OSYR $bv" ] && [ -n "$(rel BUILDROOT_VERSION)" ] \
+    && pass osyr-version || fail osyr-version "build-info=$bv osyr version=$ov os-release=$(rel NAME) $(rel VERSION_ID) ($(rel PRETTY_NAME)) buildroot=$(rel BUILDROOT_VERSION)"
 # (BusyBox's passwd has no -S: the status is read from /etc/shadow)
 [ -n "$(S grep '^root:' /etc/shadow | cut -d: -f2)" ] && pass root-status || fail root-status "no root entry in shadow"
 command -v chpasswd >/dev/null && pass chpasswd-present || fail chpasswd-present "osyr-firstboot needs it"

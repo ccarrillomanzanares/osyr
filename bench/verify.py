@@ -1918,6 +1918,18 @@ def trajectory(run, line):
     raise BadAssertion(f"trajectory: {line}")
 
 
+def installed_version():
+    """X.Y.Z of the newest entry of the changes.md the sandbox binds in (sandbox/session: the overlay's), the file
+    `osyr version` reads."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "..", "board", "osyr", "rootfs-overlay", "usr", "share", "osyr", "changes.md")
+    with open(path, encoding="utf-8") as f:
+        m = re.search(r"(?m)^## v(\d+\.\d+\.\d+) ", f.read())
+    if not m:
+        raise BadAssertion("changes.md has no version entry")
+    return m.group(1)
+
+
 def answer(run, item):
     if isinstance(item, str):
         item = {"turn": len(run.variant["turns"]), "check": item}
@@ -1928,6 +1940,9 @@ def answer(run, item):
         # (beside an answer check: 'called osyr diagrams show or not mentions en pantalla', an answer that may say
         # what is on the screen only when it was put there)
         return trajectory(run, line)
+    if line == "mentions the installed OSYR version":
+        # the version the command reports (the newest entry of changes.md, the same as the changelog's); the model must say it, never one made up
+        return installed_version() in text
     if w[0] == "mentions":
         return any(fold(x.strip()) in text for x in line[len("mentions"):].split("|"))
     if w[:2] == ["not", "mentions"]:
