@@ -7,6 +7,7 @@ It works in a temporary home folder; nothing outside it is written.
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = tempfile.mkdtemp(prefix="osyr-edits-")
 os.environ.update(HOME=HOME, XDG_STATE_HOME=os.path.join(HOME, ".local/state"))

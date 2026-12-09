@@ -9,6 +9,7 @@ to be named without it, or it is copied. Nothing is run: only the rsync line is 
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-backup-"))
 os.environ.update(HOME=HOME, XDG_STATE_HOME=os.path.join(HOME, ".local/state"))

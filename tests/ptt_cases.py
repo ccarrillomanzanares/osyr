@@ -28,6 +28,7 @@ import socketserver
 import subprocess
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import threading
 import time
 import wave

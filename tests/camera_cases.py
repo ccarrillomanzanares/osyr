@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import time
 import types
 

@@ -42,9 +42,11 @@ The sampling is fixed: temperature 0 and one seed per run. See
 docs/BENCH-TASK-FORMAT.md for the format and the scores.
 """
 import argparse
+import atexit
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -107,9 +109,26 @@ def start_server(model, threads, log, slots="slots"):
     raise SystemExit("llama-server did not come up in ten minutes")
 
 
+# The sessions' folders not yet removed: a run stopped by a signal removes them at exit (worker threads never reach
+# their finally then). Before, stopped runs left thousands of /tmp/osb-* behind (9 Dec 2026).
+LIVE_WORK = set()
+
+
+@atexit.register
+def _remove_live_work():
+    for work in list(LIVE_WORK):
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _terminated(signum, _frame):
+    _remove_live_work()
+    os._exit(128 + signum)
+
+
 def one(variant, run, host, port, opts):
     """Runs one variant in a session. Returns what the driver wrote, or a stub if it wrote nothing."""
     work = tempfile.mkdtemp(prefix="osb-", dir="/tmp")   # short: a socket's path has a length limit
+    LIVE_WORK.add(work)
     share = os.path.join(work, "share")
     os.makedirs(share)
     try:
@@ -154,9 +173,13 @@ def one(variant, run, host, port, opts):
                     "error": (p.stdout + p.stderr)[-2000:]}
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        LIVE_WORK.discard(work)
 
 
 def main():
+    # a SIGTERM (a timeout, a kill) removes the sessions' folders and ends at once, as it did before (an exit
+    # through SystemExit would wait for the worker threads; the sessions die with this process: --die-with-parent)
+    signal.signal(signal.SIGTERM, _terminated)
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--model")
     ap.add_argument("--server")

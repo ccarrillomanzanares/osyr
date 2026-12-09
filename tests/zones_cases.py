@@ -19,6 +19,7 @@ It works in a temporary home folder; nothing is run and nothing outside it is wr
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-zones-"))
 RUN = os.path.realpath(tempfile.mkdtemp(prefix="osyr-zones-run-"))

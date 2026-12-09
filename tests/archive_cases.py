@@ -19,6 +19,7 @@ import struct
 import sys
 import tarfile
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import types
 import warnings
 import zipfile

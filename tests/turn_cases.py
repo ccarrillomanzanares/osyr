@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import types
 
 # When a question was sent, at its end (Agent.outgoing): the checks of what was sent compare the words alone

@@ -9,6 +9,7 @@ import json
 import os
 import signal
 import socket
+import shutil
 import subprocess
 import sys
 import time
@@ -85,6 +86,7 @@ def case(mode, sig):
         os.kill(x, signal.SIGKILL)
     check(f"{mode}: no helper is left", not left, left)
     check(f"{mode}: the /tmp folder is gone", not os.path.exists(info["tmp"]), info["tmp"])
+    shutil.rmtree(info["tmp"], ignore_errors=True)   # when the check failed: not left in /tmp for every run
 
 
 for mode, sig in (("exit", None), ("SIGTERM", signal.SIGTERM), ("SIGINT", signal.SIGINT), ("SIGHUP", signal.SIGHUP)):

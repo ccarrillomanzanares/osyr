@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOUBLES = os.path.join(ROOT, "tests", "doubles")

@@ -17,6 +17,7 @@ import socket
 import stat
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import threading
 import time
 import types

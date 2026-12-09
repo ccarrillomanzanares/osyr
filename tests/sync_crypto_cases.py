@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-sync-crypto-"))
 os.environ["HOME"] = HOME

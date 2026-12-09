@@ -17,6 +17,7 @@ import re
 import shutil
 import sys
 import tempfile
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
