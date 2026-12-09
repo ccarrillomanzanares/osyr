@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.37.0 (5 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.47.0 (9 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -508,9 +508,11 @@ carried it. With a remote provider, a search (`history_list` with `contains`) is
 clipboard itself can read it anyway (Wayland lets the focused one), and the history is plain text in the
 person's session: whoever has the unlocked session has it.
 
-What a Falken application keeps (notes, agenda, music, photos) goes to a remote provider only after the question
+Translation (`osyr translate`, v0.47.0) runs on the laptop's own processor: the text, the file or the page never leaves it. Only the language models are downloaded, once per pair, after the person's yes with the size shown, from the addresses and with the sha256 pinned in `/usr/share/osyr/translate/catalog.json`, which is part of the signed code; a file that does not match is not used.
+
+What a Falken application keeps (notes, agenda, music, photos, mail, contacts and the rest) goes to a remote provider only after the question
 "Let … read and change your … in this conversation?", asked once per conversation and per application (or never
-again with "always"). From 7 Dec 2026 (next release) the same question covers what the application answered earlier
+again with "always"). Since 7 Dec 2026 the same question covers what the application answered earlier
 in the conversation, with the local model, before a change of provider or a handover to the larger model; after a
 no, that application is not used for that provider for the rest of the conversation, and its earlier answers are
 replaced, in what is sent, by a short line saying they stay on the computer. What the assistant itself wrote after
@@ -586,7 +588,7 @@ why, after five minutes without speech counted on a clock (not only while sound 
 nothing for 5 seconds, and when the echo canceller stops; the recorder of the canceller's source never moves to
 the plain microphone (`node.dont-reconnect`), and a mode that starts without the canceller says so.
 
-### 11b. The camera (8 Dec 2026, branch `cam`, [CAMERA-PLAN.md](CAMERA-PLAN.md))
+### 11b. The camera (8 Dec 2026, [CAMERA-PLAN.md](CAMERA-PLAN.md))
 
 **Who can open `/dev/video*`.** The kernel's UVC driver makes the nodes; systemd's `50-udev-default.rules` gives
 them to root and the `video` group (`SUBSYSTEM=="video4linux", GROUP="video"`, so mode `0660`). The image installs
