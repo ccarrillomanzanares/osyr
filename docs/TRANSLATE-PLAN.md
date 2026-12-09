@@ -20,7 +20,7 @@ program and loading the model included.
 | | Bergamot (Firefox Translations) | Argos Translate (CTranslate2) | Qwen3.5-4B Q4_K_M (llama.cpp) |
 | --- | --- | --- | --- |
 | What it is | Marian NMT, int8 (FBGEMM), the engine Firefox ships | OPUS-MT models on CTranslate2, in Python | the image's local model |
-| In the image | one program, 14 MB (+ OpenBLAS) | Python 3.12 venv of 1.3 GB (torch, stanza, spacy, onnxruntime) | already there |
+| In the image | one program, 24 MB (OpenBLAS inside) | Python 3.12 venv of 1.3 GB (torch, stanza, spacy, onnxruntime) | already there |
 | Model per direction | 36 to 37 MB (base-memory, v2.0/2.1) | 87 to 285 MB | none more |
 | One sentence | 0.2 s | 8.5 s (3 s import, 3 s load) | 4.4 s |
 | 500 words | 0.7 s (1 thread) | 28 s (1 thread), 15 s (4) | 58 s (4 threads) |
@@ -139,13 +139,19 @@ sizes and sha256.
 
 - **The engine in the image**: `package/bergamot-translator` (mozilla/translations `69c16b7`, `inference/`, only its
   seven needed submodules as pinned GitHub archives, x86-64-v3, PCRE2 and `package/osyr-openblas`;
-  `BR2_PACKAGE_BERGAMOT_TRANSLATOR=y` in the defconfig) follows the recipe built and measured natively on the VPS, but Buildroot has not built it yet (no
-  image was built for this work): the first image build may need a fix. Until it is in an image, `osyr translate`
-  answers `TRANSLATE_NO_ENGINE`. It adds about 14 MB to the image (OpenBLAS is linked in statically).
+  `BR2_PACKAGE_BERGAMOT_TRANSLATOR=y` in the defconfig). **Built by Buildroot on 9 Dec** in a scratch output
+  (`make bergamot-translator`, OSYR's own toolchain): `/usr/bin/translator-cli`, **24 MB** stripped, needing only libc,
+  libstdc++ and libpcre2. It translated es→en with the real model: 3,000 words in 1.9 s, 189 MB (the native build:
+  2.0 s). No image has been built with it yet; until one is, `osyr translate` answers `TRANSLATE_NO_ENGINE`. The build
+  needed three things: a stand-in `.git` for marian's revision header, a static FBGEMM (`BUILD_SHARED_LIBS=OFF`), and
+  OpenBLAS with LAPACK (FAISS calls `sgeqrf_` and `dsyev_`). It now stops if `cblas_sgemm` does not link; otherwise
+  the program would abort at the first sentence without a word.
 - **OpenBLAS**: Buildroot's `openblas` cannot be chosen for OSYR's generic x86_64 (it needs a CPU variant in the
   target architecture; `make defconfig` dropped the engine without a word, found by the review of 9 Dec). OSYR builds
   its own, `package/osyr-openblas`: OpenBLAS 0.3.34 static with `DYNAMIC_ARCH=1` (kernels for every x86_64, chosen at
-  run time), C BLAS only, one thread, nothing installed on the target.
+  run time). Only the AVX2-and-up kernels are built (Haswell, Zen, Skylake-X, Cooper Lake, Sapphire Rapids): the
+  translator needs AVX2 anyway, and with every kernel the program was 35 MB. BLAS and LAPACK in C, one thread,
+  nothing installed on the target.
 - **Licences** of what goes into `translator-cli`, each file in the package's `LICENSE_FILES`: MPL-2.0 (bergamot
   inference), MIT (marian, intgemm), Apache-2.0 (ssplit-cpp, sentencepiece), BSD-3-Clause (FBGEMM, cpuinfo,
   googletest, fetched only), Zlib (asmjit), BSD-3-Clause (OpenBLAS). ssplit's `nonbreaking_prefixes` (LGPL-2.1) are

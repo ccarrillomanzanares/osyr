@@ -51,6 +51,25 @@ define BERGAMOT_TRANSLATOR_PLACE_PARTS
 endef
 BERGAMOT_TRANSLATOR_POST_EXTRACT_HOOKS += BERGAMOT_TRANSLATOR_PLACE_PARTS
 
+# marian reads its git revision from the checkout's .git (a tarball has none): a stand-in
+# .git/logs/HEAD, and the header it would write, newer than it, with the pinned commit
+define BERGAMOT_TRANSLATOR_GIT_REVISION
+	mkdir -p $(@D)/.git/logs
+	touch $(@D)/.git/logs/HEAD
+	sleep 1
+	printf '#define GIT_REVISION "%s"\n' '$(shell echo $(BERGAMOT_TRANSLATOR_VERSION) | cut -c1-7)' \
+		> $(@D)/inference/marian-fork/src/common/git_revision.h
+endef
+BERGAMOT_TRANSLATOR_POST_EXTRACT_HOOKS += BERGAMOT_TRANSLATOR_GIT_REVISION
+
+# Without a working cblas_sgemm marian still builds, and the program aborts at the first
+# translation without a word: stop the build instead
+define BERGAMOT_TRANSLATOR_CHECK_BLAS
+	grep -q '^cblas_openblas_WORKS:INTERNAL=1$$' $(@D)/inference/CMakeCache.txt || \
+		{ echo "bergamot-translator: OpenBLAS's cblas_sgemm does not link"; exit 1; }
+endef
+BERGAMOT_TRANSLATOR_POST_CONFIGURE_HOOKS += BERGAMOT_TRANSLATOR_CHECK_BLAS
+
 # x86-64-v3, never 'native' (the build machine is not the laptop); no git submodule
 # fetching at configure time; marian needs a BLAS (cblas_sgemm) or it aborts at the
 # first translation: OSYR's static OpenBLAS (package/osyr-openblas), linked in; the old third-party CMakeLists need the policy floor on cmake 4
@@ -63,6 +82,8 @@ BERGAMOT_TRANSLATOR_CONF_OPTS = \
 	-DUSE_NCCL=OFF \
 	-DUSE_DOXYGEN=OFF \
 	-DUSE_STATIC_LIBS=ON \
+	-DBUILD_SHARED_LIBS=OFF \
+	-DFBGEMM_LIBRARY_TYPE=static \
 	-DGIT_SUBMODULE=OFF \
 	-DUSE_WASM_COMPATIBLE_SOURCE=OFF \
 	-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \

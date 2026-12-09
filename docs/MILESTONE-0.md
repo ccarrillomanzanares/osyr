@@ -1138,7 +1138,8 @@ The first release of a review of the whole tree, file by file (404 tracked files
   chat or in a window); for the agent one line of the `osyr` tool (63 tokens; text and page only read; a file asks; a
   translated page is outside content and asked about before a remote provider gets it); the catalog
   `/usr/share/osyr/translate/catalog.json`; `package/bergamot-translator` with its own static OpenBLAS
-  (`package/osyr-openblas`, DYNAMIC_ARCH), both `=y` in the generated `.config`.
+  (`package/osyr-openblas`, DYNAMIC_ARCH), both `=y` in the generated `.config`. Built by Buildroot on 9 Dec
+  (scratch output): `translator-cli` is 24 MB and translates for real (3,000 words in 1.9 s).
 - **Trace**: tools.log `translated` (languages, pivot, blocks, characters, words, engine, seconds) and `translate get`
   `download` (direction, bytes); never a text (docs/TRACES.md).
 - **Review of 9 Dec** (fixed): the engine was dropped by `make defconfig` (Buildroot's openblas), checks after the
