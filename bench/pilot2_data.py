@@ -171,7 +171,7 @@ def main():
     t_kind = collections.Counter(c["kind"] for c in teacher)
     with_data = sorted(k for k, n in t_kind.items() if n >= o.fill)
     train_kinds = sorted(k for k, d in kinds.items() if d["split"] == "train")
-    gain = None
+    gain, seen_k = None, None
     if o.teacher_runs is not None and o.base_runs is not None:
         tp, bp = passes(o.teacher_runs), passes(o.base_runs)
         seen_k, gain_k = collections.Counter(), collections.Counter()
@@ -180,6 +180,9 @@ def main():
                 k = kind_of.get(v.split("#")[0])
                 seen_k[k] += 1
                 gain_k[k] += not bp[v]
+        if not seen_k:   # no variant run by both (no replay run): it cannot be measured, so it stops
+            gain = {"conversations": 0, "kinds": 0, "unmeasured": "no variant was run by both the teacher and the 4B"}
+    if seen_k:
         overall = sum(gain_k.values()) / max(1, sum(seen_k.values()))
         est, kinds_gain = 0.0, set()
         for c in teacher:
@@ -215,8 +218,8 @@ def main():
     if len(with_data) < o.min_kinds:
         stop.append(f"{len(with_data)} kinds with teacher data, under the {o.min_kinds} Carlos asked for")
     if gain is not None and (gain["conversations"] < o.min_gain or gain["kinds"] < o.min_gain_kinds):
-        stop.append(f"about {gain['conversations']} conversations the 4B fails, in {gain['kinds']} kinds "
-                    f"(needed {o.min_gain} in {o.min_gain_kinds})")
+        stop.append(gain.get("unmeasured") or f"about {gain['conversations']} conversations the 4B fails, in "
+                    f"{gain['kinds']} kinds (needed {o.min_gain} in {o.min_gain_kinds})")
     if stop:
         print("STOP: " + "; ".join(stop))
         return 3
