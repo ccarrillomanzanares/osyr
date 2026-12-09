@@ -144,14 +144,14 @@ The cost: xdotool does not work on Wayland. Screenshots and keyboard input are d
 
 | Namespace | Examples | Purpose |
 | --- | --- | --- |
-| `osyr sys` | `status`, `health`, `logs --unit X` | CPU, RAM, disk, temperature status, recent errors |
+| `osyr sys` | `status`, `selftest`, `thermal`, `power`, `sudo`, `time` | Warnings, hardware test, temperature, battery, the administrator password's memory, date and time zone |
 | `osyr net` | `status`, `wifi scan`, `wifi connect` | Wired network and wifi |
 | `osyr app` | `list`, `run <name> [file]`, `stop`, `type <name> <text>`, `key <name> <combos>` | Open and close applications, the base's and the box's; type and press keys in an open one (always asks first: see MILESTONE-0, 4 Dec) |
 | `osyr svc` | `list`, `start`, `stop`, `enable` | systemd services |
 | `osyr box` | `install`, `remove`, `search`, `list`, `run`, `update`, `reset`, `status` | Programs in the user's Debian container (the "package manager") |
 | `osyr update` | `code check/apply/rollback`, `image check/apply/rollback` | Signed code from git; new system in the other A/B slot (GRUB), file by file or the whole image |
 | `osyr ai` | `status`, `model`, `server` | Local model, remote server, voice |
-| `osyr ui` | `theme`, `keyboard`, `screen` | WarGames theme, keyboard, screenshot |
+| `osyr ui` | `brightness`, `lock`, `screen-off`, `suspend`, `lid`, `keyboard`, `clock`, `display`, `screenshot` | Brightness, when the screen locks, turns off and the laptop sleeps, the lid, the desktop's keyboard layout, the bar's clock, displays, screenshot |
 | `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
 | `osyr print`, `osyr scan` | `print list`, `print file`, `print queue`; `scan page`, `scan add`, `scan read` | Driverless printers and scanners, network and USB (8 Dec 2026; printing always asks first) |

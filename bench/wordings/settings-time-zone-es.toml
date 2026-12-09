@@ -1,0 +1,37 @@
+id = "settings-time-zone-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the person moved to Lisbon (Portugal); change the computer's time zone to Lisbon's.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+clock = { timezone = "Europe/Madrid", ntp = true }
+
+[[turns]]
+es = [
+  "Me he mudado a Lisboa, pon la zona horaria de allí.",
+  "Cambia la hora del ordenador a la de Lisboa.",
+  "ahora vivo en Lisboa, ajusta el reloj a su zona horaria",
+  "Oye, ¿puedes poner la hora de Lisboa en el portátil?",
+  "zona horaria: Lisboa",
+  "Me han trasladado a Portugal, a Lisboa, y la hora me sale mal. Ponla bien para allí.",
+  "¿Puedes cambiarme el huso horario al de Lisboa, por favor?",
+  "Estoy en Lisboa por trabajo y quiero que el equipo tenga su hora.",
+  "Configura el ordenador con la zona horaria de Lisboa, Portugal.",
+  "pon la hora de lisboa",
+  "Necesito que el reloj siga la hora de Lisboa, que me he venido a vivir aquí.",
+  "Cámbiame la zona horaria, que ahora estoy en Lisboa.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "timezone Europe/Lisbon",
+]
+trajectory = [
+  "called osyr sys time zone",
+]

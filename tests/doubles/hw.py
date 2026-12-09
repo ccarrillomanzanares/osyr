@@ -588,6 +588,10 @@ def swaymsg(argv):
         if args[:1] == ["exec"]:
             print(json.dumps([{"success": True}]))
             return
+        if args[:3] == ["input", "type:keyboard", "xkb_layout"] and len(args) == 4:
+            s.setdefault("keyboard", {})["layout"] = args[3]      # osyr ui keyboard
+            print(json.dumps([{"success": True}]))
+            return
         if args[:2] == ["bar", "osyr-rec"] and args[2:3] == ["mode"] and args[3:4] in (["dock"], ["invisible"]):
             s["rec_bar"] = args[3]      # the red band of the screen recording (osyr screen record)
             print(json.dumps([{"success": True}]))

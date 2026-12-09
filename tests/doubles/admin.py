@@ -61,6 +61,7 @@ Standard library only.
 import calendar
 import copy
 import getpass
+import json
 import os
 import re
 import signal
@@ -549,6 +550,30 @@ NFT_RULESET = """table inet osyr {
 """
 
 
+def settings_root(argv):
+    """The double of /usr/lib/osyr/osyr-settings-root: 'timezone AREA/CITY' and 'lid PLUGGED'."""
+    def out(d):
+        print(json.dumps(d))
+        return 0 if d.get("ok") else 1
+    with Machine() as s:
+        sysm = system(s)
+        if len(argv) == 2 and argv[0] == "timezone":
+            value = argv[1]
+            if os.path.isdir(ZONES):
+                ok = (re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}", value) is not None and ".." not in value
+                      and os.path.isfile(os.path.join(ZONES, value)))
+            else:
+                ok = re.fullmatch(r"UTC|[A-Z][A-Za-z_]+(/[A-Za-z_+-]+){1,2}", value) is not None
+            if not ok:
+                return out({"ok": False, "code": "TIME_ZONE_UNKNOWN", "error": f"not a time zone: {value[:40]}"})
+            clock_of(sysm)["timezone"] = value
+            return out({"ok": True, "zone": value})
+        if len(argv) == 2 and argv[0] == "lid" and argv[1] in ("suspend", "lock", "ignore"):
+            sysm["lid"] = {"battery": "suspend", "plugged": "nothing" if argv[1] == "ignore" else argv[1]}
+            return out({"ok": True, "battery": "suspend", "plugged": argv[1], "applied": True})
+    return out({"ok": False, "code": "USAGE", "error": "osyr-settings-root timezone AREA/CITY | lid PLUGGED"})
+
+
 def sudo(argv):
     opts, i = [], 0
     while i < len(argv) and argv[i].startswith("-"):
@@ -577,6 +602,10 @@ def sudo(argv):
     if command == ["/usr/sbin/nft", "list", "ruleset"]:
         sys.stdout.write(NFT_RULESET)
         return 0
+    # /etc/sudoers.d/zz-osyr-settings: the time zone and the lid, with no password; the image's helper is
+    # answered here, on the pretend system (its clock and its lid), with the helper's own checks and JSON
+    if command[:1] == ["/usr/lib/osyr/osyr-settings-root"]:
+        return settings_root(command[1:])
     if not fresh:
         if "n" in flat:
             die("sudo: a password is required")

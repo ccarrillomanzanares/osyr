@@ -1,38 +1,159 @@
 #!/bin/sh
-# OSYR — lock and turn off the screen when idle (swayidle).
-#   osyr-idle             runs swayidle with the time from ~/.config/osyr/idle.conf
-#                         (LOCK_MINUTES, 20 by default; 0 = never). The screen
-#                         turns off 5 min after locking. Started by sway, and
-#                         "osyr ui lock <min>" restarts it when the time changes.
-#   osyr-idle lock | screen-off | screen-on   what swayidle runs
-# While /run/osyr/no-idle exists (osyr-install during the copy) nothing is locked
-# or turned off. It always locks before suspending.
+# OSYR — what happens when the computer is not used (swayidle), and the lock itself.
+#   osyr-idle             runs swayidle with the times of ~/.config/osyr/idle.conf (osyr ui lock|screen-off|suspend):
+#                         LOCK_MINUTES (20 by default; 0 = never), SCREEN_OFF_MINUTES (by default 5 min after the
+#                         lock; 0 = never), SUSPEND_BATTERY_MINUTES and SUSPEND_PLUGGED_MINUTES (30 by default;
+#                         0 = never). Started by sway; the osyr ui commands restart it when a time changes. While it
+#                         runs, the lock picture is drawn again every minute, ready for a lock that cannot wait.
+#   osyr-idle lock        the idle lock (not while /run/osyr/no-idle exists: osyr-install during the copy)
+#   osyr-idle lock-now    Super+Ctrl+L: always, with a picture drawn now
+#   osyr-idle lock-fast   logind's lock (a lid set to "lock", loginctl lock-session): at once, the ready picture
+#   osyr-idle sleep-lock  before the laptop sleeps: the password vault, then the screen, at once
+#   osyr-idle lock-off    the screen turns off before the lock time: it locks first, then turns off
+#   osyr-idle suspend battery|plugged   sleep, if the laptop is on that power source right now and nothing in
+#                         progress must not be cut (osyr ui idle-busy: a call, a recording, dictation, an update)
+#   osyr-idle screen-off | screen-on
+# Every lock is the same: a picture that says what to do (osyr-lockimage), then swaylock with the WarGames theme
+# (/etc/swaylock/config), its ring always shown. If swaylock fails with the picture it is started again without.
+# The marker $XDG_RUNTIME_DIR/osyr/locked exists from before swaylock starts until it ends with 0 (unlocked): the
+# screen reader takes the screen as locked while it is there (osyr/lockscreen.py). Each step leaves a line in
+# tools.log (osyr-trace): fixed words only.
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/idle.conf"
-NO_IDLE=/run/osyr/no-idle
+# (the tests point these at stand-ins: the person's own session could do the same with their own programs)
+NO_IDLE="${OSYR_NO_IDLE:-/run/osyr/no-idle}"
+TRACE="${OSYR_TRACE:-/usr/lib/osyr/osyr-trace}"
+LOCKIMAGE="${OSYR_LOCKIMAGE:-/usr/lib/osyr/osyr-lockimage}"
+SUDO="${OSYR_TEST_SUDO:-/usr/bin/sudo}"
+SYSFS="${OSYR_SYSFS:-/sys}"
+DIR="${XDG_RUNTIME_DIR:-/tmp}/osyr"
+MARKER="$DIR/locked"
+READY_PICTURE="$DIR/lock-ready.png"
+
+trace() { [ -x "$TRACE" ] && "$TRACE" "$@" >/dev/null 2>&1; return 0; }
+
+# swaylock in the background, watched: returns 0 once it has locked the screen (its --ready-fd), 1 if it ended
+# before that. When it ends, its exit code is written down; the marker goes only with 0.
+start_swaylock() {   # $1: picture or ""
+    rm -f "$DIR/ready" "$DIR/swaylock.rc"
+    (
+        if [ -n "$1" ]; then
+            swaylock -C /etc/swaylock/config -i "$1" -s center --ready-fd 3 3>"$DIR/ready"
+        else
+            swaylock -C /etc/swaylock/config --ready-fd 3 3>"$DIR/ready"
+        fi
+        rc=$?
+        echo "$rc" > "$DIR/swaylock.rc"
+        [ "$rc" = 0 ] && [ -s "$DIR/ready" ] && rm -f "$MARKER"
+    ) </dev/null >/dev/null 2>&1 &
+    i=0
+    while [ "$i" -lt 100 ]; do                  # 10 s at most
+        [ -s "$DIR/ready" ] && return 0
+        [ -e "$DIR/swaylock.rc" ] && return 1
+        sleep 0.1; i=$((i + 1))
+    done
+    [ -s "$DIR/ready" ]
+}
+
+do_lock() {   # $1: what locked (idle, key, sleep, logind); $2: "fast" = no new picture (the one drawn last minute)
+    mkdir -p "$DIR" 2>/dev/null; chmod 700 "$DIR" 2>/dev/null
+    if pgrep -x -u "$(id -u)" swaylock >/dev/null 2>&1; then
+        trace "idle lock" ok ALREADY_LOCKED "" "by=$1"; return 0
+    fi
+    : > "$MARKER"
+    img=""
+    if [ "$2" = fast ]; then
+        [ -s "$READY_PICTURE" ] && img="$READY_PICTURE"
+    else
+        rm -f "$DIR/lock.png"
+        # The picture may take a moment; the lock never waits more than 4 s for it, and locks without it if it fails
+        if timeout 4 "$LOCKIMAGE" "$DIR/lock.png" 2>/dev/null && [ -s "$DIR/lock.png" ]; then img="$DIR/lock.png"; fi
+    fi
+    image=no; [ -n "$img" ] && image=yes
+    if start_swaylock "$img"; then
+        trace "idle lock" ok OK "" "by=$1 image=$image"; return 0
+    fi
+    rc=$(cat "$DIR/swaylock.rc" 2>/dev/null)
+    if [ -n "$img" ]; then
+        # swaylock refused the picture (or failed with it): once more, without it
+        trace "idle lock" fail "EXIT_${rc:-timeout}" "" "by=$1 image=yes retry=plain"
+        if start_swaylock ""; then trace "idle lock" ok OK "" "by=$1 image=no"; return 0; fi
+        rc=$(cat "$DIR/swaylock.rc" 2>/dev/null)
+    fi
+    trace "idle lock" fail "EXIT_${rc:-timeout}" "" "by=$1 image=no"
+    return 1
+}
+
+# A setting: the last line KEY=number of the file (read, never run: the file is in the home folder, where
+# anything that can write a file could otherwise make this script run its lines). Empty if there is none.
+setting() {
+    [ -r "$CONF" ] && sed -n "s/^$1=0*\([0-9]\{1,3\}\)\$/\1/p; s/^$1=0\{1,\}\$/0/p" "$CONF" | tail -n 1
+}
+
+on_ac() {   # plugged in (or no battery at all)
+    bat=no
+    for s in "$SYSFS"/class/power_supply/*; do
+        [ -r "$s/type" ] || continue
+        case "$(cat "$s/type")" in
+            Mains|USB) [ "$(cat "$s/online" 2>/dev/null)" = 1 ] && return 0 ;;
+            Battery) bat=yes ;;
+        esac
+    done
+    [ "$bat" = no ]
+}
 
 case "$1" in
-    lock) [ -e "$NO_IDLE" ] || exec swaylock -f -C /etc/swaylock/config ;;
+    lock) [ -e "$NO_IDLE" ] && { trace "idle lock" ok PAUSED "" "by=idle"; exit 0; }; do_lock idle ;;
+    lock-now) do_lock key ;;
+    lock-fast) do_lock logind fast ;;
     # Before the laptop sleeps: the password vault locks (its key is not left in memory while asleep), then the
-    # screen. (The vault also locks by itself when it sees swaylock running.)
+    # screen, at once (swayidle holds the sleep only for a moment). (The vault also locks when it sees swaylock.)
     sleep-lock)
         pkill -TERM -x -u "$(id -u)" osyr-vault 2>/dev/null
-        exec swaylock -f -C /etc/swaylock/config ;;
+        do_lock sleep fast ;;
+    lock-off)   # the screen turns off before the lock time: never a dark screen that is not locked
+        [ -e "$NO_IDLE" ] && exit 0
+        do_lock idle
+        exec swaymsg "output * power off" ;;
+    suspend)
+        [ -e "$NO_IDLE" ] && { trace "idle suspend" ok PAUSED "" "on=$2"; exit 0; }
+        if on_ac; then now=plugged; else now=battery; fi
+        if [ "$now" != "$2" ]; then trace "idle suspend" ok OTHER_POWER "" "on=$now set=$2"; exit 0; fi
+        # A virtual machine sleeps with its host, not by itself
+        if systemd-detect-virt -q -v 2>/dev/null; then trace "idle suspend" ok VIRTUAL "" "on=$now"; exit 0; fi
+        # Not in the middle of a call, a recording, dictation or an update (or what a program inhibits)
+        busy=$(osyr ui idle-busy 2>/dev/null | tail -n 1)
+        if [ "$busy" != NONE ]; then trace "idle suspend" ok "${busy:-BUSY_UNKNOWN}" "" "on=$now"; exit 0; fi
+        "$SUDO" -n /usr/bin/systemctl suspend >/dev/null 2>&1; rc=$?
+        if [ "$rc" = 0 ]; then trace "idle suspend" ok OK "" "on=$now"; else trace "idle suspend" fail "EXIT_$rc" "" "on=$now"; fi ;;
     screen-off) [ -e "$NO_IDLE" ] || exec swaymsg "output * power off" ;;
     screen-on) exec swaymsg "output * power on" ;;
     "")
-        # The number is read, never run: the file is in the user's home, where anything
-        # that can write a file could otherwise make this script run its lines.
-        LOCK_MINUTES=
-        [ -r "$CONF" ] && LOCK_MINUTES=$(sed -n 's/^LOCK_MINUTES=0*\([0-9]\{1,3\}\)$/\1/p' "$CONF" | tail -n 1)
-        [ -n "$LOCK_MINUTES" ] || LOCK_MINUTES=20
-        if [ "$LOCK_MINUTES" -eq 0 ]; then
-            exec swayidle -C /dev/null -w before-sleep 'osyr-idle sleep-lock'
+        LOCK=$(setting LOCK_MINUTES); [ -n "$LOCK" ] || LOCK=20
+        OFF=$(setting SCREEN_OFF_MINUTES)
+        if [ -z "$OFF" ]; then if [ "$LOCK" -gt 0 ]; then OFF=$((LOCK + 5)); else OFF=0; fi; fi
+        BAT=$(setting SUSPEND_BATTERY_MINUTES); [ -n "$BAT" ] || BAT=30
+        PLUG=$(setting SUSPEND_PLUGGED_MINUTES); [ -n "$PLUG" ] || PLUG=30
+        # The picture for the locks that cannot wait, drawn again every minute while this swayidle lives
+        mkdir -p "$DIR" 2>/dev/null; chmod 700 "$DIR" 2>/dev/null
+        # A marker left by a swaylock that was killed (Ctrl+Alt+F2 and pkill swaylock, help.md): gone at the next start
+        pgrep -x -u "$(id -u)" swaylock >/dev/null 2>&1 || rm -f "$MARKER"
+        me=$$
+        ( while kill -0 "$me" 2>/dev/null; do
+              timeout 10 "$LOCKIMAGE" "$READY_PICTURE" >/dev/null 2>&1
+              sleep 60
+          done ) </dev/null >/dev/null 2>&1 &
+        set -- -C /dev/null -w
+        [ "$LOCK" -gt 0 ] && set -- "$@" timeout $((LOCK * 60)) 'osyr-idle lock'
+        if [ "$OFF" -gt 0 ]; then
+            if [ "$LOCK" -gt 0 ] && [ "$OFF" -lt "$LOCK" ]; then
+                set -- "$@" timeout $((OFF * 60)) 'osyr-idle lock-off' resume 'osyr-idle screen-on'
+            else
+                set -- "$@" timeout $((OFF * 60)) 'osyr-idle screen-off' resume 'osyr-idle screen-on'
+            fi
         fi
-        s=$((LOCK_MINUTES * 60))
-        exec swayidle -C /dev/null -w \
-            timeout "$s" 'osyr-idle lock' \
-            timeout $((s + 300)) 'osyr-idle screen-off' resume 'osyr-idle screen-on' \
-            before-sleep 'osyr-idle sleep-lock'
+        [ "$BAT" -gt 0 ] && set -- "$@" timeout $((BAT * 60)) 'osyr-idle suspend battery'
+        [ "$PLUG" -gt 0 ] && set -- "$@" timeout $((PLUG * 60)) 'osyr-idle suspend plugged'
+        exec swayidle "$@" before-sleep 'osyr-idle sleep-lock' lock 'osyr-idle lock-fast'
         ;;
-    *) echo "usage: osyr-idle [lock|screen-off|screen-on]" >&2; exit 2 ;;
+    *) echo "usage: osyr-idle [lock|lock-now|lock-fast|sleep-lock|lock-off|suspend battery|plugged|screen-off|screen-on]" >&2; exit 2 ;;
 esac

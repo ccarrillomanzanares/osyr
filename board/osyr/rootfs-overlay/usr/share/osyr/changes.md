@@ -4,6 +4,10 @@
 ## v0.49.0 — 2026-12-09
 ### changes
 - A new version that was not kept is now announced on the desktop, saying why, and `/update keep` (or `sudo osyr update image keep`) keeps it: at once if it is the one running, or by starting it again on trial at the next restart.
+- The lock screen says what to do: "Locked", the green ring always visible, "Type your password and press Enter." in your language, and the time it was locked. It never shows notifications, names or windows. Super+Ctrl+L, the idle lock and the lock before sleeping are the same lock, and Super+R on it says aloud that it is locked and how to unlock it.
+- The laptop now sleeps by itself after 30 minutes without use, on battery and plugged in (before, never). It does not sleep by itself during a call, a screen or voice recording, dictation or an update, and it always locks first. Change it with `osyr ui suspend` or ask the assistant.
+- Ask the assistant to change the usual settings, or use the commands: when the screen turns off (`osyr ui screen-off`), when the laptop sleeps (`osyr ui suspend`, on battery or plugged in), what closing the lid does while plugged in (`osyr ui lid`: sleep, only lock, or nothing; on battery it always sleeps), the time zone (`osyr sys time`, `osyr sys time zones`, `osyr sys time zone`), the keyboard layout (`osyr ui keyboard`) and the bar's clock in 24 or 12 hours (`osyr ui clock`).
+- Turning the automatic lock off (`osyr ui lock off`) now needs the administrator password every time, also when you ask the assistant.
 ### fixes
 - A new version installed with `/update` was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and the desktop must keep running for a while before the new version is kept.
 

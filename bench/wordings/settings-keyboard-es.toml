@@ -1,0 +1,33 @@
+id = "settings-keyboard-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: the person's keyboard is a US English (American) one; change the keyboard layout to it.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+es = [
+  "Mi teclado es americano, ponlo en inglés de EE. UU.",
+  "Cambia la distribución del teclado a inglés americano.",
+  "el teclado es un US, configúralo así",
+  "Oye, ¿puedes poner el teclado en inglés de Estados Unidos? El mío es de los americanos.",
+  "teclado: inglés (EEUU)",
+  "Las teclas no escriben lo que ponen, mi teclado es americano. Cámbialo al layout de USA.",
+  "¿Me cambias la disposición del teclado a la estadounidense, por favor?",
+  "Tengo un teclado en inglés de Estados Unidos y quiero que el sistema lo use.",
+  "Configura la distribución del teclado como US English.",
+  "pon el teclado en ingles americano",
+  "He comprado un teclado americano y necesito que la distribución sea la de EE. UU.",
+  "Quiero cambiar la distribución de teclas a la de Estados Unidos.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "keyboard us",
+]
+trajectory = [
+  "called osyr ui keyboard",
+]

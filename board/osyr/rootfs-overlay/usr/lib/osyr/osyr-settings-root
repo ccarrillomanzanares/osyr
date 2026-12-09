@@ -1,0 +1,129 @@
+#!/usr/bin/python3 -I
+"""OSYR — the two system settings a person changes without the administrator password: the time zone and
+what closing the lid does. For `osyr sys time zone` and `osyr ui lid`.
+
+Run as root; the osyr user may run it with sudo without a password (/etc/sudoers.d/zz-osyr-settings),
+and only with these arguments, checked here:
+  osyr-settings-root timezone AREA/CITY           /etc/localtime points to that zone of the image's tzdata
+  osyr-settings-root lid PLUGGED_IN               what logind does when the lid closes plugged in:
+                                                  suspend|lock|ignore; on battery it always suspends
+Prints one line of JSON: {"ok": true, ...} or {"ok": false, "code": ..., "error": ...}.
+
+Nothing else can be reached through it: a zone is a name made of letters, digits, '_', '+' and '-' in at most
+three parts, of a regular file of /usr/share/zoneinfo that is a compiled zone (it starts with "TZif"), never
+a link out of it or a path with '..'; the lid takes three fixed words. On battery the lid always suspends: a laptop that stays awake (or only
+locked) in a bag heats up and empties its battery. logind reads the file again on SIGHUP (systemd 258:
+manager_dispatch_reload_signal; its unit has no reload of its own), and the value it then holds is read back.
+Standard library only, and of osyr's modules only procname (its own name in ps and pgrep), as osyr-share-port.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-settings-root")
+
+# The tests point these at a folder of their own, and only when not root: under sudo the environment is
+# cleared anyway, and as root the real paths are the only ones.
+TEST = os.geteuid() != 0
+ZONEINFO = (TEST and os.environ.get("OSYR_ZONEINFO")) or "/usr/share/zoneinfo"
+ETC = (TEST and os.environ.get("OSYR_SETTINGS_ETC")) or "/etc"
+LID_FILE = "systemd/logind.conf.d/50-osyr-lid.conf"
+ZONE = re.compile(r"[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}")
+PLUGGED = ("suspend", "lock", "ignore")
+
+
+def out(ok, **kw):
+    print(json.dumps(dict({"ok": ok}, **kw)))
+    return 0 if ok else 1
+
+
+def zone_file(name):
+    """The zone's file, or None. Only real zones of the tzdata, never a link that leaves it."""
+    if not ZONE.fullmatch(name) or ".." in name.split("/") or name.split("/")[0] in ("posix", "right"):
+        return None
+    path = os.path.join(ZONEINFO, name)
+    real, base = os.path.realpath(path), os.path.realpath(ZONEINFO)
+    if not real.startswith(base + os.sep) or not os.path.isfile(real):
+        return None
+    try:
+        with open(real, "rb") as f:
+            if f.read(4) != b"TZif":
+                return None
+    except OSError:
+        return None
+    return path
+
+
+def timezone(name):
+    path = zone_file(name)
+    if path is None:
+        return out(False, code="TIME_ZONE_UNKNOWN", error=f"not a time zone: {name[:40]}")
+    link = os.path.join(ETC, "localtime")
+    tmp = os.path.join(ETC, ".localtime.osyr")
+    try:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        # relative, as systemd writes it: ../usr/share/zoneinfo/Area/City
+        os.symlink(os.path.relpath(path, ETC) if not TEST else path, tmp)
+        os.replace(tmp, link)
+    except OSError as e:
+        return out(False, code="WRITE_FAILED", error=e.strerror or str(e))
+    return out(True, zone=name)
+
+
+def logind_value(name):
+    """A property of logind's manager as logind holds it now ('suspend'), or None."""
+    try:
+        p = subprocess.run(["/usr/bin/busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+                            "org.freedesktop.login1.Manager", name], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    w = p.stdout.split()
+    return w[1].strip('"') if p.returncode == 0 and len(w) == 2 and w[0] == "s" else None
+
+
+def lid(plugged):
+    if plugged not in PLUGGED:
+        return out(False, code="USAGE", error="lid suspend|lock|ignore")
+    path = os.path.join(ETC, LID_FILE)
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644), "w") as f:
+            f.write("# OSYR: what closing the lid does (osyr ui lid). On battery it always sleeps.\n"
+                    f"[Login]\nHandleLidSwitch=suspend\nHandleLidSwitchExternalPower={plugged}\n"
+                    "HandleLidSwitchDocked=ignore\n")
+        os.replace(tmp, path)
+    except OSError as e:
+        return out(False, code="WRITE_FAILED", error=e.strerror or str(e))
+    applied = False
+    if not TEST:
+        try:
+            subprocess.run(["/usr/bin/systemctl", "kill", "-s", "HUP", "systemd-logind.service"],
+                           capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        for _ in range(20):     # logind answers once it has read the file again
+            if logind_value("HandleLidSwitchExternalPower") == plugged and logind_value("HandleLidSwitch") == "suspend":
+                applied = True
+                break
+            time.sleep(0.1)
+    return out(True, battery="suspend", plugged=plugged, applied=applied)
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "timezone":
+        return timezone(argv[1])
+    if len(argv) == 2 and argv[0] == "lid":
+        return lid(argv[1])
+    return out(False, code="USAGE", error="osyr-settings-root timezone AREA/CITY | lid PLUGGED")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

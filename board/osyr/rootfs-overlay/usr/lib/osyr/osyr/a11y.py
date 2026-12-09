@@ -595,6 +595,16 @@ def say(text, source):
 
 def read(args):
     from_key = getattr(args, "from_key", False)
+    from . import lockscreen
+    if lockscreen.is_locked():
+        # The locked screen: only that it is locked and how to unlock, in fixed words; never a window, the
+        # selection or a picture of what is behind the lock (Super+R works on the lock screen for this)
+        words, lang = lockscreen.spoken()
+        code = voice.speak(words, lang)
+        r = Result(not code, "OK" if not code else "A11Y_NO_VOICE", {"source": "lock", "reading": not code},
+                   text=words)
+        r.trace = "source=lock"
+        return r
     try:
         if getattr(args, "ocr", None):
             if not GEOMETRY.fullmatch(args.ocr):

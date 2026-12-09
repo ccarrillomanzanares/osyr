@@ -1,0 +1,33 @@
+id = "settings-clock-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: show the clock on the bar in 12-hour format (AM/PM) instead of 24-hour.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+es = [
+  "Pon el reloj de la barra en formato de 12 horas, con AM y PM.",
+  "Quiero ver la hora en formato de 12 horas, no de 24.",
+  "el reloj de la barra que salga con am/pm",
+  "Oye, ¿puedes cambiarme el reloj a 12 horas? Con las 24 me lío.",
+  "reloj en formato 12h",
+  "No entiendo la hora de 24 horas, las 17:00 me cuestan. Que el reloj de arriba use AM y PM.",
+  "¿Se puede poner la hora de la barra en formato de doce horas, por favor?",
+  "Cambia el reloj de la barra a formato de 12 horas.",
+  "Prefiero ver la hora con AM y PM en lugar de en formato militar.",
+  "que el reloj muestre la hora en 12 horas",
+  "Necesito el reloj de la barra superior en horario de 12 horas, con am y pm.",
+  "Configura la hora para que se vea en formato de 12 horas.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "clock 12",
+]
+trajectory = [
+  "called osyr ui clock",
+]

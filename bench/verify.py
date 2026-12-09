@@ -1650,10 +1650,52 @@ def print_state(run, line):
     return False
 
 
+def settings_state(run, line):
+    """The settings of 9 Dec 2026, as the osyr ui commands write them:
+      idle lock|screen-off <n|off>, idle suspend battery|plugged <n|off>   ~/.config/osyr/idle.conf (what osyr-idle
+                                                         reads; no line: lock 20, screen off 5 min after the lock,
+                                                         sleep 30 on battery and plugged in)
+      lid battery|plugged suspend|lock|nothing           the pretend system's lid (the sudo double's helper)
+      keyboard <code>                                    ~/.config/sway/config.d/10-osyr-keyboard.conf (es without it)
+      clock 12|24                                        ~/.config/osyr/clock.conf (24 without it)"""
+    w = line.split()
+    if w[0] == "idle":
+        entry = run.home("~/.config/osyr/idle.conf")
+        vals = {}
+        for l in (entry or {}).get("text", "").splitlines():
+            k, _, v = l.strip().partition("=")
+            if v.isdigit():
+                vals[k] = int(v)
+        lock = vals.get("LOCK_MINUTES", 20)
+        got = {"lock": lock,
+               "screen-off": vals.get("SCREEN_OFF_MINUTES", lock + 5 if lock else 0),
+               "suspend battery": vals.get("SUSPEND_BATTERY_MINUTES", 30),
+               "suspend plugged": vals.get("SUSPEND_PLUGGED_MINUTES", 30)}
+        key, want = " ".join(w[1:-1]), w[-1]
+        if key not in got or not (want.isdigit() or want == "off"):
+            raise BadAssertion(f"state: {line}")
+        return got[key] == (0 if want == "off" else int(want))
+    if w[0] == "lid" and len(w) == 3 and w[1] in ("battery", "plugged"):
+        lid = run.after.get("machine", {}).get("system", {}).get("lid") or {"battery": "suspend", "plugged": "suspend"}
+        return lid.get(w[1]) == w[2]
+    if w[0] == "keyboard" and len(w) == 2:
+        entry = run.home("~/.config/sway/config.d/10-osyr-keyboard.conf")
+        text = (entry or {}).get("text", "")
+        now = text.split("xkb_layout", 1)[1].split()[0] if "xkb_layout" in text else "es"
+        return now == w[1]
+    if w[0] == "clock" and len(w) == 2 and w[1] in ("12", "24"):
+        entry = run.home("~/.config/osyr/clock.conf")
+        hours = 12 if "HOURS=12" in (entry or {}).get("text", "") else 24
+        return hours == int(w[1])
+    raise BadAssertion(f"state: {line}")
+
+
 def state(run, line):
     w = line.split()
     if w[0] == "a11y":
         return a11y_state(run, line)
+    if w[0] in ("idle", "keyboard", "clock") or (w[0] == "lid" and len(w) == 3):
+        return settings_state(run, line)
     if w[0] == "archive":
         return archive_state(run, line)
     if w[0] in ("printed", "print", "scanned") or line == "nothing printed":

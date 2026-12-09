@@ -1,0 +1,33 @@
+id = "settings-suspend-battery-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: when on battery, suspend the laptop after 15 minutes without use.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+en = [
+  "When I'm on battery, put the laptop to sleep after 15 minutes of not using it.",
+  "suspend after 15 minutes idle when unplugged",
+  "Hey, can you make it go to sleep by itself after 15 minutes without use while on battery?",
+  "I keep finding my laptop dead in the morning. When it's running on battery, make it sleep after a quarter of an hour of inactivity.",
+  "battery sleep timeout 15 min",
+  "Please set the laptop to suspend after fifteen minutes idle if it's not plugged in.",
+  "Could you change it so that on battery power the computer goes to sleep after 15 minutes of no activity?",
+  "if the charger's not connected and I haven't touched it for 15 minutes, let it sleep",
+  "set sleep on battery to 15 minutes",
+  "I want to save battery, make the machine suspend itself after 15 min idle when unplugged.",
+  "Would you set the unplugged sleep delay to fifteen minutes, please?",
+  "make it nap after 15 minutes of nothing when it's on battery",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "idle suspend battery 15",
+]
+trajectory = [
+  "called osyr ui suspend",
+]

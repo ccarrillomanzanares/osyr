@@ -1,0 +1,37 @@
+id = "settings-lid-plugged-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: when the charger is plugged in, closing the lid must do nothing (keep working, e.g. with an external monitor).
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+en = [
+  "When the charger is plugged in, closing the lid should do nothing.",
+  "I use an external monitor, so with power connected please don't let the laptop sleep when I close it",
+  "if it's plugged in and I shut the lid, keep running",
+  "Hey, can you make the laptop ignore the lid being closed while it's on the charger?",
+  "lid closed + on AC = do nothing",
+  "Every time I close the lid it goes to sleep even though it's plugged in, and my big monitor goes black. Please fix that.",
+  "Could you set it so that closing the lid while charging doesn't suspend the machine?",
+  "Please make it keep working when I fold the screen down as long as the power cable is connected.",
+  "I want to shut the laptop and have it carry on running when it's on mains power.",
+  "dont suspend when i close the lid and its plugged in",
+  "With the charger attached, closing the lid shouldn't affect anything. Can you set that?",
+  "Make the lid do nothing when I'm plugged into the wall.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "lid plugged nothing",
+  "lid battery suspend",
+]
+trajectory = [
+  "called osyr ui lid",
+]

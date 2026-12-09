@@ -1,0 +1,36 @@
+id = "settings-time-zones-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: ask which time zones Australia has (list them).
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+en = [
+  "Which time zones does Australia have?",
+  "List the Australian time zones.",
+  "What time zones are there in Australia?",
+  "hey, how many time zones does Australia have and what are they",
+  "australia time zones",
+  "I'm travelling to Australia and don't know which time zones exist there. Can you show me?",
+  "Please show me the available time zones for Australia.",
+  "What time zone options are there for Australia?",
+  "I need to see all the time zones for that country, Australia.",
+  "Which time zones can I pick from in Australia?",
+  "what are the different timezones down under",
+  "I want to set the clock for Australia, which zones are there?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr sys time zones",
+]
+answer = [
+  "mentions Sydney",
+  "mentions Perth",
+]

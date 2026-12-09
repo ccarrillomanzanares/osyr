@@ -205,9 +205,10 @@ From v0.37.0:
   that run as administrator start with a fixed interpreter path and isolated Python.
 - `sudo` refuses an empty password, like the login and the lock screen.
 
-Four small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, suspending, and
-reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026).
-Each accepts a closed set of arguments.
+Five small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, suspending,
+reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026), and
+the time zone and what closing the lid does (`/usr/lib/osyr/osyr-settings-root timezone AREA/CITY | lid PLUGGED`, `/etc/sudoers.d/zz-osyr-settings`, 9 Dec 2026: a zone must be a compiled zone file of the image's tzdata,
+no `..` or link out; the lid's word is for plugged in only, on battery it always suspends). Each accepts a closed set of arguments.
 
 ### 4. The box for programs that do not come with OSYR
 
@@ -312,6 +313,21 @@ Later, several users: the login user is one variable in that script, `LOGIN_USER
 
 The screen locks after twenty minutes without use (a setting) and always before suspending. From v0.37.0 the
 setting is read as a number, never run.
+
+From 9 Dec 2026 (branch `settings`): the key, the idle time, the lid and the lock before sleeping all lock the same
+way (`osyr-idle`), with a picture that says "Locked. Type your password and press Enter." and when it was locked:
+fixed words, the time and the date, never a notification, a name or a window. Super+R works on the locked screen and
+says only that. Turning the automatic lock off needs the administrator password every time (Carlos, 9 Dec 2026, as SECURITY-PLAN
+3.4 asked): `sudo -k`, then `sudo -v` with the password typed to sudo in the terminal, never to the chat or the model;
+the chat asks first, never with "always". The value itself stays in the person's `idle.conf` (a program running as
+the person could still write it there: the password guards the command, the way the assistant and anyone at the
+keyboard change it). The other idle settings (`ui screen-off`, `ui suspend`) are numbers in the same file, read the
+same way; a screen-off time below the lock time locks at screen-off, so the screen is never dark and unlocked.
+Fails closed (review of 9 Dec): `osyr-idle` writes `$XDG_RUNTIME_DIR/osyr/locked` before swaylock starts and removes it
+only when swaylock ends with 0; the screen reader takes the screen as locked with that file, with a swaylock running,
+or when `pgrep` cannot tell. The lock before sleeping and logind's lock do not wait for a picture (the one drawn in the
+last minute, or none), so they are on screen before the laptop sleeps. If swaylock fails with the picture it is
+started once more without it.
 
 ### 9. The network and the firewall
 

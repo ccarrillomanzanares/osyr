@@ -1,0 +1,33 @@
+id = "settings-keyboard-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: the person's keyboard is a US English (American) one; change the keyboard layout to it.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+en = [
+  "My keyboard is American, please switch the layout to US English.",
+  "Change the keyboard layout to US.",
+  "keyboard is a US one, set it up that way",
+  "Hey, can you set my keyboard to English (US)? That's what I've got.",
+  "keyboard layout: US English",
+  "The keys don't type what's printed on them, my keyboard is an American one. Please change it to the US layout.",
+  "Could you switch the keyboard to the American layout, please?",
+  "I have a US English keyboard and I'd like the system to use that layout.",
+  "Set the keyboard layout to English (United States).",
+  "change keyboard to american english pls",
+  "I bought a US keyboard and need the layout to match.",
+  "I want to use the standard American key layout.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "keyboard us",
+]
+trajectory = [
+  "called osyr ui keyboard",
+]
