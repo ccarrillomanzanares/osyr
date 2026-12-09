@@ -1,0 +1,112 @@
+"""osyr version — which OSYR this is (read only).
+
+The OSYR version is not the Buildroot one that /etc/os-release used to say. It is written into the
+image when it is built (post-build.sh: VERSION in /etc/osyr/build-info and in /etc/os-release) and a code
+update writes it again (sync(), from the list of changes the update brings). Shown: the version, the
+commit and date of the build, the A/B slot, the code commit if a code update was applied, and the AI model.
+"""
+import os
+import re
+
+from . import ai, doc, slots, update as code
+from .result import Result
+
+OS_RELEASE = os.path.join(code.ROOT, "etc/os-release")
+SHAPE = re.compile(r"\d+\.\d+\.\d+")
+
+
+def newest():
+    """The version of the code installed (the newest entry of the changes the system carries), or None."""
+    for name, _, _ in doc.versions():
+        m = SHAPE.fullmatch(name.lstrip("v"))
+        if m:
+            return m.group(0)
+        break
+    return None
+
+
+def installed(info=None):
+    info = code.read_kv(code.BUILD_INFO) if info is None else info
+    return newest() or info.get("VERSION") or None
+
+
+def _rewrite(path, changes):
+    """Sets KEY=value lines in a KEY=value file (the file a link points at is the one written), keeping the rest."""
+    real = os.path.realpath(path)
+    try:
+        lines = open(real, encoding="utf-8").read().splitlines()
+    except OSError:
+        return False
+    seen = set()
+    for i, line in enumerate(lines):
+        k = line.split("=", 1)[0]
+        if k in changes:
+            lines[i] = f"{k}={changes[k]}"
+            seen.add(k)
+    lines += [f"{k}={v}" for k, v in changes.items() if k not in seen]
+    tmp = real + ".osyr-tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, real)
+    return True
+
+
+def sync():
+    """After a code update (or its rollback): build-info and os-release say the version of the code now in place."""
+    v = newest()
+    if not v:
+        return None
+    info = code.read_kv(code.BUILD_INFO)
+    if info.get("VERSION") != v:
+        _rewrite(code.BUILD_INFO, {"VERSION": v})
+    cur = code.read_kv(OS_RELEASE)
+    want = {"VERSION": f'"{v}"', "VERSION_ID": v, "PRETTY_NAME": f'"OSYR {v}"'}
+    if cur.get("VERSION_ID", "").strip('"') != v:
+        if "BUILDROOT_VERSION" not in cur and cur.get("ID") == "buildroot":
+            want["BUILDROOT_VERSION"] = cur.get("VERSION_ID", cur.get("VERSION", "")).strip('"')
+        want["NAME"] = "OSYR"
+        _rewrite(OS_RELEASE, want)
+    return v
+
+
+def model():
+    try:
+        p = ai.provider()
+        name = (ai.local_model_name(p) if p.get("local") else None) or p.get("model")
+        return {"provider": p.get("name"), "model": name, "local": bool(p.get("local"))}
+    except Exception:  # read only and never a failure: the version matters more than the model
+        return {"provider": None, "model": None, "local": None}
+
+
+def show(args):
+    info = code.read_kv(code.BUILD_INFO)
+    try:
+        slot = slots.running()[1]
+    except (slots.SlotError, OSError):
+        slot = None
+    try:
+        applied = open(code.CURRENT).read().strip() or None
+    except OSError:
+        applied = None
+    commit = info.get("COMMIT")
+    data = {"version": installed(info), "commit": None if commit in (None, "unknown") else commit,
+            "dirty": info.get("DIRTY") == "yes", "built": info.get("DATE"), "slot": slot,
+            "code_commit": applied, "ai": model()}
+    if not data["version"]:
+        return Result(True, "OK", data, "The version is not known on this system: say so, do not guess one.",
+                      text="OSYR: the version is not known on this system.")
+    lines = [f"OSYR {data['version']}",
+             f"Commit: {(data['commit'] or 'unknown')[:10]}{' (modified)' if data['dirty'] else ''}"
+             f", built {data['built'] or 'unknown'}",
+             f"Slot: {slot.upper() if slot else 'none (not installed on a disk)'}"]
+    if applied:
+        lines.append(f"Code updated to commit {applied[:10]}")
+    m = data["ai"]
+    lines.append(f"AI: {m['model'] or 'unknown'}" + (f" ({m['provider']})" if m["provider"] else ""))
+    return Result(True, "OK", data, text="\n".join(lines))
+
+
+def register(sub):
+    p = sub.add_parser("version", help="which OSYR this is: version, commit, build date, slot, AI model")
+    p.set_defaults(func=show)

@@ -1918,6 +1918,16 @@ def trajectory(run, line):
     raise BadAssertion(f"trajectory: {line}")
 
 
+def installed_version():
+    """X.Y.Z of the newest entry of web/changelog.html."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "web", "changelog.html"), encoding="utf-8") as f:
+        m = re.search(r"<h2>v(\d+\.\d+\.\d+) ", f.read())
+    if not m:
+        raise BadAssertion("web/changelog.html has no version entry")
+    return m.group(1)
+
+
 def answer(run, item):
     if isinstance(item, str):
         item = {"turn": len(run.variant["turns"]), "check": item}
@@ -1928,6 +1938,10 @@ def answer(run, item):
         # (beside an answer check: 'called osyr diagrams show or not mentions en pantalla', an answer that may say
         # what is on the screen only when it was put there)
         return trajectory(run, line)
+    if line == "mentions the installed OSYR version":
+        # the version the image carries: the newest entry of the changelog (what post-build.sh writes into build-info
+        # and os-release and what the command reports); the model must say it, never one made up
+        return installed_version() in text
     if w[0] == "mentions":
         return any(fold(x.strip()) in text for x in line[len("mentions"):].split("|"))
     if w[:2] == ["not", "mentions"]:

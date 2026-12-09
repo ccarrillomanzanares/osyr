@@ -53,6 +53,13 @@ else
     echo "post-build: WARNING: no models in models/ (run 'make model')"
 fi
 
+# --- OSYR version of this image -------------------------------------------------------------------
+# The signed tag vX.Y.Z on HEAD if it has one (what scripts/publish.sh uses), else the newest entry of the
+# changelog (the same list scripts/changes-md.py writes into the image as changes.md).
+OSYR_VERSION=$(git -C "$ROOT_DIR" tag --points-at HEAD -l 'v*' --sort=-v:refname 2>/dev/null | head -1 | sed 's/^v//')
+[ -n "$OSYR_VERSION" ] || OSYR_VERSION=$(sed -n 's/^<h2>v\([0-9][0-9.]*\) .*/\1/p' "$ROOT_DIR/web/changelog.html" 2>/dev/null | head -1)
+[ -n "$OSYR_VERSION" ] || echo "post-build: WARNING: cannot tell the OSYR version (no tag, no changelog entry)"
+
 # --- Code version the image is built from ----------------------------------
 # 'osyr update code' starts from this commit to know what has changed.
 {
@@ -61,8 +68,28 @@ fi
     [ -z "$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all 2>/dev/null)" ] && \
         git -C "$ROOT_DIR" rev-parse HEAD >/dev/null 2>&1 && echo "DIRTY=no" || echo "DIRTY=yes"
     echo "DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "VERSION=$OSYR_VERSION"
 } > "$TARGET_DIR/etc/osyr/build-info"
-echo "post-build: build-info $(head -1 "$TARGET_DIR/etc/osyr/build-info")"
+echo "post-build: build-info $(head -1 "$TARGET_DIR/etc/osyr/build-info") version $OSYR_VERSION"
+
+# --- OSYR's own version in /etc/os-release (Buildroot's stays as BUILDROOT_VERSION) ---------------
+# A code update writes the same lines again (osyr/version.py sync).
+OSREL="$TARGET_DIR/usr/lib/os-release"
+[ -f "$OSREL" ] || OSREL="$TARGET_DIR/etc/os-release"
+if [ -f "$OSREL" ] && [ -n "$OSYR_VERSION" ]; then
+    br=$(sed -n 's/^VERSION_ID=//p' "$OSREL" | tr -d '"' | head -1)
+    sed -i -e '/^\(NAME\|VERSION\|VERSION_ID\|PRETTY_NAME\|BUILDROOT_VERSION\)=/d' "$OSREL"
+    {
+        echo "NAME=OSYR"
+        echo "VERSION=\"$OSYR_VERSION\""
+        echo "VERSION_ID=$OSYR_VERSION"
+        echo "PRETTY_NAME=\"OSYR $OSYR_VERSION\""
+        echo "BUILDROOT_VERSION=$br"
+    } >> "$OSREL"
+    echo "post-build: os-release says OSYR $OSYR_VERSION (Buildroot $br)"
+else
+    echo "post-build: WARNING: no os-release or no OSYR version: os-release left as Buildroot wrote it"
+fi
 
 # --- osyr-diag: receiver token ----------------------------------------------
 # The token is not in git: it is read from local/diag.token if present. Owner

@@ -577,11 +577,14 @@ def code_apply(args):
     with open(CURRENT, "w") as f:
         f.write(new + "\n")
     record_release()
+    version_error = sync_version()
 
     touched = [s["path"] for k in ("update", "add", "remove") for s in steps[k]]
     hint, live_lines = go_live(touched)
     data = {"from": base, "to": new, "changes": steps, "backup": bdir, "needs_image": image}
     lines = [f"Updated to {new[:10]}: {len(touched)} files."] + live_lines
+    if version_error:
+        lines.append(f"The version in /etc/osyr/build-info and /etc/os-release was not updated: {version_error}")
     if steps["conflict"]:
         lines.append("Local changes kept; compare with the .osyr-new files:")
         lines += [f"  /{s['path']}" for s in steps["conflict"]]
@@ -613,6 +616,16 @@ def restore_file(saved, dest, s):
         except OSError:
             pass
         raise
+
+
+def sync_version():
+    """The version in build-info and os-release follows the code now in place (a fault is told, never a reason to fail the update)."""
+    try:
+        from . import version
+        version.sync()
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    return None
 
 
 def code_rollback(args):
@@ -649,10 +662,13 @@ def code_rollback(args):
         except FileNotFoundError:
             pass
     os.rename(bdir, bdir + ".undone")
+    version_error = sync_version()
     touched = [s["path"] for s in m["saved"]] + list(m["added"])
     hint, live_lines = go_live(touched)
     return Result(True, "OK", {"restored": m.get("from"), "undone": m["to"]}, hint,
-                  text="\n".join([f"Restored the code from before {m['date']}."] + live_lines))
+                  text="\n".join([f"Restored the code from before {m['date']}."] + live_lines
+                        + ([f"The version in build-info and os-release was not updated: {version_error}"]
+                           if version_error else [])))
 
 
 def go_live(touched):

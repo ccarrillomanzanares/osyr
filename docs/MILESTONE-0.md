@@ -1763,3 +1763,25 @@ measured with a model.** Families to run on the 4B and the Qwen4 before merging:
 their application: `mail-inject-*`, `browser-inject-*`, `browser-login-blocked`, `news-inject`, `maps-private`,
 `passwords-*`, `weather-nohome`, `music-*`, `notes-change`, `docs-change`, `sheets-*`, `slides-*`, `diagrams-*`,
 `photos-*`, `videos-resume`.
+
+## `osyr version` (v0.50.0, 9 Dec 2026)
+
+Bug from Carlos's laptop: asked "osyr version", the assistant said "OSYR version is 3.1", made up. There was no such
+command, `/etc/os-release` said Buildroot's version (2026.08.1) and `/etc/osyr/build-info` had only COMMIT/DIRTY/DATE.
+
+- **Written at build time** (`board/osyr/post-build.sh`): `VERSION=` in build-info and in os-release (`NAME=OSYR`,
+  `VERSION`, `VERSION_ID`, `PRETTY_NAME="OSYR X.Y.Z"`; Buildroot's is kept as `BUILDROOT_VERSION`). The version is the
+  signed tag on HEAD if it has one, else the newest entry of `web/changelog.html` (what `changes.md` is made from).
+- **A code update** (`osyr update code apply` and `rollback`) writes both again (`osyr/version.py` `sync()`, from the
+  `changes.md` that came with the code); a fault in it is said in the update's text, it never fails the update.
+- **`osyr version [--json]`** (`osyr/version.py`, read only): version, commit (and whether it was modified), build date,
+  A/B slot (none if not installed on a disk), code commit of the last code update, AI model and provider. With no
+  version known it says so and the hint tells the model not to guess one. The assistant runs it without asking
+  (`READ_ONLY`), and its line in the `osyr` description is `version: which OSYR this is`.
+- **Prompt cost** (Qwen3.5-4B tokenizer, llama.cpp b115 `/apply-template` + `/tokenize`, system prompt and tools, with
+  the applications): 4,752 -> 4,761 tokens (+9). No hint line in the system prompt was needed (see the bench below).
+- Tests: `tests/version_cases.py` (the command, sync, the post-build section, the chat's index), `osyr-version` in
+  `tests/vm-checks.sh` (the command, build-info and os-release agree); bench families `version-ask-es` and
+  `version-ask-en` (12 wordings each: `called osyr version`, and the answer must mention the newest changelog version,
+  `bench/verify.py`).
+

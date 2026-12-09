@@ -1,6 +1,11 @@
 # OSYR: what each version brought
 
 
+## v0.50.0 — 2026-12-09
+### changes
+- New command `osyr version` (and `--json`): which OSYR this is, with its commit, the build date, the system slot (A or B), the commit of the last code update if there was one, and the AI model in use. The assistant runs it without asking and always uses it to tell the version: asked "osyr version", it once answered "3.1", which it had made up.
+- The system knows its OSYR version: `/etc/osyr/build-info` has `VERSION=`, and `/etc/os-release` says `NAME=OSYR`, `VERSION_ID` and `PRETTY_NAME="OSYR 0.50.0"` (it said Buildroot's version, 2026.08.1; that one is now `BUILDROOT_VERSION`). A code update (`osyr update code apply`) and its undo write them again.
+
 ## v0.49.0 — 2026-12-09
 ### changes
 - A new version that was not kept is now announced on the desktop, saying why, and `/update keep` (or `sudo osyr update image keep`) keeps it: at once if it is the one running, or by starting it again on trial at the next restart.
@@ -97,19 +102,3 @@
 - Cancelling a command with Ctrl+C (for example `/report`) no longer turns voice conversation off.
 - A new presentation with the chart of a sheet whose name has spaces no longer fails with "not found".
 - The problem report keeps the time an application took apart from the time it waited for your answer, so a slow application stands out.
-
-## v0.44.0 — 2026-12-08
-### changes
-- Voice conversation understands you much sooner on slow computers (about 4 seconds instead of 30 for a short sentence on an older laptop). The first time it measures how fast this computer is; where it is too slow for a conversation, it says so and you use Super+Space instead (`/talk check` measures again). The bar shows when it heard you and while it is understanding.
-- Push to talk and dictation (Super+Space) are much faster on slow computers too (about 6 seconds instead of 34 for a short sentence on an older laptop).
-- Voice conversation is not offered on a computer too slow for it.
-- A USB stick or virtual machine now uses all its space: on the first start OSYR grows to fill the device, so there is room for your files and for extra programs (it checks first that the stick really has the space it claims).
-- The assistant now looks up what is installed, which model it runs, earlier conversations, how to send a report and how to set up mail, instead of answering from memory.
-- New `osyr mail check`: shows each step of reaching your mail (connecting, logging in, reading the list) with how long it took, never any mail.
-- The assistant knows the date and time of each of your messages, so "remind me at 8:53" is for today when 8:53 has not passed yet.
-- With your own AI server, opening an application (mail, notes...) no longer makes the server re-read the whole conversation: answers come minutes sooner.
-### fixes
-- The first time with a big mailbox (Gmail), "anything new?" ran out of time and failed every time: it now answers within seconds with the newest mails and copies the rest in the background. When something is slow it says which step.
-- In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.
-- A request that opened several applications at once could be too big for a small model and end in an error; it now makes room by itself.
-- After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.

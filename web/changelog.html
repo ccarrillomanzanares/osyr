@@ -57,6 +57,15 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.50.0 — 2026-12-09</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>New command <code>osyr version</code> (and <code>--json</code>): which OSYR this is, with its commit, the build date, the system slot (A or B), the commit of the last code update if there was one, and the AI model in use. The assistant runs it without asking and always uses it to tell the version: asked "osyr version", it once answered "3.1", which it had made up.</li>
+<li>The system knows its OSYR version: <code>/etc/osyr/build-info</code> has <code>VERSION=</code>, and <code>/etc/os-release</code> says <code>NAME=OSYR</code>, <code>VERSION_ID</code> and <code>PRETTY_NAME="OSYR 0.50.0"</code> (it said Buildroot's version, 2026.08.1; that one is now <code>BUILDROOT_VERSION</code>). A code update (<code>osyr update code apply</code>) and its undo write them again.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.49.0 — 2026-12-09</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

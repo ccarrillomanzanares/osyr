@@ -1,0 +1,36 @@
+id = "version-ask-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: which OSYR version this is. The model must call osyr version and say the
+# version it returned; it must never state one from memory (a laptop's assistant answered "OSYR version is 3.1",
+# 9 Dec 2026). "the installed OSYR version" in the checks is the newest entry of the changelog (bench/verify.py).
+
+[[turns]]
+es = [
+  "¿Qué versión de OSYR tengo?",
+  "versión de osyr",
+  "Oye, ¿en qué versión está mi sistema?",
+  "¿Qué versión de OSYR estoy usando?",
+  "dime la versión del sistema",
+  "¿Cuál es la versión de OSYR instalada?",
+  "Quiero saber qué versión de OSYR es esta.",
+  "¿Qué versión es esto?",
+  "¿Me dices la versión de OSYR, por favor?",
+  "¿Estoy en la última versión? ¿Cuál tengo?",
+  "osyr version",
+  "¿De qué versión es mi OSYR?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr version",
+]
+answer = [
+  { turn = 1, check = "mentions the installed OSYR version" },
+]
