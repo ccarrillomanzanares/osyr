@@ -229,6 +229,8 @@ def call_line(call):
         args = json.loads(fn.get("arguments") or "{}")
     except ValueError:
         args = {}
+    if name == "app_call" and isinstance(args, dict) and isinstance(args.get("args"), dict):
+        name, args = str(args.get("tool") or name), args["args"]  # (an application's tool, run through app_call)
     what = next((v for v in args.values() if isinstance(v, str) and v.strip()), "") if isinstance(args, dict) else ""
     if name == "osyr":
         return cut("osyr " + what, 120)

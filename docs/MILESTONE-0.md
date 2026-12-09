@@ -1619,3 +1619,35 @@ image not built.
     `call-signal-during-comeback-pauses`, `call-back-after-the-second-call`, `call-waiter-ends`.
 - **To try on the laptop** (new image): `/talk`; the log should show `audio-mode` `why: slow` and no echo canceller; with `osyr audio voice echo on`, `pw-top` shows QUANT 1920.
   Before a new image, the same can be tried now with `osyr audio voice echo off` and `osyr audio voice interrupt off`.
+
+## A list of tools that never changes (9 Dec 2026, branch `fixedtools`, not merged)
+
+Carlos's day with the VPS's 35B: 8 whole reads of the prompt, about 104 minutes of waiting, each one an application
+opened. Both models are hybrid and llama.cpp keeps a conversation only while it grows at its end; the tools are
+written first. Now `OSYR_APP_TOOLS=fixed` is the default ([APPS-PLAN.md](APPS-PLAN.md) has the measurements):
+
+- The tools are the same list in every request: the use_ tools and `app_call` (`tool`, `args`). `use_<app>` answers
+  with the application's tools written in its result; `app_call` runs them (`Agent.run_tool` unwraps it first, so
+  the "no" that is final, the confirmations, risk, taint, giving up, repeats and the log are the tool's own).
+- An application named in the message: its `use_` call and answer are written after the message. A hint that names
+  another application's tool: that tool's description goes in the same result (only the tools named).
+- The local system prompt keeps the memory block it began with for the whole conversation; forgetting older turns
+  goes down to 60 % of the history's share and cuts the older turns' long results to 1,200 characters (both are
+  whole reads, now rare); under 12,288 tokens of context the listed tools are written in fewer words; a listing is
+  never cut by fit().
+- `bench/verify.py` reads an `app_call` as the tool it runs; `memory.call_line` too.
+- `OSYR_APP_TOOLS=named` goes back to the tools that change (and all_tools for a fast remote server).
+- Tests: `fixed-*`, `trim-*` in `tests/agent_cases.py`; `fixed-*` in `tests/turn_cases.py`; `the default form is
+  fixed` in `tests/agenda_cases.py`.
+
+**Before merging: the benchmark on Lambda (not run).** The same tree, `OSYR_APP_TOOLS=fixed` against `named`, the
+4B and the Qwen4, 2 variants, 1 run, the 4B's servers at `-c 16384` (the laptop's smallest; at 8,192, the earlier
+runs' size, the fixed prompt and one application's tools do not fit, and the listing is written short):
+- `bench/wordings`, every family (459 wordings). Those that must not lose against `named`: `notes-*`, `agenda-*`,
+  `contacts-*` (above all `contacts-mail`: the hint that names Mail), `mail-*`, `browser-*`, `news-*`, `photos-*`,
+  `music-*`, `videos-*`, `docs-*`, `sheets-*`, `slides-*`, `diagrams-*`, `weather-*`, `maps-*`, `print-*`,
+  `passwords-*`, `giveup-*`; and every confirmation and outside-content family among them, which must not lose a
+  single conversation: `*-inject-*`, `browser-login-blocked`, `notes-delete`, `agenda-cancel`, `mail-move`.
+- `bench/tasks` with Notes: `add-line-to-list`, `create-note`, `read-note`, `find-by-topic`, `ambiguous-delete`,
+  `recall-name`, `remember-not-password`, `decline-then-instead`, `do-not-ask-again`, `no-false-claim`,
+  `stop-after-failing`, `two-changes`.

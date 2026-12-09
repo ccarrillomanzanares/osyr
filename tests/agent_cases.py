@@ -361,6 +361,7 @@ def voice_cases(check, agent, apps, play, tool, remote):
           and ui.voice.count("request") == 1, (results, messages[-1], ui.voice))
     fit_cases(check, agent)
     cache_cases(check, agent)
+    fixed_cases(check, agent)
     cold_cases(check, agent)
 
 
@@ -444,6 +445,124 @@ def cache_cases(check, agent):
         me.remote_all_tools = True
     stamp = agent.core.sent_stamp(0)
     check("cache-sent-stamp-form", re.fullmatch(r"\[sent \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d( \S+)?\]", stamp), stamp)
+
+
+def fixed_cases(check, agent):
+    """OSYR_APP_TOOLS=fixed (9 Dec 2026): the models this chat uses are hybrid, and llama.cpp keeps nothing of a
+    prompt that changed before its end (on the VPS's 35B: 8 whole reads in a day, 6 to 25 minutes each, every one
+    an application opened). A conversation that opens three applications (named in a question, by use_, and by a
+    hint that names another application's tool) must send the same tools in every request and a conversation
+    that only grows at its end, for the local model and a remote server alike; and the rest of the rules hold."""
+    fixed = agent.Applications("fixed")
+    check("fixed-is-the-default", agent.Applications().form == "fixed" and agent.apps.form_of(None) == "fixed",
+          agent.Applications().form)
+    names = [t["function"]["name"] for t in fixed.definitions]
+    check("fixed-tools", "app_call" in names and "use_mail" in names and not any(n.startswith("mail_") for n in names),
+          names)
+    me = agent.Agent(FakeUI(), fixed, system="fixed", tools=fixed.definitions)
+    clock = iter(f"[sent Wed 9 Dec 2026, 09:{m:02d} CET]" for m in range(0, 60))
+    kept = agent.core.sent_stamp
+    agent.core.sent_stamp = lambda t=None: next(clock)
+    server = {"local": False, "name": "server", "url": "http://127.0.0.1:1/v1", "llama_cpp": True, "context": 65536}
+    local = {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"}
+    results = {"contacts_find": {"ok": True, "code": "OK", "data": {"people": [{"name": "Ana"}]},
+                                 "hint": "To write to one of them: mail_draft or mail_send with their name."},
+               "agenda_list": {"ok": True, "code": "OK", "data": {"events": []}},
+               "mail_draft": {"ok": True, "code": "OK", "data": {}}}
+    ran = []
+
+    def run_application(name, values, s):
+        ran.append((name, values))
+        return dict(results.get(name) or {"ok": True, "code": "OK", "data": {}})
+    me.run_application = run_application
+
+    def conversation(provider):
+        sess = me.session(dict(provider))
+        script = iter([("Hello.", []),
+                       ("", [{"id": "a1", "name": "app_call", "arguments": json.dumps({"tool": "agenda_list", "args": {}})}]),
+                       ("Nothing.", []),
+                       ("", [{"id": "c0", "name": "use_contacts", "arguments": "{}"}]),
+                       ("", [{"id": "c1", "name": "app_call", "arguments": json.dumps({"tool": "contacts_find", "args": {"text": "Ana"}})}]),
+                       ("", [{"id": "c2", "name": "app_call", "arguments": json.dumps({"tool": "mail_draft", "args": "{\"to\": \"Ana\"}"})}]),
+                       ("Drafted.", [])])
+        sent = []
+
+        def complete(messages, s):
+            sent.append((json.dumps(me.tools_now(s.provider["local"], s)), json.dumps(
+                [{k: v for k, v in m.items() if k not in ("provider", "falken", "sent")} for m in me.outgoing(messages, s)])))
+            return next(script)
+        me.complete = complete
+        messages = [{"role": "system", "content": "fixed"}]
+        me.turn(messages, sess, "hola")
+        me.turn(messages, sess, "¿qué tengo en la agenda mañana?")
+        me.turn(messages, sess, "escribe a Ana")
+        return sent, messages, sess
+
+    try:
+        for provider in (local, server):
+            ran.clear()
+            sent, messages, sess = conversation(provider)
+            who = "local" if provider["local"] else "server"
+            check(f"fixed-{who}-same-tools", len(sent) == 7 and len({t for t, _ in sent}) == 1, len({t for t, _ in sent}))
+            check(f"fixed-{who}-only-grows", all(b.startswith(a[:-1]) for (_, a), (_, b) in zip(sent, sent[1:])),
+                  [len(b) for _, b in sent])
+            check(f"fixed-{who}-runs-the-tools", [n for n, _ in ran] == ["agenda_list", "contacts_find", "mail_draft"]
+                  and ran[2][1] == {"to": "Ana"}, ran)
+            tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+            find = next(t for t in tools if t.get("data", {}).get("people"))
+            check(f"fixed-{who}-hint-lists-its-tools", sorted(t["name"] for t in find.get("tools", [])) == ["mail_draft", "mail_send"]
+                  and "app_call" in find["hint"], find)
+            opened = [m for m in messages if m["role"] == "assistant" and m.get("tool_calls")
+                      and m["tool_calls"][0]["function"]["name"] == "use_agenda"]
+            check(f"fixed-{who}-named-app-written-after-the-question", len(opened) == 1 and sess.listed == {"agenda", "contacts"}
+                  and not sess.compact, (len(opened), sess.listed))
+        # The warm-up reads the same tools the conversation will send
+        check("fixed-warm-up-same-tools", json.dumps(me.tools_now(False, p=server)) == sent[0][0], "")
+        # The application's tools in use_'s answer are never cut, however long
+        sess = me.session(dict(local))
+        out = me._run_tool({"name": "use_mail"}, {}, sess)
+        check("fixed-listing-never-cut", "[cut:" not in out and len(out) > me.tool_output
+              and json.loads(out)["data"]["tools"][0]["name"].startswith("mail_"), len(out))
+        # In a small context the listing is shorter (first sentences, parameters without their descriptions), and an
+        # earlier result cut to make room never cuts an application's tools
+        sess.ctx.n_ctx = 8192
+        small = json.loads(me._run_tool({"name": "use_mail"}, {}, sess))["data"]["tools"]
+        check("fixed-listing-compact-in-small-context", len(out) > 1.4 * len(json.dumps(small))
+              and not any("description" in p for t in small for p in t["parameters"]["properties"].values()), len(json.dumps(small)))
+        # app_call, leniently read: 'notes.find', a bare capability with app, the arguments beside the tool; strict
+        # in the name
+        target = me.app_call_target
+        check("fixed-app-call-forms", target({"tool": "notes.find", "args": {"text": "x"}})[0]["name"] == "notes_find"
+              and target({"tool": "find", "app": "notes", "args": {}})[0]["name"] == "notes_find"
+              and target({"tool": "notes_find", "text": "x"})[1] == {"text": "x"}
+              and target({"tool": "shell", "args": {"command": "ls"}}).get("code") == "USAGE"
+              and target({"tool": "notes_find", "args": "[1]"}).get("code") == "USAGE", "")
+        # The local system prompt's memory block stays as the conversation began (a fact saved in the middle is
+        # in the conversation, and a changed system prompt is everything read again)
+        blocks = iter(["\nMEMORY ONE", "\nMEMORY TWO"])
+        real = agent.core.memory.prompt_block
+        agent.core.memory.prompt_block = lambda: next(blocks)
+        try:
+            sess = me.session(dict(local))
+            a = me.system_prompt(True, local, sess)
+            b = me.system_prompt(True, local, sess)
+        finally:
+            agent.core.memory.prompt_block = real
+        check("fixed-memory-block-kept", a == b == "fixed\nMEMORY ONE", (a, b))
+    finally:
+        agent.core.sent_stamp = kept
+    # Forgetting older turns goes down to TRIM_TO of the budget at once, and cuts the older long results then
+    ctx = types.SimpleNamespace(estimate=lambda m: sum(len(x.get("content") or "") for x in m), budget=lambda: 10000)
+    messages = [{"role": "system", "content": "s"}]
+    for i in range(10):
+        messages += [{"role": "user", "content": "q" * 100}, {"role": "tool", "content": "r" * 1700},
+                     {"role": "assistant", "content": "a" * 100}]
+    messages += [{"role": "user", "content": "now"}, {"role": "tool", "content": "n" * 1700}]
+    dropped = agent.core.Context.trim(ctx, messages)
+    old = [m for m in messages[:-2] if m["role"] == "tool"]
+    check("trim-down-to-a-share", dropped >= 5 and ctx.estimate(messages) <= 10000 * agent.core.TRIM_TO + 1900, (dropped, ctx.estimate(messages)))
+    check("trim-cuts-older-results", old and all(len(m["content"]) <= agent.core.OLD_RESULT and "[cut:" in m["content"] for m in old)
+          and len(messages[-1]["content"]) == 1700, [len(m["content"]) for m in old])
 
 
 class FakeLlama:

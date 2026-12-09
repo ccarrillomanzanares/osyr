@@ -793,6 +793,7 @@ esac
 
     claude_cases(check, complete, request)
     guard_cases(check)
+    fixed_cases(check)
 
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
@@ -1479,6 +1480,92 @@ def guard_cases(check):
     finally:
         chat.ask = real_ask
         chat.session_is(None)
+
+
+def fixed_cases(check):
+    """OSYR_APP_TOOLS=fixed (9 Dec 2026), through the laptop's own tool loop: the tools sent are the same list in
+    every request whatever opens; use_notes answers with the tools of Notes; app_call runs the application's tool
+    with the same rules (a delete asks with Notes' preview, a no is final and the token never reaches the model);
+    a name that is no tool is told so; an application named in the question is opened at the end of the
+    conversation, never in the tools."""
+    bindir = os.path.join(HOME, "bin-fixed")
+    os.makedirs(bindir, exist_ok=True)
+    with open(os.path.join(bindir, "osyr"), "w") as f:  # the osyr command of this tree
+        f.write(f'#!/bin/sh\nPYTHONPATH="{os.path.join(OVERLAY, "lib", "osyr")}" exec python3 -B -m osyr.cli "$@"\n')
+    os.chmod(os.path.join(bindir, "osyr"), 0o755)
+    os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
+    os.environ.update(FALKEN_VIEW_CMD=json.dumps([sys.executable, "-B", "-m", "falken.view", "{app}", "--headless"]),
+                      FALKEN_VIEW_OWNER=str(os.getpid()))  # (a headless view, ended with this run)
+    os.environ["OSYR_APP_TOOLS"] = "fixed"
+    try:
+        loader = importlib.machinery.SourceFileLoader("osyr_chat_fixed", os.path.join(OVERLAY, "bin", "osyr-chat"))
+        fchat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_fixed", loader))
+        loader.exec_module(fchat)
+    finally:
+        os.environ["OSYR_APP_TOOLS"] = "each"
+    asked, sent = [], []
+
+    def call(name, **args):
+        return {"id": "", "name": name, "arguments": json.dumps(args)}
+
+    def play(model, text, answer="no", messages=None, sess=None):
+        replies = iter(model)
+
+        def complete(msgs, s):
+            sent.append((json.dumps(fchat.AGENT.tools_now(s.provider["local"], s)),
+                         json.dumps([{k: v for k, v in m.items() if k not in ("provider", "falken", "sent")}
+                                     for m in fchat.AGENT.outgoing(msgs, s)][1:])))
+            return next(replies)
+        fchat.AGENT.complete = complete
+        fchat.ask = lambda question, always=None: (asked.append(question), (answer, ""))[1]
+        fchat.interactive = lambda: True
+        fchat.ask_yes = lambda question: (asked.append(question), answer == "yes")[1]
+        sess = sess or types.SimpleNamespace(
+            cwd=HOME, provider={"local": True, "name": "local"}, tools=True, speak_always=False,
+            ctx=types.SimpleNamespace(trim=lambda messages, force=False: False), wait_warm=lambda: None,
+            open_apps=set(), listed=set(), listed_tools=set())
+        messages = messages if messages is not None else [{"role": "system", "content": "test"}]
+        with contextlib.redirect_stdout(io.StringIO()):
+            fchat.turn(messages, sess, text)
+        return messages, sess
+
+    names = {t["function"]["name"] for t in fchat.tools_now(True)}
+    check("fixed-default-form", fchat.APP_FORM == "fixed" and "app_call" in names and "use_notes" in names
+          and not any(n.startswith("notes_") for n in names), sorted(names)[:12])
+    check("fixed-system-says-app-call", "app_call" in fchat.SYSTEM and "use_notes" in fchat.SYSTEM, fchat.SYSTEM[-700:])
+    messages, sess = play([("", [call("use_notes")]),
+                           ("", [call("app_call", tool="notes_create", args={"title": "fixedlist", "text": "- eggs"})]),
+                           ("Done.", [])], "jot eggs on a list called fixedlist")
+    results = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+    listed = [t["name"] for t in results[0]["data"]["tools"]] if results and results[0].get("code") == "OPEN" else []
+    check("fixed-use-lists-the-tools", "notes_create" in listed and "notes_delete" in listed
+          and all("parameters" in t for t in results[0]["data"]["tools"]), results[:1])
+    check("fixed-app-call-runs-the-tool", len(results) == 2 and results[1].get("ok")
+          and "eggs" in open(os.path.join(HOME, "Notes", "fixedlist.md")).read(), results[1:])
+    # (a later turn, in the same conversation: the delete through app_call asks, a no deletes nothing)
+    messages, sess = play([("", [call("app_call", tool="notes.delete", args={"note": "fixedlist"})]),
+                           ("", [call("app_call", tool="notes_delete", args={"note": "fixedlist"})]), ("Not done.", [])],
+                          "delete the fixedlist note", messages=messages, sess=sess)
+    results = [json.loads(m["content"]) for m in messages if m["role"] == "tool"][2:]
+    check("fixed-app-call-delete-asks", len(asked) == 1 and "fixedlist" in asked[0]
+          and [r.get("code") for r in results] == ["USER_DECLINED", "USER_DECLINED"]
+          and os.path.exists(os.path.join(HOME, "Notes", "fixedlist.md")), (asked, results))
+    check("fixed-token-never-reaches-the-model", "--confirm" not in json.dumps(messages), "")
+    messages, sess = play([("", [call("app_call", tool="notes_frobnicate", args={})]), ("Sorry.", [])],
+                          "do the thing", messages=messages, sess=sess)
+    last = json.loads([m for m in messages if m["role"] == "tool"][-1]["content"])
+    check("fixed-app-call-unknown-tool", last.get("code") == "USAGE" and "notes_find" in last.get("hint", ""), last)
+    # (named in the question: use_agenda and its answer written after it, before the first request)
+    messages, sess = play([("Nothing tomorrow.", [])], "what is in my agenda tomorrow?", messages=messages, sess=sess)
+    i = max(k for k, m in enumerate(messages) if m["role"] == "user")
+    check("fixed-named-app-appended", [m["role"] for m in messages[i:]] == ["user", "assistant", "tool", "assistant"]
+          and messages[i + 1]["tool_calls"][0]["function"]["name"] == "use_agenda"
+          and json.loads(messages[i + 2]["content"]).get("code") == "OPEN" and "agenda" in sess.listed, messages[i:])
+    tools = {t for t, _ in sent}
+    grows = all(b[1].startswith(a[1][:-1]) for a, b in zip(sent, sent[1:]))
+    check("fixed-tools-never-change", len(tools) == 1 and len(sent) == 9, (len(tools), len(sent)))
+    check("fixed-conversation-only-grows", grows, [len(b) for _, b in sent])
+
 
 
 if __name__ == "__main__":

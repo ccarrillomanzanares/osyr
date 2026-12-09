@@ -233,6 +233,13 @@ def judging(vs):
           and verify.trajectory(one, "called notes_show dentista") and verify.trajectory(one, "not called osyr notes get")
           and not verify.trajectory(one, "called osyr notes show compra")
           and not verify.trajectory(with_call("notes", note="x"), "called osyr notes show"), one.calls)
+    # The same call made through app_call (OSYR_APP_TOOLS=fixed): as the chat reads it, the args as an object or
+    # as a JSON text, and 'notes.show'
+    for fixed in (with_call("app_call", tool="notes_show", args={"note": "Cita del dentista"}),
+                  with_call("app_call", tool="notes.show", args=json.dumps({"note": "Cita del dentista"}))):
+        check("called-application-app-call", verify.trajectory(fixed, "called osyr notes show dentista")
+              and verify.trajectory(fixed, "called notes_show dentista") and verify.trajectory(fixed, "not called app_call")
+              and not verify.trajectory(fixed, "called osyr notes show compra"), fixed.calls)
     # use_<app> (OSYR_APP_TOOLS=named|choose) only opens an application: not a step, not a command
     opened = with_call("use_agenda")
     check("use-app-is-neutral", not opened.calls and verify.trajectory(opened, "tool_calls <= 0")

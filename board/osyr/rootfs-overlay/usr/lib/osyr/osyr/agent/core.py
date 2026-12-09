@@ -24,7 +24,7 @@ from .. import falkencli
 from .. import memory
 from .. import shell as oshell
 from .. import shellguard
-from .apps import Applications
+from .apps import APP_CALL, Applications
 from .rules import (ASKS, LATER, OUTSIDE_NOTE, RISK, TAINTED_SAID, TYPED_KEPT, app_words, capability_meta,  # noqa: F401
                     confirm_failed, declined, falken_outside, gives_consent, handover_view, http_error_body,
                     kept_for_later_by, model_said, msg_chars, pinfo, sealed, undoable, words_of)
@@ -37,6 +37,13 @@ MAX_REPEATS = 2      # the same call with the same result this many times ends t
 TOOL_OUTPUT = 4000   # characters of tool output the model sees (~1,000 tokens)
 APP_TIMEOUT = 180    # seconds an application's command may take
 SHRUNK = 600         # characters an earlier result of the turn keeps when the request would not fit
+# Forgetting older turns changes the start of the conversation, so the server reads all of it again (9 Dec 2026: every
+# model this chat uses is hybrid, and llama.cpp keeps nothing of a prompt that changed before its end). Once the
+# conversation is over its share, older turns go until it is at TRIM_TO of it, so that the next full read is many
+# turns away, not the next turn; and since everything is read again then anyway, the older turns' long results
+# (a browser page, a list of news) keep only their first OLD_RESULT characters, with the cut said
+TRIM_TO = 0.6
+OLD_RESULT = 1200
 KEPT_MIN = 300       # and the last ones, cut only as the last resort
 # Giving up (9 Dec 2026, a real session with the 35B: asked to add a local newspaper that is not in the catalogue,
 # it guessed some eight feed addresses of the same site in the browser, every one "page not found", and called
@@ -86,6 +93,8 @@ FULL_TOOLS_CTX = 65536
 # (Speeds). 8 Dec 2026: on the VPS's CPU (33 tokens/s) the ~22,500 tokens were 11 minutes before a first word,
 # and the warm-up meant to read them ahead was cut by the proxy. Otherwise the applications' use_ tools, as before.
 COLD_READ_S = 30
+# Under "fixed": a context smaller than this gets an application's tools in fewer words (Agent.opened)
+COMPACT_CTX = 12288
 FIRST_NOTICE_S = 8   # no first word after this many seconds: the person is told once in the turn (wait_notice)
 NOTICE_MIN_S = 15    # ...when what is left to read is estimated at this or more (or cannot be estimated, first request)
 # What is said then, in the person's language: (the first request of the chat, any other)
@@ -308,16 +317,24 @@ class Context:
             self.measured = True
 
     def trim(self, messages, force=False):
-        """Drops the oldest whole turns (question, tool calls and answer),
-        never the system message or the current turn."""
+        """Drops the oldest whole turns (question, tool calls and answer), never the system message or the
+        current turn: once over the budget, down to TRIM_TO of it (one full read now, not one every turn), and
+        the long results of the turns before the current one cut to OLD_RESULT (read again now in any case)."""
         dropped = 0
-        while force or self.estimate(messages) > self.budget():
+        limit = self.budget()
+        while force or self.estimate(messages) > limit:
             users = [i for i, m in enumerate(messages) if m["role"] == "user"]
             if len(users) < 2:
                 break
             del messages[users[0]:users[1]]
             dropped += 1
             force = False
+            limit = int(self.budget() * TRIM_TO)
+        if dropped:
+            last = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=0)
+            for m in messages[:last]:
+                if m["role"] == "tool" and isinstance(m.get("content"), str) and len(m["content"]) > OLD_RESULT:
+                    m["content"] = clip(m["content"], OLD_RESULT)
         return dropped
 
 
@@ -334,6 +351,10 @@ class Session:
         self.read_aloud = False  # an application said the person asked to hear its answer (this turn)
         self.cwd = os.path.expanduser("~")  # current folder of the shell tool
         self.open_apps = set()  # under OSYR_APP_TOOLS=named or choose: the applications whose tools are given
+        # under "fixed": the applications whose every tool, and the single tools, written in this conversation
+        # (a use_ result, or a hint's); emptied when older turns are forgotten (they may have gone with them)
+        self.listed, self.listed_tools = set(), set()
+        self.memory_block = None  # the memory block of the local system prompt, as this conversation began (fixed)
         self.tainted = False    # this turn read outside content (1.2): see turn()
         self.changed = []       # what the applications changed in a tainted turn (F.5)
         self.from_app = None    # the application that answered the call being run, and its capability
@@ -364,6 +385,8 @@ class Session:
         provider asked again (F.6)."""
         self.name = time.strftime("%Y%m%d-%H%M%S") + ".json"
         self.open_apps.clear()
+        self.listed, self.listed_tools = set(), set()
+        self.memory_block = None
         self.tainted = False
         self.applications, self.withheld = set(), set()
 
@@ -430,7 +453,7 @@ class Agent:
 
     # --- What the model is given ------------------------------------------------------
 
-    def system_prompt(self, local=True, p=None):
+    def system_prompt(self, local=True, p=None, sess=None):
         """The system prompt and, with the local model, what the person asked to remember. It is
         built on every request: what was saved applies from the next message, and it
         is never sent to a remote provider (it is personal data). A remote provider is told which
@@ -438,7 +461,14 @@ class Agent:
         prompt stays the same, saved and measured as it is."""
         told = (f"\nYou are the model {model_said(p)}, through the provider '{p.get('name')}'. Say so if asked "
                 "which model you are.") if p and not p.get("local") and model_said(p) else ""
-        return self.system + told + (memory.prompt_block() if local else "")
+        block = memory.prompt_block() if local else ""
+        if local and sess is not None and self.apps.form == "fixed":
+            # (the same block for the whole conversation: a fact saved in the middle of it is in the conversation
+            # itself, the remember call; a changed system prompt would be everything read again)
+            if getattr(sess, "memory_block", None) is None:
+                sess.memory_block = block
+            block = sess.memory_block
+        return self.system + told + block
 
     def all_tools(self, p):
         """Is this provider given every application's tools from the first request, under "named" and
@@ -498,6 +528,8 @@ class Agent:
         tools in the place of its use_ tool (every application's, for a provider given all_tools).
         p: the provider, when there is no session (the warm-up)."""
         tools = self.tools
+        if self.apps.form == "fixed":
+            return self.offered(tools, local, sess)  # (the same list in every request: use_ results carry the rest)
         p = p if p is not None else getattr(sess, "provider", None)
         every = not local and self.all_tools(p)
         opened = set(self.apps.groups) if every else getattr(sess, "open_apps", None)
@@ -614,7 +646,7 @@ class Agent:
         was sent at its end (sent_stamp), the note about the previous conversation in front of the first
         question and, during a handover, the second model's view."""
         if messages and messages[0]["role"] == "system":
-            messages = [{"role": "system", "content": self.system_prompt(sess.provider["local"], sess.provider)}] + messages[1:]
+            messages = [{"role": "system", "content": self.system_prompt(sess.provider["local"], sess.provider, sess)}] + messages[1:]
         messages = [dict(m, content=m["content"] + "\n\n" + m["sent"]) if m.get("role") == "user" and m.get("sent")
                     and isinstance(m.get("content"), str) else m for m in messages]
         messages = self.with_digest(messages, sess.provider)
@@ -1341,8 +1373,16 @@ class Agent:
             args = json.loads(call["arguments"] or "{}")
         except ValueError:
             args = {}
-        key = (call["name"], json.dumps(args, sort_keys=True) if isinstance(args, dict) else "")
         sess.from_app = None  # set when a Falken application answers this call (run_app)
+        if call["name"] == APP_CALL and self.apps.form == "fixed":
+            # app_call (tool, args) is the application's own tool from here on: the same name for the no already
+            # given, the hooks, giving up, the repeats and the log as if the model had called that tool itself
+            inner = self.app_call_target(args)
+            if isinstance(inner, dict):
+                self.trace("tool", tool=APP_CALL, ok=False, code=inner["code"])
+                return self.to_model(inner, sess)
+            call, args = inner
+        key = (call["name"], json.dumps(args, sort_keys=True) if isinstance(args, dict) else "")
         refused = getattr(sess, "refused", None)
         if refused is not None and key in refused:
             self.ui.say(f"{D}[{call['name']}: you already said no]{R}")
@@ -1381,6 +1421,31 @@ class Agent:
                                            "have, or try something different."})
             seen[key] = same
         return self.give_up_after(call["name"], args, out, sess)
+
+    def app_call_target(self, args):
+        """The call an app_call stands for: (call, args) of the application's own tool, or the result that
+        says why there is none. Lenient in the form (a model writes args as a JSON text, or the arguments next
+        to the tool), strict in the name: only a tool an application gave."""
+        args = args if isinstance(args, dict) else {}
+        tool, app = args.get("tool") or args.get("name"), args.get("app")
+        given = args.get("args", args.get("arguments"))
+        if isinstance(given, str):
+            try:
+                given = json.loads(given) if given.strip() else {}
+            except ValueError:
+                given = None
+        if given is None and not any(k in args for k in ("args", "arguments")):
+            given = {k: v for k, v in args.items() if k not in ("tool", "name", "app")}
+        name = self.apps.resolve(tool, app)
+        if name is None or not isinstance(given, dict):
+            known = sorted(a for a in self.apps.groups if str(tool or "").startswith(a) or a == app)
+            why = (f"there is no tool {tool}" if tool else "it needs tool") if name is None else "args is not an object"
+            return {"ok": False, "code": "USAGE", "data": {"error": f"{APP_CALL}: {why}"},
+                    "hint": ("The tools of " + known[0] + ": " + ", ".join(t["name"] for t in self.apps.listing(known[0]))
+                             + "." if known and name is None else
+                             f"Call {APP_CALL} with tool (a tool's name, as use_<application> listed it) and args "
+                             "(an object with its arguments); call use_<application> first to see its tools.")}
+        return {"id": "", "name": name, "arguments": json.dumps(given, ensure_ascii=False)}, given
 
     # --- Giving up: the same failure with other arguments ------------------------------------
 
@@ -1573,8 +1638,9 @@ class Agent:
             app = self.apps.stubs[name]
             sess.open_apps.add(app)
             sess.opened_now = getattr(sess, "opened_now", set()) | {app}
-            res = {"ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in self.apps.groups[app]]},
-                   "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
+            res = self.opened(app, sess) if self.apps.form == "fixed" else {
+                "ok": True, "code": "OPEN", "data": {"tools": [t["function"]["name"] for t in self.apps.groups[app]]},
+                "hint": f"The tools of {app} are given to you now: call the one the user's request needs."}
         elif name in self.apps.one:
             res = self.run_app_action(name, args, sess)
         elif name in self.apps.tools:
@@ -1585,7 +1651,19 @@ class Agent:
         # ("look in the notes: notes_find") opens that application, so its tools are there in the next request
         # (run ab1: the 4B, told "it is not in the agenda", never opened the notes where the fact was)
         opened = self.apps.opened_by(res.get("hint"))
-        if opened:
+        listed_now = False
+        if opened and self.apps.form == "fixed":
+            # (fixed: the tools the hint names, written in this result, when this conversation has not got them)
+            listed = getattr(sess, "listed", set())
+            names = [n for n in self.apps.named_tools(res.get("hint")) if self.apps.tools[n][0] not in listed
+                     and n not in getattr(sess, "listed_tools", set())]
+            if names:
+                res = dict(res, tools=[t for a in dict.fromkeys(self.apps.tools[n][0] for n in names)
+                                       for t in self.apps.listing(a, names)])
+                res["hint"] = str(res.get("hint")) + f" (Those tools are listed in 'tools': run them with {APP_CALL}.)"
+                listed_now = True
+                sess.listed_tools = getattr(sess, "listed_tools", set()) | set(names)
+        elif opened:
             sess.open_apps |= opened
             sess.opened_now = getattr(sess, "opened_now", set()) | opened
         words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]
@@ -1595,7 +1673,38 @@ class Agent:
         if not res.get("ok") and isinstance(res.get("data"), dict) and res["data"].get("error"):
             entry["error"] = str(res["data"]["error"])[:300]
         self.trace("tool", **entry)
+        if self.apps.form == "fixed" and (name in self.apps.stubs or listed_now):
+            # (an application's tools, as use_ or a hint gives them, are never cut: a tool half described is
+            # worse than none; what the application itself answered is cut as always)
+            tools = res["data"]["tools"] if name in self.apps.stubs else res["tools"]
+            return self.to_model(res, sess, self.tool_output + len(json.dumps(tools, ensure_ascii=False)))
         return self.to_model(res, sess)
+
+    def opened(self, app, sess):
+        """use_<app> under "fixed": the application's tools, written in the result (the list of tools stays).
+        In a small context (under COMPACT_CTX: the fixed prompt and one application's tools would not leave room
+        for the conversation) each description is cut to its first sentence and the parameters keep their names,
+        types and choices (compact_tool), as fit() did with the tools under "named"."""
+        sess.listed = getattr(sess, "listed", set()) | {app}
+        tools = self.apps.listing(app)
+        ctx = getattr(getattr(sess, "ctx", None), "n_ctx", None)
+        if isinstance(ctx, int) and ctx < COMPACT_CTX:
+            tools = [{k: v for k, v in compact_tool({"function": t})["function"].items()} for t in tools]
+        return {"ok": True, "code": "OPEN", "data": {"tools": tools},
+                "hint": f"Nothing was done yet. These are the tools of {app}: run the one the user's request needs "
+                        f"with {APP_CALL} (tool: its name, args: its arguments)."}
+
+    def open_named(self, messages, sess):
+        """Under "fixed", an application the person named and this conversation has not listed: its use_ call
+        and its answer written after their message, as if the model had made it (its tools are there from the
+        first request, as they were under "named", and nothing before the end changes)."""
+        for app in sorted(self.apps.apps_named(messages[-1].get("content")) - getattr(sess, "listed", set())):
+            cid = f"open_{app}"
+            messages.append({"role": "assistant", "content": "", "provider": sess.provider["name"], "tool_calls": [
+                {"id": cid, "type": "function", "function": {"name": f"use_{app}", "arguments": "{}"}}]})
+            messages.append({"role": "tool", "tool_call_id": cid, "content": self.to_model(self.opened(app, sess), None, None)})
+            sess.open_apps = getattr(sess, "open_apps", set()) | {app}
+            self.trace("tool", tool=f"use_{app}", ok=True, code="OPEN", named=True)
 
     # --- One turn ------------------------------------------------------------------------
 
@@ -1656,6 +1765,8 @@ class Agent:
             before = len(messages)
             dropped = sess.ctx.trim(messages, force=force)
             start -= before - len(messages)
+            if dropped:
+                sess.listed, sess.listed_tools = set(), set()  # (the use_ results may have gone with them)
             return dropped
 
         refits = 0
@@ -1702,7 +1813,9 @@ class Agent:
             return
         answer = ""
         stripped = False
-        if apps.stubs and sess.tools:
+        if apps.stubs and sess.tools and apps.form == "fixed":
+            self.open_named(messages, sess)
+        elif apps.stubs and sess.tools:
             sess.open_apps |= apps.apps_named(messages[start].get("content"))
             # (and those already used in this conversation: a resumed one too)
             sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
@@ -1875,12 +1988,14 @@ class Agent:
             end = users[1] if len(users) > 1 else start
             del messages[users[0]:end]
             start -= end - users[0]
+            sess.listed, sess.listed_tools = set(), set()  # (fixed: the use_ results may have gone with them)
             if not done:
                 done.append("older messages forgotten")
         if done:
             claude.strip_thinking(messages)
         this_turn = messages[start:]
-        if excess() > 0 and getattr(sess, "open_apps", None) and not self.all_tools(sess.provider):
+        changing = self.apps.form in ("named", "choose") and not self.all_tools(sess.provider)
+        if excess() > 0 and getattr(sess, "open_apps", None) and changing:
             calls = [c["function"]["name"] for m in this_turn for c in m.get("tool_calls") or []
                      if isinstance(c, dict) and isinstance(c.get("function"), dict)]
             used = {self.apps.tools[n][0] for n in calls if n in self.apps.tools}
@@ -1893,7 +2008,7 @@ class Agent:
                     break
         # (shorter descriptions only where app tools are sent and may change: never under all_tools, whose list
         # would then change from turn to turn, each change the whole prompt read again)
-        if (excess() > 0 and getattr(sess, "open_apps", None) and not self.all_tools(sess.provider)
+        if (excess() > 0 and getattr(sess, "open_apps", None) and changing
                 and not getattr(sess, "compact", False)):
             sess.compact = True
             done.append("shorter tool descriptions")
@@ -1907,7 +2022,8 @@ class Agent:
             m = messages[i]
             if excess() <= 0:
                 break
-            if m["role"] == "tool" and len(m.get("content") or "") > SHRUNK:
+            if (m["role"] == "tool" and len(m.get("content") or "") > SHRUNK
+                    and not m["content"].startswith('{"ok": true, "code": "OPEN"')):  # (fixed: an application's tools)
                 m["content"] = clip(m["content"], SHRUNK)
                 done.append("earlier result cut")
         for i in sorted(range(latest, len(messages)), key=lambda k: -len(messages[k].get("content") or "")):
