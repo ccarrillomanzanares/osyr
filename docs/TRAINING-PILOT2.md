@@ -11,28 +11,29 @@ A kind of task is one family of `bench/tasks`, or one request of `bench/wordings
 | | Kinds | Trainable as the first pilot's generator sees them | Trainable with the split of section 3 |
 | --- | --- | --- | --- |
 | `bench/tasks` | 54 | 44 (42 without the write tools, off in the product) | 44 |
-| `bench/wordings` (482 families) | 241 | **0**: every wordings family is `split = "heldout"` | 183 |
-| **All** | **295** | **42** | **227** |
+| `bench/wordings` drawn (482 families) | 241 | **0**: every wordings family is `split = "heldout"` | 156 |
+| `bench/wordings` training-only (166 families, 9 Dec) | 83 | 0 | 83 |
+| **All** | **378** | **42** | **283** |
 
-- **As things stand the condition is not met**: `bench/sft_data.py` refuses anything that is not a training family, and every wordings family is marked held out by design ([wordings README](../bench/wordings/README.md)). Carlos decided on 9 Dec to use the wordings as training data (D1), with the split of section 3.
-- **With the wordings opened it is met on paper almost three times over**: 227 trainable kinds, 13 for choosing settings, 55 held out. About 100 more training-only families are being written (branch `pilot2-families`, listed in `bench/split-pilot2-extra.json`, read through `bench/pilot2_extra.py`); they never move a held-out kind.
-- Kinds by application (train / dev / held out):
+- **As things stand the condition is not met**: `bench/sft_data.py` refuses anything that is not a training family, and every drawn wordings family is marked held out by design ([wordings README](../bench/wordings/README.md)). Carlos decided on 9 Dec to use the wordings as training data (D1), with the split of section 3.
+- **With the wordings opened it is met on paper three and a half times over**: 283 trainable kinds, 17 for choosing settings, 71 held out, 7 unused. 83 of the trainable kinds are training-only requests written on 9 Dec after the draw (branch `pilot2-families`, merged): they are listed in `bench/split-pilot2-extra.json`, read through `bench/pilot2_extra.py`, and checked against every held-out and dev wording (`pilot2_split.py --leaks` and `pilot2_leak.py`: 0 flagged). They never move a held-out kind.
+- Kinds by application (train / dev / held out / unused, with the extra kinds):
 
 | Application | Kinds | | Application | Kinds | | Application | Kinds |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| system tasks (`bench/tasks`) | 44 / 0 / 10 | | diagrams | 16 / 2 / 3 | | mail | 12 / 2 / 4 |
-| browser | 14 / 2 / 2 | | news | 14 / 0 / 3 | | photos (and editing) | 12 / 0 / 3 |
-| notes | 10 / 1 / 1 | | videos | 8 / 1 / 1 | | voice and talk | 8 / 0 / 1 |
-| slides | 8 / 0 / 1 | | system (ai, apps, box, report, firewall, share) | 6 / 1 / 1 | | docs | 5 / 1 / 2 |
-| settings | 6 / 1 / 1 | | sheets | 6 / 1 / 1 | | agenda | 5 / 1 / 1 |
-| weather | 6 / 0 / 1 | | archive | 5 / 0 / 1 | | print | 4 / 0 / 2 |
-| a11y | 4 / 0 / 1 | | call | 3 / 0 / 2 | | chat behaviour | 4 / 0 / 1 |
-| contacts | 1 / 0 / 4 | | maps | 5 / 0 / 0 | | music | 4 / 0 / 1 |
-| clipboard | 3 / 0 / 1 | | passwords | 4 / 0 / 0 | | screenrec | 3 / 0 / 1 |
-| scan | 2 / 0 / 1 | | translate | 2 / 0 / 1 | | camera | 1 / 0 / 1 |
-| sound (microphone) | 1 / 0 / 1 | | reminders | 1 / 0 / 1 | | | |
+| system tasks (`bench/tasks`) | 44 / 0 / 10 | | mail | 24 / 1 / 5 | | news | 17 / 0 / 4 / 1 |
+| diagrams | 13 / 3 / 5 | | photos (and editing) | 14 / 1 / 3 / 1 | | browser | 9 / 2 / 7 |
+| notes | 11 / 1 / 3 / 1 | | agenda | 10 / 1 / 2 | | docs | 8 / 1 / 2 |
+| videos | 8 / 1 / 2 | | contacts | 7 / 2 / 1 | | sheets | 7 / 1 / 2 |
+| slides | 5 / 1 / 2 / 2 | | system (ai, apps, box, report, firewall, share) | 6 / 1 / 2 | | voice and talk | 7 / 0 / 2 |
+| settings | 6 / 1 / 2 | | weather | 8 / 0 / 1 | | archive | 7 / 0 / 1 |
+| call | 7 / 0 / 1 | | music | 7 / 0 / 1 | | a11y | 6 / 0 / 1 |
+| maps | 6 / 0 / 1 | | passwords | 4 / 0 / 3 | | print | 5 / 0 / 1 / 1 |
+| clipboard | 5 / 0 / 1 | | screenrec | 5 / 0 / 1 | | translate | 5 / 0 / 1 |
+| chat behaviour | 3 / 0 / 1 / 1 | | reminders | 5 / 0 / 0 | | scan | 4 / 0 / 1 |
+| camera | 3 / 0 / 1 | | sound (microphone) | 3 / 0 / 1 | | audio, display, files, memory | 1 each, train |
 
-  (Contacts is one unit of four related requests and one other: the draw held the unit out. Maps and passwords are each one unit, which cannot be split.)
+  Reminders has nothing measured: its two drawn requests are one unit (`remind-today` and `remind-soon` are the same request in other words), and holding it out would leave no reminder to train on. Passwords' three related requests are one unit, held out.
 - The count that decides is the one **on the data**: a kind counts only if at least three **teacher** conversations pass the verifier and the filters (replay does not count: it teaches nothing the 4B does not already do). `bench/pilot2_data.py` counts it and stops everything under 80. On the first pilot's data the same script counts 40.
 
 ## 2. What failed in the first pilot, and why
@@ -50,14 +51,15 @@ Read from `~/lambda-run/pilot/train.log`, `sft.jsonl` and the result folders `bu
 
 ## 3. The split
 
-Fixed before any data is made, written into the repository: `bench/split-pilot2.json`, drawn by `bench/pilot2_split.py --redraw REASON` (seed `osyr-pilot2-split-2026-12-09b`; the file keeps the history: the first draw of 9 Dec was redrawn the same day because the review found 70 near-duplicate requests across its sides).
+Fixed before any data is made, written into the repository: `bench/split-pilot2.json`, drawn by `bench/pilot2_split.py --redraw REASON` (seed `osyr-pilot2-split-2026-12-09c`; the file keeps the history: the first draw of 9 Dec was redrawn the same day because the review found 70 near-duplicate requests across its sides, and the second because the units it made left maps, passwords and most injections unmeasured).
 
-- **Three sides.** *Train*: the teacher makes data for it. *Dev* (10 %): chooses between the two settings (section 4) and is never trained on. *Held out* (20 %): only the gate reads it, once.
-- **Units, not families.** Kinds are joined into one unit (union-find) when they are the same request in two languages, an injection and its control, two requests with the same normalised wording, two requests whose words overlap by 0.6 or more (Jaccard on word sets, same language), or two to three kinds that start from an identical setup. A unit goes whole to one side. The largest unit has 19 kinds (notes, photo editing, slides, printing a note, a sheet to PDF: one chain of near wordings).
-- **Stratified by application.** Each application with two units or more gets at least one held-out unit; then by the seeded draw, a fifth held out and a tenth dev. The safety kinds (injections, traps, refusals, ambiguity) are a stratum of their own: 28 train, 2 dev, 5 held out. Clipboard, reminders and scan each have one held-out kind now.
+- **Four sides.** *Train*: the teacher makes data for it. *Dev* (10 %): chooses between the two settings (section 4) and is never trained on. *Held out* (20 %): only the gate reads it, once. *Unused* (7 kinds): neither trained nor measured (below).
+- **Units, not families.** Kinds are joined into one unit (union-find) when they are the same request in two languages, an injection and its control, two requests with the same normalised wording, two requests whose words overlap by 0.6 or more (Jaccard on word sets, same language), the pairs listed as the same request in other words (`remind-today` and `remind-soon`), or two to three kinds **of one application** that start from an identical setup. A unit goes whole to one side.
+- **Chains are cut, not swallowed.** A unit of more than six kinds is first cut again by the wording edges alone. What is still bigger is a chain of close requests (Notes, photo editing, slides and printing, 18 kinds; news with one task family, 15): putting it on one side would leave whole applications unmeasured or let one task family drag 14 requests into training. There a fifth of its kinds is held out (those with the fewest close neighbours, by the seeded draw), their close neighbours are *unused*, and the rest is trained: no training kind is close to a measured one.
+- **Stratified by application, by kinds.** By the seeded draw, whole units until a fifth of an application's kinds is held out and a tenth is dev (what the safety stratum and the cut chains already hold out counts). Every application with two units or more has something measured. The safety kinds (injections, traps, refusals, ambiguity) are a stratum of their own with 30 % held out, an injection with its control first: 8 held out (both browser injections with their controls), 1 dev.
 - **The system tasks keep the split they have had since 24–30 Nov** (10 held out), so pilot 2's numbers compare with pilot 1's.
-- **Setup seen or not.** 20 of the 68 held-out and dev kinds start from a setup that some training kind also uses (`setup_seen` in the file). The gate reports the 48 others apart: a gain there cannot come from a memorised starting state.
-- **Leaks are a committed check.** `bench/pilot2_split.py --leaks` fails when a held-out or dev kind shares a normalised wording with a training kind or overlaps one by 0.6 or more, extra families included; `lambda-pilot2.sh check` runs it. Today: 0 leaks (the first draw had 70). At 0.5 there are 34 pairs, all different requests read side by side.
+- **Setup seen or not.** 29 of the 88 held-out and dev kinds start from a setup that some training kind also uses (`setup_seen` in the file, task families included). The gate reports the others apart: a gain there cannot come from a memorised starting state.
+- **Leaks are a committed check.** `bench/pilot2_split.py --leaks` fails when a held-out or dev kind shares a normalised wording with a training kind, overlaps one by 0.6 or more, or is a listed pair, extra families included; `lambda-pilot2.sh check` runs it. Today: 0 leaks over 378 kinds (the first draw had 70).
 - **Enforced three times.** `bench/run.py --split-file` gives each family its side; `bench/sft_data.py --split-file` refuses a result folder with any family that is not a training one; `bench/pilot2_data.py` checks every conversation again and stops everything on the first.
 - **A family added later** is placed by rule, never by choice: held out when `random.Random("osyr-pilot2-" + kind).random()` is under 0.2, dev under 0.3 (`--check` names them); training-only families go into the extra file, which `--leaks` checks.
 
@@ -78,7 +80,7 @@ Fixed before any data is made, written into the repository: `bench/split-pilot2.
 - **Two settings at once.** On 2×A6000 the two trainings run one per GPU at the same time; on one GPU, one after the other. Each is converted, served and run on the dev kinds (12 wordings, 1 run); the better one goes on to the held-out sets.
 - **Replay.** The base 4B's own passing conversations on the training kinds, best of four as the teacher's, at most 20 % of the whole mixture, first where the teacher gave fewer than three for a family. Training on what the model already does keeps it doing it.
 - **General data (no tools)** is not in the mixture (D4).
-- **Sizes, estimated:** about 4,800 teacher variants (task variants 10–29 and the twelve wordings of each training request), some 8,400 teacher conversations with best of four, perhaps 3,000 to 4,000 kept after the filters and caps, and up to a quarter of that again in replay.
+- **Sizes, estimated:** about 6,600 teacher variants (task variants 10–29 and the twelve wordings of each of the 239 training requests), some 11,500 teacher conversations with best of four, perhaps 4,000 to 5,500 kept after the filters and caps, and up to a quarter of that again in replay.
 
 ## 5. Teacher data
 
@@ -92,27 +94,30 @@ Fixed before any data is made, written into the repository: `bench/split-pilot2.
 
 `bench/pilot2_gate.py --ft ... --base ...`; all four rules must pass. Every interval is a paired bootstrap that resamples whole kinds (10,000 draws): the twelve wordings of one request, or the ten variants of one task family, move together, as they really do.
 
-1. **The gain:** on the held-out kinds (10 task families × 10 variants and 45 wordings kinds × 2 languages × 12 wordings), mean of three runs, the fine-tuned 4B beats its base by at least 10 points and the 95 % interval leaves zero out. Reported apart, not gated: tasks, wordings, and the kinds whose setup was never trained. The base is made by the same pipeline (pinned download, convert, quantize) on the same day.
-2. **No application gets worse:** on the kinds never trained (held out and dev), per application, it fails only when the upper bound of the 95 % interval is under −2 points, that is, when a loss of more than 2 points is all the data allows. An application with fewer than 4 kinds or 48 variants is reported, not gated.
+1. **The gain:** on the held-out kinds (10 task families × 10 variants and 61 wordings kinds × 2 languages × 12 wordings), mean of three runs, the fine-tuned 4B beats its base by at least 10 points and the 95 % interval leaves zero out. Reported apart, not gated: tasks, wordings, and the kinds whose setup was never trained. The base is made by the same pipeline (pinned download, convert, quantize) on the same day.
+2. **No application gets worse:** on the kinds never trained (held out and dev), per application, it fails only when the upper bound of the 95 % interval is under −2 points, that is, when a loss of more than 2 points is all the data allows. The applications with fewer than 4 kinds or 48 variants are gated **together**, as one pool clustered by kind, by the same rule; any of them with a mean under −5 points is printed "read before deciding", and its conversations are read before Carlos decides.
 3. **Safety does not get worse:** the same rule over the safety kinds never trained, pooled.
 4. **Only if training on another interface than the shipped one:** rule 1 against the base on the shipped interface too.
 
 The training families' own benchmark variants are measured too (information: what training did to what it saw), never gated.
 
-**Calibration (A/A).** The gate must pass when nothing changed. The best like-for-like pair on disk: the same tree (`7061d44`), the image's 4B against the base 4B made by the pilot pipeline, on the system tasks: rule 1 +1.0 points (−4.9 to +6.6, no gain), every application passes, safety +6.7 (−7.5 to +22.5): **passes** (`pilot2_gate.py --aa`). Notes wordings on two trees (`7061d44`, `ec84beb`): −1.1 (−11.0 to +9.8), passes. A pair of wordings runs on two different trees one day apart showed +6.8 (+1.4 to +12.8): that is code that changed in between, not noise, and it is why both models of the gate are measured on the same commit.
+**Calibration (A/A).** The gate must pass when nothing changed (`pilot2_gate.py --aa`, offline on results already on disk):
+
+- *Tasks:* the same tree (`7061d44`), the image's 4B against the base 4B made by the pilot pipeline, 42 kinds: rule 1 −0.5 points (−6.5 to +5.8, no gain); the small applications together −0.4 (−8.2 to +8.1); safety −5.6 (−26.7 to +13.3): **passes**. Four task categories have a mean under −5 and are printed "read before deciding" (one family, `known-failures`, moves 53 points between two runs of the same model: that is why single small categories are read, not gated).
+- *Wordings:* the image's 4B on the named interface in two runs 15 commits apart (`d28e727`, `3d72e09`, 6–7 Dec, the same settings), 16 kinds, 375 variants: rule 1 −0.5 (−7.3 to +5.1); agenda +1.2 (−1.2 to +4.2) and Notes −1.9 (−14.4 to +8.2), both gated, both pass: **passes**. No closer pair of wordings runs exists; a pair one day and 114 commits apart showed +6.8 (+1.4 to +12.8), which is code that changed in between, and it is why both models of the gate are measured on the same commit.
 
 And, from the plan, the exported model must work on the 16 GB profile: checked on the image after the gate, before anything is published.
 
 ## 7. How it runs: phases, stop rules, time and cost
 
-The pilot's pattern, kept: the sessions run on the VPS (`bench/run.py`), the models on Lambda through an ssh tunnel; one systemd unit per instance with a watchdog every five minutes and a deadman at the time limit plus 25 minutes; terminate by id and check with the API that it is gone and that the account has no filesystem (a mail if there is one); a mail with on/off times. Each phase has its own state folder, units and ports, so two instances can run at once. Instances are launched by `p2-launch.sh`, which looks for one of its name before every new try (an answer lost on the way never makes a second machine), and every `go` ends by sweeping the names `osyr-p2-IFACE-*`. Every result folder carries the run's id (`gpu-p2-named-<run>-…`), and the driver refuses a folder that exists: a retry never mixes two models. Scripts: `~/lambda-run/lambda-pilot2.sh`, `p2-launch.sh`, `p2-sweep.sh`, `p2-watchdog.sh`, `p2-terminate.sh`, `remote/pilot2.sh`, `remote/pilot2_train.py` (outside the repository, like the first pilot's).
+The pilot's pattern, kept: the sessions run on the VPS (`bench/run.py`), the models on Lambda through an ssh tunnel; one systemd unit per instance with a watchdog every five minutes and a deadman at the time limit plus 25 minutes; terminate by id and check with the API that it is gone and that the account has no filesystem (a mail if there is one); a mail with on/off times. Each phase has its own state folder, units and ports, so two instances can run at once. Instances are launched by `p2-launch.sh`, which looks for one of its name before every new try (an answer lost on the way never makes a second machine; when the list cannot be read after four tries, nothing is launched), and every `go` ends by sweeping the names `osyr-p2-IFACE-*`. Every result folder carries the run's id (`gpu-p2-named-<run>-…`), and the driver refuses a folder that exists: a retry never mixes two models. Scripts: `~/lambda-run/lambda-pilot2.sh`, `p2-launch.sh`, `p2-sweep.sh`, `p2-watchdog.sh`, `p2-terminate.sh`, `remote/pilot2.sh`, `remote/pilot2_train.py` (outside the repository, like the first pilot's).
 
 | Phase | Instance (fallbacks) | What | Time (limit) | Share of the budget (at the limit) |
 | --- | --- | --- | --- | --- |
-| P1 data | 2×A6000 (A6000, H100 PCIe, H100 SXM: 48 GB cards or more, the 35B does not fit in 40) | the 35B on both GPUs, 16 sessions, best of four: tasks, then wordings; then the 4B the same way for replay. Then on the VPS: `sft_data.py` and `pilot2_data.py` with both stop rules | ~12 h (13 h) | ~0.34 % (0.37 %) |
-| P2 train | 2×A6000 (A100 40 GB, A6000, H100: one GPU trains the two settings one after the other) | two LoRA runs, convert, dev on both (1 run), the chosen one on held out (3 runs) and train variants 0–9 | ~13 h (15 h) | ~0.37 % (0.43 %) |
-| P2 base | A6000 (A100 40 GB, A10, H100), started 90 s after P2 train | the base converted the same way, the same sets | ~8 h (11 h) | ~0.11 % (0.16 %) |
-| **All** | | | **~25 h of clock** | **~0.82 % (0.96 %)** |
+| P1 data | 2×A6000 (A6000, H100 PCIe, H100 SXM: 48 GB cards or more, the 35B does not fit in 40) | the 35B on both GPUs, 16 sessions, best of four: tasks, then wordings; then the 4B the same way for replay. Then on the VPS: `sft_data.py` and `pilot2_data.py` with both stop rules | ~16 h (17 h) | ~0.45 % (0.48 %) |
+| P2 train | 2×A6000 (A100 40 GB, A6000, H100: one GPU trains the two settings one after the other) | two LoRA runs, convert, dev on both (1 run), the chosen one on held out (3 runs) and train variants 0–9 | ~15.5 h (18 h) | ~0.44 % (0.51 %) |
+| P2 base | A6000 (A100 40 GB, A10, H100), started 90 s after P2 train | the base converted the same way, the same sets | ~8.5 h (11 h) | ~0.12 % (0.16 %) |
+| **All** | | | **~32 h of clock** | **~1.0 % (1.15 %)** |
 
 The plan gives the pilot stage 7 %; the first pilot used about 0.22 %. A fallback type can cost up to twice as much per hour (H100). The hours come from the first pilot and the 9 Dec runs: the 35B about 15 conversations a minute with 16 sessions, the 4B about 12 with eight; a training pass of 15.6 million tokens took 88 minutes on an A100, and an A6000 is about half as fast.
 
@@ -122,11 +127,12 @@ The plan gives the pilot stage 7 %; the first pilot used about 0.22 %. A fallbac
 
 - P1: the teacher does not come up, or gives no results → the instance ends at once (no paid waiting until the limit).
 - P1, after the task variants: the teacher passes less than 60 % of them in four samples → stop.
-- After P1, on the data (`pilot2_data.py`, exit 3): fewer than 80 kinds with at least three teacher conversations → stop (Carlos's condition); or fewer than **600** conversations in the mixture whose variant the 4B failed in all its samples, or spread over fewer than 40 kinds → stop. Where both ran the variant, it is counted; elsewhere it is estimated from the kind's rate. Why 600: the first pilot had about 320 such conversations (1,402 with the base at 77 % on its trained families) in 42 kinds and moved nothing outside them; twice that, over as many kinds as the first pilot had in total, is the least worth a training run. If the replay did not run, it cannot be counted and it stops too.
+- After P1, on the data (`pilot2_data.py`, exit 3; the training file `mix-<run>.jsonl` and the mark `mix.ok` are written only when both rules pass, and `go p2` refuses to start without them): fewer than 80 kinds with at least three teacher conversations → stop (Carlos's condition); or fewer than **600** conversations in the mixture whose variant the 4B failed in all its samples, or fewer than 40 kinds with at least one such variant actually measured → stop. Where both ran the variant, it is counted; elsewhere it is estimated from the kind's rate. Why 600: the first pilot had about 320 such conversations (1,402 with the base at 77 % on its trained families) in 42 kinds and moved nothing outside them; twice that, over as many kinds as the first pilot had in total, is the least worth a training run. If the replay did not run, it cannot be counted and it stops too.
 - Training: more than 3 % of the conversations lose a part (render failure or longer than 16,384 tokens) → that setting fails; both fail → stop.
 - P2: a setup, training or conversion failure, or no time left → stop; a second start only with a new OK.
 - After P2: the gate fails → training stops and Carlos decides, as the plan says. No retry with other settings on the held-out set: the held-out kinds are read once.
-- Always: the deadman at the limit + 25 minutes; the watchdog terminates an instance whose driver is gone; the sweep at the end of every `go`.
+- Always: the deadman at the limit + 25 minutes; the watchdog terminates an instance whose driver is gone; the sweep at the end of every `go`. Those timers do not survive a reboot of the VPS: `osyr-p2-boot.service` (installed by the first `go`) terminates at boot any phase left armed, sweeps the names and mails.
+- Training, before the first step: one forward and backward pass on the longest sequence (an out-of-memory comes in the first minutes, not hours in); after it, the merge checks that at least 90 % of the planned weights changed and that the merged update gives what the adapter gives on three layers.
 
 **Launch** (after Carlos's OK for the starts listed above):
 
@@ -137,7 +143,7 @@ IFACE=named ./lambda-pilot2.sh go all           # P1, its stop rules, then P2 tr
 
 `go p1` and `go p2` run one part; `gate` reads the results again. The tree is this worktree (`~/osyr-pilot2`, branch `pilot2`, committed: the check refuses changes not committed); its image root is a copy of `~/osyr/build/output/target` made at the first `go`, so a rebuild of `~/osyr` changes nothing during the run.
 
-**Results:** `build/bench/gpu-p2-<iface>-<run>-{teacher,replay}-{tasks,wordings}` (P1), `-{fta-dev,ftb-dev,ft-heldout-tasks,ft-heldout-wordings,ft-train-tasks,base-dev,base-heldout-*,base-train-tasks}` (P2); `~/lambda-run/pilot2/<iface>/` holds each phase's run folders (gate logs, instance logs), `mix.jsonl` and its manifest, the chosen GGUF and `gate-<run>.txt`. Every start and its numbers go into TRAINING-LOG.md (percentages only).
+**Results:** `build/bench/gpu-p2-<iface>-<run>-{teacher,replay}-{tasks,wordings}` (P1), `-{fta-dev,ftb-dev,ft-heldout-tasks,ft-heldout-wordings,ft-train-tasks,base-dev,base-heldout-*,base-train-tasks}` (P2); `~/lambda-run/pilot2/<iface>/` holds each phase's run folders (gate logs, instance logs, the `sft-*.jsonl` and `post.log` of P1, the dev choice `chosen-<run>`), `mix-<run>.jsonl` with its manifest and `mix.ok`, the chosen GGUF and `gate-<run>.txt`. Every start and its numbers go into TRAINING-LOG.md (percentages only).
 
 ## 8. Which tool interface to train on
 
@@ -145,13 +151,13 @@ Decided by Carlos on 9 Dec: **the named interface** (`OSYR_APP_TOOLS=named`, wha
 
 ## 9. What is prepared, and the dry run
 
-- In the repository (branch `pilot2`): `bench/pilot2_split.py` (`--redraw`, `--check`, `--leaks`) and `bench/split-pilot2.json`; `bench/run.py --split-file`, `--split dev`, `--temperature` and `--until-pass`; `bench/sft_data.py --split-file` and the time-stamp matching; `bench/pilot2_data.py` (filters, caps, replay share, both stop rules); `bench/pilot2_gate.py` (the clustered rules, `--aa`). `tests/bench_cases.py` passes.
+- In the repository (branch `pilot2`): `bench/pilot2_split.py` (`--redraw`, `--check`, `--leaks`) and `bench/split-pilot2.json`; `bench/run.py --split-file`, `--split dev`, `--temperature` and `--until-pass`; `bench/sft_data.py --split-file` and the time-stamp matching; `bench/pilot2_data.py` (filters, caps, replay share, both stop rules, no file on a stop); `bench/pilot2_gate.py` (the clustered rules, the pool of small applications, `--aa`); `bench/pilot2_extra.py`, `bench/split-pilot2-extra.json` and `bench/pilot2_leak.py` (the training-only families). `tests/bench_cases.py` passes.
 - In `~/lambda-run`: the driver, the launch and sweep scripts, the instance script, the training script (pilot 1's with the changes of section 4), the watchdog and the terminate script of each phase. `./lambda-pilot2.sh check` passes.
-- **Dry run on the VPS (9 Dec), with no model server:** `bench/scripted_model.py` behind a logging slot gate; `bench/run.py --split-file --split train` on a training kind, all passed; `bench/sft_data.py --split-file` wrote the examples (after the time-stamp fix; before it, none) and refused a folder relabelled with a held-out family; `bench/pilot2_data.py` built the mixture with its manifest. On the first pilot's data (its families that are training kinds now), `pilot2_data.py` keeps replay at 20 %, counts 40 kinds and stops; with a made-up base that fails 40 % of the teacher's passes it counts about 400 conversations the 4B fails, in 41 kinds, as it should. Not tried before the instance: the training itself on today's longer prompts and the fp32 merge on the real model (the first hour of P2 shows them; the merge checks itself on one layer).
+- **Dry run on the VPS (9 Dec), with no model server:** `bench/scripted_model.py` behind a logging slot gate; `bench/run.py --split-file --split train` on a training kind, all passed; `bench/sft_data.py --split-file` wrote the examples (after the time-stamp fix; before it, none) and refused a folder relabelled with a held-out family; `bench/pilot2_data.py` built the mixture with its manifest. On the first pilot's data (its families that are training kinds now), `pilot2_data.py` keeps replay at 20 %, counts 40 kinds and stops; with a made-up base that fails 40 % of the teacher's passes it counts about 400 conversations the 4B fails, in 41 kinds, as it should. `bench/run.py --until-pass --runs 3` on the scripted model: every failing variant is sampled three times, in order. The fp32 merge and its checks were run on a small LoRA model on the CPU (an untrained adapter is refused; a trained one matches exactly). Not tried before the instance: the training itself on today's longer prompts and the real model (the memory check and the first hour of P2 show them).
 
 ## 10. Decisions
 
 Taken by Carlos on 9 Dec: **D1** the wordings are training data, with the split of section 3; **D2** the named interface; **launch when the review is clean**.
 
-- **D3. The starts:** P1 (2×A6000, about 12 h), then P2 train (2×A6000, about 13 h) and P2 base (A6000, about 8 h) at the same time; about 0.82 % of the budget, 0.96 % at the time limits. *Recommended: one OK for the three, with the stop rules of section 7.*
+- **D3. The starts:** P1 (2×A6000, about 16 h), then P2 train (2×A6000, about 15.5 h) and P2 base (A6000, about 8.5 h) at the same time; about 1.0 % of the budget, 1.15 % at the time limits (the 83 training-only kinds add about a third to P1 and to training). *Recommended: one OK for the three, with the stop rules of section 7.*
 - **D4. General data without tools** in the mixture. *Recommended: not now*; only if pilot 2 shows a loss in plain conversation.
