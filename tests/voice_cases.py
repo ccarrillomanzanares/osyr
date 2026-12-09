@@ -778,8 +778,6 @@ def call_pause_cases():
     while not (t.on and t.thread and t.thread.ident) and time.monotonic() < end:
         time.sleep(0.05)
     check("talk-back-after-the-call", t.on and len(mics) == 2, (t.on, len(mics)))
-    if t.call_waiter is not None:
-        t.call_waiter.join(3)   # (the waiter that brought it back is still finishing: a new pause starts its own)
     # osyr call signals before it dials or answers (talk.CALL_SIGNAL -> halt("call")): paused at once, before the
     # call takes the microphone, and back once the call that followed has ended
     t.halt("call")
@@ -2666,13 +2664,23 @@ def slow_cases():
     num, den = (int(x) for x in (lat or "0/1").split("/"))
     import re as re_
     mx = re_.search(r"^\s*buffer\.max_size\s*=\s*(\d+)", conf, re_.M)
-    check("slow-aec-cycle-long", lat is not None and den == 48000 and num >= 1024
-          and num & (num - 1) == 0 and num // 480 >= 2, lat)
-    check("slow-aec-buffers-hold-a-cycle", mx is not None and int(mx.group(1)) >= 2 * 1000 * num / max(den, 1),
-          mx and mx.group(1))
+    # (whole webrtc blocks of 480, at least 20 ms, and the cycle forced to exactly one block on the capture and the
+    # playback: 2048 lost one cycle in 16, a gap every 0.68 s; 1920 alone is rounded to 1024 and still left gaps)
+    check("slow-aec-cycle-long", lat is not None and den == 48000 and num % 480 == 0 and num // 480 >= 2, lat)
+    for name in ("talk", "call"):
+        with open(os.path.join(OVERLAY, "share", "osyr", "pipewire", f"{name}-echo-cancel.conf")) as f:
+            c = f.read()
+        forced = re_.findall(r"node\.force-quantum\s*=\s*(\d+)", c)
+        clat = talk.aec_latency(os.path.join(OVERLAY, "share", "osyr", "pipewire", f"{name}-echo-cancel.conf"))
+        check(f"slow-aec-cycle-is-a-block-{name}", clat == lat and forced == [str(num), str(num)]
+              and re_.search(rf'"osyr-{name}-capture"\s*\n\s*node\.force-quantum', c)
+              and re_.search(rf'"osyr-{name}-playback"\s*\n\s*node\.force-quantum', c), (clat, forced))
+        cmx = re_.search(r"^\s*buffer\.max_size\s*=\s*(\d+)", c, re_.M)
+        check(f"slow-aec-buffers-hold-a-cycle-{name}", cmx is not None
+              and int(cmx.group(1)) >= 2 * 1000 * num / max(den, 1), cmx and cmx.group(1))
     with open(talk.EchoCancel(conf=path).conf_for("alsa_input.x")) as f:
         copy = f.read()
-    check("slow-aec-conf-capture-marker", 'target.object    = "alsa_input.x"' in copy and "node.latency   = 2048/48000" in copy)
+    check("slow-aec-conf-capture-marker", 'target.object    = "alsa_input.x"' in copy and "node.latency   = 1920/48000" in copy)
     check("slow-aec-latency-none", talk.aec_latency(os.path.join(HOME, "missing.conf")) is None)
 
     def start(decision, prefs=None, tts=None, data=b"", speaker=None):
@@ -2727,7 +2735,7 @@ def slow_cases():
     ec = [e for e in events if e.get("step") == "echo-cancel"]
     check("slow-fast-keeps-canceller", ok and aec.started == 1 and t.with_aec and t.interrupt and not t.light
           and m.get("why") == "auto" and targets == [talk.AEC_SOURCE] and sp.target == talk.AEC_SINK, (m, targets))
-    check("slow-canceller-latency-traced", ec and ec[0]["ok"] and ec[0].get("latency") == "2048/48000", ec)
+    check("slow-canceller-latency-traced", ec and ec[0]["ok"] and ec[0].get("latency") == "1920/48000", ec)
     t, ok, how, aec, events, shown, targets, m, sp = start(fast, prefs={"interrupt": "off"})
     check("slow-fast-interrupt-pref", t.with_aec and not t.interrupt and m.get("why") == "auto", m)
     # the person's choice wins: on keeps the canceller on the A8, off never starts it (and does not turn interrupting off)
@@ -2766,6 +2774,152 @@ def slow_cases():
           and not [e for e in events if e.get("step") in ("barge_in", "vad")], (delivered, events[-3:]))
     t, sp, delivered, events = light_mode(said, 0)
     check("slow-light-heard-after", delivered == ["hola"], (delivered, events[-3:]))
+
+    # light: playback that ends while a slow transcription runs. What the microphone recorded meanwhile (the voice)
+    # waits in the pipe and is read after the voice stopped: dropped, not taken for the person (review of 8660b78)
+    class PipeMic:
+        def __init__(self):
+            r, w = os.pipe()
+            self.stdout, self.w = os.fdopen(r, "rb"), w
+            self.terminated, self.pid = False, None
+
+        def write(self, data):
+            view = memoryview(data)
+            while view:
+                n = os.write(self.w, view[:4096])
+                view = view[n:]
+
+        def close(self):
+            try:
+                os.close(self.w)
+            except OSError:
+                pass
+
+        def terminate(self):
+            self.terminated = True
+            self.close()
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+    class PlayedSpeaker(FakeSpeaker):
+        def __init__(self):
+            super().__init__()
+            self.ended = None
+
+        def played_within(self, seconds):
+            return self.ended is not None and time.monotonic() - self.ended < seconds
+
+    def backlog_mode(drain_it=True):
+        voice.save_prefs({"light_told": True})
+        keep_tts, keep_drain = voice.tts_measure, talk.drain
+        voice.tts_measure = lambda: a8_tts
+        if not drain_it:
+            talk.drain = lambda stream, frame=talk.FRAME_BYTES: 0
+        mic, sp, delivered, events = PipeMic(), PlayedSpeaker(), [], []
+        first, echo_written = threading.Event(), threading.Event()
+
+        class SlowStt(FakeStt):
+            def transcribe(self, pcm, language):
+                if not first.is_set():
+                    first.set()
+                    sp.busy_until = time.monotonic() + 10   # the voice plays while this is understood...
+                    echo_written.wait(10)
+                    sp.busy_until, sp.ended = 0, time.monotonic()   # ...and stops while it is still being read
+                    time.sleep(talk.ECHO_TAIL_S + 0.3)   # (past its room tail: what waited would pass for the person)
+                return super().transcribe(pcm, language)
+
+        def writer():
+            mic.write(pcm(mix(noise(4.0), [0] * RATE + speech(1.2, db=-15))))
+            first.wait(10)
+            mic.write(pcm(mix(noise(1.8), speech(0.8, db=-15))))   # the voice, heard by the microphone
+            echo_written.set()
+            time.sleep(0.3)
+            mic.write(pcm(noise(1.0)))
+            mic.close()
+        try:
+            t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda line: None, mic=lambda target: mic,
+                          stt=SlowStt(text="hola"), aec=FakeAec(ok=True), speaker=sp,
+                          log=lambda **kw: events.append(kw), speed=lambda lang, show, **kw: dict(slow))
+            t.start()
+            threading.Thread(target=writer, daemon=True).start()
+            t.thread.join(15)
+        finally:
+            voice.tts_measure, talk.drain = keep_tts, keep_drain
+        return t, delivered, events
+    t, delivered, events = backlog_mode()
+    back = [e for e in events if e.get("step") == "backlog"]
+    check("slow-light-backlog-dropped", delivered == ["hola"] and back and back[0]["dropped_s"] >= 0.8, (delivered, back))
+    t, delivered, events = backlog_mode(drain_it=False)
+    check("slow-light-backlog-was-heard-before", delivered == ["hola", "hola"], (delivered, [e for e in events if e.get("step") in ("vad", "utterance", "stt", "backlog", "mic", "off", "echo")]))
+    # drain keeps whole frames, and says what it dropped
+    r, w = os.pipe()
+    stream = os.fdopen(r, "rb")
+    os.write(w, b"\1" * (talk.FRAME_BYTES * 3 + 100) + b"\2" * (talk.FRAME_BYTES - 100) + b"\3" * talk.FRAME_BYTES)
+    os.close(w)
+    gone = talk.drain(stream)
+    check("slow-drain-whole-frames", gone % talk.FRAME_BYTES == 0 and gone >= talk.FRAME_BYTES * 4, gone)
+    check("slow-drain-fake-stream", talk.drain(FakeMic(b"x" * 640)) == 0)
+
+    # settings from before: an `echo off` saved with the old offer is automatic now (migrated once, traced); an
+    # `echo off` chosen without it stays; a value written by hand is automatic for the command too
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, prefs={"echo": "off", "echo_offered": True}, tts=a8_tts)
+    mig = [e for e in events if e.get("step") == "audio-mode" and e.get("migrated")]
+    check("slow-migrate-offered-echo-off", t.light and mig and mig[0]["echo_was"] == "off" and mig[0]["now"] == "auto"
+          and "echo" not in voice.prefs() and "echo_offered" not in voice.prefs(), (mig, voice.prefs()))
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, prefs=dict(voice.prefs()), tts=a8_tts)
+    check("slow-migrate-once", t.light and not [e for e in events if e.get("migrated")], events[:3])
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, prefs={"echo": "off"}, tts=a8_tts)
+    check("slow-echo-off-without-offer-kept", not t.light and m.get("why") == "chosen-off"
+          and voice.prefs().get("echo") == "off", m)
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, prefs={"echo": "maybe"}, tts=a8_tts)
+    check("slow-echo-odd-value-auto", t.light and m.get("why") == "slow", m)
+    from osyr import audio
+    import argparse
+    voice.save_prefs({"echo": "maybe"})
+    r = audio.voice_echo(argparse.Namespace(state=None))
+    check("slow-echo-command-odd-value", r.ok and r.data["echo"] == "auto" and "automatic" in r.text, r.data)
+
+    # osyr call's signal while the mode starts (the chat passes it on then too): not lost, it pauses once it
+    # listens, and comes back after the call (review of 8660b78)
+    busy, mics = [False], []
+    holder = {}
+
+    def mic_during_start(target):
+        m_ = FakeMic(b"", gate=threading.Event())
+        mics.append(m_)
+        if holder.get("signal_in") == len(mics):
+            holder["t"].halt("call")   # (as the chat's handler would, t.starting being true)
+            busy[0] = True
+        return m_
+    voice.save_prefs({})
+    t = talk.Talk(lambda *a: None, show=lambda line: None, mic=mic_during_start, stt=FakeStt(), aec=FakeAec(),
+                  speaker=FakeSpeaker(), clock=Clock(), tick=0.02, call_busy=lambda: busy[0], log=lambda **kw: None)
+    holder.update(t=t, signal_in=1)
+    ok, _ = t.start()
+    end = time.monotonic() + 3
+    while (t.on or not mics[0].terminated) and time.monotonic() < end:
+        time.sleep(0.02)
+    check("call-signal-during-start-pauses", ok and not t.on and t.stopped_why == "call" and mics[0].terminated
+          and not t.starting, (t.on, t.stopped_why))
+    # ...and a second call signalled while the waiter turns it on again is waited for too
+    holder["signal_in"] = 2
+    busy[0] = False
+    end = time.monotonic() + 6
+    while not (len(mics) >= 2 and mics[1].terminated and not t.on) and time.monotonic() < end:
+        time.sleep(0.05)
+    check("call-signal-during-comeback-pauses", len(mics) == 2 and not t.on and t.stopped_why == "call",
+          (len(mics), t.on))
+    busy[0] = False
+    end = time.monotonic() + 6
+    while not (t.on and len(mics) == 3) and time.monotonic() < end:
+        time.sleep(0.05)
+    check("call-back-after-the-second-call", t.on and len(mics) == 3, (t.on, len(mics)))
+    t.stop("off")
+    end = time.monotonic() + 3
+    while t.call_waiter is not None and time.monotonic() < end:
+        time.sleep(0.05)
+    check("call-waiter-ends", t.call_waiter is None, t.call_waiter)
 
     # the mode's documentation says it
     with open(os.path.join(OVERLAY, "share", "osyr", "help.md")) as f:

@@ -501,6 +501,8 @@ def voice_echo(args):
     auto (the default): on, except on a computer measured slow, where the mode talks without it and does not
     listen while it speaks (talk.Talk.choose_echo)."""
     now = _switch("echo", args.state, default="auto")
+    if now not in ("on", "off", "auto"):
+        now = "auto"   # (a value written by hand: conversation mode takes it as automatic too)
     text = {"on": "Echo cancellation: on (you can interrupt the voice at a normal voice), also on a slow computer.",
             "off": "Echo cancellation: off. Use headphones, or speak up to interrupt the voice "
                    "(osyr audio voice interrupt off: it does not listen while it speaks).",

@@ -1587,7 +1587,7 @@ def too_slow_line(result):
 
 
 def aec_latency(conf=None):
-    """The cycle the echo canceller's configuration asks for (node.latency, as "2048/48000"), or None: for the log."""
+    """The cycle the echo canceller's configuration asks for (node.latency, as "1920/48000"), or None: for the log."""
     try:
         with open(conf or AEC_CONF) as f:
             m = re.search(r"^\s*node\.latency\s*=\s*\"?(\d+/\d+)", f.read(), re.M)
@@ -1749,6 +1749,35 @@ def other_recorders(own=None):
     return out
 
 
+def drain(stream, frame=FRAME_BYTES):
+    """Drops, without waiting, what the microphone's pipe already holds (and what its reader has buffered), keeping
+    the frames whole: the bytes dropped. 0 for a stream without a file descriptor (a fake one in the tests)."""
+    try:
+        fd = stream.fileno()
+    except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+        return 0
+    dropped = 0
+    try:
+        os.set_blocking(fd, False)
+        try:
+            while True:
+                try:
+                    chunk = stream.read1(1 << 16) if hasattr(stream, "read1") else os.read(fd, 1 << 16)
+                except BlockingIOError:
+                    break
+                if not chunk:
+                    break   # (nothing more now, or the end: the listener's next read tells)
+                dropped += len(chunk)
+        finally:
+            os.set_blocking(fd, True)
+        rest = dropped % frame
+        if rest:
+            dropped += len(stream.read(frame - rest) or b"")   # (the rest of the last frame: a few ms)
+    except (OSError, ValueError):
+        pass
+    return dropped
+
+
 def end_mic(mic, wait=1.0):
     """Ends the microphone process and waits for it: SIGTERM, then SIGKILL if it is still there after
     `wait` seconds. pw-record that is stopped while its pipe is full (nobody reads it any more: the
@@ -1791,6 +1820,11 @@ class Talk:
         # Is a call using the microphone? (osyr call: the mode pauses meanwhile and comes back after it)
         self.call_busy = call_busy if call_busy is not None else _call_busy
         self.call_waiter = None
+        self.call_lock = threading.Lock()
+        self.call_pauses = 0        # pauses for a call asked so far (the waiter loops while new ones come)
+        self.call_seen = False      # the last of them had already seen the call using the microphone
+        self.call_soon_at = None    # when osyr call last signalled (halt("call")): one during start() is kept
+        self.starting = False       # start() is running (the chat passes the call's signal on then too)
         # speed(lang, show) -> speed_check()'s decision; the default measures only with the real recogniser
         self.speed = speed if speed is not None else (speed_check if stt is None else None)
         self.decision = None      # the last decision (speed_check)
@@ -1878,6 +1912,7 @@ class Talk:
         """Turns it on. (ok, message). by: what asked (key, /talk); check: measure this computer's speed
         again (/talk check). Ctrl+C while it starts (the first measure takes a few seconds) leaves
         nothing running and is raised again for the chat to say so."""
+        self.starting = True
         try:
             return self._start(by, check)
         except KeyboardInterrupt:
@@ -1892,10 +1927,13 @@ class Talk:
                     pass
             self._mark(False)
             raise
+        finally:
+            self.starting = False
 
     def _start(self, by, check):
         if self.on:
             return True, "already on"
+        began = time.monotonic()
         if self.call_busy():
             return self.fail_start("call", "Talk: a call is using the microphone; it starts after the call")
         self.noted = set()
@@ -1979,6 +2017,7 @@ class Talk:
         self.with_aec, aec_failed = False, False
         prefs = voice.prefs()
         self.echo_cur, self.echo_loud_n, self.echo_signs, self.cut_by_voice = None, 0, 0, False
+        prefs = self.migrate_echo(prefs)
         use_aec, self.interrupt, self.light = self.choose_echo(prefs)
         if not use_aec:
             self.trace(step="echo-cancel", ok=False, error="off (slow computer: auto)" if self.light else
@@ -2013,7 +2052,10 @@ class Talk:
                                    target=target)
         self.trace(step="mic", ok=True, device=self.mic_name or "default", target=target or "default",
                    source=source or "default", aec=self.with_aec, rate=RATE)
-        self.on, self.last, self.stopped_why, self.halting = True, self.clock(), None, None
+        # (osyr call signalled while this started: kept, and acted on once the listener runs, below)
+        call_soon = self.halting == "call" and self.call_soon_at is not None and self.call_soon_at >= began
+        self.on, self.last, self.stopped_why = True, self.clock(), None
+        self.halting = "call" if call_soon else None
         self.reading_since, self.vad_in_speech, self.frames = None, False, 0
         self.lang = self.lang or (voice.prefs().get("language") if isinstance(voice.prefs().get("language"), str) else None)
         self.paused.clear()
@@ -2021,6 +2063,9 @@ class Talk:
         self.thread = threading.Thread(target=self._listen, daemon=True)
         self.thread.start()
         threading.Thread(target=self._watch, daemon=True).start()
+        if call_soon:
+            self.trace(step="pause", why="call", during="start")
+            self.halt("call")   # (the new microphone ends: the listener pauses for the call)
         self._tell_light()
         if self.with_aec:
             return True, "with echo cancellation"
@@ -2038,6 +2083,8 @@ class Talk:
     def halt(self, why="off"):
         """Off, from a signal handler: no lock, no print, no waiting. Only a flag and a signal to the
         microphone process; the listener (its stream ends) and the chat's main loop do the rest."""
+        if why == "call":
+            self.call_soon_at = time.monotonic()
         self.halting = why
         mic = self.mic
         pid = getattr(mic, "pid", None)
@@ -2174,6 +2221,19 @@ class Talk:
         except Exception:  # noqa: BLE001
             return None
 
+    def _voice_since(self, since):
+        """Did the voice play at any moment since `since` (monotonic), its room tail included? (playing now too)"""
+        sp = self.speaker
+        if not sp:
+            return False
+        if sp.busy():
+            return True
+        within = getattr(sp, "played_within", None)
+        try:
+            return bool(within and within(time.monotonic() - since + ECHO_TAIL_S))
+        except Exception:  # noqa: BLE001
+            return False
+
     def _speaking(self):
         """Is the assistant's voice in the room? (playing, or stopped less than ECHO_TAIL_S ago)"""
         sp = self.speaker
@@ -2233,12 +2293,27 @@ class Talk:
         self.trace(step="pause", why="call")
         self.show("[conversation mode paused: a call]")
         self.stop("call")
-        if self.call_waiter is None or not self.call_waiter.is_alive():
-            self.call_waiter = threading.Thread(target=self._after_call, kwargs={"appear_s": 0.0} if seen else {},
-                                                daemon=True)
-            self.call_waiter.start()
+        with self.call_lock:
+            # (one waiter at a time; a pause while it is busy, even while it turns the mode on again, is counted
+            # and the waiter waits for that call too: it was lost, 9 Dec 2026 review)
+            self.call_pauses += 1
+            self.call_seen = bool(seen)
+            if self.call_waiter is None or not self.call_waiter.is_alive():
+                self.call_waiter = threading.Thread(target=self._after_call, daemon=True)
+                self.call_waiter.start()
 
     def _after_call(self, poll=1.0, limit=6 * 3600, appear_s=15.0):
+        """The waiter: waits for each call it was asked to (pause_for_call), then turns the mode on again."""
+        while True:
+            with self.call_lock:
+                n, seen = self.call_pauses, self.call_seen
+            self._wait_call(poll, limit, 0.0 if seen else appear_s)
+            with self.call_lock:
+                if self.call_pauses == n:
+                    self.call_waiter = None
+                    return
+
+    def _wait_call(self, poll, limit, appear_s):
         # Asked before the call is set up (CALL_SIGNAL): it may take a moment to use the microphone; one that
         # never does (it failed, it was not confirmed) lets the mode come back
         seen = time.monotonic() + appear_s
@@ -2375,7 +2450,17 @@ class Talk:
                 if pending:
                     # a short word over the answer ("para", "no", "sí"): it stops it, and is heard
                     self.barge_in("short")
+                heard_at = time.monotonic()
                 self._heard(pcm, cut=vad.cut, floor_db=round(vad.floor or -100, 1))
+                if not self.interrupt and self.on and self._voice_since(heard_at):
+                    # Not listening while it speaks: what the microphone recorded while that was understood waited in
+                    # the pipe, and is read only now, after the voice. If the voice played meanwhile, it is in there
+                    # (judged by when it is read, it would pass for the person): dropped, without waiting
+                    gone = drain(stream)
+                    vad = Vad(aec=self.with_aec).keep_floor(vad)
+                    self.barge_pending = False
+                    self.trace(step="backlog", dropped_s=round(gone / (2 * RATE), 2),
+                               waited_s=round(time.monotonic() - heard_at, 1))
 
     def _mic_lowered(self, kind):
         """The card's gain went down (once while the mode is on): told in the person's language."""
@@ -2449,6 +2534,24 @@ class Talk:
             tts = {}
         seen = {"stt_s": d.get("seconds"), "probe_s": d.get("probe_s"), "tts_rtf": tts.get("rtf")}
         return bool(self.slow_here() or tts.get("slow")), seen
+
+    def migrate_echo(self, prefs):
+        """Settings from before 9 Dec 2026: on a slow computer the first /talk offered `echo off` (echo_offered). An
+        `echo: off` saved with that offer is taken as automatic (now light mode on that computer, which also stops
+        listening while it speaks) and removed, once, traced; the offer's mark goes. Another `echo` is kept."""
+        if not isinstance(prefs, dict) or "echo_offered" not in prefs:
+            return prefs
+        p = dict(prefs)
+        p.pop("echo_offered", None)
+        was = p.get("echo")
+        if was == "off":
+            p.pop("echo", None)
+        try:
+            voice.save_prefs(p)
+        except Exception:  # noqa: BLE001 (taken as automatic for this conversation anyway)
+            pass
+        self.trace(step="audio-mode", migrated=True, echo_was=was, now=p.get("echo", "auto"))
+        return p
 
     def choose_echo(self, prefs):
         """(use the echo canceller, interrupting by voice, light) for this conversation, traced with why.
