@@ -835,6 +835,7 @@ ls /run/user/1000/falken/browser/*.*.sock >/dev/null 2>&1 && fail fbrowser-no-pa
 # WebKit's cache in the profile, not in ~/.cache (the boxes and the shell see that)
 [ -d "$HOME/.local/share/falken/browser/cache" ] && [ ! -e "$HOME/.cache/falken/browser" ] && pass fbrowser-cache-hidden \
     || fail fbrowser-cache-hidden "$(ls -d "$HOME/.local/share/falken/browser/cache" "$HOME/.cache/falken/browser" 2>&1)"
+[ ! -e /usr/bin/WPEWebDriver ] && pass fbrowser-no-webdriver-file || fail fbrowser-no-webdriver-file "the file is in the image"
 pgrep -x WPEWebDriver >/dev/null && fail fbrowser-no-webdriver "WPEWebDriver runs" || pass fbrowser-no-webdriver
 pgrep -af 'cog .*--automation' >/dev/null && fail fbrowser-no-automation "$(pgrep -af cog | head -c 200)" || pass fbrowser-no-automation
 pgrep -af 'bwrap.*WPEWebProcess' >/dev/null && pass fbrowser-web-process-sandboxed || echo "INFO fbrowser web process: $(pgrep -af WPEWebProcess | head -c 200)"

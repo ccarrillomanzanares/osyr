@@ -464,12 +464,17 @@ def sway_windows():
     return found
 
 
-def falken_tabs():
-    """Close every tab of the Falken browser (its own tabs command: each window is a tab)."""
+def tab_count():
+    r = osyr_json("browser", "tabs", timeout=60)
+    return len((r.get("data") or {}).get("tabs") or []) if r.get("ok") else 0
+
+
+def falken_tabs(keep):
+    """Close the tabs this test opened, and only those: the ones the person already had (the first `keep`)
+    stay. A tab opened with --new-tab goes to the end, so the test's are the last."""
     for _ in range(20):
-        r = osyr_json("browser", "tabs", timeout=60)
-        n = len((r.get("data") or {}).get("tabs") or [])
-        if not r.get("ok") or n == 0:
+        n = tab_count()
+        if n <= keep:
             return
         osyr_json("browser", "tabs", "--close", str(n), timeout=60)
 
@@ -479,8 +484,9 @@ def page_text(r):
 
 
 def t_web():
+    keep = tab_count()      # the person's own tabs: never taken over, never closed
     t0 = time.time()
-    r = osyr_json("browser", "open", WEB_URL, timeout=180)
+    r = osyr_json("browser", "open", WEB_URL, "--new-tab", timeout=180)
     dt = time.time() - t0
     text = (r.get("data") or {}).get("text") or ""
     # Having text is not enough: the browser's error page (no TLS, no network) has
@@ -488,14 +494,14 @@ def t_web():
     want = "OSYR" if "ccmai.org/osyr" in WEB_URL else ""
     if not r.get("ok") or not text or want not in text:
         record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]}')
-        falken_tabs()
+        falken_tabs(keep)
         return
     record("web-open", "ok", f"{WEB_URL} opened and read in {dt:.0f} s ({len(text)} characters)")
 
     time.sleep(1)
     # The Falken browser: one cog window per tab, app id falken-browser.t<N>, on workspace 2 in tabs
     wins = sway_windows()
-    cog = [w for w in wins if w[0].startswith("falken-browser.")]
+    cog = [w for w in wins if w[0].startswith("falken-browser.")][-1:]
     if not wins:
         record("web-window", "skip", "no sway session to look at")
     elif not cog:
@@ -529,18 +535,19 @@ def t_web():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     try:
-        t_web_cookie(base + "/cookie.html")
+        t_web_cookie(base + "/cookie.html", keep)
         if made:
             t_web_media_page(base + "/media.html")
     finally:
         srv.shutdown()
-        falken_tabs()
+        falken_tabs(keep)
 
 
 # The pages write what they find into their own text; the browser's read brings it back (no script is run from here)
 COOKIE_HTML = """<html><head><title>OSYR cookie test</title></head><body><p id="r">checking</p><script>
-const kept = document.cookie.includes('osyr_hwtest=1');
-document.cookie = 'osyr_hwtest=1; max-age=3600; path=/';
+const name = new URLSearchParams(location.search).get('c') || 'osyr_hwtest';
+const kept = document.cookie.includes(name + '=1');
+document.cookie = name + '=1; max-age=3600; path=/';
 document.getElementById('r').textContent = kept ? 'COOKIE-KEPT' : 'COOKIE-SET';
 </script></body></html>"""
 
@@ -562,16 +569,18 @@ setInterval(() => { const x = document.getElementById('v');
 </script></body></html>"""
 
 
-def t_web_cookie(url):
-    """Do cookies survive closing the browser? (if not, no sign-in lasts)"""
+def t_web_cookie(url, keep):
+    """Do cookies survive closing the browser? (if not, no sign-in lasts). The cookie's name is new at every run
+    (in the query string), so a second run within the hour does not find the first one's."""
+    url += f"?c=osyr_hwtest_{os.getpid()}_{int(time.time())}"
     try:
-        r = osyr_json("browser", "open", url, timeout=120)
+        r = osyr_json("browser", "open", url, "--new-tab", timeout=120)
         if "COOKIE-SET" not in page_text(r):
             record("web-cookie", "warn", f"the test page did not run: {page_text(r)[:120]}")
             return
-        falken_tabs()
+        falken_tabs(keep)
         time.sleep(2)
-        r = osyr_json("browser", "open", url, timeout=120)
+        r = osyr_json("browser", "open", url, "--new-tab", timeout=120)
         kept = "COOKIE-KEPT" in page_text(r)
         record("web-cookie", "ok" if kept else "warn",
                "cookies last after closing the browser" if kept
@@ -586,7 +595,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def t_web_media_page(url):
-    r = osyr_json("browser", "open", url, timeout=120)
+    r = osyr_json("browser", "open", url, "--new-tab", timeout=120)
     if not r.get("ok"):
         record("web-video", "fail", f'{r.get("code")} {str(r.get("data"))[:160]}')
         return

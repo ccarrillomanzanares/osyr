@@ -26,6 +26,11 @@ chmod 0644 "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/lib/osyr/osyr/
 # .pyc from the working tree (ignored by git): stale in the image and not part of the commit
 find "$TARGET_DIR"/usr/bin "$TARGET_DIR"/usr/lib/osyr -name __pycache__ -type d -prune -exec rm -rf {} +
 
+# --- The old osyr web browser's WebDriver (retired 9 Dec 2026) -------------
+# Buildroot does not delete target files when a package option is turned off: an incremental build
+# would still ship it, and it listens on a local port when started.
+rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"
+
 # --- llama.cpp: CPU backends in a single place ------------------------------
 # With GGML_BACKEND_DL the variants (libggml-cpu-haswell.so, -skylakex...) are
 # installed next to the binaries; llama-server looks for them in /usr/lib/ggml.
