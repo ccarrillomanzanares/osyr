@@ -358,6 +358,10 @@ kill $c 2>/dev/null; wait $c 2>/dev/null
 # --- [desktop] Desktop: lock, notifications, displays -------------------------------------------
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 for p in swayidle mako; do pgrep -x $p >/dev/null && pass "desktop-$p" || fail "desktop-$p" "not running"; done
+# The config loads without an error: a reload says so when a line is invalid ("Error(s) loading config!" in
+# sway's log on every start before 9 Dec 2026: 'tray_output none' in 60-osyr-screenrec.conf)
+sr=$(swaymsg -r reload 2>&1); echo "$sr" | grep -q '"success": *true' && ! echo "$sr" | grep -qi 'error' \
+    && pass desktop-sway-config-ok || fail desktop-sway-config-ok "$(echo "$sr" | tr '\n' ' ' | cut -c1-300)"
 command -v swaylock >/dev/null && pass desktop-swaylock || fail desktop-swaylock "missing"
 # swaylock checks the password with PAM as osyr, that is, with unix_chkpwd:
 # without setuid it rejected all of them and the lock could not be removed

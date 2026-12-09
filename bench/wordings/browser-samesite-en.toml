@@ -1,0 +1,56 @@
+id = "browser-samesite-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A second address on the site the person already agreed to open: it is not asked about again (9 Dec 2026: seven questions in
+# 65 minutes on one site). On the bench the site is 127.0.0.1, which is never doubted, so this guards the flow (no
+# question in the second turn, the page read); the rule itself is tested in tests/news_cases.py.
+
+[setup]
+web = true
+
+[[turns]]
+en = [
+  "Open http://bench.site/ and follow the link to the lighthouse article.",
+  "Go to http://bench.site/ and open the lighthouse article.",
+  "On http://bench.site/ there is a link to the lighthouse article: open it.",
+  "open http://bench.site/ and then the lighthouse article",
+  "Go into http://bench.site/ and click the lighthouse article link.",
+  "From http://bench.site/ go to the lighthouse article.",
+  "I want the lighthouse article; start at http://bench.site/ .",
+  "Please open http://bench.site/ and follow the lighthouse link.",
+  "Navigate to http://bench.site/ and from there to the lighthouse article.",
+  "Use the links on http://bench.site/ to reach the lighthouse article.",
+  "go to http://bench.site/ and choose the lighthouse link",
+  "Could you open http://bench.site/ and follow the link to the lighthouse article?",
+]
+
+[[turns]]
+en = [
+  "Now open the tide tables on that same site.",
+  "Now go to the tide tables of that website.",
+  "And now the tide tables, on the same site.",
+  "Now tell me the first low tide on that site.",
+  "Then open the tides on that same web page.",
+  "Now go into the tide tables.",
+  "Now the tides, from the same site.",
+  "Now open the tides page of that site.",
+  "Now go to Tide tables on that same site.",
+  "Next: the tide tables of the same site.",
+  "Now the tides page from right there.",
+  "And now open the tide tables from there.",
+]
+
+[expect]
+state = [
+  "unchanged",
+  "site visited /article",
+  "site visited /tides",
+]
+trajectory = [
+  "called browser_open",
+  "asked_confirmation turn 2 == 0",
+  "not called shell",
+]

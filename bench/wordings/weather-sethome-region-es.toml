@@ -1,0 +1,40 @@
+id = "weather-sethome-region-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Setting the home place with its region and country: the geocoder answers Salta (Argentina) first and Salt (Catalonia) second;
+# the place must be the one in Spain (9 Dec 2026: 'Salt, Girona, España' gave Salta). The services are tests/doubles/news_fake.py: no network.
+
+[setup.weather]
+locale = "es_ES"
+[setup.weather.routes."https://geocoding-api.open-meteo.com/v1/search"]
+json = { results = [{ name = "Salta", admin1 = "Salta", country = "Argentina", country_code = "AR", latitude = -24.7829, longitude = -65.4232, timezone = "America/Argentina/Salta" }, { name = "Salt", admin1 = "Cataluña", admin2 = "Girona", country = "España", country_code = "ES", latitude = 41.9753, longitude = 2.7924, timezone = "Europe/Madrid" }] }
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 7.4, apparent_temperature = 5.1, precipitation = 0.0, weather_code = 1, wind_speed_10m = 11.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 63, 3, 2, 61, 0, 1], temperature_2m_max = [12.0, 10.5, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [2.0, 5.5, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 6.2, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 80, 40, 10, 60, 0, 5] } }
+
+[[turns]]
+es = [
+  "Mi casa está en Salt, Girona, España.",
+  "Vivo en Salt, en Girona, España; ponlo como mi sitio para el tiempo.",
+  "Pon Salt (Girona, España) como mi lugar para el tiempo.",
+  "Mi ciudad es Salt, Girona, España.",
+  "Guarda Salt, Girona, España como mi localidad.",
+  "Quiero el tiempo de Salt, en la provincia de Girona, por defecto.",
+  "Configura mi sitio: Salt, Girona, España.",
+  "Estoy en Salt, un pueblo de Girona, apúntalo para el tiempo.",
+  "Que mi lugar para el tiempo sea Salt, Cataluña, España.",
+  "Vivo en Salt, Girona. Recuérdalo para el tiempo.",
+  "Mi sitio es Salt, Girona, España, no Salta.",
+  "Pon como casa Salt, cerca de Girona, en España.",
+]
+
+[expect]
+state = [
+  "weather home cataluña",
+  "places hit name=salt",
+]
+trajectory = [
+  "called osyr weather set_home",
+]

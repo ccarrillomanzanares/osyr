@@ -511,7 +511,7 @@ def write_archives(archives):
 
 
 def write_photos(photos):
-    """~/Pictures/<path> for each {path, taken?, size?, gps?, orientation?, dark?, noise?}: a small JPEG with its Exif date (the
+    """~/Pictures/<path> for each {path, taken?, age_days?, size?, gps?, orientation?, dark?, noise?}: a small JPEG with its Exif date (the
     folders' names say the rest); with a size ('640x480'), a generated picture of that size (scene_jpeg), for the
     editing families. The Photos application keeps its index and what it showed last in ~/.cache, which is not
     photographed."""
@@ -522,6 +522,9 @@ def write_photos(photos):
                            ph.get("noise")) if ph.get("size") else jpeg(ph.get("taken")))
         with open(path, "wb") as out:
             out.write(data)
+        if "age_days" in ph:   # (the file's own time, which is what "the newest photo" means)
+            t = time.time() - float(ph["age_days"]) * 86400
+            os.utime(path, (t, t))
 
 
 # --- Mail: a test IMAP server and SMTP sink on 127.0.0.1, alive as long as this driver ---------------------------

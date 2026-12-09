@@ -1652,6 +1652,14 @@ def speed_cases():
     check("stt-loop-detected", talk.looping("Pon el volumen al 50%. Pon el volumen al 50%. Pon el volumen al 50%.", 2.4)
           and talk.looping("silencio, " * 9, 0.4) and not talk.looping("Pon el volumen al 50%.", 2.4)
           and not talk.looping("sí, sí", 1.0))
+    check("stt-one-word-repeated", talk.looping("NUEVES " * 13, 1.8) and talk.looping("nueve " * 6, 1.0)
+          and not talk.looping("no, no, no", 2.0) and not talk.looping("nueve nueve nueve uno", 3.0)
+          and talk.stuck_word("a la " + "la " * 5 + "b") and not talk.stuck_word("la la la la"))
+    # real repeated words: 4 repeats in 2 s are speech, kept as said (9 Dec review)
+    check("stt-real-repeats-kept", not any(talk.looping(t, 2.0) for t in (
+        "no, no, no, no", "sí, sí, sí, sí", "ja ja ja ja", "No no no no, para.")), "")
+    check("stt-unstuck", talk.unstuck("NUEVES " * 13, 1.8) == "" and talk.unstuck("ja ja ja ja", 2.0) == "ja ja ja ja"
+          and talk.unstuck("pon " + "nueve " * 9 + "ya", 2.0) == "pon nueve ya", talk.unstuck("pon " + "nueve " * 9 + "ya", 2.0))
     check("stt-unloop", talk.unloop("Pon el volumen. Pon el volumen. Pon el volumen.", 2.0) == "Pon el volumen.",
           talk.unloop("Pon el volumen. Pon el volumen. Pon el volumen.", 2.0))
     s = talk.Stt(server="/x", model="/m")
@@ -1664,6 +1672,16 @@ def speed_cases():
     answers[:] = ["Hola. " * 20, "Hola. " * 20]
     text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.0), "es")
     check("stt-loop-said-once", text == "Hola.", text)
+    # one word over and over (13 x "NUEVES" for 1.8 s): read again, and when it stays, not understood (empty)
+    answers[:] = ["NUEVES " * 13, "NUEVES " * 13]
+    text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
+    check("stt-stuck-word-not-understood", text == "" and not answers, (text, answers))
+    answers[:] = ["no, no, no, no.", "x"]
+    text, _ = s.transcribe(b"\0" * int(2 * RATE * 2.0), "es")
+    check("stt-real-repeats-not-read-again", text == "no, no, no, no." and answers == ["x"], (text, answers))
+    answers[:] = ["NUEVES " * 13, "Pon el volumen al 50%."]
+    text, _ = s.transcribe(b"\0" * int(2 * RATE * 1.8), "es")
+    check("stt-stuck-word-read-again-fixes", text == "Pon el volumen al 50%.", text)
 
 
 class StuckRecorder:

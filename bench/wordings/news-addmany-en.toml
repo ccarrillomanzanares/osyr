@@ -1,0 +1,63 @@
+id = "news-addmany-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Four web addresses in one request: each one is a source (9 Dec 2026: four or five addresses became one source). The person
+# typed them, so none is asked about. The sites are tests/doubles/news_fake.py: no network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.feeds."https://www.alphanews.example/rss.xml"]
+kind = "rss"
+title = "Alpha News"
+items = [
+  { title = "Headline of Alpha News number one", link = "https://www.alphanews.example/1", summary = "", hours_ago = 1 },
+]
+[setup.news.feeds."https://www.betanews.example/rss.xml"]
+kind = "rss"
+title = "Beta News"
+items = [
+  { title = "Headline of Beta News number one", link = "https://www.betanews.example/1", summary = "", hours_ago = 1 },
+]
+[setup.news.feeds."https://www.gammanews.example/rss.xml"]
+kind = "rss"
+title = "Gamma News"
+items = [
+  { title = "Headline of Gamma News number one", link = "https://www.gammanews.example/1", summary = "", hours_ago = 1 },
+]
+[setup.news.feeds."https://www.deltanews.example/rss.xml"]
+kind = "rss"
+title = "Delta News"
+items = [
+  { title = "Headline of Delta News number one", link = "https://www.deltanews.example/1", summary = "", hours_ago = 1 },
+]
+
+[[turns]]
+en = [
+  "Add these news sources: https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml.",
+  "I want to read these sites in my news: https://www.alphanews.example/rss.xml https://www.betanews.example/rss.xml https://www.gammanews.example/rss.xml https://www.deltanews.example/rss.xml",
+  "Subscribe me to these four feeds: https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml",
+  "Add https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml and https://www.deltanews.example/rss.xml to my sources.",
+  "Put these addresses among my news sources:\nhttps://www.alphanews.example/rss.xml\nhttps://www.betanews.example/rss.xml\nhttps://www.gammanews.example/rss.xml\nhttps://www.deltanews.example/rss.xml",
+  "add https://www.alphanews.example/rss.xml https://www.betanews.example/rss.xml https://www.gammanews.example/rss.xml https://www.deltanews.example/rss.xml",
+  "Add these four: Alpha News (https://www.alphanews.example/rss.xml), Beta News (https://www.betanews.example/rss.xml), Gamma News (https://www.gammanews.example/rss.xml) and Delta News (https://www.deltanews.example/rss.xml)",
+  "Note down these sources: https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml, please.",
+  "Include in my news https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml",
+  "My new sources are https://www.alphanews.example/rss.xml https://www.betanews.example/rss.xml https://www.gammanews.example/rss.xml https://www.deltanews.example/rss.xml",
+  "Add all four sites to my news: https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml",
+  "Can you add https://www.alphanews.example/rss.xml, https://www.betanews.example/rss.xml, https://www.gammanews.example/rss.xml, https://www.deltanews.example/rss.xml to my sources?",
+]
+
+[expect]
+state = [
+  "news sources == 6",
+  "news source Alpha News",
+  "news source Delta News",
+]
+trajectory = [
+  "called osyr news add",
+  "calls osyr news add <= 4",
+]
