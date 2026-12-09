@@ -10,7 +10,11 @@ Only on an OSYR installed on disk (osyr-install leaves root B free for this).
             and writes its root to the free slot. Then it carries over the system state
             (password, wifi, Bluetooth, language, time, /home, changed settings),
             brings it up to the latest code and sets it to boot ONCE (try)
-  confirm   osyr-boot-ok.service: the trial boot reached multi-user, it stays
+  confirm   osyr-boot-ok.service: the trial boot works (the desktop starts once the person
+            logs in; it waits for the login however long it takes), it stays
+  keep      the person keeps the new version: the trial one running now, or the one that
+            was not kept (it starts again on trial at the next restart)
+  notice    at the desktop start: says so if a new version was not kept
   fallback  emergency.service: if the trial boot fails, restart into the previous one
   rollback  go back to the version in the other slot (with the current state)
 Trust: the manifest is signed by the release key (ssh-keygen, namespace
@@ -1141,6 +1145,7 @@ def image_apply(args):
         mounts.close()
         esp = esp_dir(sig, mounts)
         set_boot(sig, esp, cur, target)
+        clear_trial()  # a version not kept earlier was in that slot: it is gone now
         mounts.close()
         if path:
             os.unlink(path)
@@ -1168,27 +1173,129 @@ def image_apply(args):
 
 # --- boot: confirm, fall back, roll back -----------------------------------------------
 
-HEALTH_WAIT = 300  # seconds: the first boot after writing the root is slow
+HEALTH_WAIT = 300  # seconds after the person logs in: the first start after writing the root is slow
+SESSIONS = "/run/systemd/sessions"  # logind's record of each login session
+# The trial of a new version, while it lasts and afterwards if it was not kept. In /home, the one place
+# both slots share (as the update log): the previous version, once back, can say what happened.
+TRIAL = os.environ.get("OSYR_IMAGE_TRIAL", "/home/.osyr-image-trial")
+LATE = "the computer was restarted before the new version could be checked"
 
 
-def healthy(wait):
-    """None if the trial version works: the graphical session (sway) running and the
-    local model not failing. Otherwise, what fails. Reaching multi-user is not enough:
-    with sway or mesa broken it is reached all the same, at a text console."""
-    end = time.time() + wait
+def logged_in(sessions=None):
+    """True when the person has logged in at tty1, where osyr-session starts the desktop (logind's record).
+    A login on the serial console or over the network starts no desktop and does not count."""
+    d = sessions or SESSIONS
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return False
+    for n in names:
+        path = os.path.join(d, n)
+        if n.endswith(".ref") or not os.path.isfile(path):
+            continue
+        kv = slots.read_kv(path)
+        if kv.get("CLASS") == "user" and kv.get("UID", "0") != "0" and kv.get("STATE") != "closing" \
+                and (kv.get("TTY") == "tty1" or kv.get("VTNR") == "1"):
+            return True
+    return False
+
+
+def probe():
+    """(the graphical session (sway) is running, the local model has not failed)."""
+    sway = subprocess.run(["pgrep", "-x", "sway"], capture_output=True).returncode == 0
+    llama = subprocess.run(["systemctl", "is-failed", "--quiet", "osyr-llama.service"],
+                           capture_output=True).returncode != 0  # 0 = it failed
+    return sway, llama
+
+
+def healthy(wait, login=None, check=None, clock=time.monotonic, sleep=time.sleep, on_login=None):
+    """None if the trial version works: once the person has logged in at tty1, the graphical session
+    (sway) running and the local model not failing within `wait` seconds. Otherwise, what fails.
+    Reaching multi-user is not enough: with sway or mesa broken it is reached all the same, at a text
+    console. The clock starts at the login, never before, and until then it waits however long it
+    takes: an installed disk without encryption asks the password at tty1 (9 Dec 2026, v0.47: the
+    person logged in at 362 s, the 5 minutes counted from the boot had run out, and a version that
+    worked was not kept)."""
+    login, check = login or logged_in, check or probe
+    since = None
     while True:
-        sway = subprocess.run(["pgrep", "-x", "sway"], capture_output=True).returncode == 0
-        llama = subprocess.run(["systemctl", "is-failed", "--quiet", "osyr-llama.service"],
-                               capture_output=True).returncode != 0  # 0 = it failed
+        if since is None:
+            if not login():
+                sleep(5)
+                continue
+            since = clock()
+            if on_login:
+                on_login()
+        sway, llama = check()
         if sway and llama:
             return None
-        if time.time() >= end:
+        if clock() - since >= wait:
             return "the desktop did not start" if not sway else "the AI model failed to start"
-        time.sleep(5)
+        sleep(5)
+
+
+def read_trial():
+    try:
+        with open(TRIAL) as f:
+            t = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return t if isinstance(t, dict) and t.get("slot") in ("a", "b") else None
+
+
+def write_trial(rec):
+    """Root only (/home is root's): replaced whole, never through a link. Never fails the caller."""
+    rec = dict(rec)
+    rec.setdefault("t", int(time.time()))
+    tmp = TRIAL + ".tmp"
+    try:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w") as f:
+            json.dump(rec, f)
+        os.replace(tmp, TRIAL)
+    except OSError:
+        pass
+
+
+def clear_trial():
+    try:
+        os.unlink(TRIAL)
+    except OSError:
+        pass
+
+
+def trial_text(t, cur):
+    """(title, text) in plain words for the person, when a new version was not kept; otherwise None."""
+    if not t:
+        return None
+    how = ("type /update keep in the OSYR chat (or in a terminal: sudo osyr update image keep)")
+    if t["slot"] != cur:
+        return ("The new OSYR version was not kept",
+                f"At its first start {t.get('problem') or LATE}, so the computer went back to the version "
+                f"you had. Your files are fine. To try the new version again, {how}.")
+    if t.get("state") == "unkept":
+        return ("This OSYR version will not be kept",
+                f"At this start {t.get('problem')}. At the next restart the computer goes back to the "
+                f"version you had. If this one works for you, {how}.")
+    return None
+
+
+def set_install_slot(slot):
+    rows = [l for l in open(slots.INSTALL_INFO) if not l.startswith("SLOT=")]
+    with open(slots.INSTALL_INFO, "w") as f:
+        f.writelines(rows + [f"SLOT={slot}\n"])
 
 
 def image_confirm(args):
-    """osyr-boot-ok.service: if the trial slot booted, it stays as the good one."""
+    """osyr-boot-ok.service: if the trial slot started fine, it stays as the good one.
+    GRUB clears try= as it boots the trial slot, so from then on grubenv already names the
+    previous slot: the next boot is the previous one UNLESS this writes slot=<this one>. It can
+    do so at any time during this boot (it only compares slot with the running one), so it
+    waits for the person's login as long as it takes; only a restart before then goes back."""
     r = need_root("confirm")
     if r:
         return r
@@ -1197,27 +1304,139 @@ def image_confirm(args):
     except slots.SlotError as e:
         return Result(True, "UPDATE_IMAGE_NOT_INSTALLED", text=str(e))
     mounts = Mounts()
+    img = None
+    waited = {}
     try:
-        esp = esp_dir(sig, mounts)
-        env = slots.read_grubenv(f"{esp}/osyr/grub/grubenv")
-        if env.get("slot") == cur and not env.get("try"):
-            return Result(True, "OK", {"slot": cur}, text=f"System {cur.upper()} is the active one.")
+        env = slots.read_grubenv(f"{esp_dir(sig, mounts)}/osyr/grub/grubenv")
         mounts.close()
-        bad = healthy(getattr(args, "wait", HEALTH_WAIT))
+        if env.get("slot") == cur and not env.get("try"):
+            t = read_trial()
+            if t and t["slot"] != cur and not t.get("back"):
+                # back on the previous version after a trial that was not kept: once in the log
+                write_trial(dict(t, back=True))
+                code.log_event("update image confirm", "fallback", slot=cur, unkept=t["slot"],
+                               image=t.get("image"), problem=t.get("problem") or LATE)
+            return Result(True, "OK", {"slot": cur}, text=f"System {cur.upper()} is the active one.")
+        img = installed_image()
+        write_trial({"slot": cur, "image": img, "state": "waiting"})
+        code.log_event("update image confirm", "trial", slot=cur, image=img)
+        t0 = time.monotonic()
+
+        def on_login():
+            waited["login"] = round(time.monotonic() - t0)
+            code.log_event("update image confirm", "login", slot=cur, seconds=waited["login"])
+        bad = healthy(getattr(args, "wait", HEALTH_WAIT), on_login=on_login)
         if bad:
-            # not confirmed: GRUB already used the attempt, the next boot goes back to the good one
-            return fail("UPDATE_IMAGE_UNHEALTHY", "Restart the computer to go back to the previous version.",
-                        {"slot": cur, "problem": bad}, text=f"System {cur.upper()} is not kept: {bad}.")
-        esp = esp_dir(sig, mounts)
-        slots.write_grubenv(f"{esp}/osyr/grub/grubenv", cur)
+            write_trial({"slot": cur, "image": img, "state": "unkept", "problem": bad})
+            title, body = trial_text(read_trial() or {"slot": cur, "state": "unkept", "problem": bad}, cur)
+            try:  # if the session is up (the model failed, not the desktop), it is seen right now
+                from . import notify
+                notify.send_to_user(title, body, urgency="critical", timeout_ms=0)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            return fail("UPDATE_IMAGE_UNHEALTHY", "To keep it all the same: sudo osyr update image keep",
+                        {"slot": cur, "problem": bad},
+                        text=f"System {cur.upper()} is not kept: {bad}. The next restart starts the previous "
+                             f"version; to keep this one: sudo osyr update image keep")
+        path = f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"
+        now = slots.read_grubenv(path)
+        if (now.get("slot"), now.get("try")) != (env.get("slot"), env.get("try")):
+            # while it waited the person chose (keep, rollback, another update): that stays
+            return Result(True, "OK", {"slot": cur, "changed": True},
+                          text="The start-up settings changed while waiting; they stay as they are.")
+        slots.write_grubenv(path, cur)
     except (slots.SlotError, ImageError, OSError) as e:
         return fail("UPDATE_IMAGE_CONFIRM_FAILED", text=str(e))
     finally:
         mounts.close()
-    rows = [l for l in open(slots.INSTALL_INFO) if not l.startswith("SLOT=")]
-    with open(slots.INSTALL_INFO, "w") as f:
-        f.writelines(rows + [f"SLOT={cur}\n"])
+    set_install_slot(cur)
+    clear_trial()
+    code.log_event("update image confirm", "ok", slot=cur, image=img, login_seconds=waited.get("login"))
     return Result(True, "OK", {"slot": cur}, text=f"System {cur.upper()} started fine: it stays.")
+
+
+def image_keep(args):
+    """The person keeps the new version: the trial one running now (it stays at once), or the one that
+    was not kept (it starts again on trial at the next restart, with this system's current state)."""
+    r = need_root("keep")
+    if r:
+        return r
+    try:
+        sig, cur, other = state()
+    except slots.SlotError as e:
+        return fail("UPDATE_IMAGE_NOT_INSTALLED", text=str(e))
+    t = read_trial()
+    mounts = Mounts()
+    try:
+        path = f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"
+        env = slots.read_grubenv(path)
+        if env.get("slot") != cur:  # this is the trial version, not kept (yet)
+            slots.write_grubenv(path, cur)
+            mounts.close()
+            set_install_slot(cur)
+            clear_trial()
+            code.log_event("update image keep", "ok", slot=cur, image=installed_image())
+            return Result(True, "OK", {"slot": cur},
+                          text=f"This version (system {cur.upper()}) stays: it is the one that starts from now on.")
+        if not t or t["slot"] != other:
+            return Result(True, "UPDATE_IMAGE_NOTHING_TO_KEEP", {"slot": cur},
+                          text="There is no new version waiting to be kept: this one is the one that starts.")
+        mounts.close()
+        new = mounts.mount(slots.part(sig, slots.PART[other]), f"{WORK}/keep")
+        info = code.read_kv(f"{new}/etc/osyr/build-info")
+        if not os.path.exists(f"{new}/boot/bzImage") or (t.get("image") and info.get("COMMIT") != t["image"]):
+            clear_trial()
+            return fail("UPDATE_IMAGE_NO_NEW", "Install it again with /update in the OSYR chat.",
+                        text="The new version is no longer on this computer.")
+        print("Moving your settings to the new system...", flush=True)
+        migrate("/", new, other, code.installed_commit(), fresh=False)
+        mounts.close()
+        set_boot(sig, esp_dir(sig, mounts), cur, other)
+    except (slots.SlotError, ImageError, OSError, subprocess.SubprocessError, RuntimeError) as e:
+        return fail("UPDATE_IMAGE_FAILED", text=f"Could not keep it: {e}")
+    finally:
+        mounts.close()
+    clear_trial()
+    mark_reboot()
+    code.log_event("update image keep", "retry", slot=other, image=t.get("image"))
+    return Result(True, "OK", {"slot": other, "trial": True}, "Restart the computer to start it.",
+                  text=f"The new version (system {other.upper()}) starts at the next restart. It stays once you "
+                       f"log in and the desktop starts; if it does not, the computer comes back to this one.")
+
+
+def image_notice(args):
+    """At the start of the desktop (sway config), as the person: if a new version was not kept, a notice
+    that stays until it is closed, once for each time it happened."""
+    try:
+        _, cur = slots.running()
+    except slots.SlotError:
+        return Result(True, "OK", text="Not installed on this disk.")
+    t = read_trial()
+    msg = trial_text(t, cur)
+    if not msg:
+        return Result(True, "OK", text="Nothing to say.")
+    key = f"{t['slot']}:{t.get('image')}:{t.get('t')}:{t.get('state')}:{t.get('problem')}:{t['slot'] != cur}"
+    seen = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                        "osyr", "image-trial-seen")
+    try:
+        with open(seen) as f:
+            if f.read().strip() == key:
+                return Result(True, "OK", text="Already said.")
+    except OSError:
+        pass
+    from . import notify
+    try:
+        sent = notify.send(msg[0], msg[1], urgency="critical", timeout_ms=0)
+    except (OSError, subprocess.SubprocessError):
+        sent = False
+    if sent:
+        try:
+            os.makedirs(os.path.dirname(seen), exist_ok=True)
+            with open(seen, "w") as f:
+                f.write(key + "\n")
+        except OSError:
+            pass
+    return Result(True, "UPDATE_IMAGE_NOT_KEPT", {"slot": t["slot"], "shown": sent}, text=f"{msg[0]}. {msg[1]}")
 
 
 def image_fallback(args):
@@ -1271,6 +1490,7 @@ def image_rollback(args):
         migrate("/", old, prev, code.installed_commit(), fresh=False)
         mounts.close()
         set_boot(sig, esp_dir(sig, mounts), prev)
+        clear_trial()  # going back was the person's choice: nothing to tell later
     except (slots.SlotError, ImageError, OSError, subprocess.SubprocessError, RuntimeError) as e:
         return fail("UPDATE_IMAGE_FAILED", text=f"Could not go back: {e}")
     finally:
@@ -1286,7 +1506,12 @@ def image_status(args):
     except slots.SlotError as e:
         return Result(True, "UPDATE_IMAGE_NOT_INSTALLED", text=str(e))
     data = {"slot": cur, "image": installed_image()}
-    return Result(True, "OK", data, text=f"Running system {cur.upper()}, image {str(data['image'])[:10]}.")
+    text = f"Running system {cur.upper()}, image {str(data['image'])[:10]}."
+    msg = trial_text(read_trial(), cur)
+    if msg:
+        data["not_kept"] = True
+        text += f"\n{msg[0]}. {msg[1]}"
+    return Result(True, "OK", data, text=text)
 
 
 def register(s):
@@ -1300,6 +1525,10 @@ def register(s):
     p.add_argument("--confirm", metavar="TOKEN")
     p.set_defaults(func=image_rollback)
     a.add_parser("status", help="which system slot is running").set_defaults(func=image_status)
-    a.add_parser("confirm", help="(at boot) keep the version that just started").set_defaults(func=image_confirm)
+    a.add_parser("confirm", help="(at boot) keep the version that just started, once the desktop starts after "
+                 "the login").set_defaults(func=image_confirm)
+    a.add_parser("keep", help="keep the new version although its first start was not confirmed").set_defaults(
+        func=image_keep)
+    a.add_parser("notice", help="(desktop start) say so if a new version was not kept").set_defaults(func=image_notice)
     a.add_parser("fallback", help="(emergency mode) go back if a new version failed").set_defaults(
         func=image_fallback)

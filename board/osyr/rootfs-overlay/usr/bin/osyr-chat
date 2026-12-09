@@ -2172,13 +2172,15 @@ def install():
 
 
 def update(words):
-    """/update and /update undo: the update in this window (asks for the password and
+    """/update, /update undo and /update keep: the update in this window (asks for the password and
     shows what changes before applying it). The agent never applies it."""
-    if words not in ([], ["undo"]):
-        print("Use /update to install OSYR updates, or /update undo to go back to the previous version.")
+    if words not in ([], ["undo"], ["keep"]):
+        print("Use /update to install OSYR updates, /update undo to go back to the previous version, "
+              "or /update keep to keep a new version that was not kept.")
         return
-    what = ("Goes back to the OSYR you had before the last update." if words else
-            "Looks for a new OSYR version (or code updates) and shows it before asking.")
+    what = {"undo": "Goes back to the OSYR you had before the last update.",
+            "keep": "Keeps the new OSYR version that was not kept at its first start."}.get(
+        words[0] if words else "", "Looks for a new OSYR version (or code updates) and shows it before asking.")
     print(f"{DIM}{what} It asks for your password.{RESET}")
     mark = "/run/osyr/reboot-needed"  # touched by 'osyr update' (root) if a restart is needed
 
@@ -2189,7 +2191,8 @@ def update(words):
             return None
     before = stamp()
     try:
-        slash("/update", [security.SUDO, "osyr", "update", "undo" if words else "apply"])
+        cmd = {"undo": ["undo"], "keep": ["image", "keep"]}.get(words[0] if words else "", ["apply"])
+        slash("/update", [security.SUDO, "osyr", "update", *cmd])
     except KeyboardInterrupt:
         print("\nCancelled.")
         return False

@@ -11,6 +11,7 @@
 - Help: a new "Copy and paste" section (Ctrl+Shift+C and Ctrl+Shift+V in the chat and terminals, Ctrl+C and Ctrl+V in windows, the middle click, Super+V).
 - `osyr audio voice echo auto` is the new default: the first `/talk` measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. `echo on` and `echo off` are kept and win over it.
 ### fixes
+- A new version installed with `/update` was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and a version that was not kept is announced on the desktop; `/update keep` (or `sudo osyr update image keep`) tries it again.
 - The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.
 - A call that came in while voice conversation was starting, or coming back after an earlier call, was missed: conversation now pauses for it.
 - Help, the README and the documentation reviewed against the system as it is.

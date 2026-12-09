@@ -1,17 +1,20 @@
 [Unit]
 Description=OSYR: keep a new system version that started fine (A/B)
 Documentation=file:/usr/lib/osyr/osyr/image.py
-# After an image update, GRUB boots the new slot ONCE. It is kept as good if,
-# besides reaching multi-user, the desktop (sway) starts and the model does not
-# fail (osyr update image confirm waits up to 5 min). Otherwise the next boot
-# goes back to the previous one.
+# After an image update, GRUB boots the new slot ONCE (it clears try= as it does). It is
+# kept as good if, once the person logs in at tty1, the desktop (sway) starts and the
+# model does not fail within 5 min (osyr update image confirm). The 5 min start at the
+# login: until then it waits however long it takes (a disk without encryption asks the
+# password at tty1). Otherwise, or if the computer restarts first, the next boot is the
+# previous version, and the desktop says so (osyr update image notice).
 After=multi-user.target
 ConditionPathExists=/etc/osyr/install.conf
 
 [Service]
-Type=oneshot
+# exec, not oneshot: the wait for the login must not hold the boot "starting" nor be cut by
+# a start timeout. A failed confirm still leaves the unit failed (the report lists it).
+Type=exec
 ExecStart=/usr/bin/osyr update image confirm
-TimeoutStartSec=10min
 
 [Install]
 WantedBy=multi-user.target

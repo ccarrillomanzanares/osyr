@@ -161,6 +161,8 @@ exec sleep 3 && osyr remind restore
 # The microphone's hardware level kept for this card (osyr audio mic level): WirePlumber or the
 # firmware may have reset it
 exec sleep 4 && osyr audio mic level restore
+# a new OSYR version that was not kept: say so (once), with how to keep it
+exec sleep 6 && osyr update image notice
 
 # --- Start-up: the agent console on workspace 1 --------------------------------
 # Leaving the chat offers to open it again (Enter) or a shell. The chat starts only if the first start

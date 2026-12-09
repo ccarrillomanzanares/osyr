@@ -636,6 +636,177 @@ def log_cases(check, types):
     os.environ.pop("OSYR_UPDATE_LOG", None)
 
 
+def trial_cases(check, types):
+    """The trial start of a new version (9 Dec 2026, v0.47 on the HP laptop: installed without encryption,
+    the person typed the password at tty1 at 362 s, the 5 minutes counted from the boot had run out and a
+    version that worked was not kept, without a word). The clock starts at the login; a desktop that does
+    not start after the login is still not kept; a version not kept is said on the desktop, with how to
+    keep it, and goes to the update log."""
+    from osyr import notify
+    base = os.path.join(TMP, "trial")
+    log = os.path.join(base, "update.log")
+    os.makedirs(os.path.join(base, "esp", "osyr", "grub"), exist_ok=True)
+    os.environ["OSYR_UPDATE_LOG"] = log
+    grubenv = os.path.join(base, "esp", "osyr", "grub", "grubenv")
+    info = os.path.join(base, "install.conf")
+    saved = {n: getattr(image, n) for n in ("need_root", "state", "esp_dir", "installed_image", "healthy",
+                                            "TRIAL", "WORK", "migrate", "set_boot", "run", "mark_reboot")}
+    saved_slots = (image.slots.INSTALL_INFO, image.slots.part, image.slots.running)
+    saved_notify = (notify.send_to_user, notify.send)
+    saved_log = image.code.UPDATE_LOG
+    sent, shown = [], []
+    healthy = image.healthy
+
+    # logind's records: only a login at tty1 (where the desktop starts) counts
+    sess = os.path.join(base, "sessions")
+
+    def session(name, **kv):
+        write(sess, name, "".join(f"{k}={v}\n" for k, v in kv.items()).encode())
+    session("3", UID="0", USER="root", CLASS="user", TTY="tty1", VTNR="1", STATE="active")
+    session("4", UID="1000", USER="osyr", CLASS="user", TTY="ttyS0", STATE="active")
+    session("c1", UID="984", USER="greeter", CLASS="greeter", STATE="online")
+    check("trial-login-not-root-serial", not image.logged_in(sess))
+    session("5", UID="1000", USER="osyr", CLASS="user", TTY="tty1", VTNR="1", STATE="active")
+    check("trial-login-tty1", image.logged_in(sess))
+    check("trial-login-none", not image.logged_in(os.path.join(base, "nothing")))
+
+    def fake(login_at, sway_at):
+        """healthy() on a pretend clock: the person logs in at login_at s, sway runs from sway_at s (None: never)."""
+        now = [0.0]
+
+        def sleep(s):
+            now[0] += s
+        return lambda wait, on_login=None: healthy(
+            wait, login=lambda: now[0] >= login_at,
+            check=lambda: (sway_at is not None and now[0] >= sway_at, True),
+            clock=lambda: now[0], sleep=sleep, on_login=on_login), now
+
+    h, now = fake(362, 370)
+    check("trial-login-after-6-min-healthy", h(image.HEALTH_WAIT) is None and 362 <= now[0] < 380, now)
+    h, now = fake(3 * 3600, 3 * 3600 + 20)
+    check("trial-login-after-hours-healthy", h(image.HEALTH_WAIT) is None, now)
+    h, now = fake(362, None)
+    check("trial-no-desktop-after-login", h(image.HEALTH_WAIT) == "the desktop did not start"
+          and now[0] >= 362 + image.HEALTH_WAIT, now)
+
+    def boot(slot, env_slot, env_try=""):
+        image.state = lambda: ("sig", slot, image.slots.other(slot))
+        image.slots.running = lambda *a, **k: ("sig", slot)
+        image.slots.write_grubenv(grubenv, env_slot, env_try)
+
+    def lines():
+        return [json.loads(x) for x in open(log)] if os.path.exists(log) else []
+    try:
+        image.need_root = lambda action: None
+        image.esp_dir = lambda sig, mounts: os.path.join(base, "esp")
+        image.installed_image = lambda: "c" * 40
+        image.TRIAL = os.path.join(base, "home", ".osyr-image-trial")
+        os.makedirs(os.path.dirname(image.TRIAL), exist_ok=True)
+        image.code.UPDATE_LOG = log
+        image.slots.INSTALL_INFO = info
+        notify.send_to_user = lambda title, body="", **kw: sent.append((title, body)) or False
+        notify.send = lambda title, body="", **kw: shown.append((title, body)) or True
+        os.environ["XDG_STATE_HOME"] = os.path.join(base, "state")
+        confirm = image.code.logged("update image confirm", image.image_confirm)
+
+        # 1. logs in after 6 minutes: kept
+        open(info, "w").write("DISK_ID=0xsig\nSLOT=a\n")
+        boot("b", "a")
+        image.healthy = fake(362, 370)[0]
+        r = confirm(types.SimpleNamespace())
+        env = image.slots.read_grubenv(grubenv)
+        ev = [x["event"] for x in lines()]
+        check("trial-late-login-kept", r.ok and env.get("slot") == "b" and env.get("try") == ""
+              and "SLOT=b" in open(info).read() and not os.path.exists(image.TRIAL), (r.code, env))
+        check("trial-late-login-logged", ev == ["trial", "login", "ok"] and lines()[1]["seconds"] >= 0, lines())
+
+        # 2. the desktop fails after the login: not kept, said at once and in the log
+        open(log, "w").close()
+        boot("b", "a")
+        image.healthy = fake(10, None)[0]
+        r = confirm(types.SimpleNamespace())
+        env = image.slots.read_grubenv(grubenv)
+        t = image.read_trial()
+        check("trial-broken-desktop-not-kept", not r.ok and r.code == "UPDATE_IMAGE_UNHEALTHY"
+              and env.get("slot") == "a" and t and t["state"] == "unkept"
+              and t["problem"] == "the desktop did not start", (r.code, env, t))
+        check("trial-broken-desktop-told", sent and "/update keep" in sent[-1][1]
+              and "sudo osyr update image keep" in sent[-1][1], sent)
+        fl = [x for x in lines() if x["event"] == "fail"]
+        check("trial-broken-desktop-logged", fl and fl[0]["code"] == "UPDATE_IMAGE_UNHEALTHY"
+              and "the desktop did not start" in fl[0]["error"], lines())
+
+        # 3. the next start is the previous version: the log says so once, the desktop once
+        open(log, "w").close()
+        boot("a", "a")
+        r = confirm(types.SimpleNamespace())
+        r2 = confirm(types.SimpleNamespace())
+        fb = [x for x in lines() if x["event"] == "fallback"]
+        check("trial-back-logged-once", r.ok and r2.ok and len(fb) == 1 and fb[0]["unkept"] == "b"
+              and fb[0]["problem"] == "the desktop did not start", lines())
+        n1 = image.image_notice(types.SimpleNamespace())
+        n2 = image.image_notice(types.SimpleNamespace())
+        check("trial-back-shown-once", n1.code == "UPDATE_IMAGE_NOT_KEPT" and len(shown) == 1
+              and "went back to the version you had" in shown[0][1] and "/update keep" in shown[0][1]
+              and n2.code == "OK", (n1.code, n2.code, shown))
+        st = image.image_status(types.SimpleNamespace())
+        check("trial-back-in-status", st.data.get("not_kept") and "update image keep" in st.text, st.text)
+
+        # 4. keep, from the previous version: the new one starts again on trial, with the current state
+        keep_root = os.path.join(base, "work", "keep")
+        write(keep_root, "boot/bzImage")
+        write(keep_root, "etc/osyr/build-info", b"COMMIT=" + b"c" * 40 + b"\n")
+        image.WORK = os.path.join(base, "work")
+        image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
+        image.slots.part = lambda sig, n: f"/dev/fake{n}"
+        moved, booted = [], []
+        image.migrate = lambda src, dst, slot, b, fresh=True: moved.append((dst, slot, fresh))
+        image.set_boot = lambda sig, esp, slot, try_="": booted.append((slot, try_))
+        image.mark_reboot = lambda: None
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = image.code.logged("update image keep", image.image_keep)(types.SimpleNamespace())
+        check("trial-keep-from-previous", r.ok and r.data.get("trial") and booted == [("a", "b")]
+              and moved == [(keep_root, "b", False)] and not os.path.exists(image.TRIAL), (r.code, r.text, booted))
+        check("trial-keep-logged", [x["event"] for x in lines()][-1] == "retry", lines())
+        r = image.image_keep(types.SimpleNamespace())
+        check("trial-keep-nothing", r.code == "UPDATE_IMAGE_NOTHING_TO_KEEP", r.code)
+
+        # 5. keep on the trial start that was not kept: it stays at once
+        boot("b", "a")
+        image.write_trial({"slot": "b", "image": "c" * 40, "state": "unkept", "problem": "the AI model failed to start"})
+        r = image.image_keep(types.SimpleNamespace())
+        env = image.slots.read_grubenv(grubenv)
+        check("trial-keep-running", r.ok and env.get("slot") == "b" and "SLOT=b" in open(info).read()
+              and not os.path.exists(image.TRIAL), (r.code, env))
+
+        # 6. while it waits for the login the person goes back (rollback): that choice stays
+        boot("b", "a")
+
+        def chosen(wait, on_login=None):
+            image.slots.write_grubenv(grubenv, "a", "")  # rollback: slot=a, written again
+            image.slots.write_grubenv(grubenv, "b", "")  # or keep: slot=b
+            image.slots.write_grubenv(grubenv, "a", "b")  # an update applied meanwhile: try=b
+            return None
+        image.healthy = chosen
+        r = image.image_confirm(types.SimpleNamespace())
+        env = image.slots.read_grubenv(grubenv)
+        check("trial-choice-while-waiting-stays", r.ok and r.data.get("changed") and env.get("try") == "b", env)
+
+        # 7. the previous version, after a restart before anyone logged in: said in plain words too
+        boot("a", "a")
+        image.write_trial({"slot": "b", "image": "c" * 40, "state": "waiting"})
+        image.image_notice(types.SimpleNamespace())
+        check("trial-restart-before-login-told", shown and image.LATE in shown[-1][1], shown)
+    finally:
+        for n, f in saved.items():
+            setattr(image, n, f)
+        image.slots.INSTALL_INFO, image.slots.part, image.slots.running = saved_slots
+        notify.send_to_user, notify.send = saved_notify
+        image.code.UPDATE_LOG = saved_log
+        os.environ.pop("OSYR_UPDATE_LOG", None)
+        os.environ.pop("XDG_STATE_HOME", None)
+
+
 def main():
     names, failed = [], []
 
@@ -691,6 +862,7 @@ def main():
     check("apply-one-manifest", len(served) == 1 and r.code == "CONFIRM_REQUIRED"
           and r.confirm == image.token_for(served[0], "b"), (len(served), r.code))
     log_cases(check, types)
+    trial_cases(check, types)
     built(None)
     try:
         image.is_newer(new2, missing)

@@ -623,6 +623,20 @@ def monitor(path, cmd):
     m.close()
 
 
+def sendkeys(path, text):
+    """Types text on the VM's keyboard (tty1) through the QEMU monitor; a newline is Enter."""
+    m = socket.socket(socket.AF_UNIX)
+    m.connect(path)
+    time.sleep(0.5)
+    m.recv(4096)
+    for ch in text:
+        key = "ret" if ch == "\n" else ch
+        m.send(f"sendkey {key}\n".encode())
+        time.sleep(0.15)
+    time.sleep(1)
+    m.close()
+
+
 def serve_repo(tmp):
     """A git repo that can be served over HTTP: the current one + a test commit."""
     repo = f"{tmp}/www/osyr.git"
@@ -831,7 +845,8 @@ def vm():
 # --- Install phase: osyr-install from the USB stick to a second disk -----------------
 
 def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
-    """QEMU with some disks (the first one boots) and the serial console on a socket."""
+    """QEMU with some disks (the first one boots), the serial console on a socket and the
+    monitor on {tmp}/{name}-monitor.sock (sendkeys: typing at tty1)."""
     ser = f"{tmp}/{name}.sock"
     fw = []
     if uefi:
@@ -845,6 +860,7 @@ def qemu_boot(tmp, drives, uefi=False, name="vm", fmt="raw"):
         disks += ["-drive", f"file={path},format={fmt},if=virtio" + (",snapshot=on" if snapshot else "")]
     q = subprocess.Popen(["qemu-system-x86_64", *kvm, "-m", "6G", "-smp", os.environ.get("OSYR_TEST_SMP", "12"),
                           *fw, *disks, "-display", "none", "-serial", f"unix:{ser},server,nowait",
+                          "-monitor", f"unix:{tmp}/{name}-monitor.sock,server,nowait",
                           "-nic", "user,model=virtio-net-pci"],
                          stdout=subprocess.DEVNULL, stderr=open(f"{RESULTS}/qemu-{name}.log", "w"))
     time.sleep(2)
@@ -1194,6 +1210,17 @@ def update_image_test(tmp, disk):
 
         n = [0]
 
+        def tty1_login(password="osyr2"):
+            """The person logs in at tty1 (QEMU monitor); osyr-boot-ok keeps the slot once sway runs."""
+            sendkeys(f"{tmp}/upd-a-monitor.sock", "\n")
+            time.sleep(3)
+            sendkeys(f"{tmp}/upd-a-monitor.sock", "osyr\n")
+            time.sleep(3)
+            sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n")
+            serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
+                          "systemctl is-active osyr-boot-ok; pgrep -x sway", 660)
+            open(f"{RESULTS}/update-image-tty1-{n[0]}.txt", "w").write(s.text())
+
         def reboot(password="osyr2"):
             n[0] += 1
             s.buf = b""
@@ -1205,7 +1232,14 @@ def update_image_test(tmp, disk):
         report("update-image-boots-b", ok, s.text()[-300:])
         if not ok:
             return
-        time.sleep(20)  # osyr-boot-ok after multi-user
+        # 9 Dec 2026: a disk without encryption asks the password at tty1, and the trial must wait for it
+        # (the serial login above does not count: it starts no desktop). Then the person logs in at tty1.
+        time.sleep(60)
+        out = serial_run(s, f"{sudo} mount /dev/vda1 /mnt; head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt; "
+                            "systemctl is-active osyr-boot-ok", 120)
+        report("update-image-waits-login", re.search(r"^slot=a$", out, re.M) is not None
+               and re.search(r"^active$", out, re.M) is not None, out[-300:])
+        tty1_login()
         out = serial_run(s, f"findmnt -no SOURCE /; {sudo} cat /var/lib/iwd/test.psk; grep ^CTX /etc/osyr/llama.conf; "
                             f"grep SLOT /etc/osyr/install.conf; {sudo} mount /dev/vda1 /mnt; "
                             f"head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt; findmnt -no SOURCE /home", 120)
@@ -1259,7 +1293,8 @@ def update_image_test(tmp, disk):
                    f"{len(objects)} objects, {size} bytes; {sorted(set(asked) - {(p, '200') for p in objects})}")
             if "RC=0" in out and got is not None:
                 ok = reboot()
-                time.sleep(20 if ok else 0)  # osyr-boot-ok after multi-user
+                if ok:
+                    tty1_login()  # osyr-boot-ok keeps it once the person logs in and the desktop starts
                 out = serial_run(s, f"findmnt -no SOURCE /; cat /{FILES_MARK}; grep OSYR_TEST /{FILES_CHANGED}; "
                                     f"{sudo} cat /var/lib/iwd/test.psk; grep ^CTX /etc/osyr/llama.conf; "
                                     f"grep SLOT /etc/osyr/install.conf; {sudo} mount /dev/vda1 /mnt; "
