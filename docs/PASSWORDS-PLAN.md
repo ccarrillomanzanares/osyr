@@ -1,6 +1,6 @@
 # Passwords: the person's vault (OSYR and Falken)
 
-Approved by Carlos on 8 Dec 2026. Branch `passwords` in OSYR and in Falken (not merged). Code:
+Approved by Carlos on 8 Dec 2026. Built and in v0.47.0 (branch `passwords`, merged). Code:
 `osyr/passwords/` (OSYR), `apps/browser/browser_app.py` (Falken, `browser.autofill`), the browser's web extension
 (`package/falken-browser-ext/src/reader.js`, operations `login` and `autofill`).
 
@@ -46,7 +46,7 @@ This holds by construction, not by the model's good will:
    then ends wl-paste). So a password copied between a look at the types and the read is not read either; for a
    password it answers `CLIPBOARD_SECRET`. The shell tool does not run `wl-paste`, `xclip`, `xsel` or
    `cliphist` (`USE_OSYR_TOOL`). A clipboard history that respects the hint skips it.
-   There is no clipboard history in OSYR yet: the `clip` branch had no commits on 8 Dec.
+   The clipboard history (`osyr clipboard history`, v0.47.0) keeps nothing flagged as a password.
 5. **The screen.** The `look` tool, `osyr ai look` and `osyr ui screenshot` take no picture while a password may
    be on the screen (`passwords/onscreen.py`; `LOOK_PASSWORD_ON_SCREEN`):
    - `show` is showing one (a marker `shown.PID` in the vault's runtime folder while it shows; one whose process
@@ -299,7 +299,7 @@ that: it needs a small helper that makes the restricted socket (the protocol's `
 Wayland wire protocol), the box mounting that socket in place of the real one, and a new box `LAYOUT` (every box
 made again), which must be tried on hardware first. Until then it is a stated limit in SECURITY.md.
 
-## Left to check on real hardware (not done here: no image was built)
+## Left to check on real hardware (not done when v0.47.0 was written: the tests used stand-ins)
 
 - **The vault's window under sway:** that `foot --app-id=falken-passwords` floats, takes the focus over cog, and
   shows its letters. That Super+P opens it. That wtype really types nothing while it is up.

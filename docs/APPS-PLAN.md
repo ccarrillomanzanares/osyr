@@ -268,7 +268,7 @@ wrote; the benchmark made one by hand).
 - **In OSYR.** Synced, help section, `tests/contacts_cases.py`, `appsdiag` count and `apps/contacts-steps.txt`,
   `setup.contacts` and `contact ...` checks in the benchmark, and ten wordings families `contacts-*` (add, find, a mail
   to a contact, an ambiguous name, a vCard import; es and en, twelve wordings each), not yet run on a model. A new
-  application: MINOR (v0.47.0, not released).
+  application: MINOR (v0.47.0).
 
 ## Training
 

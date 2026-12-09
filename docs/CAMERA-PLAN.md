@@ -1,6 +1,6 @@
 # The camera: photos, and why no video calls in the browser yet
 
-8 December 2026, branch `cam`. Carlos asked for photos with the webcam and video calls in the browser. Photos are
+8 December 2026 (built in v0.47.0). Carlos asked for photos with the webcam and video calls in the browser. Photos are
 built; calls in the browser are **not now** (the coordinator's decision of 8 Dec, after an independent review,
 until Carlos says otherwise). The rules are in [SECURITY.md](SECURITY.md) ("11b. The camera"); the person's side
 in `help.md` ("The camera").
