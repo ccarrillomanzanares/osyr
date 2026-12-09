@@ -973,23 +973,43 @@ class Agent:
             said.append(" ".join(str(data["will"]).split()))
         return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend") else "unknown"
 
+    @staticmethod
+    def origin_of(url):
+        """scheme://host:port of a plain web address (default ports filled in), or None. sess.sites holds these:
+        a site the person agreed to open in this conversation. Not sess.said (the names typed), which the
+        lookups of ping, dig and host also read."""
+        m = shellguard.SITE.fullmatch(url)
+        if not m:
+            return None
+        scheme = url.split(":", 1)[0].lower()
+        port = (m.group(2) or "")[1:] or ("443" if scheme == "https" else "80")
+        return f"{scheme}://{m.group(1).strip('[]').lower().rstrip('.')}:{port}"
+
+    @staticmethod
+    def plain_page(url):
+        """An address with no query and no fragment: those are where a page can carry words out (?d=...)."""
+        return "?" not in url and "#" not in url
+
     def ask_address(self, url, why, sess=None):
         """0.6: an address the assistant wrote, whose site the person did not type, is shown whole and
         asked about before anything leaves. None when they say yes, else the refusal. A yes is remembered for
-        the rest of the conversation: the exact site (host) joins sess.said, so the next address on it is not
-        asked about again (not for "odd" ones, written in a way that does not show the site plainly)."""
+        the rest of the conversation, only when the turn read nothing from outside (not tainted), the address
+        has no query or fragment and is not "odd": the origin (scheme, host, port) joins sess.sites, and the
+        next address on it without a query is not asked about (address_asked)."""
+        keep = sess is not None and why != "odd" and not getattr(sess, "tainted", False) and self.plain_page(url) \
+            and self.origin_of(url) is not None
         self.ui.say("  The assistant wrote this address; " + {
             "other": "you did not type its site:",
             "single": "its site is a word you typed, not the full name of a site:",
             "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
-            + f"\n  {url}")
+            + f"\n  {url}"
+            + (f"\n  A yes also opens other pages of {self.origin_of(url).split('://', 1)[1].rsplit(':', 1)[0]}"
+               " in this conversation." if keep else ""))
         answer, said = self.ui.ask("Open it?")
         if answer == "no":
             return declined("opening this address", said)
-        if sess is not None and why != "odd":
-            m = shellguard.SITE.fullmatch(url)
-            if m:
-                sess.said = getattr(sess, "said", set()) | {m.group(1).strip("[]").lower().rstrip(".")}
+        if keep:
+            sess.sites = getattr(sess, "sites", set()) | {self.origin_of(url)}
         return None
 
     def address_asked(self, app, capability, args, sess):
@@ -1008,6 +1028,9 @@ class Agent:
             return None
         url = str(data.get("url") or "")
         why = shellguard.site_doubt(url, getattr(sess, "said", None))
+        if why and why != "odd" and not getattr(sess, "tainted", False) and self.plain_page(url) \
+                and self.origin_of(url) in getattr(sess, "sites", ()):
+            return None  # (a page of a site the person agreed to open in this conversation)
         return self.ask_address(url, why, sess) if why else None
 
     def after_outside(self, app, capability, shown, text, args=(), sess=None):

@@ -1027,15 +1027,35 @@ def fit_ctx(seconds):
     return 0 if ctx >= 1500 else ctx
 
 
-def stuck_word(words):
-    """Is one word repeated four or more times in a row? (words: a list, or a text)"""
+def stuck_limit(seconds):
+    """How many times in a row one word can be said in this time: people do say "no, no, no, no" or "ja ja ja ja"
+    (4 in 2 s); 13 "nueves" in 1.8 s is whisper stuck. Six, or three a second, whichever is more."""
+    return max(6, int(3 * (seconds or 0)))
+
+
+def stuck_word(words, seconds=None):
+    """Is one word repeated more times in a row than the audio could hold? (words: a list, or a text)"""
     w = _norm_words(words) if isinstance(words, str) else words
-    run = 1
+    run, limit = 1, stuck_limit(seconds)
     for i in range(1, len(w)):
         run = run + 1 if w[i] == w[i - 1] else 1
-        if run >= 4:
+        if run >= limit:
             return True
     return False
+
+
+def unstuck(text, seconds):
+    """The text with each impossible run of one word said once; "" when that leaves one word alone (the whole
+    utterance was that word over and over: not understood). A run that fits the audio is left as said."""
+    limit, toks, res, i = stuck_limit(seconds), str(text or "").split(), [], 0
+    while i < len(toks):
+        key = " ".join(_norm_words(toks[i]))
+        j = i + 1
+        while key and j < len(toks) and " ".join(_norm_words(toks[j])) == key:
+            j += 1
+        res.extend(toks[i:i + 1] if j - i >= limit else toks[i:j])
+        i = j
+    return "" if len(res) == 1 and len(toks) > 1 else " ".join(res)
 
 
 def looping(text, seconds):
@@ -1047,7 +1067,7 @@ def looping(text, seconds):
     if len(text or "") > 30 * seconds + 40:
         return True
     w = _norm_words(text)[:120]
-    if stuck_word(w):
+    if stuck_word(w, seconds):
         return True
     for n in range(3, len(w) // 2 + 1):
         for i in range(len(w) - 2 * n + 1):
@@ -1222,8 +1242,7 @@ class Stt:
                     tracer(step="stt-loop", fixed=False, skipped="budget", audio_s=round(seconds, 1))
                 except Exception:  # noqa: BLE001
                     pass
-            said = unloop(text, seconds)
-            return ("" if stuck_word(said) else said), lang
+            return unstuck(unloop(text, seconds), seconds), lang
         again, lang2 = self._request(pcm, language, fit_ctx(seconds + 1.0), left(), budget)
         fixed = not looping(again, seconds)
         if tracer:
@@ -1233,9 +1252,9 @@ class Stt:
                 pass
         if fixed:
             return again, lang2
-        said = unloop(again, seconds)
-        # (one word over and over is not speech: not understood, the caller asks again)
-        return ("" if stuck_word(said) else said), lang2
+        # (one word over and over, more than the time holds, is not speech: said once, or not understood when
+        # nothing else was said)
+        return unstuck(unloop(again, seconds), seconds), lang2
 
     def restart(self):
         self.stop()

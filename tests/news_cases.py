@@ -229,28 +229,57 @@ def address_rule(srv):
     check("one they typed is not asked", r is None and asked == [], (asked, r))
     r = chat.AGENT.address_asked("news", "add", ["news", "add", "El País, Xataka"], sess)
     check("catalogue names are not asked", r is None and asked == [], (asked, r))
-    # an approved site is remembered: the next address on the same site is not asked again (9 Dec: 7 questions in 65 min)
+    # an approved site is remembered (9 Dec: 7 questions in 65 min), in its own set, with limits
     del chat.AGENT.ask_address  # (the real one, with a person who says yes)
     ui = types.SimpleNamespace(DIM="", RESET="", lines=[], asks=[])
     ui.say = ui.lines.append
     ui.ask = lambda q: (ui.asks.append(q), ("yes", ""))[1]
     old_ui, chat.AGENT.ui = chat.AGENT.ui, ui
     try:
-        sess2 = types.SimpleNamespace(said=set())
+        A = chat.AGENT
+        sess2 = types.SimpleNamespace(said=set(), tainted=False)
         why = chat.shellguard.site_doubt("https://news.example.org/a", sess2.said)
-        r = chat.AGENT.ask_address("https://news.example.org/a", why, sess2)
-        check("a yes is remembered as the exact site", r is None and "news.example.org" in sess2.said, sess2.said)
-        check("the next address on that site is not doubted",
-              chat.shellguard.site_doubt("https://news.example.org/b?x=1", sess2.said) is None)
-        check("another site is still doubted", chat.shellguard.site_doubt("https://www.example.org/", sess2.said) == "other"
-              and chat.shellguard.site_doubt("https://evil.news.example.org/", sess2.said) == "other")
-        sess3 = types.SimpleNamespace(said=set())
-        chat.AGENT.ask_address("https://x.example.org\\@evil.example/", "odd", sess3)
-        check("an odd address is never remembered", sess3.said == set(), sess3.said)
+        r = A.ask_address("https://news.example.org/a", why, sess2)
+        check("a yes is remembered as the origin, in sess.sites", r is None and sess2.sites == {"https://news.example.org:443"}, sess2.__dict__)
+        check("the question says other pages open too", "other pages of news.example.org" in ui.lines[-1], ui.lines[-1])
+        check("sess.said is not touched, so ping/dig/host are not opened", sess2.said == set()
+              and chat.shellguard.site_doubt("https://news.example.org/b", sess2.said) == "other")
+        data = {"url": "https://news.example.org/b"}
+        old_prev = chat.falkencli.preview
+        chat.falkencli.preview = lambda *a, **k: (dict(data), None)
+        old_meta = chat.capability_meta
+        chat.capability_meta = lambda *a: {"falken/address": True}
+        try:
+            ui.asks.clear()
+            check("the next page of that site is not asked", A.address_asked("browser", "open", ["browser", "open", "x"], sess2) is None
+                  and ui.asks == [])
+            for url, name in (("https://news.example.org/b?d=secret", "a query"), ("https://news.example.org/b#frag", "a fragment"),
+                              ("https://news.example.org:8443/b", "another port"), ("http://news.example.org/b", "another scheme"),
+                              ("https://other.example.org/b", "another site")):
+                data["url"] = url
+                ui.asks.clear()
+                A.address_asked("browser", "open", ["browser", "open", "x"], sess2)
+                check(f"still asked: {name}", ui.asks == ["Open it?"], (url, ui.asks))
+            data["url"] = "https://news.example.org/b"
+            sess2.tainted = True
+            ui.asks.clear()
+            A.address_asked("browser", "open", ["browser", "open", "x"], sess2)
+            check("in a tainted turn it is asked again", ui.asks == ["Open it?"], ui.asks)
+        finally:
+            chat.falkencli.preview, chat.capability_meta = old_prev, old_meta
+        sess5 = types.SimpleNamespace(said=set(), tainted=True)
+        A.ask_address("https://t.example.org/a", "other", sess5)
+        check("a yes in a tainted turn is not remembered", not getattr(sess5, "sites", None) and "other pages" not in ui.lines[-1], ui.lines[-1])
+        sess6 = types.SimpleNamespace(said=set(), tainted=False)
+        A.ask_address("https://q.example.org/a?x=1", "other", sess6)
+        check("a yes for an address with a query is not remembered", not getattr(sess6, "sites", None))
+        sess3 = types.SimpleNamespace(said=set(), tainted=False)
+        A.ask_address("https://x.example.org\\\\@evil.example/", "odd", sess3)
+        check("an odd address is never remembered", not getattr(sess3, "sites", None) and sess3.said == set())
         ui.ask = lambda q: ("no", "")
-        sess4 = types.SimpleNamespace(said=set())
-        r = chat.AGENT.ask_address("https://no.example.org/", "other", sess4)
-        check("a no is not remembered", r is not None and sess4.said == set(), (r, sess4.said))
+        sess4 = types.SimpleNamespace(said=set(), tainted=False)
+        r = A.ask_address("https://no.example.org/", "other", sess4)
+        check("a no is not remembered", r is not None and not getattr(sess4, "sites", None), r)
     finally:
         chat.AGENT.ui = old_ui
 
