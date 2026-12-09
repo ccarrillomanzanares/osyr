@@ -20,6 +20,8 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 SPLIT_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 # Since 8 Dec 2026 the chat sends a user message with when it was sent at its end ("[sent Tue 8 Dec 2026, 08:51
 # CET]", Agent.outgoing); its record keeps the message as typed, and the time apart ("sent")
@@ -71,7 +73,11 @@ def requests(logs):
 def main(argv):
     allowed = None
     if len(argv) > 2 and argv[1] == "--split-file":
-        allowed = {f for f, s in json.load(open(argv[2]))["families"].items() if s == "train"}
+        try:
+            from pilot2_extra import load_split   # with the extra training families, when that file is there
+        except ImportError:
+            load_split = lambda p: json.load(open(p))
+        allowed = {f for f, s in load_split(argv[2])["families"].items() if s == "train"}
         argv = argv[:1] + argv[3:]
     if len(argv) < 4:
         print(__doc__)

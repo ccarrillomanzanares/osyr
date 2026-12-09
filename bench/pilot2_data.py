@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""OSYR — the training mixture of the second pilot (docs/TRAINING-PILOT2.md) from the files bench/sft_data.py made.
+"""OSYR — the training mixture of the second pilot (docs/TRAINING-PILOT2.md, section 5) from bench/sft_data.py's files.
 
-    bench/pilot2_data.py OUT.jsonl SOURCE=FILE.jsonl [SOURCE=FILE.jsonl ...] [--min-kinds 80] [--replay-share 0.2]
+    bench/pilot2_data.py OUT.jsonl teacher=FILE.jsonl [...] replay=FILE.jsonl [...]
+                         [--teacher-runs DIR ...] [--base-runs DIR ...] [--min-kinds 80] [--min-gain 600]
 
-SOURCE is "teacher" (the 35B's passing conversations) or "replay" (the base 4B's own passing conversations, kept so
-that what it already does well is not forgotten). Every conversation is checked again against bench/split-pilot2.json:
-one from a family that is not a training family stops everything. Then:
+"teacher" files hold the 35B's passing conversations, "replay" files the base 4B's own (kept so that what it already
+does well is not forgotten). Both were sampled best-of-k (bench/run.py --temperature 0.7 --runs 4 --until-pass).
+Every conversation is checked again against the split (bench/split-pilot2.json and its extra file): one from a family
+that is not a training family stops everything. Then:
 
-- dropped: a conversation with the same call (name and arguments) twice in a row, more than --max-calls calls, or an empty
-  final answer (the pilot's student copied the teacher's looking around without knowing when it was enough);
+- dropped: the same call (name and arguments) twice in a row, more than --max-calls calls, or an empty final answer
+  (the first pilot's student copied the teacher's looking around without knowing when it was enough);
 - one conversation per variant and source (the one with the fewest calls), the same conversation only once;
 - at most --cap-task conversations per bench/tasks family and --cap-wording per wordings family, per source;
-- replay is used where the teacher gave fewer than --fill conversations for a family, and then sampled until it is
-  --replay-share of the whole.
+- replay is at most --replay-share of the whole mixture: first where the teacher gave fewer than --fill conversations
+  for a family, then sampled.
 
-Writes OUT (one conversation a line, with "source", "kind", "app" and "lang" added) and OUT.manifest.json (counts by
-source, application, language and kind). Exits 3 when fewer than --min-kinds kinds of task have at least --fill
-conversations: the condition Carlos set for training again (about 80 kinds), checked on the data and not on the plan.
+Two stop rules, both on the data (exit 3):
+- Carlos's condition: at least --min-kinds kinds of task with --fill or more TEACHER conversations (replay does not
+  count: it teaches nothing the 4B does not already do);
+- what the student can learn: with --teacher-runs and --base-runs (the bench/run.py folders of P1), the conversations
+  of the mixture whose variant the 4B failed in every sample are counted where both ran, and estimated per kind for
+  the rest; under --min-gain such conversations, or spread over fewer than --min-gain-kinds kinds, there is too little
+  the 4B cannot already do (the first pilot had about 320, in 42 kinds: section 2 of the plan).
+
+Writes OUT (one conversation a line, with "source", "kind", "app" and "lang" added) and OUT.manifest.json.
 """
 import argparse
 import collections
@@ -28,6 +36,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import families  # noqa: E402
+
+try:
+    from pilot2_extra import load_split
+except ImportError:
+    def load_split(path):
+        with open(path) as f:
+            return json.load(f)
 
 SPLIT_FILE = os.path.join(HERE, "split-pilot2.json")
 
@@ -57,6 +72,17 @@ def langs_of_families():
     return out
 
 
+def passes(dirs):
+    """variant id -> passed in any run, from bench/run.py result folders."""
+    out = {}
+    for d in dirs or []:
+        for line in open(os.path.join(d, "results.jsonl")):
+            if line.strip():
+                r = json.loads(line)
+                out[r["id"]] = out.get(r["id"], False) or bool(r["pass"])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out")
@@ -68,9 +94,13 @@ def main():
     ap.add_argument("--fill", type=int, default=3)
     ap.add_argument("--replay-share", type=float, default=0.2)
     ap.add_argument("--min-kinds", type=int, default=80)
+    ap.add_argument("--teacher-runs", nargs="*")
+    ap.add_argument("--base-runs", nargs="*")
+    ap.add_argument("--min-gain", type=int, default=600)
+    ap.add_argument("--min-gain-kinds", type=int, default=40)
     ap.add_argument("--seed", type=int, default=1)
     o = ap.parse_args()
-    split = json.load(open(o.split_file))
+    split = load_split(o.split_file)
     fam_split, kinds = split["families"], split["kinds"]
     kind_of = {f: k for k, d in kinds.items() for f in d["families"]}
     fam_info = langs_of_families()
@@ -96,11 +126,11 @@ def main():
                 continue
             src, langs = fam_info[c["family"]]
             n = int(c["id"].split("#")[1])
-            c.update(source=source, kind=kind_of[c["family"]], app=kinds[kind_of[c["family"]]]["app"],
-                     lang=langs[n % len(langs)])
+            k = kind_of[c["family"]]
+            c.update(source=source, kind=k, app=kinds[k]["app"], lang=langs[n % len(langs)])
             by_source[source].append(c)
 
-    def pick(convs, cap_of):
+    def pick(convs):
         """One per variant (fewest calls), no duplicates, capped per family."""
         best = {}
         for c in convs:
@@ -117,47 +147,78 @@ def main():
         out = []
         for fam, cs in sorted(per_fam.items()):
             rng.shuffle(cs)
-            cap = cap_of(fam)
+            cap = o.cap_task if fam_info[fam][0] == "tasks" else o.cap_wording
             dropped[(cs[0]["source"], "over the cap")] += max(0, len(cs) - cap)
             out += cs[:cap]
         return out
 
-    cap_of = lambda fam: o.cap_task if fam_info[fam][0] == "tasks" else o.cap_wording
-    teacher = pick(by_source["teacher"], cap_of)
-    replay = pick(by_source["replay"], cap_of)
+    teacher = pick(by_source["teacher"])
+    replay = pick(by_source["replay"])
     t_fam = collections.Counter(c["family"] for c in teacher)
+    room = int(o.replay_share / (1 - o.replay_share) * len(teacher))   # replay / (teacher + replay) <= share
     fill = [c for c in replay if t_fam[c["family"]] < o.fill]
     rest = [c for c in replay if t_fam[c["family"]] >= o.fill]
-    room = max(0, int(o.replay_share / (1 - o.replay_share) * len(teacher)) - len(fill))
+    rng.shuffle(fill)
     rng.shuffle(rest)
-    mix = teacher + fill + rest[:room]
-    dropped[("replay", "over the share")] += max(0, len(rest) - room)
+    chosen = (fill + rest)[:room]
+    dropped[("replay", "over the share")] += len(replay) - len(chosen)
+    mix = teacher + chosen
     rng.shuffle(mix)
     with open(o.out, "w") as f:
         for c in mix:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
-    per_kind = collections.Counter(c["kind"] for c in mix)
-    trained = sorted(k for k, n in per_kind.items() if n >= o.fill)
+    t_kind = collections.Counter(c["kind"] for c in teacher)
+    with_data = sorted(k for k, n in t_kind.items() if n >= o.fill)
     train_kinds = sorted(k for k, d in kinds.items() if d["split"] == "train")
+    gain = None
+    if o.teacher_runs is not None and o.base_runs is not None:
+        tp, bp = passes(o.teacher_runs), passes(o.base_runs)
+        seen_k, gain_k = collections.Counter(), collections.Counter()
+        for v, ok in tp.items():
+            if ok and v in bp:
+                k = kind_of.get(v.split("#")[0])
+                seen_k[k] += 1
+                gain_k[k] += not bp[v]
+        overall = sum(gain_k.values()) / max(1, sum(seen_k.values()))
+        est, kinds_gain = 0.0, set()
+        for c in teacher:
+            if c["id"] in bp:
+                g = not bp[c["id"]]
+            else:
+                g = gain_k[c["kind"]] / seen_k[c["kind"]] if seen_k[c["kind"]] else overall
+            est += g
+            if g:
+                kinds_gain.add(c["kind"])
+        gain = {"conversations": round(est), "kinds": len(kinds_gain), "variants_both_ran": sum(seen_k.values()),
+                "teacher_pass_base_fail_where_both_ran": sum(gain_k.values()), "overall_rate": round(overall, 3)}
     manifest = {
         "conversations": len(mix),
         "by_source": dict(collections.Counter(c["source"] for c in mix)),
+        "replay_share": round(len(chosen) / max(1, len(mix)), 3),
         "by_lang": dict(collections.Counter(c["lang"] for c in mix)),
         "by_app": dict(sorted(collections.Counter(c["app"] for c in mix).items())),
         "tool_calls": dict(collections.Counter(n for c in mix for n, _ in calls(c)).most_common()),
-        "kinds_with_data": len(trained), "training_kinds": len(train_kinds),
-        "kinds_without_enough_data": [k for k in train_kinds if per_kind[k] < o.fill],
-        "per_kind": dict(sorted(per_kind.items())),
+        "kinds_with_teacher_data": len(with_data), "training_kinds": len(train_kinds),
+        "kinds_without_enough_teacher_data": [k for k in train_kinds if t_kind[k] < o.fill],
+        "teacher_per_kind": dict(sorted(t_kind.items())),
+        "gain": gain,
         "dropped": {f"{s}: {w}": n for (s, w), n in sorted(dropped.items())},
         "settings": vars(o),
     }
     with open(o.out + ".manifest.json", "w") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
-    print(f"{len(mix)} conversations ({manifest['by_source']}), {len(trained)} kinds of task with at least {o.fill} "
-          f"of the {len(train_kinds)} training kinds; languages {manifest['by_lang']}; dropped {manifest['dropped']}")
-    if len(trained) < o.min_kinds:
-        print(f"STOP: {len(trained)} kinds with data, under the {o.min_kinds} Carlos asked for")
+    print(f"{len(mix)} conversations ({manifest['by_source']}, replay {manifest['replay_share']:.0%}); "
+          f"{len(with_data)} kinds with at least {o.fill} teacher conversations of {len(train_kinds)} training kinds; "
+          f"gain {gain}; languages {manifest['by_lang']}; dropped {manifest['dropped']}")
+    stop = []
+    if len(with_data) < o.min_kinds:
+        stop.append(f"{len(with_data)} kinds with teacher data, under the {o.min_kinds} Carlos asked for")
+    if gain is not None and (gain["conversations"] < o.min_gain or gain["kinds"] < o.min_gain_kinds):
+        stop.append(f"about {gain['conversations']} conversations the 4B fails, in {gain['kinds']} kinds "
+                    f"(needed {o.min_gain} in {o.min_gain_kinds})")
+    if stop:
+        print("STOP: " + "; ".join(stop))
         return 3
     return 0
 

@@ -21,6 +21,9 @@ writes the trajectories, the verdicts and the report.
                      name keeps its own
     --variants N     variants per family (default 10: the benchmark's own)
     --runs N         times every variant is run (default 3)
+    --temperature T  the sampling temperature (default 0); each run has its own seed (run + 1)
+    --until-pass     a variant's next run only when no earlier run of it passed (best of --runs samples: the
+                     training data, docs/TRAINING-PILOT2.md); a run is started only once the one before it ended
     --label NAME     name of the results folder (default: the model's file name)
     --out DIR        where results folders go (default: build/bench)
     --no-shell       without the shell tool (OSYR_SHELL=0)
@@ -152,7 +155,7 @@ def one(variant, run, host, port, opts):
         if port:
             srv = relay.listen_socket(os.path.join(work, "llama.sock"), host, port)
             threading.Thread(target=relay.serve_forever, args=(srv, (host, port)), daemon=True).start()
-        env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", "OSYR_TEMPERATURE=0", f"OSYR_SEED={run + 1}",
+        env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", f"OSYR_TEMPERATURE={opts.temperature:g}", f"OSYR_SEED={run + 1}",
                "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json",
                f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"] + list(opts.env)
         # (a home folder with room for the box: osyr box installs nothing with less than 500 MB free)
@@ -194,6 +197,8 @@ def main():
     # (variants 0-9 are the benchmark's; training data is drawn from 10 on: --first 10)
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--temperature", type=float, default=0.0)
+    ap.add_argument("--until-pass", action="store_true")
     ap.add_argument("--label")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
     ap.add_argument("--no-shell", action="store_true")
@@ -221,7 +226,11 @@ def main():
                                            {"chat_template_kwargs": {"enable_thinking": False}})
     fams = families.load_all(opts.tasks)
     if opts.split_file:
-        given = json.load(open(opts.split_file))["families"]
+        try:
+            from pilot2_extra import load_split   # with the extra training families, when that file is there
+        except ImportError:
+            load_split = lambda p: json.load(open(p))
+        given = load_split(opts.split_file)["families"]
         for f in fams:
             f["split"] = given.get(f["id"], f["split"])
     fams = [f for f in fams
@@ -276,6 +285,11 @@ def main():
         servers = [(None, 0)] * opts.jobs
     t0 = time.time()
     lock, queue, count = threading.Lock(), list(todo), [0]
+    # --until-pass: what earlier runs gave (from results.jsonl when the run goes on where it stopped)
+    ended, passed = set(done), set()
+    if opts.until_pass and os.path.exists(results):
+        with open(results) as f:
+            passed = {json.loads(x)["id"] for x in f if x.strip() and json.loads(x)["pass"]}
 
     def work(host, port):
         while True:
@@ -283,6 +297,16 @@ def main():
                 if not queue:
                     return
                 r, v = queue.pop(0)
+                if opts.until_pass and r > 0:
+                    if v["id"] in passed:
+                        continue
+                    if (r - 1, v["id"]) not in ended:   # its earlier run is still going: later
+                        queue.append((r, v))
+                        if all(x[0] > 0 and (x[0] - 1, x[1]["id"]) not in ended for x in queue):
+                            lock.release()
+                            time.sleep(5)
+                            lock.acquire()
+                        continue
             res = one(v, r, host, port, opts)
             verdict = verify.verify(v, res)
             name = v["id"].replace("#", "-") + f"-run{r}.json"
@@ -292,6 +316,9 @@ def main():
                    "category": v["category"], "level": v["level"], "split": v["split"],
                    **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
             with lock:
+                ended.add((r, v["id"]))
+                if verdict["pass"]:
+                    passed.add(v["id"])
                 count[0] += 1
                 with open(results, "a") as f:
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
