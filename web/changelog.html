@@ -57,6 +57,38 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.47.0 — 2026-12-09</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>new</h3>
+<ul><li>Clipboard history: OSYR keeps your last 30 text copies. Super+V picks one and puts it back on the clipboard; the assistant can find and paste an earlier copy when you ask. Copies marked as passwords are never kept. <code>osyr clipboard history pause|clear</code>.</li>
+<li>You can type, or speak, while the assistant is working: what you say waits in a queue and is answered next, never lost. A status line shows what it is doing ("Reading the instructions 47%, about 6 min", "Using Notes…", "In queue: 2").</li>
+<li>Send files to your phone: "send the lighthouse photo to my phone" shows a QR code, and the phone downloads it over your home wifi, with no cable, cloud or app. The other way round too: <code>osyr share receive</code>, and the files arrive in Downloads/phone.</li>
+<li>Accessibility: Super+R reads the window aloud, Super+Shift+R the selected text, Super+Escape stops. Super+Plus, Super+Minus and Super+0 zoom; Super+Ctrl+Plus and Super+Ctrl+Minus change the font size; Super+Ctrl+C switches high contrast. The assistant does the same when asked ("read this to me", "make everything bigger").</li>
+<li>Camera: "take a photo" takes one with the webcam, after asking every time; it goes to Pictures/Camera. The bar shows ● CAM whenever any program has the camera on.</li>
+<li>Zip and other archives: "unzip holiday.zip", "make a zip of my Taxes folder". It opens .zip, .tar(.gz, .xz, .zst), .7z and .rar, and makes all of them except .rar. It refuses dangerous archives (files that would land outside the folder, zip bombs) and never extracts over your files without asking.</li>
+<li>Printing and scanning with printers and scanners that need no driver (almost every printer since about 2015, on the network or USB): "print the report, two copies on both sides", "scan this page". Printing always asks first, with the printer, pages and sheets. A scan goes to a new PDF in Documents.</li>
+<li>New Weather and Maps applications: "will it rain tomorrow?", "how do I get from A to B by bike?". No account or key; your home address stays on this computer and is sent only for a route you ask from or to home.</li>
+<li>New Videos application: "play Casablanca", "pause", "forward two minutes", "subtitles in Spanish". Full screen, and it remembers where you stopped.</li>
+<li>New Contacts application: people, their numbers, emails, birthdays and groups, imported from your phone's export (vCard). Mail finds addresses by name, and the Agenda shows birthdays.</li>
+<li>Passwords: a vault with one master password (<code>osyr passwords unlock</code>). The assistant can list your sites, make a strong password and save it, and fill a sign-in page; Super+P fills the page you are on, after you press the letter shown in the vault's window. The assistant never sees a password; showing or copying one is done by you in a terminal.</li>
+<li>Screen recording: "record the screen" (the whole screen, a window or an area, with sound and, if you say so, your microphone) to a video in Videos. A red band shows while it records; Super+Alt+R stops.</li>
+<li>Calls over the internet with a SIP account (free between SIP accounts; to phones with a provider that has credit): "call Ana", Super+Alt+A answers, Super+Alt+H hangs up, also with the screen locked. In voice conversation, "contesta" or "cuelga" answers or refuses a ringing call.</li>
+<li>Translation with no Internet: "translate this into English", the page in the browser, or a whole file, to and from English, Spanish, Catalan, French, German, Italian and Portuguese. Each pair of languages needs a model of about 37 MB, downloaded once after asking; then nothing you translate leaves the computer.</li></ul>
+<h3>fixes</h3>
+<ul><li>With your own AI server, the first answer after a restart no longer takes minutes in silence: the instructions are read ahead, and the assistant says how long the first answer will take.</li>
+<li>Voice conversation no longer drops what you said while the server was busy; it pauses during a call and comes back after it, and waits while the screen is being read aloud.</li>
+<li>The sound echo canceller no longer crackles ("tick, tick").</li>
+<li>When a system update fails or falls back to file-by-file, the reason goes to the problem report.</li></ul>
+<h3>known limits</h3>
+<ul><li>Translation needs a processor with AVX2, like the local AI. Without it the command says so before downloading anything.</li>
+<li>Passwords: a site that sends your password back in a page, in any form, can make it reach the assistant. It is marked so the assistant does not repeat it, but that cannot be guaranteed.</li>
+<li>Encrypted .7z and .rar archives cannot be opened yet (zip files with a password can). A .rar cannot be made.</li>
+<li>The browser cannot use the camera or the microphone, so video calls in web pages do not work; calls go through SIP.</li>
+<li>Printers and scanners that need a maker's driver are not supported.</li>
+<li>Calls, printing, scanning, the camera and screen recording have not yet been tried on real hardware, only with stand-ins in the tests.</li></ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.46.0 — 2026-12-08</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

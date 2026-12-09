@@ -1,6 +1,35 @@
 # OSYR: what each version brought
 
 
+## v0.47.0 — 2026-12-09
+### new
+- Clipboard history: OSYR keeps your last 30 text copies. Super+V picks one and puts it back on the clipboard; the assistant can find and paste an earlier copy when you ask. Copies marked as passwords are never kept. `osyr clipboard history pause|clear`.
+- You can type, or speak, while the assistant is working: what you say waits in a queue and is answered next, never lost. A status line shows what it is doing ("Reading the instructions 47%, about 6 min", "Using Notes…", "In queue: 2").
+- Send files to your phone: "send the lighthouse photo to my phone" shows a QR code, and the phone downloads it over your home wifi, with no cable, cloud or app. The other way round too: `osyr share receive`, and the files arrive in Downloads/phone.
+- Accessibility: Super+R reads the window aloud, Super+Shift+R the selected text, Super+Escape stops. Super+Plus, Super+Minus and Super+0 zoom; Super+Ctrl+Plus and Super+Ctrl+Minus change the font size; Super+Ctrl+C switches high contrast. The assistant does the same when asked ("read this to me", "make everything bigger").
+- Camera: "take a photo" takes one with the webcam, after asking every time; it goes to Pictures/Camera. The bar shows ● CAM whenever any program has the camera on.
+- Zip and other archives: "unzip holiday.zip", "make a zip of my Taxes folder". It opens .zip, .tar(.gz, .xz, .zst), .7z and .rar, and makes all of them except .rar. It refuses dangerous archives (files that would land outside the folder, zip bombs) and never extracts over your files without asking.
+- Printing and scanning with printers and scanners that need no driver (almost every printer since about 2015, on the network or USB): "print the report, two copies on both sides", "scan this page". Printing always asks first, with the printer, pages and sheets. A scan goes to a new PDF in Documents.
+- New Weather and Maps applications: "will it rain tomorrow?", "how do I get from A to B by bike?". No account or key; your home address stays on this computer and is sent only for a route you ask from or to home.
+- New Videos application: "play Casablanca", "pause", "forward two minutes", "subtitles in Spanish". Full screen, and it remembers where you stopped.
+- New Contacts application: people, their numbers, emails, birthdays and groups, imported from your phone's export (vCard). Mail finds addresses by name, and the Agenda shows birthdays.
+- Passwords: a vault with one master password (`osyr passwords unlock`). The assistant can list your sites, make a strong password and save it, and fill a sign-in page; Super+P fills the page you are on, after you press the letter shown in the vault's window. The assistant never sees a password; showing or copying one is done by you in a terminal.
+- Screen recording: "record the screen" (the whole screen, a window or an area, with sound and, if you say so, your microphone) to a video in Videos. A red band shows while it records; Super+Alt+R stops.
+- Calls over the internet with a SIP account (free between SIP accounts; to phones with a provider that has credit): "call Ana", Super+Alt+A answers, Super+Alt+H hangs up, also with the screen locked. In voice conversation, "contesta" or "cuelga" answers or refuses a ringing call.
+- Translation with no Internet: "translate this into English", the page in the browser, or a whole file, to and from English, Spanish, Catalan, French, German, Italian and Portuguese. Each pair of languages needs a model of about 37 MB, downloaded once after asking; then nothing you translate leaves the computer.
+### fixes
+- With your own AI server, the first answer after a restart no longer takes minutes in silence: the instructions are read ahead, and the assistant says how long the first answer will take.
+- Voice conversation no longer drops what you said while the server was busy; it pauses during a call and comes back after it, and waits while the screen is being read aloud.
+- The sound echo canceller no longer crackles ("tick, tick").
+- When a system update fails or falls back to file-by-file, the reason goes to the problem report.
+### known limits
+- Translation needs a processor with AVX2, like the local AI. Without it the command says so before downloading anything.
+- Passwords: a site that sends your password back in a page, in any form, can make it reach the assistant. It is marked so the assistant does not repeat it, but that cannot be guaranteed.
+- Encrypted .7z and .rar archives cannot be opened yet (zip files with a password can). A .rar cannot be made.
+- The browser cannot use the camera or the microphone, so video calls in web pages do not work; calls go through SIP.
+- Printers and scanners that need a maker's driver are not supported.
+- Calls, printing, scanning, the camera and screen recording have not yet been tried on real hardware, only with stand-ins in the tests.
+
 ## v0.46.0 — 2026-12-08
 ### changes
 - The microphone adjusts itself: when your voice comes in too loud (clipped) it lowers its sensitivity, and raises it again if you are too quiet; it tells you once. `osyr audio mic check` listens for 5 seconds and says whether it hears you well; `osyr audio mic level low|medium|high` sets it yourself.
@@ -82,13 +111,3 @@
 ### fixes
 - A conversation could end with an error when the assistant tried to look at the screen on a computer that cannot; looking is now offered only where it works, and an error after a tool keeps the conversation.
 - A reminder before an appointment asked for after reading outside content now asks first, with its text.
-
-## v0.41.0 — 2026-12-06
-### new
-- Agenda: the assistant keeps your appointments. Say the day and the time as you would to a person ("put the dentist on Tuesday at five", "what do I have tomorrow?", "move the dentist to six", "the gym is every Monday at 7:30", "remind me an hour before"). Cancelling one asks first, and "undo that" takes back the last change. "Show me this week" opens a window with the days.
-- Agenda reminders are told on screen and aloud when their time comes; one missed while the computer was off is told once when it starts again, if the appointment is still ahead.
-- The agenda is one iCalendar file, `Calendar/agenda.ics` in your home folder, which calendar programs and phones can read. In a terminal, `osyr agenda` lists its commands.
-### fixes
-- "Undo that" found nothing to take back when the change had been made in the conversation's first answer. It works now.
-### security
-- This version is signed with the new key, kept off the build server, and withdraws the old one: nothing the old key signs is taken any more. A system older than v0.40.0 must update to v0.40.0 first.
