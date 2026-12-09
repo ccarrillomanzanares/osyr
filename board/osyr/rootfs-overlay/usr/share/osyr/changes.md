@@ -1,6 +1,10 @@
 # OSYR: what each version brought
 
 
+## v0.50.0 — unreleased
+### changes
+- When the assistant is slow to answer, it now says why and what helps: reading the instructions (first answer), re-reading the conversation because its tools changed (for example "Opening News means re-reading the conversation: about 5 min"), or just reading. When the wait is 2 minutes or more and the conversation is long, it suggests `/new`. In English, Spanish, French, Catalan, German, Italian and Portuguese.
+
 ## v0.49.0 — 2026-12-09
 ### changes
 - A new version that was not kept is now announced on the desktop, saying why, and `/update keep` (or `sudo osyr update image keep`) keeps it: at once if it is the one running, or by starting it again on trial at the next restart.
