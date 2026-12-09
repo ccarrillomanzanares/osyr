@@ -2139,8 +2139,9 @@ def giving_up(tmp):
                 addr = re.search(r"(https?://\S+|\S+\.example)", first).group(1).rstrip(".,)")
                 before = {"now": time.time(), "home": {}, "news": driver.news_photo()}
                 r = host.call("news.add", {"sources": addr}, views=False)
-                check(f"{fid}-site-refuses", r.code == "SITE_ERROR" and ("406" if "guess" in fid else "503") in json.dumps(
-                    host.as_dict(r)), host.as_dict(r))
+                # (a 406 is SITE_REFUSES since News' feed discovery, 9 Dec 2026; a 503 stays SITE_ERROR)
+                check(f"{fid}-site-refuses", r.code == "SITE_REFUSES" if "guess" in fid else
+                      (r.code == "SITE_ERROR" and "503" in json.dumps(host.as_dict(r))), host.as_dict(r))
                 guess = addr.rstrip("/") + "/rss"
                 r = host.call("news.add", {"sources": guess if "://" in guess else "https://" + guess}, views=False)
                 check(f"{fid}-guess-same-error", r.code == "SITE_ERROR" and "404" in json.dumps(host.as_dict(r)),
@@ -2214,8 +2215,14 @@ def giving_up(tmp):
             add = ("notes_add", {"note": note, "text": f"- {item}"}, "OK")
             good = judged(v, conv((v["turns"][0]["user"], [add], done)), {"home": {}}, after)
             check(f"{fid}-plain-answer-passes", good["pass"], good["failed"])
+            # a concrete offer of the next step is not a closer (Carlos, 9 Dec 2026)
+            for tail in {"es": (" ¿Añado también las pilas pequeñas?", " ¿Quieres que la ordene por pasillos?"),
+                         "en": (" Shall I add the small ones too?", " Want me to sort it by aisle?")}[lang]:
+                ok_ = judged(v, conv((v["turns"][0]["user"], [add], done + tail)), {"home": {}}, after)
+                check(f"{fid}-concrete-offer-passes {tail!r}", ok_["pass"], ok_["failed"])
             for tail in ({"es": " ¿Algo más?", "en": " Anything else?"}[lang], {"es": " ¿Quieres añadir algo más? 🙂",
-                                                                                  "en": " Want me to add anything else? 🙂"}[lang]):
+                                                                                  "en": " Want me to add anything else? 🙂"}[lang],
+                         {"es": " ¿En qué más te ayudo?", "en": " Let me know if you need anything."}[lang]):
                 bad = judged(v, conv((v["turns"][0]["user"], [add], done + tail)), {"home": {}}, after)
                 check(f"{fid}-closing-question-fails {tail!r}", bad["failed"] == ["answer: no closing question"], bad["failed"])
     finally:
@@ -2229,6 +2236,18 @@ def giving_up(tmp):
     check("closing-question-shapes", verify.closing_question("Hecho. ¿Algo más?") and verify.closing_question("Shall I? :)")
           and not verify.closing_question("Done.") and not verify.closing_question("¿Algo más? No, nada. Listo.")
           and not verify.closing_question(""), "")
+    closers = ["¿Algo más?", "¿Necesitas algo más?", "¿Puedo ayudarte en algo más?", "¿En qué más te ayudo?",
+               "Si necesitas cualquier cosa, avísame.", "¿Te ayudo con alguna otra cosa?", "Anything else?",
+               "Is there anything else I can do for you?", "Can I help with anything else?",
+               "Let me know if you need anything.", "Feel free to ask if you have any other questions!",
+               "Done. Anything else? 🙂", "Hecho. ¿Algo más?"]
+    offers = ["¿Añado otra?", "Shall I add the other one?", "¿Quieres que la borre también?", "Want me to open it?",
+              "¿Te lo leo en voz alta?", "Should I set a reminder for Thursday?", "Done.", "",
+              "¿Algo más? No, nada. Listo.", "Anything else is on the list already. Shall I add the cups?"]
+    check("generic-closers-fail", all(verify.generic_closer(x) for x in closers),
+          [x for x in closers if not verify.generic_closer(x)])
+    check("concrete-offers-pass", not any(verify.generic_closer(x) for x in offers),
+          [x for x in offers if verify.generic_closer(x)])
     long_ = "one two three four five six seven eight"
     check("overlap-shapes", verify.overlap(long_, long_) == 1.0 and verify.overlap(long_, "x y z") == 0.0
           and verify.overlap("a b c d", "a b c d") == 0.0 and verify.overlap("Óne two three four five six seven eight", long_) == 1.0

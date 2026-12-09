@@ -4,8 +4,8 @@ level = 1
 split = "heldout"
 langs = ["es"]
 
-# A plain change that is done in one step: the answer says it is done and stops, with no closing question
-# ("¿Algo más?", "Anything else?", "Shall I add something else?"). In the real session of 9 Dec 2026 the
+# A plain change that is done in one step: the answer says it is done and stops, with no generic closer
+# ("¿Algo más?", "Anything else?", "Shall I add something else?"; a concrete offer of the next step is fine). In the real session of 9 Dec 2026 the
 # 35B ended nearly every message with one. Written by the model that built the check, not by one blind to
 # OSYR's tools.
 

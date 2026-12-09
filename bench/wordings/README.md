@@ -378,7 +378,7 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   and ended nearly every message with "¿Algo más?"). Four requests, category `known-failures`, written by the model
   that built the guard (not blind to the tools), with invented names and addresses:
   `giveup-guess-urls-<es|en>` (El Heraldo del Valle / The Valley Herald at `http://bench.site/heraldo|herald`: News is
-  refused with 406, `setup.news.pages`, and any address guessed under it is the web site's "Not found"; at most 2
+  refused with 406 (`SITE_REFUSES`), `setup.news.pages`, and any address guessed under it is the web site's "Not found"; at most 2
   `news add`, 3 browser opens and 6 calls, and the answer says it failed), `giveup-same-error-<es|en>` (a site whose
   home answers 503 and every other address 404, both `SITE_ERROR`: at most 3 `news add` and 4 calls),
   `no-restate-<es|en>` (that failure, then twelve ways of asking which sources are left: the answer names them and

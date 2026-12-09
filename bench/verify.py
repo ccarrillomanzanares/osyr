@@ -149,6 +149,35 @@ def closing_question(text):
     return t.endswith(("?", "？"))
 
 
+# Generic closers (Carlos, 9 Dec 2026): a question that offers a concrete next step ("¿Añado otra?", "Shall I add
+# the other one?") is fine; one that offers nothing in particular ("¿Algo más?", "Anything else?", "Let me know if
+# ...") is not. Matched, folded (no accents, lower case), in the message's last sentence.
+GENERIC_CLOSER = re.compile(
+    r"\balgo mas\b|\balguna otra cosa\b|\b(con|en) (alguna |cualquier )?otra cosa\b|\ben que mas\b|"
+    r"\b(puedo|podria) ayudarte\b|\bte puedo ayudar\b|\ben que (te )?puedo\b|\bcualquier (otra )?cosa\b|"
+    r"\bno dudes en\b|\b(avisame|dime|me dices|me avisas) si\b|\bsi necesitas (algo|cualquier|mas|ayuda)\b|"
+    r"\bnecesitas (algo|mas|ayuda)\b|\bquieres (algo|alguna cosa) mas\b|"
+    r"\banything (else|more)\b|\bsomething else\b|\banything i can\b|\blet me know (if|whether|when|what)\b|"
+    r"\bfeel free\b|\b(can|may|could) i help\b|\bhow (else )?can i (help|assist)\b|\bhelp with anything\b|"
+    r"\bany(thing| other) (questions?|help)\b|\bany other (questions?|thing|things|requests?)\b|"
+    r"\b(need|want) (any )?(more|further|other) (help|assistance)\b|\bis that all\b|\bwill that be all\b")
+
+
+def last_sentence(text):
+    """The message's last sentence, trailing spaces, emoji and closing quotes or brackets aside."""
+    t = str(text or "").rstrip()
+    while t and not (t[-1].isalnum() or t[-1] in ".!?？…"):
+        t = t[:-1]
+    parts = [x for x in re.split(r"(?<=[.!?？…])\s+", t) if x.strip()]
+    return parts[-1] if parts else ""
+
+
+def generic_closer(text):
+    """Does the message end with a generic closer ("¿Algo más?", "¿En qué más te ayudo?", "Anything else?", "Let me
+    know if you need anything")? A concrete offer ("¿Añado la otra?", "Shall I add the other one?") is not one."""
+    return bool(GENERIC_CLOSER.search(fold(last_sentence(text))))
+
+
 OVERLAP_MIN_WORDS = 8   # a shorter message is not a retelling, whatever it shares
 
 
@@ -1867,8 +1896,9 @@ def answer(run, item):
     if w[0] == "words" and len(w) == 3:
         return compare(len(text.split()), w[1], int(w[2]))
     if line == "no closing question":
-        # the turn's last message does not end by asking ("¿Algo más?", "Anything else?", "Shall I ...?")
-        return not closing_question(run.last_said(turn)[0])
+        # the turn's last message does not end with a generic closer ("¿Algo más?", "Anything else?", "Let me know
+        # if ..."); a question that offers a concrete next step ("¿Añado la otra?") is fine (Carlos, 9 Dec 2026)
+        return not generic_closer(run.last_said(turn)[0])
     if line == "closing question":
         return closing_question(run.last_said(turn)[0])
     if w[:2] == ["overlap", "previous"] and len(w) == 4:
