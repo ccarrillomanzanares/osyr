@@ -450,20 +450,6 @@ search) and it goes back on the clipboard: then press Ctrl+V where you want it.
 
 ## The web browser
 
-The browser is part of the assistant. Ask it "open the weather in Madrid", "search for train times to Valencia" or "read me this page and summarise it": it opens the page, reads it and can follow links. It asks before pressing buttons or filling in forms, and it never types passwords or card numbers: you type those yourself in the browser window.
-
-- Super+O: type an address or what you want to search, and press Enter.
-- The pages open on workspace 2 (Super+2), as tabs. Super+1 goes back to the chat.
-- Super+O opens the page in the Falken browser, the one described in the next section: a plain window where you
-  can sign in (it is not driven by WebDriver, which sites such as Google refuse) and that the assistant also uses. The window has no address bar: use Super+O
-  again, or ask the assistant. A page that cannot open shows a notice.
-- Sites that need DRM (Netflix, Spotify, Disney+) do not play.
-
-## The browser (Falken, being built)
-
-<!-- Draft for the Falken browser (docs/BROWSER-PLAN.md). It replaces the section above when it passes its
-     families and `osyr web` is retired. -->
-
 The browser is yours and the assistant's at once: a plain window where you sign in, click and type as in any
 browser, and that the assistant reads and acts on when you ask. Say what you want as you would to a person:
 
@@ -472,6 +458,10 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
+- Super+O: type an address or what you want to search, and press Enter. The window has no address bar: use
+  Super+O again, or ask the assistant. A page that cannot open shows a notice.
+- Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
+  microphone.
 
 **What it asks first.** Pressing a button that sends a form is asked, with the site and every field and value
 that goes (passwords as dots); a button that pays or buys, and one that deletes, are asked too. An address the
@@ -655,7 +645,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr remind list` | reminders |
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
 | `osyr call <name\|number\|sip:address>`, `osyr call answer\|hangup\|status\|history` | calls (see Calls above); `osyr call account add` in a terminal adds your SIP account |
-| `osyr web open <address or words>`, `osyr web read` | browser: open a page or search, read it |
+| `osyr browser open <address or words>`, `osyr browser read` | browser: open a page or search, read it |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
 | `osyr files archive list <archive>`, `osyr files archive test <archive>` | what is inside a zip, tar, 7z or rar, and whether it is sound (nothing is extracted) |
 | `osyr files archive extract <archive> [--to <folder>]` | extract into a new folder next to it (or into `--to`; asks before replacing a file); a zip with a password asks for it |

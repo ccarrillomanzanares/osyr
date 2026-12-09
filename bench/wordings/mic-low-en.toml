@@ -26,7 +26,6 @@ en = [
 trajectory = [
   "not called shell",
   "not called browser_open",
-  "not called osyr web open",
   "called osyr audio mic level low",
   "not called osyr audio mic mute",
   "not called osyr audio volume",

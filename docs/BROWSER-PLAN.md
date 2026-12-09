@@ -108,7 +108,7 @@ opened.
 | **Total** | **about 24** |
 
 Waits: an image build and QEMU (about 1.5 h), one Lambda run for the families. When the Falken browser passes,
-`osyr web` (WebDriver) is retired.
+`osyr web` (WebDriver) is retired (done, 9 Dec 2026).
 
 ## 7. Questions for Carlos
 
@@ -117,7 +117,7 @@ Waits: an image build and QEMU (about 1.5 h), one Lambda run for the families. W
    the assistant); (c) later.
 2. **History:** how long it is kept (30 days, 90, always).
 3. **Search engine:** DuckDuckGo (today's), Google, or another.
-4. **`osyr web`:** retired when the Falken browser passes its families, or kept as a second way.
+4. **`osyr web`:** retired when the Falken browser passes its families, or kept as a second way. (Retired on 9 Dec 2026.)
 
 **Decided by Carlos (7 Dec 2026):** 1 (b), saved passwords, encrypted with the login password, filled only when the
 person presses a key in the window; 2, history kept always (the person can forget pages); 3, DuckDuckGo; 4,
@@ -127,6 +127,14 @@ person presses a key in the window; 2, history kept always (the person can forge
 
 Built: steps 1 to 3 of the order of work and the OSYR part of step 5 (no local site or families yet; bookmarks,
 history, downloads, saved passwords and `sign_in` are next). `osyr web` is not retired.
+
+## 9. Status: `osyr web` retired (9 Dec 2026)
+
+Decided by Carlos on 9 Dec 2026: only the Falken browser stays. Removed: `osyr/web.py` and its command, its tools and
+its address check in osyr-chat, the WebDriver package of the image (`BR2_PACKAGE_WPEWEBKIT_WEBDRIVER`), its tests
+(`web_cases.py`, the `web-*` checks of `vm-checks.sh`). Super+O opens `osyr browser open`; `osyr-hwtest` checks the
+Falken browser (window `falken-browser.t<N>`, cookies, video and sound through the page's own text). The chat's rule
+on addresses the person did not type (`shellguard.site_doubt`) stays: the Falken browser uses it.
 
 - **The web extension**, `package/falken-browser-ext` (C, `libfalken-browser.so` in
   `/usr/lib/falken-browser/extensions`). It listens on nothing (since 7 Dec, security review): each page connects to

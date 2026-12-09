@@ -331,7 +331,7 @@ def traces_cases():
             trace.record("box install", "crash", "INTERNAL_ERROR", 2.5, trace.crash(e))
         trace.record("voice stop", "fail", "RECORDER_DIED", 0.4,
                      f"heard https://{CANARY}.example/ and {CANARY}@mail.example in /home/someone/{CANARY}/secret.txt")
-        trace.record(f"web open https://{CANARY}.example/", "fail", CANARY, 0.1)
+        trace.record(f"browser open https://{CANARY}.example/", "fail", CANARY, 0.1)
     finally:
         if keep is None:
             os.environ.pop("XDG_STATE_HOME")

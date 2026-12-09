@@ -162,7 +162,7 @@ The CLI is written in Python and is also the basis of the verifiers: each test c
 
 The agent is a function-calling loop over `llama-server` (OpenAI-compatible API) with a few fixed tools and packs loaded on demand. The same agent works with the local model and with the server one.
 
-**What milestone 0 has:** four fixed tools, `osyr(cmd)`, `clipboard()`, `remember(text)` and `look(question)`. Reading files, the browser, the user's memory, reminders and the web are `osyr` subcommands (`osyr files`, `osyr web`, `osyr memory`...), not separate tools: that way the fixed prompt does not grow and the 4B does not have to choose among many. There is no free `shell` and no `write_file`. The following table is the initial design and stays as a reference for what would be missing.
+**What milestone 0 has:** four fixed tools, `osyr(cmd)`, `clipboard()`, `remember(text)` and `look(question)`. Reading files, the browser, the user's memory, reminders and the web are `osyr` subcommands (`osyr files`, `osyr browser`, `osyr memory`...), not separate tools: that way the fixed prompt does not grow and the 4B does not have to choose among many. There is no free `shell` and no `write_file`. The following table is the initial design and stays as a reference for what would be missing.
 
 **Fixed tools (initial design):**
 

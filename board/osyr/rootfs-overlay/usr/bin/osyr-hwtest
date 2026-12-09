@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -463,10 +464,23 @@ def sway_windows():
     return found
 
 
+def falken_tabs():
+    """Close every tab of the Falken browser (its own tabs command: each window is a tab)."""
+    for _ in range(20):
+        r = osyr_json("browser", "tabs", timeout=60)
+        n = len((r.get("data") or {}).get("tabs") or [])
+        if not r.get("ok") or n == 0:
+            return
+        osyr_json("browser", "tabs", "--close", str(n), timeout=60)
+
+
+def page_text(r):
+    return ((r.get("data") or {}).get("title") or "") + " " + ((r.get("data") or {}).get("text") or "")
+
+
 def t_web():
-    from osyr import web
     t0 = time.time()
-    r = osyr_json("web", "open", WEB_URL, timeout=180)
+    r = osyr_json("browser", "open", WEB_URL, timeout=180)
     dt = time.time() - t0
     text = (r.get("data") or {}).get("text") or ""
     # Having text is not enough: the browser's error page (no TLS, no network) has
@@ -474,13 +488,14 @@ def t_web():
     want = "OSYR" if "ccmai.org/osyr" in WEB_URL else ""
     if not r.get("ok") or not text or want not in text:
         record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {text[:160] or str(r.get("data"))[:160]}')
-        sh(["osyr", "web", "close"])
+        falken_tabs()
         return
     record("web-open", "ok", f"{WEB_URL} opened and read in {dt:.0f} s ({len(text)} characters)")
 
     time.sleep(1)
+    # The Falken browser: one cog window per tab, app id falken-browser.t<N>, on workspace 2 in tabs
     wins = sway_windows()
-    cog = [w for w in wins if re.search("cog|wpe", w[0], re.I)]
+    cog = [w for w in wins if w[0].startswith("falken-browser.")]
     if not wins:
         record("web-window", "skip", "no sway session to look at")
     elif not cog:
@@ -491,60 +506,78 @@ def t_web():
         record("web-window", "ok" if good else "warn", f"app_id {aid}, workspace {ws}, layout {layout}"
                + ("" if good else " (expected workspace 2, tabbed)"))
 
-    # cookies: do they survive closing the browser? (if not, no sign-in lasts)
-    try:
-        sid = web.session(create=False)
-        web.script(sid, "document.cookie = 'osyr_hwtest=1; max-age=3600; path=/'; return document.cookie")
-        sh(["osyr", "web", "close"])
-        osyr_json("web", "open", WEB_URL, timeout=180)
-        sid = web.session(create=False)
-        cookies = web.script(sid, "return document.cookie") or ""
-        web.script(sid, "document.cookie = 'osyr_hwtest=; max-age=0; path=/'; return 1")
-        record("web-cookie", "ok" if "osyr_hwtest=1" in cookies else "warn",
-               "cookies last after closing the browser" if "osyr_hwtest=1" in cookies
-               else "cookies are lost when the browser closes: sign-ins will not last")
-    except (web.WebError, OSError, ValueError) as e:
-        record("web-cookie", "fail", f"{type(e).__name__}: {e} {getattr(e, 'data', '')}")
-
-    t_web_media(web)
-    sh(["osyr", "web", "close"])
-
-
-MEDIA_HTML = """<html><head><title>OSYR media test</title></head><body style="background:#222;color:#eee">
-<video id="v" src="test.webm" muted autoplay loop width="640"></video>
-<audio id="a" src="tone.wav"></audio>
-<button onclick="document.getElementById('a').play().then(() => document.title = 'playing',
- e => document.title = 'blocked ' + e.name)">Play sound</button></body></html>"""
-
-CODECS_JS = """const v = document.createElement('video'), a = document.createElement('audio');
-return {h264: v.canPlayType('video/mp4; codecs="avc1.42E01E"'), vp9: v.canPlayType('video/webm; codecs="vp9"'),
- av1: v.canPlayType('video/mp4; codecs="av01.0.05M.08"'), aac: a.canPlayType('audio/mp4; codecs="mp4a.40.2"'),
- opus: a.canPlayType('audio/webm; codecs="opus"'), mse: typeof MediaSource !== 'undefined'};"""
-
-
-def t_web_media(web):
-    import tempfile
     d = tempfile.mkdtemp(prefix="osyr-hwtest-")
     gen = [["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=10:size=640x360:rate=25",
             "-c:v", "libvpx", "-deadline", "realtime", "-b:v", "800k", f"{d}/test.webm"],
            ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=660:duration=3",
             "-af", "volume=0.5", "-c:a", "pcm_s16le", f"{d}/tone.wav"]]
+    made = True
     for g in gen:
         rc, _, err = sh(g, 60)
         if rc != 0:
             record("web-video", "fail", f"could not make the test files: {err[-160:]}")
-            return
+            made = False
+            break
     with open(f"{d}/media.html", "w") as f:
         f.write(MEDIA_HTML)
+    with open(f"{d}/cookie.html", "w") as f:
+        f.write(COOKIE_HTML)
     # over HTTP, like a real website: with file:// WebKit's web process (in its
     # sandbox) cannot reach the files in /tmp and the video reports "not supported"
     srv = http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(QuietHandler, directory=d))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
     try:
-        t_web_media_page(web, f"http://127.0.0.1:{srv.server_address[1]}/media.html")
+        t_web_cookie(base + "/cookie.html")
+        if made:
+            t_web_media_page(base + "/media.html")
     finally:
         srv.shutdown()
+        falken_tabs()
+
+
+# The pages write what they find into their own text; the browser's read brings it back (no script is run from here)
+COOKIE_HTML = """<html><head><title>OSYR cookie test</title></head><body><p id="r">checking</p><script>
+const kept = document.cookie.includes('osyr_hwtest=1');
+document.cookie = 'osyr_hwtest=1; max-age=3600; path=/';
+document.getElementById('r').textContent = kept ? 'COOKIE-KEPT' : 'COOKIE-SET';
+</script></body></html>"""
+
+MEDIA_HTML = """<html><head><title>OSYR media test</title></head><body style="background:#222;color:#eee">
+<video id="v" src="test.webm" muted autoplay loop width="640"></video>
+<audio id="a" src="tone.wav"></audio>
+<button onclick="document.getElementById('a').play().then(() => setTimeout(() => document.getElementById('as').textContent =
+ 'AUDIO t=' + document.getElementById('a').currentTime.toFixed(1), 1500),
+ e => document.getElementById('as').textContent = 'AUDIO blocked ' + e.name)">Play sound</button>
+<p id="cs">codecs ...</p><p id="vs">video ...</p><p id="as">audio not played</p>
+<script>
+const v = document.createElement('video'), a = document.createElement('audio');
+document.getElementById('cs').textContent = 'CODECS ' + JSON.stringify({h264: v.canPlayType('video/mp4; codecs="avc1.42E01E"'),
+ vp9: v.canPlayType('video/webm; codecs="vp9"'), av1: v.canPlayType('video/mp4; codecs="av01.0.05M.08"'),
+ aac: a.canPlayType('audio/mp4; codecs="mp4a.40.2"'), opus: a.canPlayType('audio/webm; codecs="opus"'),
+ mse: typeof MediaSource !== 'undefined'});
+setInterval(() => { const x = document.getElementById('v');
+ document.getElementById('vs').textContent = 'VIDEO t=' + x.currentTime.toFixed(1) + ' w=' + x.videoWidth; }, 500);
+</script></body></html>"""
+
+
+def t_web_cookie(url):
+    """Do cookies survive closing the browser? (if not, no sign-in lasts)"""
+    try:
+        r = osyr_json("browser", "open", url, timeout=120)
+        if "COOKIE-SET" not in page_text(r):
+            record("web-cookie", "warn", f"the test page did not run: {page_text(r)[:120]}")
+            return
+        falken_tabs()
+        time.sleep(2)
+        r = osyr_json("browser", "open", url, timeout=120)
+        kept = "COOKIE-KEPT" in page_text(r)
+        record("web-cookie", "ok" if kept else "warn",
+               "cookies last after closing the browser" if kept
+               else "cookies are lost when the browser closes: sign-ins will not last")
+    except (OSError, ValueError, KeyError) as e:
+        record("web-cookie", "fail", f"{type(e).__name__}: {e}")
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -552,38 +585,44 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def t_web_media_page(web, url):
-    r = osyr_json("web", "open", url, timeout=120)
+def t_web_media_page(url):
+    r = osyr_json("browser", "open", url, timeout=120)
     if not r.get("ok"):
         record("web-video", "fail", f'{r.get("code")} {str(r.get("data"))[:160]}')
         return
     try:
-        sid = web.session(create=False)
-        codecs = web.script(sid, CODECS_JS)
-        record("web-codecs", "ok" if codecs.get("h264") and codecs.get("aac") else "warn",
-               ", ".join(f"{k} {v or 'no'}" for k, v in codecs.items()))
         time.sleep(4)
-        v = web.script(sid, "const v = document.getElementById('v'); return {t: v.currentTime, "
-                            "w: v.videoWidth, err: v.error ? v.error.code : 0}")
-        good = v.get("t", 0) > 1 and v.get("w", 0) > 0
+        r = osyr_json("browser", "read", timeout=60)
+        text = page_text(r)
+        m = re.search(r"CODECS (\{.*?\})", text)
+        codecs = json.loads(m.group(1)) if m else {}
+        record("web-codecs", "ok" if codecs.get("h264") and codecs.get("aac") else "warn",
+               ", ".join(f"{k} {v or 'no'}" for k, v in codecs.items()) or f"not reported: {text[:120]}")
+        m = re.search(r"VIDEO t=([\d.]+) w=(\d+)", text)
+        t, w = (float(m.group(1)), int(m.group(2))) if m else (0.0, 0)
+        good = t > 1 and w > 0
         record("web-video", "ok" if good else "fail",
-               f'video playing ({v["w"]} px wide, {v["t"]:.1f} s in)' if good else f"video not playing: {v}")
+               f"video playing ({w} px wide, {t:.1f} s in)" if good else f"video not playing: {text[:160]}")
         if good:
             human("web-video-seen", "Do you see moving colour test bars in the browser window (Super+2)?",
                   "the user saw the video", "the user did NOT see the video")
-        # the sound with a real click (WebDriver), as a person would do it
-        web.wd("POST", f"/session/{sid}/element/{web.element(sid, 1)}/click", {})
-        time.sleep(1.5)
-        a = web.script(sid, "const a = document.getElementById('a'); return {t: a.currentTime, "
-                            "paused: a.paused, title: document.title}")
-        good = a.get("t", 0) > 0.3
+        # the sound with a real click (the browser's own press), as a person would do it
+        button = next((i.split()[0] for i in (r.get("data") or {}).get("items") or [] if "Play sound" in i), None)
+        if button is None:
+            record("web-audio", "fail", "no Play sound button in the page")
+            return
+        pr = osyr_json("browser", "press", button, timeout=60)
+        time.sleep(2.5)
+        text = page_text(osyr_json("browser", "read", timeout=60))
+        m = re.search(r"AUDIO t=([\d.]+)", text)
+        good = bool(m) and float(m.group(1)) > 0.3
         record("web-audio", "ok" if good else "fail",
-               f'sound playing ({a["t"]:.1f} s)' if good else f"sound not playing: {a}")
+               f"sound playing ({m.group(1)} s)" if good else f"sound not playing: press {pr.get('code')}, {text[-80:]}")
         if good:
             human("web-sound", "Did you hear a tone from the browser?",
                   "the user heard the browser", "the user did NOT hear the browser")
-    except (web.WebError, OSError, ValueError, KeyError, TypeError, StopIteration) as e:
-        record("web-video", "fail", f"{type(e).__name__}: {e} {getattr(e, 'data', '')}")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        record("web-video", "fail", f"{type(e).__name__}: {e}")
 
 
 # --- on-demand vision: first look (starts the server) and the second one -----------------

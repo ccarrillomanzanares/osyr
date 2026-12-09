@@ -193,7 +193,7 @@ def cli_cases():
     """Every osyr command leaves one line: its words from the parser, never an argument."""
     p = cli.build_parser()
     for words, want in ((["box", "install", PRIVATE.lower(), "--json"], "box install"),
-                        (["web", "open", f"https://{PRIVATE}.example/"], "web open"),
+                        (["app", "run", f"https://{PRIVATE}.example/"], "app run"),
                         (["remind", "add", "10m", PRIVATE.lower()], "remind add"),
                         (["--json", "net", "status"], "net status"),
                         ([PRIVATE.lower()], "?")):

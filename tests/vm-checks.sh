@@ -786,35 +786,8 @@ for q in schedule cron 'every day' 'programar tarea cada día'; do
 done; [ -n "$q" ] && pass doc-schedule
 rm -rf ~/Documents/Bills
 
-# --- [browser] Browser (osyr web: cog driven by WebDriver) ------------------------------------------
-# Over HTTP on 127.0.0.1: osyr web only opens http(s) (file:// would give the model local files)
-mkdir -p /tmp/webt
-cat > /tmp/webt/web.html <<'HTML'
-<html><head><title>OSYR web test</title></head><body>
-<h1>Hello from the test page</h1>
-<a href="/web2.html">Second page</a>
-<input name="q" placeholder="search here"> <input type="password" name="pw">
-<button onclick="document.title='clicked'">Press me</button>
-</body></html>
-HTML
-printf '<html><head><title>Second</title></head><body>Page two</body></html>' > /tmp/webt/web2.html
-python3 -m http.server 8765 --bind 127.0.0.1 -d /tmp/webt >/dev/null 2>&1 & WEBSRV=$!
-sleep 1
-[ "$(osyr web open file:///etc/passwd --json | jcode)" = WEB_BAD_URL ] && pass web-no-file-url || fail web-no-file-url "file:// was opened"
-r=$(osyr web open http://127.0.0.1:8765/web.html --json 2>&1)
-echo "$r" | wj 'd["code"] == "OK" and "Hello from the test page" in d["data"]["text"] and len(d["data"]["items"]) >= 4' | grep -q True \
-    && pass web-open-read || fail web-open-read "$(echo "$r" | tail -c 300)"
-# items: "4 field/password: pw"
-item() { echo "$r" | wj "[i.split()[0] for i in d['data']['items'] if i.split()[1].rstrip(':') == '$1'][0]" 2>/dev/null; }
-n_link=$(item link); n_q=$(item field/text); n_pw=$(item field/password); n_btn=$(item button)
-[ "$(osyr web fill "$n_q" hello --json | jcode)" = OK ] && pass web-fill || fail web-fill "n=$n_q"
-[ "$(osyr web fill "$n_pw" secret --json | jcode)" = WEB_SENSITIVE_FIELD ] && pass web-no-password || fail web-no-password "n=$n_pw"
-osyr web click "$n_btn" --json | wj 'd["data"]["title"]' | grep -q clicked && pass web-click || fail web-click "n=$n_btn"
-osyr web go "$n_link" --json | wj 'd["data"]["text"]' | grep -q "Page two" && pass web-go || fail web-go "n=$n_link"
-osyr web back --json | wj 'd["data"]["title"]' | grep -q "clicked\|OSYR web test" && pass web-back || fail web-back "?"
-osyr web close >/dev/null; [ "$(osyr web status --json | wj 'd["data"]["open"]')" = False ] && pass web-close || fail web-close "?"
-kill $WEBSRV 2>/dev/null
-# The browser's osyr-hwtest (no questions): real page, window, cookies, video and sound
+# --- [browser] osyr-hwtest of the browser (the Falken browser's own checks are in [falken-browser], below) ----
+# The browser's osyr-hwtest (no questions; the Falken browser): real page, window, cookies, video and sound
 osyr-hwtest --auto --no-send --only web,usb > /tmp/hwtest-web.out 2>&1
 hw() { python3 -c "import json,sys; r={x['test']:x['state'] for x in json.load(open('$HOME/.local/state/osyr/hwtest/last.json'))['results']}; print(r.get('$1'))"; }
 for t in web-open web-video web-audio diskwatch; do
@@ -852,6 +825,8 @@ cog --help-all 2>&1 | grep -q -- --sandbox-ro-path && pass fbrowser-cog-sandbox-
 r=$(osyr browser open http://127.0.0.1:8766/ --json 2>&1)
 echo "$r" | wj 'd["code"] == "OK" and "Hello from the Falken test page" in d["data"]["text"] and any("button: Press me" in i for i in d["data"]["items"])' \
     | grep -q True && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/1000/falken/browser 2>&1 | tr '\n' ' ')"
+# Only http(s): file: would give the model local files (the old osyr web's web-no-file-url)
+[ "$(osyr browser open file:///etc/passwd --json | jcode)" = BAD_ADDRESS ] && pass fbrowser-no-file-url || fail fbrowser-no-file-url "file:// was opened"
 [ "$(stat -c %a /run/user/1000/falken/browser 2>/dev/null)" = 700 ] && [ "$(stat -c %a /run/user/1000/falken/browser-link 2>/dev/null)" = 700 ] \
     && pass fbrowser-socket-folder-700 || fail fbrowser-socket-folder-700 "$(stat -c %a /run/user/1000/falken/browser /run/user/1000/falken/browser-link 2>&1)"
 # The sandbox sees one folder of the runtime folder, with the link's socket alone (no tabs.json, no page sockets)
@@ -889,6 +864,7 @@ r=$(osyr browser press 3 --json 2>&1)
 grep -rlq --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null \
     && fail fbrowser-password-never-kept "$(grep -rl --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null | head -3 | tr '\n' ' ')" \
     || pass fbrowser-password-never-kept
+osyr browser back --json | wj 'd["data"]["title"]' | grep -q "Falken browser test\|pressed" && pass fbrowser-back || fail fbrowser-back "?"
 r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
 [ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
 osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1

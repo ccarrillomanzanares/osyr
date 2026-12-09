@@ -1450,7 +1450,7 @@ NAMES = [
     ("timedatectl", P),
 ]
 
-# The site of a web address ('osyr web open'): (address, None when the person typed its site,
+# The site of a web address ('browser open'): (address, None when the person typed its site,
 # "other" when they did not, "single" when they typed it but it is one word or a number and
 # not the full name of a site, "odd" when the address is not in the one form that is read
 # the same way here and by a browser).
