@@ -99,7 +99,7 @@ server's tokenizer), read once in the background and kept. The Qwen4 chose as we
 model and the APIs that bill by the token keep the use_ tools. `OSYR_REMOTE_ALL_TOOLS=0` goes back to them.
 Test: `cache-*` in `tests/agent_cases.py`.
 
-**A list of tools that never changes: `fixed`, the default since 9 Dec 2026 (branch `fixedtools`, not merged).**
+**A list of tools that never changes: `fixed`, the default with a remote provider since v0.50.0 (9 Dec 2026).**
 Carlos's day with the VPS's 35B on 9 Dec: 8 whole reads of the prompt, 6 to 25 minutes each (about 104 minutes of
 waiting), every one an application opened (a `use_` call, an application named in a message, or a hint naming
 another application's tool: `contacts.find`'s names `mail.draft`, which opened Mail). all_tools was off: a cold read
@@ -110,7 +110,7 @@ end of each prompt. A prompt that changes earlier is read whole ("forcing full p
 cache data", `n_past` 1,591 of 8,368 in common, cached 0). The tools are written first, so a changed list is the
 whole conversation read again; moving them to the end would not help (the conversation after them changes too).
 
-Under `fixed` (`OSYR_APP_TOOLS` unset or `fixed`) the tools sent are the same in every request: the use_ tools of
+Under `fixed` (`OSYR_APP_TOOLS=fixed`, or unset with a remote provider) the tools sent are the same in every request: the use_ tools of
 `named` and one more, `app_call` (`tool`, `args`). `use_<app>` answers with the application's tools written in its
 result (name, description and parameters, as the list would have had them; never cut), and the model runs them with
 `app_call`. An application named in the message gets its `use_` call and answer written after the message, as if the
@@ -141,9 +141,12 @@ tokens: a cold read of 26 minutes on the VPS, and more than the laptop's 16K con
 (which a proxy only lets through `/v1/chat/completions`), the first question reads about 530 tokens again: llama.cpp
 keeps its checkpoint some 512 tokens before the end of the warm-up's prompt.
 
-What the 4B does with the form is not measured yet beyond a probe (8 requests in Spanish and English through the real chat loop, the 4B at temperature 0 on the VPS: it chose the right application tool through `app_call` in 8 of 8; one, "show the ideas note", without the note's name); the benchmark decides, on Lambda,
-before this is merged: see `docs/MILESTONE-0.md`, "A list of tools that never changes". `OSYR_APP_TOOLS=named`
-goes back to the earlier form. Tests: `fixed-*` and `trim-*` in `tests/agent_cases.py`, `fixed-*` in
+Measured on Lambda (run ft1, 9 Dec, every wordings family and the Notes tasks): the Qwen4 70.7 % under `fixed`
+against 69.5 % under `named` (932 conversations), the 4B 55.5 % against 63.0 % (724). So since v0.50.0 the form
+follows the provider the chat starts with: `fixed` for a remote one, where it saves the long re-reads and scored as
+well (three confirmation families lost a conversation: see MILESTONE-0), `named` for the local 4B (Carlos, 9 Dec). `OSYR_APP_TOOLS` chooses any form for every provider; chat.log's
+`start` event says which form was chosen and why. Details: `docs/MILESTONE-0.md`, "The form follows the provider".
+Tests: `fixed-*` and `trim-*` in `tests/agent_cases.py`, `fixed-*` in
 `tests/turn_cases.py`.
 
 ## Agenda

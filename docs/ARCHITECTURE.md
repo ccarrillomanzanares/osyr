@@ -273,18 +273,21 @@ the way for everything else. For every Falken application:
   capability's own tool would (another action's values are left out), hints and the system prompt spell a
   capability as `notes action=show`, and a call by the capability's own name still runs. Meant for the trained
   model with several applications ([APPS-PLAN.md](APPS-PLAN.md)); measured untrained before anything is decided.
-- **Only the applications the chat needs (the default since 7 Dec 2026).** Under `OSYR_APP_TOOLS=named` (the
-  default; `each` gives every application's tools from the start) each application is first one small tool,
+- **Only the applications the chat needs (the local model's default since 7 Dec 2026).** Under `OSYR_APP_TOOLS=named` (the
+  local model's default; `each` gives every application's tools from the start) each application is first one small tool,
   `use_<app>`; its own tools (the same as above) are given once the user names the application, the model calls
   `use_<app>`, or the conversation has already used it. `choose` adds one short request before the first answer
   that asks the model which application the message needs. Measured on Lambda (run ab1): the untrained 4B lost
   fewest conversations this way and the fixed prompt is the smallest ([APPS-PLAN.md](APPS-PLAN.md)).
-- **A list of tools that never changes (the default since 9 Dec 2026, not merged).** Under `OSYR_APP_TOOLS=fixed`
+- **A list of tools that never changes (the default with a remote provider since v0.50.0).** Under `OSYR_APP_TOOLS=fixed`
   the tools are the use_ tools and `app_call` (`tool`, `args`) in every request: `use_<app>` answers with the
   application's tools written in its result, and `app_call` runs them, with every rule of the tool itself. Both
   models are hybrid, and llama.cpp keeps a conversation only while it grows at its end: under `named` an opened
   application changed the tools, written first, and the whole conversation was read again (minutes; up to 25 on the
-  VPS). Measured and explained in [APPS-PLAN.md](APPS-PLAN.md); the benchmark on Lambda decides before it is merged.
+  VPS). Measured and explained in [APPS-PLAN.md](APPS-PLAN.md). On Lambda (9 Dec) the 35B did as well under it
+  (70.7 % against 69.5 % under `named`) and the untrained 4B worse (55.5 % against 63.0 %), so without
+  `OSYR_APP_TOOLS` the form follows the provider the chat starts with: `fixed` for a remote one, `named` for the
+  local model.
 - **Why not commands inside the osyr tool** (measured on 4 Dec 2026, `bench/wordings`, the 88 conversations used
   for tuning): listed as lines of the osyr tool's description, as OSYR's own commands are, the 4B chose the right
   one in 61 to 63 of 88 after four rounds of rewording, and each rewording moved the failures instead of removing

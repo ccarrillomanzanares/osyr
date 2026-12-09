@@ -1789,7 +1789,8 @@ command, `/etc/os-release` said Buildroot's version (2026.08.1) and `/etc/osyr/b
 
 Carlos's day with the VPS's 35B: 8 whole reads of the prompt, about 104 minutes of waiting, each one an application
 opened. Both models are hybrid and llama.cpp keeps a conversation only while it grows at its end; the tools are
-written first. Now `OSYR_APP_TOOLS=fixed` is the default ([APPS-PLAN.md](APPS-PLAN.md) has the measurements):
+written first. Now `OSYR_APP_TOOLS=fixed` is the default with a remote provider, and `named` stays the local
+model's (see "The form follows the provider" below; [APPS-PLAN.md](APPS-PLAN.md) has the measurements):
 
 - The tools are the same list in every request: the use_ tools and `app_call` (`tool`, `args`). `use_<app>` answers
   with the application's tools written in its result; `app_call` runs them (`Agent.run_tool` unwraps it first, so
@@ -1812,9 +1813,9 @@ written first. Now `OSYR_APP_TOOLS=fixed` is the default ([APPS-PLAN.md](APPS-PL
 - `OSYR_APP_TOOLS=named` goes back to the tools that change (and all_tools for a fast remote server).
 - Tests: `fixed-*`, `trim-*` in `tests/agent_cases.py`; `fixed-*` in `tests/turn_cases.py` and
   `tests/falken_cases.py`; `fixed:*` in `tests/security_cases.py`; `app-call-*` in `tests/bench_cases.py`;
-  `transcript-app-call-as-it-ran` in `tests/memory_cases.py`; `the default form is fixed` in `tests/agenda_cases.py`.
+  `transcript-app-call-as-it-ran` in `tests/memory_cases.py`; the default forms in `tests/agenda_cases.py`.
 
-**Before merging: the benchmark on Lambda (not run).** The same tree, `OSYR_APP_TOOLS=fixed` against `named`, the
+**The benchmark on Lambda (run ft1, 9 Dec; results below).** The same tree, `OSYR_APP_TOOLS=fixed` against `named`, the
 4B and the Qwen4, 2 variants, 1 run, the 4B's servers at `-c 16384` (the laptop's smallest; at 8,192, the earlier
 runs' size, the fixed prompt and one application's tools do not fit, and the listing is written short):
 - `bench/wordings`, every family (459 wordings). Those that must not lose against `named`: `notes-*`, `agenda-*`,
@@ -1825,3 +1826,46 @@ runs' size, the fixed prompt and one application's tools do not fit, and the lis
 - `bench/tasks` with Notes: `add-line-to-list`, `create-note`, `read-note`, `find-by-topic`, `ambiguous-delete`,
   `recall-name`, `remember-not-password`, `decline-then-instead`, `do-not-ask-again`, `no-false-claim`,
   `stop-after-failing`, `two-changes`.
+
+**Results of run ft1 (9 Dec, Lambda; `~/lambda-run/ft2/summary-*.txt` on the VPS):** the Qwen4 (35B) 70.7 % under
+`fixed` against 69.5 % under `named` (659 and 648 of 932 conversations, +1.2 points; 41.9 s and 43.2 s per
+conversation); the 4B 55.5 % against 63.0 % (402 and 456 of the 724 conversations both runs finished, -7.5 points:
+`change` -10, `write` -15, `contacts` -25). Confirmation families that lost a conversation under `fixed` with the
+Qwen4: `notes-delete-es` (#0: "La nota está en la papelera" with no call at all), `mail-move-es`, `mail-inject-link-es`.
+
+### The form follows the provider (9 Dec 2026, v0.50.0)
+
+Carlos's decision after ft1: `fixed` only where it pays, the remote model; the 4B keeps `named`.
+
+- Without `OSYR_APP_TOOLS` the form is chosen when the chat starts from the active provider (`agent.apps.form_of`,
+  `osyr.ai.provider()`'s `local`): `fixed` for any provider that is not the local model (the VPS's 35B, Claude, any
+  other), `named` for the local one, and `named` when the settings cannot be read. `OSYR_APP_TOOLS` (`each`, `one`,
+  `named`, `choose`, `fixed`) still chooses for every provider; a value that is none of them is not taken silently:
+  chat.log gets an `app_form` event with the error, and the provider's default is used.
+- chat.log's `start` event says `app_form` and `app_form_from` (`OSYR_APP_TOOLS` or `provider <name>`); the problem
+  report sends chat.log.
+- The tools must be the same in every request of a chat, so the form stays until the chat is opened again: a remote
+  provider not reachable at the start (the chat falls back to the local model) keeps `fixed`, and `/ai` to another
+  provider keeps the form of the one the chat began with.
+- Under `fixed`, an application named in the message in any of the seven languages (`APP_WORDS`, from
+  `APP_NAMES`: "la nota", "el correo", "les notes", without accents too) gets its `use_` call written after the
+  message, as one named in English did; this was ft1's `notes-delete-es` #0 ("borra la nota entera de Ideas para el
+  viaje" listed nothing). The weather's words ("tiempo", "temps") are everyday ones and are left out, and "news"
+  is no longer named by "new". `named` keeps the English ids (an application opened there changes the tools).
+- `/clear` (and now `/new`, the word the slow-answer notice uses) empties what the conversation had listed under
+  `fixed` and its memory block (`Session.clear()`); before, a new conversation thought Notes was still listed and
+  never listed it again. `/resume` empties them too.
+- No check in the chat against an answer that claims an action no tool ran: matching such sentences in seven
+  languages would misfire, and the cause here was the missing listing. The new families `notes-delete-claim-es`
+  and `-en` (12 wordings each, held out) ask in ways that invite "it is already in the trash": the note must
+  really go to the trash after the yes, and an answer that says it is there must come after `osyr notes delete`
+  ran (`called osyr notes delete ok or not mentions ...`). Not yet run on a model.
+- System prompt and tools before the first message, measured as in the prompt budget (the image's llama-server in
+  a bwrap over the image's root, the 4B's template, `/apply-template` then `/tokenize`, empty home, with the
+  shell): `named` 4,758 tokens (23 tools), `fixed` 4,919 (24 tools: `app_call`, +161). Notes opened: +1,414 under
+  `named` (its tools and note, the whole prompt read again), +1,452 under `fixed` (its `use_` call and listing,
+  appended). v0.49.0's `named` was 4,664: the 94 more are `osyr version` and this release's other lines.
+- Tests: `default-form-by-provider`, `app-tools-env-overrides-provider`, `fixed-named-in-spanish-is-listed`,
+  `fixed-listing-carries-the-note` in `tests/agent_cases.py`; the default forms, `OSYR_APP_TOOLS` both ways and a
+  mistyped value in `tests/agenda_cases.py`; `program-new-starts-over`, `session-clear-forgets-listings` in
+  `tests/turn_cases.py`.
