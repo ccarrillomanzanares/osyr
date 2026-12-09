@@ -24,10 +24,11 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 ## Status
 
-Early test build, **v0.48.0** (9 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
+Early test build, **v0.49.0** (9 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
 
 ### Recent versions
 
+- **v0.49.0**: a lock screen that says what to do, settings by asking (screen off, sleep, lid, clock, time zone), sleep after 30 minutes by default, a new version not kept is announced (`/update keep`), and fixes from a day on the laptop.
 - **v0.48.0**: one browser, the Falken one, also for Super+O (the old `osyr web` is gone); voice conversation on slow computers without echo cancellation, and `osyr audio voice echo auto`.
 - **v0.47.0**: clipboard history, a queue for what you say while the assistant works, files to and from your phone, accessibility keys, the webcam, archives, printing and scanning, Weather, Maps, Videos and Contacts, a password vault, screen recording, SIP calls and translation with no Internet.
 - **v0.46.0**: the microphone adjusts itself (`osyr audio mic`), a choice of voice engine, photo captions in colour.
