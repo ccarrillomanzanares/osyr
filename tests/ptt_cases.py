@@ -75,13 +75,23 @@ import os, signal, struct, sys, time
 out = sys.argv[-1]
 stop = []
 signal.signal(signal.SIGINT, lambda *a: stop.append(1))
+owner = int(os.environ.get("OSYR_TEST_OWNER", "0"))
+def orphaned():
+    # the suite that started this double is gone (killed, timed out): do not outlive it
+    try:
+        return bool(owner) and (os.kill(owner, 0) or open("/proc/%d/stat" % owner).read().split(")")[-1].split()[0] == "Z")
+    except OSError:
+        return bool(owner)
+hard_end = time.time() + 600
 end = time.time() + float(os.environ.get("FAKE_PW_DELAY", "0"))
 while time.time() < end and not stop:
     time.sleep(0.01)
+    if orphaned(): sys.exit(0)
 f = open(out, "wb")
 f.write(b"RIFF" + struct.pack("<I", 0xffffffff) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16) + b"data" + struct.pack("<I", 0xffffffff))
 t0, done = time.time(), 0
 while not stop:
+    if orphaned() or time.time() > hard_end: break
     due = int((time.time() - t0) * 16000) * 2
     f.write(b"\\0" * (due - done)); f.flush(); done = due
     time.sleep(0.02)
