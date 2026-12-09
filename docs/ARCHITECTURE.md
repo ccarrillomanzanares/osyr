@@ -162,7 +162,7 @@ The CLI is written in Python and is also the basis of the verifiers: each test c
 
 The agent is a function-calling loop over `llama-server` (OpenAI-compatible API) with a few fixed tools and packs loaded on demand. The same agent works with the local model and with the server one.
 
-**What milestone 0 has:** four fixed tools, `osyr(cmd)`, `clipboard()`, `remember(text)` and `look(question)`. Reading files, the browser, the user's memory, reminders and the web are `osyr` subcommands (`osyr files`, `osyr web`, `osyr memory`...), not separate tools: that way the fixed prompt does not grow and the 4B does not have to choose among many. There is no free `shell` and no `write_file`. The following table is the initial design and stays as a reference for what would be missing.
+**The tools today** (in `osyr-chat`): `osyr(cmd)`, `shell(cmd, timeout)`, `clipboard()`, `remember(text)`, `look(question)`, `ask_server(task)`, the files tools (`files_find`, `files_list`, `files_read`, `files_undo`), `write` and `edit` (off by default), and one tool per capability of each Falken application (`<app>_<capability>`). Reading files, the browser, memory, reminders and the rest are also `osyr` subcommands (`osyr files`, `osyr web`, `osyr memory`...), so the fixed prompt does not grow with every feature. The shell is described in [SHELL-DESIGN.md](SHELL-DESIGN.md), the applications below, and the frozen interface in [TRAINING-READINESS.md](TRAINING-READINESS.md). The table that follows is the initial design (milestone 0), kept as a reference.
 
 **Fixed tools (initial design):**
 
