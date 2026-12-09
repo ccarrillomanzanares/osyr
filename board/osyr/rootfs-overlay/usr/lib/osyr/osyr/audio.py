@@ -496,12 +496,16 @@ def _switch(key, value, default="on"):
 
 
 def voice_echo(args):
-    """osyr audio voice echo [on|off]: the echo canceller of conversation mode. It lets the person speak
-    over the assistant at a normal voice, but takes about half a core of a slow processor all the time."""
-    now = _switch("echo", args.state)
-    text = ("Echo cancellation: on (you can interrupt the voice at a normal voice)." if now == "on" else
-            "Echo cancellation: off. Use headphones, or speak up to interrupt the voice "
-            "(osyr audio voice interrupt off: it does not listen while it speaks). From the next /talk.")
+    """osyr audio voice echo [on|off|auto]: the echo canceller of conversation mode. It lets the person speak
+    over the assistant at a normal voice, but on a slow processor it costs part of a core and the sound can break up.
+    auto (the default): on, except on a computer measured slow, where the mode talks without it and does not
+    listen while it speaks (talk.Talk.choose_echo)."""
+    now = _switch("echo", args.state, default="auto")
+    text = {"on": "Echo cancellation: on (you can interrupt the voice at a normal voice), also on a slow computer.",
+            "off": "Echo cancellation: off. Use headphones, or speak up to interrupt the voice "
+                   "(osyr audio voice interrupt off: it does not listen while it speaks).",
+            "auto": "Echo cancellation: automatic (on; on a computer measured slow, off, and it does not listen "
+                    "while it speaks)."}[now] + " From the next /talk."
     return Result(True, "OK", {"echo": now}, text=text)
 
 
@@ -571,9 +575,9 @@ def register(sub):
                        "or auto (natural unless it is too slow on this computer); alone: show it")
     en.add_argument("mode", nargs="?", choices=list(vc.ENGINES))
     en.set_defaults(func=voice_engine)
-    ec = vs.add_parser("echo", help="echo cancellation in conversation mode: on (default) or off (lighter on a slow "
-                       "computer; then use headphones)")
-    ec.add_argument("state", nargs="?", choices=["on", "off"])
+    ec = vs.add_parser("echo", help="echo cancellation in conversation mode: auto (default: on, off on a computer "
+                       "measured slow), on, or off (then use headphones)")
+    ec.add_argument("state", nargs="?", choices=["on", "off", "auto"])
     ec.set_defaults(func=voice_echo)
     it = vs.add_parser("interrupt", help="whether speaking over the voice stops it: on (default) or off")
     it.add_argument("state", nargs="?", choices=["on", "off"])

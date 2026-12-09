@@ -766,7 +766,7 @@ def call_pause_cases():
     ok, _ = t.start()
     busy[0] = True
     end = time.monotonic() + 3
-    while t.on and time.monotonic() < end:
+    while (t.on or not mics[0].terminated) and time.monotonic() < end:   # (stop() ends the microphone after "on")
         time.sleep(0.02)
     check("talk-pauses-for-a-call", not t.on and t.stopped_why == "call" and mics[0].terminated, t.stopped_why)
     check("talk-says-paused", any("paused: a call" in x for x in shown), shown)
@@ -778,6 +778,8 @@ def call_pause_cases():
     while not (t.on and t.thread and t.thread.ident) and time.monotonic() < end:
         time.sleep(0.05)
     check("talk-back-after-the-call", t.on and len(mics) == 2, (t.on, len(mics)))
+    if t.call_waiter is not None:
+        t.call_waiter.join(3)   # (the waiter that brought it back is still finishing: a new pause starts its own)
     # osyr call signals before it dials or answers (talk.CALL_SIGNAL -> halt("call")): paused at once, before the
     # call takes the microphone, and back once the call that followed has ended
     t.halt("call")
@@ -2581,12 +2583,13 @@ def engine_cases():
         t._tell_engine()
         check("engine-told-once", len(shown) == 1 and "uso la voz rápida" in shown[0].lower()
               and "osyr audio voice engine natural" in shown[0], shown)
-        # the slow computer is offered to turn the echo canceller off, once
+        # a slow computer talks without the echo canceller by itself, told once (choose_echo, _tell_light)
         shown.clear()
-        t.with_aec = True
-        t._offer_lighter()
-        t._offer_lighter()
-        check("engine-offer-echo-off", len(shown) == 1 and "osyr audio voice echo off" in shown[0], shown)
+        t.light = True
+        t._tell_light()
+        t._tell_light()
+        check("engine-light-told-once", len(shown) == 1 and "osyr audio voice echo on" in shown[0]
+              and "no te escucho mientras hablo" in shown[0], shown)
         # the tts trace says why
         events = []
         sp = talk.Speaker(synth=lambda text, lang, out: types.SimpleNamespace(wait=lambda t=None: 0, kill=lambda: None),
@@ -2612,8 +2615,12 @@ def engine_cases():
         r2 = audio.voice_interrupt(argparse.Namespace(state="off"))
         check("engine-command-echo-interrupt", voice.prefs().get("echo") == "off" and voice.prefs().get("interrupt") == "off"
               and r.ok and r2.ok)
-        audio.voice_echo(argparse.Namespace(state="on"))
-        check("engine-command-echo-on-default", "echo" not in voice.prefs())
+        r = audio.voice_echo(argparse.Namespace(state="on"))
+        check("engine-command-echo-on-kept", voice.prefs().get("echo") == "on" and r.data["echo"] == "on"
+              and "slow computer" in r.text, (voice.prefs(), r.text))
+        r = audio.voice_echo(argparse.Namespace(state="auto"))
+        check("engine-command-echo-auto-default", "echo" not in voice.prefs() and r.data["echo"] == "auto"
+              and audio.voice_echo(argparse.Namespace(state=None)).data["echo"] == "auto", (voice.prefs(), r.data))
     finally:
         voice.piper_voice = keep
         voice.save_prefs({})
@@ -2643,6 +2650,130 @@ def engine_cases():
     check("engine-pipelined", 1.4 <= took < 1.9, took)
 
 
+# --- A slow computer without AVX2: the AMD A8 laptop, 9 Dec 2026 (branch talk-slow) -------------------------------
+
+def slow_cases():
+    """The voice was choppy and nearly every utterance came out as one letter. The echo canceller asked PipeWire for
+    webrtc's 10 ms block, rounded down to 256 samples: the whole sound graph woke up every 5.3 ms, without realtime
+    priority. Its configuration now asks for a longer cycle, and a computer measured slow talks without it and does
+    not listen while it speaks; every choice is in the log (audio-mode, echo-cancel latency)."""
+    # the configuration: a cycle of at least 20 ms that PipeWire keeps (a multiple of webrtc's 480 samples at 48 kHz,
+    # a power of two: it is rounded down to one), and buffers that hold more than one cycle
+    path = os.path.join(OVERLAY, "share", "osyr", "pipewire", "talk-echo-cancel.conf")
+    with open(path) as f:
+        conf = f.read()
+    lat = talk.aec_latency(path)
+    num, den = (int(x) for x in (lat or "0/1").split("/"))
+    import re as re_
+    mx = re_.search(r"^\s*buffer\.max_size\s*=\s*(\d+)", conf, re_.M)
+    check("slow-aec-cycle-long", lat is not None and den == 48000 and num >= 1024
+          and num & (num - 1) == 0 and num // 480 >= 2, lat)
+    check("slow-aec-buffers-hold-a-cycle", mx is not None and int(mx.group(1)) >= 2 * 1000 * num / max(den, 1),
+          mx and mx.group(1))
+    with open(talk.EchoCancel(conf=path).conf_for("alsa_input.x")) as f:
+        copy = f.read()
+    check("slow-aec-conf-capture-marker", 'target.object    = "alsa_input.x"' in copy and "node.latency   = 2048/48000" in copy)
+    check("slow-aec-latency-none", talk.aec_latency(os.path.join(HOME, "missing.conf")) is None)
+
+    def start(decision, prefs=None, tts=None, data=b"", speaker=None):
+        voice.save_prefs(prefs or {})
+        keep = voice.tts_measure
+        voice.tts_measure = lambda: tts
+        events, shown, targets = [], [], []
+        aec = FakeAec(ok=True)
+        aec.conf, aec.started = path, 0
+        real_start = aec.start
+
+        def aec_start(source=None):
+            aec.started += 1
+            return real_start(source)
+        aec.start = aec_start
+        sp = speaker or FakeSpeaker()
+        sp.target = "unset"
+        try:
+            t = talk.Talk(lambda *a: None, show=shown.append, mic=lambda target: targets.append(target) or FakeMic(data),
+                          stt=FakeStt(), aec=aec, speaker=sp, log=lambda **kw: events.append(kw),
+                          speed=lambda lang, show, **kw: dict(decision))
+            ok, how = t.start(by="/talk")
+            t.stop()
+        finally:
+            voice.tts_measure = keep
+        mode = [e for e in events if e.get("step") == "audio-mode"]
+        return t, ok, how, aec, events, shown, targets, mode[0] if mode else {}, sp
+
+    slow = {"ok": True, "seconds": 4.4, "probe_s": 2.47, "measured": False}
+    fast = {"ok": True, "seconds": 2.0, "probe_s": 2.47, "measured": False}
+    a8_tts = {"seconds": 3.58, "audio_s": 1.39, "rtf": 2.57, "slow": True}
+    # the A8 (understanding 4.4 s for 2.47 s, Piper 2.57 times its length): light, said and traced with why
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, tts=a8_tts)
+    check("slow-light-chosen", ok and aec.started == 0 and not t.with_aec and not t.interrupt and t.light
+          and targets == [None] and sp.target is None, (ok, how, aec.started, targets, sp.target))
+    check("slow-light-traced", m.get("why") == "slow" and m.get("echo") is False and m.get("interrupt") is False
+          and m.get("stt_s") == 4.4 and m.get("probe_s") == 2.47 and m.get("tts_rtf") == 2.57, m)
+    ec = [e for e in events if e.get("step") == "echo-cancel"]
+    check("slow-light-echo-cancel-why", ec and ec[0]["ok"] is False and "slow computer" in ec[0]["error"], ec)
+    check("slow-light-start-line", "slow" in how and "does not listen while it speaks" in how, how)
+    check("slow-light-told", len([x for x in shown if "no te escucho mientras hablo" in x]) == 1, shown)
+    # told once ever (a second /talk does not say it again; the start line still does)
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, prefs={"light_told": True}, tts=a8_tts)
+    check("slow-light-told-once", not [x for x in shown if "no te escucho" in x] and t.light, shown)
+    # only understanding slow, or only the voice slow: light as well
+    t, *_rest = start(slow, tts={"seconds": 0.5, "audio_s": 1.4, "rtf": 0.36, "slow": False})
+    check("slow-light-stt-only", t.light and not t.with_aec)
+    t, ok, how, aec, events, shown, targets, m, sp = start(fast, tts=a8_tts)
+    check("slow-light-tts-only", t.light and aec.started == 0 and m.get("why") == "slow", m)
+    # a fast computer: the canceller (its cycle in the log), interrupting as set
+    t, ok, how, aec, events, shown, targets, m, sp = start(fast, tts=None)
+    ec = [e for e in events if e.get("step") == "echo-cancel"]
+    check("slow-fast-keeps-canceller", ok and aec.started == 1 and t.with_aec and t.interrupt and not t.light
+          and m.get("why") == "auto" and targets == [talk.AEC_SOURCE] and sp.target == talk.AEC_SINK, (m, targets))
+    check("slow-canceller-latency-traced", ec and ec[0]["ok"] and ec[0].get("latency") == "2048/48000", ec)
+    t, ok, how, aec, events, shown, targets, m, sp = start(fast, prefs={"interrupt": "off"})
+    check("slow-fast-interrupt-pref", t.with_aec and not t.interrupt and m.get("why") == "auto", m)
+    # the person's choice wins: on keeps the canceller on the A8, off never starts it (and does not turn interrupting off)
+    t, ok, how, aec, events, shown, targets, m, sp = start(slow, prefs={"echo": "on"}, tts=a8_tts)
+    check("slow-echo-on-wins", aec.started == 1 and t.with_aec and t.interrupt and not t.light
+          and m.get("why") == "chosen-on" and not [x for x in shown if "no te escucho" in x], (m, shown))
+    t, ok, how, aec, events, shown, targets, m, sp = start(fast, prefs={"echo": "off"})
+    check("slow-echo-off-chosen", aec.started == 0 and t.interrupt and not t.light and m.get("why") == "chosen-off"
+          and "you turned it off" in how, (m, how))
+    # nothing measured (a failed measure): the canceller, as before
+    t, ok, how, aec, events, shown, targets, m, sp = start({"ok": None, "seconds": None})
+    check("slow-unmeasured-keeps-canceller", t.with_aec and not t.light and m.get("why") == "auto", m)
+
+    # light: speech while the voice plays is not heard (no barge-in, nothing delivered); after it, it is
+    def light_mode(data, voice_until):
+        voice.save_prefs({"light_told": True})
+        keep = voice.tts_measure
+        voice.tts_measure = lambda: a8_tts
+        clock, delivered, events, gate = Clock(), [], [], threading.Event()
+        sp = FakeSpeaker()
+        sp.busy_until = voice_until
+        try:
+            t = talk.Talk(lambda tx, lang: delivered.append(tx), show=lambda line: None,
+                          mic=lambda target: FakeMic(data, clock, gate), stt=FakeStt(text="hola"), aec=FakeAec(ok=True),
+                          speaker=sp, clock=clock, log=lambda **kw: events.append(kw),
+                          speed=lambda lang, show, **kw: dict(slow))
+            t.start()
+            gate.set()
+            t.thread.join(10)
+        finally:
+            voice.tts_measure = keep
+        return t, sp, delivered, events
+    said = pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-15)))
+    t, sp, delivered, events = light_mode(said, time.monotonic() + 60)
+    check("slow-light-not-heard-while-speaking", delivered == [] and not t.barged.is_set()
+          and not [e for e in events if e.get("step") in ("barge_in", "vad")], (delivered, events[-3:]))
+    t, sp, delivered, events = light_mode(said, 0)
+    check("slow-light-heard-after", delivered == ["hola"], (delivered, events[-3:]))
+
+    # the mode's documentation says it
+    with open(os.path.join(OVERLAY, "share", "osyr", "help.md")) as f:
+        help_text = f.read()
+    check("slow-help", "osyr audio voice echo auto" in help_text and "does not listen while it speaks" in help_text)
+    voice.save_prefs({})
+
+
 def main():
     vad_cases()
     sentence_cases()
@@ -2663,6 +2794,7 @@ def main():
     live_cases()
     ptt_order_cases()
     engine_cases()
+    slow_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 

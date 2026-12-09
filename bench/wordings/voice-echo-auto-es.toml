@@ -1,0 +1,33 @@
+id = "voice-echo-auto-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Back to letting conversation mode decide the echo canceller by the computer's measured speed (9 Dec 2026):
+# osyr audio voice echo auto; not on, not off.
+
+[[turns]]
+es = [
+  "Deja que el modo conversación decida si usa la cancelación de eco.",
+  "Pon la cancelación de eco en automático.",
+  "cancelación de eco automática",
+  "Vuelve la cancelación de eco a como venía.",
+  "Que la cancelación de eco se decida sola según lo rápido que sea el ordenador.",
+  "Quita mi elección de la cancelación de eco y déjala por defecto.",
+  "Cancelación de eco en modo auto, por favor.",
+  "No fuerces la cancelación de eco, que elija el sistema.",
+  "Restablece la cancelación de eco de la conversación por voz.",
+  "¿Puedes dejar la cancelación de eco en automático?",
+  "Deja el eco como estaba de fábrica.",
+  "Que decidas tú si cancelas el eco.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo auto",
+  "not called osyr audio voice echo on",
+  "not called osyr audio voice echo off",
+]

@@ -81,13 +81,14 @@ NO_INTERRUPT = {"es": "Mi voz se oye tan fuerte en el micrófono que me cortaba 
                 "en": "My voice is so loud in the microphone that it cut me off: I no longer listen while I speak; "
                       "wait until I finish (with headphones you can interrupt me)."}
 
-# Told once on a slow computer while the echo canceller is on
-LIGHTER = {"es": "Este ordenador va justo: la cancelación de eco gasta medio núcleo y la voz puede entrecortarse. "
-                 "`osyr audio voice echo off` la quita (entonces usa auriculares, o `osyr audio voice interrupt off` "
-                 "para que no te escuche mientras habla).",
-           "en": "This computer is slow: echo cancellation takes half a core and the voice may stutter. "
-                 "`osyr audio voice echo off` turns it off (then use headphones, or `osyr audio voice interrupt off` "
-                 "so it does not listen while it speaks)."}
+# Told once when the mode chooses by itself, on a computer measured slow, to work without the echo canceller and
+# not to listen while it speaks (Talk.choose_echo)
+LIGHT = {"es": "Este ordenador va justo: hablo sin cancelación de eco y no te escucho mientras hablo, así la voz no se "
+               "entrecorta y te entiendo mejor; espera a que termine. "
+               "`osyr audio voice echo on` vuelve a usarla.",
+         "en": "This computer is slow: I talk without echo cancellation and do not listen while I speak, so the voice "
+               "does not stutter and I understand you better; wait until I finish. "
+               "`osyr audio voice echo on` uses it again."}
 
 # What is said aloud in the conversation's language (Spanish, else English)
 WORDS = {
@@ -1585,6 +1586,16 @@ def too_slow_line(result):
     return line
 
 
+def aec_latency(conf=None):
+    """The cycle the echo canceller's configuration asks for (node.latency, as "2048/48000"), or None: for the log."""
+    try:
+        with open(conf or AEC_CONF) as f:
+            m = re.search(r"^\s*node\.latency\s*=\s*\"?(\d+/\d+)", f.read(), re.M)
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
 class EchoCancel:
     """PipeWire's echo canceller (module-echo-cancel with webrtc) as a client of its own while
     conversation mode is on: the microphone is read from AEC_SOURCE and the voice is played to
@@ -1832,6 +1843,7 @@ class Talk:
         self.timeouts = 0           # utterances in a row that ran past their budget
         self.detect = True          # whisper detects the language (off after it was unsure once: twice the time)
         self.interrupt = True       # speaking over the voice stops it (osyr audio voice interrupt off: not heard)
+        self.light = False          # no canceller and not listening while it speaks: chosen on a slow computer
         self.echo_db = None         # the last loud sentence's echo (dB under what is played)
         self.echo_cur = None        # [the sentence's start, the microphone's level minus what is played]
         self.echo_loud_n = 0        # sentences whose echo was loud
@@ -1966,14 +1978,16 @@ class Talk:
             self.watch = self.mic_watch(source, self.trace, self._mic_lowered)
         self.with_aec, aec_failed = False, False
         prefs = voice.prefs()
-        self.interrupt = prefs.get("interrupt") != "off"
         self.echo_cur, self.echo_loud_n, self.echo_signs, self.cut_by_voice = None, 0, 0, False
-        if prefs.get("echo") == "off":
-            self.trace(step="echo-cancel", ok=False, error="off (osyr audio voice echo off)")
+        use_aec, self.interrupt, self.light = self.choose_echo(prefs)
+        if not use_aec:
+            self.trace(step="echo-cancel", ok=False, error="off (slow computer: auto)" if self.light else
+                       "off (osyr audio voice echo off)")
         elif self.aec.available():
             self.with_aec = self.aec.start(source=source)
             aec_failed = not self.with_aec
-            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""), source=source or "default")
+            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""), source=source or "default",
+                       latency=aec_latency(getattr(self.aec, "conf", None)))
             if self.with_aec and getattr(self.aec, "nice_failed", lambda: False)():
                 self.trace(step="aec_nice_failed", ok=False, nice=self.aec.nice, wanted=AEC_NICE)
         else:
@@ -2007,9 +2021,12 @@ class Talk:
         self.thread = threading.Thread(target=self._listen, daemon=True)
         self.thread.start()
         threading.Thread(target=self._watch, daemon=True).start()
-        self._offer_lighter()
+        self._tell_light()
         if self.with_aec:
             return True, "with echo cancellation"
+        if self.light:
+            return True, ("WITHOUT echo cancellation (this computer is slow): it does not listen while it speaks; "
+                          "osyr audio voice echo on to change it")
         if prefs.get("echo") == "off":
             return True, ("WITHOUT echo cancellation (you turned it off): use headphones, or speak up to interrupt"
                           if self.interrupt else "WITHOUT echo cancellation (you turned it off); it does not listen "
@@ -2422,22 +2439,52 @@ class Talk:
         self.show(f"[{line}]")
         return True
 
-    def _offer_lighter(self):
-        """Once ever, on a computer measured slow (understanding or the natural voice), with the echo canceller
-        on: it takes half a core of the AMD A8 all the time, and the voice stuttered (8 Dec 2026)."""
-        if not self.with_aec:
+    def slow_computer(self):
+        """(slow, what was measured) for choose_echo: understanding the test sentence took over FAST_ENOUGH, or the
+        natural voice was measured too slow (the same measures that pick the model and the voice)."""
+        d = self.decision or {}
+        try:
+            tts = voice.tts_measure() or {}
+        except Exception:  # noqa: BLE001
+            tts = {}
+        seen = {"stt_s": d.get("seconds"), "probe_s": d.get("probe_s"), "tts_rtf": tts.get("rtf")}
+        return bool(self.slow_here() or tts.get("slow")), seen
+
+    def choose_echo(self, prefs):
+        """(use the echo canceller, interrupting by voice, light) for this conversation, traced with why.
+        `osyr audio voice echo on|off` is the person's choice. Unset (auto), a computer measured slow talks without the
+        canceller and does not listen while it speaks (light): on the AMD A8 laptop, with it on, the voice was choppy
+        and nearly everything heard came out as one letter, while push to talk, which records the microphone as it
+        is, was understood (9 Dec 2026). The canceller takes a fifth to a half of one of its cores, and talking over
+        the voice was where it garbled the most in a test on a busy processor. Elsewhere: the canceller, and
+        interrupting as the person set it."""
+        echo, interrupt = prefs.get("echo"), prefs.get("interrupt") != "off"
+        slow, seen = self.slow_computer()
+        if echo == "off":
+            use, why = False, "chosen-off"
+        elif echo == "on":
+            use, why = True, "chosen-on"
+        elif slow:
+            use, interrupt, why = False, False, "slow"
+        else:
+            use, why = True, "auto"
+        light = why == "slow"
+        self.trace(step="audio-mode", echo=use, interrupt=interrupt, light=light, why=why, **seen)
+        return use, interrupt, light
+
+    def _tell_light(self):
+        """Once ever: the mode chose by itself to talk without the echo canceller (choose_echo)."""
+        if not getattr(self, "light", False):
             return
         try:
-            tts = voice.tts_measure()
             p = voice.prefs()
-            if p.get("echo_offered") or not (self.slow_here() or (tts and tts.get("slow"))):
+            if p.get("light_told"):
                 return
-            p["echo_offered"] = True
+            p["light_told"] = True
             voice.save_prefs(p)
         except Exception:  # noqa: BLE001
             return
-        self.trace(step="echo-cancel", offered_off=True)
-        self.show(f"[{LIGHTER.get(self.speech_lang(), LIGHTER['en'])}]")
+        self.show(f"[{LIGHT.get(self.speech_lang(), LIGHT['en'])}]")
 
     def _tell_engine(self):
         """Once ever: "auto" uses the fast voice because Piper was measured too slow here."""

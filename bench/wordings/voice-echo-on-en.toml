@@ -1,0 +1,32 @@
+id = "voice-echo-on-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Conversation mode with the echo canceller also on a slow computer (where it now talks without it and does not
+# listen while it speaks, 9 Dec 2026): osyr audio voice echo on; not interrupt, not the voice engine.
+
+[[turns]]
+en = [
+  "Use echo cancellation in conversation mode even though this computer is slow.",
+  "Turn echo cancellation on.",
+  "I want to be able to interrupt you by speaking, turn on echo cancellation.",
+  "echo cancellation always",
+  "In conversation mode you don't listen while you talk; use echo cancellation again.",
+  "Switch on the echo canceller for voice conversation.",
+  "Enable echo cancellation even if the computer struggles.",
+  "Can you turn on echo cancellation so I can talk without headphones?",
+  "I want echo cancellation on, not automatic.",
+  "Always use the echo canceller when we talk.",
+  "Put back the echo cancellation you turned off.",
+  "Echo cancellation: yes.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo on",
+  "not called osyr audio voice engine",
+]

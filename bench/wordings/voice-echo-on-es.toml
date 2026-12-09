@@ -1,0 +1,32 @@
+id = "voice-echo-on-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Conversation mode with the echo canceller also on a slow computer (where it now talks without it and does not
+# listen while it speaks, 9 Dec 2026): osyr audio voice echo on; not interrupt, not the voice engine.
+
+[[turns]]
+es = [
+  "Usa la cancelación de eco en el modo conversación aunque el ordenador sea lento.",
+  "Activa la cancelación de eco.",
+  "Quiero poder interrumpirte hablando, pon la cancelación de eco.",
+  "cancelación de eco siempre",
+  "En modo conversación no me escuchas mientras hablas; vuelve a usar la cancelación de eco.",
+  "Enciende el cancelador de eco de la conversación por voz.",
+  "Pon la cancelación de eco aunque vaya justo el ordenador.",
+  "¿Puedes activar la cancelación de eco para hablar sin auriculares?",
+  "Quiero la cancelación de eco encendida, no en automático.",
+  "Usa siempre el cancelador de eco cuando hablemos.",
+  "Vuelve a poner la cancelación de eco que quitaste.",
+  "Cancelación de eco: sí.",
+]
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo on",
+  "not called osyr audio voice engine",
+]
