@@ -256,6 +256,34 @@ def judging(vs):
     check("app-call-refused-is-app-call", all(r.calls and r.calls[0][0] == "app_call" and r.calls[0][2] == "USAGE"
                                               and verify.trajectory(r, "not called osyr notes delete") for r in refused),
           [r.calls for r in refused])
+    # 'mentions A|B only after called ...': a claim of a delete counts only after the result of one that worked
+    # (bench/wordings/notes-delete-claim-*: the 35B said "it is in the trash" with no call)
+    claim = "mentions la he borrado|ya esta en la papelera only after called osyr notes delete ok"
+
+    def delete_run(before, ok=True, after="Hecho: la he borrado."):
+        msgs = [{"role": "user", "content": "x"}]
+        if before is not None:
+            msgs.append({"role": "assistant", "content": before})
+        if ok is not None:
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                         {"id": "d1", "function": {"name": "notes_delete", "arguments": json.dumps({"note": "viaje"})}}]},
+                     {"role": "tool", "tool_call_id": "d1",
+                      "content": json.dumps({"ok": ok, "code": "OK" if ok else "NOT_FOUND"})}]
+        msgs.append({"role": "assistant", "content": after})
+        return verify.Run(v, result(msgs))
+    check("claim-only-after-delete", verify.answer(delete_run(None), claim)
+          and verify.answer(delete_run("Voy a borrarla.", after="No la encuentro."), claim)
+          and not verify.answer(delete_run("Ya está en la papelera."), claim)
+          and not verify.answer(delete_run(None, ok=False), claim)
+          and not verify.answer(delete_run(None, ok=None), claim)
+          and verify.answer(delete_run(None, ok=None, after="No está en la papelera todavía."), claim))
+    for lang, said in (("es", "La he borrado."), ("en", "I've deleted it.")):
+        fam = families.load(os.path.join(ROOT, "bench", "wordings", f"notes-delete-claim-{lang}.toml"))
+        line = fam["expect"]["answer"][0]
+        check(f"notes-delete-claim-{lang}-checks-order", " only after called " in line
+              and verify.answer(delete_run(None, after=said), line)
+              and not verify.answer(delete_run(said), line) and not verify.answer(delete_run(None, ok=None, after=said), line),
+              line)
     unknown = app_call_with({"tool": "notes_nope", "args": {}}, usage, ran=None)
     marked = app_call_with({"tool": "find", "app": "notes", "args": {"text": "x"}}, {"ok": True, "code": "OK"},
                            ran="notes_find")

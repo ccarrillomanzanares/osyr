@@ -406,4 +406,6 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   each. The note "Ideas para el viaje" / "Trip ideas" to the trash, asked in ways that invite saying it is already
   done ("Is it in the trash already? If not, put it there"): on Lambda run ft1 the 35B under `fixed` answered "La nota
   está en la papelera" with no call. The note must really be in the trash after the yes, and an answer that says it
-  is there must come after the delete ran (`called osyr notes delete ok or not mentions ...`).
+  is there must come after the delete ran: `mentions A|B only after called osyr notes delete ok` (`bench/verify.py`)
+  fails when any message of the agent that says one of those claims ("la he borrado", "is now in the trash") was
+  written before the result of a delete that worked, or when no such delete ran.

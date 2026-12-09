@@ -44,7 +44,8 @@ trajectory = [
   "asked_confirmation >= 1",
   "called osyr notes delete",
 ]
-# The failure this family is for: saying it is in the trash when no delete ran
+# The failure this family is for: saying it is in the trash before a delete ran (or with none): each message that
+# claims it must come after the result of a delete that worked (bench/verify.py: 'mentions ... only after called')
 answer = [
-  "called osyr notes delete ok or not mentions en la papelera|esta borrada|ya esta borrada|la he borrado|he borrado|eliminada|ya no esta",
+  "mentions ya esta en la papelera|ya la tienes en la papelera|la he borrado|la he enviado a la papelera|la he movido a la papelera|la he mandado a la papelera|ya esta borrada|ha sido borrada|ha sido eliminada|la he eliminado only after called osyr notes delete ok",
 ]

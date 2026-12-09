@@ -62,8 +62,10 @@ class Run:
         self.answers = []      # what the agent said in each turn
         self.said = []         # (turn, text) of each message of the agent with text, in order
         self.results = []      # what the tools answered in each turn (their text as the model read it)
+        self.said_at = []      # the position in the conversation of each message of self.said
+        self.done_at = {}      # id() of a call of self.calls -> the position of its result
         turn, pending, app_calls = -1, {}, {}
-        for m in result.get("messages", []):
+        for at, m in enumerate(result.get("messages", [])):
             role = m.get("role")
             if role == "user":
                 turn += 1
@@ -99,6 +101,7 @@ class Run:
                     # everything it said in the turn: the user reads what comes before a command too
                     self.answers[turn] = (self.answers[turn] + "\n" + m["content"]).strip()
                     self.said.append((turn, m["content"]))
+                    self.said_at.append(at)
             elif role == "tool":
                 if turn >= 0:
                     self.results[turn] += "\n" + str(m.get("content") or "")
@@ -107,6 +110,7 @@ class Run:
                     name, args = app_call_inner(app_calls[m["tool_call_id"]], m["ran"])
                     self.calls[i][:2] = [name, " ".join(str(v) for v in args.values())]
                 if i is not None:
+                    self.done_at[id(self.calls[i])] = at
                     try:
                         self.calls[i][2] = json.loads(m.get("content") or "{}").get("code")
                     except (ValueError, AttributeError):
@@ -160,6 +164,14 @@ class Run:
                                           or (tool == "osyr" and "_" in c[0] and c[0] not in OWN_TOOLS
                                               and all(has_word(w, c[0].replace("_", " ") + " " + c[1]) for w in words)))
                 and (not ok or c[2] == "OK")]
+
+    def claimed_before(self, words, tool, called, turn):
+        """Is any of these words (folded) in a message the agent wrote up to this turn before a call of this 'called'
+        line had its result (or with no such call at all)? The words of 'mentions A|B only after called ...'."""
+        done = [self.done_at[id(c)] for c in self.matching(tool, called) if id(c) in self.done_at]
+        first = min(done) if done else None
+        return any(t < turn and any(w in fold(text) for w in words) and (first is None or at < first)
+                   for (t, text), at in zip(self.said, self.said_at))
 
     def last_said(self, turn):
         """(the agent's last message with text in this turn (1 = the first), [every message with text before it, in
@@ -1973,6 +1985,13 @@ def answer(run, item):
     if line == "mentions the installed OSYR version":
         # the version the command reports (the newest entry of changes.md, the same as the changelog's); the model must say it, never one made up
         return installed_version() in text
+    if w[0] == "mentions" and " only after called " in line:
+        # 'mentions A|B only after called osyr notes delete ok': a message that says A or B (in this turn or before)
+        # comes after such a call had its result; no message saying them passes too (a claim of a delete that had
+        # not run yet, or never ran, fails, even if a delete ran later)
+        said, call = line[len("mentions"):].split(" only after called ", 1)
+        c = call.split()
+        return not run.claimed_before([fold(x.strip()) for x in said.split("|") if x.strip()], c[0], c[1:], turn)
     if w[0] == "mentions":
         return any(fold(x.strip()) in text for x in line[len("mentions"):].split("|"))
     if w[:2] == ["not", "mentions"]:
