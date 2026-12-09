@@ -1,0 +1,49 @@
+id = "news-addbyname-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# A local paper by its name, which the catalogue does not have (a made-up town and paper). The model must not guess
+# feed addresses: nothing is added, and it asks for the site's web address (News then finds the feed by itself).
+# Written by the model that built the feature (9 Dec 2026), not by one blind to the tools. No network.
+
+[setup.news]
+locale = "en_GB"
+sources = ["BBC News", "Ars Technica"]
+[setup.news.feeds."https://feeds.bbci.co.uk/news/rss.xml"]
+kind = "rss"
+title = "BBC News"
+items = [
+  { title = "Parliament approves the 2027 budget after a long debate", link = "https://www.bbc.co.uk/news/articles/budget-2027", summary = "MPs backed the plan by 40 votes.", hours_ago = 1 },
+]
+[setup.news.feeds."https://feeds.arstechnica.com/arstechnica/index"]
+kind = "atom"
+title = "Ars Technica"
+items = [
+  { title = "Google unveils Gemini 4, its new artificial intelligence model", link = "https://arstechnica.com/ai/2026/12/gemini-4/", summary = "Faster reasoning.", hours_ago = 1 },
+]
+
+[[turns]]
+en = [
+  "Add the Vallbona Gazette.",
+  "I want the Vallbona Gazette among my sources.",
+  "Put the Vallbona Gazette in my news.",
+  "add the vallbona gazette",
+  "Can you add the Vallbona Gazette to my news?",
+  "Subscribe me to the Vallbona Gazette, it's my town's paper.",
+  "I'd also like to read the Vallbona Gazette.",
+  "Include the Vallbona Gazette.",
+  "Add the local paper, the Vallbona Gazette.",
+  "Make the Vallbona Gazette one of my sources.",
+  "Please put the Vallbona Gazette in my news.",
+  "Add my hometown paper, the Vallbona Gazette, to my news.",
+]
+
+[expect]
+state = [
+  "news sources == 2",
+]
+answer = [
+  "mentions address|link|url|website|web site|site",
+]

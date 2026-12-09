@@ -651,9 +651,9 @@ def start_news(spec):
     never uses the network), the system's locale (NEWS_LOCALE, for the first proposal), and what the person chose
     before, written as News keeps it: `sources` (catalogue names), `sections` (topic keys), `daily` ("07:30"),
     `alerts` (words). `feeds` = {feed address: {kind: rss|atom|rdf, title, items: [{title, link, summary,
-    hours_ago}]}}. No sources: a first use."""
+    hours_ago}]}}, `pages` = {page address: html}. No sources: a first use."""
     fake = news_fake()
-    srv = fake.from_spec(spec.get("feeds") or {}, now=time.time()).start()
+    srv = fake.from_spec(spec.get("feeds") or {}, now=time.time(), pages=spec.get("pages")).start()
     NEWS_SERVERS.append(srv)
     os.environ["NEWS_TEST_SERVER"] = srv.url
     os.environ["NEWS_LOCALE"] = spec.get("locale", "en_US")

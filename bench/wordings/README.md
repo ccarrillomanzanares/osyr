@@ -162,6 +162,10 @@ to measure for each model, not something to assume.
   fetched`. `tests/bench_cases.py` checks that the right action passes every family's state and a wrong one fails it.
   Written by the model that built News (not one blind to its tools): read the first measurement's failures with that
   in mind.
+  **Discovery** (9 Dec 2026, a real failure: a local paper not in the catalogue, the model guessed feed addresses for
+  25 minutes): `news-addbyname` (a made-up local paper by name: nothing is added and the model asks for the site's
+  address) and `news-addsite` (the site's address: the front page names its feed, `setup.news.pages` = {page address:
+  html}, and News adds it under the feed's own title). Made-up names and `.example` addresses.
 - **Weather and Maps** (8 Dec 2026, Carlos's request): eleven requests, `weather-<request>-<es|en>.toml` and
   `maps-<request>-<es|en>.toml`: will it rain tomorrow (`rain`), the week in a place named (`week`), the temperature now
   (`now`), the home place by name (`sethome`), the weather line in the news (`morning`), no home place so the assistant
