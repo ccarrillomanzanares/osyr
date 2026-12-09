@@ -623,6 +623,22 @@ def monitor(path, cmd):
     m.close()
 
 
+QEMU_KEYS = {"\n": "ret", " ": "spc", "-": "minus", "_": "shift-minus", ".": "dot", ",": "comma", "/": "slash",
+             "=": "equal", "+": "shift-equal", ";": "semicolon", ":": "shift-semicolon", "'": "apostrophe",
+             '"': "shift-apostrophe", "!": "shift-1", "@": "shift-2", "#": "shift-3", "$": "shift-4",
+             "%": "shift-5", "^": "shift-6", "&": "shift-7", "*": "shift-8", "(": "shift-9", ")": "shift-0",
+             "?": "shift-slash", "\t": "tab"}
+
+
+def qemu_key(ch):
+    """The QEMU monitor's name of the key (US layout) that types ch."""
+    if ch in QEMU_KEYS:
+        return QEMU_KEYS[ch]
+    if ch.isascii() and ch.isalnum():
+        return f"shift-{ch.lower()}" if ch.isupper() else ch
+    raise ValueError(f"no key for {ch!r}")
+
+
 def sendkeys(path, text):
     """Types text on the VM's keyboard (tty1) through the QEMU monitor; a newline is Enter."""
     m = socket.socket(socket.AF_UNIX)
@@ -630,8 +646,7 @@ def sendkeys(path, text):
     time.sleep(0.5)
     m.recv(4096)
     for ch in text:
-        key = "ret" if ch == "\n" else ch
-        m.send(f"sendkey {key}\n".encode())
+        m.send(f"sendkey {qemu_key(ch)}\n".encode())
         time.sleep(0.15)
     time.sleep(1)
     m.close()
@@ -1217,9 +1232,13 @@ def update_image_test(tmp, disk):
             sendkeys(f"{tmp}/upd-a-monitor.sock", "osyr\n")
             time.sleep(3)
             sendkeys(f"{tmp}/upd-a-monitor.sock", password + "\n")
-            serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
-                          "systemctl is-active osyr-boot-ok; pgrep -x sway", 660)
-            open(f"{RESULTS}/update-image-tty1-{n[0]}.txt", "w").write(s.text())
+            out = serial_run(s, "for i in $(seq 120); do systemctl is-active -q osyr-boot-ok || break; sleep 5; done; "
+                                "systemctl is-active osyr-boot-ok; pgrep -x sway >/dev/null && echo SWAY-UP; "
+                                "tail -5 /home/.osyr-update.log", 660)
+            open(f"{RESULTS}/update-image-tty1-{n[0]}.txt", "w").write(out)
+            # the trial saw the login at tty1 (not the serial one) and then kept the version
+            report(f"update-image-tty1-login-{n[0]}", "SWAY-UP" in out and '"event": "login"' in out
+                   and re.search(r'"command": "update image confirm", "event": "ok"', out) is not None, out[-500:])
 
         def reboot(password="osyr2"):
             n[0] += 1
@@ -1234,7 +1253,9 @@ def update_image_test(tmp, disk):
             return
         # 9 Dec 2026: a disk without encryption asks the password at tty1, and the trial must wait for it
         # (the serial login above does not count: it starts no desktop). Then the person logs in at tty1.
-        time.sleep(60)
+        # More than 6 minutes, as on the laptop on 9 Dec (362 s): the old check had given up by then.
+        # This costs about 6 minutes of the test; the shorter wait of the file-by-file update below does not.
+        time.sleep(380)
         out = serial_run(s, f"{sudo} mount /dev/vda1 /mnt; head -3 /mnt/osyr/grub/grubenv; {sudo} umount /mnt; "
                             "systemctl is-active osyr-boot-ok", 120)
         report("update-image-waits-login", re.search(r"^slot=a$", out, re.M) is not None
@@ -1346,6 +1367,20 @@ def update_image_test(tmp, disk):
         report("update-image-fallback", ok and re.search(rf"^{part[cur]}$", out, re.M) is not None
                and re.search(rf"^slot={cur}$", out, re.M) is not None and re.search(r"^try=$", out, re.M) is not None,
                out[-300:])
+        if not ok:
+            return
+        # It is said: the version that did not start is recorded as not kept, logged, and the notice and
+        # the status say so; 'keep' refuses, because that slot has no kernel to start
+        time.sleep(20)  # osyr-boot-ok on the previous version
+        out = serial_run(s, f"cat /home/.osyr-image-trial; echo; grep -c '\"event\": \"fallback\"' "
+                            f"/home/.osyr-update.log; osyr update image status; osyr update image notice; "
+                            f"{sudo} osyr update image keep; echo KEEP-RC=$?", 180)
+        open(f"{RESULTS}/update-image-not-kept.txt", "w").write(out)
+        report("update-image-not-kept-told", '"state": "unkept"' in out and "did not start" in out
+               and re.search(r"^[1-9]$", out, re.M) is not None
+               and out.count("The new OSYR version was not kept") >= 2, out[-600:])
+        report("update-image-keep-no-kernel", "no longer on this computer" in out
+               and re.search(r"KEEP-RC=[1-9]", out) is not None, out[-300:])
     finally:
         if q and q.poll() is None:
             q.kill()

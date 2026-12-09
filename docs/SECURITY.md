@@ -248,10 +248,11 @@ SSH is off by default; when turned on it takes keys only, and never root.
 - An image update takes a manifest signed by the same list, and every file installed is compared with the signed
   hashes.
 - The system has two copies (A/B). A new one is started once; it is kept only if, once the person logs in at tty1,
-  the desktop starts and the model does not fail within 5 minutes (the wait for the login has no limit: a disk without
+  the desktop starts and the model works within 5 minutes and both keep working for 45 s (the wait for the login has no limit: a disk without
   encryption asks the password there). Otherwise, or if the computer restarts first, the next start goes back to the
   previous one, and the desktop says so; `sudo osyr update image keep` (`/update keep`) starts the new one on trial
-  again. A system whose desktop does not start after the login is never kept by itself.
+  again; so does a rollback towards it. A system whose desktop does not start, or dies, after the login is never kept
+  by itself, and nothing done while the check waits is undone by it.
 - The daily check only tells the person; it never installs.
 - The signed manifest of an image carries the date it is good until (90 days from publishing): after it the
   laptop refuses it and says the server is out of date, so an old signed version cannot be shown for ever. The

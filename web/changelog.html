@@ -57,6 +57,17 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.49.0 — 2026-12-09</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>A new version that was not kept is now announced on the desktop, saying why, and <code>/update keep</code> (or <code>sudo osyr update image keep</code>) keeps it: at once if it is the one running, or by starting it again on trial at the next restart.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>A new version installed with <code>/update</code> was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and the desktop must keep running for a while before the new version is kept.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.48.0 — 2026-12-09</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
@@ -68,8 +79,7 @@ li.sub:before{content:"– ";color:var(--dim)}
 <li>Help: a new "Copy and paste" section (Ctrl+Shift+C and Ctrl+Shift+V in the chat and terminals, Ctrl+C and Ctrl+V in windows, the middle click, Super+V).</li>
 <li><code>osyr audio voice echo auto</code> is the new default: the first <code>/talk</code> measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. <code>echo on</code> and <code>echo off</code> are kept and win over it.</li></ul>
 <h3>fixes</h3>
-<ul><li>A new version installed with <code>/update</code> was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and a version that was not kept is announced on the desktop; <code>/update keep</code> (or <code>sudo osyr update image keep</code>) tries it again.</li>
-<li>The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.</li>
+<ul><li>The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.</li>
 <li>A call that came in while voice conversation was starting, or coming back after an earlier call, was missed: conversation now pauses for it.</li>
 <li>Help, the README and the documentation reviewed against the system as it is.</li></ul>
 <h3>known limits</h3>

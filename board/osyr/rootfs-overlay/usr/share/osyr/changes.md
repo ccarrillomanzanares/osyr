@@ -1,6 +1,12 @@
 # OSYR: what each version brought
 
 
+## v0.49.0 — 2026-12-09
+### changes
+- A new version that was not kept is now announced on the desktop, saying why, and `/update keep` (or `sudo osyr update image keep`) keeps it: at once if it is the one running, or by starting it again on trial at the next restart.
+### fixes
+- A new version installed with `/update` was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and the desktop must keep running for a while before the new version is kept.
+
 ## v0.48.0 — 2026-12-09
 ### changes
 - Breaking (in 0.x): the old `osyr web` command is removed, together with its WebDriver. There is one browser now, the Falken one: ask the assistant, or use `osyr browser open`, `osyr browser read` and `osyr browser tabs` in a terminal.
@@ -11,7 +17,6 @@
 - Help: a new "Copy and paste" section (Ctrl+Shift+C and Ctrl+Shift+V in the chat and terminals, Ctrl+C and Ctrl+V in windows, the middle click, Super+V).
 - `osyr audio voice echo auto` is the new default: the first `/talk` measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. `echo on` and `echo off` are kept and win over it.
 ### fixes
-- A new version installed with `/update` was not kept when you typed your password more than 5 minutes after it started (installed without encryption): the computer went back to the previous version at the next restart without saying so. The 5 minutes now start when you log in, and a version that was not kept is announced on the desktop; `/update keep` (or `sudo osyr update image keep`) tries it again.
 - The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.
 - A call that came in while voice conversation was starting, or coming back after an earlier call, was missed: conversation now pauses for it.
 - Help, the README and the documentation reviewed against the system as it is.
@@ -96,18 +101,3 @@
 - In a long conversation on a computer with a small model, forgetting older messages to make room could stop the turn with an error.
 - A request that opened several applications at once could be too big for a small model and end in an error; it now makes room by itself.
 - After voice conversation was turned off, its microphone program could keep running and stop every later recording from hearing anything.
-
-## v0.43.0 — 2026-12-07
-### new
-- Mail: `/mail account` in the chat opens the window where you set up your mail account (also `osyr mail account` in a terminal). The window stays open so you can read how it went. Asked to "connect my mail", the assistant points you there instead of opening a webmail page.
-- Every tool, application and key leaves a short trace of what it did and where it failed (never your words, passwords, mail, pages or files), and the problem report carries it, so a report says where something broke. Failures that used to pass silently are now told on screen.
-- The problem report has a voice part: the voice models, the microphone, and each step of the last conversations by voice.
-### changes
-- When Gmail, iCloud or Yahoo refuse the password, the mail window says plainly that they need an app password and where to make one; the spaces of a Gmail app password don't matter.
-- Voice conversation listens to a real microphone even when the system's default input is something else, works with quieter built-in microphones, and says so on screen when the microphone gives no sound, speech recognition does not start or the voice cannot speak.
-### fixes
-- Voice conversation could show `● TALK` and hear nothing, because it listened to the speakers' output instead of the microphone.
-- The apps part of the problem report was lost on a computer with the browser open.
-- The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.
-### security
-- A code update (`osyr update code`) now also brings the new list of keys that sign versions when a version changes it, as image updates already did, so withdrawing a stolen key reaches every computer. A copy of the old list is kept.

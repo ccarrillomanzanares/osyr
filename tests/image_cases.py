@@ -33,6 +33,8 @@ TMP = tempfile.mkdtemp(prefix="osyr-image-")
 os.environ.update(OSYR_UPDATE_ROOT=TMP, OSYR_UPDATE_STATE=TMP, OSYR_UPDATE_SRC=os.path.join(TMP, "src"))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
 from osyr import image  # noqa: E402
+image.TRIAL = os.path.join(TMP, "osyr-image-trial")  # never the machine's own
+image.LOCK = os.path.join(TMP, "osyr-update.lock")
 
 SRC = os.environ["OSYR_UPDATE_SRC"]
 image.code.fetch = lambda: None
@@ -602,6 +604,8 @@ def log_cases(check, types):
     image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
     image.IDLE = os.path.join(TMP, "run", "no-idle")
     image.slots.part = lambda sig, n: "/dev/fake2"
+    # a version not kept earlier in slot B: once apply starts writing B, 'keep' must not arm it
+    image.write_trial({"slot": "b", "image": "e" * 40, "state": "unkept", "problem": "x"})
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             r = image.code.logged("update image apply", image.image_apply)(
@@ -610,6 +614,8 @@ def log_cases(check, types):
         for n, f in keep.items():
             setattr(image, n, f)
         image.slots.part = keep_part
+    check("apply-forgets-unkept-trial-first", r.code == "UPDATE_IMAGE_FAILED" and image.read_trial() is None,
+          image.read_trial())
     lines = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
     fb = [x for x in lines if x["event"] == "fallback"]
     fl = [x for x in lines if x["event"] == "fail"]
@@ -640,8 +646,9 @@ def trial_cases(check, types):
     """The trial start of a new version (9 Dec 2026, v0.47 on the HP laptop: installed without encryption,
     the person typed the password at tty1 at 362 s, the 5 minutes counted from the boot had run out and a
     version that worked was not kept, without a word). The clock starts at the login; a desktop that does
-    not start after the login is still not kept; a version not kept is said on the desktop, with how to
-    keep it, and goes to the update log."""
+    not start, or dies, after the login is still not kept; a version not kept (for any reason, a kernel
+    that does not load included) is said on the desktop, with how to keep it, and goes to the update log;
+    nobody's choice made while the trial waits is undone."""
     from osyr import notify
     base = os.path.join(TMP, "trial")
     log = os.path.join(base, "update.log")
@@ -650,7 +657,7 @@ def trial_cases(check, types):
     grubenv = os.path.join(base, "esp", "osyr", "grub", "grubenv")
     info = os.path.join(base, "install.conf")
     saved = {n: getattr(image, n) for n in ("need_root", "state", "esp_dir", "installed_image", "healthy",
-                                            "TRIAL", "WORK", "migrate", "set_boot", "run", "mark_reboot")}
+                                            "WORK", "migrate", "set_boot", "run", "mark_reboot")}
     saved_slots = (image.slots.INSTALL_INFO, image.slots.part, image.slots.running)
     saved_notify = (notify.send_to_user, notify.send)
     saved_log = image.code.UPDATE_LOG
@@ -670,24 +677,38 @@ def trial_cases(check, types):
     check("trial-login-tty1", image.logged_in(sess))
     check("trial-login-none", not image.logged_in(os.path.join(base, "nothing")))
 
-    def fake(login_at, sway_at):
-        """healthy() on a pretend clock: the person logs in at login_at s, sway runs from sway_at s (None: never)."""
+    # the model: failed, or restarting after a failure, is not working
+    check("trial-model-running", image.model_ok("ActiveState=active\nSubState=running\nNRestarts=0\n"))
+    check("trial-model-auto-restart", not image.model_ok("ActiveState=activating\nSubState=auto-restart\nNRestarts=1\n"))
+    check("trial-model-restarted", not image.model_ok("ActiveState=active\nSubState=running\nNRestarts=2\n"))
+    check("trial-model-failed", not image.model_ok("ActiveState=failed\nSubState=failed\nNRestarts=0\n"))
+
+    def fake(login_at, sway_from, sway_until=None):
+        """healthy() on a pretend clock: the person logs in at login_at s; sway answers from sway_from s
+        (None: never) until sway_until s (None: for good)."""
         now = [0.0]
 
         def sleep(s):
             now[0] += s
+
+        def sway():
+            return sway_from is not None and now[0] >= sway_from and (sway_until is None or now[0] < sway_until)
         return lambda wait, on_login=None: healthy(
-            wait, login=lambda: now[0] >= login_at,
-            check=lambda: (sway_at is not None and now[0] >= sway_at, True),
+            wait, login=lambda: now[0] >= login_at, check=lambda: (sway(), True),
             clock=lambda: now[0], sleep=sleep, on_login=on_login), now
 
     h, now = fake(362, 370)
-    check("trial-login-after-6-min-healthy", h(image.HEALTH_WAIT) is None and 362 <= now[0] < 380, now)
+    check("trial-login-after-6-min-healthy", h(image.HEALTH_WAIT) is None
+          and 370 + image.STABLE <= now[0] < 380 + image.STABLE, now)
     h, now = fake(3 * 3600, 3 * 3600 + 20)
     check("trial-login-after-hours-healthy", h(image.HEALTH_WAIT) is None, now)
     h, now = fake(362, None)
     check("trial-no-desktop-after-login", h(image.HEALTH_WAIT) == "the desktop did not start"
           and now[0] >= 362 + image.HEALTH_WAIT, now)
+    h, now = fake(10, 20, 35)
+    check("trial-desktop-dies-not-kept", h(image.HEALTH_WAIT) == "the desktop did not start", now)
+    h, now = fake(10, 290)
+    check("trial-desktop-late-but-stable-kept", h(image.HEALTH_WAIT) is None, now)
 
     def boot(slot, env_slot, env_try=""):
         image.state = lambda: ("sig", slot, image.slots.other(slot))
@@ -696,21 +717,41 @@ def trial_cases(check, types):
 
     def lines():
         return [json.loads(x) for x in open(log)] if os.path.exists(log) else []
+
+    def root_of(name, commit, kernel=True):
+        r = os.path.join(base, "work", name)
+        shutil.rmtree(r, ignore_errors=True)
+        if kernel:
+            write(r, "boot/bzImage")
+        write(r, "etc/osyr/build-info", f"COMMIT={commit}\n".encode())
+        return r
+    C = "c" * 40
     try:
         image.need_root = lambda action: None
         image.esp_dir = lambda sig, mounts: os.path.join(base, "esp")
-        image.installed_image = lambda: "c" * 40
-        image.TRIAL = os.path.join(base, "home", ".osyr-image-trial")
-        os.makedirs(os.path.dirname(image.TRIAL), exist_ok=True)
+        image.installed_image = lambda: C
         image.code.UPDATE_LOG = log
         image.slots.INSTALL_INFO = info
+        image.WORK = os.path.join(base, "work")
+        image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
+        image.slots.part = lambda sig, n: f"/dev/fake{n}"
+        moved, booted = [], []
+        image.migrate = lambda src, dst, slot, b, fresh=True: moved.append((dst, slot, fresh))
+
+        def set_boot(sig, esp, slot, try_=""):
+            booted.append((slot, try_))
+            image.slots.write_grubenv(grubenv, slot, try_)
+        image.set_boot = set_boot
+        image.mark_reboot = lambda: None
         notify.send_to_user = lambda title, body="", **kw: sent.append((title, body)) or False
         notify.send = lambda title, body="", **kw: shown.append((title, body)) or True
         os.environ["XDG_STATE_HOME"] = os.path.join(base, "state")
         confirm = image.code.logged("update image confirm", image.image_confirm)
+        quiet = contextlib.redirect_stdout(io.StringIO())
 
         # 1. logs in after 6 minutes: kept
         open(info, "w").write("DISK_ID=0xsig\nSLOT=a\n")
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})  # as apply leaves it
         boot("b", "a")
         image.healthy = fake(362, 370)[0]
         r = confirm(types.SimpleNamespace())
@@ -744,8 +785,8 @@ def trial_cases(check, types):
         fb = [x for x in lines() if x["event"] == "fallback"]
         check("trial-back-logged-once", r.ok and r2.ok and len(fb) == 1 and fb[0]["unkept"] == "b"
               and fb[0]["problem"] == "the desktop did not start", lines())
-        n1 = image.image_notice(types.SimpleNamespace())
-        n2 = image.image_notice(types.SimpleNamespace())
+        n1 = image.image_notice(types.SimpleNamespace(), sleep=lambda s: None)
+        n2 = image.image_notice(types.SimpleNamespace(), sleep=lambda s: None)
         check("trial-back-shown-once", n1.code == "UPDATE_IMAGE_NOT_KEPT" and len(shown) == 1
               and "went back to the version you had" in shown[0][1] and "/update keep" in shown[0][1]
               and n2.code == "OK", (n1.code, n2.code, shown))
@@ -753,50 +794,91 @@ def trial_cases(check, types):
         check("trial-back-in-status", st.data.get("not_kept") and "update image keep" in st.text, st.text)
 
         # 4. keep, from the previous version: the new one starts again on trial, with the current state
-        keep_root = os.path.join(base, "work", "keep")
-        write(keep_root, "boot/bzImage")
-        write(keep_root, "etc/osyr/build-info", b"COMMIT=" + b"c" * 40 + b"\n")
-        image.WORK = os.path.join(base, "work")
-        image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
-        image.slots.part = lambda sig, n: f"/dev/fake{n}"
-        moved, booted = [], []
-        image.migrate = lambda src, dst, slot, b, fresh=True: moved.append((dst, slot, fresh))
-        image.set_boot = lambda sig, esp, slot, try_="": booted.append((slot, try_))
-        image.mark_reboot = lambda: None
-        with contextlib.redirect_stdout(io.StringIO()):
+        keep_root = root_of("keep", C)
+        with quiet:
             r = image.code.logged("update image keep", image.image_keep)(types.SimpleNamespace())
-        check("trial-keep-from-previous", r.ok and r.data.get("trial") and booted == [("a", "b")]
-              and moved == [(keep_root, "b", False)] and not os.path.exists(image.TRIAL), (r.code, r.text, booted))
+        t = image.read_trial()
+        check("trial-keep-from-previous", r.ok and r.data.get("trial") and booted[-1] == ("a", "b")
+              and moved[-1] == (keep_root, "b", False) and t and t["state"] == "pending" and t["slot"] == "b",
+              (r.code, r.text, booted, t))
         check("trial-keep-logged", [x["event"] for x in lines()][-1] == "retry", lines())
+
+        # 5. ...and that start never reaches confirm (no kernel, a panic): the previous one says so
+        open(log, "w").close()
+        boot("a", "a")  # GRUB used try= and came back to A
+        r = confirm(types.SimpleNamespace())
+        t = image.read_trial()
+        n = image.image_notice(types.SimpleNamespace(), sleep=lambda s: None)
+        check("trial-no-start-told", r.ok and t and t["state"] == "unkept" and t["problem"] == image.NO_START
+              and n.code == "UPDATE_IMAGE_NOT_KEPT" and image.NO_START in shown[-1][1], (t, n.code))
+        check("trial-no-start-logged", [x["event"] for x in lines()] == ["fallback"], lines())
+
+        # 6. after an apply not yet restarted (try= set) nothing is said: the trial is still to come
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})
+        boot("a", "a", "b")
+        r = confirm(types.SimpleNamespace())
+        n = image.image_notice(types.SimpleNamespace(), wait=10, sleep=lambda s: None)
+        check("trial-pending-silent", r.ok and image.read_trial()["state"] == "pending" and n.code == "OK",
+              (image.read_trial(), n.code))
+
+        # 7. a restart before anyone logged in: said in plain words too
+        image.write_trial({"slot": "b", "image": C, "state": "waiting"})
+        boot("a", "a")
+        confirm(types.SimpleNamespace())
+        image.image_notice(types.SimpleNamespace(), sleep=lambda s: None)
+        check("trial-restart-before-login-told", shown and image.LATE in shown[-1][1], shown)
+
+        # 8. /update undo (rollback) after a fallback: the unkept version is not made the good one
+        #    without its check; it goes back on trial, as keep does
+        before = len(booted)
+        root_of("keep", C)
+        with quiet:
+            r = image.code.logged("update undo", image.image_rollback)(types.SimpleNamespace(confirm=None, json=True))
+        env = image.slots.read_grubenv(grubenv)
+        check("trial-undo-after-fallback-is-trial", r.ok and booted[before:] == [("a", "b")]
+              and env.get("slot") == "a" and env.get("try") == "b", (r.code, booted[before:], env))
+
+        # 9. keep refuses a record without an image, and a slot that holds another one
+        image.write_trial({"slot": "b", "state": "unkept", "problem": "x"})
+        boot("a", "a")
+        r = image.image_keep(types.SimpleNamespace())
+        check("trial-keep-needs-image", r.code == "UPDATE_IMAGE_NOTHING_TO_KEEP", r.code)
+        image.write_trial({"slot": "b", "image": "d" * 40, "state": "unkept", "problem": "x"})
+        with quiet:
+            r = image.image_keep(types.SimpleNamespace())
+        check("trial-keep-other-image-refused", r.code == "UPDATE_IMAGE_NO_NEW" and not image.read_trial(), r.code)
         r = image.image_keep(types.SimpleNamespace())
         check("trial-keep-nothing", r.code == "UPDATE_IMAGE_NOTHING_TO_KEEP", r.code)
 
-        # 5. keep on the trial start that was not kept: it stays at once
+        # 10. keep on the trial start that was not kept: it stays at once
         boot("b", "a")
-        image.write_trial({"slot": "b", "image": "c" * 40, "state": "unkept", "problem": "the AI model failed to start"})
+        image.write_trial({"slot": "b", "image": C, "state": "unkept", "problem": "the AI model failed to start"})
         r = image.image_keep(types.SimpleNamespace())
         env = image.slots.read_grubenv(grubenv)
         check("trial-keep-running", r.ok and env.get("slot") == "b" and "SLOT=b" in open(info).read()
               and not os.path.exists(image.TRIAL), (r.code, env))
 
-        # 6. while it waits for the login the person goes back (rollback): that choice stays
-        boot("b", "a")
+        # 11. while it waits for the login the person goes back (rollback, which leaves grubenv as it
+        #     was: slot=a): not undone, and no notice about it later, whether the wait ends well or not
+        for ends in (None, "the desktop did not start"):
+            boot("b", "a")
+            sent.clear()
+            prev_root = root_of("prev", "a" * 40)
+            token = hashlib.sha256(f"rollback:{'a' * 40}:a".encode()).hexdigest()[:8]
 
-        def chosen(wait, on_login=None):
-            image.slots.write_grubenv(grubenv, "a", "")  # rollback: slot=a, written again
-            image.slots.write_grubenv(grubenv, "b", "")  # or keep: slot=b
-            image.slots.write_grubenv(grubenv, "a", "b")  # an update applied meanwhile: try=b
-            return None
-        image.healthy = chosen
-        r = image.image_confirm(types.SimpleNamespace())
-        env = image.slots.read_grubenv(grubenv)
-        check("trial-choice-while-waiting-stays", r.ok and r.data.get("changed") and env.get("try") == "b", env)
-
-        # 7. the previous version, after a restart before anyone logged in: said in plain words too
-        boot("a", "a")
-        image.write_trial({"slot": "b", "image": "c" * 40, "state": "waiting"})
-        image.image_notice(types.SimpleNamespace())
-        check("trial-restart-before-login-told", shown and image.LATE in shown[-1][1], shown)
+            def rollback_meanwhile(wait, on_login=None, ends=ends):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rr = image.image_rollback(types.SimpleNamespace(confirm=token, json=True))
+                assert rr.ok, rr.text
+                return ends
+            image.healthy = rollback_meanwhile
+            r = image.image_confirm(types.SimpleNamespace())
+            env = image.slots.read_grubenv(grubenv)
+            check(f"trial-rollback-while-waiting-stays-{'ok' if ends is None else 'bad'}",
+                  r.ok and r.data.get("changed") and env.get("slot") == "a" and env.get("try") == ""
+                  and not image.read_trial() and not sent,
+                  (r.code, r.data, env, image.read_trial(), sent, open(info).read()))
+        del prev_root
     finally:
         for n, f in saved.items():
             setattr(image, n, f)
