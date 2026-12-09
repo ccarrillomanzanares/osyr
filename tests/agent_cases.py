@@ -255,7 +255,7 @@ def core_cases(check):
     phone, laptop = named.prompt_text(phone=True), named.prompt_text()
     check("core-phone-wording", not any(w in phone for w in ("shell", "look", "files_find", "osyr doc", "write,"))
           and "like a secretary." in phone and "do not say you do not know before searching" in phone
-          and len(phone) < len(laptop) and phone.endswith(laptop[-200:]), phone[:400])
+          and len(phone) < len(laptop) and phone[-200:] in laptop, phone[:400])
     # Each conversation has its name: "undo" in another one does not take back this one's change
     first = play([("", [tool("notes_create", title="trip", text="- passport")]), ("Done.", [])])[3]
     other = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})

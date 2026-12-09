@@ -200,7 +200,11 @@ def tools():
         first = {t["function"]["name"] for t in chat.tools_now(True, sess)}
         check(f"{form}: only use_ tools at first", {"use_agenda", "use_notes"} <= first
               and not first & {"agenda_add", "notes_show"}, sorted(first))
-        check(f"{form}: the system prompt says so", "use_agenda" in chat.SYSTEM, chat.SYSTEM[-600:])
+        check(f"{form}: the system prompt says so", "use_<application>" in chat.SYSTEM, chat.SYSTEM[-600:])
+        # (an application's note comes with its tools: not in the fixed prompt, in the request once it is open)
+        check(f"{form}: the note waits for its application", "About agenda:" not in chat.SYSTEM
+              and "About agenda:" in chat.system_prompt(True, None, {"agenda"})
+              and "About notes:" not in chat.system_prompt(True, None, {"agenda"}), chat.SYSTEM[-600:])
         check(f"{form}: an application the user names", chat.apps_named("¿Qué tengo en la agenda mañana?") == {"agenda"}
               and chat.apps_named("show my notes") == {"notes"} and not chat.apps_named("dentist on Tuesday"))
         out = json.loads(chat._run_tool({"name": "use_agenda"}, {}, sess))

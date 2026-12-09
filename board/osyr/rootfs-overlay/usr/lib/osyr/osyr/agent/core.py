@@ -180,16 +180,13 @@ def remember_tool(with_apps):
     they ask to note down, which the applications keep."""
     return {"type": "function", "function": {
         "name": "remember",
-        "description": ("Save a fact about the user that they asked you to remember (e.g. 'Recuerda que "
-                        "...', 'Remember that ...'), for future conversations. Never passwords, PINs or keys."
-                        if not with_apps else
-                        "Save a fact about the user for future conversations, only when they ask you to remember "
-                        "it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys. Not when "
-                        "they ask to note, jot or write something down, and not to change a note or a list: "
-                        "those are for the applications' tools."),
+        "description": ("Save a fact about the user for future conversations, only when they ask you to "
+                        "remember it ('Remember that ...', 'Recuerda que ...'). Never passwords, PINs or keys."
+                        + ("" if not with_apps else
+                           " Not to note or write something down, or to change a note or a list: those are the "
+                           "applications'.")),
         "parameters": {"type": "object", "properties": {
-            "text": {"type": "string", "description": "the fact, short and complete, "
-                     "e.g. 'The user's sister is called Ana'"}},
+            "text": {"type": "string", "description": "short and complete, e.g. 'The user's sister is called Ana'"}},
             "required": ["text"]}}}
 
 
@@ -392,15 +389,24 @@ class Agent:
 
     # --- What the model is given ------------------------------------------------------
 
-    def system_prompt(self, local=True, p=None):
+    def system_prompt(self, local=True, p=None, opened=None):
         """The system prompt and, with the local model, what the person asked to remember. It is
         built on every request: what was saved applies from the next message, and it
         is never sent to a remote provider (it is personal data). A remote provider is told which
         model it is (7 Dec: asked "which model are you", the 35B answered "gpt-5.4"); the local
-        prompt stays the same, saved and measured as it is."""
+        prompt stays the same, saved and measured as it is. opened: the applications whose tools
+        the request carries (open_apps): their notes go with them (Applications.notes_for)."""
         told = (f"\nYou are the model {model_said(p)}, through the provider '{p.get('name')}'. Say so if asked "
                 "which model you are.") if p and not p.get("local") and model_said(p) else ""
-        return self.system + told + (memory.prompt_block() if local else "")
+        notes = self.apps.notes_for(opened) if hasattr(self.apps, "notes_for") else ""
+        return self.system + notes + told + (memory.prompt_block() if local else "")
+
+    def opened(self, local=True, sess=None, p=None):
+        """The applications whose own tools this request carries (every one for a provider given all_tools)."""
+        p = p if p is not None else getattr(sess, "provider", None)
+        if not local and self.all_tools(p):
+            return set(self.apps.groups)
+        return set(getattr(sess, "open_apps", None) or ())
 
     def all_tools(self, p):
         """Is this provider given every application's tools from the first request, under "named" and
@@ -439,7 +445,8 @@ class Agent:
     def full_prompt_tokens(self, p):
         """The fixed prompt with every application's tools, in tokens (3 characters each: rather more than
         a server counts, so a borderline server is left with the smaller prompt)."""
-        chars = len(self.system_prompt(False, p)) + len(json.dumps(self.expanded(set(self.apps.groups))))
+        every = set(self.apps.groups)
+        chars = len(self.system_prompt(False, p, every)) + len(json.dumps(self.expanded(every)))
         return int(chars / 3.0)
 
     def expanded(self, opened, compact=False):
@@ -576,7 +583,9 @@ class Agent:
         was sent at its end (sent_stamp), the note about the previous conversation in front of the first
         question and, during a handover, the second model's view."""
         if messages and messages[0]["role"] == "system":
-            messages = [{"role": "system", "content": self.system_prompt(sess.provider["local"], sess.provider)}] + messages[1:]
+            local = sess.provider["local"]
+            messages = [{"role": "system", "content": self.system_prompt(local, sess.provider, self.opened(local, sess)
+                                                                         if getattr(sess, "tools", True) else None)}] + messages[1:]
         messages = [dict(m, content=m["content"] + "\n\n" + m["sent"]) if m.get("role") == "user" and m.get("sent")
                     and isinstance(m.get("content"), str) else m for m in messages]
         messages = self.with_digest(messages, sess.provider)
@@ -744,7 +753,8 @@ class Agent:
         t0 = time.monotonic()
         every = self.all_tools(p)
         key = Speeds.key(p)
-        body = {"messages": [{"role": "system", "content": self.system_prompt(False, p)}, {"role": "user", "content": "."}],
+        body = {"messages": [{"role": "system", "content": self.system_prompt(False, p, self.opened(False, p=p))},
+                             {"role": "user", "content": "."}],
                 "tools": self.tools_now(False, p=p), "max_tokens": 1, "stream": True, "return_progress": True,
                 "stream_options": {"include_usage": True}, "chat_template_kwargs": {"enable_thinking": False}}
         if p.get("model"):
@@ -1350,6 +1360,11 @@ class Agent:
             res = self.run_app_action(name, args, sess)
         elif name in self.apps.tools:
             res = self.run_application(name, args, sess)
+            # (called without its use_ tool: it is open from now on, so its note comes with what it answered)
+            app = self.apps.tools[name][0]
+            if app in self.apps.groups and app not in getattr(sess, "open_apps", {app}):
+                sess.open_apps.add(app)
+                sess.opened_now = getattr(sess, "opened_now", set()) | {app}
         else:
             res = {"ok": False, "code": "UNKNOWN_TOOL", "data": {"name": name}}
         # Under "named" and "choose": an answer whose hint sends the model to another application's capability
