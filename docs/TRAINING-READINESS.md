@@ -42,7 +42,7 @@ At v0.40.0, in `board/osyr/rootfs-overlay/usr/bin/osyr-chat`.
 | Reasoning | Off (`enable_thinking: false`) for the local model and for any provider that is a llama.cpp server; other providers decide |
 | Sampling | The server's defaults, unless `OSYR_TEMPERATURE` and `OSYR_SEED` are set: the benchmark sets temperature 0 and one seed per run |
 
-Read-only commands, which run without asking (`READ_ONLY`): `net status`, `net wifi scan`, `audio status`, `audio voice status`, `ai status`, `ai list`, `ai models`, `ai advise`, `ai usage`, `ai local list`, `ai gpu status`, `ui display list`, `ui screenshot`, `bt status`, `bt scan`, `sys selftest`, `sys thermal`, `remind add`, `remind list`, `remind cancel`, everything under `doc` and `files` (except `files undo`), `disk list`, `memory list`, `memory add`, `memory chats`, `memory chat`, `backup status`, `box status`, `box list`, `box search`, `app list`, `web open`, `web read`, `web go`, `web back`, `web status`, `web close`; and these without a value: `audio volume`, `audio mic`, `audio voice`, `ui brightness`, `ui lock`, `sys power`, `sys sudo`. (`web open` asks when the address was written by the assistant and its site is not one the person typed.)
+Read-only commands, which run without asking (`READ_ONLY`): `net status`, `net firewall`, `net wifi scan`, `audio status`, `audio voice status`, `ai status`, `ai list`, `ai models`, `ai advise`, `ai usage`, `ai local list`, `ai gpu status`, `ui display list`, `ui screenshot`, `screen record stop`, `screen record status`, `bt status`, `bt scan`, `sys selftest`, `sys thermal`, `remind add`, `remind list`, `remind cancel`, everything under `doc` and `files` (except `files undo`), `disk list`, `memory list`, `memory add`, `memory chats`, `memory chat`, `backup status`, `box status`, `box list`, `box search`, `app list`, everything under `a11y`, `camera status`, `print list`, `print queue`, `scan list`, `translate text`, `translate page`, `translate list`, `passwords list`, `passwords status`, `passwords lock`; and these without a value: `audio volume`, `audio mic`, `audio voice`, `ui brightness`, `ui lock`, `sys power`, `sys sudo`. (The old `osyr web` was retired on 9 Dec 2026: the browser is the Falken application, whose `browser open` asks when the address was written by the assistant and its site is not one the person typed.)
 
 ## Commands the CLI has and the agent is not told about
 
@@ -84,7 +84,7 @@ Yes. The verifier of a task, and the agent itself, can check each change:
 | `notes_delete`, `notes_restore` | `notes_list` (a deleted note goes to the trash and `notes_restore` brings it back) |
 | `notes_undo`, `notes_hide` | `notes_get`, `notes_list` (undo); the window is outside the machine (hide) |
 | `clipboard set` | `clipboard get` |
-| `web click`, `web fill` | `web read`, `web status` (the page itself is outside the machine) |
+| `browser_press`, `browser_fill` | `browser_read`, `browser_tabs` (the page itself is outside the machine) |
 | `box install`, `box remove` | `box list` |
 | `app run`, `app stop` | `app list` |
 | `write`, `edit` | `files read`; `files undo` puts the previous version back |
@@ -101,7 +101,7 @@ This decides how many instances can run in parallel in containers.
 | Sound, wifi and network, Bluetooth, displays | **Yes, since 23 Nov** | The doubles of `tests/doubles` (`wpctl`, `pw-dump`, `pw-play`, `busctl`, `iwctl`, `ip`, `swaymsg`), with the machine in one JSON file per scenario |
 | The shell | **Yes** | Inside the disposable session (`sandbox/session`): no network, a read-only system, nothing kept |
 | Disks | **Yes, since 29 Nov**: USB sticks and a second disk are doubles (`tests/doubles/disks.py`); `osyr disk` is the real code, reading the mounts from `OSYR_MOUNTS`, and its eject runs the real helper | `lsblk`, `blkid`, `findmnt`, `mount`, `umount`, `lsusb`, `dmesg` |
-| Browser | Not in the session: it has no network and no display. With a headless browser and pages served locally it could | WebDriver |
+| Browser | Not in the session: it has no network and no display. With pages served locally and the Falken browser's doubles it could | WPE WebKit (the Falken browser) |
 | Looking at the screen | Yes with a fixed image (`look --file`) and a vision server; not in the session today | `grim`, the model |
 | Reminders and scheduled tasks | **Yes, since 29 Nov** (`tests/doubles/timers.py`): what is scheduled is kept, listed and cancelled; nothing ever fires | `systemd-run`, `systemctl` on timers and `--user`, `crontab` |
 | Services, logs, disk usage, `sudo` | **A prototype since 24 Nov**: `sandbox/session --system` (every file of the image can be changed, in memory) and the doubles of `tests/doubles/admin.py` | `systemctl`, `journalctl`, `df`, `du`, `sudo` |

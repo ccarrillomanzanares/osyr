@@ -14,7 +14,7 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 - **Shell with protections**: for what the `osyr` commands do not cover, the assistant runs shell commands. The system, not the model, decides: what only reads runs without asking; what changes something shows the command and asks (yes, always or no); what is destructive is blocked. Design: [docs/SHELL-DESIGN.md](docs/SHELL-DESIGN.md).
 - **Security**: see [Security](#security) below, and [docs/SECURITY.md](docs/SECURITY.md) for every layer and the limits it has by design today.
 - **Installing programs**: `osyr box install <program>` puts them in a Debian container, the box, without touching the system; `osyr app` opens and closes them. See [Installing software](#installing-software-the-box).
-- **Voice**: hold Super+Space and speak (whisper.cpp); a hands-free conversation (Super+Alt+Space); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window.
+- **Voice**: hold Super+Space and speak (whisper.cpp); a hands-free conversation (Super+Alt+Space); natural spoken answers with Piper voices (sherpa-onnx) in seven languages, with a choice of speaker; dictation into any window. On a slow computer the conversation works without the echo canceller and does not listen while it speaks (`osyr audio voice echo auto|on|off`).
 - **Screen and clipboard**: `/look` shows the screen to the model; it can summarise or translate what you copied, or paste an earlier copy.
 - **Optional remote providers** (your own server, OpenAI, Anthropic, Gemini, Ollama Cloud, OpenRouter, any OpenAI-compatible API). Keys are entered on your phone through an encrypted pairing page, never typed on screen.
 - **Desktop**: sway + foot with a WarGames look, PipeWire sound, Bluetooth, several screens, screen lock, notifications.
@@ -24,10 +24,11 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 ## Status
 
-Early test build, **v0.47.0** (9 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
+Early test build, **v0.48.0** (9 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
 
 ### Recent versions
 
+- **v0.48.0**: one browser, the Falken one, also for Super+O (the old `osyr web` is gone); voice conversation on slow computers without echo cancellation, and `osyr audio voice echo auto`.
 - **v0.47.0**: clipboard history, a queue for what you say while the assistant works, files to and from your phone, accessibility keys, the webcam, archives, printing and scanning, Weather, Maps, Videos and Contacts, a password vault, screen recording, SIP calls and translation with no Internet.
 - **v0.46.0**: the microphone adjusts itself (`osyr audio mic`), a choice of voice engine, photo captions in colour.
 - **v0.45.0**: News, Diagrams and photo editing; presentations shown as real slides.

@@ -1,6 +1,19 @@
 # OSYR: what each version brought
 
 
+## v0.48.0 — 2026-12-09
+### changes
+- Breaking (in 0.x): the old `osyr web` command is removed, together with its WebDriver. There is one browser now, the Falken one: ask the assistant, or use `osyr browser open`, `osyr browser read` and `osyr browser tabs` in a terminal.
+- Super+O opens an address or a search in the Falken browser, the same browser the assistant reads and acts on, where you can sign in to Google too.
+- On a slow computer, voice conversation now talks without echo cancellation and does not listen while it speaks. If you had turned echo cancellation on with `osyr audio voice echo on` before this version, it is now automatic: run it again to keep it on.
+- `osyr audio voice echo auto` is the new default: the first `/talk` measures how fast this computer understands and speaks, and turns the echo canceller off when it is slow. `echo on` and `echo off` are kept and win over it.
+### fixes
+- The sound echo canceller (in voice conversation and in calls) worked at a cycle of 5 ms, too short for a slow processor, and lost pieces of sound; it now works at 40 ms, one whole block of its own.
+- A call that came in while voice conversation was starting, or coming back after an earlier call, was missed: conversation now pauses for it.
+- Help, the README and the documentation reviewed against the system as it is.
+### known limits
+- The new echo canceller cycle and the light conversation mode have been measured with the image's sound system on this build server, not yet on a slow laptop or in a real call.
+
 ## v0.47.0 — 2026-12-09
 ### new
 - Clipboard history: OSYR keeps your last 30 text copies. Super+V picks one and puts it back on the clipboard; the assistant can find and paste an earlier copy when you ask. Copies marked as passwords are never kept. `osyr clipboard history pause|clear`.
@@ -94,20 +107,3 @@
 - The chat's log, which goes in problem reports, no longer keeps folders, web addresses or mail addresses that appeared in an error.
 ### security
 - A code update (`osyr update code`) now also brings the new list of keys that sign versions when a version changes it, as image updates already did, so withdrawing a stolen key reaches every computer. A copy of the old list is kept.
-
-## v0.42.0 — 2026-12-07
-### new
-- The Falken browser: a full browser you use as yours (signing in, typing passwords and codes yourself) that the assistant can read and act on when you ask ("what does this page say", "find the prices", "fill in my name"). Writing in a form asks first, showing the site and the whole text, unless you said those words yourself; sending a form, buying or paying always asks. Password, one-time-code and card fields are never read by the assistant.
-- Mail: one account of yours (`osyr mail account`, typed in a terminal). The assistant reads, finds and drafts mail; sending always asks with the whole mail and goes only to people you have written to before. A mail's text is never taken as an order.
-- Documents, Sheets and Slides: letters and reports, spreadsheets with totals and charts, and presentations, kept in LibreOffice's format and exported to PDF, Word, Excel or PowerPoint. Word, Excel and PowerPoint files you receive are read, never changed. Conversions run LibreOffice in a closed box with no network (`osyr box convert --install` once, about 300 MB). "Undo that" takes back each change.
-- Voice conversation: Super+Alt+Space (or `/talk`) starts a hands-free conversation; the assistant answers aloud sentence by sentence with a natural voice, and you can interrupt it by speaking. The microphone listens only while it is on (`● TALK` in the bar) and turns off after five minutes of silence. Your voice never leaves the computer, whatever model you use. What it hears is treated with care: sites and addresses it heard are asked about, and a question that needs a yes is answered by key.
-- Problem reports: an "apps" part that says how each application is working (never what it holds), and screenshots: take one now, or pick which recent ones go (`/report screen` in the chat).
-- `osyr net firewall` shows the firewall's rules in plain words.
-- Programs and games installed in the box that open a window now open it on a workspace of their own and leave the chat free.
-- The status bar shows how full the conversation's context is (`CTX n%`), for the model in use.
-### changes
-- The assistant is given each application's tools once you name it or use it, so it chooses better among many applications.
-- Music, Agenda and Notes understand more ways of asking ("on to the next", "sáltala", "remind me an hour before the dentist", "show me the note").
-### fixes
-- A conversation could end with an error when the assistant tried to look at the screen on a computer that cannot; looking is now offered only where it works, and an error after a tool keeps the conversation.
-- A reminder before an appointment asked for after reading outside content now asks first, with its text.

@@ -459,7 +459,7 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
 - Super+O: type an address or what you want to search, and press Enter. The window has no address bar: use
-  Super+O again, or ask the assistant. A page that cannot open shows a notice.
+  Super+O again, or ask the assistant. A page that cannot open shows a notice. Super+1 goes back to the chat.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone.
 
@@ -477,10 +477,6 @@ hidden from the assistant's commands and from the box.
 
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
 `osyr browser tabs`.
-
-- Super+O: type an address or what you want to search, and press Enter: it opens in this browser, the same as asking the assistant (a failure shows as a notice).
-- Super+1 goes back to the chat. There is no address bar: use Super+O, or ask the assistant.
-- Sites that need DRM (Netflix, Spotify, Disney+) do not play.
 
 ## Passwords
 
@@ -634,7 +630,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr audio status`, `osyr audio test` | sound |
 | `osyr audio mic mute`, `osyr audio mic unmute` | the microphone off (it hears nothing) or on again |
 | `osyr audio mic check`, `osyr audio mic level [auto\|low\|medium\|high\|<0-100>]` | test the microphone while you speak (clipped, too quiet); the sound card's own microphone level |
-| `osyr audio voice` | the assistant's voice: `speaker <n>`, `engine auto\|natural\|fast`, `echo on\|off`, `interrupt on\|off`, `listen fast` or `listen accurate`, `language es` (the language you speak, used when a few short words leave the recognition in doubt; `auto` by default) |
+| `osyr audio voice` | the assistant's voice: `speaker <n>`, `engine auto\|natural\|fast`, `echo auto\|on\|off` (auto: off on a slow computer), `interrupt on\|off`, `listen fast` or `listen accurate`, `language es` (the language you speak, used when a few short words leave the recognition in doubt; `auto` by default) |
 | `osyr bt status`, `osyr bt scan`, `osyr bt connect <name or address>` | Bluetooth: a first pairing asks first (name, address, kind); if two devices fit a name, say which by its address |
 | `osyr print list`, `osyr print file <file> [--copies 2] [--pages 1-3] [--grey] [--duplex]`, `osyr print queue`, `osyr print cancel <job\|all>` | printers found, print a file (asks first, with the printer, pages and sheets of paper), what is waiting, stop a job; `osyr print default <name>` |
 | `osyr scan page [--name <name>] [--format png] [--feeder]`, `osyr scan add <pdf>`, `osyr scan read <file>` | scan into a new file in Documents, one more page into that PDF, read a scanned page's text (the vision model) |
