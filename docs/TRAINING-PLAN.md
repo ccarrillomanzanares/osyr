@@ -1,6 +1,6 @@
 # Training plan: features, benchmark and fine-tuning
 
-12 November 2026 · Carlos Carrillo
+12 November 2026 · ccmai
 
 ## Summary
 
@@ -26,7 +26,7 @@ This document is meant to be read by the agent working on the `osyr` repository 
 | Small model | To be chosen between Qwen3.5-4B and a somewhat larger one, by measuring untrained candidates on the VPS |
 | Level 3 | Given by the fine-tuned 35B: on a server, or locally with 32 GB or more |
 | Machines with 32 GB or more | Only the 35B is loaded; revisited if it turns out slow for simple requests |
-| The second model (13 Nov) | The 35B and an external provider are the same thing: the second model the agent consults when the local one is not enough is a provider added with `osyr ai add` or `/pair`. Carlos's 35B is one such provider, served with `llama-server` (the llama-hardened project). Users can be offered the same: their own VPS or similar with llama-hardened, with the fine-tuned 35B downloaded from ccmai.org |
+| The second model (13 Nov) | The 35B and an external provider are the same thing: the second model the agent consults when the local one is not enough is a provider added with `osyr ai add` or `/pair`. The owner's 35B is one such provider, served with `llama-server` (the llama-hardened project). Users can be offered the same: their own VPS or similar with llama-hardened, with the fine-tuned 35B downloaded from ccmai.org |
 | Handing a task to the second model (13 Nov) | The data leaves the machine, so it asks with the three usual answers: yes, always for that provider, no |
 | Installing software (13 Nov) | With containers (`osyr box`). The official extensions (`osyr ext`) are set aside for now. One default box with Debian stable, created by itself the first time; the user never has to know what a container is. More boxes or other distributions are an advanced option. The programs in the box see the home folder of the user who runs them (any user of the machine, each with their own box, not only `osyr`), except what holds keys and passwords. The box starts empty: what is asked for gets installed |
 | The "then" features (13 Nov) | Programming, music and video and office documents are covered by installing programs in the box. Built apart: only what touches the system (VPN and firewall, camera and microphone, screenshots on request) |
@@ -39,12 +39,12 @@ This document is meant to be read by the agent working on the `osyr` repository 
 | Choosing the small model (29 Nov) | The one that solves more tasks, even if the wait is longer: the fine-tuning does not make a model faster |
 | Graphical applications (13 Nov) | They open in another workspace, as in `ARCHITECTURE.md`; the agent's console stays the main screen and the agent says how to come back |
 | The small model on the minimum profile (14 Nov) | The untrained 4B is too slow on the HP 15s, the reference 16 GB laptop (about 32 s for a simple request), so the Qwen3.5-2B joins the 4B as a candidate and the wait on that laptop is a criterion of the choice. The 0.8B is ruled out: about a third of the provisional tasks ([TRAINING-LOG.md](TRAINING-LOG.md)) |
-| Choosing where the model runs (14 Nov) | The person chooses from a menu, with OSYR's recommendation marked: `osyr ai advise` measures the machine and gives the wait in seconds. Shown at the first start and with `/ai advise`. The choices for machines Carlos does not have (32 GB or more, graphics cards) are built anyway and published as untested on that hardware; failures come in as issues on GitHub |
+| Choosing where the model runs (14 Nov) | The person chooses from a menu, with OSYR's recommendation marked: `osyr ai advise` measures the machine and gives the wait in seconds. Shown at the first start and with `/ai advise`. The choices for machines the owner does not have (32 GB or more, graphics cards) are built anyway and published as untested on that hardware; failures come in as issues on GitHub |
 | The large model on the user's machine (14 Nov) | Offered now with the base Qwen3.6-35B, downloaded from Hugging Face into `/home` (`osyr ai local get large`), for machines with 32 GB or more. It is replaced by the fine-tuned one, served from ccmai.org, when that exists |
 | Publishing (13 Nov) | No intermediate images: the next one is published when all the pending changes are done. Commits are pushed as they are made |
 | Shell | With protections, for both models. The pilot decides whether the small one keeps it |
 | The 35B on the VPS (llama-hardened) | May be queried for tests, without touching its configuration |
-| The models, as they stand (decided by Carlos, 4 Dec 2026) | Local: the Qwen3.5-4B stays. On the VPS: **Qwen4-35B-A3B** serves from 5 Dec 2026 in place of Qwen3.6-35B, which is not used there any more (this one change to llama-hardened was Carlos's order; the row above holds for everything else). Measured that day on the VPS's CPU: 8.5 to 10 tokens per second with 4 threads, with tool calls and OSYR's own prompt. Still open: the large model offered for download to machines with 32 GB or more is the base Qwen3.6-35B (`lib/models.py`), and the image's llama.cpp has not been tried with Qwen4; and which 35B becomes the teacher. |
+| The models, as they stand (decided, 4 Dec 2026) | Local: the Qwen3.5-4B stays. On the VPS: **Qwen4-35B-A3B** serves from 5 Dec 2026 in place of Qwen3.6-35B, which is not used there any more (this one change to llama-hardened was the owner's order; the row above holds for everything else). Measured that day on the VPS's CPU: 8.5 to 10 tokens per second with 4 threads, with tool calls and OSYR's own prompt. Still open: the large model offered for download to machines with 32 GB or more is the base Qwen3.6-35B (`lib/models.py`), and the image's llama.cpp has not been tried with Qwen4; and which 35B becomes the teacher. |
 | Training | Two rounds with real use in between |
 | Local GPU | Built on 14 Nov for AMD and Intel cards through Vulkan (`osyr ai gpu on`), untested on a discrete card; NVIDIA with the proprietary driver stays for later, with no date. It blocks nothing in this plan |
 | Lambda storage (23 Nov) | Not used, at any stage. The credits do not cover it: a persistent filesystem would be charged to the card. Everything stays on the instance's own disk and is copied out before the instance is terminated |
@@ -80,7 +80,7 @@ The table is the state on 12 Nov 2026 (v0.31.0), kept as the starting point. Sin
 | Shell, writing files, installing software (`osyr ext`, `osyr box`), applications and services | Do not exist. They are in the design in `ARCHITECTURE.md` |
 | Tests (`tests/run.py`, `make test`) | System tests. Only a few measure the agent: `agent-reads-with-tool`, `agent-asks-before-change`, `agent-change-applied`, `memory-saved`, `memory-recalled`, `look-sees-screen` |
 | Simulated hardware for tests | Partial: `OSYR_SYSFS` gives a fake `/sys` used by `ui`, `power`, `thermal` and `sys`. `audio`, `net`, `display` and `bt` call real programs |
-| Since then (23 Nov) | Doubles for `audio`, `net`, `display` and `bt` (`tests/doubles`) and a disposable container session with a model gate (`sandbox/`), built ahead for the web sandbox; see `MILESTONE-0.md` (the web sandbox itself was removed on 8 Dec 2026, Carlos's decision; the session and the gate stay for the benchmark) |
+| Since then (23 Nov) | Doubles for `audio`, `net`, `display` and `bt` (`tests/doubles`) and a disposable container session with a model gate (`sandbox/`), built ahead for the web sandbox; see `MILESTONE-0.md` (the web sandbox itself was removed on 8 Dec 2026, the owner's decision; the session and the gate stay for the benchmark) |
 | Real conversations | Saved in `~/.local/share/osyr/chats/*.json`; `osyr-diag` can send them (`SEND_CHATS`) |
 | Benchmark, sandbox and training scripts | Do not exist |
 | 35B server | Runs on the VPS on CPU (the llama-hardened project); its speed is to be measured |
@@ -94,14 +94,14 @@ These rules hold in every session and weigh more than the urge to move forward.
 
 1. **Read before proposing.** At the start: `CLAUDE.md`, `docs/ARCHITECTURE.md` (section "Model and training"), `docs/MILESTONE-0.md` and `docs/TRAINING-LOG.md`. Do not repeat tests or decisions that are already written down.
 2. **One stage at a time.** A stage does not start until the gate of the previous one is met. No phase is accepted without improving on the benchmark.
-3. **No spending without permission.** Before starting a Lambda instance: say which instance, how many hours and what share of the budget it is, and wait for Carlos's go-ahead. Shut the instance down at the end and check that it is off.
-4. **Record spending and results** in `docs/TRAINING-LOG.md`: date, instance, hours, share of the budget spent and benchmark numbers. Amounts of money are given to Carlos in the conversation and are not written in the repository.
+3. **No spending without permission.** Before starting a Lambda instance: say which instance, how many hours and what share of the budget it is, and wait for the owner's go-ahead. Shut the instance down at the end and check that it is off.
+4. **Record spending and results** in `docs/TRAINING-LOG.md`: date, instance, hours, share of the budget spent and benchmark numbers. Amounts of money are given to the owner in the conversation and are not written in the repository.
 5. **Measure, do not assume.** Every claim about the model carries its benchmark number. If something has not been run, say so.
-6. **Everything in English inside the repository.** The conversation with Carlos is in Spanish, one question at a time.
+6. **Everything in English inside the repository.** The conversation with the owner is in Spanish, one question at a time.
 7. **Leave the state written down** when each piece is finished, in the same session: system features in `docs/MILESTONE-0.md`, training in `docs/TRAINING-LOG.md`.
-8. **Carlos's decisions are not taken for him.** The ones in the last section are asked.
+8. **The owner's decisions are not taken for him.** The ones in the last section are asked.
 9. **The 35B on the VPS belongs to another project.** It is queried for tests; its configuration is not touched and its server is not stopped.
-10. **No Lambda storage.** The credits do not cover it and it would be charged to Carlos's card. Never create a persistent filesystem and never start an instance with one attached. Models, data and checkpoints live on the instance's own disk, which is erased when the instance is terminated: copy out what must be kept (to the VPS or to Hugging Face) before shutting down, and download it again on the next instance. When checking that an instance is off, check too that the account has no filesystem.
+10. **No Lambda storage.** The credits do not cover it and it would be charged to the owner's card. Never create a persistent filesystem and never start an instance with one attached. Models, data and checkpoints live on the instance's own disk, which is erased when the instance is terminated: copy out what must be kept (to the VPS or to Hugging Face) before shutting down, and download it again on the next instance. When checking that an instance is off, check too that the account has no filesystem.
 
 ## Stage 0: build what is missing (no spending, November to February)
 
@@ -147,7 +147,7 @@ After the freeze a change is possible, but it forces the baseline to be measured
 
 ## Stage 1: first benchmark tasks and real use (no spending, until March)
 
-Result: 30 to 50 tasks with a final-state verifier, run with a single command, and a list of what Carlos misses when using the system.
+Result: 30 to 50 tasks with a final-state verifier, run with a single command, and a list of what the owner misses when using the system.
 
 1. **Define the task format.** One file per task with: initial state, user request, language, mode (text or voice), level (1, 2 or 3), verifier and expected behaviour (for example, asking for confirmation before changing something). A task is a family: besides the language and voice variants, the same situation is sampled into several variants (file names, values, the wording of the request), so that a score has an interval and the training data is not the same thirty conversations repeated (23 Nov; [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md) describes it).
 2. **Write the runner.** It starts from the native phase of `tests/run.py`. It saves the full trajectory (messages and tool calls) as JSON. The verifier looks at the final state and the trajectory, never at the terminal text. The runner sets the temperature to 0.
@@ -162,7 +162,7 @@ Result: 30 to 50 tasks with a final-state verifier, run with a single command, a
     - Several steps, languages (several of the seven) and voice mode (text with transcription noise).
 4. **Hold out 20 % of the tasks** from day one. They are not used for training or for writing variants, at any stage. Whole families are held out: no variant of a held-out family is ever seen in training.
 5. **Measure untrained** the small model and the 35B on the VPS: first baseline, with a score per category and per level.
-6. **Use OSYR for real** (March): Carlos uses it from USB with the VPS 35B as the agent and notes what is missing. The saved conversations serve as examples of how people talk.
+6. **Use OSYR for real** (March): the owner uses it from USB with the VPS 35B as the agent and notes what is missing. The saved conversations serve as examples of how people talk.
 
 **Gate:** `make bench` (or equivalent) runs every task and gives a score per category and level, with the mean and spread of three runs. The uncertainty of a score comes from the variants, not from repeating a run: at temperature 0 the three runs of a task come out almost the same. The report gives each score with its interval over the families.
 
@@ -170,7 +170,7 @@ Result: 30 to 50 tasks with a final-state verifier, run with a single command, a
 
 Result: the whole plan in miniature, to learn early how far each model gets and what each step really costs.
 
-**First, an infrastructure rehearsal** of about two hours, charged to this stage's share and with the usual go-ahead: start an instance, serve the 35B, run a few tasks from the VPS against it, copy the results out, terminate and check. On-demand capacity is first come, first served and most of the budget is spent in two bursts, so a capacity or setup problem should show here and not in the middle of a measurement. It may be run earlier, once the runner exists, if Carlos decides so.
+**First, an infrastructure rehearsal** of about two hours, charged to this stage's share and with the usual go-ahead: start an instance, serve the 35B, run a few tasks from the VPS against it, copy the results out, terminate and check. On-demand capacity is first come, first served and most of the budget is spent in two bursts, so a capacity or setup problem should show here and not in the middle of a measurement. It may be run earlier, once the runner exists, if the owner decides so.
 
 1. **GPU baseline** of the small model and the 35B. The task environment runs on the VPS and calls the model served on Lambda. Measure how busy the instance is: the share of its time in which the model is generating. Lambda bills by the minute whether or not the model has work, so this number decides how many environments run in parallel and whether a cheaper instance would do.
 2. **Teacher trajectories.** The untrained 35B solves the tasks several times; only those the verifier approves are kept.
@@ -180,9 +180,9 @@ Result: the whole plan in miniature, to learn early how far each model gets and 
 6. **A minimal run of what is left of the first round:** fine-tuning the 35B (phase 4.1), the on-policy distillation (4.3) and the RL (4.4). Minutes each, not to improve anything: to measure memory, speed and that the plumbing works, so that their shares of the budget are set from measurements. This also fixes the instance type of each phase: the 35B is about 70 GB of weights at 16 bits, so on an 80 GB card it only fits quantized, and the 180 GB card costs about twice as much per hour.
 7. **Pilot report:** numbers before and after, real hours and cost, how busy the GPU was, the instance type each phase needs, the level each model reaches and what changes in the budget.
 
-**Gate:** the fine-tuned small model beats its baseline by at least 10 points on the held-out families (mean of three runs), the interval of that difference over the held-out variants leaves zero out, and the exported model works on the 16 GB profile. If it does not improve, work stops and the next step is decided with Carlos before spending more.
+**Gate:** the fine-tuned small model beats its baseline by at least 10 points on the held-out families (mean of three runs), the interval of that difference over the held-out variants leaves zero out, and the exported model works on the 16 GB profile. If it does not improve, work stops and the next step is decided with the owner before spending more.
 
-**First pilot, 5–6 Dec 2026 (steps 1 to 5): the gate is not passed** ([TRAINING-LOG.md](TRAINING-LOG.md)). The fine-tuned 4B gains 17 points on the trained families' unseen variants and nothing on the held-out families (−0.7 points, interval −9 to +8), and loses 8 on Notes, absent from its data. Carlos paused training on 6 Dec: the next attempt when there are about twice as many kinds of task (some 80 families against 42), the applications' included. Steps 6 and 7 wait for it.
+**First pilot, 5–6 Dec 2026 (steps 1 to 5): the gate is not passed** ([TRAINING-LOG.md](TRAINING-LOG.md)). The fine-tuned 4B gains 17 points on the trained families' unseen variants and nothing on the held-out families (−0.7 points, interval −9 to +8), and loses 8 on Notes, absent from its data. The owner paused training on 6 Dec: the next attempt when there are about twice as many kinds of task (some 80 families against 42), the applications' included. Steps 6 and 7 wait for it.
 
 ## Stage 3: full benchmark and sandbox (2 %, May)
 
@@ -211,7 +211,7 @@ At the end: export to GGUF, run the benchmark on the 16 GB profile and publish a
 
 ## Stage 5: real use with the fine-tuned model (no spending, August)
 
-Carlos uses OSYR with the fine-tuned model and notes what is missing and what fails. That gives the list for the second round: new features, weak categories and tasks that were not in the benchmark.
+The owner uses OSYR with the fine-tuned model and notes what is missing and what fails. That gives the list for the second round: new features, weak categories and tasks that were not in the benchmark.
 
 ## Stage 6: second round (33 %, September)
 
@@ -245,13 +245,13 @@ The Lambda credits expire in November 2027. All spending ends in September and O
 
 Confirmed in the Lambda account on 23 Nov 2026: the credits expire around 4 November 2027 (the account showed 346 days left; the hour and the time zone are not known) and they pay for on-demand instances. **Storage is not covered and would be charged to the card**, so it is not used (working rule 10). Lambda's terms also let it withdraw credits at any time, one more reason to keep October as margin and not to leave the important work for the end.
 
-## Carlos's pending decisions
+## The owner's pending decisions
 
 - [x] Choose the small model once the candidates are measured. **The Qwen3.5-4B, 30 Nov 2026**: it solves more tasks than the 2B on every group measured (47.9 % against 12.7 % on the eleven newest families).
 - [x] Approve the shell design: what is blocked, what asks for confirmation and what goes through. Approved on 13 Nov 2026 as built ([SHELL-DESIGN.md](SHELL-DESIGN.md)); it can still be adjusted until the interface is frozen.
 - [ ] Approve the task format and the list of categories before the 30–50 tasks are written. Waits until the features are built (13 Nov): the tasks depend on the interface that is left. **The list of families was approved on 24 Nov 2026** (forty-five, in [BENCH-TASK-FORMAT.md](BENCH-TASK-FORMAT.md)); nine of them are held out, drawn at random by level (24 Nov). The format's other questions (variants per family, judged checks) are still open.
 - [ ] Go-ahead for every Lambda instance start (instance, hours and share of the budget).
-- [ ] After the pilot: whether the small model keeps the shell and whether to go on with it. **6 Dec 2026:** the first pilot did not pass its gate; training is paused until there are about twice as many kinds of task (Carlos). The shell: not decided.
+- [ ] After the pilot: whether the small model keeps the shell and whether to go on with it. **6 Dec 2026:** the first pilot did not pass its gate; training is paused until there are about twice as many kinds of task (the owner). The shell: not decided.
 - [ ] Where the sandbox instances run: VPS, Scaleway or AWS.
 - [ ] Whether to use the Nemotron tokens to generate requests, once the licence is checked.
 - [ ] After the first round: what goes into the second.

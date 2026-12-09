@@ -65,10 +65,10 @@ def helper_cases():
     e = log()[-1]
     check("tool-not-a-word", e["tool"] == "?" and e["code"] == "?", e)
     trace.record("voice stop", "Bad Event!", "OK", 0, f"https://site.example/{PRIVATE}?q=1 to me@{PRIVATE}.org "
-                 f"/home/carlos/{PRIVATE}/minutes.odt ~/{PRIVATE}/x.txt\nsecond line\x1b[31m")
+                 f"/home/marcos/{PRIVATE}/minutes.odt ~/{PRIVATE}/x.txt\nsecond line\x1b[31m")
     e = log()[-1]
     check("event-not-a-word", e["event"] == "?", e)
-    check("detail-no-private", PRIVATE not in json.dumps(e) and "carlos" not in e["detail"], e)
+    check("detail-no-private", PRIVATE not in json.dumps(e) and "marcos" not in e["detail"], e)
     check("detail-basenames", "minutes.odt" in e["detail"] and "x.txt" in e["detail"], e)
     check("detail-one-line", "\n" not in e["detail"] and "\x1b" not in e["detail"], e)
     trace.record("doc", "ok", "OK", 0, "x" * 1000)

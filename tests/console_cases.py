@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The start-up window (usr/lib/osyr/osyr-console): leaving the assistant offers it again instead of
-leaving a bare shell (Carlos, 8 Dec 2026: osyr-session from there started a second desktop)."""
+leaving a bare shell (8 Dec 2026: osyr-session from there started a second desktop)."""
 import os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

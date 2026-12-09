@@ -1,5 +1,5 @@
 #!/bin/sh
-# OSYR — signs a version on Carlos's computer, where the release key is (osyr-release-2026).
+# OSYR — signs a version on the owner's computer, where the release key is (osyr-release-2026).
 # The build server has no key since v0.41.0: it builds the image, writes its manifest
 # unsigned and prints the command to run here (scripts/publish.sh img vX.Y.Z).
 #

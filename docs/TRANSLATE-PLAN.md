@@ -1,6 +1,6 @@
 # Translation with no Internet
 
-8 Dec 2026 · approved by Carlos: translate texts, documents and web pages with no Internet.
+8 Dec 2026 · approved by the owner: translate texts, documents and web pages with no Internet.
 
 ## Summary
 

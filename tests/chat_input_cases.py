@@ -3,7 +3,7 @@
 
 Usage: tests/chat_input_cases.py     prints the cases that fail; exit code 1 if any.
 
-8 Dec 2026, Carlos: the person must always be able to type or speak, also while the assistant reads, thinks or
+8 Dec 2026, the owner: the person must always be able to type or speak, also while the assistant reads, thinks or
 runs tools; what comes then waits and is sent right after the answer (lines of one kind joined), never cancels
 the request (only Ctrl+C or /stop do); /talk off and /stop run at once; the log has counts, never words. And a
 status line that says what is happening and how long is left, cleared when the answer starts.

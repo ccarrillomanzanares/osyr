@@ -1,6 +1,6 @@
 # Passwords: the person's vault (OSYR and Falken)
 
-Approved by Carlos on 8 Dec 2026. Built and in v0.47.0 (branch `passwords`, merged). Code:
+Approved by the owner on 8 Dec 2026. Built and in v0.47.0 (branch `passwords`, merged). Code:
 `osyr/passwords/` (OSYR), `apps/browser/browser_app.py` (Falken, `browser.autofill`), the browser's web extension
 (`package/falken-browser-ext/src/reader.js`, operations `login` and `autofill`).
 
@@ -134,10 +134,10 @@ could open by itself at login, with its key in a file inside the encrypted home 
 - The disk passphrase is typed once at boot. The master password protects the vault even from the running
   session.
 
-Recommendation: keep the master password. If Carlos wants the convenience, the less bad form is an opt-in
+Recommendation: keep the master password. If the owner wants the convenience, the less bad form is an opt-in
 `UNLOCK_AT_LOGIN=yes` that seals the file key to the LUKS-unlocked home with a key held by a root-owned service
 and handed only to `osyr-vault` (checked by its executable path). That depends on the "confining the assistant"
-work in SECURITY.md first. Not built: Carlos's decision.
+work in SECURITY.md first. Not built: the owner's decision.
 
 ## 2. Autofill in the browser
 

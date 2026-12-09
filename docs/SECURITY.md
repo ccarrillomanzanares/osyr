@@ -24,7 +24,7 @@ layer; the section "Limits by design" says what stands behind it and what does n
 4. **The network.** A hostile wifi, another device on the same network.
 5. **Whoever gets into the build server or the repository.** A false signed update would reach every laptop.
 6. **Whoever uploads to OSYR's own servers.** The problem-report receiver. (The try-it page was
-   removed on 8 Dec 2026, Carlos's decision.)
+   removed on 8 Dec 2026, the owner's decision.)
 
 Out of scope: someone who is already administrator of the running system, hardware implants, several people who
 do not trust each other on one laptop, and attacks that only deny service.
@@ -280,7 +280,7 @@ SSH is off by default; when turned on it takes keys only, and never root.
 A system on v0.36.0 takes v0.37.0 with the updater it already has, so these fixes count from the next update on
 (the release note says what to look at first).
 
-Since v0.41.0 releases are signed with a key that is not on the build server: Carlos signs the version's tag
+Since v0.41.0 releases are signed with a key that is not on the build server: the owner signs the version's tag
 and the image's manifest on his own computer (`scripts/sign-release.sh`), after checking the commit (fetched from
 GitHub, not from the server) and the manifest's sha256 that the server printed; the server checks both
 signatures again before it publishes (`scripts/publish.sh img`). Its public half, and that of a spare kept
@@ -288,7 +288,7 @@ offline, are in the repository (`board/osyr/rootfs-overlay/etc/osyr/update-signe
 compare by another way (`ssh-keygen -lf`): `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` (osyr-release-2026) and
 `SHA256:aQXQysc2u4EpgxxOPtzzcxkaeoWnaI0UfRKIORl7KyQ` (the spare). The first key, which was a file on the build server, signed up to
 v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. The server can still try
-to slip a bad image into a version Carlos signs (he signs a hash, not what is inside); a second build that
+to slip a bad image into a version the owner signs (he signs a hash, not what is inside); a second build that
 gives the same hash would close that, and is not done.
 
 ### 7. The encrypted disk and the boot
@@ -317,7 +317,7 @@ setting is read as a number, never run.
 From 9 Dec 2026 (branch `settings`): the key, the idle time, the lid and the lock before sleeping all lock the same
 way (`osyr-idle`), with a picture that says "Locked. Type your password and press Enter." and when it was locked:
 fixed words, the time and the date, never a notification, a name or a window. Super+R works on the locked screen and
-says only that. Turning the automatic lock off needs the administrator password every time (Carlos, 9 Dec 2026, as SECURITY-PLAN
+says only that. Turning the automatic lock off needs the administrator password every time (9 Dec 2026, as SECURITY-PLAN
 3.4 asked): `sudo -k`, then `sudo -v` with the password typed to sudo in the terminal, never to the chat or the model;
 the chat asks first, never with "always". The value itself stays in the person's `idle.conf` (a program running as
 the person could still write it there: the password guards the command, the way the assistant and anyone at the
@@ -509,7 +509,7 @@ clipboard, a picture of the screen (every time the assistant wants to look; the 
 their order) or a whole task is sent, and a saved conversation is given to a remote provider only if it was held
 with one or the person agreed.
 
-The clipboard history (`osyr clipboard`, Super+V, 8 Dec 2026, Carlos's decision) keeps the last 30 text copies. It
+The clipboard history (`osyr clipboard`, Super+V, 8 Dec 2026, the owner's decision) keeps the last 30 text copies. It
 is the person's: the file is 0600 in a 0700 folder under `$XDG_RUNTIME_DIR`, so it is lost at logout, unless the
 person turns on `osyr clipboard history keep on` (then `~/.local/share/osyr`, same permissions). It never keeps what
 a program flags as a password (the `x-kde-passwordManagerHint` type and any type named password, sensitive or
@@ -560,7 +560,7 @@ What the report sends and never sends about the Falken applications and the scre
   or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
   by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
 
-**Screen recording** (8 Dec 2026, approved by Carlos). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording with the microphone and never offers "always" for it. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
+**Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording with the microphone and never offers "always" for it. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
 
 **Weather and Maps** (8 Dec 2026, not yet released) are the applications that send what the person says to public
 services, so what leaves is fixed: Weather sends Open-Meteo's geocoding the name of a place only when the person sets
@@ -647,7 +647,7 @@ sends a photo by itself: sending one is a mail or a message the person asks for,
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no
 view of `/home` and no network beyond its own machine (`scripts/osyr-diag-receiver.service`). The try-it page,
-where visitors ran sessions on the server, was removed on 8 Dec 2026 by Carlos's decision, with its service,
+where visitors ran sessions on the server, was removed on 8 Dec 2026 by the owner's decision, with its service,
 accounts and settings.
 
 From the review of 5 Dec 2026, on the project's server:

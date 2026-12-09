@@ -2280,7 +2280,7 @@ def giving_up(tmp):
             add = ("notes_add", {"note": note, "text": f"- {item}"}, "OK")
             good = judged(v, conv((v["turns"][0]["user"], [add], done)), {"home": {}}, after)
             check(f"{fid}-plain-answer-passes", good["pass"], good["failed"])
-            # a concrete offer of the next step is not a closer (Carlos, 9 Dec 2026)
+            # a concrete offer of the next step is not a closer (9 Dec 2026)
             for tail in {"es": (" ¿Añado también las pilas pequeñas?", " ¿Quieres que la ordene por pasillos?"),
                          "en": (" Shall I add the small ones too?", " Want me to sort it by aisle?")}[lang]:
                 ok_ = judged(v, conv((v["turns"][0]["user"], [add], done + tail)), {"home": {}}, after)

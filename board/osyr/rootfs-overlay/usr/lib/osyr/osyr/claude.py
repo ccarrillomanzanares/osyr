@@ -42,7 +42,7 @@ MAX_TOKENS = 16000  # thinking counts toward it; only what is generated is bille
 # medium up it thinks before almost every reply. "effort" in the provider (ai.json) changes
 # it: low, medium, high, xhigh, max, or "default" to send none (the model's own default).
 EFFORT = "low"
-# Cache lifetime 1 hour (Carlos, 2 Dec 2026): a chat often waits more than 5 minutes between
+# Cache lifetime 1 hour (2 Dec 2026): a chat often waits more than 5 minutes between
 # questions. Writing costs 2x the input price instead of 1.25x; each read refreshes the hour.
 CACHE = {"type": "ephemeral", "ttl": "1h"}
 RETRIES = 3          # 429 (rate limit), 529 (overloaded) and 5xx: tried again this many times

@@ -1,6 +1,6 @@
 # Shell with protections — design proposal
 
-13 November 2026 · **Approved by Carlos the same day and implemented, write tool included (the write tool is off by default); the shell is in the published images.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). The decisions are in the last section. Where the text below says "proposal", read it as the design that was built, with the differences listed under "As built".
+13 November 2026 · **Approved by the owner the same day and implemented, write tool included (the write tool is off by default); the shell is in the published images.** Stage 0 of [TRAINING-PLAN.md](TRAINING-PLAN.md). The decisions are in the last section. Where the text below says "proposal", read it as the design that was built, with the differences listed under "As built".
 
 ## What it is for
 
@@ -290,7 +290,7 @@ Each question has three answers:
 - **In sight.** `/permissions` lists the saved rules and removes them. They live in the user's configuration folder, which the agent can neither read nor write.
 - **For the benchmark.** Tasks start with no saved rules unless the task says otherwise; the answer to each question (yes, always, no) is part of the task file.
 
-## Decisions for Carlos
+## Decisions for the owner
 
 1. **Root password. Decided (13 Nov 2026):** as `sudo` does it. The password is typed in the terminal for administrator commands and remembered for a few minutes (5, `sudo`'s default), only in that chat window; since 4 Dec 2026 this is the value `minutes` of a setting, and the person can choose `task` (until their next message) or `always` (every command): see above. While it is remembered, each administrator command still asks its "yes".
 2. **Reading without asking. Decided (13 Nov 2026):** read-only commands run without a question, as read-only `osyr` commands do today. Files with secrets stay blocked.

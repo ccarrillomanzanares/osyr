@@ -1,11 +1,11 @@
 # Sync between one person's OSYR devices — protocol
 
-The plan and Carlos's decisions: osyr-mobile's `docs/SYNC-PLAN.md`
+The plan and the owner's decisions: osyr-mobile's `docs/SYNC-PLAN.md`
 (github.com/ccarrillomanzanares/osyr-mobile). In short: every device connects out to a small service on the
 person's server; everything is encrypted on the device before it leaves and the server cannot read it; 2 GB per
 person; on a conflict both versions are kept; the mail password is never synced; deletion marks are kept for ever
 (sealed, tiny; the review of 7 Dec 2026: a server that can delete items can make every device delete its data).
-This file is the contract between the pieces. The OSYR side (`osyr sync`, the server in `scripts/sync-server.py`) is merged into main; the timer is off by default and no server is installed for anyone without Carlos's word.
+This file is the contract between the pieces. The OSYR side (`osyr sync`, the server in `scripts/sync-server.py`) is merged into main; the timer is off by default and no server is installed for anyone without the owner's word.
 
 ## 0. Pieces and where they live
 
@@ -265,7 +265,7 @@ The invite code travels in a header, so Apache's access log does not hold it. An
 - **Down**: `GET /v1/changes?since=` the last seen seq; for each item: open it; its `vv` is **older or equal**
   to the known one → ignored (a replay); **newer** → written locally, if the local one was not changed since the
   last sync, else it is a conflict; **concurrent** → conflict.
-- **Conflicts** (Carlos: nothing lost): note or document → the local one stays, the other is written beside it
+- **Conflicts** (the owner: nothing lost): note or document → the local one stays, the other is written beside it
   as `<name> (from <device name>).<ext>`, a new item, and the next turn of the assistant says so; agenda event →
   the later `at` wins (equal: the higher device id), the other goes to the agenda's `.versions`; an edit beats a
   deletion, on either side; an event's `at` is

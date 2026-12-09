@@ -7,7 +7,7 @@ mark) is sent with the next counter of this device in its version vector, with I
 read; if this version already contains it, sent again over it; else merged as below and sent.
 Down: the server's changes since the last seen seq; each item is opened; its vector older or equal to the known
 one: ignored (a replay); newer and the local one unchanged since the last sync: written locally; else a conflict.
-Conflicts (Carlos: nothing lost): note, document, conversation -> the local one stays and the other is written
+Conflicts (the owner: nothing lost): note, document, conversation -> the local one stays and the other is written
 beside it as "<name> (from <device>).<ext>", a new item, and a notice is kept for the assistant's next turn;
 agenda event -> the later `at` wins (equal: the higher device id), the other goes to the Agenda's .versions;
 memory notes -> both kept. An edit always beats a deletion.

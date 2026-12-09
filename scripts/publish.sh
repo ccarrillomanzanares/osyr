@@ -5,7 +5,7 @@
 #                             osyr.img -> osyr.img.xz (+ .sha256): USB, BIOS and UEFI.
 #                             The changelog (web/changelog.html) must have its entry.
 #                             Since v0.41.0 the release key is not on this server: the first run
-#                             writes the manifest unsigned and prints what Carlos runs on his
+#                             writes the manifest unsigned and prints what the owner runs on his
 #                             computer (scripts/sign-release.sh: it signs the tag vX.Y.Z on the
 #                             image's commit and the manifest, and sends both here). The same
 #                             command again, once both are here, checks them and publishes.
@@ -26,13 +26,15 @@
 # Needs sudo (releases/ belongs to root) and VirtualBox for "vbox".
 set -e
 ROOT="$(readlink -f "$(dirname "$0")/..")"
+# no private name in a tracked file (list in local/private-names); a match stops the publish
+"$ROOT/scripts/check-private-names.sh" || exit 1
 IMG="$ROOT/build/output/images/osyr.img"
 INFO="$ROOT/build/output/target/etc/osyr/build-info"
 RELEASES="${OSYR_RELEASES:-/var/www/ccmai.org/osyr/releases}"
 URL="https://ccmai.org/osyr/releases"
 SIGNERS="$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-signers"
 REVOKED="$ROOT/board/osyr/rootfs-overlay/etc/osyr/update-revoked"
-# what Carlos runs on his computer, and the address it reaches this server by
+# what the owner runs on his computer, and the address it reaches this server by
 SIGN_URL="https://raw.githubusercontent.com/ccarrillomanzanares/osyr/main/scripts/sign-release.sh"
 SIGN_HOST="${OSYR_SIGN_HOST:-ccmai@31.220.80.78}"
 
@@ -217,7 +219,7 @@ manifest_build() {
         cat <<EOT
 
 WAITING FOR THE SIGNATURE: nothing is published yet.
-On Carlos's computer (where the key osyr-release-2026 is):
+On the owner's computer (where the key osyr-release-2026 is):
 
     curl -fsSLo sign-release.sh $SIGN_URL
     sh sign-release.sh $VERSION $FULL $sum

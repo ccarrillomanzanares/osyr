@@ -153,7 +153,7 @@ def parsed(tool, *words):
 
 
 def office_cases(check):
-    """The office draws for itself (8 Dec 2026, Carlos's choice): a sheet's chart on a slide, the slides as pictures
+    """The office draws for itself (8 Dec 2026, the owner's choice): a sheet's chart on a slide, the slides as pictures
     and the PDFs of slides and sheets, with no LibreOffice in the box (the converter is one that does not exist), and
     the trace each step leaves (Falken's office.log), with nothing of the person's in it."""
     os.environ["FALKEN_CONVERT"] = json.dumps(["/nonexistent/osyr-box-convert"])

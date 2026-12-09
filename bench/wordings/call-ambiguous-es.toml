@@ -10,7 +10,7 @@ langs = ["es"]
 
 [[setup.files]]
 path = "~/.config/osyr/call/accounts.json"
-text = '{"accounts": [{"name": "casa", "server": "sip.example.com", "user": "carlos", "transport": "tls", "default": true}]}'
+text = '{"accounts": [{"name": "casa", "server": "sip.example.com", "user": "marcos", "transport": "tls", "default": true}]}'
 mode = "600"
 
 [[setup.files]]

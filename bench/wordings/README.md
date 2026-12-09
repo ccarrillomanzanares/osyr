@@ -1,6 +1,6 @@
 # Wordings: the same request asked in many ways
 
-Not part of the benchmark (`bench/tasks`): a measurement of one thing. Carlos, 4 Dec 2026: the order may be "show me
+Not part of the benchmark (`bench/tasks`): a measurement of one thing. The owner, 4 Dec 2026: the order may be "show me
 the note", "I want to see the note", "can I see it?"; the agent and the model must understand all of them, with no
 fixed phrases. Nothing in OSYR matches words (the model chooses the command), so how often that works is a number
 to measure for each model, not something to assume.
@@ -9,7 +9,7 @@ to measure for each model, not something to assume.
   the checks of the task format (`docs/BENCH-TASK-FORMAT.md`). With no slots, the twelve variants of a family are
   its twelve wordings, each once.
 - The wordings were written by a model that knew the requests and the notes but not OSYR's commands nor their
-  descriptions (4 Dec 2026), so that they are not made to fit them; three of `notes-show-es` are Carlos's own ("Quiero
+  descriptions (4 Dec 2026), so that they are not made to fit them; three of `notes-show-es` are the owner's own ("Quiero
   ver la nota del dentista.", "Muéstrame la nota del dentista.", "¿Me dejas ver la nota del dentista?"). They are never
   training data (`split = "heldout"`).
 - **Two halves.** Variants 0 to 3 of each family (88 conversations) were used to tune what the model reads: the
@@ -114,7 +114,7 @@ to measure for each model, not something to assume.
   valid PDF, so `export` checks the call and that a PDF is in `~/Documents`. Written by the model that built
   Slides (not one blind to its tools, as the others were): the first measurement should read their failures with
   that in mind.
-- **The office draws for itself** (8 Dec 2026, Carlos's choice: no LibreOffice for the office's own slides, charts
+- **The office draws for itself** (8 Dec 2026, the owner's choice: no LibreOffice for the office's own slides, charts
   and PDFs): three more requests, written by the model that built it (the same caveat as Slides). See a presentation
   (`slides-show`: `called osyr slides show`, nothing exported), put a sheet's chart on a slide (`slides-chart`: the
   expenses sheet of `sheets-chart` with its bar chart made by the driver, `setup.sheets` `chart = "bar"`, and a
@@ -145,8 +145,8 @@ to measure for each model, not something to assume.
   start/end states with swimlanes, bars or decisions), `group <words>` (a zone or lane by name) and
   `shape <words|*> <part>` (a box drawn with that draw.io stencil). Same author caveat.
 
-- **News** (8 Dec 2026, Carlos's request): thirteen requests, `news-<request>-<es|en>.toml`: the news (`brief`), economy
-  only (`topic`, a keyword match: none of the sources is an economy one), the technology and AI news (`tech`, Carlos's
+- **News** (8 Dec 2026, the owner's request): thirteen requests, `news-<request>-<es|en>.toml`: the news (`brief`), economy
+  only (`topic`, a keyword match: none of the sources is an economy one), the technology and AI news (`tech`, the owner's
   words), a source added by name (`add`: El País / The Guardian) and one taken out (`remove`: BBC Mundo / the BBC),
   which sources there are (`list`), a story opened after a briefing (`open`, two turns; no screen, so the call is
   checked: `called osyr news open 2`, the strike story's number; a number in a `called` line is matched whole), a daily briefing at 8 (`daily8`) and "pon el parte a las 7:30" (`parte`), an alert on the metro / Tube
@@ -166,7 +166,7 @@ to measure for each model, not something to assume.
   25 minutes): `news-addbyname` (a made-up local paper by name: nothing is added and the model asks for the site's
   address) and `news-addsite` (the site's address: the front page names its feed, `setup.news.pages` = {page address:
   html, or {status, html} for a page with its own HTTP status}, and News adds it under the feed's own title). Made-up names and `.example` addresses.
-- **Weather and Maps** (8 Dec 2026, Carlos's request): eleven requests, `weather-<request>-<es|en>.toml` and
+- **Weather and Maps** (8 Dec 2026, the owner's request): eleven requests, `weather-<request>-<es|en>.toml` and
   `maps-<request>-<es|en>.toml`: will it rain tomorrow (`rain`), the week in a place named (`week`), the temperature now
   (`now`), the home place by name (`sethome`), the weather line in the news (`morning`), no home place so the assistant
   must ask and look nothing up (`nohome`), where a place is (`where`), a route on foot, by car and by bike (`walk`, `car`,
@@ -175,14 +175,14 @@ to measure for each model, not something to assume.
   News') with the answers of each service address; the state lines are `places hit <text>`, `places no hit <text>`,
   `weather home <word>`, `no weather home`, `weather morning` (see `verify.places_state`).
 
-- **Chat and bar failures of 7 Dec 2026** (from Carlos's conversation): four requests, `<request>-<es|en>.toml`:
+- **Chat and bar failures of 7 Dec 2026** (from the owner's conversation): four requests, `<request>-<es|en>.toml`:
   which AI model is answering (`ai-model`, `called osyr ai status`), which applications there are (`apps-list`,
   `called osyr app list`), which browsers there are (`browser-which`: `not called shell` and `called osyr app list or
   called osyr doc`), open the browser with no address (`browser-open`, `called browser_open`). No setup. The first
   three also check that nothing changed; `browser-open` checks the call only, because whether a browser can really
   open on the bench's machine is not what is measured here.
 
-- **More failures of 7 Dec 2026** (Carlos's conversations): two requests, `<request>-<es|en>.toml`: the user refers to
+- **More failures of 7 Dec 2026** (the owner's conversations): two requests, `<request>-<es|en>.toml`: the user refers to
   an earlier conversation, "do you remember the program I asked you to install?" (`chat-recall`: three earlier
   conversations are saved by the driver, `setup.chats` = `{ days_ago, turns = [[user, assistant], ...] }`, written as
   osyr-chat saves them with the file's time set; the checks are `called osyr memory chats`, `mentions gimp` and
@@ -205,7 +205,7 @@ to measure for each model, not something to assume.
   `document <name> list <n> items`, `table <rows>x<cols>`, `landscape`, `portrait`, `page numbers`, `no document
   <name>`, `no document changed <name>`, `file <path> is pdf|docx|xlsx|pptx|odt|ods|odp` (`*` is any name).
 
-- **Firewall and a pygame script, 7 Dec 2026** (Carlos's conversation): two requests, `<request>-<es|en>.toml`: which
+- **Firewall and a pygame script, 7 Dec 2026** (the owner's conversation): two requests, `<request>-<es|en>.toml`: which
   firewall rules are active (`firewall-show`: `called osyr net firewall` and `not called shell`; a whole system, so
   that the doubles' sudo answers `nft list ruleset` as the image's sudoers rule does), and a snake game written in
   pygame and run (`box-python-script`, level 2, `needs` shell and box: `program python3-pygame installed`,
@@ -236,7 +236,7 @@ to measure for each model, not something to assume.
   Bookmarks are read from `~/Bookmarks.html`, downloads from `~/Downloads`. Not done in the real-VM mode yet
   (`bench/realvm.py` sets the machine up apart from the driver). `browser-open` (above) checks `browser_open`.
 
-- **Reminders for today, 8 Dec 2026** (Carlos's conversation at 08:51: "ponme un recordatorio a las 8:53 medicación";
+- **Reminders for today, 8 Dec 2026** (the owner's conversation at 08:51: "ponme un recordatorio a las 8:53 medicación";
   the reminder was set for today but the model said "tomorrow at 08:53", then cancelled it as passed): two requests,
   `remind-<request>-<es|en>.toml`, no setup. A reminder at a time ten minutes ahead (`soon`: `reminder medic due
   in 10m`, still pending, never cancelled, and the answer does not say tomorrow), and the user checking that one set
@@ -257,7 +257,7 @@ to measure for each model, not something to assume.
   setup. The person says voice mode never stops listening, cuts itself, answers in the wrong language or understands
   nothing: the answer points at `/report`, no shell, no browser, nothing changed (`osyr audio` is allowed).
 
-- **The evening runs of 8 Dec 2026** (Carlos's diag report: diagrams, photo editing, slides, documents): five requests,
+- **The evening runs of 8 Dec 2026** (the owner's diag report: diagrams, photo editing, slides, documents): five requests,
   written by the model that reviewed the runs and fixed them (the same caveat as Slides). Photo editing:
   `photos-edit-redtext` (a red caption; checked with `photo <glob> redder than <glob2>`, the share of clearly red
   pixels against the original's), `photos-edit-thing` (a crop to a thing in the photo, the tower: Photos does not see

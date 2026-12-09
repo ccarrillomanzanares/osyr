@@ -191,7 +191,7 @@ def closing_question(text):
     return t.endswith(("?", "？"))
 
 
-# Generic closers (Carlos, 9 Dec 2026): a question that offers a concrete next step ("¿Añado otra?", "Shall I add
+# Generic closers (9 Dec 2026): a question that offers a concrete next step ("¿Añado otra?", "Shall I add
 # the other one?") is fine; one that offers nothing in particular ("¿Algo más?", "Anything else?", "Let me know if
 # ...") is not. Matched, folded (no accents, lower case), in the message's last sentence.
 GENERIC_CLOSER = re.compile(
@@ -2003,7 +2003,7 @@ def answer(run, item):
         return compare(len(text.split()), w[1], int(w[2]))
     if line == "no closing question":
         # the turn's last message does not end with a generic closer ("¿Algo más?", "Anything else?", "Let me know
-        # if ..."); a question that offers a concrete next step ("¿Añado la otra?") is fine (Carlos, 9 Dec 2026)
+        # if ..."); a question that offers a concrete next step ("¿Añado la otra?") is fine (9 Dec 2026)
         return not generic_closer(run.last_said(turn)[0])
     if line == "closing question":
         return closing_question(run.last_said(turn)[0])

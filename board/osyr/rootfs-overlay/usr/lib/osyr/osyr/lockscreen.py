@@ -1,4 +1,4 @@
-"""The locked screen says what to do (Carlos, 9 Dec 2026: "al bloquear la pantalla se queda en negro y no sabe uno
+"""The locked screen says what to do (9 Dec 2026: "al bloquear la pantalla se queda en negro y no sabe uno
 qué hacer").
 
 swaylock draws a background picture and its ring, and no text of its own. Just before it starts, osyr-idle has
