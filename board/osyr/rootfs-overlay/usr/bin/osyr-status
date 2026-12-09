@@ -19,7 +19,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, camera, net, notify, security, talk, thermal, voice  # noqa: E402
+from osyr import ai as aiconf, audio, camera, net, notify, security, talk, thermal, ui, voice  # noqa: E402
 from osyr.call import store as calls  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -311,10 +311,17 @@ def mem_free():
     return ""
 
 
+def clock():
+    """The date and time; 24 or 12 hours as the person chose (osyr ui clock), in the time zone of now: tzset()
+    reads /etc/localtime again when osyr sys time zone changed it (glibc keeps the old one otherwise)."""
+    time.tzset()
+    return time.strftime("%a %d %b " + ui.clock_format())
+
+
 def line():
     CAMERA["text"] = cam()
     parts = [CAMERA["text"], call(), mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(),
-             time.strftime("%a %d %b %H:%M")]
+             clock()]
     return " | ".join(p for p in parts if p)
 
 

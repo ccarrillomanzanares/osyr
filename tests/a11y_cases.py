@@ -110,7 +110,7 @@ def foot():
     ini = open(os.path.join(OVERLAY, "etc", "xdg", "foot", "foot.ini")).read()
     check("foot-ini", "[colors-light]" in ini and f"pipe-visible=[/usr/lib/osyr/osyr-a11y-take] {a11y.KEY}" in ini)
     conf = open(os.path.join(OVERLAY, "etc", "sway", "config")).read()
-    check("sway-keys", all(k in conf for k in ("bindsym $mod+r exec osyr a11y read", "bindsym $mod+Escape exec osyr a11y stop",
+    check("sway-keys", all(k in conf for k in ("bindsym --locked $mod+r exec osyr a11y read", "bindsym $mod+Escape exec osyr a11y stop",
                                                 "exec_always osyr a11y apply", "set $term osyr-term")))
 
 

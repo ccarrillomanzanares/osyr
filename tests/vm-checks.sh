@@ -893,6 +893,51 @@ osyr-idle lock; sleep 1
 if pgrep -x swaylock >/dev/null; then fail idle-paused "swaylock started (one before: $pre)"; pkill -x swaylock; else pass idle-paused; fi
 S rm -f /run/osyr/no-idle
 
+# --- [settings] The lock screen says what to do; the settings the assistant changes (9 Dec 2026) -------------
+jval() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1])["data"]; print(d'"$1"')'; }
+grep -qx indicator-idle-visible /etc/swaylock/config && pass lock-indicator-always || fail lock-indicator-always "$(cat /etc/swaylock/config | tail -3)"
+rm -f /tmp/lock.png; /usr/lib/osyr/osyr-lockimage /tmp/lock.png && python3 -c "
+from PIL import Image; im=Image.open('/tmp/lock.png'); w,h=im.size
+import sys; sys.exit(0 if w>=640 and h>=480 and im.getpixel((2,2))==(0,0,0) and any(p[1]>200 for p in im.getdata()) else 1)" \
+    && pass lock-picture || fail lock-picture "$(ls -la /tmp/lock.png 2>&1)"
+pkill -x swaylock; sleep 1
+osyr-idle lock-now; sleep 2
+args=$(tr '\0' ' ' < "/proc/$(pgrep -xn swaylock)/cmdline" 2>/dev/null)
+echo "$args" | grep -q -- "-i /run/user/$(id -u)/osyr/lock.png -s center" && pass lock-key-picture || fail lock-key-picture "$args"
+osyr a11y read --json > /tmp/a11y-lock.json 2>/dev/null
+grep -q '"source": "lock"' /tmp/a11y-lock.json && pass a11y-on-lock || fail a11y-on-lock "$(cat /tmp/a11y-lock.json)"
+pkill -x swaylock; sleep 1
+tail -n 20 ~/.local/state/osyr/tools.log | grep -q '"idle lock".*by=key image=yes' && pass lock-traced || fail lock-traced "$(tail -n 3 ~/.local/state/osyr/tools.log)"
+osyr ui screen-off 9 >/dev/null; osyr ui suspend 15 --battery >/dev/null; sleep 2
+echo "$(idleargs)" | grep -q 'timeout 540 osyr-idle screen-off' && echo "$(idleargs)" | grep -q 'timeout 900 osyr-idle suspend battery' \
+    && echo "$(idleargs)" | grep -q 'lock osyr-idle lock-now' && pass idle-screen-off-suspend || fail idle-screen-off-suspend "$(idleargs)"
+osyr ui suspend off >/dev/null; sed -i '/^SCREEN_OFF_MINUTES=/d' ~/.config/osyr/idle.conf; osyr ui lock 20 >/dev/null; sleep 2
+pkill -STOP -x swayidle
+[ "$(osyr ui lock off --json | jcode)" = CONFIRM_REQUIRED ] && grep -q '^LOCK_MINUTES=20$' ~/.config/osyr/idle.conf \
+    && pass lock-off-asks || fail lock-off-asks "$(cat ~/.config/osyr/idle.conf)"
+# The lid and the time zone: the root helper with no password, through the exact sudoers rule
+sudo -k
+osyr ui lid nothing --plugged >/dev/null 2>&1
+grep -q '^HandleLidSwitchExternalPower=ignore$' /etc/systemd/logind.conf.d/50-osyr-lid.conf && \
+    [ "$(osyr ui lid --json | jval '["plugged"]')" = nothing ] && pass lid-plugged-nothing || fail lid-plugged-nothing "$(cat /etc/systemd/logind.conf.d/50-osyr-lid.conf 2>&1)"
+[ "$(osyr ui lid nothing --json | jcode)" = LID_NOTHING_ON_BATTERY ] && pass lid-battery-refused || fail lid-battery-refused "?"
+osyr ui lid suspend >/dev/null 2>&1
+sudo -n /usr/lib/osyr/osyr-settings-root reboot >/dev/null 2>&1; r1=$?
+sudo -n /usr/lib/osyr/osyr-settings-root timezone ../../etc/shadow >/dev/null 2>&1; r2=$?
+[ "$r1" != 0 ] && [ "$r2" != 0 ] && pass settings-helper-narrow || fail settings-helper-narrow "reboot=$r1 shadow=$r2"
+zone=$(osyr sys time --json | jval '["zone"]')
+osyr sys time zone lisbon >/dev/null 2>&1
+[ "$(readlink /etc/localtime)" = ../usr/share/zoneinfo/Europe/Lisbon ] && [ "$(osyr sys time zone --json | jval '["zone"]')" = Europe/Lisbon ] \
+    && pass time-zone-set || fail time-zone-set "$(readlink /etc/localtime)"
+osyr sys time zone "$zone" >/dev/null 2>&1
+[ "$(osyr sys time zones australia --json | jval '["zones"][0]["zone"]' | cut -d/ -f1)" != "" ] && pass time-zones || fail time-zones "?"
+osyr sys time --json | grep -q '"automatic": ' && pass time-show || fail time-show "$(osyr sys time 2>&1)"
+osyr ui keyboard us >/dev/null; sleep 1
+swaymsg -t get_inputs -r | grep -q '"xkb_active_layout_name": "English (US)"' && pass keyboard-set || fail keyboard-set "$(swaymsg -t get_inputs -r | grep -m1 xkb_active)"
+osyr ui keyboard es >/dev/null
+osyr ui clock 12 >/dev/null; [ "$(osyr ui clock --json | jval '["hours"]')" = 12 ] && pass clock-12 || fail clock-12 "?"
+osyr ui clock 24 >/dev/null
+
 # --- [hwtest] Guided hardware test (osyr-hwtest): no questions, what needs neither the graphical
 # session nor the model; the result is collected by osyr-diag --quick
 HW=$HOME/.local/state/osyr/hwtest
@@ -1805,7 +1850,8 @@ sudo -n -l 2>/dev/null | grep -q 'NOPASSWD: /usr/lib/osyr/osyr-crontab' && echo 
 # --- [python-isolated] Python started by root loads nothing from the folder it is started in (0.3) ------------
 badshebang=""
 for f in /usr/bin/osyr /usr/bin/osyr-chat /usr/bin/osyr-firstboot /usr/bin/osyr-gpu-probe /usr/bin/osyr-help /usr/bin/osyr-hwtest \
-         /usr/bin/osyr-install /usr/bin/osyr-status /usr/bin/osyr-voice /usr/lib/osyr/osyr-automount /usr/lib/osyr/osyr-diskwatch; do
+         /usr/bin/osyr-install /usr/bin/osyr-status /usr/bin/osyr-voice /usr/lib/osyr/osyr-automount /usr/lib/osyr/osyr-diskwatch \
+         /usr/lib/osyr/osyr-settings-root /usr/lib/osyr/osyr-lockimage; do
     [ "$(head -1 $f)" = '#!/usr/bin/python3 -I' ] || badshebang="$badshebang $f"
 done
 [ -z "$badshebang" ] && pass python-shebangs || fail python-shebangs "not '#!/usr/bin/python3 -I':$badshebang"
@@ -1824,6 +1870,7 @@ S osyr-hwtest --help >/dev/null 2>&1
 S osyr-help --plain >/dev/null 2>&1
 S /usr/lib/osyr/osyr-automount >/dev/null 2>&1
 S /usr/lib/osyr/osyr-automount eject nothing-here >/dev/null 2>&1
+S /usr/lib/osyr/osyr-settings-root nothing >/dev/null 2>&1
 S osyr-voice >/dev/null 2>&1
 cd /
 [ ! -e /tmp/plant2/ran ] && pass python-root-isolated || fail python-root-isolated "loaded from the current folder: $(cat /tmp/plant2/ran | tr '\n' ' ')"

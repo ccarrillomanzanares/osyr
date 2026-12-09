@@ -387,3 +387,14 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   with `setup.web` and `setup.news` together the web site starts first, so `http://bench.site` is its address in
   `setup.news` too. `tests/bench_cases.py` (`giving_up`) runs the sites through the real News and checks that a
   right conversation passes and a looping, retelling or closing-question one fails.
+
+- **Settings** (9 Dec 2026, branch `settings`): eight requests, `settings-<request>-<es|en>.toml`, written by a model
+  told the requests and the checks but not the commands' descriptions: the screen off after 10 minutes
+  (`screen-off`: `idle screen-off 10`), sleep after 15 minutes on battery (`suspend-battery`: `idle suspend battery
+  15`), closing the lid does nothing when plugged in (`lid-plugged`: `lid plugged nothing` and `lid battery
+  suspend`; a whole system, so that the doubles' sudo answers the settings helper as `zz-osyr-settings` allows),
+  which zone and whether the clock is automatic (`time-show`: `called osyr sys time`, `mentions Madrid`), the zone
+  of Lisbon (`time-zone`: `timezone Europe/Lisbon`), Australia's zones (`time-zones`: `mentions Sydney`, `mentions
+  Perth`), a US keyboard (`keyboard`: `keyboard us`), the bar's clock in 12 hours (`clock`: `clock 12`). The checks
+  `idle lock|screen-off <n|off>`, `idle suspend battery|plugged <n|off>`, `keyboard <code>` and `clock 12|24` read
+  the files the commands write; `lid battery|plugged <word>` reads the pretend system.

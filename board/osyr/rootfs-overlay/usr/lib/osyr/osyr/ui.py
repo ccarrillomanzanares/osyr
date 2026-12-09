@@ -1,4 +1,4 @@
-"""osyr ui — interface: screen brightness and idle lock.
+"""osyr ui — interface: screen brightness, the idle settings (osyr/idle.py), the keyboard layout and the bar's clock.
 
 Brightness is changed through logind (Session.SetBrightness), which allows it
 for the user of the active session without root or udev rules. OSYR_SYSFS
@@ -101,66 +101,110 @@ def level_arg(v):
     return str(n)
 
 
-# --- idle lock (osyr-idle reads the file) ----------------------------------------
-
-LOCK_DEFAULT = 20
-LOCK_MAX = 240
-
-
-def idle_conf():
-    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
-                        "osyr", "idle.conf")
-
-
-def lock_minutes():
-    try:
-        for line in open(idle_conf()):
-            if line.startswith("LOCK_MINUTES="):
-                v = line.split("=", 1)[1].strip()
-                if v.isdigit():
-                    return int(v)
-    except OSError:
-        pass
-    return LOCK_DEFAULT
-
-
-def lock_arg(v):
-    v = v.strip().lower()
-    if v in ("off", "never", "0"):
-        return 0
-    v = v.removesuffix("min").removesuffix("m")
-    if v.isdigit() and 1 <= int(v) <= LOCK_MAX:
-        return int(v)
-    raise argparse.ArgumentTypeError(f"{v}: use minutes (1-{LOCK_MAX}) or off")
-
-
-def describe_lock(m):
-    if m == 0:
-        return "The screen never locks by itself (it still locks before the laptop sleeps)."
-    return f"The screen locks after {m} min without use and turns off 5 min later."
-
-
-def lock(args):
-    if args.minutes is None:
-        m = lock_minutes()
-        return Result(True, "OK", {"lock_minutes": m}, text=describe_lock(m))
-    path = idle_conf()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(f"# osyr ui lock: minutes without use before locking (0 = never)\nLOCK_MINUTES={args.minutes}\n")
-    # relaunch swayidle with the new time; outside the graphical session it applies on login
-    applied = bool(os.environ.get("SWAYSOCK")) and relaunch_idle()
-    text = describe_lock(args.minutes) + ("" if applied else " (from the next login)")
-    return Result(True, "OK", {"lock_minutes": args.minutes, "applied": applied}, text=text)
-
+# --- idle: lock, screen off, sleep, lid (osyr/idle.py; osyr-idle reads the file) ----------------------
 
 def relaunch_idle():
     """swayidle again (time or script changed). True if sway launched it."""
-    uid = str(os.getuid())
-    subprocess.run(["pkill", "-x", "-u", uid, "swayidle"], capture_output=True)
-    # a stopped one (SIGSTOP) does not die from SIGTERM until it continues
-    subprocess.run(["pkill", "-CONT", "-x", "-u", uid, "swayidle"], capture_output=True)
-    return subprocess.run(["swaymsg", "exec", "osyr-idle"], capture_output=True).returncode == 0
+    from . import idle
+    return idle.relaunch()
+
+
+# --- the keyboard layout of the desktop -------------------------------------------------------------
+# Only sway's: the text console (the login and the disk's passphrase) keeps the layout chosen at the first
+# start, on purpose: a passphrase typed with one layout cannot be typed again with another.
+
+XKB_RULES = os.environ.get("OSYR_XKB_RULES", "/usr/share/X11/xkb/rules/evdev.lst")
+
+
+def keyboard_conf():
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                        "sway", "config.d", "10-osyr-keyboard.conf")
+
+
+def layouts():
+    """{code: name} of the xkb layouts the image has."""
+    out, inside = {}, False
+    try:
+        for line in open(XKB_RULES, encoding="utf-8", errors="replace"):
+            if line.startswith("!"):
+                inside = line.split()[1:2] == ["layout"]
+                continue
+            w = line.split(None, 1)
+            if inside and len(w) == 2:
+                out[w[0]] = w[1].strip()
+    except OSError:
+        pass
+    return out or {"es": "Spanish", "latam": "Spanish (Latin American)", "us": "English (US)", "gb": "English (UK)",
+                   "fr": "French", "de": "German", "it": "Italian", "pt": "Portuguese"}
+
+
+def keyboard_now():
+    try:
+        return open(keyboard_conf()).read().split("xkb_layout", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return "es"
+
+
+def keyboard(args):
+    known = layouts()
+    if args.layout is None:
+        cur = keyboard_now()
+        return Result(True, "OK", {"layout": cur, "name": known.get(cur, cur)},
+                      text=f"Keyboard: {known.get(cur, cur)} ({cur}).")
+    want = args.layout.strip()
+    code = want.lower() if want.lower() in known else next(
+        (c for c, n in known.items() if n.lower() == want.lower()), None)
+    if code is None:
+        near = sorted(c for c, n in known.items() if want.lower() in n.lower())[:12]
+        return fail("UI_KEYBOARD_UNKNOWN", "Use a layout code, e.g. es, us, gb, fr, de, it, pt, latam",
+                    {"layout": want[:40], "near": near}, text=f"Unknown keyboard layout: {want}")
+    path = keyboard_conf()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(f"# OSYR — keyboard layout (osyr ui keyboard)\ninput type:keyboard xkb_layout {code}\n")
+    applied = bool(os.environ.get("SWAYSOCK")) and subprocess.run(
+        ["swaymsg", "input", "type:keyboard", "xkb_layout", code], capture_output=True).returncode == 0
+    r = Result(True, "OK", {"layout": code, "name": known[code], "applied": applied},
+               text=f"Keyboard: {known[code]} ({code})." + ("" if applied else " (from the next login)"))
+    r.trace = f"layout={code} applied={str(applied).lower()}"
+    return r
+
+
+# --- the bar's clock: 24 or 12 hours ----------------------------------------------------------------
+
+def clock_conf():
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "osyr", "clock.conf")
+
+
+def clock_hours():
+    try:
+        for line in open(clock_conf()):
+            if line.strip() == "HOURS=12":
+                return 12
+    except OSError:
+        pass
+    return 24
+
+
+def clock_format():
+    """strftime's hour and minutes as the person chose (the bar and the lock screen)."""
+    return "%I:%M %p" if clock_hours() == 12 else "%H:%M"
+
+
+def clock(args):
+    if args.hours is None:
+        h = clock_hours()
+        return Result(True, "OK", {"hours": h}, text=f"The bar's clock shows {h} hours.")
+    h = int(args.hours)
+    path = clock_conf()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(f"# osyr ui clock: the bar's clock, 24 or 12 hours\nHOURS={h}\n")
+    from . import voice
+    voice.refresh_bar()
+    r = Result(True, "OK", {"hours": h}, text=f"The bar's clock shows {h} hours.")
+    r.trace = f"hours={h}"
+    return r
 
 
 def screenshot(args):
@@ -185,14 +229,19 @@ def screenshot(args):
 
 
 def register(sub):
-    p = sub.add_parser("ui", help="interface: brightness, screen lock and displays")
+    p = sub.add_parser("ui", help="interface: brightness, lock, screen off, sleep, lid, keyboard, clock and displays")
     s = p.add_subparsers(dest="action", required=True)
     b = s.add_parser("brightness", help="show or set the screen brightness")
     b.add_argument("level", nargs="?", type=level_arg, help="up, down or a percentage (5-100)")
     b.set_defaults(func=brightness)
-    lk = s.add_parser("lock", help="show or set when the screen locks by itself")
-    lk.add_argument("minutes", nargs="?", type=lock_arg, help=f"minutes without use (1-{LOCK_MAX}) or off")
-    lk.set_defaults(func=lock)
+    from . import idle  # lock, screen-off, suspend, lid
+    idle.register(s)
+    k = s.add_parser("keyboard", help="show or set the keyboard layout of the desktop")
+    k.add_argument("layout", nargs="?", help="a layout code (es, us, gb, fr, de, it, pt, latam...) or its name")
+    k.set_defaults(func=keyboard)
+    c = s.add_parser("clock", help="show or set the bar's clock: 24 or 12 hours")
+    c.add_argument("hours", nargs="?", choices=("24", "12"))
+    c.set_defaults(func=clock)
     s.add_parser("screenshot", help="save a picture of the screen in Pictures/Screenshots").set_defaults(func=screenshot)
     from . import display  # displays: osyr ui display ...
     display.register(s)

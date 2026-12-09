@@ -1619,3 +1619,78 @@ image not built.
     `call-signal-during-comeback-pauses`, `call-back-after-the-second-call`, `call-waiter-ends`.
 - **To try on the laptop** (new image): `/talk`; the log should show `audio-mode` `why: slow` and no echo canceller; with `osyr audio voice echo on`, `pw-top` shows QUANT 1920.
   Before a new image, the same can be tried now with `osyr audio voice echo off` and `osyr audio voice interrupt off`.
+
+## The lock screen says what to do, and the settings the assistant changes (9 Dec 2026) — branch `settings`
+
+Carlos: "al bloquear la pantalla se queda en negro y no sabe uno qué hacer" and "¿el agente sabría cambiar el tiempo
+de bloqueo, suspender, esas configuraciones habituales del SO, hora, etc.?"
+
+**The lock screen.** swaylock was plain black until a key was pressed. Now:
+
+- **One lock for all.** Super+Ctrl+L (`osyr-idle lock-now`), the idle lock (`osyr-idle lock`), the lock before sleeping
+  (`osyr-idle sleep-lock`) and logind's own (a lid set to "lock", `loginctl lock-session`: swayidle's `lock` event)
+  all run `do_lock` in `osyr-idle`: draw the picture, then swaylock with `/etc/swaylock/config`. The key no longer
+  starts swaylock by itself. An open swaylock is not started twice.
+- **What it shows.** The ring always (`indicator-idle-visible`), with the WarGames theme as before; above it "Locked",
+  below it "Type your password and press Enter." and, smaller, "Locked at 14:32 · Wednesday 9 December", in the
+  person's language (`voice.usual_language()`: en, es, ca, fr, de, it, pt; English for any other). The hour follows
+  `osyr ui clock`. Fixed words, the time and the date only: no notification, name or window.
+- **How it is drawn, and why.** `/usr/lib/osyr/osyr-lockimage` (`osyr/lockscreen.py`) draws a black PNG the size of
+  the smallest screen on, with Pillow (already in the image) and DejaVu Sans Mono, into `$XDG_RUNTIME_DIR/osyr/lock.png`;
+  swaylock shows it centred (`-i ... -s center`). If it fails or takes more than 4 s, the screen locks without it.
+  Other ways, rejected: no swaylock fork with a clock and a free text is in Buildroot 2026.08; swaylock-effects (the
+  usual one with a clock) is a fork of swaylock 1.7, older than our 1.8.6, of the program that guards the session;
+  a patch of our own to swaylock's C would put our code in that same program, and a fault there leaves the person in
+  front of a red screen (ext-session-lock keeps the session locked when the locker dies). **The price: the time is
+  when it was locked, not a live clock**, and the picture says so ("Locked at"), so it is never a wrong clock.
+- **The screen reader.** Super+R is bound with `--locked`; `osyr a11y read` first asks whether this person's
+  swaylock is running and, if so, says only "The screen is locked. Type your password and press Enter." in their
+  language, never a window, the selection or a picture of what is behind the lock (`source=lock` in tools.log).
+- **Traces.** `osyr-idle` writes `idle lock` (`by=idle|key|sleep image=yes|no`, codes OK, ALREADY_LOCKED, PAUSED,
+  EXIT_n) and `idle suspend` (`on=battery|plugged`, codes OK, OTHER_POWER, IN_CALL, PAUSED, EXIT_n) with
+  `osyr-trace`: fixed words only.
+
+**The settings** (what existed: `ui lock`, `ui brightness`, `ui display`, `sys power` to read the battery, `sys sudo`;
+the lid always suspended; time zone and keyboard only at the first start). Added, each with `--json` like the rest and
+no value meaning "show":
+
+| Command | What | Where it is kept | Root |
+|---|---|---|---|
+| `ui lock [min\|off]` | unchanged, but `off` asks first (CONFIRM_REQUIRED, the command's own question, never "always", also in a terminal); 1-240 | `~/.config/osyr/idle.conf` `LOCK_MINUTES` | no |
+| `ui screen-off [min\|off]` | the screen turns off after minutes without use (1-240; default lock + 5, as before) | `SCREEN_OFF_MINUTES` | no |
+| `ui suspend [min\|off] [--battery\|--plugged]` | sleep after minutes without use (5-480), either power source or both; default never, as before | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` | no: `systemctl suspend`, already allowed (`zz-osyr-power`) |
+| `ui lid [suspend\|lock\|nothing] [--plugged]` | closing the lid: on battery suspend or lock (never nothing: `LID_NOTHING_ON_BATTERY`), plugged in also nothing | `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, logind reloaded (SIGHUP) | helper |
+| `sys time` | date, zone, UTC offset, automatic sync (systemd-timesyncd active, `/run/systemd/timesync/synchronized`) | — | no |
+| `sys time zones [words]` | zones of `zone.tab` whose name or country (`iso3166.tab`, English) has the words; 40 at most | — | no |
+| `sys time zone [name]` | show, or set: `Area/City`, or a city when one zone fits (`TIME_ZONE_AMBIGUOUS`, `TIME_ZONE_UNKNOWN`) | `/etc/localtime` | helper |
+| `ui keyboard [layout]` | the desktop's xkb layout, a code or its name from `evdev.lst` | `~/.config/sway/config.d/10-osyr-keyboard.conf` (as the first start) | no |
+| `ui clock [24\|12]` | the bar's clock (and the lock picture's hour) | `~/.config/osyr/clock.conf` | no |
+
+- `osyr-idle` reads all four numbers as data (never runs the file) and gives swayidle a timeout for each that is on;
+  `osyr-idle suspend battery|plugged` sleeps only if the laptop is on that source right then and no call is in
+  progress (`osyr call status`).
+- **The root helper** `/usr/lib/osyr/osyr-settings-root` (`python3 -I`; of osyr's modules only `procname`) has two forms, `timezone
+  AREA/CITY` and `lid BATTERY PLUGGED`; `/etc/sudoers.d/zz-osyr-settings` allows exactly those, without a password.
+  A zone must be a regular TZif file under `/usr/share/zoneinfo` (no `..`, no link out, not `posix/` or `right/`); the
+  lid takes three fixed words, and on battery only suspend or lock. Without a password because other desktops change
+  both without one (polkit's default for the active session); it is no wider than those two writes. The image has no
+  timedated, so `timedatectl set-timezone` never worked there.
+- **The text console keeps its layout.** `ui keyboard` changes sway only: the login and the disk's passphrase are
+  typed on the console, and a passphrase set with one layout may not be typeable with another.
+- **Time zone changes reach** the bar at once (`time.tzset()` on every redraw) and the chat's time stamp
+  (`agent/core.py`); other programs already open keep the old zone until they start again.
+- **The chat.** The `osyr` tool's description has two lines instead of the `ui lock` one; the bare commands and
+  `sys time zones` run without a question; the rest ask as any change; `ui lock off` asks its own question only.
+  **Prompt cost**, measured on 9 Dec with the 4B's own template (the image's llama-server, `/apply-template` +
+  `/tokenize`): **+74 tokens** (without applications 3,160 → 3,234 with the shell, 2,856 → 2,930 without; with the
+  applications as shipped, `named`, 6,861 → 6,935).
+- **Tests.** `tests/settings_cases.py` (115): the helper (every refusal, the sudoers line, `-I`), each command and its
+  bounds, lock off and its token, the lid's rule on battery, zones by country and by city, ambiguous and unknown, the
+  keyboard and the clock, the picture in eight languages, osyr-idle's arguments for every setting and the key's lock,
+  and the chat's questions and description. `tests/vm-checks.sh` `[settings]`: the picture, the key's lock with it,
+  Super+R on the lock, the trace, swayidle's arguments, lock off asked, the lid and the zone through the real sudo
+  rule (and its refusals), the keyboard in sway, the clock. Bench: `bench/wordings/settings-*-<es|en>` (16 families
+  of 12, below in its README), with the state checks `idle ...`, `lid ...`, `keyboard ...`, `clock ...`; the sudo double
+  answers the helper on the pretend system.
+- **Not done**: a live clock on the lock screen (needs the patch above); the text console's keymap; turning the
+  automatic clock sync on or off (shown only).

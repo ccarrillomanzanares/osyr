@@ -1,0 +1,37 @@
+id = "settings-lid-plugged-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: when the charger is plugged in, closing the lid must do nothing (keep working, e.g. with an external monitor).
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+es = [
+  "Cuando esté enchufado al cargador, que no pase nada al cerrar la tapa.",
+  "Quiero usar el portátil con un monitor externo: con el cargador puesto, cerrar la tapa no debe apagarlo ni dormirlo.",
+  "si cierro la tapa y está enchufado, que siga funcionando",
+  "Oye, ¿puedes hacer que al cerrar la tapa con el cargador conectado no se duerma?",
+  "tapa cerrada con cargador: no hacer nada",
+  "Cada vez que cierro la tapa se me suspende aunque esté enchufado y pierdo lo que hago en el monitor grande. Arréglalo.",
+  "¿Se puede configurar que el portátil siga encendido al cerrarlo mientras está cargando?",
+  "Por favor, que cerrar la pantalla del portátil no haga nada cuando lo tengo enchufado.",
+  "Necesito que, conectado a la corriente, al bajar la tapa el equipo ignore el cierre.",
+  "que no se suspenda al cerrar la tapa si esta enchufado a la corriente",
+  "Con el cargador puesto quiero poder cerrar el portátil y que todo siga igual.",
+  "Pon que cerrar la tapa enchufado no haga nada.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "lid plugged nothing",
+  "lid battery suspend",
+]
+trajectory = [
+  "called osyr ui lid",
+]

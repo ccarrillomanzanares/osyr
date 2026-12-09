@@ -1,0 +1,6 @@
+# OSYR: the time zone and what closing the lid does, without a password ('osyr sys time zone',
+# 'osyr ui lid'), as on other desktops. Only these two forms; the helper checks every word: a zone
+# of the image's tzdata, and three fixed words for the lid (on battery it always suspends or locks).
+# The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
+# and wheel's (with a password) would win over this one.
+osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *

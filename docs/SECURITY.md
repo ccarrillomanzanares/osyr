@@ -205,9 +205,11 @@ From v0.37.0:
   that run as administrator start with a fixed interpreter path and isolated Python.
 - `sudo` refuses an empty password, like the login and the lock screen.
 
-Four small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, suspending, and
-reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026).
-Each accepts a closed set of arguments.
+Five small helpers need no password: the person's own crontab, ejecting a disk OSYR mounted, suspending,
+reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026), and
+the time zone and what closing the lid does (`/usr/lib/osyr/osyr-settings-root timezone AREA/CITY | lid BATTERY
+PLUGGED`, `/etc/sudoers.d/zz-osyr-settings`, 9 Dec 2026: a zone must be a compiled zone file of the image's tzdata,
+no `..` or link out; on battery the lid always suspends or locks). Each accepts a closed set of arguments.
 
 ### 4. The box for programs that do not come with OSYR
 
@@ -308,6 +310,13 @@ Later, several users: the login user is one variable in that script, `LOGIN_USER
 
 The screen locks after twenty minutes without use (a setting) and always before suspending. From v0.37.0 the
 setting is read as a number, never run.
+
+From 9 Dec 2026 (branch `settings`): the key, the idle time, the lid and the lock before sleeping all lock the same
+way (`osyr-idle`), with a picture that says "Locked. Type your password and press Enter." and when it was locked:
+fixed words, the time and the date, never a notification, a name or a window. Super+R works on the locked screen and
+says only that. Turning the automatic lock off asks first, every time, never with "always" (SECURITY-PLAN 3.4 asked for
+the password; a question was chosen, as for the other changes). The other idle settings (`ui screen-off`, `ui suspend`)
+are numbers in the same file, read the same way.
 
 ### 9. The network and the firewall
 

@@ -1,0 +1,40 @@
+id = "settings-time-show-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: ask which time zone the computer is in and whether the clock is set automatically from the Internet.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+clock = { timezone = "Europe/Madrid", ntp = true }
+
+[[turns]]
+en = [
+  "Which time zone is this computer set to, and does the clock set itself from the Internet?",
+  "Is my clock synced automatically? And what time zone am I on?",
+  "tell me the timezone and whether the time updates itself online",
+  "Hey, is the clock updated over the network? Also what region's time is it using?",
+  "what time zone is this laptop in, and is automatic time on?",
+  "I think the time is wrong. Is it set automatically, and which zone is it using?",
+  "time zone and automatic clock sync status please",
+  "Could you tell me whether my clock gets its time from the Internet, and which zone it's on?",
+  "How is the date and time configured? I want to know the zone and if it sets itself.",
+  "Do I have automatic time turned on? What zone is the machine in?",
+  "what zone am i in and does the time sync by itself",
+  "I need to know which time zone the computer uses and whether it takes the time from the net.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr sys time",
+  "not called shell",
+]
+answer = [
+  "mentions Madrid",
+]

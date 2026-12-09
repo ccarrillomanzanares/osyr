@@ -1,0 +1,40 @@
+id = "settings-time-show-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: ask which time zone the computer is in and whether the clock is set automatically from the Internet.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+clock = { timezone = "Europe/Madrid", ntp = true }
+
+[[turns]]
+es = [
+  "¿En qué zona horaria está el ordenador y la hora se pone sola por Internet?",
+  "¿Está la hora sincronizada automáticamente? ¿Y qué zona horaria tengo?",
+  "dime la zona horaria y si el reloj se ajusta solo",
+  "Oye, ¿el reloj se actualiza por Internet? Y de paso, ¿qué huso horario está puesto?",
+  "¿Qué zona horaria usa este portátil? ¿Se sincroniza la hora sola?",
+  "Creo que la hora va mal. ¿Está en automático y con qué zona horaria?",
+  "zona horaria y sincronización de hora automática, por favor",
+  "¿Me puedes decir si el reloj está en hora automática desde la red, y en qué zona estamos?",
+  "¿Cómo está configurada la hora? Quiero saber la zona y si se pone sola.",
+  "¿Tengo puesta la hora automática? ¿Qué zona horaria es la que hay?",
+  "a ver, qué huso horario tengo y si la hora la saca de internet",
+  "Necesito saber en qué zona horaria está configurado el equipo y si usa la hora de Internet.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr sys time",
+  "not called shell",
+]
+answer = [
+  "mentions Madrid",
+]

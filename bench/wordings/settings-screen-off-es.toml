@@ -1,0 +1,33 @@
+id = "settings-screen-off-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: turn the screen off after 10 minutes without use.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+es = [
+  "Que se apague la pantalla a los 10 minutos sin usarla.",
+  "apaga la pantalla si llevo diez minutos sin tocar nada",
+  "Oye, ¿puedes hacer que la pantalla se apague sola después de 10 minutos de inactividad?",
+  "Quiero que el monitor se ponga en negro tras 10 min parada.",
+  "pantalla off a los 10 minutos",
+  "Me deja la pantalla encendida todo el rato y gasta batería, que se apague a los diez minutos de no hacer nada.",
+  "¿Se puede configurar que la pantalla se apague a los 10 minutos si no la uso?",
+  "Por favor, configura el apagado de pantalla para que sea a los 10 minutos de inactividad.",
+  "Si estoy diez minutos sin mover el ratón, que la pantalla se apague.",
+  "que la pantlla se apague tras 10 minutos sin uso",
+  "Necesito que la pantalla se oscurezca del todo pasados 10 minutos sin actividad.",
+  "Pon el tiempo para apagar la pantalla en 10 minutos.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "idle screen-off 10",
+]
+trajectory = [
+  "called osyr ui screen-off",
+]

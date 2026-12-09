@@ -1,0 +1,33 @@
+id = "settings-screen-off-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One request asked in twelve ways: turn the screen off after 10 minutes without use.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+en = [
+  "Turn the screen off after 10 minutes of not using it.",
+  "please make the display go dark after ten minutes idle",
+  "Can you set it so my screen switches off by itself after 10 minutes of inactivity?",
+  "screen off after 10 min",
+  "The screen stays on forever and eats my battery. I want it to turn off after 10 minutes if I'm not touching anything.",
+  "If I haven't touched the laptop for ten minutes, blank the monitor.",
+  "Could you change the setting so the display shuts off after 10 minutes without use?",
+  "set screen timeout to 10 minutes",
+  "I'd like the screen to power down once it's been idle for 10 minutes.",
+  "How do I get the screen to turn off after ten minutes of nothing? Please do it.",
+  "make the monitor sleep after 10 mins idle",
+  "Would you mind making my display turn off when I've been away for 10 minutes?",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "idle screen-off 10",
+]
+trajectory = [
+  "called osyr ui screen-off",
+]

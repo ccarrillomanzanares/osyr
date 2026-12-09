@@ -1,0 +1,33 @@
+id = "settings-suspend-battery-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: when on battery, suspend the laptop after 15 minutes without use.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[[turns]]
+es = [
+  "Cuando vaya con batería, que el portátil se duerma a los 15 minutos sin usarlo.",
+  "suspende el ordenador a los 15 minutos de inactividad si está a batería",
+  "Oye, que se ponga en reposo solo tras 15 minutos parado cuando no esté enchufado.",
+  "Quiero ahorrar batería: que se duerma después de un cuarto de hora sin tocarlo.",
+  "con batería, suspender a los 15 min",
+  "Me he dejado el portátil abierto y se ha quedado sin batería, que se suspenda solo a los 15 minutos si no lo uso y no está al cargador.",
+  "¿Puedes configurar que se suspenda tras 15 minutos de inactividad cuando va con batería?",
+  "Por favor, pon la suspensión con batería en 15 minutos.",
+  "Si no estoy enchufado y llevo un cuarto de hora sin hacer nada, que entre en suspensión.",
+  "que se duerma a los 15 minutos cuando funciona con la bateria",
+  "Cuando use la batería, quiero que el equipo pase a modo reposo a los quince minutos de no usarlo.",
+  "Configura el reposo con batería a 15 minutos.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "idle suspend battery 15",
+]
+trajectory = [
+  "called osyr ui suspend",
+]

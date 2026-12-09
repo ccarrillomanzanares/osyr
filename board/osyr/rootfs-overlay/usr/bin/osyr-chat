@@ -285,7 +285,10 @@ TOOLS = [
             "(eSpeak, instant, robotic)\n"
             "- ui brightness: read the screen brightness | ui brightness <percent>: set it, "
             "e.g. 'ui brightness 80' for 80% | ui brightness up|down: one small step\n"
-            "- ui lock: when the screen locks by itself | ui lock <minutes|off>: change it\n"
+            "- ui lock|screen-off|suspend [--battery|--plugged] <minutes|off>: lock, screen off, sleep after minutes "
+            "unused | ui lid suspend|lock|nothing [--plugged]: closing the lid | ui keyboard <layout> | ui clock 24|12 "
+            "(no value: show)\n"
+            "- sys time: date, time zone, automatic sync | sys time zones <country or city> | sys time zone <Area/City>\n"
             "- ui display list | ui display extend | ui display mirror | ui display mode <name> <1920x1080> | "
             "ui display off|on <name> | "
             "ui screenshot: save a picture of the screen as a file\n"
@@ -494,7 +497,7 @@ def look_possible(sess=None):
 READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
-             ("sys", "thermal"),
+             ("sys", "thermal"), ("sys", "time", "zones"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
@@ -1352,6 +1355,19 @@ def scan_read_refused(args, sess):
     return None
 
 
+def lock_off(args):
+    """'ui lock off' (or never, 0): the command asks its own question every time (CONFIRM_REQUIRED), never with
+    "always": anyone at the computer could use it. The generic "Run ...?" would be a second question."""
+    words = words_of(args)
+    if words[:2] != ["ui", "lock"] or len(words) != 3:
+        return False
+    from osyr import idle
+    try:
+        return idle.minutes_arg(1, idle.LOCK_MAX)(words[2]) == 0
+    except Exception:   # noqa: BLE001 (not a value: the parser says so)
+        return False
+
+
 def records_voice(args):
     """Does this 'screen record start' take the microphone? (--mic, or a shortened --m: the parser takes it too)"""
     return any(len(a) > 2 and "--mic".startswith(a.split("=", 1)[0]) for a in args if a.startswith("--"))
@@ -1391,8 +1407,12 @@ def is_read_only(args):
     # ('audio mic check' asks: it opens the microphone.) Exactly these words, with no other argument: a value that
     # starts with a dash ('audio mic level -0') is not dropped here, it makes the command a change
     bare = [a for a in args if a not in ("--json", "--mic")]
-    return bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
-                    ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"])
+    if bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
+                ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"],
+                ["ui", "screen-off"], ["ui", "keyboard"], ["ui", "clock"], ["sys", "time"], ["sys", "time", "zone"]):
+        return True
+    # (the settings of sleep and the lid, shown for one power source: still only a question)
+    return [a for a in bare if a not in ("--battery", "--plugged")] in (["ui", "suspend"], ["ui", "lid"])
 
 
 def voice_args(args, sess):
@@ -1617,7 +1637,7 @@ def _run_osyr_args(args, sess=None, text=None):
     refusal = scan_read_refused(args, sess)
     if refusal:
         return refusal
-    unasked = any(tuple(words_of(args)[:len(u)]) == u for u in UNASKED)
+    unasked = any(tuple(words_of(args)[:len(u)]) == u for u in UNASKED) or lock_off(args)
     if not typing and (vault_list_tainted or (not sharing and not unasked and not is_read_only(args))):
         key = always_key(args)
         undoing = edits.last() if key == "files undo" else None

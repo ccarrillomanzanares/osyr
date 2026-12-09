@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""OSYR — draws the locked screen's picture (osyr/lockscreen.py) into the file named. Run by osyr-idle just before
+swaylock. Exit 0 when the picture is there; otherwise 1 and osyr-idle locks without it (the lock never waits on
+this)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+try:
+    from osyr import lockscreen, procname  # noqa: E402
+    procname.own("osyr-lockimage")
+    lockscreen.render(sys.argv[1])
+except Exception as e:  # noqa: BLE001 (any failure: the lock goes on without the picture)
+    print(f"osyr-lockimage: {type(e).__name__}", file=sys.stderr)
+    sys.exit(1)

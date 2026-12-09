@@ -4,7 +4,7 @@ Open this help at any time with Super+F1, or type `osyr-help` in a terminal. Sup
 
 ## The screen is locked or black
 
-The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and before the laptop sleeps (lid closed). 5 minutes after locking it also turns off. To change the time: `osyr ui lock 30` (minutes), `osyr ui lock off` (never by itself), or ask the assistant.
+The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and before the laptop sleeps (lid closed). All three are the same lock: the screen shows "Locked", a green ring, "Type your password and press Enter." and the time it was locked (that time does not move: it is not a clock). It never shows notifications, names or windows. 5 minutes after locking the screen also turns off. Super+R on the locked screen says aloud that it is locked and how to unlock it, nothing else.
 
 - Black screen: press any key or move the mouse.
 - Green ring: the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
@@ -593,6 +593,18 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 - Windows that give no text (programs installed in the box) are read by the local vision model from a picture of the window: it takes a while, and it works only with the local model. Selecting their text and pressing Super+Shift+R is faster.
 - While something is being read, the assistant's spoken answer waits for it rather than cutting it off.
 
+## When the computer is not used, the lid, the clock and the keyboard
+
+Ask the assistant in your own words ("turn the screen off after 10 minutes", "don't sleep when I close the lid while charging", "I'm in Lisbon now, change the time", "my keyboard is American"), or type the command in a terminal. Without a value each one only shows the setting.
+
+- `osyr ui lock [minutes|off]`: minutes without use before the screen locks (1 to 240; 20 when OSYR starts). `off` always asks first, also from the assistant: anyone at the computer could use it while you are away. It still locks before sleeping and with Super+Ctrl+L.
+- `osyr ui screen-off [minutes|off]`: minutes without use before the screen turns off (1 to 240; by default 5 minutes after the lock).
+- `osyr ui suspend [minutes|off] [--battery|--plugged]`: minutes without use before the laptop sleeps (5 to 480), on battery, plugged in, or both; `off` never. It does not sleep during a call, and it always locks before sleeping. Off when OSYR starts.
+- `osyr ui lid [suspend|lock|nothing] [--plugged]`: what closing the lid does. On battery it sleeps (the default) or only locks the screen; plugged in it can also do nothing (`osyr ui lid nothing --plugged`, for working with an external screen). It needs no password.
+- `osyr sys time`: the date and time, the time zone and whether the clock is set automatically from the Internet (it is, when there is a network). `osyr sys time zones mexico` lists the zones of a country or city (names in English); `osyr sys time zone Lisbon` (or `Europe/Lisbon`) changes it, with no password. The bar shows the new time at once; programs already open may need to be opened again.
+- `osyr ui keyboard [layout]`: the keyboard layout of the desktop (`es`, `us`, `gb`, `fr`, `de`, `it`, `pt`, `latam`...). The text console, where the disk password is typed at start, keeps the layout chosen at the first start, so that password always types the same.
+- `osyr ui clock [24|12]`: the bar's clock in 24 hours or with AM/PM.
+
 ## Keyboard shortcuts
 
 | Keys | What it does |
@@ -646,6 +658,10 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr ui display list` | screens; also `extend`, `mirror`, `on`, `off` |
 | `osyr camera status`, `osyr camera photo` | the cameras and whether one is on; a photo into `Pictures/Camera` (asks first; only in the graphical session, where the bar shows ● CAM) |
 | `osyr ui lock [minutes\|off]` | when the screen locks by itself |
+| `osyr ui screen-off [minutes\|off]`, `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | when the screen turns off, when the laptop sleeps by itself |
+| `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | what closing the lid does |
+| `osyr ui keyboard [layout]`, `osyr ui clock [24\|12]` | keyboard layout of the desktop; the bar's clock |
+| `osyr sys time`, `osyr sys time zones <words>`, `osyr sys time zone <name>` | date, time zone and automatic sync; list and change the zone |
 | `osyr sys selftest` | test the hardware |
 | `osyr sys status` | what needs your attention, for example a password still the factory one |
 | `osyr-hwtest` | guided test of this computer (about 10 minutes: model, vision, browser, USB, battery...; asks a few questions) and send the result |
