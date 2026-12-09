@@ -85,7 +85,7 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | Super+Ctrl+Space dictation (`osyr-voice dictate`) | **none** (notices only) | tools.log `voice dictate` (also TYPING_FAILED with wtype's exit code) | yes, notices |
 | Super+Alt+Space (`osyr-voice talk`) | — | **not in this work** (branch `talk-diag`) | — |
 | Print (`osyr-screenshot`) | **none**: grim's failure only in sway.log, nothing on screen | tools.log `screenshot` ok/fail; a notice when it fails | now yes |
-| Super+O (`osyr-web-prompt`) | none for the prompt; a failed `osyr web open` was shown | `osyr web open` in tools.log | yes (notice) |
+| Super+O (`osyr-web-prompt`) | none for the prompt; a failed `osyr web open` was shown | `osyr web open` in tools.log (since the Falken browser: `browser open`) | yes (notice) |
 | Super+F1 (`osyr-help`), Super+Return, Super+D | none | unchanged: a terminal or a menu that opens or not, seen at once; their errors in sway.log | yes |
 | Super+C (`osyr-chat`) | chat.log `start` | unchanged | yes |
 | Super+Ctrl+L, idle lock (`osyr-idle`, swayidle, swaylock) | sway.log | unchanged | the screen locks or not |

@@ -39,7 +39,7 @@ bindsym $mod+Return exec $term
 bindsym $mod+F1 exec $term --title "OSYR help" osyr-help
 bindsym $mod+c exec $term -e osyr-chat
 bindsym $mod+d exec wmenu-run -f "DejaVu Sans Mono 10" -N 000000 -n 00ff66 -S 00ff66 -s 000000
-# Browser (osyr web): Super+O opens an address or searches. It goes to workspace 2,
+# Browser (osyr browser, the Falken browser): Super+O opens an address or searches. It goes to workspace 2,
 # in tabs, so the chat stays on 1.
 bindsym $mod+o exec osyr-web-prompt
 # Clipboard history (osyr clipboard history): Super+V picks one of the last 30 text copies and puts it back

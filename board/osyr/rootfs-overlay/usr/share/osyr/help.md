@@ -454,8 +454,9 @@ The browser is part of the assistant. Ask it "open the weather in Madrid", "sear
 
 - Super+O: type an address or what you want to search, and press Enter.
 - The pages open on workspace 2 (Super+2), as tabs. Super+1 goes back to the chat.
-- There is no address bar: use Super+O, or ask the assistant.
-- Google sign-in (Gmail) refuses it: "this browser or app may not be secure". Google refuses browsers that an assistant drives (WebDriver), not this one's encryption. A browser of its own, where you sign in and the assistant then helps, is being planned; meanwhile Gmail can be read with a mail program in the box (`osyr box install thunderbird`).
+- Super+O opens the page in the Falken browser, the one described in the next section: a plain window where you
+  can sign in (it is not driven by WebDriver, which sites such as Google refuse) and that the assistant also uses. The window has no address bar: use Super+O
+  again, or ask the assistant. A page that cannot open shows a notice.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play.
 
 ## The browser (Falken, being built)
@@ -601,7 +602,7 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 | Super+C | open the OSYR assistant (also after closing it by mistake; in the first window, Enter opens it again) |
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
-| Super+O | open a web address or search the web |
+| Super+O | open a web address or search the web in the browser |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |
