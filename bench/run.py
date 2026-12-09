@@ -15,7 +15,10 @@ writes the trajectories, the verdicts and the report.
 
     --tasks DIR      the families (default: bench/tasks)
     --only TEXT      only the families whose id contains TEXT (several, with commas: any of them)
-    --split S        train | heldout | all (default all)
+    --split S        train | heldout | dev | all (default all)
+    --split-file F   the families' split from F (bench/split-pilot2.json, docs/TRAINING-PILOT2.md) instead of
+                     their files: wordings families can then be train, dev or heldout. A family F does not
+                     name keeps its own
     --variants N     variants per family (default 10: the benchmark's own)
     --runs N         times every variant is run (default 3)
     --label NAME     name of the results folder (default: the model's file name)
@@ -185,7 +188,8 @@ def main():
     ap.add_argument("--server")
     ap.add_argument("--tasks", default=os.path.join(HERE, "tasks"))
     ap.add_argument("--only", default="")
-    ap.add_argument("--split", default="all", choices=("train", "heldout", "all"))
+    ap.add_argument("--split", default="all", choices=("train", "heldout", "dev", "all"))
+    ap.add_argument("--split-file")
     ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
     # (variants 0-9 are the benchmark's; training data is drawn from 10 on: --first 10)
     ap.add_argument("--first", type=int, default=0)
@@ -215,7 +219,12 @@ def main():
         opts.upstream = modelgate.Upstream(opts.second or opts.provider, key, opts.second_key_header, "",
                                            opts.jobs if opts.provider else 1, opts.second_name,
                                            {"chat_template_kwargs": {"enable_thinking": False}})
-    fams = [f for f in families.load_all(opts.tasks)
+    fams = families.load_all(opts.tasks)
+    if opts.split_file:
+        given = json.load(open(opts.split_file))["families"]
+        for f in fams:
+            f["split"] = given.get(f["id"], f["split"])
+    fams = [f for f in fams
             if any(t in f["id"] for t in opts.only.split(",")) and opts.split in ("all", f["split"])]
     have = {"shell"} if not opts.no_shell else set()
     have |= {"write"} if opts.write else set()
