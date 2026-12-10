@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (tmpclean, also under python3 -I)
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-callprivate-"))
@@ -154,6 +155,9 @@ def ring_cases():
     tampered[-1] ^= 1
     check("ring-tampered", pv.ring_open(c, base64.b64encode(bytes(tampered)).decode()) is None)
     check("ring-garbage", pv.ring_open(c, "AAAA") is None and pv.ring_open(c, "!!") is None)
+    check("ring-from-the-future", pv.ring_open(c, pv.ring_seal(card, s, text, now=time.time() + 3000)) is None)
+    check("ring-small-clock-drift-ok", pv.ring_open(c, pv.ring_seal(card, s, text, now=time.time() + 60)) is not None)
+    check("ring-has-mark", got and len(got.get("mark", "")) == 64)
     return c, text
 
 
@@ -402,8 +406,10 @@ def listener_cases():
                     identity=pv.identity_for(pv.card_string(mine), caller))
     ta = threading.Thread(target=sa.run, daemon=True)
     ta.start()
-    r = srv.call("box.ring", box=card["box"], blob=pv.ring_seal(card, room["s"], caller_card))
+    blob = pv.ring_seal(card, room["s"], caller_card)
+    r = srv.call("box.ring", box=card["box"], blob=blob)
     check("listen-ring-accepted", r.get("r") == "ok")
+    srv.call("box.ring", box=card["box"], blob=blob)   # (the same ring again: a server replaying it)
     # a forged ring (someone else's key) is ignored, not shown
     forged = pv.ring_seal(pv.parse_card(caller_card), os.urandom(32), "")
     srv.call("box.ring", box=card["box"], blob=forged)
@@ -412,6 +418,7 @@ def listener_cases():
     th.start()
     check("listen-rings", wait(lambda: lst.pending is not None), str(notes))
     check("listen-notice-names-contact", any("Ana" in t for t, _ in notes), str(notes))
+    check("listen-notice-not-yet-proven", any("Ana (not yet proven" in t for t, _ in notes), str(notes))
     st = store.read_private(lrun)
     check("listen-state-ringing", st.get("call", {}).get("state") == "ringing" and store.in_call(st) == "ringing")
     res = pv.request("answer", lrun)
@@ -425,7 +432,7 @@ def listener_cases():
     ta.join(15)
     th.join(25)
     check("listen-ended", sa.reason in ("ended", "ended_other") and lst.session is None, f"{sa.reason}")
-    check("listen-forged-ring-ignored", lst.rings_seen == 1, str(lst.rings_seen))
+    check("listen-forged-and-replayed-rings-ignored", lst.rings_seen == 1, str(lst.rings_seen))
     lst.control.close()
     # refuse and miss
     room = pv.make_room(srv)
@@ -480,7 +487,13 @@ def identity_cases():
     st = sa.handle("status")["data"]["call"]
     check("id-status-word", st["trust"] == "new" and "pk" not in json.dumps(st) and "fp" not in json.dumps(st), str(st))
     r = sa.handle("verify")
+    check("verify-needs-the-yes", r.get("code") == "CALL_VERIFY_NO_YES" and sa.trust == "new", str(r))
+    r = sa.handle("verify", token="0" * 16)
+    check("verify-wrong-token", r.get("code") == "CALL_VERIFY_NO_YES" and sa.trust == "new", str(r))
+    tok = pv.verify_token("Bea", os.getpid())
+    r = sa.handle("verify", token=tok)
     check("verify-in-call", r.get("ok") and sa.trust == "verified", str(r))
+    check("verify-token-once", sa.handle("verify", token=tok).get("code") == "CALL_VERIFY_NO_YES")
     vf = os.path.join(store.secrets_dir(), "verified.json")
     check("verified-file-0600", os.stat(vf).st_mode & 0o777 == 0o600 and "/secrets/" in vf)
     raw = open(vf).read()
@@ -528,7 +541,8 @@ def identity_cases():
     room, sa, sb, ta, tb, out, notes, paths = sessions()
     sa.speak = lambda t, *x: notes.setdefault("said", []).append(t)
     check("link-active", wait(lambda: sa.state == "active" and sb.state == "active"))
-    check("link-no-trust", sa.trust is None and sa.handle("verify").get("code") == "CALL_VERIFY_NO_KEY")
+    check("link-no-trust", sa.trust is None and sa.handle("verify", token=pv.verify_token("Ana", os.getpid())).get("code")
+          == "CALL_VERIFY_NO_KEY")
     sa.handle("hangup")
     ta.join(15)
     tb.join(15)
@@ -570,6 +584,24 @@ def identity_cases():
         check(f"bench-{fid}-card", any(c and pv.parse_card(c.group(0)) for c in cards))
     for w in ("verify", "unverify", "say-code"):
         check(f"action-{w}", ccli.action_of([w, "Bea"])[0] == w)
+
+
+def rtc_identity_order_cases():
+    """A sealed SDP before the other side proved its card key: not secure (it was an AttributeError)."""
+    import struct
+    from osyr.call import rtc
+    a, b = two_cards()
+    p = rtc.Peer("b", os.urandom(32), lambda *x, **k: {"r": "ok"}, None, identity=pv.identity_for(pv.card_string(a), b))
+    p.sealed_ready = True
+    p.hs.open_signal = lambda m: json.dumps({"t": "sdp", "d": {"type": "offer", "sdp": "v=0"}})
+    try:
+        p._on_blob(b"\x02" + struct.pack(">I", 0) + b"x")
+        got = "accepted"
+    except cc.NotSecure:
+        got = "NotSecure"
+    except Exception as e:  # noqa: BLE001
+        got = type(e).__name__
+    check("rtc-signal-before-proof-not-secure", got == "NotSecure", got)
 
 
 def process_cases():
@@ -660,6 +692,7 @@ try:
     command_cases(card_text)
     listener_cases()
     identity_cases()
+    rtc_identity_order_cases()
     process_cases()
     trace_cases()
     cli_cases()

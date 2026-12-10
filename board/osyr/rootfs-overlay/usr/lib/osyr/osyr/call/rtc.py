@@ -305,6 +305,8 @@ class Peer:
             if isinstance(msg, dict) and msg.get("t") in ("id", "idok"):
                 self._on_identity(msg)
                 return
+            if self.identity and not self.id_proven:
+                raise cc.NotSecure("signal before the other side proved its card key")
             clean = clean_signal(msg)
             if clean is None:
                 raise cc.NotSecure("unknown signal")

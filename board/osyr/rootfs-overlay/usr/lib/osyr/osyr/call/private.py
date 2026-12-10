@@ -15,6 +15,7 @@ carry none of them, and the link or the card is shown only to a person at a term
 """
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -41,6 +42,7 @@ POW_PREFIX = b"osyr-call pow v1"
 HELPER = "osyr-call-rtc"
 CAPS = "codec=opus"   # (nothing in the clear about this side: plan 7.3, finding 5)
 RING_MAX_AGE = 3600
+RING_SKEW = 120        # seconds a ring may seem to come from the future (two clocks)
 RING_ANSWER_S = 40
 CARD_PREFIX = "osyr-call-card:v1."
 RING_TAG = 3
@@ -57,7 +59,7 @@ WORDS = {
            "n_wait": "Llamada privada: esperando a que abran el enlace", "n_code": "Llamada privada · código de comprobación",
            "n_code_body": "Decid estos 4 dibujos en voz alta: {code}. Si no coinciden, cuelga.",
            "n_in": "Llamada privada de {who}", "n_in_keys": "Super+Alt+A contesta · Super+Alt+H rechaza",
-           "unknown": "alguien que no está en tus contactos", "n_fail": "La llamada privada no se pudo hacer",
+           "unproven": '{who} (aún sin comprobar que es su clave)', "unknown": "alguien que no está en tus contactos", "n_fail": "La llamada privada no se pudo hacer",
            "n_end": "Llamada privada terminada", "ended": "Llamada privada terminada.",
            "win_title": "Llamada privada", "win_code": "Código de comprobación (decidlo en voz alta; si no coincide, cuelga)",
            "win_keys": "h + Intro: colgar · m + Intro: silenciar", "win_wait": "Esperando…", "win_on": "En llamada",
@@ -84,7 +86,7 @@ WORDS = {
            "n_wait": "Private call: waiting for the link to be opened", "n_code": "Private call · check code",
            "n_code_body": "Say these 4 pictures to each other: {code}. If they differ, hang up.",
            "n_in": "Private call from {who}", "n_in_keys": "Super+Alt+A answers · Super+Alt+H refuses",
-           "unknown": "someone who is not in your contacts", "n_fail": "The private call could not be made",
+           "unproven": '{who} (not yet proven to be their key)', "unknown": "someone who is not in your contacts", "n_fail": "The private call could not be made",
            "n_end": "Private call ended", "ended": "Private call ended.",
            "win_title": "Private call", "win_code": "Check code (say it out loud; if it differs, hang up)",
            "win_keys": "h + Enter: hang up · m + Enter: mute", "win_wait": "Waiting…", "win_on": "In a call",
@@ -111,7 +113,7 @@ WORDS = {
            "n_wait": "Appel privé : en attente que le lien soit ouvert", "n_code": "Appel privé · code de vérification",
            "n_code_body": "Dites-vous ces 4 images : {code}. Si elles diffèrent, raccrochez.",
            "n_in": "Appel privé de {who}", "n_in_keys": "Super+Alt+A répond · Super+Alt+H refuse",
-           "unknown": "quelqu'un qui n'est pas dans tes contacts", "n_fail": "L'appel privé n'a pas pu être passé",
+           "unproven": '{who} (clé pas encore prouvée)', "unknown": "quelqu'un qui n'est pas dans tes contacts", "n_fail": "L'appel privé n'a pas pu être passé",
            "n_end": "Appel privé terminé", "ended": "Appel privé terminé.",
            "win_title": "Appel privé", "win_code": "Code de vérification (dites-le à voix haute ; s'il diffère, raccrochez)",
            "win_keys": "h + Entrée : raccrocher · m + Entrée : couper le micro", "win_wait": "En attente…", "win_on": "En appel",
@@ -138,7 +140,7 @@ WORDS = {
            "n_wait": "Trucada privada: esperant que s'obri l'enllaç", "n_code": "Trucada privada · codi de comprovació",
            "n_code_body": "Digueu-vos aquests 4 dibuixos: {code}. Si no coincideixen, penjeu.",
            "n_in": "Trucada privada de {who}", "n_in_keys": "Super+Alt+A contesta · Super+Alt+H rebutja",
-           "unknown": "algú que no és als teus contactes", "n_fail": "La trucada privada no s'ha pogut fer",
+           "unproven": '{who} (encara sense comprovar que és la seva clau)', "unknown": "algú que no és als teus contactes", "n_fail": "La trucada privada no s'ha pogut fer",
            "n_end": "Trucada privada acabada", "ended": "Trucada privada acabada.",
            "win_title": "Trucada privada", "win_code": "Codi de comprovació (digueu-lo en veu alta; si no coincideix, penja)",
            "win_keys": "h + Retorn: penjar · m + Retorn: silenciar", "win_wait": "Esperant…", "win_on": "En trucada",
@@ -165,7 +167,7 @@ WORDS = {
            "n_wait": "Privater Anruf: warte, bis der Link geöffnet wird", "n_code": "Privater Anruf · Prüfcode",
            "n_code_body": "Sagt euch diese 4 Bilder: {code}. Wenn sie sich unterscheiden, legt auf.",
            "n_in": "Privater Anruf von {who}", "n_in_keys": "Super+Alt+A nimmt ab · Super+Alt+H lehnt ab",
-           "unknown": "jemand, der nicht in deinen Kontakten ist", "n_fail": "Der private Anruf kam nicht zustande",
+           "unproven": '{who} (Schlüssel noch nicht bestätigt)', "unknown": "jemand, der nicht in deinen Kontakten ist", "n_fail": "Der private Anruf kam nicht zustande",
            "n_end": "Privater Anruf beendet", "ended": "Privater Anruf beendet.",
            "win_title": "Privater Anruf", "win_code": "Prüfcode (laut sagen; wenn er sich unterscheidet, auflegen)",
            "win_keys": "h + Eingabe: auflegen · m + Eingabe: stumm", "win_wait": "Warte…", "win_on": "Im Gespräch",
@@ -192,7 +194,7 @@ WORDS = {
            "n_wait": "Chiamata privata: in attesa che il link sia aperto", "n_code": "Chiamata privata · codice di verifica",
            "n_code_body": "Ditevi queste 4 immagini: {code}. Se sono diverse, riagganciate.",
            "n_in": "Chiamata privata da {who}", "n_in_keys": "Super+Alt+A risponde · Super+Alt+H rifiuta",
-           "unknown": "qualcuno che non è nei tuoi contatti", "n_fail": "La chiamata privata non è riuscita",
+           "unproven": '{who} (chiave non ancora verificata)', "unknown": "qualcuno che non è nei tuoi contatti", "n_fail": "La chiamata privata non è riuscita",
            "n_end": "Chiamata privata terminata", "ended": "Chiamata privata terminata.",
            "win_title": "Chiamata privata", "win_code": "Codice di verifica (ditelo ad alta voce; se è diverso, riaggancia)",
            "win_keys": "h + Invio: riagganciare · m + Invio: silenzio", "win_wait": "In attesa…", "win_on": "In chiamata",
@@ -219,7 +221,7 @@ WORDS = {
            "n_wait": "Chamada privada: à espera de que a ligação seja aberta", "n_code": "Chamada privada · código de verificação",
            "n_code_body": "Dizei estes 4 desenhos: {code}. Se forem diferentes, desligai.",
            "n_in": "Chamada privada de {who}", "n_in_keys": "Super+Alt+A atende · Super+Alt+H recusa",
-           "unknown": "alguém que não está nos teus contactos", "n_fail": "A chamada privada não se pôde fazer",
+           "unproven": '{who} (chave ainda não comprovada)', "unknown": "alguém que não está nos teus contactos", "n_fail": "A chamada privada não se pôde fazer",
            "n_end": "Chamada privada terminada", "ended": "Chamada privada terminada.",
            "win_title": "Chamada privada", "win_code": "Código de verificação (dizei-o em voz alta; se for diferente, desliga)",
            "win_keys": "h + Enter: desligar · m + Enter: silenciar", "win_wait": "À espera…", "win_on": "Em chamada",
@@ -298,6 +300,12 @@ def say(text, language=None):
         voice.speak(text, language or lang())
     except Exception:  # noqa: BLE001 (no voice is no reason to end a call)
         trace.record("call private", "say", "VOICE_FAILED")
+
+
+def verify_token(name, pid):
+    """The token of the person's yes to "same emoji?" for the call of this process: from the secret salt of OSYR's
+    runtime folder (which the assistant's tools cannot read), the contact and the call's pid."""
+    return store.token("verify", "private", f"{ct.fold(name or '')}:{pid}")
 
 
 def page_url(server):
@@ -478,9 +486,11 @@ def ring_open(c, blob, now=None):
         ss = cc.xwing_decaps(ct, cc.from_b64url(c["seed"], 32))
         key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
         pt = json.loads(cc._c._decrypt(key, nonce, box[:-16], box[-16:], bytes([RING_TAG]) + ct))
-        if abs((now or time.time()) - int(pt["t"])) > RING_MAX_AGE:
+        age = (now or time.time()) - int(pt["t"])
+        if not -RING_SKEW <= age <= RING_MAX_AGE:   # (too old, or from the future beyond a clock's drift)
             return None
-        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": str(pt.get("card") or "")}
+        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": str(pt.get("card") or ""),
+                "mark": hashlib.sha256(ct).hexdigest()}
     except Exception:  # noqa: BLE001 (a ring that does not open is somebody else's or forged: ignored)
         return None
 
@@ -558,6 +568,7 @@ class Session:
         # None: no long-term keys (a link call); "pending": waiting for the other's proof; then "verified" (same key
         # as when the person confirmed the emoji), "changed" (another key: warn) or "new" (proven, not yet verified)
         self.trust = "pending" if identity else None
+        self.used_tokens = set()
         self.room = self.peer.room
         self.reason = None
         self.state = "calling"
@@ -636,8 +647,12 @@ class Session:
             self.notice(words("n_code"), words("n_code_body", code=f"{shown} ({spoken})"), "osyr-call-private")
             self.speak(words("say_code", code=spoken))
 
-    def verify(self):
-        """The person said both screens show the same emoji: remember this contact's card key as verified."""
+    def verify(self, token=None):
+        """The person said both screens show the same emoji: remember this contact's card key as verified. Needs the
+        token of the person's yes (verify_token: the confirmation of osyr call verify, or the call window's y), once."""
+        if not token or token in self.used_tokens or not hmac.compare_digest(str(token), verify_token(self.name, os.getpid())):
+            return {"ok": False, "code": "CALL_VERIFY_NO_YES"}
+        self.used_tokens.add(token)
         if self.trust is None:
             return {"ok": False, "code": "CALL_VERIFY_NO_KEY"}
         if self.trust == "pending" or not self.code:
@@ -665,7 +680,7 @@ class Session:
             return {"ok": True, "data": {"call": {"state": self.state, "peer": self.name or "guest", "kind": "private",
                                                   "muted": self.muted, "trust": self.trust}}}
         if op == "verify":
-            return self.verify()
+            return self.verify(kw.get("token"))
         if op == "unverify":
             if self.trust in ("verified", "changed"):
                 self.trust = "new"
@@ -826,6 +841,7 @@ class Listener:
         self.session = None
         self.control = None
         self.rings_seen = 0
+        self.seen = {}           # hash of a ring's X-Wing ciphertext -> when: a ring replayed by the server rings once
 
     def handle(self, op, **kw):
         if self.session is not None:
@@ -866,6 +882,12 @@ class Listener:
             if info is None:
                 trace.record("call private", "ring", "IGNORED")
                 continue
+            now = time.time()
+            self.seen = {m: t for m, t in self.seen.items() if now - t <= RING_MAX_AGE + RING_SKEW}
+            if info["mark"] in self.seen:
+                trace.record("call private", "ring", "REPLAYED")
+                continue
+            self.seen[info["mark"]] = now
             self.rings_seen += 1
             n += 1
             self.ring(info)
@@ -873,7 +895,8 @@ class Listener:
 
     def ring(self, info):
         name = name_of_card(info["card"]) if info["card"] else ""
-        shown = name or words("unknown")
+        # (who rings is only claimed until the call proves the card key: the notice says so)
+        shown = words("unproven", who=name) if name else words("unknown")
         self.pending = {"s": info["s"], "name": name, "card": info["card"]}
         self.answer.clear()
         self.refuse.clear()

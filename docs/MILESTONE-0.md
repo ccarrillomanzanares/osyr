@@ -2536,6 +2536,12 @@ on|off`, window `y/n`, warnings in 7 languages when a verified key changes; `tes
 Branches `pqsync` and `mobile-handoff` merged for v0.54.0 (owner OK); calls now use the shared `osyr/sync/xwing.py`
 (the ML-KEM/X-Wing copy in `callcrypto.py` is gone): call vectors (`callcrypto_cases` 347), call, call-rtc,
 callprivate and the five sync suites pass.
+Review fixes (10 Dec 2026): sync rotation never downgrades (a device whose X-Wing key is published refuses
+X25519-only key changes; the sender asks the person before an old-style wrap); the v1 -> v2 keys.json migration runs
+under a lock; no ML-KEM is a warning, not a crash. Calls: rings deduplicated by their ciphertext, future timestamps
+dropped (2 min drift), the ring notice says "not yet proven" until the card key is; `verify` on the control socket
+needs the one-time token of the person's yes, and the shell guard blocks OSYR's control sockets; a signal before the
+card-key proof is "not secure". Tests in sync_pq, sync_e2e, callprivate and shellguard cases.
 
 ## Post-quantum device sync, protocol v2 (10 Dec 2026) — branch `pqsync`, for the next release
 

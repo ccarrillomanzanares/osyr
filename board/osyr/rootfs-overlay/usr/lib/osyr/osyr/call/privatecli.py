@@ -334,14 +334,14 @@ def verify_cmd(args, lookup=None):
                     text=f"Verify {name} during a private call with them, after you both see the same 4 emoji.")
     question = (f"Do both screens show the same 4 emoji in this call with {name}? Yes remembers {name}'s security key "
                 "as verified.")
-    tok = store.token("verify", "private", f"{name}:{pv.private_pid()}")   # (a yes for this call only)
+    tok = pv.verify_token(call.get("peer"), pv.private_pid())   # (a yes for this call only; the session checks it)
     if getattr(args, "confirm", None) != tok:
         here = None if args.json else _ask_here(question)
         if here is None:
             return Result(False, "CONFIRM_REQUIRED", {"name": name}, question, confirm=tok, text=question)
         if not here:
             return fail("USER_DECLINED", "If the emoji differ, tell the user to hang up.", {"name": name}, text="Not verified.")
-    res = pv.request("verify") or {"ok": False, "code": "CALL_NO_CALL"}
+    res = pv.request("verify", token=tok) or {"ok": False, "code": "CALL_NO_CALL"}
     if not res.get("ok"):
         code = res.get("code") or "CALL_NO_CALL"
         text, hint = VERIFY_TEXT.get(code, ("There is no private call now.", None))
@@ -431,7 +431,8 @@ def window_main(run=None):
             if line in ("h", "n"):
                 pv.request("hangup", run)
             elif line in ("y", "s", "o", "j"):   # (yes in the 7 languages: y, sí/sim/sì, oui, ja)
-                pv.request("verify", run)
+                # (the person's own key press in the call window: its token, which only OSYR's processes can make)
+                pv.request("verify", run, token=pv.verify_token(call.get("peer"), s.get("pid")))
             elif line == "m":
                 pv.request("mute", run)
         elif not pv.private_pid(run):

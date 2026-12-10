@@ -161,6 +161,8 @@ def entry(me, name, added_by, at):
     return e
 
 
+NO_MLKEM = ("This computer's OpenSSL has no ML-KEM (3.5 or later is needed), so the keys cannot be sealed with "
+            "post-quantum protection: nothing was handed over. Update this computer.")
 OLD_PEER = ("The other device runs an older OSYR (sync protocol 1, without post-quantum protection): update it "
             "first, then start again.")
 
@@ -258,7 +260,11 @@ def add(acc=None, out=print, ask=input, sleep=time.sleep, wait=WAIT, show_qr=Tru
         answer = ask(f"Does '{b_name}' show the same 6 digits? [y/N] ").strip().lower()
         if answer not in YES:
             raise Stop("SYNC_PAIR_DECLINED", "Not the same digits: stopped, nothing was handed over.")
-        c.pairing_put("wrap", code, keys.wrap_for_pairing(acc.keys, a_private, a_public, b_pub, b_kem))
+        try:
+            wrapped = keys.wrap_for_pairing(acc.keys, a_private, a_public, b_pub, b_kem)
+        except keys.crypto.Unavailable:
+            raise Stop("SYNC_NO_MLKEM", NO_MLKEM) from None
+        c.pairing_put("wrap", code, wrapped)
         done = True  # (from here B holds the keys: forgetting it on the server alone would not take them back)
         try:
             c.confirm(b_id)
@@ -309,7 +315,10 @@ def join(server, code, name=None, acc=None, out=print, sleep=time.sleep, wait=WA
     digits = keys.check_digits(a_pub, me.public, a_id, me.device, me.kem_public)
     out(f"\nCheck digits:  {digits[:3]} {digits[3:]}\n\nSay yes on the other device only if it shows the same.")
     wrap = poll(c, "wrap", code, wait, sleep, NotFound)
-    acc.keys = keys.unwrap_pairing(wrap, me.private, me.public, a_pub, me.kem_seed, me.kem_public)
+    try:
+        acc.keys = keys.unwrap_pairing(wrap, me.private, me.public, a_pub, me.kem_seed, me.kem_public)
+    except keys.crypto.Unavailable:
+        raise Stop("SYNC_NO_MLKEM", NO_MLKEM) from None
     acc.save_keys()
     st = acc.state()
     eng = acc.engine(st, c)
@@ -333,9 +342,11 @@ def join(server, code, name=None, acc=None, out=print, sleep=time.sleep, wait=WA
     return r
 
 
-def finish_rotation(acc, st, eng, out=print):
+def finish_rotation(acc, st, eng, out=print, ask=input):
     """The rotation this device started (forget) and has not finished: the new key to every other device,
-    the devices list without the forgotten one, then every item sealed again."""
+    the devices list without the forgotten one, then every item sealed again. A device with no X-Wing key (an
+    older OSYR) gets an old-style wrap only after the person's yes; with no terminal to ask, the rotation waits for
+    the next `osyr sync now`; a no leaves that device without the new key (it must be updated and added again)."""
     from . import keys
     rot = (st.reseal or {}).get("rotation")
     if not rot:
@@ -347,10 +358,26 @@ def finish_rotation(acc, st, eng, out=print):
             continue
         kem = bytes.fromhex(d["kem"]) if d.get("kem") else None
         if kem is None:  # (a device that has not published its X-Wing key yet: not updated since protocol 2)
-            out(f"Note: '{S_clean(d.get('name') or d['device'][:8])}' runs an older OSYR: its new key is sent "
-                "without post-quantum protection. Update it.")
-        c.keys_put(d["device"], keys.wrap_rotation(acc.me.private, d["device"], bytes.fromhex(d["public"]),
-                                                   acc.me.device, epoch, key, forgot=[rot["forget"]], to_kem=kem))
+            who = S_clean(d.get("name") or d["device"][:8])
+            answer = terminal_approve(ask)(f"'{who}' runs an older OSYR: send it the new key without post-quantum "
+                                           "protection?")
+            if answer is None:
+                out(f"The new key for '{who}' waits for your answer: run osyr sync now in a terminal.")
+                return
+            if not answer:
+                out(f"'{who}' does not get the new key: update it, then add it again (osyr sync add).")
+                rot.setdefault("done", []).append(d["device"])
+                st.reseal = {"rotation": rot}
+                st.save()
+                continue
+        try:
+            wrapped = keys.wrap_rotation(acc.me.private, d["device"], bytes.fromhex(d["public"]),
+                                         acc.me.device, epoch, key, forgot=[rot["forget"]], to_kem=kem)
+        except keys.crypto.Unavailable:
+            out("Warning: " + NO_MLKEM.replace("nothing was handed over", "the new key waits") + " (osyr sync now "
+                "tries again)")
+            return
+        c.keys_put(d["device"], wrapped)
         rot.setdefault("done", []).append(d["device"])
         st.reseal = {"rotation": rot}
         st.save()
@@ -363,7 +390,7 @@ def now(acc=None, out=print, ask=input):
     acc = (acc or Account()).load()
     st = acc.state()
     eng = acc.engine(st, approve=terminal_approve(ask))
-    finish_rotation(acc, st, eng, out)
+    finish_rotation(acc, st, eng, out, ask)
     r = eng.cycle()
     out(report_text(r))
     return r
@@ -418,7 +445,7 @@ def forget(said, acc=None, out=print, ask=input):
     st.reseal = {"rotation": {"epoch": epoch, "forget": d["device"], "done": []}}
     st.save()
     eng = acc.engine(st, c)
-    finish_rotation(acc, st, eng, out)
+    finish_rotation(acc, st, eng, out, ask)
     r = eng.cycle()
     out(f"'{d.get('name')}' is forgotten; the other devices take the new key at their next sync.\n" + report_text(r))
     return r

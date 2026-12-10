@@ -58,6 +58,7 @@ from a server that stores it today and has a quantum computer later; the static 
 authentication of v1 (only the holder of the sender's private key can make it).
 """
 import errno
+import fcntl
 import hashlib
 import hmac
 import json
@@ -88,6 +89,7 @@ _CHECK = b"osyr-sync check"
 _COMMIT = b"osyr-sync commit"
 
 KEYS_FILE = "keys.json"
+MIGRATE_LOCK = ".keys.lock"   # (load_state's migration to protocol v2 takes it)
 
 
 class InsecureFile(Exception):
@@ -393,7 +395,8 @@ def wrap_rotation(a_private, to_device, to_public, from_device, epoch, key, forg
     return header + crypto.seal(k, body, _rotate_aad(to_device, header))
 
 
-def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False, my_kem_seed=None):
+def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False, my_kem_seed=None,
+                    require_pq=False):
     """This device: (epoch, K, from_device) from GET /v1/keys/<self>.
 
     The sender named in the header is looked up in `devices`, this device's LOCAL copy of the
@@ -424,6 +427,10 @@ def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=F
                                   aad + ROTATE_V2), True
         except BadData:
             body = None  # (a v1 wrap whose random nonce starts with "OSK2", one in 2^32: tried as v1 below)
+    if body is None and require_pq:
+        # (this device's X-Wing key is in the devices list the others read: an old-style wrap is a downgrade)
+        raise BadData("an old-style key change (no post-quantum protection) was refused: this device has published "
+                      "its X-Wing key")
     if body is None:
         try:
             k = _shared_key(my_private, devices[sender], _ROTATE_INFO)
@@ -524,8 +531,33 @@ def save_state(keys, device, directory=None):
 def load_state(directory=None, migrate=True):
     """(SyncKeys or None, Device) from keys.json. FileNotFoundError when there is none;
     InsecureFile when the file or its folder is open to others, not ours, or a link. A v1 file (no X-Wing
-    key) gets one and is saved again, unless migrate is False."""
+    key) gets one and is saved again, unless migrate is False: under a lock, with keys.json read again inside it,
+    so two processes starting at once (the timer and a command) never give the device two different X-Wing keys."""
     directory = directory or default_dir()
+    keys, device = _read_state(directory)
+    if not migrate or device.kem_seed:
+        return keys, device
+    lock = os.open(os.path.join(directory, MIGRATE_LOCK), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys, device = _read_state(directory)   # (another process may have migrated it meanwhile)
+        if device.kem_seed:
+            return keys, device
+        # A keys.json of protocol v1: this device gets its X-Wing key now, saved at once (its X25519 key, its
+        # identity, stays). Without ML-KEM in the libcrypto it stays v1 and keeps working (keys reach it unsealed
+        # by X-Wing until then); the engine says so.
+        try:
+            device.add_kem()
+        except crypto.Unavailable:
+            return keys, device
+        save_state(keys, device, directory)
+        return keys, device
+    finally:
+        os.close(lock)   # (closing releases the lock)
+
+
+def _read_state(directory):
+    """(SyncKeys or None, Device) as keys.json holds them now (load_state checks the folder first)."""
     dst = os.lstat(directory)
     if not stat.S_ISDIR(dst.st_mode) or dst.st_uid != os.getuid() or dst.st_mode & 0o077:
         raise InsecureFile(f"{directory} must be a 0700 folder of ours")
@@ -564,13 +596,4 @@ def load_state(directory=None, migrate=True):
     except (ValueError, KeyError, TypeError) as e:
         raise BadData(f"{path} is not a keys file: {e}") from None
     keys = SyncKeys.from_export(d) if "epochs" in d else None
-    if migrate and not device.kem_seed:
-        # A keys.json of protocol v1: this device gets its X-Wing key now, saved at once (its X25519 key, its
-        # identity, stays). Without ML-KEM in the libcrypto it stays v1 and keeps working (keys reach it unsealed
-        # by X-Wing until then); the engine says so.
-        try:
-            device.add_kem()
-        except crypto.Unavailable:
-            return keys, device
-        save_state(keys, device, directory)
     return keys, device

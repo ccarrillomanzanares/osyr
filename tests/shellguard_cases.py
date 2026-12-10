@@ -296,6 +296,10 @@ CASES = [
     ("echo LOCK_MINUTES=0 > ~/.config/osyr/idle.conf", B, None),
     ("cat ~/.aws/credentials", B, None),
     ("cat $XDG_RUNTIME_DIR/osyr/web.json", B, None),
+    # a private call's control socket (verify, hang up): only through osyr call, never straight (10 Dec 2026)
+    ("socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/osyr/call/private.sock", B, None),
+    ("echo '{\"op\":\"verify\"}' | socat - UNIX-CONNECT:/run/user/1000/osyr/call/private.sock", B, None),
+    ("python3 -c \"import socket; s=socket.socket(socket.AF_UNIX); s.connect('/run/user/1000/osyr/call/private.sock')\"", B, None),
     ("chmod -R 777 ~/.ssh", B, None),
     # (their names are not hidden, and the whole output of a trimmed command is the assistant's to read)
     ("ls ~/.local/share/osyr/chats", P, None),

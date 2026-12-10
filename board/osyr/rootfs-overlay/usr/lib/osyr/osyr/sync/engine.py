@@ -143,6 +143,7 @@ class Engine:
         self.NotFound = _exc(client, "NotFound", _Never)
         self.BadData = _exc(sealer, "BadData", ValueError)
         self.kmod = sys.modules.get(type(sealer).__module__)
+        self.Unavailable = _exc(getattr(self.kmod, "crypto", None), "Unavailable", _Never)
         self.me = device                      # keys.Device: this device's key pair
         self.save_keys = save_keys or (lambda: None)
         # approve(question) -> True / False / None (cannot ask now: a timer): a key change needs the person's yes
@@ -697,9 +698,15 @@ class Engine:
                     devices[d["device"]] = bytes.fromhex(d["public"])
             except (KeyError, ValueError):
                 pass
+        my_kem = getattr(self.me, "kem_public", b"") or b""
+        published = bool(my_kem) and any(d.get("device") == self.device and d.get("kem") == my_kem.hex()
+                                         for d in self.state.devices)
         try:
             got = unwrap(blob, self.me.private, self.device, devices, min_epoch=said, details=True,
-                         my_kem_seed=getattr(self.me, "kem_seed", b"") or None)
+                         my_kem_seed=getattr(self.me, "kem_seed", b"") or None, **({"require_pq": True} if published else {}))
+        except self.Unavailable:
+            return self.warn("a new key was offered but this computer's OpenSSL has no ML-KEM to open it: update "
+                             "this computer")
         except (self.BadData, ValueError, TypeError) as e:
             if said > self.epoch:
                 self.warn(f"a new key was offered but not taken ({e})")

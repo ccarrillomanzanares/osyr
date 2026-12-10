@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (tmpclean, also under python3 -I)
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-sync-pq-"))
@@ -196,6 +197,78 @@ def rotation():
     check("rotate-v1-taken-not-pq", got["key"] == k2 and got["pq"] is False, got)
     # a not-updated receiver (no seed) still opens what an updated sender makes for it without to_kem
     check("rotate-v1-old-receiver", keys.unwrap_rotation(v1, b.private, b.device, local) == (2, k2, a.device))
+    # a receiver whose X-Wing key is published (require_pq) refuses the old style: no downgrade by a sender
+    check("rotate-v1-refused-when-published", refused(keys.unwrap_rotation, v1, b.private, b.device, local,
+                                                      my_kem_seed=b.kem_seed, require_pq=True))
+    check("rotate-v2-taken-when-published", keys.unwrap_rotation(w, b.private, b.device, local, my_kem_seed=b.kem_seed,
+                                                                 require_pq=True) == (2, k2, a.device))
+
+
+class _St:
+    def __init__(self, devices, rot):
+        self.devices, self.reseal, self.forgotten, self.saves = devices, {"rotation": rot}, [], 0
+
+    def save(self):
+        self.saves += 1
+
+
+class _Eng:
+    def __init__(self):
+        self.put, self.finished = {}, False
+        self.client = self
+
+    def keys_put(self, device, blob):
+        self.put[device] = blob
+
+    def write_devices(self, fn):
+        pass
+
+    def start_reseal(self):
+        self.finished = True
+
+
+def rotation_sender():
+    """finish_rotation: an old-style wrap only after the person's yes; no terminal: it waits; no ML-KEM: it waits."""
+    from osyr.sync import cli as S
+    a, b, old, gone = (keys.Device.new(x * 16) for x in "abcd")
+    sk = keys.SyncKeys.new()
+    epoch, _ = sk.rotate()
+
+    class Acc:
+        me, keys = a, sk
+    devs = [{"device": x.device, "public": x.public.hex(), "name": n, **({"kem": x.kem_public.hex()} if k else {})}
+            for x, n, k in ((a, "a", True), (b, "b", True), (old, "old", False), (gone, "gone", True))]
+
+    def run(ask):
+        st, eng, said = _St(devs, {"epoch": epoch, "forget": gone.device, "done": []}), _Eng(), []
+        S.finish_rotation(Acc, st, eng, said.append, ask)
+        return st, eng, said
+    asked = []
+    st, eng, said = run(lambda q: asked.append(q) or "n")
+    check("rotation-old-asks", asked and "older OSYR" in asked[0] and "post-quantum" in asked[0], asked)
+    check("rotation-old-declined", old.device not in eng.put and b.device in eng.put and eng.finished
+          and any("does not get the new key" in s for s in said), said)
+    st, eng, said = run(lambda q: "y")
+    check("rotation-old-yes", old.device in eng.put and eng.put[old.device][2 + 16 + 4:][:4] != b"OSK2" and eng.finished)
+
+    def no_terminal(q):
+        raise AssertionError("asked without a terminal")
+    import builtins
+    st, eng, said = run(builtins.input)   # (no terminal here: terminal_approve says None)
+    check("rotation-old-no-terminal-waits", old.device not in eng.put and not eng.finished
+          and any("waits for your answer" in s for s in said), said)
+    real = xwing.xwing_encaps
+
+    def no_mlkem(*a, **k):
+        raise xwing.NoMLKEM("no ML-KEM")
+    keys.xwing.xwing_encaps = no_mlkem
+    try:
+        st, eng, said = run(lambda q: "y")
+        check("rotation-no-mlkem-warns", not eng.finished and any("no ML-KEM" in s for s in said), said)
+    except Exception as e:  # noqa: BLE001
+        check("rotation-no-mlkem-warns", False, f"{type(e).__name__}: {e}")
+    finally:
+        keys.xwing.xwing_encaps = real
 
 
 def migration():
@@ -229,13 +302,26 @@ def migration():
         json.dump(raw, f)
     check("mismatched-kem-refused", refused(keys.load_state, d))
     check("repr-hides-kem-seed", dev.kem_seed.hex() not in repr(dev))
+    # two processes loading a v1 keys.json at once give the device ONE X-Wing key (the migration is locked)
+    import subprocess
+    old = keys.Device(me.device, me.private, me.public, me.token, me.server)
+    keys.save_state(sk, old, d)
+    lib = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")
+    code = ("import sys, time; sys.path.insert(0, %r); from osyr.sync import keys\n"
+            "real = keys.Device.add_kem\n"
+            "def slow(self):\n    real(self); time.sleep(0.6)\n"
+            "keys.Device.add_kem = slow\n"
+            "print(keys.load_state(%r)[1].kem_public.hex())" % (lib, d))
+    procs = [subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, text=True) for _ in range(3)]
+    outs = {p.communicate(timeout=60)[0].strip() for p in procs}
+    check("migration-race-one-key", len(outs) == 1 and keys.load_state(d)[1].kem_public.hex() in outs, f"{len(outs)} keys")
 
 
 def main():
     if not xwing.available():
         print("FAIL libcrypto: no ML-KEM-768 (OpenSSL 3.5 or later needed)")
         return 1
-    for part in (vectors, calls_crosscheck, pairing, rotation, migration):
+    for part in (vectors, calls_crosscheck, pairing, rotation, rotation_sender, migration):
         try:
             part()
         except Exception as e:  # noqa: BLE001
