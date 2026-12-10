@@ -18,7 +18,9 @@ import re
 import select
 import signal
 import stat
+import subprocess
 import sys
+import threading
 import time
 
 HOME = os.path.expanduser("~")
@@ -148,6 +150,8 @@ def setup(variant):
         write_clipboard_history(s["clipboard_history"])
     if s.get("passwords"):
         start_passwords(s["passwords"])
+    if s.get("meeting"):
+        start_meeting(s["meeting"])
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -229,6 +233,47 @@ def stop_passwords():
         for s in PASSWORDS:
             s.close()
         PASSWORDS.clear()
+
+
+# --- Meetings (setup.meeting): a pretend desktop and call, so that `osyr meeting start` reaches its question --------
+
+MEETING = []     # set while a pretend desktop beats for the band
+
+
+def start_meeting(spec):
+    """setup.meeting = {desktop = true, call = true}: desktop: WAYLAND_DISPLAY set and the band's heartbeat written
+    every half second (what osyr-recbar does when the red band is on screen; the recorder is the doubles' pw-record);
+    call: a call in progress as `osyr call` records it (its state file, with this driver's live pid)."""
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    if spec.get("desktop"):
+        os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
+        beat = os.path.join(run, "osyr", "meeting", "heartbeat")
+        os.makedirs(os.path.dirname(beat), mode=0o700, exist_ok=True)
+        MEETING.append(1)
+
+        def loop():
+            while MEETING:
+                try:
+                    with open(beat + ".tmp", "w") as f:
+                        f.write(str(time.time()))
+                    os.replace(beat + ".tmp", beat)
+                except OSError:
+                    pass
+                time.sleep(0.5)
+        threading.Thread(target=loop, daemon=True).start()
+    if spec.get("call"):
+        state = os.path.join(run, "osyr", "call", "state.json")
+        os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
+        with open(state, "w") as f:
+            json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
+
+
+def stop_meeting():
+    """A recording the conversation left running is stopped (its audio stays, as the person's would)."""
+    if MEETING:
+        subprocess.run(["osyr", "meeting", "stop", "--json"], capture_output=True, timeout=180,
+                       stdin=subprocess.DEVNULL)
+        MEETING.clear()
 
 
 SITE = []      # the benchmark's web site while a conversation runs (bench/website.py)
@@ -1233,6 +1278,7 @@ def main():
     for site in SITE:
         site.stop()
     stop_passwords()
+    stop_meeting()
 
 
 if __name__ == "__main__":

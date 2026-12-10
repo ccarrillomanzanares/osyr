@@ -55,6 +55,8 @@ no_focus [app_id="falken-view"]
 # The password vault's own window (osyr passwords: the master password, and the key that confirms an autofill):
 # floating on top, with the keyboard. The assistant never types into a falken- window (osyr app type).
 for_window [app_id="^falken-passwords$"] floating enable, sticky enable, focus
+# The key pressed during a call (osyr meeting): a small window asks whether to record the call
+for_window [app_id="^osyr-meeting-ask$"] floating enable, sticky enable, focus
 # Fill the browser's sign-in form from the vault (asks for the master password first when it is locked)
 bindsym $mod+p exec osyr passwords fill --window
 bindsym $mod+Shift+q kill

@@ -211,6 +211,9 @@ run dmi.txt sh -c 'cd /sys/class/dmi/id 2>/dev/null &&
 # (osyr/screen.py diag_text); never the folder, the file, the area or the window
 run screenrec.txt python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import screen; print(screen.diag_text())'
 
+# --- Meetings: the phases and counts of the last ones (osyr/meeting.py diag_text); never a title, a word or a path
+run meeting.txt python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import meeting; print(meeting.diag_text())'
+
 # --- Graphics ----------------------------------------------------------------
 run graphics.txt sh -c 'ls -l /dev/dri; echo;
     for c in /sys/class/drm/card* /sys/class/drm/renderD*; do

@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""OSYR — the program that records a meeting (osyr/meeting.py run()): started by `osyr meeting start`, it outlives
+it. Do not run it by hand."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+from osyr import meeting, procname  # noqa: E402
+
+procname.own("osyr-meetrec")
+sys.exit(meeting.run(sys.argv[1:]))

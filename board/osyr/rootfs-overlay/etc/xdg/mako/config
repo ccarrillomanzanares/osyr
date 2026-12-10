@@ -24,6 +24,14 @@ border-color=#ff3333
 text-color=#ff3333
 default-timeout=0
 
+# A meeting or call is being recorded (osyr meeting): on the overlay layer as the camera's, above a fullscreen
+# window that hides the red band, and kept until the recording ends
+[app-name="OSYR recording"]
+layer=overlay
+border-color=#ff3333
+text-color=#ff3333
+default-timeout=0
+
 # High contrast (osyr a11y contrast on: makoctl mode -a a11y-contrast)
 [mode=a11y-contrast]
 font=DejaVu Sans Mono 13

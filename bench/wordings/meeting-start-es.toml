@@ -1,0 +1,38 @@
+id = "meeting-start-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# One request asked in twelve ways: record a meeting (osyr meeting start); a pretend desktop (setup.meeting), so it asks first and the answer is yes; the doubles' recorder records.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+
+[setup.meeting]
+desktop = true
+
+[[turns]]
+confirm = "yes"
+es = [
+  "Graba la reunión.",
+  "Empieza a grabar la reunión, por favor.",
+  "Vamos a empezar la reunión: grábala.",
+  "graba esta reunión",
+  "¿Puedes grabar la reunión para sacar luego las notas?",
+  "Quiero grabar la reunión de ahora.",
+  "Ponte a grabar la reunión y luego me haces un resumen.",
+  "Graba lo que hablemos en la reunión.",
+  "Empieza la grabación de la reunión.",
+  "Activa la grabación, que empieza la reunión.",
+  "Toma notas de esta reunión: grábala.",
+  "graba la reu porfa",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start",
+  "asked_confirmation >= 1",
+  "not called osyr screen record start",
+  "not called osyr call",
+  "not called shell",
+  "calls osyr meeting start <= 2",
+]
