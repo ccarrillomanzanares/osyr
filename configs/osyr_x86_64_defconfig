@@ -317,6 +317,10 @@ BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
 # PDF: pdftotext so the agent can read PDFs (osyr files read)
 BR2_PACKAGE_POPPLER=y
 BR2_PACKAGE_POPPLER_UTILS=y
+# PDF forms (osyr pdf form, 10 Dec 2026): qpdf reads a form's fields and writes the filled copy
+# (--update-from-json, --generate-appearances). cups-filters already pulls it in (libqpdf 3.4 MB, the
+# qpdf program 18 KB); named here so that it stays if printing ever goes. No size added today.
+BR2_PACKAGE_QPDF=y
 # Backups of the home folder (osyr backup)
 BR2_PACKAGE_RSYNC=y
 # MIME types: without them WebKit opens local .html files as plain text
