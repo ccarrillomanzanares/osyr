@@ -291,6 +291,8 @@ screen shows and one person reads aloud.
 | `group.send` | `room, slot, cap, to (slot or "*"), seq, blob` (≤ 8 KB) | `ok` |
 | `group.recv` | `room, slot, cap, after` | messages addressed to this slot or `*` (long poll, one per slot) |
 | `group.leave` / `group.end` | `room, slot, cap` / host cap | `ok`; room forgotten 10 s after the end or the last leave |
+| `group.wait` (added in G2) | `room, knock, cap` | the knocker's long poll: `waiting` / `admitted` (+ slot, member cap, max, topology, host) / `denied` |
+| `group.members` (added in G2) | `room, cap (host), after` | host only, long poll on a version: lobby (knock ids, opaque hello blobs), member slots, host, locked. No names |
 | `group.invite` | `room, cap (host), invite_hash` | a pre-admitted ticket for a rung contact (§7.3) |
 
 Host rights are server-enforced (caps), and also end to end: the epoch and removal messages travel sealed over the
@@ -318,6 +320,11 @@ link secret and `ticket` a per-invitee random token whose hash the host register
 device that answers is admitted without waiting in the lobby. A rung device shows "group call from Ana (from your
 contacts) with N others"; missed/refused as in 1:1. Ringing goes out only after the person's yes for the whole list
 ("ring Luis, Marta?"), like the 1:1 confirmation; the model never sees the link or tickets.
+
+G2 built (branch `g2`, `scripts/call-server.py`, `tests/group_server_cases.py`): the ops above plus `group.wait` and
+`group.members`; `group.knock` also takes an optional opaque `blob` (hello for the host, 2 KB) and `ticket`; members max
+`--group-max` (default 8, hard 25); host rights pass to the lowest slot when the host leaves; the last one out ends the
+group; `to` is a slot or `"*"`; messages carry `from` (slot).
 
 ## 8. Clients
 
