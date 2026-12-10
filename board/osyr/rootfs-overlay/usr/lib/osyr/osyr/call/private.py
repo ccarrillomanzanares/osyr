@@ -47,9 +47,10 @@ RING_SKEW = 120        # seconds a ring may seem to come from the future (two cl
 RING_ANSWER_S = 40
 CARD_PREFIX = "osyr-call-card:v1."
 RING_TAG = 3
-MYLINK_PREFIX = "r1."
+MYLINK_PREFIX = "r2."
 LINK_RING_MAX_AGE = 600   # (the server keeps a link ring 60 s; this only bounds the caller's clock)
-LINK_CARD_AAD = b"osyr-call link card v1"
+LINK_CARD_AAD = b"osyr-call link card v2"
+LINK_COMMIT = 16          # bytes of SHA-256(link public key) in the link itself
 UA = "osyr-call/1"   # (Cloudflare refuses urllib's own agent: error 1010)
 HEX32, HEX64 = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}")
 
@@ -258,10 +259,6 @@ WORDS = {
            "say_changed": 'Atenção: a chave de segurança deste contacto mudou. Comparai os desenhos antes de falar: {code}.',
            "identity_fail": 'O outro lado não conseguiu provar que é {who}: a chamada foi cortada.'},
 }
-
-
-def hmac_eq(a, b):
-    return hmac.compare_digest(str(a), str(b))
 
 
 def lang():
@@ -528,22 +525,24 @@ def identity_for(peer_card_text, mine=None):
     return {"seed": seed, "pk": cc.xwing_keygen(seed), "peer": peer["pk"]}
 
 
-def ring_seal(card, secret, my_card_string="", now=None, link=None):
-    """The blob that rings the owner of `card` (parse_card): the link secret, sealed to their key. `link` (a personal
-    link id, plan 5.7) makes it a link ring, as the page's: {s, t, l} and no card."""
+def ring_seal(card, secret, my_card_string="", now=None, link=False):
+    """The blob that rings the owner of `card` (parse_card; for a personal link, {"pk": the link's own key}): the link
+    secret, sealed to that key. `link` makes it a link ring, as the page's: {s, t} and no card."""
     ct, ss = cc.xwing_encaps(card["pk"], os.urandom(64))
     key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
     nonce = os.urandom(12)
     body = {"s": cc.link_string(secret), "t": int(now or time.time())}
-    body.update({"l": link} if link else {"card": my_card_string})
+    if not link:
+        body["card"] = my_card_string
     pt = json.dumps(body, separators=(",", ":")).encode()
     box = cc._c._encrypt(key, nonce, pt, bytes([RING_TAG]) + ct)
     return base64.b64encode(bytes([RING_TAG]) + ct + nonce + box).decode()
 
 
-def ring_open(c, blob, now=None):
-    """{"s": link secret bytes, "t", "card": caller's card string, "l": personal link id or ""} or None (not for us,
-    broken, too old). A ring with "l" came through the personal link (plan 5.7): its card, if any, means nothing."""
+def ring_open(c, blob, now=None, link=False):
+    """{"s": link secret bytes, "t", "card": caller's card string, "link": bool, "mark"} or None (not for this key,
+    broken, too old). `c["seed"]` is the key it is opened with: the card's, or with `link` the personal link's own
+    (plan 5.7). A ring that opens with the link's key is a link ring by construction: no card, whatever it says."""
     try:
         raw = base64.b64decode(blob, validate=True)
         if raw[0] != RING_TAG or len(raw) < 1 + cc.XWING_CT + 12 + 16:
@@ -552,14 +551,11 @@ def ring_open(c, blob, now=None):
         ss = cc.xwing_decaps(ct, cc.from_b64url(c["seed"], 32))
         key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
         pt = json.loads(cc._c._decrypt(key, nonce, box[:-16], box[-16:], bytes([RING_TAG]) + ct))
-        lid = pt.get("l") or ""
-        if lid and not (isinstance(lid, str) and HEX32.fullmatch(lid)):
-            return None
         age = (now or time.time()) - int(pt["t"])
-        if not -RING_SKEW <= age <= (LINK_RING_MAX_AGE if lid else RING_MAX_AGE):   # (too old, or from the future beyond a clock's drift)
+        if not -RING_SKEW <= age <= (LINK_RING_MAX_AGE if link else RING_MAX_AGE):   # (too old, or from the future beyond a clock's drift)
             return None
-        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": "" if lid else str(pt.get("card") or ""),
-                "mark": hashlib.sha256(ct).hexdigest(), "l": lid}
+        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": "" if link else str(pt.get("card") or ""),
+                "mark": hashlib.sha256(ct).hexdigest(), "link": bool(link)}
     except Exception:  # noqa: BLE001 (a ring that does not open is somebody else's or forged: ignored)
         return None
 
@@ -584,22 +580,31 @@ def name_of_card(card_text):
 
 # --- The personal call link (plan 5.7) ---------------------------------------------------------------------
 
-def mylink_derive(secret):
-    """(link id hex, link key) of a personal link secret (32 bytes)."""
-    return cc._c.hkdf(secret, b"osyr-call link id v1", 16).hex(), cc._c.hkdf(secret, b"osyr-call link key v1", 32)
+def link_commit(pk):
+    """What the link itself says about its key: the first LINK_COMMIT bytes of SHA-256 of the link's public key. The
+    page refuses a link card whose key does not match, so a link id taken over by someone else (who knows the link
+    but not the owner's key) can never ring anybody but the owner."""
+    return hashlib.sha256(pk).digest()[:LINK_COMMIT]
 
 
-def mylink_string(server_url, secret):
-    return page_url(server_url) + "#" + MYLINK_PREFIX + cc.b64url(secret)
+def mylink_derive(secret, commit):
+    """(link id hex, link key) of a personal link: its secret (32 bytes) and its key commitment (LINK_COMMIT)."""
+    ikm = secret + commit
+    return cc._c.hkdf(ikm, b"osyr-call link id v2", 16).hex(), cc._c.hkdf(ikm, b"osyr-call link key v2", 32)
+
+
+def mylink_string(server_url, secret, commit):
+    return page_url(server_url) + "#" + MYLINK_PREFIX + cc.b64url(secret) + "." + cc.b64url(commit)
 
 
 def parse_mylink(text):
-    """The secret of a personal link (a URL or "r1.<L>"), or None."""
+    """(secret, commit) of a personal link (a URL or "r2.<L>.<C>"), or None."""
     frag = (text or "").strip().split("#", 1)[-1]
     if not frag.startswith(MYLINK_PREFIX):
         return None
     try:
-        return cc.from_b64url(frag[len(MYLINK_PREFIX):], 32)
+        a, b = frag[len(MYLINK_PREFIX):].split(".")
+        return cc.from_b64url(a, 32), cc.from_b64url(b, LINK_COMMIT)
     except Exception:  # noqa: BLE001
         return None
 
@@ -611,14 +616,36 @@ def link_card_seal(key, lid, pk, name="", hours=None):
     return cc.b64url(nonce + cc._c._encrypt(key, nonce, pt, LINK_CARD_AAD + bytes.fromhex(lid)))
 
 
-def link_card_open(key, lid, blob):
-    """{"pk", "name", "hours"} or None."""
+def link_card_open(key, lid, blob, commit):
+    """{"pk", "name", "hours"} or None (also when its key is not the one the link commits to)."""
     try:
         raw = cc.from_b64url(blob)
         d = json.loads(cc._c._decrypt(key, raw[:12], raw[12:-16], raw[-16:], LINK_CARD_AAD + bytes.fromhex(lid)))
-        return {"pk": cc.from_b64url(d["pk"], cc.XWING_PK), "name": str(d.get("name") or "")[:40], "hours": d.get("hours")}
+        pk = cc.from_b64url(d["pk"], cc.XWING_PK)
+        if not hmac.compare_digest(link_commit(pk), commit):
+            return None
+        return {"pk": pk, "name": str(d.get("name") or "")[:40], "hours": d.get("hours")}
     except Exception:  # noqa: BLE001
         return None
+
+
+def mylink_keys(ml):
+    """Everything of a stored link: {"secret", "seed", "pk", "commit", "lid", "key", "own"}. `seed` is the link's own
+    X-Wing key (rings through the link are sealed to it, never to the card's); `own` proves to the server that the
+    link id is this person's (link.set), also after the server forgot the mailbox."""
+    secret, seed = cc.from_b64url(ml["secret"], 32), cc.from_b64url(ml["seed"], 32)
+    pk = cc.xwing_keygen(seed)
+    commit = link_commit(pk)
+    lid, key = mylink_derive(secret, commit)
+    return {"secret": secret, "seed": seed, "pk": pk, "commit": commit, "lid": lid, "key": key,
+            "own": cc._c.hkdf(seed, b"osyr-call link owner v1", 16).hex()}
+
+
+def mylink_new(name="", hours=None):
+    secret, seed = os.urandom(32), os.urandom(32)
+    ml = {"secret": cc.b64url(secret), "seed": cc.b64url(seed), "name": name, "hours": hours}
+    ml["lid"] = mylink_keys(ml)["lid"]
+    return ml
 
 
 def mylink_file():
@@ -626,11 +653,12 @@ def mylink_file():
 
 
 def mylink_load():
-    """{"secret" (b64url), "lid", "name", "hours"} or None (no link, or turned off)."""
+    """{"secret", "seed" (b64url), "lid", "name", "hours", and "prev" (the link before a rotation still in progress)}
+    or None (no link, or turned off)."""
     try:
         with open(mylink_file()) as f:
             d = json.load(f)
-        if isinstance(d, dict) and d.get("secret") and HEX32.fullmatch(str(d.get("lid", ""))):
+        if isinstance(d, dict) and d.get("secret") and d.get("seed") and HEX32.fullmatch(str(d.get("lid", ""))):
             return d
     except (OSError, ValueError):
         pass
@@ -659,39 +687,54 @@ def hours_ok(hours, when=None):
 def mylink_publish(server, ml, card=None):
     """Puts the link (its id and sealed card) on the server for the person's mailbox. Raises ServerError."""
     c = card or card_load()
-    secret = cc.from_b64url(ml["secret"], 32)
-    lid, key = mylink_derive(secret)
-    pk = cc.xwing_keygen(cc.from_b64url(c["seed"], 32))
-    blob = link_card_seal(key, lid, pk, ml.get("name", ""), ml.get("hours"))
-    r = server.call("link.set", box=c["box"], key=c["key"], link=lid, blob=blob)
+    k = mylink_keys(ml)
+    blob = link_card_seal(k["key"], k["lid"], k["pk"], ml.get("name", ""), ml.get("hours"))
+    r = server.call("link.set", box=c["box"], key=c["key"], link=k["lid"], blob=blob, own=k["own"])
     if r.get("r") == "gone":           # the mailbox was forgotten (7 days unused): open it again, once
         open_box(server, c)
-        r = server.call("link.set", box=c["box"], key=c["key"], link=lid, blob=blob)
+        r = server.call("link.set", box=c["box"], key=c["key"], link=k["lid"], blob=blob, own=k["own"])
     if r.get("r") == "limit":
         raise ServerError("limit")
     if r.get("r") != "ok":
         raise ServerError("bad")
 
 
+def mylink_save(ml):
+    store.private_dir(store.secrets_dir())
+    store.write_private(mylink_file(), json.dumps(ml))
+
+
 def mylink_make(server, new=False, name=None, hours=False):
     """The person's link (made the first time, or a new one with `new`), on the server. `name`/`hours` change those
-    (hours=None clears them). Returns the stored dict. Raises ServerError; the file changes only after the server
-    took it, except a rotation: the old link is dropped by the server's link.set itself."""
+    (hours=None clears them). Returns the stored dict. Raises ServerError. The file is written first, keeping the
+    link before as "prev" (the listener still answers rings sealed to it), then the server switches, then "prev"
+    goes; when the server refuses, the file goes back to what it was."""
     c = card_create(server)
-    ml = mylink_load()
-    if ml is None or new:
-        secret = os.urandom(32)
-        ml = {"secret": cc.b64url(secret), "lid": mylink_derive(secret)[0], "name": (ml or {}).get("name", ""),
-              "hours": (ml or {}).get("hours")}
+    old = mylink_load()
+    if old is None or new:
+        ml = mylink_new((old or {}).get("name", ""), (old or {}).get("hours"))
     else:
-        ml = dict(ml)
+        ml = {k: v for k, v in old.items() if k != "prev"}
     if name is not None:
         ml["name"] = name[:40]
     if hours is not False:
         ml["hours"] = hours
-    mylink_publish(server, ml, c)
-    store.private_dir(store.secrets_dir())
-    store.write_private(mylink_file(), json.dumps(ml))
+    if old is not None and old.get("lid") != ml["lid"]:
+        ml["prev"] = {k: v for k, v in old.items() if k != "prev"}
+    mylink_save(ml)
+    try:
+        mylink_publish(server, ml, c)
+    except BaseException:
+        if old is None:
+            try:
+                os.unlink(mylink_file())
+            except OSError:
+                pass
+        else:
+            mylink_save(old)
+        raise
+    ml.pop("prev", None)
+    mylink_save(ml)
     return ml
 
 
@@ -837,7 +880,7 @@ class Session:
         elif kind == "guard":
             self.trace("guard", "OK")
         elif kind == "stats" and isinstance(data, dict):
-            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped", "rtp_ext")}
+            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped", "rtp_ext", "ext_ids")}
 
     def tell_code(self):
         """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""
@@ -1084,9 +1127,19 @@ class Listener:
         if r.get("r") != "ok":
             raise ServerError("bad")
         n = 0
+        ml = None
         for ring in r.get("rings") or []:
             self.after = max(self.after, int(ring["n"]))
-            info = ring_open(self.card, ring["blob"])
+            if ring.get("link"):                # through the personal link (plan 5.7): only the link's own key opens it
+                ml = ml or mylink_load()
+                info = None
+                for m in ([ml] + ([ml["prev"]] if isinstance(ml.get("prev"), dict) else [])) if ml else []:
+                    info = info or ring_open(m, ring["blob"], link=True)
+                if ml is None or info is None:
+                    trace.record("call private", "ring", "OLD_LINK")    # rotated, off, or not for us: never rings
+                    continue
+            else:
+                info = ring_open(self.card, ring["blob"])
             if info is None:
                 trace.record("call private", "ring", "IGNORED")
                 continue
@@ -1096,22 +1149,17 @@ class Listener:
                 trace.record("call private", "ring", "REPLAYED")
                 continue
             self.seen[info["mark"]] = now
-            if info["l"]:                       # through the personal link (plan 5.7)
-                ml = mylink_load()
-                if ml is None or not hmac_eq(ml["lid"], info["l"]):
-                    trace.record("call private", "ring", "OLD_LINK")    # rotated or off: dropped, never rings
-                    continue
-                if not hours_ok(ml.get("hours")):
-                    trace.record("call private", "ring", "OUT_OF_HOURS")
-                    decline_room(self.server, info["s"])
-                    continue
+            if info["link"] and not hours_ok(ml.get("hours")):
+                trace.record("call private", "ring", "OUT_OF_HOURS")
+                decline_room(self.server, info["s"])
+                continue
             self.rings_seen += 1
             n += 1
             self.ring(info)
         return n
 
     def ring(self, info):
-        via_link = bool(info.get("l"))
+        via_link = bool(info.get("link"))
         # a link ring's caller is unknown whatever it says: no name, no card, no identity proof (plan 5.7); a card
         # ring's name is only claimed until the call proves the card key: the notice says so
         name = name_of_card(info["card"]) if info["card"] and not via_link else ""

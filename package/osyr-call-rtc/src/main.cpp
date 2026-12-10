@@ -19,8 +19,9 @@
 //   {"ev":"state","s":"connecting|connected|disconnected|failed|closed"}
 //   {"ev":"guard","ok":true}     the microphone is live: our frames are sealed and the other side's arrive
 //   {"ev":"stats",...}           every second once connected (counts only; rtp_ext = packets that came with an RTP
-//                                header extension: none is ever offered or answered, so it stays 0 — the audio-level
-//                                extension would tell anyone on the path who talks when)
+//                                header extension, ext_ids = the RFC 8285 ids seen in them: a test maps them to the
+//                                URIs of the SDP to check that no audio-level extension arrives, which would tell
+//                                anyone on the path who talks when. The helper itself never offers or answers any.)
 //   {"ev":"error","why":"bad_input|no_keys|audio|ice_failed|no_frames|internal","detail":".."}
 //   {"ev":"ended","why":".."}    last line; the exit status is 0 for a normal stop, 1 after an error
 // Guard (plan 4.3.1, the same as the page): the microphone's sound is replaced by silence (still encoded and
@@ -124,6 +125,7 @@ struct Call {
     std::atomic<bool> connected{false}, guard_ok{false}, muted{false};
     Clock::time_point connected_at;
     std::atomic<uint64_t> sent{0}, opened{0}, dropped{0}, seal_fail{0}, rtp_in{0}, rtp_ext{0};
+    std::atomic<uint64_t> ext_seen[4] = {{0}, {0}, {0}, {0}};
     std::atomic<uint64_t> body_min{UINT64_MAX}, body_max{0};  // sealed size after the header (always 144)
 
     std::thread mic_thread, speaker_thread;
@@ -142,13 +144,23 @@ struct Call {
         stop(why, 1);
     }
 
+    json ext_ids() const {
+        json v = json::array();
+        for (unsigned id = 1; id < 256; id++)
+            if (ext_seen[id / 64].load() & ((uint64_t)1 << (id % 64))) v.push_back(id);
+        return v;
+    }
+
     // --- media ---
     void on_rtp(const rtc::binary &pkt) {
         auto *b = reinterpret_cast<const uint8_t *>(pkt.data());
         RtpInfo r;
         if (!rtp_payload(b, pkt.size(), opus_pt, r)) return;
         rtp_in++;
-        if (b[0] & 0x10) rtp_ext++;  // a header extension came (none is negotiated: they travel in the clear)
+        if (b[0] & 0x10) {  // a header extension came: note its ids (they travel outside the payload encryption)
+            rtp_ext++;
+            rtp_ext_ids(b, pkt.size(), [this](unsigned id) { if (id < 256) ext_seen[id / 64] |= (uint64_t)1 << (id % 64); });
+        }
         uint16_t seq = r.seq;
         uint32_t ts = r.ts;
         size_t h = r.off, end = r.end;
@@ -387,7 +399,7 @@ struct Call {
             PlayoutStats p = playout.stats();
             emit({{"ev", "stats"}, {"sent", (uint64_t)sent}, {"opened", (uint64_t)opened}, {"dropped", (uint64_t)dropped},
                   {"drops", {{"bad", d.bad}, {"replay", d.replay}, {"old", d.old}, {"epoch", d.epoch}}},
-                  {"seal_fail", (uint64_t)seal_fail}, {"rtp_in", (uint64_t)rtp_in}, {"rtp_ext", (uint64_t)rtp_ext},
+                  {"seal_fail", (uint64_t)seal_fail}, {"rtp_in", (uint64_t)rtp_in}, {"rtp_ext", (uint64_t)rtp_ext}, {"ext_ids", ext_ids()},
                   {"sealed_body", {sent ? (uint64_t)body_min : 0, (uint64_t)body_max}},
                   {"playout", {{"played", p.played}, {"fec", p.fec}, {"plc", p.plc}, {"late", p.late}, {"trimmed", p.trimmed},
                                {"underruns", p.underruns}, {"target_ms", p.target * 20}, {"depth", p.depth},

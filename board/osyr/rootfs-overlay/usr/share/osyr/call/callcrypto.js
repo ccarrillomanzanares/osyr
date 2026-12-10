@@ -34,15 +34,17 @@
 //             KID = e = floor(ctr / 2^20); key_0 = k_ab or k_ba, key_(e+1) = HKDF(key_e, salt empty,
 //             "osyr-call ratchet v1", 32). The salt stays. 0 <= ctr < 2^48.
 //
-//   personal link (5.7)  "r1." || base64url(L), L = 32 random bytes
-//             lid = HKDF(L, salt empty, "osyr-call link id v1", 16)   (the server's id of the link)
-//             lkey = HKDF(L, salt empty, "osyr-call link key v1", 32)
-//             link card = nonce(12) || AES-256-GCM(lkey, nonce, aad = "osyr-call link card v1" || lid,
-//                         JSON {"pk": b64url(X-Wing pk), "name", "hours"}), base64url
+//   personal link (5.7)  "r2." || base64url(L) || "." || base64url(C), L = 32 random bytes,
+//             C = SHA-256(pk)[0:16] with pk the link's OWN X-Wing public key (not the call card's)
+//             lid = HKDF(L || C, salt empty, "osyr-call link id v2", 16)   (the server's id of the link)
+//             lkey = HKDF(L || C, salt empty, "osyr-call link key v2", 32)
+//             link card = nonce(12) || AES-256-GCM(lkey, nonce, aad = "osyr-call link card v2" || lid,
+//                         JSON {"pk": b64url(X-Wing pk), "name", "hours"}), base64url; refused unless
+//                         SHA-256(pk)[0:16] = C (whoever takes a link id over cannot swap the key)
 //             ring = 0x03 || ct(1120) || nonce(12) || AES-256-GCM(HKDF(ss, salt empty,
-//                    "osyr-call ring v1" || ct, 32), nonce, aad = 0x03 || ct, JSON {"s","t","l"})
+//                    "osyr-call ring v1" || ct, 32), nonce, aad = 0x03 || ct, JSON {"s","t"})
 //                    with (ct, ss) = X-Wing encapsulation to pk, s = "v1." link of the new room,
-//                    t = unix seconds, l = lid as hex; base64 (standard) for link.ring
+//                    t = unix seconds; base64 (standard) for link.ring
 //
 // Handshake messages are JSON objects with base64url fields:
 //   B -> A  {"t":"commit","c":..}                     A -> B  {"t":"hello","pk":..,"caps":".."}
@@ -242,40 +244,50 @@ export function parseLink(text) {
   try { return fromB64url(frag.slice(3), 32); } catch (e) { throw new Error('not a call link'); }
 }
 
-export function parseMyLink(text) {  // "r1.<L>" (or a URL/fragment with it) -> L (32 bytes); throws
+export const LINK_COMMIT = 16;
+
+export function parseMyLink(text) {  // "r2.<L>.<C>" (or a URL/fragment with it) -> {L (32 bytes), C (16)}; throws
   if (typeof text !== 'string') throw new Error('not a call link');
   const i = text.indexOf('#');
   const frag = i >= 0 ? text.slice(i + 1) : text;
-  if (!frag.startsWith('r1.')) throw new Error('not a personal call link');
-  return fromB64url(frag.slice(3), 32);
+  const m = /^r2\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22})$/.exec(frag);
+  if (!m) throw new Error('not a personal call link');
+  return { L: fromB64url(m[1], 32), C: fromB64url(m[2], LINK_COMMIT) };
 }
 
-export async function deriveMyLink(L) {  // -> {lid (16 bytes), lkey (32 bytes)}
+export async function deriveMyLink(L, C) {  // -> {lid (16 bytes), lkey (32 bytes), commit}
   if (!(L instanceof Uint8Array) || L.length !== 32) throw new Error('the link secret must be 32 bytes');
-  return { lid: await hkdf(L, EMPTY, utf8('osyr-call link id v1'), 16),
-           lkey: await hkdf(L, EMPTY, utf8('osyr-call link key v1'), 32) };
+  if (!(C instanceof Uint8Array) || C.length !== LINK_COMMIT) throw new Error('the link commitment must be 16 bytes');
+  const ikm = concat(L, C);
+  return { lid: await hkdf(ikm, EMPTY, utf8('osyr-call link id v2'), 16),
+           lkey: await hkdf(ikm, EMPTY, utf8('osyr-call link key v2'), 32), commit: C };
 }
 
-export async function openLinkCard(lkey, lid, blob) {  // -> {pk, name, hours} or null
+export async function openLinkCard(lkey, lid, blob, commit) {  // -> {pk, name, hours} or null (also: a key not committed to)
   let raw;
   try { raw = fromB64url(blob); } catch (e) { return null; }
   if (raw.length < 12 + 16) return null;
-  const pt = await gcmOpen(await aesKey(lkey, ['decrypt']), raw.subarray(0, 12), concat(utf8('osyr-call link card v1'), lid), raw.subarray(12));
+  if (!(commit instanceof Uint8Array) || commit.length !== LINK_COMMIT) return null;
+  const pt = await gcmOpen(await aesKey(lkey, ['decrypt']), raw.subarray(0, 12), concat(utf8('osyr-call link card v2'), lid), raw.subarray(12));
   if (!pt) return null;
   try {
     const d = JSON.parse(new TextDecoder().decode(pt));
     const pk = fromB64url(d.pk, XWING_PK);
+    const h0 = (await sha256(pk)).subarray(0, LINK_COMMIT);
+    let diff = 0;
+    for (let k = 0; k < LINK_COMMIT; k++) diff |= h0[k] ^ commit[k];
+    if (diff) return null;
     const h = Array.isArray(d.hours) && d.hours.length === 2 && d.hours.every((x) => Number.isInteger(x) && x >= 0 && x <= 24) ? d.hours : null;
     return { pk, name: typeof d.name === 'string' ? d.name.slice(0, 40) : '', hours: h };
   } catch (e) { return null; }
 }
 
-export async function sealRing(pk, s, lid, now = Date.now()) {  // the ring of a personal link call -> bytes
+export async function sealRing(pk, s, now = Date.now()) {  // the ring of a personal link call -> bytes
   const { cipherText: ct, sharedSecret: ss } = xwing.encapsulate(pk);
   const key = await hkdf(ss, EMPTY, concat(utf8('osyr-call ring v1'), ct), 32);
   const nonce = randomBytes(12);
   const head = concat(new Uint8Array([3]), ct);
-  const body = utf8(JSON.stringify({ s: linkString(s), t: Math.floor(now / 1000), l: toHex(lid) }));
+  const body = utf8(JSON.stringify({ s: linkString(s), t: Math.floor(now / 1000) }));
   return concat(head, nonce, await gcmSeal(await aesKey(key, ['encrypt']), nonce, head, body));
 }
 

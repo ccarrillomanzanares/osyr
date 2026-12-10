@@ -40,7 +40,7 @@ def main():
     store.write_private(os.path.join(store.conf_dir(), "private.json"), json.dumps({"stun": [], "say_code": False}))
     srv = pv.Server(a.api)
     ml = pv.mylink_make(srv, name=a.name)
-    emit("link", url=pv.mylink_string(a.api, cc.from_b64url(ml["secret"], 32)))
+    emit("link", url=pv.mylink_string(a.api, pv.mylink_keys(ml)["secret"], pv.mylink_keys(ml)["commit"]))
     run = os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr-call")
     lst = pv.Listener(server=srv, helper=[a.helper, "--audio", "file", "--tone", "660", "--out", a.out], run=run,
                       card=pv.card_load(), notice=lambda t, b, tag: emit("notice", data=t), answer_s=50, speak=None)
@@ -89,7 +89,7 @@ def main():
             lst.refuse.set()
         elif cmd == "rotate":
             ml = pv.mylink_make(srv, new=True)
-            emit("link", url=pv.mylink_string(a.api, cc.from_b64url(ml["secret"], 32)))
+            emit("link", url=pv.mylink_string(a.api, pv.mylink_keys(ml)["secret"], pv.mylink_keys(ml)["commit"]))
         elif cmd == "quit":
             break
     stop.set()

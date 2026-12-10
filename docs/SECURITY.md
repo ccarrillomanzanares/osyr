@@ -672,17 +672,22 @@ account. What protects what:
   (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
 - **The personal call link** (CALLS-PLAN.md 5.7, `osyr call mylink`): a link of the person's own so that someone
   without OSYR can call them from a browser. The server knows only a link id (not the mailbox id, not the secret in
-  the fragment) and keeps the link's card (card key, chosen name, hours) sealed with a key it never gets; the ring
-  carries the new room's secret sealed to the card key. A link ring is always "someone with your call link": any card
-  in it is ignored and it gets no identity proof (the OSYR-to-OSYR proof above is unchanged). Anyone holding the
-  link can ring, so: a proof of work per ring, 3 a minute and 20 an hour per link (and the per-visitor limits), a ring
-  lives 60 s, `mylink new` stops the old link at once (the server drops it, and the listener drops any ring that
-  names an old link), `mylink off`, and `mylink hours` (outside them the ring is declined without ringing). Showing
-  it takes the chat's question; the link goes only to the person (terminal, QR window, clipboard).
+  the fragment) and keeps the link's card (the link's own key, chosen name, hours) sealed with a key it never gets;
+  the ring carries the new room's secret sealed to the link's own key, never the card's, so a link ring and a
+  contact's ring cannot be mistaken for each other. The link itself commits to that key (`#r2.<L>.<C>`): the page
+  refuses a card with any other key, and the server keeps a stopped link id retired for 30 days (only its owner's
+  secret takes it back), so whoever knows an old link cannot take its id over and ring as the person. A link ring is
+  always "someone with your call link": any card in it is ignored and it gets no identity proof (the OSYR-to-OSYR
+  proof above is unchanged). Anyone holding the link can ring, so: a proof of work per ring, 3 a minute and 20 an hour
+  per link and visitor under 10 a minute and 60 an hour per link (and the per-visitor limits), a ring lives 60 s,
+  `mylink new` stops the old link at once (the server drops it; rings to the old key no longer open), `mylink off`,
+  and `mylink hours` (outside them the ring is declined without ringing). Showing it takes the chat's question; the
+  link goes only to the person (terminal, QR window, clipboard); while its window is open, `look` and `osyr ui
+  screenshot` refuse.
 - **No "who talks when" in the clear.** The RTP audio-level header extensions (RFC 6464/6465), which browsers offer
   by default and which travel outside SRTP's payload encryption, are removed from every SDP by the page and by
-  `rtc.py`, and the helper never offers or answers them; the tests check the SDPs and that no received packet carries
-  a header extension.
+  `rtc.py`, and the helper never offers or answers them; the tests check the SDPs and the ids of the header
+  extensions the helper received (none of them an audio-level one).
 - **The invitation mail** is plain text that says who sends it (their mail account's name or address) and that it
   comes from their own mail, what will happen, that nobody will ever ask for data, passwords or payments, how long
   the link is valid, and to ignore it if the call was not expected; the link stands alone on its line and starts

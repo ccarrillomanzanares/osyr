@@ -96,8 +96,9 @@ async function mkpage(browser) {
   try {
     await until(async () => O.last('link'), 60000, 'OSYR made its link');
     const url1 = O.last('link').url;
-    ok(url1.startsWith(`http://127.0.0.1:${web.port}/call/#r1.`), 'a personal link on the page\'s host: ' + url1.replace(/#.*/, '#r1.…'));
-    const L1 = Buffer.from(url1.split('#r1.')[1], 'base64url'), lid1 = hkdf(L1, 'osyr-call link id v1', 16).toString('hex');
+    ok(url1.startsWith(`http://127.0.0.1:${web.port}/call/#r2.`), 'a personal link on the page\'s host: ' + url1.replace(/#.*/, '#r2.…'));
+    const [L1b, C1b] = url1.split('#r2.')[1].split('.');
+    const lid1 = hkdf(Buffer.concat([Buffer.from(L1b, 'base64url'), Buffer.from(C1b, 'base64url')]), 'osyr-call link id v2', 16).toString('hex');
     const setReq = web.log.api.find((x) => x.req && x.req.op === 'link.set');
     ok(setReq && setReq.req.link === lid1 && !/Marcos/.test(setReq.raw), 'the server got the link id and a sealed card (no name in it)');
 
@@ -129,7 +130,11 @@ async function mkpage(browser) {
     await until(async () => O.last('stats') && O.last('stats').data.opened > 50, 10000, 'OSYR stats');
     const st = O.last('stats').data;
     ok(st.opened > 50 && st.dropped === 0, `OSYR: the page's frames opened ${st.opened}, dropped ${st.dropped}`);
-    ok(st.rtp_ext === 0, `no RTP header extension in the packets OSYR received (rtp_ext ${st.rtp_ext})`);
+    // the header extensions that did arrive (ids, mapped to the URIs of the SDP): never an audio-level one
+    const uri = {};
+    for (const m of sdp.matchAll(/^a=extmap:(\d+)(?:\/\w+)? (\S+)/gm)) uri[m[1]] = m[2];
+    ok(Array.isArray(st.ext_ids) && st.ext_ids.every((id) => uri[id] && !/audio-level/i.test(uri[id])),
+       `RTP header extensions OSYR received: ${JSON.stringify((st.ext_ids || []).map((id) => uri[id] || id))} (${st.rtp_ext} packets), none audio-level`);
     await P.click('#btn-hangup');
     await until(async () => O.last('ended'), 20000, 'OSYR ends');
     ok(['ended_other', 'ended'].includes(O.last('ended').data), 'the page hangs up: OSYR ends (' + O.last('ended').data + ')');
@@ -137,7 +142,8 @@ async function mkpage(browser) {
     ok(p440 > 20 * p660 && p440 > 1e5, `OSYR's loudspeaker carries the page's 440 Hz (440/660 ${(p440 / Math.max(p660, 1e-9)).toFixed(0)})`);
     const s = Buffer.from(ring.s, 'base64url');
     const traffic = web.log.api.map((x) => x.raw + JSON.stringify(x.res)).join('\n') + web.log.urls.join('\n');
-    const secrets = [s, hkdf(s, 'osyr-call psk v1', 32), L1, hkdf(L1, 'osyr-call link key v1', 32)];
+    const L1 = Buffer.from(L1b, 'base64url');
+    const secrets = [s, hkdf(s, 'osyr-call psk v1', 32), L1, hkdf(Buffer.concat([L1, Buffer.from(C1b, 'base64url')]), 'osyr-call link key v2', 32)];
     ok(secrets.every((b) => ![b.toString('hex'), b.toString('base64'), b.toString('base64url').slice(0, 20)].some((f) => traffic.includes(f))),
       'the server never saw the room secret, the psk, the link secret or the link key');
     const rr = web.log.api.find((x) => x.req && x.req.op === 'link.ring');
@@ -171,6 +177,27 @@ async function mkpage(browser) {
     await R.goto(url2.replace('/call/#', '/call/?ice=none#'));
     await until(async () => shown(R, '#view-start'), 20000, 'new link works');
     ok((await txt(R, '#t-title')) === 'Call Marcos', 'the new link works');
+    // a card under the right link key but with another public key than the link commits to is refused (a link id
+    // taken over by someone who knows the link cannot ring anybody but its owner)
+    const forged = await R.evaluate(async () => {
+      const C = await import('./callcrypto.js');
+      const L = crypto.getRandomValues(new Uint8Array(32)), pk = crypto.getRandomValues(new Uint8Array(C.XWING_PK));
+      const other = crypto.getRandomValues(new Uint8Array(C.XWING_PK));
+      const commit = (await C.sha256(pk)).subarray(0, C.LINK_COMMIT);
+      const d = await C.deriveMyLink(L, commit);
+      const seal = async (key) => {
+        const nonce = crypto.getRandomValues(new Uint8Array(12));
+        const k = await crypto.subtle.importKey('raw', d.lkey, 'AES-GCM', false, ['encrypt']);
+        const aad = new Uint8Array([...new TextEncoder().encode('osyr-call link card v2'), ...d.lid]);
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k,
+          new TextEncoder().encode(JSON.stringify({ pk: C.b64url(key), name: 'Marcos', hours: null }))));
+        return C.b64url(new Uint8Array([...nonce, ...ct]));
+      };
+      const good = await C.openLinkCard(d.lkey, d.lid, await seal(pk), d.commit);
+      const bad = await C.openLinkCard(d.lkey, d.lid, await seal(other), d.commit);
+      return { good: !!good && good.name === 'Marcos', bad: bad === null };
+    });
+    ok(forged.good && forged.bad, 'the page opens a card with the committed key and refuses one with another key ' + JSON.stringify(forged));
     await R.context().close();
 
     console.log('the one-person link (#v1.) still opens');

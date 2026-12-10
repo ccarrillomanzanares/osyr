@@ -3,7 +3,7 @@
  * No external resources; the link secret is read from the URL fragment only.
  *
  * Link:  #v1.<s>        guest (side b)        #v1.<s>.a   caller (side a, makes the room)
- *        #r1.<L>        a person's personal call link (plan 5.7): this page is the caller (side a); it opens the
+ *        #r2.<L>.<C>    a person's personal call link (plan 5.7): this page is the caller (side a); it opens the
  *                       sealed link card (link.get), makes a fresh room and rings the person's OSYR (link.ring)
  * Audio level: the a=extmap lines of the RTP audio-level header extensions (ssrc-/csrc-audio-level) travel outside
  * the encryption and tell who talks when; they are removed from every local and remote SDP.
@@ -376,9 +376,9 @@ async function start() {
       const r = await api('room.create', Object.assign({ room: roomHex, join_hash: hex(link.joinHash), ttl: personal ? PERSONAL_TTL : TTL }, await pow(roomHex)));
       if (r.r !== 'ok') throw new Fail(r.r === 'limit' ? 'limit' : 'gone');
       cap = r.cap; setStatus('waiting_caller');
-      if (personal) {      // ring the person: the room's secret sealed to their card key (the server cannot read it)
+      if (personal) {      // ring the person: the room's secret sealed to the link's own key (the server cannot read it)
         const lidHex = hex(personal.lid);
-        const ring = await C.sealRing(personal.pk, secret, personal.lid);
+        const ring = await C.sealRing(personal.pk, secret);
         const rr = await api('link.ring', Object.assign({ link: lidHex, blob: b64.enc(ring) }, await pow(lidHex)));
         if (rr.r !== 'ok') throw new Fail(rr.r === 'limit' ? 'limit' : 'mylink_gone');
         setStatus('ringing');
@@ -416,17 +416,17 @@ async function init() {
 
   // The secret lives only in the fragment (never sent). Take it, then remove it from the address bar.
   const m = /^#v1\.([A-Za-z0-9_-]{43})(\.a)?$/.exec(location.hash);
-  const mp = /^#r1\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  const mp = /^#r2\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22})$/.exec(location.hash);
   history.replaceState(null, '', location.pathname + location.search);
   if (!m && !mp) { errKind = 'no_link'; return renderErrors(); }
   mode = transformMode();
   if (!mode || !self.RTCPeerConnection || !navigator.mediaDevices || !self.crypto || !crypto.subtle) { errKind = 'unsupported'; return renderErrors(); }
   if (mp) {            // a personal link: open its card; the room is made only when the person presses Call
     let L, d, card = null;
-    try { L = C.fromB64url(mp[1], 32); d = await C.deriveMyLink(L); } catch (e) { errKind = 'no_link'; return renderErrors(); }
+    try { L = C.fromB64url(mp[1], 32); d = await C.deriveMyLink(L, C.fromB64url(mp[2], C.LINK_COMMIT)); } catch (e) { errKind = 'no_link'; return renderErrors(); }
     try {
       const r = await api('link.get', { link: hex(d.lid) });
-      if (r.r === 'ok') card = await C.openLinkCard(d.lkey, d.lid, r.blob);
+      if (r.r === 'ok') card = await C.openLinkCard(d.lkey, d.lid, r.blob, d.commit);   // null: a key the link does not commit to
     } catch (e) { errKind = e.kind === 'limit' ? 'limit' : 'network'; return renderErrors(); }
     if (!card) { errKind = 'mylink_gone'; return renderErrors(); }
     personal = Object.assign({ lid: d.lid }, card);

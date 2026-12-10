@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -500,15 +501,20 @@ def mylink_cases():
 def _mylink_cases(srv2, url2):
     mine = pv.card_load()
     pk = cc.xwing_keygen(cc.from_b64url(mine["seed"], 32))
-    # the sealed link card: only the link holder opens it
-    L = os.urandom(32)
-    lid, key = pv.mylink_derive(L)
-    blob = pv.link_card_seal(key, lid, pk, "Marcos", [9, 21])
-    got = pv.link_card_open(key, lid, blob)
-    check("mylink-card-opens", got and got["pk"] == pk and got["name"] == "Marcos" and got["hours"] == [9, 21], str(got))
-    check("mylink-card-bound-to-id", pv.link_card_open(key, os.urandom(16).hex(), blob) is None)
-    check("mylink-card-unreadable", b"Marcos" not in cc.from_b64url(blob) and pk[:32] not in cc.from_b64url(blob))
-    check("mylink-parse", pv.parse_mylink(pv.mylink_string(url2, L)) == L and pv.parse_mylink("#v1.abc") is None)
+    # the sealed link card: only the link holder opens it, and only with the key the link commits to
+    L, lpk = os.urandom(32), cc.xwing_keygen(os.urandom(32))
+    C = pv.link_commit(lpk)
+    lid, key = pv.mylink_derive(L, C)
+    blob = pv.link_card_seal(key, lid, lpk, "Marcos", [9, 21])
+    got = pv.link_card_open(key, lid, blob, C)
+    check("mylink-card-opens", got and got["pk"] == lpk and got["name"] == "Marcos" and got["hours"] == [9, 21], str(got))
+    check("mylink-card-bound-to-id", pv.link_card_open(key, os.urandom(16).hex(), blob, C) is None)
+    check("mylink-card-unreadable", b"Marcos" not in cc.from_b64url(blob) and lpk[:32] not in cc.from_b64url(blob))
+    # whoever knows the link (and so its card key) but not the owner's link key cannot make a card the link accepts
+    forged = pv.link_card_seal(key, lid, cc.xwing_keygen(os.urandom(32)), "Marcos")
+    check("mylink-card-key-committed", pv.link_card_open(key, lid, forged, C) is None)
+    check("mylink-parse", pv.parse_mylink(pv.mylink_string(url2, L, C)) == (L, C) and pv.parse_mylink("#v1.abc") is None
+          and pv.parse_mylink("#r2." + cc.b64url(L)) is None)
     check("mylink-hours", pv.parse_hours("9-21") == [9, 21] and pv.parse_hours("22-7") == [22, 7] and pv.parse_hours("9-9") is None
           and pv.parse_hours("25-3") is None and pv.hours_ok(None) and pv.hours_ok([0, 24]))
     # the command: the link goes to the person only
@@ -516,20 +522,44 @@ def _mylink_cases(srv2, url2):
     res = pc.mylink_cmd(ns(["mylink"]), server=srv2, put=lambda text, what: (shown.append(text), ["clipboard"])[1],
                         qr=lambda text: shown.append("qr:" + text) or True)
     ml = pv.mylink_load()
-    check("mylink-show-ok", res.ok and ml is not None and shown and (pv.page_url(url2) + "#r1.") in shown[0], f"{res.code} {shown}")
-    check("mylink-share-text", shown and pv.page_url(url2) + "#r1." + ml["secret"] in shown[0].splitlines() and "Marcos" not in shown[0], shown[:1])
+    mk = pv.mylink_keys(ml) if ml else {}
+    check("mylink-show-ok", res.ok and ml is not None and shown and (pv.page_url(url2) + "#r2.") in shown[0], f"{res.code} {shown}")
+    check("mylink-share-text", shown and pv.mylink_string(url2, mk["secret"], mk["commit"]) in shown[0].splitlines()
+          and "Marcos" not in shown[0], shown[:1])
     out = json.dumps(res.data) + (res.text or "") + (res.hint or "")
-    check("mylink-result-has-no-link", ml and ml["secret"] not in out and ml["lid"] not in out and "#r1." not in out, out)
+    check("mylink-result-has-no-link", ml and ml["secret"] not in out and ml["seed"] not in out and ml["lid"] not in out
+          and "#r2." not in out, out)
+    # the window with the QR code carries the secret app id that makes look / ui screenshot refuse
+    seen_cmd = []
+    real_popen, real_which = pc.subprocess.Popen, shutil.which
+    import shutil as _sh
+    saved_env = {k: os.environ.get(k) for k in ("WAYLAND_DISPLAY",)}
+    try:
+        os.environ["WAYLAND_DISPLAY"] = "wayland-test"
+        pc.subprocess.Popen = lambda cmd, **kw: seen_cmd.append(cmd)
+        _sh.which = lambda name: "/usr/bin/" + name
+        pc.show_link_qr("https://call.example/#r2.x.y")
+    finally:
+        pc.subprocess.Popen, _sh.which = real_popen, real_which
+        for k, v in saved_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    from osyr.passwords import onscreen
+    check("mylink-qr-window-secret-app-id", seen_cmd and "--app-id=" + onscreen.SECRET_APP_ID in seen_cmd[0]
+          and not any("#r2." in x for x in seen_cmd[0]), str(seen_cmd)[:300])
+    for f in os.listdir(store.run_dir()):
+        if f.startswith("mylink-"):
+            os.unlink(os.path.join(store.run_dir(), f))   # (the window never ran to delete it)
     check("mylink-qr-shown", any(x.startswith("qr:") for x in shown) and "qr" in res.data.get("shown", []), str(res.data))
     check("mylink-file-private", oct(os.stat(pv.mylink_file()).st_mode & 0o777) == "0o600")
     r = srv2.call("link.get", link=ml["lid"])
-    card = pv.link_card_open(pv.mylink_derive(cc.from_b64url(ml["secret"], 32))[1], ml["lid"], r.get("blob", ""))
-    check("mylink-on-server", card and card["pk"] == pk and card["name"] == "", str(r)[:80])
+    card = pv.link_card_open(mk["key"], ml["lid"], r.get("blob", ""), mk["commit"])
+    check("mylink-on-server", card and card["pk"] == mk["pk"] and card["name"] == "", str(r)[:80])
+    check("mylink-own-key", card and card["pk"] != pk)      # the link has its own key, never the call card's
     res2 = pc.mylink_cmd(ns(["mylink"]), server=srv2, put=lambda *a: ["clipboard"], qr=lambda *a: False)
     check("mylink-show-again-same", res2.ok and pv.mylink_load()["lid"] == ml["lid"])
     res3 = pc.mylink_cmd(ns(["mylink", "name", "Marcos"]), server=srv2, put=lambda *a: ["clipboard"], qr=lambda *a: False)
     r = srv2.call("link.get", link=ml["lid"])
-    card = pv.link_card_open(pv.mylink_derive(cc.from_b64url(ml["secret"], 32))[1], ml["lid"], r.get("blob", ""))
+    card = pv.link_card_open(mk["key"], ml["lid"], r.get("blob", ""), mk["commit"])
     check("mylink-name", res3.ok and card and card["name"] == "Marcos" and "Marcos" not in json.dumps(res3.data), str(card))
     check("mylink-hours-bad", pc.mylink_cmd(ns(["mylink", "hours", "nine"]), server=srv2).code == "USAGE")
     # rings through the link reach the listener as an unknown caller, with no identity proof
@@ -545,10 +575,11 @@ def _mylink_cases(srv2, url2):
     # a browser caller putting a contact's card in a link ring gets no name and no proof (plan 5.7, step 3)
     caller = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "Ana"}
     store.write_private(store.cards_file(), json.dumps({"Ana": pv.card_string(caller)}))
-    ct_, ss = cc.xwing_encaps(pk, os.urandom(64))
+    lpk = mk["pk"]
+    ct_, ss = cc.xwing_encaps(lpk, os.urandom(64))
     k = cc._c.hkdf(ss, b"osyr-call ring v1" + ct_, 32)
     nonce = os.urandom(12)
-    body = json.dumps({"s": cc.link_string(room["s"]), "t": int(time.time()), "l": ml["lid"], "card": pv.card_string(caller)}).encode()
+    body = json.dumps({"s": cc.link_string(room["s"]), "t": int(time.time()), "card": pv.card_string(caller)}).encode()
     ring = base64.b64encode(bytes([3]) + ct_ + nonce + cc._c._encrypt(k, nonce, body, bytes([3]) + ct_)).decode()
     pow_ = pv.proof(srv2, ml["lid"])
     r = srv2.call("link.ring", link=ml["lid"], blob=ring, **pow_)
@@ -572,7 +603,7 @@ def _mylink_cases(srv2, url2):
     check("mylink-call-ended", sa.reason in ("ended", "ended_other"), sa.reason)
     # decline: the browser's room is ended at once
     room = pv.make_room(srv2, 120)
-    srv2.call("link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": pk}, room["s"], link=ml["lid"]), **pv.proof(srv2, ml["lid"]))
+    srv2.call("link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": lpk}, room["s"], link=True), **pv.proof(srv2, ml["lid"]))
     th = threading.Thread(target=lst.one_round, daemon=True)
     th.start()
     wait(lambda: lst.pending is not None)
@@ -584,24 +615,70 @@ def _mylink_cases(srv2, url2):
     h = time.localtime().tm_hour
     pc.mylink_cmd(ns(["mylink", "hours", f"{(h + 2) % 24}-{(h + 3) % 24}"]), server=srv2)
     room = pv.make_room(srv2, 120)
-    srv2.call("link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": pk}, room["s"], link=ml["lid"]), **pv.proof(srv2, ml["lid"]))
+    srv2.call("link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": lpk}, room["s"], link=True), **pv.proof(srv2, ml["lid"]))
     seen = lst.rings_seen
     lst.one_round()
     r = srv2.call("room.recv", room=room["room"], side="a", cap=room["cap"], after=0)
     check("mylink-out-of-hours", lst.rings_seen == seen and r.get("ended") is True, str(r))
     pc.mylink_cmd(ns(["mylink", "hours", "off"]), server=srv2)
-    # rotation: the old link is refused by the server at once, and an old-link ring is dropped by OSYR
+    # a ring sealed to the CARD key never counts as a link ring, nor a ring sealed to the link key as a card ring
+    room = pv.make_room(srv2, 120)
+    import urllib.request     # (from another visitor: this one has used its 3 link rings of the minute)
+    req = urllib.request.Request(url2, data=json.dumps(dict(op="link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": pk}, room["s"], pv.card_string(caller)),
+                                 **pv.proof(srv2, ml["lid"]))).encode(), headers={"Content-Type": "application/json", "X-Forwarded-For": "192.0.2.77"})
+    r = json.loads(urllib.request.urlopen(req, timeout=10).read())
+    srv2.call("box.ring", box=mine["box"], blob=pv.ring_seal({"pk": lpk}, room["s"], link=True))
+    seen = lst.rings_seen
+    lst.one_round()
+    check("mylink-keys-not-confused", r.get("r") == "ok" and lst.rings_seen == seen and lst.pending is None, str(r))
+    # rotation: the file keeps the link before while the server switches, and goes back when the server refuses
     old_lid = ml["lid"]
-    res = pc.mylink_cmd(ns(["mylink", "new"]), server=srv2, put=lambda *a: ["clipboard"], qr=lambda *a: False)
+
+    class Refusing:
+        url = srv2.url
+
+        def __init__(self, fail):
+            self.fail, self.prev = fail, None
+
+        def call(self, op, **kw):
+            if op == "link.set":
+                cur = pv.mylink_load()
+                self.prev = (cur or {}).get("prev", {}).get("lid")
+                if self.fail:
+                    raise pv.ServerError("network")
+            return srv2.call(op, **kw)
+    res = pc.mylink_cmd(ns(["mylink", "new"]), server=Refusing(True), put=lambda *a: ["clipboard"], qr=lambda *a: False)
+    check("mylink-rotate-refused-rolls-back", not res.ok and pv.mylink_load()["lid"] == old_lid and "prev" not in pv.mylink_load()
+          and srv2.call("link.get", link=old_lid).get("r") == "ok", res.code)
+    spy = Refusing(False)
+    # the old link is refused by the server at once, and an old-link ring is dropped by OSYR
+    res = pc.mylink_cmd(ns(["mylink", "new"]), server=spy, put=lambda *a: ["clipboard"], qr=lambda *a: False)
     ml2 = pv.mylink_load()
+    check("mylink-rotate-file-first", spy.prev == old_lid and "prev" not in ml2, spy.prev)
     check("mylink-new", res.ok and ml2["lid"] != old_lid and res.data.get("new") is True and pv.mylink_load()["name"] == "Marcos")
     check("mylink-old-get-gone", srv2.call("link.get", link=old_lid).get("r") == "gone")
     room = pv.make_room(srv2, 120)
-    r = srv2.call("link.ring", link=old_lid, blob=pv.ring_seal({"pk": pk}, room["s"], link=old_lid), **pv.proof(srv2, old_lid))
+    r = srv2.call("link.ring", link=old_lid, blob=pv.ring_seal({"pk": lpk}, room["s"], link=True), **pv.proof(srv2, old_lid))
     check("mylink-old-ring-gone", r.get("r") == "gone", str(r))
-    srv2.call("box.ring", box=mine["box"], blob=pv.ring_seal({"pk": pk}, room["s"], link=old_lid))   # (as if a server forwarded it)
+    # someone who knows the old link cannot take its id over on their own mailbox
+    other = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "key": os.urandom(32).hex()}
+    pv.open_box(srv2, other)
+    r = srv2.call("link.set", box=other["box"], key=other["key"], link=old_lid, own=os.urandom(16).hex(),
+                  blob=pv.link_card_seal(mk["key"], old_lid, cc.xwing_keygen(os.urandom(32))))
+    check("mylink-old-id-not-taken", r.get("r") == "exists", str(r))
+    real = lst.server
+
+    class Forwarding:          # as if a server still forwarded a ring sealed to the old link's key
+        url = srv2.url
+
+        def call(self, op, **kw):
+            if op == "box.wait":
+                return {"r": "ok", "rings": [{"n": lst.after + 1, "blob": pv.ring_seal({"pk": lpk}, room["s"], link=True), "link": True}]}
+            return srv2.call(op, **kw)
+    lst.server = Forwarding()
     seen = lst.rings_seen
     lst.one_round()
+    lst.server = real
     check("mylink-old-ring-dropped", lst.rings_seen == seen)
     # off
     res = pc.mylink_cmd(ns(["mylink", "off"]), server=srv2)

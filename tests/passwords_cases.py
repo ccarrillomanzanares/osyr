@@ -799,6 +799,21 @@ def screen_cases():
         check("osyr ui screenshot refuses then too", r.code == "UI_PASSWORD_ON_SCREEN", r.data)
     finally:
         os.environ["PATH"] = saved
+    # a window of another secret (osyr call mylink's QR code and link, app id osyr-secret) counts the same
+    with open(os.path.join(bindir, "swaymsg"), "w") as fh:
+        fh.write("#!/bin/sh\necho '{\"nodes\": [{\"nodes\": [{\"app_id\": \"osyr-secret\"}], \"floating_nodes\": []}]}'\n")
+    os.environ["PATH"] = bindir + os.pathsep + saved
+    try:
+        check("look refuses while a secret's window is open (osyr-secret)", onscreen.reason() == "secret")
+        try:
+            look.capture()
+            check("look.capture refuses while the call link's window is open", False)
+        except look.PasswordOnScreen as e:
+            check("... and says why", "call link" in str(e), str(e))
+        r = ui.screenshot(None)
+        check("osyr ui screenshot refuses while the call link's window is open", r.code == "UI_PASSWORD_ON_SCREEN", r.data)
+    finally:
+        os.environ["PATH"] = saved
 
 
 def link_cases():

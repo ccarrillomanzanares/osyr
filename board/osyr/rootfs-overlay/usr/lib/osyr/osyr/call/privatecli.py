@@ -295,7 +295,9 @@ def card_cmd(args, server=None, put=None):
 
 def show_link_qr(link):
     """The personal link for the person's eyes only: a QR code (and the link) at a terminal, else a window with both;
-    the link goes to qrencode on stdin and to the window through a 0600 file it deletes at once (never argv)."""
+    the link goes to qrencode on stdin and to the window through a 0600 file it deletes at once (never argv). The
+    window's app id (osyr-secret) makes the assistant's screen pictures (look, osyr ui screenshot) refuse while it
+    is open, as for the password vault's windows."""
     import shutil
     if not shutil.which("qrencode"):
         return False
@@ -313,7 +315,9 @@ def show_link_qr(link):
         f.write(link)
     script = 'u=$(cat "$1"); rm -f "$1"; printf %s "$u" | qrencode -t ANSIUTF8 -m 2; printf "\\n%s\\n\\n%s\\n" "$u" "$2"; exec sleep 120'
     try:
-        cmd = a11y.terminal("--title", pv.words("win_title"), "--window-size-chars=60x36")
+        from ..passwords import onscreen
+        cmd = a11y.terminal("--app-id=" + onscreen.SECRET_APP_ID, "--title", pv.words("win_title"),
+                            "--window-size-chars=60x36")
         subprocess.Popen(cmd + ["-e", "sh", "-c", script, "sh", path, pv.words("mylink_in_clip")],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
@@ -367,7 +371,8 @@ def mylink_cmd(args, server=None, put=None, qr=None):
     listen = "Rings need the listener on (opt-in): systemctl --user enable --now osyr-call-ring."
     if sub in ("name", "hours"):
         return Result(True, "OK", data, listen, text="Call link updated (the link itself is the same).")
-    link = pv.mylink_string(srv.url, pv.cc.from_b64url(ml["secret"], 32))
+    k = pv.mylink_keys(ml)
+    link = pv.mylink_string(srv.url, k["secret"], k["commit"])
     where = (put or show_secret)(pv.share_text(link, ml.get("name") or pv.sender_name()), "Your call link, with a text to send")
     if (qr or show_link_qr)(link):
         where.append("qr")

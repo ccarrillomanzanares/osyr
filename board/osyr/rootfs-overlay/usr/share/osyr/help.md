@@ -653,7 +653,7 @@ it (`--phone`).
 - **Your personal call link** ("dame mi enlace de llamada", "give me my call link", or `osyr call mylink`): a link of
   your own, like a phone number, so that someone **without OSYR** can call you from any browser. You are asked first;
   then it is shown to you with a QR code (in the terminal, or in a window) and put in the clipboard; the assistant never
-  sees it. Whoever opens it sees "Call <name>" (`osyr call mylink name Marcos` sets the name shown; none by default) and
+  sees it (while that window is open it cannot take pictures of the screen). Whoever opens it sees "Call <name>" (`osyr call mylink name Marcos` sets the name shown; none by default) and
   a Call button; your OSYR rings with "private call through your call link" (the caller is unknown: compare the 4
   pictures), Super+Alt+A answers, Super+Alt+H declines and the caller is told at once. A ring lasts 60 seconds.
   `osyr call mylink hours 9-21` takes such calls only between those hours of your clock (`off` for any time);

@@ -244,8 +244,9 @@ def main():
         print(f"  b: sent {sb.get('sent')} opened {sb.get('opened')} dropped {sb.get('dropped')} playout {sb.get('playout')}")
         ok(sa.get("opened", 0) > 150 and sb.get("opened", 0) > 150 and sa.get("dropped") == 0 and sb.get("dropped") == 0,
            "frames sealed and opened both ways, none dropped")
-        ok(sa.get("rtp_ext") == 0 and sb.get("rtp_ext") == 0,
-           f"no RTP header extension in any packet received (rtp_ext {sa.get('rtp_ext')} / {sb.get('rtp_ext')})")
+        ok(sa.get("rtp_ext") == 0 and sb.get("rtp_ext") == 0 and sa.get("ext_ids") == [] and sb.get("ext_ids") == [],
+           f"no RTP header extension in any packet received (rtp_ext {sa.get('rtp_ext')} / {sb.get('rtp_ext')}, "
+           f"ids {sa.get('ext_ids')} / {sb.get('ext_ids')})")
         ok(sa.get("sealed_body") == [144, 144] and sb.get("sealed_body") == [144, 144],
            f"every sealed frame the same size after its header (CBR + padding): {sa.get('sealed_body')}")
         pa = (sa.get("playout") or {})
