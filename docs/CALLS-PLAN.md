@@ -1,6 +1,6 @@
 # Private calls — plan (10 Dec 2026)
 
-Status: **design only, nothing built.** Branch `calls`. Owner's request of 10 Dec 2026: call anyone with no
+Status: **design; P1 (crypto core) built** on branch `calls-p1` (section 7.1). Branch `calls`. Owner's request of 10 Dec 2026: call anyone with no
 phone number and no account. Decisions the owner still has to take are in section 9; until then the
 recommendations (marked **rec.**) are what the pieces assume.
 
@@ -263,6 +263,24 @@ PIDs and check ports are free first.
 | P9 | Android hand-off | P3 page, §5.5 | a short spec for the osyr-mobile session (read-only here) | their tests | P3 |
 | P10 | Independent review | all code | Opus review given the code, not this plan's conclusions | — | P1-P5 |
 
+### 7.1 P1 as built (10 Dec 2026)
+
+- `usr/share/osyr/call/callcrypto.js` (ES module, browsers, workers and node 19+): link, handshake
+  (`Caller`/`Guest`, `receive(msg)` returns what to send), check code, sealed signalling, `FrameSealer`/
+  `FrameOpener`. **Its header is the byte-exact definition** of every value (encodings the plan left open:
+  caps are an ASCII string hashed with a 2-byte length; sealed signalling nonce `side || 000000 || u64(n)`;
+  frame header in RFC 9605's shortest form with KID = epoch = ctr / 2^20; counters below 2^48; replay
+  window 128; a receiver derives at most one epoch ahead and only an authentic frame moves the ratchet).
+- X-Wing from **@noble/post-quantum 0.7.1** (+ curves/hashes 2.4.0), vendored in `vendor/noble` (only the
+  import closure of `hybrid.js`, bare imports made relative); npm integrity, tarball and file SHA-256 in
+  `vendor/HASHES`. Not independently audited (self-audit of 0.6.1; ACVP reproducibility study of 0.7.0);
+  0.8.0 (8 Dec 2026, rewritten ML-KEM) left for later.
+- `osyr/call/callcrypto.py`: the same protocol over OpenSSL (ML-KEM-768 by ctypes, seed import and `ikme`
+  for derandomized encapsulation); OpenSSL 3.5 or later.
+- `tests/call_vectors.json` (made by `tests/call_vectors_make.py` from the pinned X-Wing draft-11 and NIST ACVP
+  files): both implementations must give the same bytes. `tests/callcrypto_cases.py` runs Python and the JS
+  in headless Chromium (no node on the VPS).
+
 ## 8. First milestone (one day)
 
 **Deliverable: browser-to-browser post-quantum-encrypted voice through a call server, with the check code, and
@@ -307,7 +325,7 @@ Milestone 2: OSYR integration (P5, P6), ringing between OSYR devices, Android (P
 
 - **WPE's GStreamer WebRTC backend** may lack `RTCRtpScriptTransform` or be unstable → fallback B (libdatachannel),
   about 2-3 days more. Image grows (gst-plugins-bad parts, libnice; WPE rebuild).
-- **noble-post-quantum's audit status** unknown at writing; if not audited, the plan still uses it (the hybrid
+- **noble-post-quantum's audit status**: not independently audited (checked 10 Dec 2026, section 7.1); if not audited, the plan still uses it (the hybrid
   keeps X25519's security if ML-KEM code is wrong) and states it in SECURITY.md; cross-checked against OpenSSL 3.6
   with vectors.
 - **Older phones** without either transform API cannot do private calls (refused, never downgraded). Chrome < 86

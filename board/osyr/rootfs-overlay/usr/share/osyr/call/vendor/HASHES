@@ -1,0 +1,93 @@
+# Vendored libraries of the private-call page (docs/CALLS-PLAN.md P1). Checked by tests/callcrypto_cases.py.
+#
+# Source: the npm registry's release tarballs (published by the author's GitHub CI with Trusted Publishing).
+#   @noble/post-quantum 0.7.1  https://registry.npmjs.org/@noble/post-quantum/-/post-quantum-0.7.1.tgz
+#     npm integrity sha512-+P9981IiAnVh+rmcubozzVwrEy3XsN/tMhTnvsjV9VDaYpOnNCqWqKo2FLWxbu92YHfjGIlE5XnW175UK+ln+Q==
+#     tarball sha256 e98947485ff33c322ce75f8ae32cf7041a510dca9b8135f10475c8c10c956bab
+#   @noble/curves 2.4.0  https://registry.npmjs.org/@noble/curves/-/curves-2.4.0.tgz
+#     npm integrity sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==
+#     tarball sha256 55279c71b0201d6c0e58d0206d15825359e02a3932f326ba7b7909ac2d334aa9
+#   @noble/hashes 2.4.0  https://registry.npmjs.org/@noble/hashes/-/hashes-2.4.0.tgz
+#     npm integrity sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==
+#     tarball sha256 e1946149b780017b2564fcc092cb01c04e1d7f20627d0296c17da8868f4436dc
+# Downloaded and checked against the registry's integrity on 10 Dec 2026. MIT licence (LICENSE files).
+#
+# Why 0.7.1 and not 0.8.0: 0.8.0 came out on 8 Dec 2026 (two days before) with a rewritten (unrolled)
+# ML-KEM; 0.7.1 (27 Aug 2026) has had months in use. Neither is independently audited: the author
+# self-audited 0.6.1 (Apr 2026); an ACVP reproducibility study (not an audit) covered 0.7.0. The tests
+# cross-check X-Wing and ML-KEM-768 against the official vectors and OpenSSL. Revisit 0.8.x later.
+#
+# Only the files that hybrid.js needs (its import closure) are kept, in the packages' own layout
+# under noble/. The one change: bare imports ('@noble/hashes/sha3.js') rewritten to relative paths
+# ('../hashes/sha3.js') on import/export lines, so browsers and workers load them without an import map.
+# Each "original" comment gives the tarball file's sha256 before that rewrite (same when untouched).
+#
+# sha256 of the served file, path under vendor/:
+4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec  noble/curves/LICENSE
+dbaeee3b41ff47efb76b78e14170fe4dda7c7ecdc387c402f16c5118e0bac356  noble/curves/abstract/curve.js
+7f80d698611b131368ecf732b8740bb97f72cd42fef77c4b0bb923e2e2d44159  noble/curves/abstract/der.js
+f24a9c221a549a8fff259eb8f245ab0dc17679b13c532c3970d91acc4df9fffd  noble/curves/abstract/edwards.js
+a4b2ff7ca33f4acc85d61f0e83ec3303c3f6b38ecc19b20d0f6462d820e518cf  noble/curves/abstract/fft.js
+b13be328575b5e751ad803753c13bda47fef3991368105ebc8abf7fa27187179  noble/curves/abstract/frost.js
+e3c97e7d0827b728b14e3311ed11d8e386d8a70d8fc77e0b9fd2a3090f19d955  noble/curves/abstract/hash-to-curve.js
+9ced3aa10598277a735e54f7b61d88e929d565da884ba5385f9006ebb3b6aab2  noble/curves/abstract/modular.js
+cdafa8816dad5a24475ec51952c5f71fdd5d1b46880ab982694c4f8ff605fc46  noble/curves/abstract/montgomery.js
+2ca36b3e4930092db1f91559410e86975816c036e248067bc65a8055aa1c504c  noble/curves/abstract/oprf.js
+ad4fa899552c1484f9f5b389954e94b6b4029e9a09d563d91e59cc55a87ff8ff  noble/curves/abstract/weierstrass.js
+c2da2a55504457ae152e2e3167131919230c0e705f33f1762e3d11cfa7295bbf  noble/curves/ed25519.js
+c0181e1b1bb6b5f17a254a600959b35b4a520a08dc073f613ecdd0a5e4261218  noble/curves/misc.js
+18cfb56c4c6a7f5bcf4ee88723b37fee090ba3d58562c8ff2e2e23ab197e1846  noble/curves/nist.js
+721216668546d48385b5bca2f28b235ac21186cf12084f63e62e8411aa13ab7e  noble/curves/utils.js
+4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec  noble/hashes/LICENSE
+cabbff61d1f373bac45594ad758df7c42e176464ddbb94b44f5533fa977a4f56  noble/hashes/_blake.js
+60cf3010fda89e3e4d3f0e7ff1ce249e9c467f34b4fd41b6fd6101d9f69be763  noble/hashes/_md.js
+b09da8c07fe8187c07649494cdb7cd0bcf13df90b506a9473d19e4d5f8c2e102  noble/hashes/_u64.js
+da1d08b4d0702ad4f185a796df8fce3fec2855de53b02190eba3bd8555677b5c  noble/hashes/blake1.js
+03f00237bcc0b4d822a80f7c0ac22e42632c48e246c3b6da584e6452186e32f0  noble/hashes/blake2.js
+ccb942a8008f974018965eeb1e33b8f4739bf767c6f95f2ceb06f5873a302f67  noble/hashes/hkdf.js
+fec9f8f3aeda785ea2de91cc4c059d54ef98196261c026c43f48341007ae52c9  noble/hashes/hmac.js
+690553a41af2fdd1e32ff6b534ba8508e95f1861c09c2d62fe762b6b501e09be  noble/hashes/legacy.js
+471746bba6ec4c6238ca41358d1d3b40b6ff31cf3363f0b4d550c649c1a8e83b  noble/hashes/sha2.js
+9a81e1edb24eae27b335533220167609cfb58008c5690e140ce478acdc669f32  noble/hashes/sha3.js
+037ad49adb78168b6b699598fd33f85f7877456b1d28b4d032e2a1a16807947c  noble/hashes/utils.js
+0dea4b70b40ca57e3cfe30186e3dbd245147fe4d83ac566e92e70203aac59034  noble/post-quantum/LICENSE
+0ebd9e698272ad6ff2f05479570f3440c36d96e6ac633c107627fa2ee71ec86a  noble/post-quantum/_crystals.js
+c91030ec3f60f4f348232ab3a1645b46e85cbb621c46cb5643028765e2a07de7  noble/post-quantum/hybrid.js
+2765f2c3a29739883dcf1f010d95d3da58cc5ecab659866f7fb91ee48444fc0b  noble/post-quantum/ml-dsa.js
+d5399b378b20e15eadd84099d1a5b0dd7d897f0527f2b6dd65a56aca480d8980  noble/post-quantum/ml-kem.js
+081d259b2f9d77537d098e11d13ccad035723f0129651b130e8ecc3031ad9caf  noble/post-quantum/utils.js
+#
+# original files in the tarballs (sha256, path inside package/):
+# original 4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec  curves/LICENSE
+# original dbaeee3b41ff47efb76b78e14170fe4dda7c7ecdc387c402f16c5118e0bac356  curves/abstract/curve.js
+# original 7f80d698611b131368ecf732b8740bb97f72cd42fef77c4b0bb923e2e2d44159  curves/abstract/der.js
+# original f24a9c221a549a8fff259eb8f245ab0dc17679b13c532c3970d91acc4df9fffd  curves/abstract/edwards.js
+# original a4b2ff7ca33f4acc85d61f0e83ec3303c3f6b38ecc19b20d0f6462d820e518cf  curves/abstract/fft.js
+# original 9a95f1fdf7e17b9d93a16049db675ee2967ed2a04cf59b1bd981d4662acbedf5  curves/abstract/frost.js
+# original e3c97e7d0827b728b14e3311ed11d8e386d8a70d8fc77e0b9fd2a3090f19d955  curves/abstract/hash-to-curve.js
+# original 9ced3aa10598277a735e54f7b61d88e929d565da884ba5385f9006ebb3b6aab2  curves/abstract/modular.js
+# original cdafa8816dad5a24475ec51952c5f71fdd5d1b46880ab982694c4f8ff605fc46  curves/abstract/montgomery.js
+# original 2ca36b3e4930092db1f91559410e86975816c036e248067bc65a8055aa1c504c  curves/abstract/oprf.js
+# original d007e949c0d5b912e8c54132983219c8ff8f69bda058a70563b5cc7a8783331c  curves/abstract/weierstrass.js
+# original e13f6c50c36feb0d18bf7986d5f881bcefb5f1f5b16de3cc5ee7693254c7a0b5  curves/ed25519.js
+# original 2db54e6ade644c4c1371903b7c88e2b77093fd3b1012d42b0a18258d1c09096d  curves/misc.js
+# original 0a692b98e22c56c0354f78eb1759cfbf6aec89eafc78cd2984a4f2e8428081e6  curves/nist.js
+# original be9ff86aef76419376e4d66cf01a134f3117f1f8dd62d81f1b79100145503367  curves/utils.js
+# original 4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec  hashes/LICENSE
+# original cabbff61d1f373bac45594ad758df7c42e176464ddbb94b44f5533fa977a4f56  hashes/_blake.js
+# original 60cf3010fda89e3e4d3f0e7ff1ce249e9c467f34b4fd41b6fd6101d9f69be763  hashes/_md.js
+# original b09da8c07fe8187c07649494cdb7cd0bcf13df90b506a9473d19e4d5f8c2e102  hashes/_u64.js
+# original da1d08b4d0702ad4f185a796df8fce3fec2855de53b02190eba3bd8555677b5c  hashes/blake1.js
+# original 03f00237bcc0b4d822a80f7c0ac22e42632c48e246c3b6da584e6452186e32f0  hashes/blake2.js
+# original ccb942a8008f974018965eeb1e33b8f4739bf767c6f95f2ceb06f5873a302f67  hashes/hkdf.js
+# original fec9f8f3aeda785ea2de91cc4c059d54ef98196261c026c43f48341007ae52c9  hashes/hmac.js
+# original 690553a41af2fdd1e32ff6b534ba8508e95f1861c09c2d62fe762b6b501e09be  hashes/legacy.js
+# original 471746bba6ec4c6238ca41358d1d3b40b6ff31cf3363f0b4d550c649c1a8e83b  hashes/sha2.js
+# original 9a81e1edb24eae27b335533220167609cfb58008c5690e140ce478acdc669f32  hashes/sha3.js
+# original 037ad49adb78168b6b699598fd33f85f7877456b1d28b4d032e2a1a16807947c  hashes/utils.js
+# original 0dea4b70b40ca57e3cfe30186e3dbd245147fe4d83ac566e92e70203aac59034  post-quantum/LICENSE
+# original f8a50221e4d2e7e849e8e4f7443ecff2f722581aef592c907ed57a5480c72885  post-quantum/_crystals.js
+# original 7a9592e94b22ecf91bd7f01c2a5c019ac453f15798ecfa33d2bca2901db33c49  post-quantum/hybrid.js
+# original 7c64e733930b115b72bd0585731d8202f1caa819e081cc1e682a19d1fcbcfbda  post-quantum/ml-dsa.js
+# original e5f1a3fa994f663c48f64b0583cf29ddbb2cfb7f3dd63fe18a7beb7aa9c12541  post-quantum/ml-kem.js
+# original 01e9046ea3e45fe7569d3ae2881515d0a9446882d602255ab7627915aa0fd2af  post-quantum/utils.js
