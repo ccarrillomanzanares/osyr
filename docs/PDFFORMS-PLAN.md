@@ -58,6 +58,18 @@ person's.
 12. **Laptop**: qpdf runs at nice 10 with a 60 s limit, two to four short runs per command (0.1-0.3 s for a one-page
     form on the VPS); a PDF over 100 MB is refused.
 
+## For the release notes
+
+`changes.md` is generated from `web/changelog.html` (`scripts/changes-md.py`), and its first entry is what the system
+says it is: an "unreleased" entry there would make it claim v0.51.0. The entry, to put in the changelog at release:
+
+> The assistant fills in PDF forms (an application from the town hall, a tax form): it reads the form's boxes, proposes
+> what it knows from the conversation, your memory and your contacts, asks for everything else (never guessing an ID
+> number, an IBAN or a date), shows every value before saving and saves a new file beside the original
+> (`<name>-filled.pdf`, the ending in your language). It never signs or sends. Flat or scanned PDFs and XFA-only forms
+> are said plainly not to be fillable. New commands `osyr pdf form fields` and `osyr pdf form fill`. (MINOR: a new
+> command.)
+
 ## Open questions for the owner
 
 1. Flat PDFs: should a later version write text over the page at the place of each label (no fields to read: the

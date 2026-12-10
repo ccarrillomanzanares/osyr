@@ -1,10 +1,6 @@
 # OSYR: what each version brought
 
 
-## v0.51.0 (unreleased)
-### changes
-- The assistant fills in PDF forms (an application from the town hall, a tax form): it reads the form's boxes, proposes what it knows from the conversation, your memory and your contacts, asks for everything else (never guessing an ID number, an IBAN or a date), shows every value before saving and saves a new file beside the original (`<name>-filled.pdf`, the ending in your language). It never signs or sends. Flat or scanned PDFs and XFA-only forms are said plainly not to be fillable. New commands `osyr pdf form fields` and `osyr pdf form fill`.
-
 ## v0.50.0 — 2026-12-09
 ### changes
 - New command `osyr version` (and `--json`): which OSYR this is, with its commit, the build date, the system slot (A or B), the commit of the last code update if there was one, and the AI model in use. The assistant runs it without asking and always uses it to tell the version: asked "osyr version", it once answered "3.1", which it had made up.
