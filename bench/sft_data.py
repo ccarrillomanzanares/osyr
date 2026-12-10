@@ -94,9 +94,11 @@ def main(argv):
     by_first = {}
     for t, slot, body in reqs:
         msgs = [m for m in body.get("messages", []) if m.get("role") != "system"]
+        if any(not isinstance(m.get("content"), (str, type(None))) for m in msgs):
+            continue   # a request with an image (screen, photo): not text the 4B can be trained on
         if msgs and msgs[0].get("role") == "user":
             by_first.setdefault(bare(msgs[0].get("content")), []).append(body)
-    kept = passed = no_match = 0
+    kept = passed = no_match = images = 0
     with open(out_path, "w") as out:
         for r in rows:
             if not r.get("pass"):
@@ -115,6 +117,9 @@ def main(argv):
                 no_match += 1
                 continue
             sent = msgs[:-1]
+            if any(not isinstance(m.get("content"), (str, type(None))) for m in sent):
+                images += 1   # (its requests were left out above)
+                continue
             # the chat's last request of this conversation: its messages are the record's, but the last
             best = None
             for body in by_first.get(bare(sent[0].get("content")), []):
@@ -131,7 +136,7 @@ def main(argv):
                                  ensure_ascii=False) + "\n")
             kept += 1
     print(f"{len(rows)} conversations, {passed} passed, {kept} written to {out_path}, "
-          f"{no_match} passed but not matched to a logged request")
+          f"{no_match} passed but not matched to a logged request, {images} with an image left out")
     return 0
 
 
