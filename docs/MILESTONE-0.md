@@ -2206,10 +2206,25 @@ From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file 
   - Short real answers still pass: Piper's "sí", "no", "vale", "yes", "no" have 0.08-0.36 s of voice (over 60 ms),
     also 10 dB quieter, and were read at -0.07 to -0.42; its "sí", misread as "Siu", at -0.9 to -1.23 (it still
     reaches the model, as before: hence -1.5).
-- **Measured** on fixtures (`tests/voice_cases.py` `noise-*`, 45 cases; Piper speech in `tests/data/voice/`):
+- **Measured** on fixtures (`tests/voice_cases.py` `noise-*`, 45 cases at first; Piper speech in `tests/data/voice/`):
   typing (3 s and 8 s), two and three knocks, two burps and a white-noise burst all pass the loudness detector and
   all give 0.00 s of voice; the 14 speech fixtures (es/en, normal and -10 dB) all pass, and so does "¿qué hora es?"
   spoken over typing. The code before this branch said "No te he entendido" for the typing, knock and burp fixtures.
 - **Not done:** whisper's `no_speech_prob` (0.0 for every sound in this build: not usable); real recordings of the
   owner's noises (none were kept: audio is never saved). Bench: `talk-noisy-es/en` have one more wording each.
+- **After the independent review (same branch):** "unclear" from 0.35 s of voice (was 0.8: a short question
+  whisper misread must get "I didn't catch that", not silence); pitch 60-500 Hz (deep voices of 65-75 Hz gave
+  0.00 s before), `PITCH_R` 0.45, runs of 40 ms, and a run must keep a steady pitch (period within 10% from frame
+  to frame, or an octave off): Piper's "yes" 0.08 → 0.12-0.14 s of voice, "sí" 0.20. Typing, knocks and white
+  noise stay under 0.06 s; a synthetic burp (rough pulses at 55-75 Hz, where deep voices are) now reaches
+  0.04-0.2 s, so it may go to whisper: its "y" is then let go as `no words` (under 0.35 s). "mhm", "mm-hmm",
+  "uh-huh" and "hein" are answers, and "ja", "sì", "já", "né", "oc" short words. Piper fixtures in fr, ca, de, it and
+  pt ("oui", "non", "sí", "ja", "nein", "sì", "no", "sim", "não" and a "what time is it?" in each), measured with
+  whisper small: -0.03 to -0.87, 10 dB quieter up to -1.62 (a "sí" read as "a todos."), a one-word "Si" at -1.28;
+  so `unsure` needs two words or more. `heard` counts (noise, kept, unclear) in each `noise` trace and in `off`, to
+  tune the check with real voices. A short word over the answer with the canceller (echo at -45 dB) still barges in
+  (`live-short-no/para-over-the-voice-aec-barges-in`).
+- **Known limits:** whispered speech has no pitch and is not heard in conversation mode (help.md says so; push to
+  talk hears it). The loudness detector itself drops Piper's "sim" (and a few 10 dB quieter short words) before the
+  voice check: not changed here. whisper wrote nothing for some of Piper's one-word answers ("vale", Italian "no").
 
