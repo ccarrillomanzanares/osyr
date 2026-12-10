@@ -1,0 +1,22 @@
+[Unit]
+Description=OSYR: lock the screen before the computer sleeps
+Documentation=file:/usr/lib/osyr/osyr-sleep-lock
+# Pulled in by sleep.target (sleep.target.d/osyr-sleep-lock.conf) and finished before it: systemd-suspend.service
+# (and hibernate, hybrid-sleep, suspend-then-hibernate) starts only after sleep.target, so every way of sleeping (the
+# lid, the low battery's `sudo -n systemctl suspend`, the idle time, a menu) waits until the screen is locked. Without
+# polkit, logind gives the person no sleep inhibitor, so swayidle's own before-sleep came too late (10 Dec 2026).
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-sleep-lock
+# It waits 8 s at most for the lock itself; then the computer sleeps anyway (the journal says so)
+TimeoutStartSec=15
+SyslogIdentifier=osyr-sleep-lock
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
