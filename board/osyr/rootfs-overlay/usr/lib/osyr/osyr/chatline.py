@@ -34,6 +34,21 @@ WORDS = {
     "en": {"reading": "Reading the instructions", "reading_more": "Reading", "using": "Using {app}…",
            "writing": "Writing…", "queued": "Queued: {n}", "left": "about {n} min", "under": "under a minute",
            "typed": "type and Enter: sent afterwards"},
+    "fr": {"reading": "Lecture des instructions", "reading_more": "Lecture", "using": "J'utilise {app}…",
+           "writing": "J'écris…", "queued": "En attente : {n}", "left": "environ {n} min", "under": "moins d'une minute",
+           "typed": "tape et Entrée : envoyé ensuite"},
+    "ca": {"reading": "Llegint les instruccions", "reading_more": "Llegint", "using": "Fent servir {app}…",
+           "writing": "Escrivint…", "queued": "A la cua: {n}", "left": "uns {n} min", "under": "menys d'un minut",
+           "typed": "escriu i Retorn: s'envia després"},
+    "de": {"reading": "Lese die Anweisungen", "reading_more": "Lese", "using": "Nutze {app}…",
+           "writing": "Schreibe…", "queued": "Wartet: {n}", "left": "etwa {n} Min.", "under": "unter einer Minute",
+           "typed": "tippen und Enter: wird danach gesendet"},
+    "it": {"reading": "Leggo le istruzioni", "reading_more": "Leggo", "using": "Uso {app}…",
+           "writing": "Scrivo…", "queued": "In coda: {n}", "left": "circa {n} min", "under": "meno di un minuto",
+           "typed": "scrivi e Invio: si invia dopo"},
+    "pt": {"reading": "A ler as instruções", "reading_more": "A ler", "using": "A usar {app}…",
+           "writing": "A escrever…", "queued": "Em fila: {n}", "left": "cerca de {n} min", "under": "menos de um minuto",
+           "typed": "escreve e Enter: é enviado depois"},
 }
 # The applications' names as the status line says them (the tool's own name otherwise)
 APP_NAMES = {"es": {"notes": "Notas", "agenda": "Agenda", "music": "Música", "photos": "Fotos", "mail": "Correo",
@@ -41,7 +56,22 @@ APP_NAMES = {"es": {"notes": "Notas", "agenda": "Agenda", "music": "Música", "p
                     "slides": "Presentaciones", "shell": "la terminal", "osyr": "el sistema", "look": "la pantalla"},
              "en": {"notes": "Notes", "agenda": "Agenda", "music": "Music", "photos": "Photos", "mail": "Mail",
                     "news": "News", "browser": "the browser", "documents": "Documents", "sheets": "Sheets",
-                    "slides": "Slides", "shell": "the shell", "osyr": "the system", "look": "the screen"}}
+                    "slides": "Slides", "shell": "the shell", "osyr": "the system", "look": "the screen"},
+             "fr": {"notes": "Notes", "agenda": "Agenda", "music": "Musique", "photos": "Photos", "mail": "Courrier",
+                    "news": "Actualités", "browser": "le navigateur", "documents": "Documents", "sheets": "Tableur",
+                    "slides": "Présentations", "shell": "le terminal", "osyr": "le système", "look": "l'écran"},
+             "ca": {"notes": "Notes", "agenda": "Agenda", "music": "Música", "photos": "Fotos", "mail": "Correu",
+                    "news": "Notícies", "browser": "el navegador", "documents": "Documents", "sheets": "Fulls",
+                    "slides": "Presentacions", "shell": "el terminal", "osyr": "el sistema", "look": "la pantalla"},
+             "de": {"notes": "Notizen", "agenda": "Kalender", "music": "Musik", "photos": "Fotos", "mail": "Mail",
+                    "news": "Nachrichten", "browser": "den Browser", "documents": "Dokumente", "sheets": "Tabellen",
+                    "slides": "Präsentationen", "shell": "das Terminal", "osyr": "das System", "look": "den Bildschirm"},
+             "it": {"notes": "Note", "agenda": "Agenda", "music": "Musica", "photos": "Foto", "mail": "Posta",
+                    "news": "Notizie", "browser": "il browser", "documents": "Documenti", "sheets": "Fogli",
+                    "slides": "Presentazioni", "shell": "il terminale", "osyr": "il sistema", "look": "lo schermo"},
+             "pt": {"notes": "Notas", "agenda": "Agenda", "music": "Música", "photos": "Fotos", "mail": "Correio",
+                    "news": "Notícias", "browser": "o navegador", "documents": "Documentos", "sheets": "Folhas",
+                    "slides": "Apresentações", "shell": "o terminal", "osyr": "o sistema", "look": "o ecrã"}}
 
 
 def enabled(stdin=None, stdout=None, env=None):

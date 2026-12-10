@@ -374,11 +374,17 @@ def _arguments(p):
 # small laptop are too many for a ringing phone). Anything else goes to the chat as usual.
 SPOKEN = {
     "answer": ("contesta", "contestar", "contestala", "coge", "cogelo", "cogela", "coger", "descuelga", "responde",
-               "atiende", "si contesta", "answer", "answer it", "answer the call", "pick up", "pick it up", "accept"),
+               "atiende", "si contesta", "answer", "answer it", "answer the call", "pick up", "pick it up", "accept",
+               # (French, Catalan, German, Italian and Portuguese, 10 Dec 2026: the ringing notice tells each its word)
+               "reponds", "repondre", "decroche", "despenja", "agafa", "abnehmen", "nimm ab", "annehmen", "rispondi",
+               "rispondere", "accetta", "atende", "atender"),
     "hangup": ("cuelga", "colgar", "cuelgala", "rechaza", "rechazala", "no contestes", "no lo cojas", "hang up",
-               "reject", "reject it", "decline", "don t answer", "do not answer"),
+               "reject", "reject it", "decline", "don t answer", "do not answer",
+               "raccroche", "refuse", "ne reponds pas", "penja", "rebutja", "no contestis", "auflegen", "leg auf",
+               "ablehnen", "riaggancia", "rifiuta", "non rispondere", "desliga", "rejeita", "recusa", "nao atendas"),
 }
-POLITE = ("por favor", "please", "vale", "ok", "osyr", "oye", "hey")
+POLITE = ("por favor", "please", "vale", "ok", "osyr", "oye", "hey", "s il te plait", "si us plau", "bitte",
+          "per favore", "se faz favor")
 
 
 def spoken_action(text):

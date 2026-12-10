@@ -70,7 +70,17 @@ AEC_SOURCE, AEC_SINK = "osyr-talk-source", "osyr-talk-sink"
 # Told once when "auto" picks the fast voice (Piper measured too slow here)
 FAST_VOICE = {"es": "Uso la voz rápida porque este ordenador va justo; `osyr audio voice engine natural` para la otra.",
               "en": "I use the fast voice because this computer is slow for the natural one; "
-                    "`osyr audio voice engine natural` for the other."}
+                    "`osyr audio voice engine natural` for the other.",
+              "fr": "J'utilise la voix rapide parce que cet ordinateur est lent pour la naturelle ; "
+                    "`osyr audio voice engine natural` pour l'autre.",
+              "ca": "Faig servir la veu ràpida perquè aquest ordinador va just; `osyr audio voice engine natural` per a "
+                    "l'altra.",
+              "de": "Ich nehme die schnelle Stimme, weil dieser Computer für die natürliche zu langsam ist; "
+                    "`osyr audio voice engine natural` für die andere.",
+              "it": "Uso la voce veloce perché questo computer è lento per quella naturale; "
+                    "`osyr audio voice engine natural` per l'altra.",
+              "pt": "Uso a voz rápida porque este computador é lento para a natural; "
+                    "`osyr audio voice engine natural` para a outra."}
 
 ECHO_WINDOW_S = 0.5  # the start of each sentence played: where its echo is judged (_echo_loud)
 ECHO_MIN_FRAMES = 5  # frames heard over the room in that window, to judge a sentence
@@ -79,7 +89,17 @@ ECHO_LOUD_DB = 10.0  # its echo within this of what is played: interrupting is t
 NO_INTERRUPT = {"es": "Mi voz se oye tan fuerte en el micrófono que me cortaba a mí misma: mientras hablo ya no te "
                       "escucho; espera a que termine (con auriculares sí puedes interrumpirme).",
                 "en": "My voice is so loud in the microphone that it cut me off: I no longer listen while I speak; "
-                      "wait until I finish (with headphones you can interrupt me)."}
+                      "wait until I finish (with headphones you can interrupt me).",
+                "fr": "Ma voix s'entend si fort dans le micro qu'elle me coupait moi-même : je ne t'écoute plus pendant "
+                      "que je parle ; attends que j'aie fini (avec un casque, tu peux m'interrompre).",
+                "ca": "La meva veu se sent tan forta al micròfon que em tallava a mi mateixa: mentre parlo ja no "
+                      "t'escolto; espera que acabi (amb auriculars sí que em pots interrompre).",
+                "de": "Meine Stimme ist im Mikrofon so laut, dass sie mich selbst unterbrochen hat: Während ich spreche, "
+                      "höre ich nicht mehr zu; warte, bis ich fertig bin (mit Kopfhörern kannst du mich unterbrechen).",
+                "it": "La mia voce si sente così forte nel microfono che mi interrompevo da sola: mentre parlo non ti "
+                      "ascolto più; aspetta che finisca (con le cuffie puoi interrompermi).",
+                "pt": "A minha voz ouve-se tão alto no microfone que me interrompia a mim mesma: enquanto falo já não te "
+                      "ouço; espera que eu acabe (com auscultadores podes interromper-me)."}
 
 # Told once when the mode chooses by itself, on a computer measured slow, to work without the echo canceller and
 # not to listen while it speaks (Talk.choose_echo)
@@ -88,9 +108,22 @@ LIGHT = {"es": "Este ordenador va justo: hablo sin cancelación de eco y no te e
                "`osyr audio voice echo on` vuelve a usarla.",
          "en": "This computer is slow: I talk without echo cancellation and do not listen while I speak, so the voice "
                "does not stutter and I understand you better; wait until I finish. "
-               "`osyr audio voice echo on` uses it again."}
+               "`osyr audio voice echo on` uses it again.",
+         "fr": "Cet ordinateur est juste : je parle sans annulation d'écho et je ne t'écoute pas pendant que je parle, "
+               "comme ça la voix ne hache pas et je te comprends mieux ; attends que j'aie fini. "
+               "`osyr audio voice echo on` la remet.",
+         "ca": "Aquest ordinador va just: parlo sense cancel·lació d'eco i no t'escolto mentre parlo, així la veu no "
+               "s'entretalla i t'entenc millor; espera que acabi. `osyr audio voice echo on` la torna a fer servir.",
+         "de": "Dieser Computer ist knapp: Ich spreche ohne Echounterdrückung und höre nicht zu, während ich spreche, "
+               "so stockt die Stimme nicht und ich verstehe dich besser; warte, bis ich fertig bin. "
+               "`osyr audio voice echo on` schaltet sie wieder ein.",
+         "it": "Questo computer è al limite: parlo senza cancellazione dell'eco e non ti ascolto mentre parlo, così la "
+               "voce non si interrompe e ti capisco meglio; aspetta che finisca. "
+               "`osyr audio voice echo on` la riattiva.",
+         "pt": "Este computador está no limite: falo sem cancelamento de eco e não te ouço enquanto falo, assim a voz "
+               "não falha e percebo-te melhor; espera que eu acabe. `osyr audio voice echo on` volta a usá-lo."}
 
-# What is said aloud in the conversation's language (Spanish, else English)
+# What is said aloud in the conversation's language (OSYR's seven; English for any other)
 WORDS = {
     "es": {"cue": "Un momento.", "confirm": "Para confirmar, escribe s y pulsa Intro.",
            "on": "Te escucho.", "off": "Conversación terminada.", "idle": "Cinco minutos sin hablar: dejo de escuchar.",
@@ -98,6 +131,21 @@ WORDS = {
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
            "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening.",
            "unclear": "I didn't catch that."},
+    "fr": {"cue": "Un instant.", "confirm": "Pour confirmer, tape o et appuie sur Entrée.",
+           "on": "Je t'écoute.", "off": "Conversation terminée.",
+           "idle": "Cinq minutes sans parler : j'arrête d'écouter.", "unclear": "Je n'ai pas compris."},
+    "ca": {"cue": "Un moment.", "confirm": "Per confirmar, escriu s i prem Retorn.",
+           "on": "T'escolto.", "off": "Conversa acabada.", "idle": "Cinc minuts sense parlar: deixo d'escoltar.",
+           "unclear": "No t'he entès."},
+    "de": {"cue": "Einen Moment.", "confirm": "Zum Bestätigen tippe j und drücke Enter.",
+           "on": "Ich höre zu.", "off": "Gespräch beendet.", "idle": "Fünf Minuten ohne Sprechen: Ich höre auf zuzuhören.",
+           "unclear": "Das habe ich nicht verstanden."},
+    "it": {"cue": "Un momento.", "confirm": "Per confermare, scrivi s e premi Invio.",
+           "on": "Ti ascolto.", "off": "Conversazione terminata.",
+           "idle": "Cinque minuti senza parlare: smetto di ascoltare.", "unclear": "Non ho capito."},
+    "pt": {"cue": "Um momento.", "confirm": "Para confirmar, escreve s e carrega em Enter.",
+           "on": "Estou a ouvir.", "off": "Conversa terminada.", "idle": "Cinco minutos sem falar: deixo de ouvir.",
+           "unclear": "Não percebi."},
 }
 
 

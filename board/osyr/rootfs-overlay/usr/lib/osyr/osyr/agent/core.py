@@ -83,7 +83,27 @@ GIVE_UP_REFUSED = ("Not run: you were told to stop trying variations of this ({w
 # What the person reads when a turn is stopped (repeats, giving up) and the model's last word could not be had
 STOPPED_SAID = {"es": "No he podido terminarlo: lo intenté varias veces y fallaba igual. ¿Cómo quieres seguir?",
                 "en": "I couldn't finish it: I tried several times and it kept failing the same way. How do you want "
-                      "to go on?"}
+                      "to go on?",
+                "fr": "Je n'ai pas pu le terminer : j'ai essayé plusieurs fois et ça échouait de la même façon. "
+                      "Comment veux-tu continuer ?",
+                "ca": "No ho he pogut acabar: ho he provat diverses vegades i fallava igual. Com vols continuar?",
+                "de": "Ich konnte es nicht abschließen: Ich habe es mehrmals versucht, und es scheiterte jedes Mal "
+                      "gleich. Wie möchtest du weitermachen?",
+                "it": "Non sono riuscito a finirlo: ho provato più volte e falliva sempre allo stesso modo. Come vuoi "
+                      "procedere?",
+                "pt": "Não consegui terminar: tentei várias vezes e falhava sempre da mesma forma. Como queres "
+                      "continuar?"}
+# The words that tell a question's language apart, tried in this order (Catalan and Portuguese before Spanish: they
+# share many words; a letter only one of them writes decides first)
+TURN_WORDS = (
+    ("ca", r"[·]|l'|d'aqu| (els|les|amb|meu|meva|aquest|aquesta|vull|afegeix|posa'?m?|esborra|també|què|és) "),
+    ("pt", r"[ãõ]| (não|nao|uma|meu|minha|você|voce|quero|põe|poe|acrescenta|também|obrigad[oa]) "),
+    ("es", r"[ñ¿¡]| (el|los|las|mis?|por|para|añade|pon|quiero|qué|también) "),
+    ("it", r" (gli|della|nella|dello|mio|mia|voglio|aggiungi|metti|per favore|grazie|anche|questo|questa) "),
+    ("fr", r"[çœ]|qu'| (le|les|du|des|mon|ma|mes|est|je|veux|ajoute|mets|s'il|pour|avec) "),
+    ("de", r"[äöüß]| (der|die|das|und|ich|mein|meine|bitte|ist|nicht|mit) "),
+    ("en", r" (the|my|to|and|please|add|what|is|it|of|i) "),
+)
 # A remote llama.cpp server with at least this context is given every application's tools from the start
 # (all_tools: opening one would change the tools, which its template writes before everything else). All the
 # tools are some 14,000 tokens (the applications' 11,601 more than their use_ tools, 8 Dec 2026): with 32,768 the
@@ -287,20 +307,22 @@ APP_WORDS_BY_APP = {
     "browser": "browser browsers navegador navegadores navegadors navigateur navigateurs navigatore web",
     "contacts": "contact contacts contacto contactos contacte contactes kontakt kontakte contatto contatti",
     "diagrams": "diagram diagrams diagrama diagramas diagrames diagramme diagrammes diagramm diagramma diagrammi "
-                "flowchart flowcharts organigrama",
+                "flowchart flowcharts organigrama organigramme organigrammes logigramme logigrammes flussdiagramm "
+                "flussdiagramme ablaufdiagramm fluxograma fluxogramas",
     "documents": "document documents documento documentos dokument dokumente documenti doc docs",
     "mail": "mail mails email emails correo correos correu correus courrier courriel courriels posta "
             "correio correios nachricht",
     "maps": "map maps mapa mapas mapes carte cartes karte karten mappa mappe",
     "music": "music musica musicas musique musik song songs cancion canciones chanson chansons cancao cancoes "
              "canco cancons lied lieder canzone canzoni",
-    "news": "news noticia noticias noticies actualite actualites nachrichten notizia notizie headlines titulares",
+    "news": "news noticia noticias noticies actualite actualites actu actus nachrichten notizia notizie headlines "
+            "titulares",
     "notes": "note notes nota notas notiz notizen",
-    "photos": "photo photos foto fotos fotografia fotografias fotografie fotografies picture pictures",
+    "photos": "photo photos foto fotos fotografia fotografias fotografie fotografies picture pictures bild bilder",
     "sheets": "sheet sheets spreadsheet spreadsheets tableur tabelle tabellen excel calculo calcul calcolo",
     "slides": "slide slides presentacion presentaciones presentacio presentacions presentation presentations "
               "prasentation prasentationen presentazione presentazioni apresentacao apresentacoes diapositiva "
-              "diapositivas diapositives diapo diapos",
+              "diapositivas diapositives diapo diapos folie folien foliensatz",
     "videos": "video videos",
     "weather": "weather forecast clima wetter wettervorhersage meteo meteorologia meteorologie pronostico "
                "previsao|qué tiempo|que tiempo|el tiempo en|el tiempo de|el tiempo para|el tiempo mañana|"
@@ -1894,12 +1916,12 @@ class Agent:
         return content
 
     def turn_language(self, sess):
-        """es or en, from the words of this turn's question (for a fixed line only); else the usual language."""
+        """The language of this turn's question, from its words (for a fixed line only: the seven of OSYR, the
+        five that are not Spanish or English since 10 Dec 2026); else the usual language."""
         q = f" {str(getattr(sess, 'question', '') or '').lower()} "
-        if re.search(r"[ñ¿¡áéíóú]| (el|la|los|las|de|que|y|mis?|por|para|añade|pon|quiero) ", q):
-            return "es"
-        if re.search(r" (the|my|to|and|please|add|what|is|it|of|i) ", q):
-            return "en"
+        for lang, words in TURN_WORDS:
+            if re.search(words, q):
+                return lang
         return self.usual_language()
 
     def _run_tool(self, call, args, sess):

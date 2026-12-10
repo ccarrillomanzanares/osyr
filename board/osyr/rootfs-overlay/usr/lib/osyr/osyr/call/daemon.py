@@ -50,11 +50,27 @@ WORDS = {
     "en": {"incoming": "Incoming call", "keys": "Super+Alt+A answers · Super+Alt+H hangs up · or say \"answer\"",
            "missed": "Missed call", "reg_fail": "Calls: account '{}' could not register",
            "reg_hint": "Check the server, user and password: osyr call account list"},
+    "fr": {"incoming": "Appel entrant", "keys": "Super+Alt+A répond · Super+Alt+H raccroche · ou dis « réponds »",
+           "missed": "Appel manqué", "reg_fail": "Appels : le compte '{}' n'a pas pu s'enregistrer",
+           "reg_hint": "Vérifie le serveur, l'utilisateur et le mot de passe : osyr call account list"},
+    "ca": {"incoming": "Trucada entrant", "keys": "Super+Alt+A contesta · Super+Alt+H penja · o digues «contesta»",
+           "missed": "Trucada perduda", "reg_fail": "Trucades: el compte '{}' no s'ha pogut registrar",
+           "reg_hint": "Revisa el servidor, l'usuari i la contrasenya: osyr call account list"},
+    "de": {"incoming": "Eingehender Anruf", "keys": "Super+Alt+A nimmt ab · Super+Alt+H legt auf · oder sag „abnehmen“",
+           "missed": "Verpasster Anruf", "reg_fail": "Anrufe: Konto '{}' konnte sich nicht anmelden",
+           "reg_hint": "Prüfe Server, Benutzer und Passwort: osyr call account list"},
+    "it": {"incoming": "Chiamata in arrivo", "keys": "Super+Alt+A risponde · Super+Alt+H riaggancia · o di' «rispondi»",
+           "missed": "Chiamata persa", "reg_fail": "Chiamate: l'account '{}' non si è potuto registrare",
+           "reg_hint": "Controlla server, utente e password: osyr call account list"},
+    "pt": {"incoming": "Chamada recebida", "keys": "Super+Alt+A atende · Super+Alt+H desliga · ou diz «atende»",
+           "missed": "Chamada perdida", "reg_fail": "Chamadas: a conta '{}' não se conseguiu registar",
+           "reg_hint": "Verifica o servidor, o utilizador e a palavra-passe: osyr call account list"},
 }
 
 
 def lang():
-    return "es" if (os.environ.get("LANG") or "en").startswith("es") else "en"
+    code = (os.environ.get("LANG") or "en")[:2]
+    return code if code in WORDS else "en"
 
 
 def words(key):

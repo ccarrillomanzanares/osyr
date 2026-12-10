@@ -1128,6 +1128,12 @@ class Session(agent.Session):
 
 # --- Tools ----------------------------------------------------------------------------
 
+# A yes and a no in OSYR's seven languages (10 Dec 2026: "oui", "ja", "sì" and "sim" were taken as a no with
+# words for the model)
+YES = ("y", "yes", "s", "si", "sí", "sì", "o", "oui", "j", "ja", "sim")
+NO = ("", "n", "no", "non", "nein", "não", "nao")
+
+
 def ask_yes(question):
     with confirm_aloud(question):
         return _ask_yes(question)
@@ -1140,7 +1146,7 @@ def _ask_yes(question):
 
 def __ask_yes(question):
     try:
-        return input(f"{screen(question)} [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí")
+        return input(f"{screen(question)} [y/N] ").strip().lower() in YES
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -1169,12 +1175,12 @@ def __ask(question, always=None):
         print()
         return "no", ""
     low = reply.lower()
-    if low in ("y", "yes", "s", "si", "sí"):
+    if low in YES:
         return "yes", ""
-    if always and low in ("a", "always", "siempre"):
+    if always and low in ("a", "always", "siempre", "toujours", "sempre", "immer"):
         oshell.add(always)
         return "always", ""
-    return "no", "" if low in ("", "n", "no") else reply
+    return "no", "" if low in NO else reply
 
 
 declined = rules.declined

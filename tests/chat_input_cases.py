@@ -67,7 +67,8 @@ def status_cases():
     check("status-reading-en-under", t("en", "reading", pct=99.9, left_s=20, first=False) == "Reading 99%, under a minute")
     check("status-reading-unknown", t("es", "reading") == "Leyendo las instrucciones…")
     check("status-using-app", t("es", "using", app="notes") == "Usando Notas…" and t("en", "using", app="mail")
-          == "Using Mail…" and t("fr", "using", app="x_tool") == "Using x_tool…")
+          == "Using Mail…" and t("fr", "using", app="x_tool") == "J'utilise x_tool…"
+          and t("xx", "using", app="x_tool") == "Using x_tool…")
     check("status-writing-queued", t("es", "writing", queued=2) == "Escribiendo… · En cola: 2"
           and t("en", None, queued=1) == "Queued: 1")
     # The line itself: what the chat prints goes above it; drawn again after a finished line; cleared by hide
