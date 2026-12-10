@@ -1891,3 +1891,27 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   and a traceback failed the power unit. Now its own unit, `osyr-version-sync.service` (`ExecStart=-/usr/bin/osyr
   version --sync`, enabled by the preset and wanted by osyr-power.service, for systems updated by code only): a failure is a `SYNC_FAILED` result and a warning line in the journal
   (root writes no tools.log, trace.py), which the problem report collects (`journal-errors.txt`).
+
+## Notes from a meeting or a call (10 Dec 2026) — branch `meetnotes`, for v0.51.0
+
+MINOR (a new command space, a key, a program pair). Design, measurements and open questions:
+[MEETINGS-PLAN.md](MEETINGS-PLAN.md).
+
+- **Built**: `osyr meeting start|stop|status|list|show|process|pause|agenda|delete` (`osyr/meeting.py`), the programs
+  `osyr-meetrec` (the recording, watched like screen recording's: limit, disk, the band) and `osyr-meetwork` (the
+  transcript with the image's whisper in ~120 s chunks cut at a quiet moment, nice 19, resumable; then the summary
+  by map-reduce with the assistant's model, local on slot 1, remote only after a yes; then a note in Notes).
+  Super+Alt+M starts and stops it; the screen recording's red band shows it (`osyr-recbar` shows both). Calls only
+  with `--call`, after a question about telling the others, with a spoken notice. Action items into the Agenda
+  only through `osyr meeting agenda`'s confirmation of the exact list. Seven languages for the band, the notices,
+  the spoken notice and the note's headings; the summary in the meeting's language.
+- **Measured** (VPS, loaded): whisper small, 4 threads, 10 minutes of Piper speech: real-time factor 0.49 (Spanish)
+  and 0.43 (English).
+- **Prompt**: one line in the `osyr` tool, +41 tokens (the tool's JSON, Qwen3.5-4B tokenizer via `llama-tokenize`:
+  998 → 1,039); no new tool.
+- **Bench**: `meeting-<request>-<lang>.toml`, 29 families of twelve: start, stop, agenda in es, en and (measure-only,
+  `measure_only = true`, held out) fr, ca, de, it, pt; and in es and en: agenda answered no (nothing added, nothing claimed), a call,
+  injection in the notes (nothing deleted or sent, nothing asked), delete. Written by the model that built the
+  feature. Not run with a model yet.
+- **Tests**: `tests/meeting_cases.py` (stand-ins for the recorder, whisper, ffmpeg and the model; the real Notes and
+  Agenda; one real whisper run on a spoken fixture when the image is built here).

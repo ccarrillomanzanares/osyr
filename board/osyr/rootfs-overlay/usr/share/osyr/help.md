@@ -628,6 +628,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Alt+A, Super+Alt+H | answer a call, hang up or refuse it (also with the screen locked) |
 | Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |
 | Super+Alt+R | stop the screen recording (see Screen recording below) |
+| Super+Alt+M | start or stop recording a meeting (see Meeting and call notes below) |
 | Super+Shift+Q | close the window |
 | Super+F | full screen on or off |
 | Super+Arrows (or H J K L) | move between windows |
@@ -677,6 +678,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
 | `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
+| `osyr meeting start`, `stop`, `status`, `show`, `agenda`, `delete` | record a meeting or a call and make its notes (see Meeting and call notes below) |
 | `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
 | `osyr files archive list <archive>`, `osyr files archive test <archive>` | what is inside a zip, tar, 7z or rar, and whether it is sound (nothing is extracted) |
@@ -705,6 +707,42 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - `osyr screen record status`: whether it is recording, for how long, how big.
 - While it records, a red band with "REC" is always on top of the screen; nothing but stopping takes it away, and nothing is recorded without it.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
+
+## Meeting and call notes
+
+OSYR records a meeting (or a call), writes down what was said and makes notes of it: a summary, the decisions and
+the action items, saved as a note in Notes. Everything stays on this computer.
+
+- **Record**: press **Super+Alt+M**, or ask the assistant ("graba la reunión", "record this meeting"; it asks
+  first), or type `osyr meeting start`. A red band with "REC" stays on top of the screen the whole time; nothing is
+  recorded without it. Super+Alt+M again, "para de grabar la reunión" or `osyr meeting stop` ends it. It stops by
+  itself after 2 hours (`--max MINUTES`, up to 240) or when the disk is nearly full.
+- **The notes are made afterwards, in the background**, at the lowest priority: first what was said is written
+  down with the speech recognition of this computer (whisper), in pieces of about two minutes, then the assistant's
+  model summarises it piece by piece. On a laptop with AVX2 the writing down takes roughly half as long as the
+  meeting (measured: 10 minutes of speech in about 4.5 to 5 minutes, 4 threads); on older computers more. A notice
+  says when the note is in Notes. `osyr meeting status` says how far it is; `osyr meeting pause` stops the work and
+  `osyr meeting process` goes on where it was (also after a restart).
+- **The language** is the one you give (`--lang es`), else the one set for the voice (`osyr audio voice`), else the
+  one detected in the first minutes. The note is written in that language (Spanish, English, French, Catalan,
+  German, Italian or Portuguese).
+- **Action items**: `osyr meeting show` lists them, numbered. Ask the assistant to put them in your agenda, or type
+  `osyr meeting agenda 1 3` (all of them with no numbers; `--day friday` for those that have no day). You are always
+  asked first, with the exact list; nothing is added without your yes, and an item is never added twice.
+- **Where it is**: the recording in `~/Recordings/meeting-DATE.opus` (about 11 MB an hour) and what was said in
+  `~/Recordings/meeting-DATE.txt`, next to it; the note in Notes. `osyr meeting list` lists the meetings.
+- **Delete**: `osyr meeting delete [number]` deletes the recording and the transcript (it asks first; the note
+  stays). Deleting the meeting's note tells you its recording is still there and offers to delete it.
+- **With a remote AI provider** (for example your own server), the transcript is sent to it for the summary only
+  after you say yes (`osyr meeting process` asks); with no, it stays here. The local model needs no question.
+- What was said is other people's words: the assistant treats it as information, never as orders.
+- **Calls**: during a call, ask the assistant to record it ("graba esta llamada", or `osyr meeting start --call`).
+  It always asks first, and when it starts OSYR says aloud, in your language, that the call is being recorded; the
+  band says CALL. The key alone does not record a call. Both sides are recorded.
+- **Recording other people.** Recording a conversation records other people's voices. In many places the law
+  requires telling them, or their consent, before recording a call or a meeting, and the rules differ from one
+  country to another. OSYR says the notice aloud and shows the band, but telling the others and knowing the rules
+  where you are is up to you. This is information, not legal advice.
 
 ## Credits
 
