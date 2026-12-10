@@ -1,0 +1,7 @@
+# Locally computed: tarball made by Buildroot's git download (with submodules) of tag v0.23.2
+sha256  180e59d08bd59bea8b01ffa9b1b0eebae5f13d0af495105d8e53f93337dc4d63  libdatachannel-v0.23.2-git4.tar.gz
+sha256  fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85  LICENSE
+sha256  fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85  deps/libjuice/LICENSE
+sha256  fa53711b25af4b9a9b8dadfea3cb38166ec4b96760c8d62b284055554537d9ef  deps/usrsctp/LICENSE.md
+sha256  8e19d42a1eec9561f3f347253ddf2e385c55f392f025bb0fd41b88dbf38db5ae  deps/libsrtp/LICENSE
+sha256  e4d01796524cbc13b1571a1f0914823c6a23b316ba039e7014f47a4eef7fd4c3  deps/plog/LICENSE

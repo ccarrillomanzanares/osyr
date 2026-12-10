@@ -69,6 +69,25 @@ def state_file():
     return os.path.join(run_dir(), "state.json")
 
 
+def private_state_file(run=None):
+    """The state of a private call (cli/private.py): the same shape as state.json, with the check code apart."""
+    return os.path.join(run or run_dir(), "private.json")
+
+
+def private_socket(run=None):
+    return os.path.join(run or run_dir(), "private.sock")
+
+
+def card_file():
+    """The person's own call card and its keys (private.py): inside the secrets folder (a secret zone)."""
+    return os.path.join(secrets_dir(), "private.json")
+
+
+def cards_file():
+    """Call cards of contacts, saved with `osyr call card save` (name -> card string)."""
+    return os.path.join(conf_dir(), "cards.json")
+
+
 def private_dir(path):
     """Makes a folder only its owner can open (and its parents if missing)."""
     os.makedirs(path, mode=0o700, exist_ok=True)
@@ -326,9 +345,7 @@ def read_state():
         return {}
 
 
-def in_call(state=None):
-    """'ringing' (a call comes in), 'calling' (one goes out), 'active', 'held', or '' (no call)."""
-    s = read_state() if state is None else state
+def _live_state(s):
     c = s.get("call") or {}
     pid = s.get("pid")
     if not c or not isinstance(pid, int):
@@ -338,6 +355,23 @@ def in_call(state=None):
     except OSError:
         return ""
     return c.get("state", "") if c.get("state") in ("ringing", "calling", "active", "held") else ""
+
+
+def read_private(run=None):
+    try:
+        with open(private_state_file(run)) as f:
+            s = json.load(f)
+        return s if isinstance(s, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def in_call(state=None):
+    """'ringing' (a call comes in), 'calling' (one goes out), 'active', 'held', or '' (no call). A private call
+    (osyr call private) counts the same as a SIP one."""
+    if state is not None:
+        return _live_state(state)
+    return _live_state(read_state()) or _live_state(read_private())
 
 
 def mic_busy(state=None):

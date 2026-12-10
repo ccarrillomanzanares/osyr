@@ -1,0 +1,30 @@
+:root{color-scheme:light dark;--bg:#fbf7ef;--fg:#201c16;--mut:#6a6254;--acc:#1f5f4a;--accfg:#fff;--bad:#a3281c;--card:#fff;--line:#d9d0bf}
+@media (prefers-color-scheme:dark){:root{--bg:#161512;--fg:#f1ece1;--mut:#a79f8e;--acc:#58b894;--accfg:#10201a;--bad:#ff8b7e;--card:#201e1a;--line:#3a362f}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:1.125rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:1rem 1rem 3rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+h1{font-size:1.6rem;margin:.5rem 0}
+h2{font-size:1.2rem;margin:1rem 0 .5rem}
+.lang{font-size:.9rem;color:var(--mut)}
+select{font:inherit;font-size:1rem;padding:.4rem;border:1px solid var(--line);border-radius:.5rem;background:var(--card);color:var(--fg);min-height:2.75rem}
+button{font:inherit;min-height:3.25rem;min-width:3.25rem;padding:.6rem 1.4rem;border-radius:.8rem;border:2px solid var(--acc);background:var(--card);color:var(--fg);cursor:pointer}
+button.primary{background:var(--acc);color:var(--accfg);width:100%;font-weight:600}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+.status{font-size:1.2rem}
+.note{color:var(--mut);font-size:.95rem}
+.error{background:var(--bad);color:#fff;padding:1rem;border-radius:.8rem;font-weight:600}
+.warn{border:2px solid var(--bad);padding:.8rem;border-radius:.8rem}
+.code{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem}
+.code li{background:var(--card);border:1px solid var(--line);border-radius:.8rem;text-align:center;padding:.6rem .2rem}
+.code .g{display:block;font-size:2.6rem;line-height:1.2}
+.code .n{display:block;font-size:.95rem;overflow-wrap:anywhere}
+.controls{display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0}
+.controls button{flex:1 1 9rem}
+footer{margin-top:2rem}
+@media (max-width:22rem){.code .g{font-size:2rem}.code .n{font-size:.8rem}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

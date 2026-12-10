@@ -176,6 +176,11 @@ BR2_PACKAGE_PULSEAUDIO=y
 BR2_PACKAGE_BARESIP=y
 BR2_PACKAGE_LIBRE=y
 BR2_PACKAGE_OPUS=y
+# Private calls (docs/CALLS-PLAN.md 4.3.1): the media helper osyr-call-rtc (libdatachannel, Opus, frames sealed
+# with OpenSSL), ~3 MB; WPE has no working Encoded Transform. json-for-modern-cpp is header-only (build only).
+BR2_PACKAGE_LIBDATACHANNEL=y
+BR2_PACKAGE_OSYR_CALL_RTC=y
+BR2_PACKAGE_JSON_FOR_MODERN_CPP=y
 
 # --- Voice and screen: recognition (whisper), synthesis (espeak), screenshots --
 BR2_PACKAGE_WHISPER_CPP=y

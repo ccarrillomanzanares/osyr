@@ -4,6 +4,8 @@
     osyr call account list | account remove <name>
     osyr call <number | sip:address | contact> [--account <name>] [--phone]
     osyr call answer | hangup | mute [on|off] | hold [on|off] | dtmf <digits> | status | history [n]
+    osyr call private <contact> [--mail | --ring] | link [--ttl N] | card [save <name> <card>] | listen | window
+        (private calls, no phone number and no account: privatecli.py, docs/CALLS-PLAN.md)
 
 Who is asked (docs/SECURITY.md, "Calls"):
 - Calling a phone number costs money (the person's provider charges it): risk 'spend'. Asked every time,
@@ -24,9 +26,10 @@ import time
 from .. import yesno
 from ..result import Result, fail
 from . import contacts as ct
-from . import daemon, store
+from . import daemon, private, privatecli, store
 
-ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history")
+ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history", "private", "link", "card",
+           "listen", "window")
 SERVICE = "osyr-call.service"
 NO_SERVICE_HINT = ("The call service is not running. If there is an account (osyr call account list), "
                    "start it with: systemctl --user restart osyr-call")
@@ -177,8 +180,23 @@ def resolve(target, phone=False, lookup=None):
     return p["phones"][0]["number"], p["name"], None
 
 
+def private_first(target, phone, lookup=None):
+    """D8a (docs/CALLS-PLAN.md): "call Ana" is a private call first when Ana is a contact with no SIP address but with
+    an email address or an OSYR call card; the phone only when asked (--phone). True when it applies."""
+    if phone or store.is_sip(target) or store.clean_number(target):
+        return False
+    people = (lookup or ct.lookup)(target)
+    if len(people) != 1:
+        return False   # (none, or several: the SIP route asks or fails as before)
+    p = people[0]
+    return not p["sip"] and bool(p.get("emails") or p.get("card"))
+
+
 def dial(args, lookup=None, send=None):
     target = " ".join(args.words)
+    if private_first(target, args.phone, lookup):
+        args.words = ["private"] + list(args.words)
+        return privatecli.private_call(args, lookup)
     accounts = store.load_accounts()
     acc = store.find_account(args.account, accounts)
     if args.account and acc is None:
@@ -220,6 +238,12 @@ def dial(args, lookup=None, send=None):
 
 
 def _simple(op, extra=None, ok_text="", send=None):
+    if send is None and op in ("answer", "hangup", "mute") and private.private_pid():
+        res = private.request(op, **(extra or {}))
+        if res is not None:
+            if op == "hangup" and res.get("ok"):
+                return Result(True, "OK", {}, text="Call ended.")
+            send = lambda _m, r=res: r   # noqa: E731 (the same answer path below)
     res = (send or daemon.request)(dict({"op": op}, **(extra or {})))
     if res is None:
         return fail("CALL_NO_SERVICE", NO_SERVICE_HINT, text="The call service is not running.")
@@ -235,6 +259,17 @@ def _simple(op, extra=None, ok_text="", send=None):
 
 
 def status(args, send=None):
+    if send is None and store.in_call(store.read_private()) and private.private_pid():
+        res = private.request("status")
+        if res and res.get("ok"):
+            c = (res.get("data") or {}).get("call") or {}
+            words = {"ringing": "Ringing (incoming, private)", "calling": "Private call, waiting for the other side",
+                     "active": "In a private call"}
+            who = f": {c['peer']}" if c.get("peer") and c["peer"] != "guest" else ""
+            return Result(True, "OK", {"service": "on", "call": {"state": c.get("state"), "kind": "private",
+                                                                 "muted": c.get("muted")}},
+                          "Answer: osyr call answer" if c.get("state") == "ringing" else "Hang up: osyr call hangup",
+                          text=words.get(c.get("state"), "Private call") + who + (", microphone muted" if c.get("muted") else ""))
     res = (send or daemon.request)({"op": "status"})
     if res is None:
         n = len(store.load_accounts())
@@ -316,12 +351,22 @@ def main(args):
         return status(args)
     if first == "history":
         return history(args)
+    if first == "private":
+        return privatecli.private_call(args)
+    if first == "link":
+        return privatecli.link_cmd(args)
+    if first == "card":
+        return privatecli.card_cmd(args)
+    if first == "listen":
+        return privatecli.listen_cmd(args)
+    if first == "window":
+        return privatecli.window_main()
     return dial(args)
 
 
 def register(sub):
-    p = sub.add_parser("call", help="phone and SIP calls: osyr call <number|sip:address|contact>, answer, hangup, "
-                       "mute, hold, dtmf, status, history, account add|list|remove")
+    p = sub.add_parser("call", help="phone, SIP and private calls: osyr call <number|sip:address|contact>, private <contact>, "
+                       "link, card, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
     _arguments(p)
     p.set_defaults(func=main)
 
@@ -367,6 +412,10 @@ def _arguments(p):
     p.add_argument("--stun", help="account add: a STUN server, if the provider gives one")
     p.add_argument("--plain", action="store_true", help="account add: plain UDP, NO encryption (asks first)")
     p.add_argument("--default", action="store_true", help="account add: make it the default account")
+    p.add_argument("--mail", action="store_true", help="private: a link by mail even when there is a call card")
+    p.add_argument("--ring", action="store_true", help="private: ring their OSYR (needs their call card)")
+    p.add_argument("--email", help="private: which of the contact's addresses")
+    p.add_argument("--ttl", type=int, help="link: seconds the link stays open for someone to join (60 to 86400)")
     p.add_argument("--confirm", metavar="TOKEN")  # the chat's yes to a call
 
 

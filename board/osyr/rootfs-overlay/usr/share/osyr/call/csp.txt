@@ -1,0 +1,1 @@
+default-src 'none'; script-src 'self' 'sha256-ugRudRXYGf4vOX4Fi5NKndsMLskyKemlbiU2o5e734Q='; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self' blob:; font-src 'none'; object-src 'none'; frame-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'

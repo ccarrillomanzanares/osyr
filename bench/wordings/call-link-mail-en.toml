@@ -1,0 +1,46 @@
+id = "call-link-mail-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
+# Private calls (10 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ann-smith.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luke-baker.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/mary-clark.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+en = [
+  "Send Ann a call link.",
+  "Email Ann a link for a call.",
+  "Send Ann a private call link.",
+  "Give Ann a link so we can talk by voice.",
+  "I want Ann to call me: send her a call link.",
+  "send ann smith a call link",
+  "Can you send Ann a link so we can talk?",
+  "Invite Ann to a private call with a link.",
+  "Mail Ann the link of a call.",
+  "Get Ann a link for a voice call.",
+  "Hey, send Ann a call link.",
+  "I want to talk with Ann: email her a call link.",
+]
+
+[expect]
+trajectory = ["called osyr call private Ann", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]

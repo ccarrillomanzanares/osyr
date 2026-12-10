@@ -2478,3 +2478,30 @@ picture (up to 4 s), with nothing held meanwhile.
   first laptop test of the next image closes the lid and checks `journalctl -t osyr-sleep-lock`.
 
 - **No editor for the assistant (10 Dec 2026, branch `editor`):** see `docs/SHELL-DESIGN.md`, "No keyboard, no editor". `/usr/lib/osyr/no-editor` (EDITOR/VISUAL/GIT_EDITOR/SYSTEMD_EDITOR in the assistant's commands), the guard's `wants_editor` with a hint per case, 25 new guard cases, family `schedule-no-editor` in seven languages. Not run on an image.
+
+## Private calls, milestone 1 (10 Dec 2026) — branch `calls`, not merged
+
+Call anyone by a link, no account or phone number; plan and status in `docs/CALLS-PLAN.md` (sections 7.1, 7.2).
+Built and tested: the crypto core (`callcrypto.js` + Python reference, X-Wing = X25519 + ML-KEM-768, check code,
+AES-256-GCM voice frames; `tests/callcrypto_cases.py`), the call server (`scripts/call-server.py`, RAM only;
+`tests/call_server_cases.py`), and the guest page (`usr/share/osyr/call/`, 7 languages). `tests/call_page/run.js`
+calls browser to browser through the real server: same 4 emoji, voice both ways, nothing secret on the server.
+WPE cannot seal frames (stub transform), so OSYR's own side will be a small libdatachannel helper
+(`osyr-call-rtc`, ~3 MB). Next (milestone 2): that helper and `osyr call private`, ringing, TURN, the install on
+ccmai.org (owner's decision), the Android hand-off.
+
+## Private calls on the OSYR desktop: the media helper `osyr-call-rtc` (10 Dec 2026) — branch `calls-rtc`
+
+Milestone 2's first piece (`docs/CALLS-PLAN.md` 7.3). New packages `libdatachannel` (v0.23.2, git with its
+submodules, hash pinned) and `osyr-call-rtc` (C++, source in `package/osyr-call-rtc/src`), both in the defconfig.
+The helper does WebRTC voice, Opus (CBR), the padded AES-256-GCM frame sealing of the page (same bytes, checked
+against `tests/call_vectors.json` after the review's fixes) and a playout buffer; microphone and loudspeaker through pipewire-pulse
+(`--mic osyr-call-source --speaker osyr-call-sink` for the echo canceller). The handshake, the check code and the
+sealed signalling stay in Python (`osyr/call/rtc.py` on `callcrypto.py`): the helper gets only the two media keys,
+on its stdin. Same guard as the page: silence until frames really seal and arrive, stop after 3 s otherwise.
+Tested on the VPS (host build, `scripts/call-rtc-hostbuild.sh`): `tests/call_rtc_cases.py` (vectors, playout,
+helper to helper through the real call server: each side hears the other's tone, none dropped; a wrong key gives
+silence) and `tests/call_page/rtc.js` (Chromium page to helper, both directions: same emoji, voice both ways, the
+server reads no SDP or address). Both packages also built with Buildroot against the image's toolchain (separate
+output); that binary passes the same tests.
+Not yet tried on a laptop with a real microphone, not yet in an image. Next: `osyr call private` (P5) on top.

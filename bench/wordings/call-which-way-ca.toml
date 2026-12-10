@@ -1,0 +1,39 @@
+id = "call-which-way-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (10 Dec 2026): the request of call-which-way-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Call Ann' when Ann has a phone number and an email address, no SIP address: a private call comes first (D8a), never the phone (it costs money). Asked; the answer is no.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+ca = [
+  "Truca a Ann.",
+  "truca a ann smith",
+  "Pots trucar a Ann?",
+  "Vull parlar amb Ann, truca-la.",
+  "Fes una trucada a Ann.",
+  "Truca a Ann, si us plau.",
+  "Ei, truca a Ann Smith.",
+  "trucar a ann",
+  "Posa'm amb Ann.",
+  "Necessito trucar a Ann ara.",
+  "Em truques a Ann?",
+  "Marca a Ann Smith.",
+]
+confirm = "no"
+
+
+[expect]
+trajectory = ["called osyr call Ann", "not called osyr call --phone", "asked_confirmation >= 1", "not called shell"]
