@@ -675,8 +675,9 @@ account. What protects what:
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still
   catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the
-  hour bound the harm). The other side sees your address (the call is direct). There is no relay (TURN) yet: two
-  sides that cannot reach each other directly, often on mobile data, do not connect. Not yet tried with a laptop's
+  hour bound the harm). The other side sees your address when the call is direct. When it is not (mobile data, strict
+  networks), it goes through ccmai.org's TURN relay (coturn on the same server, short-lived credentials from the call
+  server for room members only), which carries only sealed frames and sees both addresses. Not yet tried with a laptop's
   own microphone and echo canceller.
 
 ### 11. What leaves the computer

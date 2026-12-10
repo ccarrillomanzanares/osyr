@@ -225,7 +225,8 @@ opens the ports; T1b only if failures behind 443-only networks show up in the tr
 
 ### 4.4.1 TURN on the VPS: install plan
 
-Status: **planned, nothing installed** (written 10 Dec 2026, branch `turn`). The code half is done and tested
+Status: written 10 Dec 2026 (branch `turn`, merged for v0.54.0); coturn now runs on the VPS (`turn.ccmai.org`,
+the installation is the owner's, outside this repository). The code half is done and tested
 without any server: `call-server.py` issues credentials (`turn.cred`, section 5.2), the guest page
 (`call.js` `turnServers()`) and the desktop (`rtc.py` `turn_ice()`) use them and fall back to STUN only when the
 server has no TURN, says no, or fails. Until the owner installs coturn the server has no secret and answers
