@@ -103,6 +103,28 @@ class FakeCards:
         self.cards, self.node, self.calls = dict(cards), node, []
         self.fail_cset = False
         self.volume = 1.0   # wpctl's volume of the source (ACP: the card's boost and capture as one)
+        # ACP as osyr-bench showed it (10 Dec 2026): the volume's dB under the maximum (+66) are the card's gain,
+        # 'Capture' first (up to +30), then the boost in 12 dB steps; under 'Capture's lowest, software only.
+        # A cset of either is read back into the volume. acp_follows False: a card whose gain does not follow.
+        self.acp = "1" if str(node.get("object.path", "")).startswith("alsa:acp:") and "1" in self.cards else None
+        self.acp_follows = True
+
+    def _acp_set(self, vol):
+        need = 66.0 + ml.vol_db(vol)
+        cap = max(0, min(63, math.floor((min(30.0, need) + 17.25) / 0.75 + 1e-6)))
+        boost = max(0, min(3, math.floor((need - (-17.25 + cap * 0.75)) / 12 + 1e-6)))
+        self._cset("1", "9", f"{cap},{cap}")
+        self._cset("1", "11", f"{boost},{boost}")
+
+    def _cset(self, card, numid, vals):
+        lines = self.cards[card].splitlines()
+        for i, line in enumerate(lines):
+            if line.startswith(f"numid={numid},"):
+                j = i + 1
+                while not lines[j].strip().startswith(": values="):
+                    j += 1
+                lines[j] = "  : values=" + vals
+        self.cards[card] = "\n".join(lines) + "\n"
 
     def __call__(self, argv, timeout=5):
         self.calls.append(argv)
@@ -115,6 +137,8 @@ class FakeCards:
                 return 0, f"Volume: {self.volume:.2f}\n", ""
             if argv[1] == "set-volume":
                 self.volume = float(argv[3])
+                if self.acp and self.acp_follows:
+                    self._acp_set(self.volume)
                 return 0, "", ""
         if argv[0] != ml.AMIXER:
             return 127, "", "not found"
@@ -127,14 +151,10 @@ class FakeCards:
             if self.fail_cset:
                 return 1, "", "amixer: Control hw:1 element write error: Operation not permitted"
             numid, vals = argv[5].split("=")[1], argv[6]
-            lines = self.cards[card].splitlines()
-            for i, line in enumerate(lines):
-                if line.startswith(f"numid={numid},"):
-                    j = i + 1
-                    while not lines[j].strip().startswith(": values="):
-                        j += 1
-                    lines[j] = "  : values=" + vals
-            self.cards[card] = "\n".join(lines) + "\n"
+            self._cset(card, numid, vals)
+            if self.acp == card:  # (ACP reads the card's change back into the source's volume)
+                m = ml.Mixer(ml.Card(card, "k"), ml.parse_contents(self.cards[card]))
+                self.volume = ml.db_vol(m.gain_db() - 66.0)
             return 0, "", ""
         return 1, "", "?"
 
@@ -364,16 +384,24 @@ def pw_cases():
     events, told = [], []
     w = ml.Watch(tracer=lambda **kw: events.append(kw), tell=told.append)
     loud = frames(pcm_tone(2.0, -3, clip=True))
-    for f in loud * 8:
+    for f in loud * 14:
         w.feed(f)
     low = [e for e in events if e.get("what") == "lowered"]
     sets = [c for c in fake.calls if c[:2] == ["wpctl", "set-volume"]]
     check("pw-steps-by-wpctl", low and low[0]["by"] == "pipewire" and low[0]["control"] == "source volume"
           and low[0]["old"] == 1.0 and low[0]["new"] == ml.db_vol(-6) and sets[0] == ["wpctl", "set-volume", "56", "0.794"]
-          and not any(c[3:5] == ["-q", "cset"] for c in fake.calls if c[0] == "amixer"), (low[:1], sets[:1]))
+          and not any(c[3:5] == ["-q", "cset"] for c in fake.calls[:sets and fake.calls.index(sets[0]) + 3]
+                      if c[0] == "amixer"), (low[:1], sets[:1]))
     check("pw-trace-hardware", "Internal Mic Boost" in low[0]["hardware"], low[0])
-    check("pw-floor", fake.volume >= ml.db_vol(ml.PW_FLOOR_DB) and any(e.get("why") == "at the floor" for e in events)
-          and told == ["lowered"], (fake.volume, events[-1]))
+    check("pw-floor", abs(fake.volume - ml.db_vol(-56)) < 0.002 and any(e.get("why") == "at the floor" for e in events)
+          and told == ["lowered"] and fake.values("1", "Capture Volume") == [36, 36], (fake.volume, events[-1]))
+    # (ACP sets the boost in 12 dB steps, rounding down: a step of the volume that left the card where it was, the
+    # rest made up in software, is made on the card by amixer: the boost 2->1 at 0.63, 'Capture' 63->59 at 0.32)
+    check("pw-boost-step-by-amixer", [(e["control"], e["old"], e["new"]) for e in events if e.get("by") == "amixer"]
+          == [("Internal Mic Boost Volume", 2, 1), ("Capture Volume", 63, 59)]
+          and fake.values("1", "Internal Mic Boost Volume") == [0, 0],
+          [e for e in events if e.get("by") == "amixer"])
+    check("pw-floor-stays", len(low) == len([e for e in events if e.get("what") == "lowered"]) and len(low) < 12, len(low))
     kept = ml.load_state()["cards"].get("node:alsa_input.pci-0000_00_14.2.analog-stereo")
     check("pw-kept-by-node", kept and abs(kept["controls"]["source volume"] - fake.volume) < 0.006, kept)
     # the small step when it clips a little
@@ -401,6 +429,73 @@ def pw_cases():
                                                if argv[0] == "wpctl" else FakeCards.__call__(self, argv, timeout)})
     lv, _ = ml.open_level()
     check("pw-no-wpctl-falls-back", lv and lv.kind == "amixer", lv)
+
+
+def clip_floor_cases():
+    """osyr-bench, 10 Dec 2026 (v0.52.0): the source at 0.25, the usual floor, was still Capture 62/63 (+29 dB) with
+    no boost, and every recording clipped 10-27 %: 'at the floor' each time, nothing lowered. While it clips it now
+    goes under that floor, and the card's own gain must come down with it (else amixer lowers it)."""
+    reset_state()
+    bench = HP.replace("  : values=3,3\n  | dBscale-min=0.00dB,step=12.00dB,mute=0\nnumid=4",
+                       "  : values=0,0\n  | dBscale-min=0.00dB,step=12.00dB,mute=0\nnumid=4").replace(
+        ": values=63,63", ": values=62,62")
+    fake = install(FakeCards({"1": bench}, ACP_NODE))
+    fake.volume = 0.25
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    for f in frames(pcm_tone(2.0, -3, clip=True)):
+        w.feed(f)
+    low = [e for e in events if e.get("what") == "lowered"]
+    check("clip-under-pw-floor", low and fake.volume < 0.25 and low[0].get("under_floor") is True
+          and not any(e.get("why") == "at the floor" for e in events), events)
+    check("clip-hardware-lower", fake.values("1", "Capture Volume")[0] < 62, fake.values("1", "Capture Volume"))
+    # it only clipped a little, or not at all: the usual floor holds
+    lv, _ = ml.open_level()
+    check("clip-floor-only-while-clipping", lv.next_step(1.0) is None and lv.next_step(15.0) is not None
+          and abs(getattr(lv, "clip_floor_db", lambda: 0)() + 56) < 0.01, (lv.next_step(1.0), lv.clip_floor_db()))
+    # the card cannot be read: down to PW_CLIP_FLOOR_DB at most
+    check("clip-floor-no-card", getattr(ml, "PW_CLIP_FLOOR_DB", None) is not None
+          and ml.PwLevel(ACP_NODE, 0.25, None).clip_floor_db() == ml.PW_CLIP_FLOOR_DB)
+    # review_wav (push to talk) at 0.25: one step under the floor, not 'at the floor'
+    reset_state()
+    fake = install(FakeCards({"1": bench}, ACP_NODE))
+    fake.volume = 0.25
+    path = os.path.join(HOME, "ptt-clipped.wav")
+    with wave.open(path, "wb") as wv:
+        wv.setnchannels(1)
+        wv.setsampwidth(2)
+        wv.setframerate(16000)
+        wv.writeframes(pcm_tone(2.2, -3, clip=True))
+    events = []
+    got = ml.review_wav(path, tracer=lambda **kw: events.append(kw))
+    check("clip-review-wav-lowers", got == "lowered" and fake.volume < 0.25 and fake.values("1", "Capture Volume")[0] < 62,
+          (got, fake.volume, events))
+    # a card whose gain does not follow the source's volume (PipeWire scales it in software, after the converter):
+    # amixer lowers the card's capture itself, and the step is traced as such
+    reset_state()
+    fake = install(FakeCards({"1": bench}, ACP_NODE))
+    fake.volume = 0.25
+    fake.acp_follows = False
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    for f in frames(pcm_tone(2.0, -3, clip=True)):
+        w.feed(f)
+    card = [e for e in events if e.get("by") == "amixer"]
+    check("clip-card-did-not-follow", card and card[0]["control"] == "Capture Volume" and card[0]["old"] == 62
+          and card[0]["new"] == 58 and card[0]["why"] == "the card's gain did not follow"
+          and fake.values("1", "Capture Volume") == [58, 58], (events, fake.values("1", "Capture Volume")))
+    # ...and at the card's floor it says so (and does not go under it)
+    reset_state()
+    floor = bench.replace(": values=62,62", ": values=36,36")
+    fake = install(FakeCards({"1": floor}, ACP_NODE))
+    fake.volume = 0.25
+    fake.acp_follows = False
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    for f in frames(pcm_tone(2.0, -3, clip=True)):
+        w.feed(f)
+    check("clip-card-at-its-floor", any(e.get("why") == "the card's gain did not follow, at its floor" for e in events)
+          and fake.values("1", "Capture Volume") == [36, 36], events)
 
 
 def review_cases():
@@ -600,6 +695,7 @@ def main():
         watch_cases()
         level_cases()
         pw_cases()
+        clip_floor_cases()
         review_cases()
         check_cases()
     finally:

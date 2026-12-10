@@ -2470,6 +2470,44 @@ def live_cases():
     t, shown, events, restarts = timing_out(restart_ok=False)
     check("live-restart-failed-mode-off", not t.on and len(restarts) == 1
           and any("did not start again (exited with 1)" in x for x in shown), shown)
+    # osyr-bench, 10 Dec 2026: the microphone clipped 10-27 % and 1.5-2.2 s took 14 s; two timeouts in a row turned
+    # the mode off as too slow. Clipped (or very long) utterances explain a timeout: the computer is judged after
+    # two unexplained ones in a row, or three whatever the sound
+    clipped = pcm(mix(noise(2.0), speech(2.0, db=-1)))
+
+    def timeouts(utterances, model="/home/u/fast.bin"):
+        shown, events, restarts = [], [], []
+        stt = types.SimpleNamespace(takes_budget=True, model=model, why="",
+                                    transcribe=lambda pcm, lang, budget=None: (_ for _ in ()).throw(talk.SttTimeout("over 10 s")),
+                                    restart=lambda: restarts.append(stt.model) or True, stop=lambda: None)
+        t = talk.Talk(lambda *a: None, show=shown.append, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                      log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        for u in utterances:
+            t._heard(u)
+        return t, shown, [e for e in events if e.get("step") == "stt"]
+    talk.fast_model = lambda: "/home/u/fast.bin"
+    try:
+        t, shown, ev = timeouts([clipped, clipped])
+        check("live-timeouts-clipped-stay-on", t.on and ev[0].get("explained") == "clipped" and ev[0]["clipped_pct"] > 2
+              and ev[1].get("unexplained") == 0 and any("microphone is too loud" in x for x in shown), (ev, shown))
+        t, shown, ev = timeouts([clipped, clipped, clipped])
+        check("live-timeouts-three-off", not t.on and ev[-1].get("line") == "too slow" and ev[-1].get("why") == "in a row",
+              ev[-1])
+        t, shown, ev = timeouts([spoken(2.0), clipped, spoken(2.0)])
+        check("live-timeouts-mixed-off", not t.on and [e.get("in_a_row") for e in ev if e.get("line")] == [3]
+              and ev[-1].get("unexplained") == 2,
+              ev[-1])
+        t, shown, ev = timeouts([spoken(2.0), spoken(2.0)])
+        check("live-timeouts-unexplained-off", not t.on and ev[-1].get("why") == "unexplained", ev[-1])
+        t, shown, ev = timeouts([clipped, clipped], model="/img/small.bin")
+        check("live-timeouts-clipped-no-switch", t.on and not any(e.get("switched") for e in ev)
+              and t.stt.model == "/img/small.bin", ev)
+    finally:
+        talk.fast_model = keep_fast
+    check("live-timeout-reason", talk.Talk._timeout_reason({"clipped_pct": 14.0}, 1.5) == "clipped"
+          and talk.Talk._timeout_reason({"clipped_pct": 0.0}, 16.0) == "long"
+          and talk.Talk._timeout_reason({"clipped_pct": 1.0}, 2.0) is None and talk.Talk._timeout_reason(None, 2.0) is None)
     # more time while the model writes (it shares the processor)
     t = talk.Talk(lambda *a: None, stt=FakeStt(), aec=FakeAec(), speaker=FakeSpeaker())
     t.decision = {"ok": True, "seconds": 3.41, "probe_s": 2.47}

@@ -10,6 +10,9 @@ sound cannot be mended after the card made it: the gain has to come down before 
   12 dB a step on HD-Audio, then 'Capture', 3 dB a step), measures the next 2 s again, and goes on
   only while it still clips. Never under a floor (FLOOR_BOOSTED_DB for a card with a boost, 0 dB of
   'Capture' otherwise): a deaf microphone is worse than a loud one. The person is told once.
+- Through PipeWire (PwLevel, most laptops): the source's volume, whose usual floor (0.25) it passes only while it
+  still clips, down to the card's own floor (10 Dec 2026: 0.25 still clipped 10-27 %). When the card's gain does
+  not follow a step (PipeWire made it up in software, after the converter), one step on the card itself (amixer).
 - review_wav(): the same for one recording (push to talk, /voice): at most one step for each.
 - The level is kept per microphone (PipeWire node, or card) in ~/.local/state/osyr/mic-level.json.
   Only a level the person chose ('osyr audio mic level') is put back at the session's start and
@@ -455,8 +458,14 @@ VOL = "source volume"
 PW_STEP_DB = 3.0      # one step down; PW_BIG_STEP_DB when it clips a lot
 PW_BIG_STEP_DB = 6.0
 PW_BIG_CLIP = 10.0    # % clipped from which the big step is taken
-PW_FLOOR_DB = -36.0   # under the card's maximum: never lower. On the A8 laptop (maximum +66 dB) 0.30 (-31 dB)
-                      # was right (peak 0 dB, 0.03 % clipped) and 0.20 (-42 dB) far too quiet (8 Dec 2026)
+PW_FLOOR_DB = -36.0   # under the card's maximum: the usual floor (and 'osyr audio mic level 0'). On the A8 laptop
+                      # (maximum +66 dB) 0.30 (-31 dB) was right (peak 0 dB, 0.03 % clipped) and 0.20 (-42 dB) far
+                      # too quiet (8 Dec 2026)...
+PW_CLIP_FLOOR_DB = -48.0  # ...but on 10 Dec, at 0.25 (Capture 62/63, +29 dB, no boost) every recording still clipped
+                      # 10-27 %: while it clips at the usual floor it goes on down to the card's own floor (the floor
+                      # of the amixer path, Mixer.floor_db(), as dB under its maximum) or, when the card cannot be
+                      # read, this. Never under PW_CLIP_FLOOR_MIN_DB. A level too low comes back up (Watch.heard).
+PW_CLIP_FLOOR_MIN_DB = -60.0
 
 
 def vol_db(v):
@@ -487,6 +496,23 @@ class PwLevel:
     def floor_db(self):
         return PW_FLOOR_DB
 
+    def clip_floor_db(self):
+        """How low it may go while it still clips: the card's own floor when its dB are known (the A8 laptop: 10 dB
+        of a maximum of 66, so -56), else PW_CLIP_FLOOR_DB."""
+        m = self.mixer
+        top, floor = (m.max_db(), m.floor_db()) if m is not None else (None, None)
+        f = floor - top if top is not None and floor is not None else PW_CLIP_FLOOR_DB
+        return max(PW_CLIP_FLOOR_MIN_DB, min(PW_FLOOR_DB, f))
+
+    def hw_db(self):
+        """The card's own gain now (dB), as amixer reads it; None when it cannot."""
+        return self.mixer.gain_db() if self.mixer is not None else None
+
+    def refresh(self):
+        """Reads the volume again (ACP changes it when the card's mixer is changed under it)."""
+        now = read_volume(self.id)
+        self.volume = now if now is not None else self.volume
+
     def has_db(self):
         return True
 
@@ -498,8 +524,10 @@ class PwLevel:
         return {VOL: db_vol(PW_FLOOR_DB * (1 - pct / 100))}
 
     def next_step(self, clipped_pct=0.0):
+        """One step down. Under the usual floor only while it clips (clipped_pct over CLIP_HIGH)."""
         step = PW_BIG_STEP_DB if clipped_pct > PW_BIG_CLIP else PW_STEP_DB
-        db = max(PW_FLOOR_DB, self.gain_db() - step)
+        floor = self.clip_floor_db() if clipped_pct > CLIP_HIGH else PW_FLOOR_DB
+        db = max(floor, self.gain_db() - step)
         new = db_vol(db)
         if new >= self.volume - 0.001:
             return None
@@ -513,14 +541,15 @@ class PwLevel:
     def set_value(self, name, value):
         if name != VOL or not isinstance(value, (int, float)) or isinstance(value, bool):
             return False, "no such control"
-        value = max(db_vol(PW_FLOOR_DB), min(1.0, float(value)))
+        value = max(db_vol(self.clip_floor_db()), min(1.0, float(value)))
         if abs(value - self.volume) < 0.0005:
             return True, ""
         rc, _, err = run(["wpctl", "set-volume", str(self.id), f"{value:.3f}"])
         if rc != 0:
             return False, (err.strip() or f"wpctl exit {rc}")[:160]
         now = read_volume(self.id)
-        self.volume = now if now is not None else value
+        # (wpctl shows two decimals: 0.116 reads 0.12, and the same step would be taken again and again)
+        self.volume = value if now is None or abs(now - value) < 0.006 else now
         if self.mixer is not None:  # (what ACP made of it, for the trace)
             m, _ = read_mixer(self.mixer.card)
             self.mixer = m or self.mixer
@@ -772,6 +801,7 @@ class Watch:
         if move is None:
             return self.give_up("at the floor", pct)
         name, old, new = move
+        hw_before = self.mixer.hw_db() if self.mixer.kind == "pipewire" else None
         ok, err = self.mixer.set_value(name, new)
         if not ok:
             return self.give_up(f"{self.mixer.kind}: {err}", pct, control=name)
@@ -779,13 +809,41 @@ class Watch:
         self.skip = SETTLE_FRAMES
         self.after = pct
         gain = self.mixer.gain_db()
+        extra = {"gain_db": round(gain, 1)} if gain is not None else {}
+        if self.mixer.kind == "pipewire" and gain is not None and gain < PW_FLOOR_DB - 0.01:
+            extra["under_floor"] = True  # (it still clipped at the usual floor)
         self.tracer(step="mic-level", what="lowered", by=self.mixer.kind, control=name, old=old, new=new,
-                    clipped_pct=pct, peak_db=peak, hardware=self.mixer.hardware(),
-                    **({"gain_db": round(gain, 1)} if gain is not None else {}))
+                    clipped_pct=pct, peak_db=peak, hardware=self.mixer.hardware(), **extra)
+        if hw_before is not None:
+            hw_after = self.mixer.hw_db()
+            if hw_after is not None and hw_after > hw_before - 0.01:
+                self.card_step(pct, peak, hw_before)
         save_card(self.mixer, "auto", "clipping")
         if not self.told:
             self.told = True
             self.tell("lowered")
+
+    def card_step(self, pct, peak, hw_db):
+        """The source's volume went down but the card's own gain did not (PipeWire made it up in software, after
+        the converter: the sound is still clipped there, only scaled down, and the clipped % measured afterwards
+        would lie). One step of the card's mixer itself, through amixer: the capture control it has, whatever its
+        name (Mixer: 'Capture', 'Mic Capture', a boost), never under the card's floor."""
+        card = self.mixer.mixer
+        move = card.next_step(pct)
+        if move is None:
+            self.tracer(step="mic-level", what="cannot", ok=False, why="the card's gain did not follow, at its floor",
+                        clipped_pct=pct, hardware=card.hardware())
+            return
+        name, old, new = move
+        ok, err = card.set_value(name, new)
+        if not ok:
+            self.tracer(step="mic-level", what="cannot", ok=False, why=f"amixer: {err}"[:160], control=name,
+                        clipped_pct=pct)
+            return
+        self.mixer.refresh()
+        self.tracer(step="mic-level", what="lowered", by="amixer", why="the card's gain did not follow",
+                    control=name, old=old, new=new, clipped_pct=pct, peak_db=peak, hardware=card.hardware(),
+                    hardware_db_before=round(hw_db, 1))
 
     def heard(self, peak_db):
         """An utterance was heard, its loudest moment at peak_db. QUIET_IN_A_ROW of them under QUIET_DB raise the

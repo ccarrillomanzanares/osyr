@@ -2313,3 +2313,39 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
   talk hears it). The loudness detector itself drops Piper's "sim" (and a few 10 dB quieter short words) before the
   voice check: not changed here. whisper wrote nothing for some of Piper's one-word answers ("vale", Italian "no").
 
+## The microphone still clipped at its lowest level (10 Dec 2026) — branch `miclevel`, for the next release
+
+- **The owner's laptop test (v0.52.0):** every recording had 10-27 % of its samples clipped, and `mic level`
+  traced `MIC_LEVEL_NOT_CHANGED` `at the floor` each time. The source's volume was 0.25 (-36 dB from the maximum,
+  `PW_FLOOR_DB`, the lowest OSYR allowed), which PipeWire's card profile (ACP) turns into the card's own gain:
+  'Capture' 62/63 (+29 dB), no boost. Still too loud for his voice there. Push to talk was slow and wrong, whisper
+  ran past its budget, and conversation mode went off as "too slow" after two timeouts in a row on 1.5-2.2 s of
+  sound that took 14 s (chat.log 19:40). On 8 Dec 0.20 had been far too quiet: the right level changes with the
+  voice and the distance, so a fixed floor cannot be right for both.
+- **Chosen: a lower PipeWire floor while it still clips** (`osyr/miclevel.py`), not amixer first. On a card ACP
+  drives, its source volume *is* the card's gain (read on the laptop: the volume's dB under +66 are 'Capture'
+  first, then the boost), and WirePlumber keeps and puts back that volume: a change made with amixer alone is read
+  back into the volume and can be undone at the next route change, while the volume moves the hardware with it.
+  So while a 2 s window (or a push-to-talk recording) clips over 2 %, the volume goes on under 0.25, down to the
+  card's own floor (`Mixer.floor_db()` under its maximum: 10 dB of +66, -56 dB, 0.117; -48 dB when amixer cannot
+  read the card; never under -60). Under 2 % it never passes 0.25, and `osyr audio mic level 0`/`low` keep their
+  meaning. A level too low comes back up as before (three quiet utterances, a step, never to where it clipped).
+- **And the card itself when it does not follow:** after each step the card's gain is read again; if it did not go
+  down (ACP sets the boost in 12 dB steps and makes up the rest in software, after the converter: the sound stays
+  clipped, only scaled, and the clipped % measured next would lie), one step is made on the card's mixer with
+  amixer: its capture control whatever it is called (the existing `pick_boosts`/`pick_capture`: 'Capture', 'Mic
+  Capture', 'Internal Mic Boost', a plugged microphone's own boost), never under the card's floor. Traced `by:
+  amixer`. A level the person chose (`osyr audio mic level`) is still left alone, and only a chosen one is put back.
+- **Conversation mode and slowness** (`osyr/talk.py`): a timeout on an utterance clipped over 2 % (or 15 s or
+  longer) is explained by the sound, not the computer. The model is switched, or the mode goes off, after two
+  unexplained timeouts in a row, or three in a row whatever the sound (a microphone that clips and cannot be lowered
+  must not keep it on for ever). A clipped one says "the microphone is too loud (its sound is clipped); say it
+  again". Traced: `unexplained`, `explained`, `clipped_pct`, and the `why` of `too slow`.
+- **Also:** wpctl shows two decimals, so a volume set to 0.116 read back 0.12 and the same step would have been
+  taken again and again: the value set is kept when the reading is within 0.006 of it.
+- **Tests:** `tests/miclevel_cases.py` `clip-*` (the laptop's state: 0.25, 'Capture' 62, no boost) and the fake ACP
+  (`FakeCards` turns the volume into 'Capture' and the boost as the laptop does, and reads a cset back);
+  `tests/voice_cases.py` `live-timeouts-*`, `live-timeout-reason`. All fail on main.
+- **Not checked on the laptop** (read only: nothing was changed or recorded there): that ACP lowers 'Capture' under
+  0.25 as the readings say; the next laptop test shows it in `mic level`/`mic-level` `hardware`.
+
