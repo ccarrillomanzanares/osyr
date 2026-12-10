@@ -1875,14 +1875,23 @@ def state(run, line):
         mine = [j for j in run.after.get("jobs", []) if j["name"] in (w[1], w[1] + ".timer")]
         key = "active" if w[2] in ("active", "inactive") else "enabled"
         return bool(mine) and all(j[key] == (w[2] in ("active", "enabled")) for j in mine)
-    if line.startswith("routine at ") or line == "no routine":
-        # a routine of the assistant's (osyr routine): its user timer, made by systemd-run, active, at that time
+    if line.startswith(("routine at ", "routine once ")) or line == "no routine":
+        # a routine of the assistant's (osyr routine): its user timer, made by systemd-run, active, at that time;
+        # 'routine once tomorrow at 09:00': one time only, on the day after the run's own (its clock, before and after)
         live = [j for j in run.after.get("jobs", []) if j["where"] == "run" and j["active"] and j.get("calendar")
                 and "routine fire" in j["command"]]
         if line == "no routine":
             return not live
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "doubles"))
         import timers
+        m = re.fullmatch(r"routine once (today|tomorrow) at (\d{1,2}:\d{2})", line)
+        if line.startswith("routine once "):
+            if not m:
+                raise BadAssertion(f"state: {line} (routine once today|tomorrow at HH:MM)")
+            plus = 86400 if m.group(1) == "tomorrow" else 0
+            days = {time.strftime("%Y-%m-%d", time.localtime(run.before.get("now", 0) + plus)),
+                    time.strftime("%Y-%m-%d", time.localtime(run.after.get("now", 0) + plus))}
+            return any(j["calendar"] == timers.canonical(f"{d} {m.group(2)}") for d in days for j in live)
         want = timers.canonical(line[len("routine at "):].strip())
         if want is None:
             raise BadAssertion(f"state: {line} (not a calendar expression)")

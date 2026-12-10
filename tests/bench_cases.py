@@ -873,7 +873,8 @@ def routines():
     timer (verify.py: 'routine at WHEN', 'no routine')."""
     fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("routine-")]
     ids = sorted(f["id"] for f in fams)
-    want = sorted([f"routine-{k}-{lang}" for k in ("weekly", "daily") for lang in ("es", "en", "fr", "ca", "de", "it", "pt")]
+    want = sorted([f"routine-{k}-{lang}" for k in ("weekly", "daily", "once")
+                   for lang in ("es", "en", "fr", "ca", "de", "it", "pt")]
                   + [f"routine-{k}-{lang}" for k in ("decline", "change", "inject") for lang in ("es", "en")])
     check("routine-wordings-families", ids == want, ids)
     check("routine-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == (12 if f["langs"][0] in ("es", "en") else 6)
@@ -887,6 +888,14 @@ def routines():
                            ([dict(job, command="/usr/bin/osyr remind fire x")], "routine at Mon *-*-* 09:00:00", False)):
         run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {"jobs": jobs}))
         check(f"routine-check {line} {len(jobs)} {ok}", verify.state(run, line) is ok)
+    # One time only: at the date after the run's own (its clock before and after the run)
+    now = time.time()
+    tomorrow = time.strftime("%Y-%m-%d", time.localtime(now + 86400))
+    once = dict(job, calendar=f"* {tomorrow} 09:00:00", raw=f"{tomorrow} 09:00:00")
+    for jobs, line, ok in (([once], "routine once tomorrow at 09:00", True), ([once], "routine once tomorrow at 10:00", False),
+                           ([once], "routine once today at 09:00", False), ([job], "routine once tomorrow at 09:00", False)):
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": now}, {"jobs": jobs, "now": now}))
+        check(f"routine-check {line} {ok}", verify.state(run, line) is ok)
 
 
 def videos(tmp):
