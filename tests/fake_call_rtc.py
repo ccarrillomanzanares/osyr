@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for osyr-call-rtc that follows docs/CALLS-PLAN.md 7.3 (JSON lines on stdin and stdout).
+"""A stand-in for osyr-call-rtc that follows docs/CALLS-PLAN.md 7.4 (JSON lines on stdin and stdout).
 
 It makes no media. It records every command it gets in the file named by FAKE_RTC_LOG (one JSON per line), makes a
 fake offer or answer, says "connected" when both descriptions have been exchanged and then reports frame counts as

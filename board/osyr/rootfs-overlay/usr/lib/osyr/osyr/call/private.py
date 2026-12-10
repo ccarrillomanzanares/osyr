@@ -1,4 +1,4 @@
-"""Private calls: no phone number, no account (docs/CALLS-PLAN.md, 5 and 7.3).
+"""Private calls: no phone number, no account (docs/CALLS-PLAN.md, 5 and 7.4).
 
     osyr call private <contact> [--mail | --ring]   a link by mail (or a ring on their OSYR), then the call
     osyr call link [--ttl N]                        a link for the person to send themself
@@ -7,7 +7,7 @@
 
 The handshake (X-Wing key agreement, check code, sealed signalling) runs here, in Python, on callcrypto.py: the same
 bytes as the page a guest opens in a browser. Only the media (WebRTC, Opus, sealing each frame) is the helper's
-(`osyr-call-rtc`, JSON lines on its stdin/stdout: plan 7.3). The server only introduces the two sides.
+(`osyr-call-rtc`, JSON lines on its stdin/stdout: plan 7.4). The server only introduces the two sides.
 
 What the assistant may know: that a private call to a contact was started, ended or failed (a code). Never the link,
 its secret, the check code, an address, a name or an id: the command sends the mail itself, results and traces
@@ -32,13 +32,13 @@ from . import callcrypto as cc
 from . import contacts as ct
 from . import store
 
-DEFAULT_SERVER = "https://ccmai.org/call/api/v1"
+DEFAULT_SERVER = "https://call.ccmai.org/api/v1"
 DEFAULT_STUN = ["stun:stun.cloudflare.com:3478"]
-DEFAULT_TTL = 3600
+DEFAULT_TTL = 3600   # (the server's MAX_TTL too)
 POW_BITS = 16
 POW_PREFIX = b"osyr-call pow v1"
 HELPER = "osyr-call-rtc"
-CAPS = "codec=opus;transform=helper"
+CAPS = "codec=opus"   # (nothing in the clear about this side: plan 7.3, finding 5)
 GUARD_SECONDS = 3
 GUARD_SEALED = 5
 RING_MAX_AGE = 3600
@@ -224,11 +224,12 @@ class ServerError(Exception):
         self.kind = kind
 
 
-def solve_pow(ident, bits=POW_BITS):
+def solve_pow(ident, bits=POW_BITS, challenge=""):
+    """SHA-256(prefix + challenge + id + nonce) with `bits` leading zero bits (the server's pow.challenge)."""
     i = 0
     while True:
         nonce = _base36(i)
-        h = int.from_bytes(hashlib.sha256(POW_PREFIX + ident.encode() + nonce.encode()).digest(), "big")
+        h = int.from_bytes(hashlib.sha256(POW_PREFIX + challenge.encode() + ident.encode() + nonce.encode()).digest(), "big")
         if h >> (256 - bits) == 0:
             return nonce
         i += 1
@@ -264,14 +265,23 @@ class Server:
             raise ServerError("network") from None
 
 
+def proof(server, ident):
+    """{"challenge", "pow"}: the server's fresh challenge, solved for this id (room or box)."""
+    r = server.call("pow.challenge")
+    if r.get("r") != "ok" or not isinstance(r.get("challenge"), str):
+        raise ServerError("bad")
+    bits = r.get("bits") if isinstance(r.get("bits"), int) and 0 <= r["bits"] <= 24 else POW_BITS
+    return {"challenge": r["challenge"], "pow": solve_pow(ident, bits, r["challenge"])}
+
+
 def make_room(server, ttl=None):
     """A new link: returns {"s", "link", "room", "cap"}. Raises ServerError (limit, network) or ServerError('bad')."""
     cfg = settings()
     s = os.urandom(32)
     d = cc.derive_link(s)
     room = d["room"].hex()
-    r = server.call("room.create", room=room, join_hash=d["join_hash"].hex(), ttl=ttl or cfg["ttl"],
-                    pow=solve_pow(room))
+    r = server.call("room.create", room=room, join_hash=d["join_hash"].hex(), ttl=min(ttl or cfg["ttl"], 3600),
+                    **proof(server, room))
     if r.get("r") == "limit":
         raise ServerError("limit")
     if r.get("r") != "ok" or not HEX32.fullmatch(str(r.get("cap"))):
@@ -326,7 +336,7 @@ def card_create(server, name=""):
 
 def open_box(server, c):
     r = server.call("box.open", box=c["box"], box_hash=hashlib.sha256(bytes.fromhex(c["key"])).hexdigest(),
-                    pow=solve_pow(c["box"]))
+                    **proof(server, c["box"]))
     if r.get("r") == "limit":
         raise ServerError("limit")
     if r.get("r") not in ("ok",):
@@ -407,7 +417,7 @@ def emoji_names(indexes, language=None):
 # --- A running call ------------------------------------------------------------------------------------
 
 class Helper:
-    """The media helper process, spoken to in JSON lines (plan 7.3)."""
+    """The media helper process, spoken to in JSON lines (plan 7.4)."""
 
     def __init__(self, command, on_event, err_path=None):
         self.on_event = on_event

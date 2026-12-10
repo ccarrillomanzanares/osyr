@@ -27,6 +27,7 @@ XWING_PK, XWING_CT = 1216, 1120
 FRAME_RATCHET = 2 ** 20
 FRAME_CTR_MAX = 2 ** 48
 REPLAY_WINDOW = 128
+FRAME_PAD = 128          # sealed frame plaintext: u16 length || frame || zeros, a multiple of this (callcrypto.js)
 _LABEL = b"\\.//^\\"
 
 # The 64 check-code emoji (same order as SAS_EMOJI in callcrypto.js).
@@ -499,6 +500,23 @@ def parse_frame_header(buf):
     return kid, ctr, o
 
 
+def pad_frame(frame):
+    if len(frame) > 65535:
+        raise ValueError("frame too large")
+    size = -(-(len(frame) + 2) // FRAME_PAD) * FRAME_PAD
+    return len(frame).to_bytes(2, "big") + frame + bytes(size - len(frame) - 2)
+
+
+def unpad_frame(p):
+    """The frame, or None unless the padding is canonical (as unpadFrame in the JS)."""
+    if len(p) < FRAME_PAD or len(p) % FRAME_PAD:
+        return None
+    n = int.from_bytes(p[:2], "big")
+    if n + 2 > len(p) or -(-(n + 2) // FRAME_PAD) * FRAME_PAD != len(p) or any(p[n + 2:]):
+        return None
+    return bytes(p[2:n + 2])
+
+
 def _frame_nonce(salt, ctr):
     return bytes(a ^ b for a, b in zip(salt, bytes(4) + _u64(ctr)))
 
@@ -524,7 +542,7 @@ class FrameSealer:
         self.ctr += 1
         epoch = ctr // FRAME_RATCHET
         header = frame_header(epoch, ctr)
-        return header + _c._encrypt(_key_at(self.key0, epoch), _frame_nonce(self.salt, ctr), frame, header)
+        return header + _c._encrypt(_key_at(self.key0, epoch), _frame_nonce(self.salt, ctr), pad_frame(frame), header)
 
 
 class FrameOpener:
@@ -551,6 +569,9 @@ class FrameOpener:
         try:
             pt = _c._decrypt(key, _frame_nonce(self.salt, ctr), body[:-16], body[-16:], buf[:n])
         except _c.BadData:
+            return None
+        pt = unpad_frame(pt)
+        if pt is None:
             return None
         if kid == self.top + 1:
             self.keys[kid], self.top = key, kid

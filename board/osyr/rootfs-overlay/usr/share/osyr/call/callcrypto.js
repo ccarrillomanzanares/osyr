@@ -13,8 +13,8 @@
 //   join      HKDF(s, salt empty, "osyr-call join v1", 32);  join_hash = SHA-256(join)
 //   psk       HKDF(s, salt empty, "osyr-call psk v1", 32)
 //   commit    c = SHA-256("osyr-call commit v1" || nB), nB = 32 random bytes (guest B)
-//   caps      an ASCII string (printable, at most 256 bytes) such as "codec=opus;transform=script",
-//             hashed exactly as sent
+//   caps      an ASCII string (printable, at most 256 bytes) such as "codec=opus", hashed exactly as
+//             sent (the page sends only the codec: nothing that tells which browser or API it is)
 //   th        SHA-256("osyr-call v1" || room || c || pkA || nB || ct || u16(len capsA) || capsA
 //                     || u16(len capsB) || capsB)          u16 = 2 bytes big-endian
 //   keys      HKDF(ikm = X-Wing ss, salt = psk, info = "osyr-call <label> v1" || th, length), labels:
@@ -25,7 +25,11 @@
 //             n counts from 0 for each side; the confirm is n = 0. A receiver takes only n = next.
 //   SAS       h = SHA-256("osyr-call sas v1" || room || pkA || nB); the first 24 bits, 6 at a time,
 //             index SAS_EMOJI (most significant first)
-//   frame     header || AES-256-GCM(key_e, nonce = salt XOR u96(ctr), aad = header, frame) (tag 16)
+//   frame     header || AES-256-GCM(key_e, nonce = salt XOR u96(ctr), aad = header, padded) (tag 16)
+//             padded = u16(len frame) || frame || zero bytes, to the next multiple of FRAME_PAD (128):
+//             every voice frame (Opus up to 126 bytes) is the same size on the wire, so its size does
+//             not tell what was said (VBR leak). The opener refuses any other padding. The header
+//             length depends only on the counter (1-7 bytes), never on the content.
 //             header = RFC 9605 section 4.3: |X|K K K|Y|C C C| then KID and CTR bytes, shortest form;
 //             KID = e = floor(ctr / 2^20); key_0 = k_ab or k_ba, key_(e+1) = HKDF(key_e, salt empty,
 //             "osyr-call ratchet v1", 32). The salt stays. 0 <= ctr < 2^48.
@@ -44,6 +48,24 @@ export const XWING_CT = 1120;
 export const FRAME_RATCHET = 2 ** 20;   // frames per key epoch
 export const FRAME_CTR_MAX = 2 ** 48;   // a sealer refuses this counter and beyond
 export const REPLAY_WINDOW = 128;       // frames behind the highest one that may still arrive
+export const FRAME_PAD = 128;           // sealed frame plaintext is u16 length || frame || zeros, a multiple of this
+
+export function padFrame(frame) {
+  if (frame.length > 65535) throw new Error('frame too large');
+  const out = new Uint8Array(Math.ceil((frame.length + 2) / FRAME_PAD) * FRAME_PAD);
+  out[0] = frame.length >> 8; out[1] = frame.length & 255;
+  out.set(frame, 2);
+  return out;
+}
+
+export function unpadFrame(p) {  // null unless canonical: length multiple of FRAME_PAD, minimal, zeros after
+  if (p.length < FRAME_PAD || p.length % FRAME_PAD) return null;
+  const n = (p[0] << 8) | p[1];
+  if (n + 2 > p.length || Math.ceil((n + 2) / FRAME_PAD) * FRAME_PAD !== p.length) return null;
+  let z = 0;
+  for (let i = n + 2; i < p.length; i++) z |= p[i];
+  return z ? null : p.slice(2, n + 2);
+}
 
 // 64 check-code emoji, each one code point with emoji presentation; English names for the code.
 // The page translates the names (i18n.json); the order here is part of the protocol.
@@ -541,7 +563,7 @@ export class FrameSealer {
     const epoch = Math.floor(ctr / FRAME_RATCHET);
     const { key } = await this.epochKey(epoch);
     const header = frameHeader(epoch, ctr);
-    return concat(header, await gcmSeal(key, frameNonce(this.salt, ctr), header, frame));
+    return concat(header, await gcmSeal(key, frameNonce(this.salt, ctr), header, padFrame(frame)));
   }
 }
 
@@ -579,7 +601,8 @@ export class FrameOpener {
     const pending = k.pending ? k : null;
     if (pending) k = pending.key;
     const header = buf.subarray(0, h.len);
-    const pt = await gcmOpen(k, frameNonce(this.salt, ctr), header, buf.subarray(h.len));
+    const padded = await gcmOpen(k, frameNonce(this.salt, ctr), header, buf.subarray(h.len));
+    const pt = padded === null ? null : unpadFrame(padded);
     if (pt === null) { this.dropped.bad++; return null; }
     if (this.seen.has(ctr)) { this.dropped.replay++; return null; }  // a twin finished first
     if (pending && kid === this.top + 1) {  // only an authentic frame moves the ratchet

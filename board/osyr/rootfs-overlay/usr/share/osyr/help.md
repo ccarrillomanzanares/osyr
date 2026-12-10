@@ -636,7 +636,7 @@ it (`--phone`).
   introduces the two sides, keeps nothing after the call and never sees keys or voice.
 - `osyr call link` makes a link for you to send yourself, by any means (it goes to the clipboard, marked so the
   clipboard history does not keep it, and is printed if you ran it in a terminal; the assistant is told only that it
-  exists). It works for one person and for an hour (`--ttl SECONDS`). `osyr call private <name> --mail` forces the mail
+  exists). It works for one person and for an hour at most (`--ttl SECONDS`). `osyr call private <name> --mail` forces the mail
   even when there is a card.
 - `osyr call card` shows your own call card (and opens your mailbox on the call server): give it to people who may ring
   your OSYR. Keep a contact's with `osyr call card save <name> <card>`, or a `X-OSYR-CALL:` line in their vCard; the
@@ -644,7 +644,7 @@ it (`--phone`).
   listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
   answers, Super+Alt+H refuses.
 - During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
-  the keys (h hangs up, m mutes). The call server is `https://ccmai.org/call/api/v1` unless you set another in
+  the keys (h hangs up, m mutes). The call server is `https://call.ccmai.org/api/v1` unless you set another in
   `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes

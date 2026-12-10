@@ -1,7 +1,11 @@
 'use strict';
 // Test server for the call page: serves the page directory (with its CSP header) and passes POST /call/api/v1 to
 // the REAL call server (scripts/call-server.py, started by run.js on a free port), logging every request and
-// answer body so the test can check that nothing secret reaches the server.
+// answer body so the test can check that nothing secret reaches the server. Same rules as the Apache snippet
+// (scripts/osyr-call-apache.conf): CSP and the other headers, and no service worker (a request carrying the
+// "Service-Worker: script" header is refused). Hooks for the tests: hooks.api(reqObject) may change a request to
+// the call server (to play a middle-man), hooks.file(name, bytes) may change a served file (to play a tampered
+// server).
 const http = require('http'), fs = require('fs'), path = require('path');
 const PAGE = path.resolve(__dirname, '../../board/osyr/rootfs-overlay/usr/share/osyr/call');
 const CSP = fs.readFileSync(path.join(PAGE, 'csp.txt'), 'utf8').trim();
@@ -9,11 +13,13 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 function start(upstreamPort) {
   const log = { urls: [], api: [] };   // api: {req: object, status, res: object}
+  const hooks = { api: null, file: null };
   const read = (s) => new Promise((ok) => { const b = []; s.on('data', (d) => b.push(d)); s.on('end', () => ok(Buffer.concat(b))); });
   const srv = http.createServer(async (req, res) => {
     log.urls.push(req.url + ' ' + JSON.stringify(req.headers));
     if (req.url === '/call/api/v1') {
-      const body = await read(req);
+      let body = await read(req);
+      if (hooks.api) { try { body = Buffer.from(JSON.stringify(hooks.api(JSON.parse(body)))); } catch (e) { /* not JSON */ } }
       const up = http.request({ host: '127.0.0.1', port: upstreamPort, path: '/call/api/v1', method: req.method,
         headers: { 'content-type': 'application/json', 'content-length': body.length } }, async (ur) => {
         const out = await read(ur);
@@ -29,10 +35,15 @@ function start(upstreamPort) {
     let file = path.normalize(path.join(PAGE, f));
     if (f === 'passthrough-worker.js') file = path.join(__dirname, f);   // test only: a transform that seals nothing
     if (!(file.startsWith(PAGE + path.sep) || file === path.join(__dirname, 'passthrough-worker.js')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('no'); }
+    if (req.headers['service-worker']) { res.writeHead(403); return res.end('no service worker'); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP,
-      'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-    res.end(fs.readFileSync(file));
+      'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
+      'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
+      'permissions-policy': 'microphone=(self), camera=(), geolocation=(), payment=(), usb=()' });
+    let bytes = fs.readFileSync(file);
+    if (hooks.file) bytes = hooks.file(path.relative(PAGE, file), bytes);
+    res.end(bytes);
   });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ port: srv.address().port, log, close: () => srv.close() })));
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ port: srv.address().port, log, hooks, close: () => srv.close() })));
 }
 module.exports = { start, PAGE };

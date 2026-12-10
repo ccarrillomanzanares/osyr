@@ -172,7 +172,7 @@ def main():
     check("join after the ttl -> gone", r == {"r": "gone"}, r)
     app.purge()
     check("unjoined room purged after ttl", room3 not in app.rooms)
-    room4, join4, _, r4 = new_room(srv, ttl=86400)
+    room4, join4, _, r4 = new_room(srv, ttl=3600)
     st, r = post(srv, {"op": "room.join", "room": room4, "join": join4})
     cb4 = r["cap"]
     T[0] += 4 * 3600 - 5
@@ -204,6 +204,7 @@ def main():
         ("room dict", dict(body={"op": "room.join", "room": {}, "join": "0" * 64})),
         ("ttl low", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": 5})),
         ("ttl high", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": 10 ** 9})),
+        ("ttl over 1 h", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": 3601})),
         ("ttl bool", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": True})),
         ("ttl str", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": "100"})),
         ("join non hex", dict(body={"op": "room.join", "room": "a" * 32, "join": "z" * 64})),
@@ -259,15 +260,42 @@ def main():
     body = {"op": "room.create", "room": room, "join_hash": "0" * 64, "ttl": 100}
     st, r = post(srv2, dict(body, pow="nope"))
     check("create without proof of work -> 400", st == 400, (st, r))
-    n = 0
-    while not S.pow_ok(room, str(n), 12):
-        n += 1
-    st, r = post(srv2, dict(body, pow=str(n)))
+    st, ch = post(srv2, {"op": "pow.challenge"})
+    check("challenge issued", st == 200 and ch.get("bits") == 12 and S.CHALLENGE_RE.fullmatch(ch.get("challenge", "")),
+          ch)
+    c = ch["challenge"]
+
+    def solve(ident, chal, bits=12):
+        n = 0
+        while not S.pow_ok(ident, str(n), bits, chal):
+            n += 1
+        return str(n)
+    n_old = 0                      # the old scheme, without a challenge: work done ahead of time
+    while not S.pow_ok(room, str(n_old), 12):
+        n_old += 1
+    st, r = post(srv2, dict(body, pow=str(n_old)))
+    check("precomputed proof without a challenge -> 400", st == 400, (st, r))
+    st, r = post(srv2, dict(body, challenge=c, pow=str(n_old)) if not S.pow_ok(room, str(n_old), 12, c) else
+                 dict(body, challenge=c, pow="nope"))
+    check("precomputed proof with a fresh challenge -> 400", st == 400, (st, r))
+    forged = c.rsplit(".", 1)[0] + "." + "0" * 32
+    st, r = post(srv2, dict(body, challenge=forged, pow=solve(room, forged)))
+    check("forged challenge (bad HMAC) -> 400", st == 400, (st, r))
+    n = solve(room, c)
+    st, r = post(srv2, dict(body, challenge=c, pow=n))
     check("create with proof of work", r.get("r") == "ok", (st, r))
-    st, r = post(srv2, dict(body, room=secrets.token_hex(16), pow=str(n)))
+    st, r = post(srv2, dict(body, room=secrets.token_hex(16), challenge=c, pow=n))
     check("proof of work is bound to the id", st == 400, (st, r))
+    room_b = secrets.token_hex(16)
+    nb = solve(room_b, c)
+    T[0] += S.CHALLENGE_TTL + 1
+    st, r = post(srv2, dict(body, room=room_b, challenge=c, pow=nb))
+    check("expired challenge -> 400", st == 400, (st, r))
+    st, ch2 = post(srv2, {"op": "pow.challenge"})
+    check("challenges differ", ch2["challenge"] != c)
     box = secrets.token_hex(16)
-    st, r = post(srv2, {"op": "box.open", "box": box, "box_hash": "0" * 64, "pow": "zz"})
+    st, r = post(srv2, {"op": "box.open", "box": box, "box_hash": "0" * 64, "challenge": ch2["challenge"],
+                        "pow": "zz"})
     check("box.open needs proof of work too", st == 400, (st, r))
     # -- limits ------------------------------------------------------------------------------------
     app3, srv3 = start()
@@ -277,6 +305,9 @@ def main():
     check("other address not affected", new_room(srv3, ip="203.0.113.8")[2] == 200)
     check("IPv6 /64 counts as one visitor", [new_room(srv3, ip=f"2001:db8:1:1::{i:x}")[2]
                                              for i in range(S.LIM_ROOMS[0] + 1)][-1] == 429)
+    check("IPv6 /48 counts as one visitor (one /64 each)", [new_room(srv3, ip=f"2001:db8:2:{i:x}::1")[2]
+                                                           for i in range(S.LIM_ROOMS[0] + 1)][-1] == 429)
+    check("another /48 is another visitor", new_room(srv3, ip="2001:db8:3::1")[2] == 200)
     T[0] += 3601
     check("limit frees after the hour", new_room(srv3, ip="203.0.113.7")[2] == 200)
     r3, j3, _, rr = new_room(srv3, ip="198.51.100.1")
@@ -303,20 +334,114 @@ def main():
     check("requests per address per minute", res == [200] * 5 + [429] * 2, res)
     # waits
     app6, srv6 = start(wait_s=2)
-    S.MAX_WAITS_PER_IP, oldw = 2, S.MAX_WAITS_PER_IP
-    rm, jn, _, rr = new_room(srv6)
+    S.MAX_WAITS_PER_BUCKET, oldw = 2, S.MAX_WAITS_PER_BUCKET
+    rooms6 = [new_room(srv6, ip="192.0.2.60") for _ in range(3)]
     ths, out = [], []
-    for _ in range(3):
-        t = threading.Thread(target=lambda: out.append(post(srv6, {"op": "room.recv", "room": rm, "side": "a",
-                                                                   "cap": rr["cap"], "after": 0})[0]))
+    for rm, jn, _, rr in rooms6:
+        t = threading.Thread(target=lambda rm=rm, rr=rr: out.append(post(
+            srv6, {"op": "room.recv", "room": rm, "side": "a", "cap": rr["cap"], "after": 0}, ip="192.0.2.60")[0]))
         t.start()
         ths.append(t)
         time.sleep(0.15)
     for t in ths:
         t.join(6)
-    S.MAX_WAITS_PER_IP = oldw
+    S.MAX_WAITS_PER_BUCKET = oldw
     check("concurrent waits per address", sorted(out) == [200, 200, 429], out)
     check("wait counters back to zero", app6.waits == 0 and not app6.waits_ip, (app6.waits, app6.waits_ip))
+    # one wait per room side: a holder of a cap cannot pile up long polls on one room
+    rm, jn, _, rr = new_room(srv6, ip="192.0.2.61")
+    peak, out = [0], []
+    ths = []
+    for _ in range(6):
+        t = threading.Thread(target=lambda: out.append(post(
+            srv6, {"op": "room.recv", "room": rm, "side": "a", "cap": rr["cap"], "after": 0}, ip="192.0.2.61")))
+        t.start()
+        ths.append(t)
+        time.sleep(0.1)
+        peak[0] = max(peak[0], app6.waits)
+    t0 = time.monotonic()
+    for t in ths:
+        t.join(6)
+    check("one wait per room side (older ones answer at once)", peak[0] <= 1 and len(out) == 6
+          and all(x == (200, {"r": "ok", "msgs": [], "joined": False, "ended": False}) for x in out), (peak, out))
+    check("the newest wait still runs its full time", time.monotonic() - t0 > 1.0)
+    check("wait counters back to zero (one per side)", app6.waits == 0 and not app6.waits_ip)
+    # an attacker who fills the buckets of many addresses does not stop a real call
+    S.MAX_WAITS_PER_BUCKET, S.MAX_WAITS, oldw, oldg = 2, 12, S.MAX_WAITS_PER_BUCKET, S.MAX_WAITS
+    app6.wait_s = 3
+    att = []
+    for i in range(5):                                  # 5 attacking addresses x 3 rooms each, 2 waits allowed
+        for _ in range(3):
+            rm_, jn_, _, rr_ = new_room(srv6, ip=f"198.51.100.{i + 20}")
+            for _ in range(2):                          # and two waits per room side: only one stays
+                t = threading.Thread(target=lambda rm_=rm_, rr_=rr_, i=i: att.append(post(
+                    srv6, {"op": "room.recv", "room": rm_, "side": "a", "cap": rr_["cap"], "after": 0},
+                    ip=f"198.51.100.{i + 20}")[0]))
+                t.start()
+                ths.append(t)
+    time.sleep(0.5)
+    held = app6.waits
+    rm, jn, _, rr = new_room(srv6, ip="203.0.113.50")
+    st, rj = post(srv6, {"op": "room.join", "room": rm, "join": jn}, ip="203.0.113.51")
+    res = {}
+    ta = threading.Thread(target=lambda: res.__setitem__("a", post(
+        srv6, {"op": "room.recv", "room": rm, "side": "a", "cap": rr["cap"], "after": 0}, ip="203.0.113.50")))
+    ta.start()
+    time.sleep(0.2)
+    st, rs = post(srv6, {"op": "room.send", "room": rm, "side": "b", "cap": rj["cap"], "seq": 0, "blob": "AAAA"},
+                  ip="203.0.113.51")
+    ta.join(5)
+    for t in ths:
+        t.join(8)
+    S.MAX_WAITS_PER_BUCKET, S.MAX_WAITS = oldw, oldg
+    app6.wait_s = 2
+    check("attackers hold at most their buckets' waits", held <= 10, held)
+    check("a real call still gets its messages", res.get("a", (0, {}))[1].get("msgs", [{}])[0].get("blob") == "AAAA",
+          res)
+    # -- memory: per-room budget, whole-service byte cap, bytes released ---------------------------
+    app10, srv10 = start()
+    rm, jn, _, rr = new_room(srv10)
+    big = "A" * 8000
+    codes = [post(srv10, {"op": "room.send", "room": rm, "side": "a", "cap": rr["cap"], "seq": i, "blob": big})[0]
+             for i in range(10)]
+    check("per-room byte budget (64 KB)", codes[:8] == [200] * 8 and codes[8:] == [429, 429], codes)
+    check("held bytes counted", app10.bytes == 8 * (8000 + S.MSG_COST), app10.bytes)
+    st, r = post(srv10, {"op": "room.end", "room": rm, "cap": rr["cap"]})
+    check("bytes released at the end", app10.bytes == 0, app10.bytes)
+    rooms10 = [new_room(srv10, ip=f"192.0.2.{120 + i}") for i in range(2)]
+    S.MAX_BYTES, oldb = 3 * (8000 + S.MSG_COST), S.MAX_BYTES
+    codes = []
+    for rm, jn, _, rr in rooms10:
+        for i in range(2):
+            codes.append(post(srv10, {"op": "room.send", "room": rm, "side": "a", "cap": rr["cap"], "seq": i,
+                                      "blob": big})[0])
+    check("whole-service byte cap refuses sends cleanly", codes == [200, 200, 200, 429], codes)
+    check("and refuses new rooms while full", new_room(srv10, ip="192.0.2.130")[2] == 429)
+    rm, jn, _, rr = rooms10[0]
+    post(srv10, {"op": "room.join", "room": rm, "join": jn})
+    post(srv10, {"op": "room.recv", "room": rm, "side": "b", "cap": app10.rooms[rm].cap["b"], "after": 2})
+    S.MAX_BYTES = oldb
+    check("reading releases bytes", app10.bytes == 1 * (8000 + S.MSG_COST), app10.bytes)
+    check("MAX_TTL is one hour", S.MAX_TTL == 3600)
+    # -- a link is single use: after a joined room is forgotten its id cannot open a room again -------------
+    app11, srv11 = start()
+    rm, jn, _, rr = new_room(srv11)
+    post(srv11, {"op": "room.join", "room": rm, "join": jn})
+    post(srv11, {"op": "room.end", "room": rm, "cap": rr["cap"]})
+    T[0] += S.FORGET_AFTER_END + 1
+    app11.purge()
+    check("room forgotten", rm not in app11.rooms)
+    st, r = post(srv11, {"op": "room.create", "room": rm, "join_hash": "0" * 64, "ttl": 600, "pow": "x"})
+    check("used link cannot open its room again", r == {"r": "exists"}, r)
+    check("the mark holds no id", all(rm not in repr(k) and bytes.fromhex(rm) not in k for k in app11.marks))
+    T[0] += S.MAX_TTL + 1
+    app11.purge()
+    check("marks go after MAX_TTL", not app11.marks)
+    rm2, jn2, st, r = new_room(srv11, ttl=60)
+    T[0] += 61
+    app11.purge()
+    st, r = post(srv11, {"op": "room.create", "room": rm2, "join_hash": "0" * 64, "ttl": 600, "pow": "x"})
+    check("an unanswered, unended room leaves no mark", r.get("r") == "ok", r)
     # -- mailboxes ---------------------------------------------------------------------------------
     app7, srv7 = start()
     box, key = secrets.token_hex(16), secrets.token_bytes(32)

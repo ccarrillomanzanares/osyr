@@ -4,7 +4,7 @@
 Usage: tests/callprivate_cases.py     prints the cases that fail; exit code 1 if any.
 
 scripts/call-server.py runs on a free local port (never the real server); the media helper is tests/fake_call_rtc.py,
-which follows docs/CALLS-PLAN.md 7.3. Two sessions (caller and guest, Python both: the handshake is the page's bytes)
+which follows docs/CALLS-PLAN.md 7.4. Two sessions (caller and guest, Python both: the handshake is the page's bytes)
 talk through the server. Nothing is mailed (the mail function is injected) and nothing makes a sound.
 """
 import argparse
@@ -125,9 +125,9 @@ def words_cases():
         finally:
             os.environ["LANG"] = "en_US.UTF-8"
     check("emoji-names-translated", pv.emoji_names([0], "es")[0][1] != pv.emoji_names([0], "en")[0][1])
-    check("page-url", pv.page_url("https://ccmai.org/call/api/v1") == "https://ccmai.org/call/", pv.page_url("https://ccmai.org/call/api/v1"))
-    check("default-server", pv.DEFAULT_SERVER == "https://ccmai.org/call/api/v1")
-    check("pow", pv.solve_pow("ab" * 16, 8) and pv.solve_pow("cd" * 16, 12))
+    check("page-url", pv.page_url("https://call.ccmai.org/api/v1") == "https://call.ccmai.org/", pv.page_url("https://call.ccmai.org/api/v1"))
+    check("default-server", pv.DEFAULT_SERVER == "https://call.ccmai.org/api/v1")
+    check("pow", pv.solve_pow("ab" * 16, 8, "c.d.e") and pv.solve_pow("cd" * 16, 12))
 
 
 def ring_cases():
