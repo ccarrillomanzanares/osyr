@@ -474,7 +474,8 @@ def daemon_cases():
     subprocess.run(["pkill", "-TERM", "-x", "-u", str(os.getuid()), "osyr-vault"])
     check("it locks on SIGTERM by its name (before sleeping)", wait_locked(5))
     idle = open(os.path.join(OVERLAY, "bin", "osyr-idle")).read()
-    check("osyr-idle locks the vault before sleeping", "before-sleep 'osyr-idle sleep-lock'" in idle
+    hook = open(os.path.join(OVERLAY, "lib", "osyr", "osyr-sleep-lock")).read()
+    check("osyr-idle locks the vault before sleeping", "sleep-lock)" in idle and "osyr-idle sleep-lock" in hook
           and "pkill -TERM -x -u" in idle and "osyr-vault" in idle)
 
 

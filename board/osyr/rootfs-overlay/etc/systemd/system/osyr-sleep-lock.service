@@ -1,0 +1,28 @@
+[Unit]
+Description=OSYR: lock the screen before the computer sleeps
+Documentation=file:/usr/lib/osyr/osyr-sleep-lock
+# Pulled in by sleep.target (sleep.target.d/osyr-sleep-lock.conf) and finished before it: systemd-suspend.service (the
+# only way of sleeping the image ships) starts only after sleep.target, so every suspend (the lid, the low battery's
+# `sudo -n systemctl suspend`, the idle time, a menu) waits until the screen is locked. Without polkit, logind gives
+# the person no sleep inhibitor, so swayidle's own before-sleep came too late (10 Dec 2026).
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-sleep-lock
+# It waits 8 s at most in all (OSYR_SLEEP_LOCK_WAIT), then logs "NOT locked" and the computer sleeps anyway; 15 s
+# leaves room for Python's start and that line on a slow laptop. (Timed out, the unit would fail and the sleep go on
+# without the line.)
+TimeoutStartSec=15
+SyslogIdentifier=osyr-sleep-lock
+# Sandbox: nothing here may hide /run/user (sway's socket, swaylock's ready file) or /proc (the desktops and their
+# swaylock, and SWAYSOCK in a swaylock's environment): no ProtectHome (it covers /run/user), no ProtectProc, no
+# PrivateUsers; read-only /run still lets swaymsg connect to sway's socket. swaymsg runs as the person (setuid and
+# setgid: those capabilities stay).
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
