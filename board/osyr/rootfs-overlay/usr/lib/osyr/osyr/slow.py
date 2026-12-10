@@ -476,7 +476,7 @@ def analyse(facts, user):
 
     # A disk with no room left
     for d in facts.get("disks") or []:
-        if d["used_pct"] >= 95 or d["free_gb"] < 1:
+        if d["used_pct"] >= 95 or (d["free_gb"] < 1 and d["used_pct"] >= 80):   # (a small disk mostly empty is not full)
             cache = cache_size()
             fx = [fix("clear-cache", f"empty the cache folder (~/.cache, {round(cache / 1e9, 1)} GB: programs make it "
                                       "again when needed)", False)] if cache >= 50e6 else []
