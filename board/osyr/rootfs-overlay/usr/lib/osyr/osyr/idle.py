@@ -257,7 +257,7 @@ def busy():
     """Why the laptop must not sleep by itself right now, or None: a call, a screen recording, the voice being
     recorded (push to talk, conversation mode), an update being written, or any program holding a logind
     inhibitor of sleep or idle (systemd-inhibit). The automatic sleep only; the lid and the menu still sleep."""
-    checks = (("IN_CALL", _in_call), ("RECORDING_SCREEN", _recording_screen), ("RECORDING_VOICE", _recording_voice),
+    checks = (("IN_CALL", _in_call), ("RECORDING_SCREEN", _recording_screen), ("RECORDING_MEETING", _recording_meeting), ("RECORDING_VOICE", _recording_voice),
               ("UPDATING", _updating), ("INHIBITED", _inhibited))
     for code, fn in checks:
         try:
@@ -277,6 +277,12 @@ def _recording_screen():
     from . import screen
     st = screen.read_state()
     return bool(st and st.get("phase") in ("starting", "recording", "finishing") and screen.pid_alive(st.get("pid")))
+
+
+def _recording_meeting():
+    from . import meeting
+    st = meeting.read_state()
+    return bool(st and st.get("phase") in ("starting", "recording", "finishing") and meeting.pid_is(st.get("pid"), "osyr-meetrec"))
 
 
 def _recording_voice():
