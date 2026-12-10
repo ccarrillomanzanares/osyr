@@ -12,9 +12,12 @@ Group=osyr-call
 ExecStart=/usr/bin/python3 -I /opt/osyr-call/call-server.py serve --port 8094
 Restart=on-failure
 UMask=0077
+# The server refuses rooms and sends with 429 long before this (call-server.py: MAX_BYTES 96 MB of messages,
+# 10 000 rooms ~32 MB, 3000 long polls ~65 MB of threads; ~250 MB in all at the caps).
 MemoryMax=512M
-TasksMax=700
-LimitNOFILE=2048
+# One thread per request: up to MAX_WAITS (3000) long polls plus short requests.
+TasksMax=3600
+LimitNOFILE=8192
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=yes

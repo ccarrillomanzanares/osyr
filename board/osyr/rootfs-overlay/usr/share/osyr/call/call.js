@@ -13,8 +13,12 @@
  *   0x02 || u32 n (big-endian) || sealed box bytes      = {"t":"sealed","n":n,"box":b64url(box)}
  * Guard (plan 4.3.1): the API existing is not enough (WebKit's GStreamer backend has a stub transform). The mic
  * track stays disabled (silent frames) until the worker has sealed some frames and seen the other side's frames
- * arrive; if that has not happened about 3 s after "connected", the call stops with "cannot make a private call". */
+ * arrive; if that has not happened about 3 s after "connected", the call stops with "cannot make a private call".
+ * Review fixes (plan 7.3): caps carry the codec only; one offer and one answer per call (the worker also keeps one
+ * sealer per direction); Opus asked to be CBR without DTX (frames are padded anyway); any failure after the reveal
+ * says "possible interference, do not retry this link"; the proof of work answers a server challenge. */
 import * as C from './callcrypto.js';
+import { sha256 as nobleSha256 } from './vendor/noble/hashes/sha2.js';
 
 const $ = (id) => document.getElementById(id);
 const ICE_DEFAULT = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -81,7 +85,7 @@ function renderCode() {
     li.append(g, n); ul.append(li);
   }
 }
-function renderFrames() { $('frames').textContent = t('frames', wstats); }
+function renderFrames() { $('frames').textContent = t('frames', wstats); $('frames').dataset.sizes = (wstats.sizes || []).join(','); }
 function setMuteLabel() { $('btn-mute').textContent = muted ? t('unmute') : t('mute'); $('btn-mute').setAttribute('aria-pressed', String(muted)); }
 
 // ---------- capability check ----------
@@ -92,7 +96,7 @@ function transformMode() {
 }
 
 // ---------- signalling ----------
-const API = (document.querySelector('meta[name=osyr-call-api]') || {}).content || '/call/api/v1';
+const API = (document.querySelector('meta[name=osyr-call-api]') || {}).content || 'api/v1';   // relative to the page
 let ctl = new AbortController();
 async function api(op, body) {
   let r;
@@ -104,19 +108,30 @@ async function api(op, body) {
   if (!r.ok) throw new Fail('network');
   return r.json();
 }
-async function pow(room) {  // D3a: SHA-256("osyr-call pow v1" + room + nonce) with `bits` leading zero bits
-  const bits = 16, pre = 'osyr-call pow v1' + room;
-  for (let i = 0; ; i++) {
-    const nonce = i.toString(36), h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(pre + nonce)));
-    if (h[0] === 0 && h[1] === 0) return nonce;
-    if (i > 5e6) throw new Fail('network');
+// D3a: SHA-256("osyr-call pow v1" + challenge + room + nonce) with `bits` leading zero bits. The challenge comes
+// from the server (HMAC'd, expires in 2 minutes), so the work cannot be done ahead; synchronous noble SHA-256
+// (one WebCrypto await per try was ~10x slower).
+function leadingZeros(h, bits) {
+  for (let i = 0; i < bits; i++) if (h[i >> 3] & (0x80 >> (i & 7))) return false;
+  return true;
+}
+async function pow(room) {
+  const c = await api('pow.challenge', {});
+  if (c.r !== 'ok' || typeof c.challenge !== 'string' || !(c.bits >= 0 && c.bits <= 24)) throw new Fail('network');
+  const pre = 'osyr-call pow v1' + c.challenge + room;
+  for (let i = 0; i < 2e7; i++) {
+    const nonce = i.toString(36);
+    if (leadingZeros(nobleSha256(enc.encode(pre + nonce)), c.bits)) return { challenge: c.challenge, pow: nonce };
+    if (i % 20000 === 19999) await sleep(0);     // let the page breathe
   }
+  throw new Fail('network');
 }
 
 // ---------- main flow ----------
 let side, other, roomHex, cap, sendSeq = 0, after = 0, hs = null, secret = null, link = null, pc = null, worker = null, stream = null;
 let mode = null, muted = false, finished = false, connected = false, iceQueue = [], remoteSet = false, started = false;
 let sealedReady = false, unreadableTimer = null, guardOk = false, guardTimer = null, sendChain = Promise.resolve();
+let revealed = false, sdpDone = false, sendAttached = false;
 const GUARD_SENT = 5, GUARD_MS = 3000;
 
 // Every send goes through one chain: sealed messages must reach the other side in the order of their counter.
@@ -151,7 +166,12 @@ async function onBlob(b) {
   if (kind === 1) {
     if (sealedReady) throw new Fail('not_secure');
     let out;
-    try { out = await hs.receive(JSON.parse(dec.decode(b.subarray(1)))); } catch (e) { throw new Fail('not_secure'); }
+    try {
+      const msg = JSON.parse(dec.decode(b.subarray(1)));
+      if (msg && msg.t === 'reveal') revealed = true;          // caller: keys are being made from now on
+      out = await hs.receive(msg);
+    } catch (e) { throw new Fail('not_secure'); }
+    if (hs.state === 'keyed' || hs.ready) revealed = true;    // guest: the reveal goes out now
     for (const o of out) await sendHandshake(o);
     if (hs.ready) await onHandshakeDone();
   } else if (kind === 2 && b.length > 5) {
@@ -177,6 +197,10 @@ function transformFor(dir, keyInfo) {
   return { dir, key: keyInfo };
 }
 function attachTransform(rtp, dir, keyInfo) {
+  if (dir === 'send') {      // one sealer per direction per call: a second one would restart the counter
+    if (sendAttached) throw new Fail('not_secure');
+    sendAttached = true;
+  }
   if (mode === 'script') rtp.transform = new RTCRtpScriptTransform(worker, transformFor(dir, keyInfo));
   else {
     const s = rtp.createEncodedStreams();
@@ -206,16 +230,31 @@ async function startMedia() {
   if (side === 'a') {
     const tr = pc.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
     attachTransform(tr.sender, 'send', keys.send);
-    await pc.setLocalDescription(await pc.createOffer());
+    await pc.setLocalDescription(opusCbr(await pc.createOffer()));
     await sendSignal({ t: 'sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
   }
   pc._keys = keys;
+}
+
+// Ask the other side's Opus encoder for constant bitrate and no DTX (silence then looks like speech on the wire;
+// the frame padding of callcrypto.js already hides sizes, this keeps the packet rate steady too).
+function opusCbr(desc) {
+  const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(desc.sdp);
+  if (!pt) return desc;
+  const re = new RegExp('(a=fmtp:' + pt[1] + ' )([^\r\n]*)');
+  let sdp = desc.sdp;
+  const add = (line) => line.split(';').filter((x) => !/^(cbr|usedtx)=/.test(x.trim())).concat(['cbr=1', 'usedtx=0']).join(';');
+  sdp = re.test(sdp) ? sdp.replace(re, (_, a, b) => a + add(b))
+    : sdp.replace(new RegExp('(a=rtpmap:' + pt[1] + ' opus/48000[^\r\n]*\r\n)', 'i'), '$1a=fmtp:' + pt[1] + ' cbr=1;usedtx=0\r\n');
+  return { type: desc.type, sdp };
 }
 
 async function onSignal(m) {
   if (m.t === 'bye') return end('ended_other');
   if (!pc) throw new Fail('not_secure');
   if (m.t === 'sdp') {
+    if (sdpDone) throw new Fail('not_secure');   // one offer and one answer per call, never a renegotiation
+    sdpDone = true;
     if (side === 'b' && m.d.type === 'offer') {
       await pc.setRemoteDescription(m.d);
       const track = stream.getAudioTracks()[0];
@@ -225,7 +264,7 @@ async function onSignal(m) {
       tr.sender.setStreams && tr.sender.setStreams(stream);
       attachTransform(tr.sender, 'send', pc._keys.send);
       remoteSet = true;
-      await pc.setLocalDescription(await pc.createAnswer());
+      await pc.setLocalDescription(opusCbr(await pc.createAnswer()));
       await sendSignal({ t: 'sdp', d: { type: 'answer', sdp: pc.localDescription.sdp } });
     } else if (side === 'a' && m.d.type === 'answer') {
       await pc.setRemoteDescription(m.d); remoteSet = true;
@@ -273,6 +312,8 @@ function fail(e) {
   const kind = (e && e.kind && e.kind !== 'aborted') ? e.kind : 'network';
   teardown();
   errKind = kind === 'not_secure' ? 'not_secure' : kind;
+  // After the reveal the link has done its work: a failure now may be someone in the middle. Never retry it.
+  if (revealed && kind !== 'unsupported') errKind = 'interference';
   for (const v of ['start', 'wait', 'code', 'call']) $('view-' + v).hidden = true;
   codeVals = null; renderCode(); renderErrors();
   if (cap) { ctl = new AbortController(); api('room.end', { room: roomHex, cap }).catch(() => {}); }
@@ -295,10 +336,10 @@ async function start() {
     for (const tr of stream.getAudioTracks()) tr.enabled = false;   // silent frames until the guard passes
     worker = new Worker('transform-worker.js', { type: 'module' });
     worker.onmessage = (e) => { if (e.data && e.data.op === 'stats') { wstats = e.data.stats; renderFrames(); checkGuard(); } };
-    const caps = C.encodeCaps({ codec: 'opus', transform: mode });
+    const caps = C.encodeCaps({ codec: 'opus' });   // nothing in the clear about the browser or its API
     hs = side === 'a' ? await C.Caller.create(secret, caps) : await C.Guest.create(secret, caps);
     if (side === 'a') {
-      const r = await api('room.create', { room: roomHex, join_hash: hex(link.joinHash), ttl: TTL, pow: await pow(roomHex) });
+      const r = await api('room.create', Object.assign({ room: roomHex, join_hash: hex(link.joinHash), ttl: TTL }, await pow(roomHex)));
       if (r.r !== 'ok') throw new Fail(r.r === 'limit' ? 'limit' : 'gone');
       cap = r.cap; setStatus('waiting_caller');
     } else {
@@ -315,7 +356,8 @@ async function start() {
 }
 
 async function init() {
-  try { I18N = await (await fetch('i18n.json', { cache: 'no-store' })).json(); } catch (e) { I18N = { langs: { en: { name: 'English', s: {} } }, emoji: [] }; }
+  const integ = (document.querySelector('meta[name=osyr-i18n-integrity]') || {}).content;
+  try { I18N = await (await fetch('i18n.json', Object.assign({ cache: 'no-store' }, integ ? { integrity: integ } : {}))).json(); } catch (e) { I18N = { langs: { en: { name: 'English', s: {} } }, emoji: [] }; }
   lang = pickLang();
   const sel = $('lang');
   for (const l of I18N.order || Object.keys(I18N.langs)) { const o = document.createElement('option'); o.value = l; o.textContent = I18N.langs[l].name; sel.append(o); }

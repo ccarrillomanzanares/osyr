@@ -3,35 +3,47 @@
 
 It only introduces two sides of a call. It passes opaque blobs between them and cannot read them (the sides seal
 everything with keys it never sees). Everything lives in RAM; nothing is written to disk, nothing is kept after
-a call (a room is forgotten 10 s after room.end). Standard library only. Apache passes /call/api/ to
+a call (a room is forgotten 10 s after room.end). Standard library only. Apache (call.ccmai.org) passes /api/ to
 127.0.0.1:8094 (the /call prefix is accepted and removed, so either ProxyPass form works).
 
-One URL: POST /call/api/v1 with a JSON object {"op": "...", ...}, so ids never appear in a web server log.
+One URL: POST /api/v1 (or /call/api/v1) with a JSON object {"op": "...", ...}, so ids never appear in a web server log.
 Ids are lowercase hex: room, box (32 chars = 16 bytes), join_hash, join, box_hash, key (64 chars = 32 bytes);
 `blob` is base64 (standard or URL-safe), at most 8192 characters; `cap` is 32 hex characters.
 Answers are JSON. 200 = the answer is in "r": "ok" | "exists" | "gone". 400 = malformed, 404/405/411/413 = the
 usual, 429 = {"r": "limit"} (a per-address or whole-service limit). "gone" is also what a wrong proof or token
 gets, so the answer tells nobody which rooms exist.
 
-  room.create {room, join_hash, ttl, pow}  -> ok + cap (side a) | exists | limit.  ttl in seconds, 60..MAX_TTL.
-        join_hash = SHA-256 of the 32 join bytes. pow: see POW below.
+  pow.challenge {}                         -> ok + challenge + bits. A fresh proof-of-work challenge (POW below).
+  room.create {room, join_hash, ttl, challenge, pow} -> ok + cap (side a) | exists | limit.  ttl in seconds,
+        60..MAX_TTL. join_hash = SHA-256 of the 32 join bytes. "exists" also for a link already used (see Lifetime).
   room.join   {room, join}                 -> ok + cap (side b) the first time only | gone (also: second guest)
   room.send   {room, side, cap, seq, blob} -> ok + n | gone       (side "a" or "b"; 64 sends per side)
   room.recv   {room, side, cap, after}     -> ok + msgs [{n, seq, blob}] of the OTHER side with n > after
         (long poll, answers at 25 s with an empty list) + joined + ended | gone. Messages up to `after` are dropped.
+        One wait per room and side: a new one answers the older one at once (empty list).
   room.end    {room, cap}                  -> ok | gone. Messages dropped now, the room is forgotten 10 s later.
-  box.open    {box, box_hash, pow}         -> ok | exists | limit. Mailbox for rings; box_hash = SHA-256 of `key`.
+  box.open    {box, box_hash, challenge, pow} -> ok | exists | limit. Mailbox for rings; box_hash = SHA-256 of `key`.
   box.ring    {box, blob}                  -> ok | gone | limit. Anyone who knows `box` (the call card) may ring.
   box.wait    {box, key, after}            -> ok + rings [{n, blob}] with n > after (long poll) | gone. Only the
-        owner (who knows `key`, never given to contacts) reads; rings up to `after` are dropped.
+        owner (who knows `key`, never given to contacts) reads; rings up to `after` are dropped. One wait per box.
 
-POW (D3a, no accounts): SHA-256(b"osyr-call pow v1" + id + pow) must start with POW_BITS zero bits, where id is the
-room (room.create) or the box (box.open) as typed and `pow` is any text of 1..32 characters.
+POW (D3a, no accounts): SHA-256(b"osyr-call pow v1" + challenge + id + pow) must start with `bits` zero bits, where
+`challenge` comes from pow.challenge (stateless: expiry, random and an HMAC under a key made at start; it lives
+CHALLENGE_TTL seconds, so work cannot be done ahead of time), id is the room (room.create) or the box (box.open)
+as typed and `pow` is any text of 1..32 characters. The proof only slows a flood down; the limits are the defence.
 
-Lifetime: a room not joined lives `ttl`; once joined, 4 hours at most; 10 s after room.end. A mailbox lives 7 days
-after its last open or wait; a ring lives 1 hour. The log has counters and error kinds only: no id, no address.
+Lifetime: a room not joined lives `ttl`; once joined, 4 hours at most; 10 s after room.end. A room that was joined
+or ended leaves a mark (a hash of its id, nothing else) for MAX_TTL after it is forgotten, so the same link cannot
+be used again: room.create answers "exists". A mailbox lives 7 days after its last open or wait; a ring lives
+1 hour. The log has counters and error kinds only: no id, no address.
 
-Usage: call-server.py serve [--port 8094] [--pow-bits 16] [--max-ttl 86400]
+Memory and threads (osyr-call.service has MemoryMax and TasksMax): blobs held in RAM are counted (MAX_BYTES for the
+whole service, ROOM_BYTES sent per room, ring bytes per box are bounded by MAX_RINGS_PENDING); a room or a send
+that would pass a cap is refused with 429 before the process gets near MemoryMax. Long polls are capped per visitor
+(MAX_WAITS_PER_BUCKET), per room side and box (one), and in all (MAX_WAITS, far above what a few hundred
+attacking visitors can hold, so their own buckets fill up long before a real call is refused).
+
+Usage: call-server.py serve [--port 8094] [--pow-bits 16] [--max-ttl 3600]
 """
 import argparse
 import base64
@@ -52,17 +64,22 @@ PREFIXES = ("/call/api/v1", "/api/v1", "/v1")
 MAX_BODY = 16 * 1024
 MAX_BLOB = 8192                    # characters of base64
 WAIT_S = 25                        # long poll (Cloudflare cuts at 100 s)
-MIN_TTL, MAX_TTL = 60, 86400
+MIN_TTL, MAX_TTL = 60, 3600            # D4a: an unanswered link lives 1 hour at most
 JOINED_MAX = 4 * 3600
 FORGET_AFTER_END = 10
 SENDS_PER_SIDE = 64
 MAX_ROOMS, MAX_BOXES = 10000, 10000
-MAX_WAITS, MAX_WAITS_PER_IP = 500, 20
+MAX_WAITS, MAX_WAITS_PER_BUCKET = 3000, 8   # 8 x a few hundred attacking buckets stays far below 3000
+ROOM_BYTES = 64 * 1024             # blob characters sent into one room, both sides, over its whole life
+MAX_BYTES = 96 * 1024 * 1024       # bytes of messages held in RAM by the whole service (rooms + rings)
+MSG_COST = 256                     # what one held message costs beyond its blob (Python objects), counted too
+MAX_MARKS = 100000                 # used-link marks (16 bytes each)
+CHALLENGE_TTL = 120
 MAX_RINGS_PENDING = 16
 RING_TTL, BOX_TTL = 3600, 7 * 86400
 POW_BITS = 16
 POW_PREFIX = b"osyr-call pow v1"
-# (events, seconds) per visitor (an IPv4 address or an IPv6 /64)
+# (events, seconds) per visitor (an IPv4 address or an IPv6 /48)
 LIM_ROOMS = (20, 3600)
 LIM_BOXES = (5, 3600)
 LIM_RINGS = (60, 3600)
@@ -74,7 +91,8 @@ B64_RE = re.compile(r"[A-Za-z0-9+/_=-]{1,%d}" % MAX_BLOB)
 
 
 def bucket(address):
-    """What counts as one visitor: an IPv4 address, or an IPv6 /64."""
+    """What counts as one visitor: an IPv4 address, or an IPv6 /48 (a home or a small site often gets a whole /48,
+    so a /64 bucket would give one attacker 65536 buckets)."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
@@ -82,16 +100,20 @@ def bucket(address):
     if ip.version == 6 and ip.ipv4_mapped:
         return str(ip.ipv4_mapped)
     if ip.version == 6:
-        return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address) + "/64"
+        return str(ipaddress.ip_network(f"{ip}/48", strict=False).network_address) + "/48"
     return address
 
 
-def pow_ok(ident, nonce, bits):
+CHALLENGE_RE = re.compile(r"[0-9a-f]{1,16}\.[0-9a-f]{32}\.[0-9a-f]{32}")
+
+
+def pow_ok(ident, nonce, bits, challenge=""):
     if bits <= 0:
         return True
     if not isinstance(nonce, str) or not POW_RE.fullmatch(nonce):
         return False
-    h = int.from_bytes(hashlib.sha256(POW_PREFIX + ident.encode() + nonce.encode()).digest(), "big")
+    h = int.from_bytes(hashlib.sha256(POW_PREFIX + challenge.encode() + ident.encode() + nonce.encode()).digest(),
+                       "big")
     return h >> (256 - bits) == 0
 
 
@@ -118,6 +140,8 @@ class Room:
         self.cap = {"a": secrets.token_hex(16), "b": None}
         self.q = {"a": [], "b": []}        # messages SENT by that side
         self.n = {"a": 0, "b": 0}
+        self.sent_bytes = 0                # blob characters ever sent into this room
+        self.waiter = {"a": None, "b": None}   # the one long poll per side (a token)
         self.cond = cond
 
 
@@ -126,6 +150,7 @@ class Box:
         self.box_hash, self.expires = box_hash, now + BOX_TTL
         self.rings = []                    # (n, blob, expires)
         self.n = 0
+        self.waiter = None
         self.cond = cond
 
 
@@ -139,6 +164,9 @@ class App:
         self.hits = collections.defaultdict(lambda: collections.defaultdict(collections.deque))
         self.waits = 0
         self.waits_ip = collections.Counter()
+        self.bytes = 0                          # blob characters held in rooms and boxes
+        self.marks = collections.OrderedDict()  # hash of a used room id -> when the mark goes
+        self.pow_key = secrets.token_bytes(32)  # challenges die with the process
         self.stats = collections.Counter()      # counters for the log: kinds only, never ids
 
     # -- limits (call with the lock held) ----------------------------------------------------
@@ -160,6 +188,43 @@ class App:
     def wrong_blocked(self, who):
         return self.limited(who, "wrong", LIM_WRONG, add=False)
 
+    # -- memory: blob bytes held (lock held) ---------------------------------------------------
+    def set_queue(self, r, side, msgs):
+        self.bytes -= sum(len(m[2]) + MSG_COST for m in r.q[side]) - sum(len(m[2]) + MSG_COST for m in msgs)
+        r.q[side] = msgs
+
+    def set_rings(self, b, rings):
+        self.bytes -= sum(len(x[1]) + MSG_COST for x in b.rings) - sum(len(x[1]) + MSG_COST for x in rings)
+        b.rings = rings
+
+    @staticmethod
+    def mark_of(room):
+        return hashlib.sha256(b"osyr-call used " + room.encode()).digest()[:16]
+
+    def marked(self, room):
+        m = self.marks.get(self.mark_of(room))
+        return m is not None and m > self.clock()
+
+    # -- proof of work ---------------------------------------------------------------------------
+    def challenge(self):
+        exp = "%x" % int(self.clock() + CHALLENGE_TTL)
+        rnd = secrets.token_hex(16)
+        mac = hmac.new(self.pow_key, f"{exp}.{rnd}".encode(), hashlib.sha256).hexdigest()[:32]
+        return f"{exp}.{rnd}.{mac}"
+
+    def challenge_ok(self, c):
+        if not (isinstance(c, str) and CHALLENGE_RE.fullmatch(c)):
+            return False
+        exp, rnd, mac = c.split(".")
+        want = hmac.new(self.pow_key, f"{exp}.{rnd}".encode(), hashlib.sha256).hexdigest()[:32]
+        return hmac.compare_digest(want, mac) and int(exp, 16) > self.clock()
+
+    def proof_ok(self, ident, d):
+        if self.pow_bits <= 0:
+            return True
+        c = d.get("challenge")
+        return self.challenge_ok(c) and pow_ok(ident, d.get("pow"), self.pow_bits, c)
+
     # -- upkeep ------------------------------------------------------------------------------
     def purge(self):
         now = self.clock()
@@ -168,15 +233,24 @@ class App:
                 dead = (r.ended_at is not None and now >= r.ended_at + FORGET_AFTER_END) or \
                        (r.ended_at is None and now >= r.expires)
                 if dead:
+                    self.set_queue(r, "a", [])
+                    self.set_queue(r, "b", [])
                     del self.rooms[k]
                     self.stats["rooms_forgotten"] += 1
+                    if r.joined or r.ended_at is not None:      # this link is spent: it cannot open a room again
+                        self.marks[self.mark_of(k)] = now + self.max_ttl
+                        while len(self.marks) > MAX_MARKS:
+                            self.marks.popitem(last=False)
                     r.cond.notify_all()      # the condition shares self.lock, held here
             for k, b in list(self.boxes.items()):
                 if now >= b.expires:
+                    self.set_rings(b, [])
                     del self.boxes[k]
                     b.cond.notify_all()
                 else:
-                    b.rings = [x for x in b.rings if x[2] > now]
+                    self.set_rings(b, [x for x in b.rings if x[2] > now])
+            while self.marks and next(iter(self.marks.values())) <= now:
+                self.marks.popitem(last=False)
             for kind in list(self.hits):
                 per = self.hits[kind]
                 horizon = 3600
@@ -189,13 +263,14 @@ class App:
 
     def counts(self):
         with self.lock:
-            return {"rooms": len(self.rooms), "boxes": len(self.boxes), "waits": self.waits}
+            return {"rooms": len(self.rooms), "boxes": len(self.boxes), "waits": self.waits, "bytes": self.bytes,
+                    "marks": len(self.marks)}
 
     # -- ops ---------------------------------------------------------------------------------
     def handle(self, who, d):
         """Returns (http status, answer dict). `d` is a decoded JSON object."""
         op = d.get("op")
-        fn = {"room.create": self.room_create, "room.join": self.room_join, "room.send": self.room_send,
+        fn = {"pow.challenge": self.pow_challenge, "room.create": self.room_create, "room.join": self.room_join, "room.send": self.room_send,
               "room.recv": self.room_recv, "room.end": self.room_end, "box.open": self.box_open,
               "box.ring": self.box_ring, "box.wait": self.box_wait}.get(op) if isinstance(op, str) else None
         if fn is None:
@@ -212,6 +287,9 @@ class App:
     def bad(why):
         return 400, {"error": why}
 
+    def pow_challenge(self, who, d):
+        return 200, {"r": "ok", "challenge": self.challenge(), "bits": max(0, self.pow_bits)}
+
     def room_create(self, who, d):
         room, jh, ttl = d.get("room"), d.get("join_hash"), d.get("ttl")
         if not (isinstance(room, str) and HEX32.fullmatch(room)):
@@ -220,16 +298,16 @@ class App:
             return self.bad("join_hash")
         if not good_int(ttl, MIN_TTL, self.max_ttl):
             return self.bad("ttl")
-        if not pow_ok(room, d.get("pow"), self.pow_bits):
+        if not self.proof_ok(room, d):
             self.stats["bad_pow"] += 1
             return self.bad("pow")
         with self.lock:
             if self.limited(who, "rooms", LIM_ROOMS, add=False):
                 self.stats["limit_rooms"] += 1
                 return 429, {"r": "limit"}
-            if room in self.rooms:
+            if room in self.rooms or self.marked(room):
                 return 200, {"r": "exists"}
-            if len(self.rooms) >= MAX_ROOMS:
+            if len(self.rooms) >= MAX_ROOMS or self.bytes >= MAX_BYTES - ROOM_BYTES:
                 self.stats["limit_full"] += 1
                 return 429, {"r": "limit"}
             self.limited(who, "rooms", LIM_ROOMS)
@@ -308,10 +386,16 @@ class App:
             if sr is None or sr[0].ended_at is not None:
                 return 200, {"r": "gone"}
             r, side = sr
-            if r.n[side] >= SENDS_PER_SIDE:
+            size = len(d["blob"])
+            if r.n[side] >= SENDS_PER_SIDE or r.sent_bytes + size > ROOM_BYTES:
                 self.stats["limit_messages"] += 1
                 return 429, {"r": "limit"}
+            if self.bytes + size + MSG_COST > MAX_BYTES:
+                self.stats["limit_bytes"] += 1
+                return 429, {"r": "limit"}
             r.n[side] += 1
+            r.sent_bytes += size
+            self.bytes += size + MSG_COST
             r.q[side].append((r.n[side], d["seq"], d["blob"]))
             r.cond.notify_all()
             return 200, {"r": "ok", "n": r.n[side]}
@@ -327,9 +411,15 @@ class App:
         with self.lock:
             if self.wrong_blocked(who):
                 return 429, {"r": "limit"}
-            if self.waits >= MAX_WAITS or self.waits_ip[who] >= MAX_WAITS_PER_IP:
+            sr = self.side_room(who, d)
+            if sr is None:
+                return 200, {"r": "gone"}
+            if self.waits >= MAX_WAITS or self.waits_ip[who] >= MAX_WAITS_PER_BUCKET:
                 self.stats["limit_waits"] += 1
                 return 429, {"r": "limit"}
+            me = object()
+            sr[0].waiter[sr[1]] = me       # one wait per room side: an older one answers now
+            sr[0].cond.notify_all()
             self.waits += 1
             self.waits_ip[who] += 1
             try:
@@ -339,13 +429,18 @@ class App:
                         return 200, {"r": "gone"}
                     r, side = sr
                     other = "b" if side == "a" else "a"
-                    r.q[other] = [m for m in r.q[other] if m[0] > after]    # what was read is dropped
+                    self.set_queue(r, other, [m for m in r.q[other] if m[0] > after])   # what was read is dropped
                     left = deadline - time.monotonic()
+                    if r.waiter[side] is not me:      # a newer wait took over: this answer goes nowhere useful
+                        return 200, {"r": "ok", "msgs": [], "joined": r.joined, "ended": r.ended_at is not None}
                     if r.q[other] or r.ended_at is not None or left <= 0:
                         msgs = [{"n": n, "seq": s, "blob": b} for n, s, b in r.q[other]]
                         return 200, {"r": "ok", "msgs": msgs, "joined": r.joined, "ended": r.ended_at is not None}
                     r.cond.wait(min(left, 1.0))
             finally:
+                r0 = self.rooms.get(d["room"])
+                if r0 is not None and r0.waiter.get(d["side"]) is me:
+                    r0.waiter[d["side"]] = None
                 self.waits -= 1
                 self.waits_ip[who] -= 1
                 if self.waits_ip[who] <= 0:
@@ -367,7 +462,8 @@ class App:
                 return 200, {"r": "gone"}
             if r.ended_at is None:
                 r.ended_at = self.clock()
-                r.q = {"a": [], "b": []}
+                self.set_queue(r, "a", [])
+                self.set_queue(r, "b", [])
                 r.cond.notify_all()
             return 200, {"r": "ok"}
 
@@ -378,7 +474,7 @@ class App:
             return self.bad("box")
         if not (isinstance(bh, str) and HEX64.fullmatch(bh)):
             return self.bad("box_hash")
-        if not pow_ok(box, d.get("pow"), self.pow_bits):
+        if not self.proof_ok(box, d):
             self.stats["bad_pow"] += 1
             return self.bad("pow")
         with self.lock:
@@ -410,11 +506,15 @@ class App:
             if b is None:
                 return 200, {"r": "gone"}
             now = self.clock()
-            b.rings = [x for x in b.rings if x[2] > now]
+            self.set_rings(b, [x for x in b.rings if x[2] > now])
             if len(b.rings) >= MAX_RINGS_PENDING:
                 self.stats["limit_box_full"] += 1
                 return 429, {"r": "limit"}
+            if self.bytes + len(d["blob"]) + MSG_COST > MAX_BYTES:
+                self.stats["limit_bytes"] += 1
+                return 429, {"r": "limit"}
             b.n += 1
+            self.bytes += len(d["blob"]) + MSG_COST
             b.rings.append((b.n, d["blob"], now + RING_TTL))
             b.cond.notify_all()
             return 200, {"r": "ok"}
@@ -432,9 +532,19 @@ class App:
         with self.lock:
             if self.wrong_blocked(who):
                 return 429, {"r": "limit"}
-            if self.waits >= MAX_WAITS or self.waits_ip[who] >= MAX_WAITS_PER_IP:
+            key_hash = hashlib.sha256(binascii.unhexlify(key)).hexdigest()
+            b = self.boxes.get(box)
+            if b is None:
+                return 200, {"r": "gone"}
+            if not hmac.compare_digest(key_hash, b.box_hash):
+                self.count_wrong(who)
+                return 200, {"r": "gone"}
+            if self.waits >= MAX_WAITS or self.waits_ip[who] >= MAX_WAITS_PER_BUCKET:
                 self.stats["limit_waits"] += 1
                 return 429, {"r": "limit"}
+            me = object()
+            b.waiter = me                  # one wait per box: an older one answers now
+            b.cond.notify_all()
             self.waits += 1
             self.waits_ip[who] += 1
             try:
@@ -442,17 +552,21 @@ class App:
                     b = self.boxes.get(box)
                     if b is None:
                         return 200, {"r": "gone"}
-                    if not hmac.compare_digest(hashlib.sha256(binascii.unhexlify(key)).hexdigest(), b.box_hash):
-                        self.count_wrong(who)
+                    if not hmac.compare_digest(key_hash, b.box_hash):
                         return 200, {"r": "gone"}
                     now = self.clock()
                     b.expires = now + BOX_TTL
-                    b.rings = [x for x in b.rings if x[0] > after and x[2] > now]
+                    self.set_rings(b, [x for x in b.rings if x[0] > after and x[2] > now])
                     left = deadline - time.monotonic()
+                    if b.waiter is not me:
+                        return 200, {"r": "ok", "rings": []}
                     if b.rings or left <= 0:
                         return 200, {"r": "ok", "rings": [{"n": n, "blob": bl} for n, bl, _ in b.rings]}
                     b.cond.wait(min(left, 1.0))
             finally:
+                b0 = self.boxes.get(box)
+                if b0 is not None and b0.waiter is me:
+                    b0.waiter = None
                 self.waits -= 1
                 self.waits_ip[who] -= 1
                 if self.waits_ip[who] <= 0:
@@ -542,6 +656,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(app, port=0, host="127.0.0.1"):
+    threading.stack_size(512 * 1024)       # one thread per request; long polls hold theirs (TasksMax in the unit)
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True
     srv.app = app
@@ -567,9 +682,9 @@ def main(argv=None):
     s = sub.add_parser("serve", help="run the server on 127.0.0.1")
     s.add_argument("--port", type=int, default=8094)
     s.add_argument("--pow-bits", type=int, default=POW_BITS)
-    s.add_argument("--max-ttl", type=int, default=MAX_TTL)
+    s.add_argument("--max-ttl", type=int, default=MAX_TTL, help="at most %d" % MAX_TTL)
     args = p.parse_args(argv)
-    app = App(pow_bits=args.pow_bits, max_ttl=args.max_ttl)
+    app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL))
     srv = make_server(app, args.port)
     threading.Thread(target=upkeep_loop, args=(app,), daemon=True).start()
     print(f"call-server on 127.0.0.1:{srv.server_address[1]}, RAM only", flush=True)
