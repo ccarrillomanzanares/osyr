@@ -240,7 +240,7 @@ The calendar of 12 Nov (next section, kept as history) put the pilot in April 20
 
 | When | What | Share of the budget |
 | --- | --- | --- |
-| 10–12 Dec 2026 | Pilot 2: its gate | about 1 % |
+| 10–12 Dec 2026 | Pilot 2: its gate. **Failed and stopped on 10 Dec** (held-out tasks 62 % against the base's 67 %: the fine-tuned model learned `crontab -e`; TRAINING-LOG). Next attempt at about 80 families, teacher data filtered for interactive commands | about 1 % |
 | 12–20 Dec | **If it passes:** the fine-tuned 4B in an image, on the owner's laptop; the minimal runs still missing from the pilot (fine-tuning the 35B, on-policy distillation, RL: stage 2, step 6). **If it fails:** up to three more attempts, each changing what the data shows; after three, stop and decide with the owner | 1 to 3 % |
 | 21–28 Dec | Real use with the pilot's model, one week (below); every failure becomes a family | 0 |
 | January 2027 (3 to 4 weeks) | First round: the teacher fine-tuned, three to five times the pilot's data, distillation, RL. Image with the model; 16 GB becomes the public minimum | 8 to 15 % (was 50 %) |

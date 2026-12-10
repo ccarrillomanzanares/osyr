@@ -1300,3 +1300,22 @@ Real failures with the remote 35B, each now a family (es and en; fr, ca, de, it,
 after some mail and notes turns got "No sé a qué tema te refieres" (`look-light-mid`); "asmejo una foto" got "I have no
 camera access" in English (`camera-photo-garbled`). Not measured yet: the first run's failures are to be read with the
 checks in mind (the language is checked by listing the denials in every language, not by a detector).
+
+## 10 Dec 2026 (night) — pilot 2 ("named" tools, 4B, two A6000): stopped by the owner before the end, worse than the base
+
+Base 4B against the fine-tuned one (`ft-a`, lr 5e-5, chosen on dev: 55 % against `ft-b`'s 54 % and the base's 49 %).
+**Held-out tasks: base 202/300 (67 %), fine-tuned 187/300 (62 %). Held-out wordings: 53 % both** (the fine-tuned one
+at 2,383 of 4,392 conversations when the owner chose to stop it; the base finished). The gate cannot pass, so the
+train instance was terminated at 22:10 (the base one at 18:50); no storage left in the account.
+
+By category (base → fine-tuned): `admin-sched` 19 → **0** of 30, `admin-disk` 4 → 15, `read` 26 → 30, `admin-procs`
+23 → 17, the rest within 3. Level 2 (several steps) 66 → 50 of 150; levels 1 and 3 equal. One family explains most of
+the loss: `daily-script-timer` 19 fewer passes. The fine-tuned model runs `crontab -e` (and `crontab -e -u osyr`),
+which opens an interactive editor and hangs until the turn's time limit; the base piped the line into `crontab -`.
+The teacher data most likely taught that habit.
+
+What changed because of it (the OS adapts to the small model, not the other way): the assistant's commands get
+`EDITOR`/`VISUAL`/`GIT_EDITOR`/`SYSTEMD_EDITOR` pointing to `/usr/lib/osyr/no-editor` and `PAGER=cat`; the shell guard
+stops `crontab -e`, `visudo`, `vi`/`vim`/`nano`, `systemctl edit`, `git commit` without `-m` and similar with the
+non-interactive way (v0.53.0); `osyr schedule` gives a back-end for "run this every day at HH:MM" (v0.54.0); family
+`schedule-no-editor`. Train again at about 80 families, with the teacher's data filtered for interactive commands.
