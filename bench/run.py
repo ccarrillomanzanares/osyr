@@ -19,6 +19,8 @@ writes the trajectories, the verdicts and the report.
     --split-file F   the families' split from F (bench/split-pilot2.json, docs/TRAINING-PILOT2.md) instead of
                      their files: wordings families can then be train, dev or heldout. A family F does not
                      name keeps its own
+    --split-file-only  with --split-file: leave out every family the file does not name (pilot 3 measures and
+                     trains pilot 2's split as drawn; families written since are in neither)
     --variants N     variants per family (default 10: the benchmark's own)
     --runs N         times every variant is run (default 3)
     --temperature T  the sampling temperature (default 0); each run has its own seed (run + 1)
@@ -193,6 +195,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--split", default="all", choices=("train", "heldout", "dev", "all"))
     ap.add_argument("--split-file")
+    ap.add_argument("--split-file-only", action="store_true")
     ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
     # (variants 0-9 are the benchmark's; training data is drawn from 10 on: --first 10)
     ap.add_argument("--first", type=int, default=0)
@@ -231,6 +234,8 @@ def main():
         except ImportError:
             load_split = lambda p: json.load(open(p))
         given = load_split(opts.split_file)["families"]
+        if opts.split_file_only:
+            fams = [f for f in fams if f["id"] in given]
         for f in fams:
             f["split"] = given.get(f["id"], f["split"])
     fams = [f for f in fams

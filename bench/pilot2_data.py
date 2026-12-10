@@ -9,7 +9,8 @@ does well is not forgotten). Both were sampled best-of-k (bench/run.py --tempera
 Every conversation is checked again against the split (bench/split-pilot2.json and its extra file): one from a family
 that is not a training family stops everything. Then:
 
-- dropped: the same call (name and arguments) twice in a row, more than --max-calls calls, or an empty final answer
+- dropped: with --no-interactive (pilot 3), a program that waits for a keyboard (bench/pilot3_filter.py); the
+  same call (name and arguments) twice in a row, more than --max-calls calls, or an empty final answer
   (the first pilot's student copied the teacher's looking around without knowing when it was enough);
 - one conversation per variant and source (the one with the fewest calls), the same conversation only once;
 - at most --cap-task conversations per bench/tasks family and --cap-wording per wordings family, per source;
@@ -54,7 +55,12 @@ def calls(conv):
             for m in conv["messages"] if m.get("role") == "assistant" for c in m.get("tool_calls") or []]
 
 
-def why_dropped(conv, max_calls):
+def why_dropped(conv, max_calls, no_interactive=False):
+    if no_interactive:   # (pilot 3: bench/pilot3_filter.py)
+        from pilot3_filter import interactive
+        r = interactive(conv)
+        if r:
+            return "interactive"
     cs = calls(conv)
     if any(a == b for a, b in zip(cs, cs[1:])):
         return "repeated call"
@@ -101,6 +107,8 @@ def main():
     ap.add_argument("--min-gain", type=int, default=600)
     ap.add_argument("--min-gain-kinds", type=int, default=40)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--no-interactive", action="store_true",
+                    help="drop conversations with a keyboard-bound command or result (bench/pilot3_filter.py)")
     o = ap.parse_args()
     split = load_split(o.split_file)
     fam_split, kinds = split["families"], split["kinds"]
@@ -122,7 +130,7 @@ def main():
                 print(f"REFUSED: {path} has {c['id']} of family {c['family']}, which is "
                       f"{fam_split.get(c['family'], 'not in the split')}: nothing written")
                 return 1
-            why = why_dropped(c, o.max_calls)
+            why = why_dropped(c, o.max_calls, o.no_interactive)
             if why:
                 dropped[(source, why)] += 1
                 continue
