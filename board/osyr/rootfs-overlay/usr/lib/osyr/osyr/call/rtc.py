@@ -34,9 +34,8 @@ from osyr.call import callcrypto as cc
 
 HELPER = "/usr/bin/osyr-call-rtc"
 ICE_DEFAULT = ["stun:stun.cloudflare.com:3478"]
-CAPS = "codec=opus;transform=helper"
+CAPS = "codec=opus"                 # the codec only: nothing in the clear tells OSYR from a browser
 TTL = 3600
-POW_BITS = 16
 USER_AGENT = "osyr-call/1"          # Cloudflare refuses urllib's own (error 1010), as for osyr-sync
 
 
@@ -46,9 +45,12 @@ class CallEnded(Exception):
         self.why = why
 
 
-def proof_of_work(room_hex, bits=POW_BITS):
-    """The nonce the server asks for room.create (D3a): SHA-256("osyr-call pow v1" + room + nonce)."""
-    pre = b"osyr-call pow v1" + room_hex.encode()
+def proof_of_work(challenge, room_hex, bits):
+    """The nonce for room.create (D3a): SHA-256("osyr-call pow v1" + challenge + room + nonce) starting with
+    `bits` zero bits; the challenge comes from pow.challenge (it cannot be computed ahead)."""
+    if bits <= 0:
+        return "0"
+    pre = b"osyr-call pow v1" + challenge.encode() + room_hex.encode()
     i = 0
     while True:
         nonce = format(i, "x")
@@ -105,11 +107,11 @@ class RtcHelper:
 class Peer:
     """One side of a private call through the call server (P2's API), media through RtcHelper."""
 
-    def __init__(self, side, secret, api_url, helper, ice=None, pow_bits=POW_BITS, ttl=TTL, timeout=30):
+    def __init__(self, side, secret, api_url, helper, ice=None, ttl=TTL, timeout=30):
         assert side in ("a", "b")
         self.side, self.api_url, self.helper = side, api_url, helper
         self.ice = ICE_DEFAULT if ice is None else list(ice)
-        self.pow_bits, self.ttl, self.timeout = pow_bits, ttl, timeout
+        self.ttl, self.timeout = ttl, timeout
         self.link = cc.derive_link(secret)
         self.room = self.link["room"].hex()
         self.hs = cc.Caller(secret, CAPS) if side == "a" else cc.Guest(secret, CAPS)
@@ -172,8 +174,12 @@ class Peer:
 
     def _open_room(self):
         if self.side == "a":
+            c = self.api("pow.challenge")
+            if c.get("r") != "ok" or not isinstance(c.get("challenge"), str) or not isinstance(c.get("bits"), int) \
+                    or not 0 <= c["bits"] <= 24:
+                raise CallEnded("network")
             r = self.api("room.create", room=self.room, join_hash=hashlib.sha256(self.link["join"]).hexdigest(),
-                         ttl=self.ttl, pow=proof_of_work(self.room, self.pow_bits) if self.pow_bits else "0")
+                         ttl=self.ttl, challenge=c["challenge"], pow=proof_of_work(c["challenge"], self.room, c["bits"]))
         else:
             r = self.api("room.join", room=self.room, join=self.link["join"].hex())
         if r.get("r") != "ok":

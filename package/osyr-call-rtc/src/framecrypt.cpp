@@ -127,6 +127,28 @@ Bytes ratchet_key(const Bytes &key) {
     return out;
 }
 
+bool pad_frame(const uint8_t *frame, size_t n, Bytes &out) {
+    if (n > 65535) return false;
+    size_t size = (n + 2 + FRAME_PAD - 1) / FRAME_PAD * FRAME_PAD;
+    out.assign(size, 0);
+    out[0] = (uint8_t)(n >> 8);
+    out[1] = (uint8_t)n;
+    if (n) std::memcpy(out.data() + 2, frame, n);
+    return true;
+}
+
+bool unpad_frame(const Bytes &p, Bytes &out) {
+    out.clear();
+    if (p.size() < FRAME_PAD || p.size() % FRAME_PAD) return false;
+    size_t n = (size_t)p[0] << 8 | p[1];
+    if (n + 2 > p.size() || (n + 2 + FRAME_PAD - 1) / FRAME_PAD * FRAME_PAD != p.size()) return false;
+    uint8_t z = 0;
+    for (size_t i = n + 2; i < p.size(); i++) z |= p[i];
+    if (z) return false;
+    out.assign(p.begin() + 2, p.begin() + 2 + (long)n);
+    return true;
+}
+
 static void frame_nonce(const Bytes &salt, uint64_t ctr, uint8_t iv[12]) {
     std::memcpy(iv, salt.data(), 12);
     for (int i = 0; i < 8; i++) iv[4 + i] ^= (uint8_t)(ctr >> (8 * (7 - i)));
@@ -158,8 +180,12 @@ bool FrameSealer::seal(const uint8_t *frame, size_t n, Bytes &out) {
     Bytes header = frame_header(e, ctr);
     uint8_t iv[12];
     frame_nonce(salt_, ctr, iv);
+    Bytes padded;
+    if (!pad_frame(frame, n, padded)) return false;
     out = header;
-    if (!gcm_->seal(iv, header, frame, n, out)) { out.clear(); return false; }
+    bool ok = gcm_->seal(iv, header, padded.data(), padded.size(), out);
+    wipe(padded);
+    if (!ok) { out.clear(); return false; }
     return true;
 }
 
@@ -195,8 +221,11 @@ bool FrameOpener::open(const uint8_t *buf, size_t n, Bytes &out) {
 
     uint8_t iv[12];
     frame_nonce(salt_, ctr, iv);
-    bool ok = gcm->open(iv, buf, hl, buf + hl, n - hl, out);
+    Bytes padded;
+    bool ok = gcm->open(iv, buf, hl, buf + hl, n - hl, padded) && unpad_frame(padded, out);
+    wipe(padded);
     if (!ok) {
+        out.clear();
         if (pending.gcm) { delete pending.gcm; wipe(pending.raw); }
         dropped.bad++;
         return false;

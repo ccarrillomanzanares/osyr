@@ -27,7 +27,6 @@ def main():
     p.add_argument("--tone", type=float, default=0)
     p.add_argument("--out", default="")
     p.add_argument("--seconds", type=float, default=0)
-    p.add_argument("--pow-bits", type=int, default=rtc.POW_BITS)
     p.add_argument("--break-key", action="store_true")
     p.add_argument("--helper-log", default="")
     a = p.parse_args()
@@ -44,7 +43,7 @@ def main():
             keys = {"send": keys["send"], "recv": {"key": bytes(32), "salt": keys["recv"]["salt"]}}
             real(keys)
         helper.give_keys = broken
-    peer = rtc.Peer(a.side, cc.from_b64url(a.secret, 32), a.api, helper, ice=[], pow_bits=a.pow_bits)
+    peer = rtc.Peer(a.side, cc.from_b64url(a.secret, 32), a.api, helper, ice=[])
     out_lock = threading.Lock()
 
     def say(kind, data):

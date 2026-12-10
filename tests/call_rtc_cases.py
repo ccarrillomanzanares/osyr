@@ -71,13 +71,21 @@ def call_server():
 def peer(side, secret, port, tone, out, seconds=0, extra=()):
     args = [sys.executable, os.path.join(ROOT, "tests/call_rtc_peer.py"), "--side", side, "--secret", secret,
             "--api", f"http://127.0.0.1:{port}/call/api/v1", "--helper", HELPER, "--tone", str(tone),
-            "--out", out, "--pow-bits", "0"] + (["--seconds", str(seconds)] if seconds else []) + list(extra)
+            "--out", out] + (["--seconds", str(seconds)] if seconds else []) + list(extra)
     return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+
+def wait_room(p):
+    """The caller's first line is its room event: start the guest only then (no race with room.create)."""
+    first = p.stdout.readline()
+    p.first = first
+    return '"room"' in first
 
 
 def events(p, timeout=60):
     try:
         out, _ = p.communicate(timeout=timeout)
+        out = getattr(p, "first", "") + out
     except subprocess.TimeoutExpired:
         p.kill()
         out, _ = p.communicate()
@@ -124,7 +132,7 @@ def main():
         s = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
         oa, ob = os.path.join(tmp, "a.s16"), os.path.join(tmp, "b.s16")
         A = peer("a", s, port, 440, oa, seconds=5)
-        time.sleep(0.5)
+        ok(wait_room(A), "caller's room made")
         B = peer("b", s, port, 660, ob)
         ea, la = events(A)
         eb, lb = events(B)
@@ -135,6 +143,8 @@ def main():
         print(f"  b: sent {sb.get('sent')} opened {sb.get('opened')} dropped {sb.get('dropped')} playout {sb.get('playout')}")
         ok(sa.get("opened", 0) > 150 and sb.get("opened", 0) > 150 and sa.get("dropped") == 0 and sb.get("dropped") == 0,
            "frames sealed and opened both ways, none dropped")
+        ok(sa.get("sealed_body") == [144, 144] and sb.get("sealed_body") == [144, 144],
+           f"every sealed frame the same size after its header (CBR + padding): {sa.get('sealed_body')}")
         pa = (sa.get("playout") or {})
         ok(pa.get("late", 99) <= 3 and pa.get("trimmed", 99) <= 3, "playout on a quiet link: few late or trimmed frames")
         p440a, rmsa = tone_power(oa, 440)
@@ -149,7 +159,7 @@ def main():
         s = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
         oa, ob = os.path.join(tmp, "a2.s16"), os.path.join(tmp, "b2.s16")
         A = peer("a", s, port, 440, oa, seconds=3)
-        time.sleep(0.5)
+        ok(wait_room(A), "caller's room made")
         B = peer("b", s, port, 660, ob, extra=["--break-key"])
         ea, la = events(A)
         eb, lb = events(B)

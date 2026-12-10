@@ -2344,8 +2344,8 @@ ccmai.org (owner's decision), the Android hand-off.
 
 Milestone 2's first piece (`docs/CALLS-PLAN.md` 7.3). New packages `libdatachannel` (v0.23.2, git with its
 submodules, hash pinned) and `osyr-call-rtc` (C++, source in `package/osyr-call-rtc/src`), both in the defconfig.
-The helper does WebRTC voice, Opus, the AES-256-GCM frame sealing of the page (same bytes, checked against
-`tests/call_vectors.json`) and a playout buffer; microphone and loudspeaker through pipewire-pulse
+The helper does WebRTC voice, Opus (CBR), the padded AES-256-GCM frame sealing of the page (same bytes, checked
+against `tests/call_vectors.json` after the review's fixes) and a playout buffer; microphone and loudspeaker through pipewire-pulse
 (`--mic osyr-call-source --speaker osyr-call-sink` for the echo canceller). The handshake, the check code and the
 sealed signalling stay in Python (`osyr/call/rtc.py` on `callcrypto.py`): the helper gets only the two media keys,
 on its stdin. Same guard as the page: silence until frames really seal and arrive, stop after 3 s otherwise.

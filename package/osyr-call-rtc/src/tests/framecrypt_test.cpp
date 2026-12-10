@@ -43,6 +43,23 @@ int main(int argc, char **argv) {
     }
     { uint64_t k, c; size_t l; Bytes bad = {0x0f}; ok(!parse_frame_header(bad.data(), 1, k, c, l), "truncated header refused"); }
 
+    // padding (plan 7.3): every frame a multiple of 128 inside the AEAD, only the canonical form opens
+    ok(v["pad"].get<size_t>() == FRAME_PAD, "FRAME_PAD = 128");
+    for (auto &pd : v["pads"]) {
+        size_t len = pd["len"], want = pd["padded"];
+        Bytes f(len, 0x5a), p, back;
+        ok(pad_frame(f.data(), len, p) && p.size() == want && unpad_frame(p, back) && back == f, "pad " + std::to_string(len) + " -> " + std::to_string(want));
+    }
+    {
+        Bytes f(80, 1), p, back;
+        pad_frame(f.data(), f.size(), p);
+        Bytes q = p; q[127] = 1; ok(!unpad_frame(q, back), "non-zero padding refused");
+        q = p; q[0] = 1; ok(!unpad_frame(q, back), "length past the end refused");
+        q = p; q.resize(256, 0); ok(!unpad_frame(q, back), "more padding than needed refused");
+        q = p; q.resize(100); ok(!unpad_frame(q, back), "not a multiple of 128 refused");
+        Bytes big(65536, 0); ok(!pad_frame(big.data(), big.size(), q), "frame over 65535 refused");
+    }
+
     // ratchet
     Bytes k = key;
     for (size_t e = 0; e < v["ratchet"].size(); e++) {
@@ -64,7 +81,7 @@ int main(int argc, char **argv) {
         uint64_t ctr = fr["ctr"];
         Bytes buf = hx(fr["frame"]), out;
         bool r = o.open(buf.data(), buf.size(), out);
-        if (ctr < 2 * FRAME_RATCHET) ok(r && tohex(out) == fr["pt"].get<std::string>(), "open ctr " + std::to_string(ctr));
+        if (ctr < 2 * FRAME_RATCHET) ok(r && tohex(out) == fr["pt"].get<std::string>() && buf.size() % FRAME_PAD == (frame_header(ctr / FRAME_RATCHET, ctr).size() + 16) % FRAME_PAD, "open ctr " + std::to_string(ctr));
         else ok(!r, "too far ahead refused, ctr " + std::to_string(ctr));
     }
     ok(o.dropped.epoch >= 1, "epoch drops counted");

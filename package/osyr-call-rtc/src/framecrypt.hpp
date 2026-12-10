@@ -3,7 +3,9 @@
 // The same bytes as FrameSealer / FrameOpener in usr/share/osyr/call/callcrypto.js (whose header is the
 // byte-exact definition) and osyr/call/callcrypto.py; checked against tests/call_vectors.json:
 //
-//   frame  = header || AES-256-GCM(key_e, nonce = salt XOR u96(ctr), aad = header, opus) || tag(16)
+//   frame  = header || AES-256-GCM(key_e, nonce = salt XOR u96(ctr), aad = header, padded) || tag(16)
+//   padded = u16(len opus) || opus || zeros, to the next multiple of FRAME_PAD (128): every voice frame is
+//            the same size on the wire (no VBR size leak); the opener refuses non-canonical padding
 //   header = RFC 9605 section 4.3, shortest form; KID = e = ctr / 2^20; 0 <= ctr < 2^48
 //   key_0  = k_ab or k_ba; key_(e+1) = HKDF-SHA256(ikm = key_e, salt = 32 zero bytes,
 //            info = "osyr-call ratchet v1", 32). The salt stays.
@@ -23,12 +25,15 @@ using Bytes = std::vector<uint8_t>;
 constexpr uint64_t FRAME_RATCHET = 1ULL << 20;
 constexpr uint64_t FRAME_CTR_MAX = 1ULL << 48;
 constexpr uint64_t REPLAY_WINDOW = 128;
+constexpr size_t FRAME_PAD = 128;
 
 Bytes frame_header(uint64_t kid, uint64_t ctr);
 // Any valid RFC 9605 form; false if malformed or ctr >= FRAME_CTR_MAX.
 bool parse_frame_header(const uint8_t *buf, size_t n, uint64_t &kid, uint64_t &ctr, size_t &len);
 Bytes ratchet_key(const Bytes &key);
 void wipe(Bytes &b);
+bool pad_frame(const uint8_t *frame, size_t n, Bytes &out);  // false if n > 65535
+bool unpad_frame(const Bytes &p, Bytes &out);                // false unless canonical
 
 class Gcm;  // an OpenSSL AES-256-GCM context for one key
 

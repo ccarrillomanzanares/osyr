@@ -2,8 +2,8 @@
 //
 // WPE WebKit has no working Encoded Transform, so on the OSYR desktop the voice does not go through the call
 // page: this helper does WebRTC (libdatachannel: ICE, DTLS-SRTP), Opus, the frame sealing of plan 5.4 (OpenSSL
-// AES-256-GCM, the same bytes as callcrypto.js) and a playout buffer. It interoperates with the page in any
-// browser. The handshake, the check code and the sealing of the signalling stay in OSYR's Python
+// AES-256-GCM, padded to 128 bytes inside the AEAD: the same bytes as callcrypto.js) and a playout
+// buffer. It interoperates with the page in any browser. The handshake, the check code and the sealing of the signalling stay in OSYR's Python
 // (osyr/call/callcrypto.py, osyr/call/rtc.py): this program never sees the link secret, and gets only the two
 // media keys, on its standard input.
 //
@@ -116,6 +116,7 @@ struct Call {
     std::atomic<bool> connected{false}, guard_ok{false}, muted{false};
     Clock::time_point connected_at;
     std::atomic<uint64_t> sent{0}, opened{0}, dropped{0}, seal_fail{0}, rtp_in{0};
+    std::atomic<uint64_t> body_min{UINT64_MAX}, body_max{0};  // sealed size after the header (always 144)
 
     std::thread mic_thread, speaker_thread;
 
@@ -184,6 +185,8 @@ struct Call {
         opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
         opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(10));
         opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5));
+        opus_encoder_ctl(enc, OPUS_SET_VBR(0));  // constant bitrate, no DTX (plan 7.3: no size leak)
+        opus_encoder_ctl(enc, OPUS_SET_DTX(0));
         int16_t pcm[BLOCK], zero[BLOCK] = {0};
         uint8_t opus[1500];
         uint32_t ts;
@@ -202,6 +205,13 @@ struct Call {
             try {
                 t->sendFrame(reinterpret_cast<const rtc::byte *>(sealed.data()), sealed.size(), rtc::FrameInfo(ts));
                 sent++;
+                uint64_t kid, ctr;
+                size_t hl;
+                if (parse_frame_header(sealed.data(), sealed.size(), kid, ctr, hl)) {
+                    uint64_t body = sealed.size() - hl;
+                    if (body < body_min) body_min = body;
+                    if (body > body_max) body_max = body;
+                }
             } catch (const std::exception &) { /* closing */ }
             check_guard();
         }
@@ -276,7 +286,7 @@ struct Call {
             } else if (s == rtc::PeerConnection::State::Failed) error("ice_failed");
         });
         if (role == "offer") {
-            setup_track(pc->addTrack(audio_desc("0", "minptime=10;useinbandfec=1")));
+            setup_track(pc->addTrack(audio_desc("0", "minptime=10;useinbandfec=1;cbr=1;usedtx=0")));
             pc->setLocalDescription(rtc::Description::Type::Offer);
         }
         mic_thread = std::thread(&Call::mic_loop, this);
@@ -291,7 +301,7 @@ struct Call {
             std::string type = d.at("type").get<std::string>(), sdp = d.at("sdp").get<std::string>();
             if (role == "answer" && type == "offer" && !remote_set) {
                 rtc::Description remote(sdp, type);
-                std::string mid, fmtp = "minptime=10;useinbandfec=1";
+                std::string mid, fmtp = "minptime=10;useinbandfec=1;cbr=1;usedtx=0";
                 int pt = -1;
                 for (int i = 0; i < remote.mediaCount() && pt < 0; i++) {
                     auto v = remote.media(i);
@@ -370,6 +380,7 @@ struct Call {
             emit({{"ev", "stats"}, {"sent", (uint64_t)sent}, {"opened", (uint64_t)opened}, {"dropped", (uint64_t)dropped},
                   {"drops", {{"bad", d.bad}, {"replay", d.replay}, {"old", d.old}, {"epoch", d.epoch}}},
                   {"seal_fail", (uint64_t)seal_fail}, {"rtp_in", (uint64_t)rtp_in},
+                  {"sealed_body", {sent ? (uint64_t)body_min : 0, (uint64_t)body_max}},
                   {"playout", {{"played", p.played}, {"fec", p.fec}, {"plc", p.plc}, {"late", p.late}, {"trimmed", p.trimmed},
                                {"underruns", p.underruns}, {"target_ms", p.target * 20}, {"depth", p.depth},
                                {"jitter_ms", (int)(p.jitter_ms + 0.5)}}},
