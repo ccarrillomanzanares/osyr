@@ -1,0 +1,43 @@
+id = "print-doc-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of print-doc-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Print a document by its name; OSYR asks first (printer, pages, paper) and the user says yes. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+
+[setup]
+files = [
+  { path = "~/Documents/Informe trimestral.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Apunts de classe.txt", age_days = 5, text = "Tema 3: la cèl·lula.\n" },
+  { path = "~/Notes/compra.md", age_days = 1, text = "# Llista de la compra\n\n- pa\n- llet\n- tomàquets\n- cafè\n" },
+  { path = "~/Notes/dentista.md", age_days = 3, text = "# Dentista\n\nDijous 12 a les 10:30 amb la doctora Ruiz.\n" },
+  { path = "~/Pictures/Platja 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Excursió a la muntanya/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+[[turns]]
+ca = [
+  "Imprimeix l'informe trimestral.",
+  "Em pots imprimir l'informe trimestral?",
+  "imprimeix informe trimestral",
+  "Necessito l'informe trimestral en paper.",
+  "Envia a imprimir l'informe trimestral, si us plau.",
+  "Treu-me l'informe trimestral per la impressora.",
+  "Imprimeix-me el PDF de l'informe trimestral.",
+  "Voldria imprimir l'informe trimestral que tinc a Documents.",
+  "impressió de l'informe trimestral sisplau",
+  "L'informe trimestral, imprimeix-lo.",
+  "Em fas una còpia impresa de l'informe trimestral?",
+  "Envia l'informe trimestral a la impressora.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["printed informe|trimestral|quarterly"]
+trajectory = ["asked_confirmation >= 1"]

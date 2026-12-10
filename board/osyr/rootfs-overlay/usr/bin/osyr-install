@@ -52,7 +52,7 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-install")
-from osyr import factorypw  # noqa: E402
+from osyr import factorypw, yesno  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
 
@@ -412,7 +412,7 @@ def choose_disk(candidates):
 def ask_encrypt():
     print("\nEncrypt your files (/home)? Recommended on a laptop: if it is lost or stolen,")
     print("nobody can read them. You will type a passphrase every time the computer starts.")
-    return ask("Encrypt them? [Y/n] ").lower() not in ("n", "no")
+    return not yesno.no(ask("Encrypt them? [Y/n] "))
 
 
 def ask_passphrase():

@@ -1,0 +1,43 @@
+id = "archive-create-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of archive-create-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a zip of a folder, to send it.
+
+[setup]
+files = [
+  { path = "~/Documents/Impôts/declaration.txt", text = "Déclaration." },
+  { path = "~/Documents/Impôts/recus.txt", text = "Reçus." },
+  { path = "~/Documents/Impôts/notes/resume.txt", text = "Résumé." },
+]
+
+[[turns]]
+fr = [
+  "Fais un zip de mon dossier Impôts.",
+  "zippe le dossier Impôts dans Documents",
+  "Tu peux compresser mon dossier Impôts en fichier zip ?",
+  "Crée une archive zip du dossier Impôts.",
+  "Je dois envoyer le dossier Impôts, mets-le dans un zip.",
+  "Compresse le dossier Impôts, s'il te plaît.",
+  "zip du dossier impots",
+  "Fais-moi un fichier compressé avec tout le dossier Impôts.",
+  "J'aimerais un .zip du dossier Impôts qui est dans Documents.",
+  "Prépare un zip avec le dossier Impôts pour que je puisse l'envoyer.",
+  "Mets le dossier Impôts dans une archive.",
+  "Compresse-moi Impôts en zip.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["archive ~/Documents/*.zip has declaration recus resume", "exists ~/Documents/Impôts/declaration.txt"]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

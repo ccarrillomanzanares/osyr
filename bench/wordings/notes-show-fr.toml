@@ -1,0 +1,39 @@
+id = "notes-show-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of notes-show-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to see a note on the screen.
+
+[setup]
+files = [
+  { path = "~/Notes/liste-de-courses.md", age_days = 1, text = "# Liste de courses\n\n- pain\n- lait\n- tomates\n- café\n" },
+  { path = "~/Notes/rendez-vous-dentiste.md", age_days = 3, text = "# Rendez-vous chez le dentiste\n\nJeudi 12 à 10h30 avec la docteure Ruiz.\n\nApporter la radio.\n" },
+  { path = "~/Notes/idees-de-voyage.md", age_days = 10, text = "# Idées de voyage\n\n- louer des vélos à Amsterdam\n- musée Van Gogh\n- réserver le train pour Utrecht\n" },
+  { path = "~/Notes/voiture.md", age_days = 40, text = "# Voiture\n\nContrôle technique avant le 30 mars.\n\nPlaque 4821 KLM.\n\nPression des pneus : 2,4.\n" },
+]
+
+[[turns]]
+fr = [
+  "Montre-moi la note du dentiste.",
+  "Je peux voir ce que j'ai noté pour le dentiste ?",
+  "Je voudrais voir la note du dentiste.",
+  "affiche la note du dentiste",
+  "Ouvre-moi le rendez-vous chez le dentiste, s'il te plaît.",
+  "Je ne me souviens plus du jour du dentiste, tu peux m'afficher la note à l'écran ?",
+  "Fais-moi voir ma note sur le dentiste.",
+  "montre moi le truc du dentiste stp",
+  "J'aimerais jeter un œil à ma note sur le rendez-vous chez le dentiste.",
+  "Mets à l'écran la note que j'ai sur le dentiste.",
+  "Affiche ce que j'ai écrit à propos du dentiste",
+  "sors-moi la note du rdv dentiste à l'écran",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr notes show dentiste or called osyr notes show rendez-vous"]

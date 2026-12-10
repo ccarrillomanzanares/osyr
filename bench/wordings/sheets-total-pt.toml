@@ -1,0 +1,39 @@
+id = "sheets-total-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of sheets-total-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a total under the amounts.
+
+[setup]
+sheets = [
+  { title = "Despesas", columns = "Data, Descrição, Valor", rows = "5 janeiro 2026 | comida | 30 €\n20 janeiro 2026 | gasolina | 45 €\n2 fevereiro 2026 | cinema | 9 €\n14 fevereiro 2026 | comida | 25,50 €\n1 março 2026 | luz | 62,40 €\n8 março 2026 | comida | 12,75 €" },
+]
+
+[[turns]]
+pt = [
+  "Põe um total no fundo da folha Despesas.",
+  "Acrescenta um total no fim da folha de cálculo Despesas, a soma dos valores.",
+  "total no fim de despesas",
+  "Podes somar os valores da folha Despesas e pôr o total por baixo?",
+  "Preciso do total das despesas no fundo da tabela.",
+  "Em Despesas, acrescenta uma linha de total.",
+  "faz a soma dos valores em despesas",
+  "Calcula o total da coluna Valor em Despesas e põe-no no fim.",
+  "Gostava de uma linha Total no fundo da minha folha de despesas.",
+  "Quanto dá ao todo? Põe o total no fundo da folha Despesas.",
+  "Acrescenta a soma das despesas debaixo da última linha.",
+  "Total dos valores no fim de Despesas, obrigado.",
+]
+
+
+[expect]
+state = [
+  "sheet despesas total 184.65",
+  "sheet despesas rows 8",
+  "sheet despesas cell C7 is 12.75",
+]

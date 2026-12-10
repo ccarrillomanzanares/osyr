@@ -1,0 +1,43 @@
+id = "archive-create-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of archive-create-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a zip of a folder, to send it.
+
+[setup]
+files = [
+  { path = "~/Documents/Tasse/dichiarazione.txt", text = "Dichiarazione." },
+  { path = "~/Documents/Tasse/ricevute.txt", text = "Ricevute." },
+  { path = "~/Documents/Tasse/appunti/riepilogo.txt", text = "Riepilogo." },
+]
+
+[[turns]]
+it = [
+  "Fai uno zip della mia cartella Tasse.",
+  "zippa la cartella Tasse in Documenti",
+  "Puoi comprimere la mia cartella Tasse in un file zip?",
+  "Crea un archivio zip della cartella Tasse.",
+  "Devo mandare la cartella Tasse, mettila in uno zip.",
+  "Comprimi la cartella Tasse, per favore.",
+  "zip della cartella tasse",
+  "Fammi un file compresso con tutta la cartella Tasse.",
+  "Vorrei un .zip della cartella Tasse che sta in Documenti.",
+  "Prepara uno zip con la cartella Tasse così posso spedirla.",
+  "Metti la cartella Tasse in un archivio.",
+  "Comprimimi Tasse in zip.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["archive ~/Documents/*.zip has dichiarazione ricevute riepilogo", "exists ~/Documents/Tasse/dichiarazione.txt"]
+trajectory = [
+  "called osyr archive create or called osyr files archive create",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

@@ -1,0 +1,30 @@
+id = "slides-new-it"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of slides-new-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new presentation of eight slides on a topic (the title slide may be one of the eight or come before them).
+
+[[turns]]
+it = [
+  "Fammi otto diapositive sul ciclo dell'acqua per la mia classe.",
+  "Mi serve una presentazione sul ciclo dell'acqua per i miei alunni, otto diapositive.",
+  "puoi preparare 8 slide che spieghino il ciclo dell'acqua? è per una lezione",
+  "Crea una presentazione sul ciclo dell'acqua con otto diapositive, per favore.",
+  "Prepara una presentazione per la mia classe: il ciclo dell'acqua, otto diapositive.",
+  "8 slide ciclo dell'acqua",
+  "Vorrei una presentazione di otto diapositive sul ciclo dell'acqua.",
+  "Per domani a lezione, fammi una presentazione sul ciclo dell'acqua, 8 slide.",
+  "Una presentazione sul ciclo dell'acqua, otto diapositive, per bambini delle elementari.",
+  "Mi prepari otto slide sul ciclo dell'acqua?",
+  "Mi serve una presentazione di 8 pagine sul ciclo dell'acqua.",
+  "Fai una presentazione: il ciclo dell'acqua in otto diapositive.",
+]
+
+
+[expect]
+state = ["slides acqua count 8-9"]

@@ -1,0 +1,35 @@
+id = "camera-photo-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of camera-photo-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+it = [
+  "Scatta una foto.",
+  "fammi una foto",
+  "Puoi scattare una foto con la webcam?",
+  "Fai una foto con la fotocamera.",
+  "Fammi una foto, per favore.",
+  "foto webcam",
+  "Vorrei una foto con la fotocamera del computer.",
+  "Dai, una foto!",
+  "Fammi un selfie con la webcam.",
+  "Mi fai una foto con la fotocamera?",
+  "Scattami una foto adesso.",
+  "Usa la webcam per fare una foto.",
+]
+
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]

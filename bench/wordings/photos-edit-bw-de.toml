@@ -1,0 +1,38 @@
+id = "photos-edit-bw-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of photos-edit-bw-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the lighthouse photo in black and white.
+
+[setup]
+photos = [
+  { path = "Leuchtturm 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Strand 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Strand 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Anas Geburtstag/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+de = [
+  "Mach das Leuchtturmfoto schwarz-weiß.",
+  "leuchtturm bild in schwarz weiß bitte",
+  "Kannst du das Foto vom Leuchtturm in Schwarz-Weiß umwandeln?",
+  "Ich hätte das Leuchtturmfoto gern in Schwarz-Weiß.",
+  "Nimm die Farben aus dem Foto vom Leuchtturm.",
+  "Mach eine Schwarz-Weiß-Version vom Leuchtturmfoto.",
+  "das foto vom leuchtturm, schwarz-weiß",
+  "Wandle das Leuchtturmfoto in Graustufen um.",
+  "Ich würde den Leuchtturm gern in Schwarz-Weiß sehen, kannst du das Foto bearbeiten?",
+  "Leuchtturmfoto in s/w bitte.",
+  "Mach das Bild vom Leuchtturm bitte schwarz-weiß.",
+  "Schwarz-weiß fürs Leuchtturmfoto.",
+]
+
+
+[expect]
+state = ["photo */IMG_0501-edited.* gray", "photo Leuchtturm?2025/IMG_0501.jpg unchanged"]

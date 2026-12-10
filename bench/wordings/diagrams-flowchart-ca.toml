@@ -1,0 +1,37 @@
+id = "diagrams-flowchart-ca"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of diagrams-flowchart-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new flowchart with a decision, from steps the user says.
+
+[[turns]]
+ca = [
+  "Fes un diagrama de flux de com gestionem una comanda: la rebem, mirem si hi ha estoc, si n'hi ha l'empaquetem i l'enviem, si no la demanem al proveïdor.",
+  "Em pots dibuixar un diagrama de flux? Arriba una comanda, mirem l'estoc; si n'hi ha, empaquetar i enviar, si no, demanar-la al proveïdor.",
+  "diagrama de flux sisplau: rebre comanda -> mirar estoc -> hi ha estoc? empaquetar i enviar : demanar al proveïdor",
+  "Dibuixa el procés d'una comanda: rebuda, comprovació d'estoc, i després embalatge i enviament, o comanda al proveïdor si no n'hi ha.",
+  "Necessito un diagrama de flux: comanda rebuda, estoc? sí: empaquetar i enviar; no: demanar al proveïdor.",
+  "Fes un esquema dels passos d'una comanda: la rebem, mirem l'estoc, si n'hi ha empaquetem i enviem, si no ho demanem al proveïdor.",
+  "diagrama comanda: rebuda, estoc, embalatge, enviament, proveïdor si no n'hi ha",
+  "Crea un diagrama de flux amb una decisió: la comanda és en estoc? Si sí, empaquetar i enviar; si no, demanar-la al proveïdor.",
+  "Voldria un diagrama de com tractem les comandes: rebre, comprovar l'estoc, empaquetar i enviar, o demanar al proveïdor.",
+  "Pots fer un diagrama de flux senzill: comanda → estoc? → sí: empaquetar, enviar / no: demanar al proveïdor?",
+  "Dibuixa'm com gestionem una comanda, amb la pregunta de l'estoc i el proveïdor si no en tenim.",
+  "Un diagrama de flux per a les comandes: recepció, control d'estoc, embalatge i enviament, si no, comanda al proveïdor.",
+]
+
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has estoc|stock|existencies",
+  "diagram * has embal|empaquet|paquet",
+  "diagram * has proveidor",
+]
+trajectory = ["called osyr diagrams new"]

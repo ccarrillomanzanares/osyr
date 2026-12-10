@@ -24,6 +24,8 @@ import sys
 import tempfile
 import time
 
+from osyr import yesno
+
 from .result import Result, fail
 
 ROOT = os.environ.get("OSYR_UPDATE_ROOT", "/")  # system root (tests)
@@ -542,7 +544,7 @@ def code_apply(args):
                                                " -- NO SIGNATURE IS CHECKED on this channel (development only)"))
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print("\n".join(lines))
-            if input("Apply these changes? [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
+            if not yesno.yes(input("Apply these changes? [y/N] ")):
                 return Result(True, "UPDATE_CANCELLED", text="Nothing changed.")
         else:
             return Result(False, "CONFIRM_REQUIRED", {"latest": new, "changes": steps},

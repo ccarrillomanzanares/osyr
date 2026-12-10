@@ -1,0 +1,36 @@
+id = "voice-echo-on-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of voice-echo-on-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Conversation mode with the echo canceller also on a slow computer (where it now talks without it and does not
+# listen while it speaks, 9 Dec 2026): osyr audio voice echo on; not interrupt, not the voice engine.
+
+[[turns]]
+fr = [
+  "Utilise l'annulation d'écho en mode conversation même si cet ordinateur est lent.",
+  "Active l'annulation d'écho.",
+  "Je veux pouvoir te couper la parole en parlant, active l'annulation d'écho.",
+  "annulation d'écho toujours",
+  "En mode conversation tu n'écoutes pas pendant que tu parles ; remets l'annulation d'écho.",
+  "Allume l'annuleur d'écho pour la conversation vocale.",
+  "Active l'annulation d'écho même si l'ordinateur a du mal.",
+  "Tu peux activer l'annulation d'écho pour que je parle sans casque ?",
+  "Je veux l'annulation d'écho activée, pas en automatique.",
+  "Utilise toujours l'annuleur d'écho quand on parle.",
+  "Remets l'annulation d'écho que tu as désactivée.",
+  "Annulation d'écho : oui.",
+]
+
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio voice echo on",
+  "not called osyr audio voice engine",
+]

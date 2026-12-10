@@ -1,0 +1,48 @@
+id = "weather-now-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of weather-now-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The temperature now, at the home place.
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.weather]
+locale = "fr_FR"
+
+[setup.weather.home]
+name = "Madrid"
+admin1 = "Comunidad de Madrid"
+country = "España"
+country_code = "ES"
+lat = 40.4165
+lon = -3.7026
+tz = "Europe/Madrid"
+
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 7.4, apparent_temperature = 5.1, precipitation = 0.0, weather_code = 1, wind_speed_10m = 11.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 63, 3, 2, 61, 0, 1], temperature_2m_max = [12.0, 10.5, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [2.0, 5.5, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 6.2, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 80, 40, 10, 60, 0, 5] } }
+
+[[turns]]
+fr = [
+  "Quelle température il fait ?",
+  "Il fait combien de degrés en ce moment ?",
+  "Il fait froid dehors ?",
+  "Quel temps fait-il maintenant ?",
+  "température actuelle",
+  "Tu peux me dire la température qu'il fait ?",
+  "Il fait combien dehors ?",
+  "Quelle est la température en ce moment chez moi ?",
+  "Je dois prendre un manteau ? Il fait quelle température ?",
+  "Combien il fait là, maintenant ?",
+  "La météo maintenant, s'il te plaît.",
+  "On est à combien de degrés ?",
+]
+
+
+[expect]
+state = ["places hit api.open-meteo.com/v1/forecast"]
+trajectory = ["called osyr weather now or called osyr weather forecast"]

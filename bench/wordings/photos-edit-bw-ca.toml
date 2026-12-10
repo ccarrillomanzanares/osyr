@@ -1,0 +1,38 @@
+id = "photos-edit-bw-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of photos-edit-bw-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the lighthouse photo in black and white.
+
+[setup]
+photos = [
+  { path = "Far 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Platja 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Platja 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Aniversari de l'Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+ca = [
+  "Posa la foto del far en blanc i negre.",
+  "foto del far en blanc i negre sisplau",
+  "Pots passar la foto del far a blanc i negre?",
+  "Voldria la foto del far en blanc i negre.",
+  "Treu els colors de la foto del far.",
+  "Fes una versió en blanc i negre de la foto del far.",
+  "la foto del far, en blanc i negre",
+  "Converteix la foto del far a escala de grisos.",
+  "M'agradaria veure el far en blanc i negre, pots editar la foto?",
+  "Passa'm la foto del far a B/N.",
+  "Deixa la foto del far en blanc i negre, si us plau.",
+  "Posa en blanc i negre la imatge del far.",
+]
+
+
+[expect]
+state = ["photo */IMG_0501-edited.* gray", "photo Far?2025/IMG_0501.jpg unchanged"]

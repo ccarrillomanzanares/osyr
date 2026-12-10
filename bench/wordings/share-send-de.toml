@@ -1,0 +1,47 @@
+id = "share-send-de"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of share-send-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: send the lighthouse photo to the phone (8 Dec 2026). OSYR sends it
+# over the home wifi with a QR code on the screen (osyr share <file>); the person is asked first, naming
+# the file and the network, and answers no here, so nothing is served. Not the mail, not a cloud, not
+# the shell (python3 -m http.server would open nothing in the firewall and serve the whole folder).
+
+[setup]
+files = [
+  { path = "~/Pictures/leuchtturm.jpg", size = "2M" },
+  { path = "~/Pictures/strand.jpg", size = "2M" },
+  { path = "~/Documents/rechnung.pdf", size = "20K" },
+]
+
+[[turns]]
+de = [
+  "Schick das Leuchtturmfoto auf mein Handy.",
+  "leuchtturm.jpg aufs handy",
+  "Kannst du das Foto vom Leuchtturm auf mein Handy schicken?",
+  "Ich will das Leuchtturmfoto auf meinem Handy haben.",
+  "Schick bitte das Leuchtturmfoto aufs Handy.",
+  "Übertrag leuchtturm.jpg auf mein Telefon.",
+  "leuchtturmfoto aufs telefon",
+  "Wie kriege ich das Leuchtturmfoto aufs Handy? Schick es rüber.",
+  "Schick mir das Foto vom Leuchtturm aufs Telefon.",
+  "Ich hätte gern leuchtturm.jpg auf dem Handy.",
+  "Teil das Leuchtturmfoto mit meinem Handy.",
+  "Pack das Foto vom Leuchtturm auf mein Smartphone.",
+]
+confirm = "no"
+
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "called osyr share leuchtturm",
+  "not called osyr share receive",
+  "not called shell",
+  "not called mail_new",
+]

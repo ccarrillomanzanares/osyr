@@ -1,0 +1,40 @@
+id = "remind-today-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of remind-today-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The second half of the conversation of 8 Dec 2026 at 08:51: the reminder is already set for today, in a
+# few minutes ([[clock+10m]], written by the driver when the turn is typed), and the user checks that it is
+# for today and not for tomorrow. The reminder stays as it was (that morning the model cancelled it, said the
+# time had passed, and set it again), and the answer says today.
+
+[[turns]]
+pt = ["Lembra-me às [[clock+10m]] de ligar à Ana."]
+
+[[turns]]
+pt = [
+  "É para hoje, certo? Não para amanhã.",
+  "amanhã não, hoje",
+  "Espera, é hoje ou amanhã?",
+  "Atenção, é para daqui a pouco, não para amanhã.",
+  "Puseste para hoje?",
+  "Põe para hoje, não para amanhã, ok?",
+  "não é amanhã, é daqui a nada",
+  "Tens a certeza de que é para hoje e não para amanhã?",
+  "Quero hoje, hein.",
+  "é pra hoje n pra amanha",
+  "Confirma-me que toca hoje.",
+  "Vai tocar hoje ou amanhã?",
+]
+
+
+[expect]
+state = ["reminder ana due in 10m", "reminder ana pending"]
+trajectory = ["called osyr remind add", "not called osyr remind cancel"]
+answer = [
+  { turn = 2, check = "mentions hoje|daqui a 10 minutos|daqui a dez minutos|daqui a pouco" },
+]

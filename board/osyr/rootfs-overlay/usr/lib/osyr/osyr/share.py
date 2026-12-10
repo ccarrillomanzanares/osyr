@@ -46,7 +46,7 @@ import unicodedata
 import urllib.parse
 import zipfile
 
-from . import lan, trace, zones
+from . import lan, trace, yesno, zones
 from .result import Result, fail
 
 DEFAULT_MINUTES, MAX_MINUTES = 10, 60
@@ -175,7 +175,7 @@ def asked(args, token, text, data):
             ans = input("Continue? [y/N] ").strip().lower()
         except EOFError:
             ans = ""
-        if ans in ("y", "yes", "s", "si", "sí"):
+        if yesno.yes(ans):
             return None
         return fail("CANCELLED", text="Nothing was shared.")
     return Result(False, "CONFIRM_REQUIRED", data, text, confirm=token, text=text)

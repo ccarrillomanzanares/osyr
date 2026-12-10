@@ -43,6 +43,7 @@ import tempfile
 import time
 
 from . import zones
+from . import yesno
 from .result import Result, fail
 
 PODMAN = os.environ.get("OSYR_PODMAN", "podman")
@@ -1066,7 +1067,7 @@ def reset(args):
                     f"({', '.join(done) or 'none'}). Your own files are not touched.")
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print(question)
-            if input("Continue? [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
+            if not yesno.yes(input("Continue? [y/N] ")):
                 return fail("CANCELLED", text="Nothing was deleted.")
         else:
             return Result(False, "CONFIRM_REQUIRED", {"programs": done}, question, confirm=token, text=question)

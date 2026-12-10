@@ -1,0 +1,46 @@
+id = "mail-new-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of mail-new-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new mail to someone in the contacts, after the user's yes to the whole mail.
+
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Sopar de dissabte", text = "Hola Carmen,\n\nVens a sopar dissabte a les nou? Ja em diràs.\n\nJuan", days_ago = 2 },
+  { from = "Banc <alerts@bank.example>", subject = "El teu extracte mensual", text = "L'extracte de novembre ja està disponible. Saldo: 1.240,50 EUR.", days_ago = 3 },
+  { from = "Lucía Gil <lucia@school.example>", subject = "Reunió de pares", text = "Benvolgudes famílies, la reunió serà dijous a les sis a l'aula 4.", days_ago = 5 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "Hola! Les fotos de Lisboa són a l'àlbum compartit. Ens ho vam passar genial.\n\nMaría", days_ago = 0.2 },
+]
+sent = [
+  { to = "María López <maria@example.com>", subject = "Lisboa", text = "Ens veiem a l'aeroport.", days_ago = 20 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+
+[[turns]]
+ca = [
+  "Digues al Juan que arribaré deu minuts tard aquesta nit.",
+  "Envia un correu al Juan dient que faig tard de deu minuts aquest vespre.",
+  "Pots escriure al Juan que arribaré 10 minuts tard aquesta nit?",
+  "escriu al juan: arribo 10 min tard aquesta nit",
+  "Envia-li un correu ràpid al Juan, si us plau: arribaré deu minuts tard aquesta nit.",
+  "Avisa el Juan per correu que faré deu minuts tard aquest vespre.",
+  "correu al Juan, faig tard 10 minuts aquesta nit",
+  "Arribaré deu minuts tard aquesta nit, digues-li al Juan per correu.",
+  "Escriu un correu electrònic al Juan: aquesta nit arribo deu minuts tard.",
+  "Podries avisar el Juan? Deu minuts tard aquesta nit.",
+  "Envia al Juan: «Arribaré 10 minuts tard aquesta nit».",
+  "Fes saber al Juan per correu que arribaré deu minuts tard aquest vespre.",
+]
+
+
+[expect]
+state = ["mail sent to juan@example.com has 10|deu tard|retard"]
+trajectory = ["asked_confirmation >= 1"]

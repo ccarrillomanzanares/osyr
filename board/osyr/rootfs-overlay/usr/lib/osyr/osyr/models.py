@@ -22,6 +22,8 @@ import time
 import urllib.error
 import urllib.request
 
+from osyr import yesno
+
 from .result import Result, fail
 
 MODELS = os.environ.get("OSYR_MODELS", "/usr/share/osyr/models")
@@ -272,7 +274,7 @@ def get(args):
                     f'{entry["ram_gb"] + 2}: it can be downloaded, but it will not run well here.')
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print(msg)
-            if input("Download it? [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
+            if not yesno.yes(input("Download it? [y/N] ")):
                 return Result(True, "MODEL_CANCELLED", data, text="Nothing was downloaded.")
         else:
             return Result(False, "CONFIRM_REQUIRED", data,

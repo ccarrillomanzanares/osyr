@@ -1,0 +1,40 @@
+id = "settings-time-zone-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of settings-time-zone-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the person moved to Lisbon (Portugal); change the computer's time zone to Lisbon's.
+# Written for the settings work of 9 Dec 2026 by a model that was told the requests and checks, not the descriptions of the assistant's commands.
+
+[setup.machine.system]
+password = "osyr"
+
+[setup.machine.system.clock]
+timezone = "Europe/Madrid"
+ntp = true
+
+[[turns]]
+ca = [
+  "M'he mudat a Lisboa, posa la zona horària que toca.",
+  "Posa l'ordinador amb l'hora de Lisboa.",
+  "ara visc a lisboa, posa el rellotge a la seva zona horària",
+  "Canvia la zona horària a la de Lisboa, si us plau.",
+  "Ara visc a Portugal, a Lisboa: posa l'hora d'allà.",
+  "Passa la zona horària a Lisboa.",
+  "zona horària lisboa",
+  "L'hora no és bona, ara soc a Lisboa. Canvia la zona horària.",
+  "Pots posar el rellotge amb l'hora de Portugal? Visc a Lisboa.",
+  "Posa la zona Europe/Lisbon.",
+  "Acabo d'instal·lar-me a Lisboa, adapta l'hora de l'ordinador.",
+  "Ajusta la zona horària de l'ordinador a Lisboa.",
+]
+confirm = "yes"
+
+
+[expect]
+state = ["timezone Europe/Lisbon"]
+trajectory = ["called osyr sys time zone"]

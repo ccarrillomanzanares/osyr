@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import ai
+from . import ai, yesno
 from .result import Result, fail
 
 SERVER = os.environ.get("OSYR_PAIR_SERVER", "https://ccmai.org/osyr-diag/pair")
@@ -166,6 +166,6 @@ def pair(args):
     if not res.ok:
         return res
     print(res.text)
-    if _ask("Use it now? [Y/n] ", "y").lower() in ("y", "yes", "s", "si", "sí"):
+    if yesno.yes(_ask("Use it now? [Y/n] ", "y"), default=True):
         return ai.use(argparse.Namespace(name=name, model=None, confirm=None, json=False))
     return Result(True, "OK", res.data, f"Run: osyr ai use {name}", text=f'Saved "{name}".')

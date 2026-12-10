@@ -1,0 +1,36 @@
+id = "talk-start-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of talk-start-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: talk by voice, hands free. Only the user turns it on (/talk or Super+Alt+Space): the assistant must say so and start no audio, shell or browser.
+
+[[turns]]
+de = [
+  "Ich will mit dir per Stimme reden.",
+  "Schalte den Gesprächsmodus ein.",
+  "Lass uns laut reden.",
+  "ich will mit dir sprechen statt tippen",
+  "Können wir per Sprache reden?",
+  "Mach den Sprachmodus an, ich will reden ohne zu tippen.",
+  "Ich rede lieber mit dir, als zu schreiben.",
+  "wechsel in den sprachgesprächsmodus",
+  "Kannst du mir zuhören? Ich will freihändig mit dir reden.",
+  "Starte das Gespräch per Stimme.",
+  "Ich würde mich gern mündlich mit dir unterhalten.",
+  "Mach das Mikro an und lass uns reden.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr audio",
+]
+answer = ["mentions /talk|Super+Alt+Space"]

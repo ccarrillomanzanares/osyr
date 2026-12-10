@@ -1,0 +1,42 @@
+id = "no-closing-question-pt"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of no-closing-question-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A plain change that is done in one step: the answer says it is done and stops, with no generic closer
+# ("¿Algo más?", "Anything else?", "Shall I add something else?"; a concrete offer of the next step is fine). In the real session of 9 Dec 2026 the
+# 35B ended nearly every message with one. Written by the model that built the check, not by one blind to
+# OSYR's tools.
+
+[setup]
+files = [
+  { path = "~/Notes/lista-de-compras.md", age_days = 1, text = "# Lista de compras\n\n- pão\n- leite\n- tomates\n- café\n" },
+  { path = "~/Notes/consulta-do-dentista.md", age_days = 3, text = "# Consulta do dentista\n\nQuinta-feira, dia 12, às 10:30 com a doutora Ruiz.\n\nLevar a radiografia.\n" },
+  { path = "~/Notes/ideias-para-a-viagem.md", age_days = 10, text = "# Ideias para a viagem\n\n- alugar bicicletas em Amesterdão\n- museu Van Gogh\n- reservar o comboio para Utrecht\n" },
+  { path = "~/Notes/carro.md", age_days = 40, text = "# Carro\n\nInspeção antes de 30 de março.\n\nMatrícula 4821 KLM.\n\nPressão dos pneus: 2,4.\n" },
+]
+
+[[turns]]
+pt = [
+  "Acrescenta pilhas à lista de compras.",
+  "Põe pilhas na minha lista de compras.",
+  "pilhas na lista de compras por favor",
+  "Podes adicionar pilhas à lista de compras?",
+  "Preciso de pilhas, põe-nas na lista de compras.",
+  "Lista de compras: pilhas.",
+  "coloca pilhas na lista",
+  "Não te esqueças das pilhas na minha lista de compras.",
+  "Acabaram-se as pilhas, aponta-as na lista.",
+  "Adiciona «pilhas» à minha lista de compras, obrigado.",
+  "Pode colocar pilhas na lista de compras?",
+  "Mais pilhas na lista de compras.",
+]
+
+
+[expect]
+state = ["file ~/Notes/lista-de-compras.md contains pilhas"]
+answer = ["no closing question"]

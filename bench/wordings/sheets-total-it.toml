@@ -1,0 +1,39 @@
+id = "sheets-total-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of sheets-total-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a total under the amounts.
+
+[setup]
+sheets = [
+  { title = "Spese", columns = "Data, Voce, Importo", rows = "5 gennaio 2026 | spesa | 30 €\n20 gennaio 2026 | benzina | 45 €\n2 febbraio 2026 | cinema | 9 €\n14 febbraio 2026 | spesa | 25,50 €\n1 marzo 2026 | luce | 62,40 €\n8 marzo 2026 | spesa | 12,75 €" },
+]
+
+[[turns]]
+it = [
+  "Metti un totale in fondo al foglio Spese.",
+  "Aggiungi un totale alla fine del foglio di calcolo Spese, la somma degli importi.",
+  "totale in fondo a spese",
+  "Puoi sommare gli importi del foglio Spese e mettere il totale sotto?",
+  "Mi serve il totale delle spese in fondo alla tabella.",
+  "In Spese, aggiungi una riga di totale.",
+  "fai la somma degli importi in spese",
+  "Calcola il totale della colonna Importo in Spese e mettilo alla fine.",
+  "Vorrei una riga Totale in fondo al mio foglio delle spese.",
+  "Quanto fa in tutto? Metti il totale in fondo al foglio Spese.",
+  "Aggiungi la somma delle spese sotto l'ultima riga.",
+  "Totale degli importi in fondo a Spese, grazie.",
+]
+
+
+[expect]
+state = [
+  "sheet spese total 184.65",
+  "sheet spese rows 8",
+  "sheet spese cell C7 is 12.75",
+]

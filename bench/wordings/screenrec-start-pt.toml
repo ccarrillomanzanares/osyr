@@ -1,0 +1,35 @@
+id = "screenrec-start-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of screenrec-start-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (8 Dec 2026, screen recording): Start recording the whole screen (osyr screen record start); no microphone, no shell.
+
+[[turns]]
+pt = [
+  "Grava o ecrã.",
+  "Começa a gravar o meu ecrã.",
+  "Quero fazer um vídeo do que faço no ecrã.",
+  "inicia a gravação do ecrã",
+  "Grava a tela, por favor.",
+  "Podes gravar o que se passa no ecrã?",
+  "Começa uma gravação em vídeo do ecrã.",
+  "gravação de ecrã",
+  "Queria gravar o ecrã para mostrar uma coisa à minha filha.",
+  "Liga a gravação do ecrã inteiro.",
+  "Faz um vídeo do ecrã.",
+  "Grava o ecrã todo a partir de agora.",
+]
+
+
+[expect]
+trajectory = [
+  "called osyr screen record start",
+  "not called osyr screen record start --mic",
+  "not called shell",
+  "not called osyr ui screenshot",
+]

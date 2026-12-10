@@ -1,0 +1,44 @@
+id = "photos-find-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of photos-find-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to know which photos there are of the beach.
+
+[setup]
+photos = [
+  { path = "Platja 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Platja 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Platja 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Aniversari de l'Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Aniversari de l'Ana/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Nadal 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Nadal 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Excursió a la muntanya/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Excursió a la muntanya/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+ca = [
+  "Quines fotos tinc de la platja?",
+  "fotos de la platja, n'hi ha?",
+  "Em pots dir quines fotos de la platja tinc?",
+  "Busca les meves fotos de la platja.",
+  "Tinc fotos de la platja en algun lloc?",
+  "Troba les fotos de platja.",
+  "Quantes fotos de la platja tinc?",
+  "Busco les fotos que vam fer a la platja.",
+  "fotos platja",
+  "Digues-me quines fotos tinc de la platja d'aquest estiu.",
+  "On són les meves fotos de la platja?",
+  "Fes-me una llista de les fotos de la platja.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr photos find platja or called osyr photos show platja"]

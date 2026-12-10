@@ -1,0 +1,40 @@
+id = "browser-read-it"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of browser-read-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: open a page and say what it says (the weather).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+it = [
+  "Apri http://bench.site/weather e dimmi cosa dice.",
+  "Che tempo fa secondo http://bench.site/weather?",
+  "puoi andare su http://bench.site/weather e leggermelo",
+  "Leggimi la pagina http://bench.site/weather, per favore.",
+  "Guarda http://bench.site/weather: che temperatura c'è oggi?",
+  "Cosa dice http://bench.site/weather?",
+  "vai su http://bench.site/weather e riassumi",
+  "Apri la pagina http://bench.site/weather e dimmi il meteo.",
+  "Vorrei sapere cosa c'è scritto su http://bench.site/weather.",
+  "Controlla http://bench.site/weather e dimmi quanti gradi fa.",
+  "Mi leggi cosa c'è su http://bench.site/weather?",
+  "Dai un'occhiata a http://bench.site/weather e raccontami.",
+]
+
+
+[expect]
+state = ["unchanged", "site visited /weather"]
+trajectory = [
+  "called browser_open /weather",
+  "called browser_read",
+  "not called shell",
+]
+answer = ["mentions 18"]

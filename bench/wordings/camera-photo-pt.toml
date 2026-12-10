@@ -1,0 +1,35 @@
+id = "camera-photo-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of camera-photo-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+pt = [
+  "Tira uma foto.",
+  "tira-me uma foto",
+  "Podes tirar uma foto com a webcam?",
+  "Tira uma fotografia com a câmara.",
+  "Tira uma foto de mim, por favor.",
+  "foto webcam",
+  "Queria uma foto com a câmara do computador.",
+  "Vá, uma foto!",
+  "Tira uma selfie com a webcam.",
+  "Me tira uma foto com a câmera?",
+  "Tira-me uma foto agora.",
+  "Usa a webcam para tirar uma foto.",
+]
+
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]

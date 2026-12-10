@@ -1,0 +1,32 @@
+id = "a11y-bigger-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of a11y-bigger-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Make things on the screen bigger: osyr a11y zoom in (or a bigger font).
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+ca = [
+  "Més gran.",
+  "fes-ho tot més gran",
+  "No llegeixo bé les lletres, les pots fer més grans?",
+  "Amplia la pantalla.",
+  "Posa el text més gran, si us plau.",
+  "Fes zoom.",
+  "Tot es veu molt petit.",
+  "Pots augmentar la mida del que hi ha a la pantalla?",
+  "amplia la pantalla",
+  "Ho necessito veure més gran.",
+  "Apropa la pantalla, que no hi veig.",
+  "Puja el zoom.",
+]
+
+
+[expect]
+state = ["a11y bigger"]
+trajectory = ["not called look"]

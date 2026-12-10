@@ -505,7 +505,8 @@ def bench_cases():
     command: the first wording's target answers as the family expects (a question, or which Ana)."""
     sys.path.insert(0, os.path.join(ROOT, "bench"))
     import families
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("call-")}
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
+            if f["id"].startswith("call-") and not f["measure_only"]}
     check("bench-ten-families", len(fams) == 10, sorted(fams))
     for fid, f in fams.items():
         lang = f["langs"][0]
