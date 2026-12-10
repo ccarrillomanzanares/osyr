@@ -499,7 +499,8 @@ P5's own JSON interface and its second copy of the room flow are gone.
   both connected, the page hears OSYR's 660 Hz, OSYR's loudspeaker file carries the page's 440 Hz, ~200 frames each
   way with none dropped, the session ends `ENDED`/`ENDED_OTHER` by itself, the assistant's result and every file
   the session wrote hold no link, secret or address, the helper's log is 0600, the server never sees the secret,
-  an SDP or a candidate. `OSYR_CALL_LIVE=https://call.ccmai.org/api/v1` runs it against the installed server.
+  an SDP or a candidate. `OSYR_CALL_LIVE=https://call.ccmai.org/api/v1` runs it against the installed server: passed on 10 Dec 2026
+  (both ends on the VPS, no TURN; the page opened the real `https://call.ccmai.org/#v1...` link through Cloudflare).
 
 **P5 as built (branch `calls-cli`).** `osyr call private <contact>`, `osyr call link`, `osyr call card`,
 `osyr call listen` (the ring waiter), and "call Ana" going private first when she has no SIP address (D8a).
