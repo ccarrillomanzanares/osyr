@@ -643,6 +643,33 @@ ticket valid two minutes; "always" is never offered, as for typing into a progra
 picture, its name or its folder. OSYR has no command that records video or sound from the camera, and nothing
 sends a photo by itself: sending one is a mail or a message the person asks for, asked like any other.
 
+### 11c. The index of the documents (10 Dec 2026, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md))
+
+`osyr files search` finds documents by what they say through an index of their text: one SQLite file,
+`~/.local/share/osyr/docsearch.db` (with its `-wal` and `-shm`), mode 0600 in OSYR's own 0700 folder, which
+`osyr/zones.py` already hides from the assistant's shell, its file tools and the box. It holds the indexed files'
+paths, sizes, dates and hashes, their text cut into passages (FTS5), and a meaning vector of 384 bytes per passage.
+Nothing in it leaves the computer, and `osyr backup` leaves it out (it is built again from the files). It is
+deleted with the person's home, or at once with `osyr files index forget` (which also pauses indexing) or
+`rebuild`; both are asked every time from the chat.
+
+What is never indexed: anything `zones.hidden()` names (keys, password stores, OSYR's and Falken's own folders),
+any hidden folder or file (so browser profiles, `~/.ssh`, `~/.gnupg`), links, and files whose name says they hold
+keys or passwords in any of the seven languages (`.kdbx`, `.pem`, `.key`, `.p12`, `id_rsa`, "passwords",
+"contraseñas", "Passwort", "senha", "mot de passe"...). Only Documents, Downloads, Desktop and Notes (and the
+person's own XDG names for the first three) are walked. A document's own text is extracted in-process (zip and XML
+parts up to 20 MB each, the tree walked without recursion) or by `pdftotext` with a time limit.
+
+The meaning model runs as `osyr-embed.service`, like the vision model: a `DynamicUser` llama-server on the loopback
+(8087, reached through the socket on 8086 and stopped after 5 idle minutes) with `ProtectHome=yes`, no devices, the
+idle CPU and disk class and a 600 MB memory cap. It never sees a file, only the passages the indexer sends it. Any
+local program could ask it for vectors, as it can the agent's model on 8083; it holds nothing of the person's.
+
+The passages a search returns are the person's documents: with a remote provider, `files search` (and `files find`
+falling back to the index) returns `CONFIRM_REQUIRED` first, naming the provider, with a token bound to the
+question. A passage is untrusted text like any file the assistant reads: a document that tells the assistant to
+do something is not an order (bench families with such a passage).
+
 ### 12. OSYR's own servers
 
 The receiver of problem reports runs as an account of its own, from code installed outside any checkout, with no
