@@ -22,9 +22,15 @@ KEEP = 20
 AUDIT_MAX = 1024 * 1024
 TIMEOUT, TIMEOUT_MAX = 60, 600
 OUT_MAX, ERR_MAX = 2800, 700   # characters of stdout and stderr the model sees
+NO_EDITOR = "/usr/lib/osyr/no-editor"
 ENV = {"LC_ALL": "C", "LANG": "C", "NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "200", "LINES": "50",
-       "PAGER": "cat", "GIT_PAGER": "cat", "SYSTEMD_PAGER": "", "SYSTEMD_COLORS": "0", "GIT_TERMINAL_PROMPT": "0",
+       "PAGER": "cat", "GIT_PAGER": "cat", "MANPAGER": "cat", "LESS": "-FRX", "SYSTEMD_PAGER": "", "SYSTEMD_COLORS": "0", "GIT_TERMINAL_PROMPT": "0",
        "DEBIAN_FRONTEND": "noninteractive",
+       # No keyboard here: a program that starts an editor by itself (crontab -e, systemctl edit, git commit without
+       # -m, visudo) gets a script that fails at once and says what to do instead (10 Dec 2026, pilot 2: 'crontab -e'
+       # hung until the timeout)
+       "EDITOR": NO_EDITOR, "VISUAL": NO_EDITOR, "SYSTEMD_EDITOR": NO_EDITOR, "GIT_EDITOR": NO_EDITOR,
+       "FCEDIT": NO_EDITOR,
        # git, whatever the repository says: no program to watch the files, no command as a way to
        # reach a server, and no rewriting of the index by a command that only looks (which is
        # what would start a hook). They are settings of this one run: the person's own git

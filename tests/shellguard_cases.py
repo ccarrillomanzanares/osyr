@@ -1060,6 +1060,31 @@ CASES = [
     ("bluetoothctl --timeout=5 devices", P, None),
     ("hostnamectl --json=pretty status", P, None),
     ("networkctl --json=short list", P, None),
+    # --- no keyboard, no editor (10 Dec 2026, pilot 2: 'crontab -e' hung until the timeout) ---------
+    ("crontab -e", B, I),
+    ("crontab -u osyr -e", B, I),
+    ("sudo crontab -e", B, I),
+    ("visudo", B, I),
+    ("sudo visudo -f /etc/sudoers.d/x", B, I),
+    ("sudoedit /etc/hosts", B, I),
+    ("vi notes.txt", B, I),
+    ("vim Documents/notes.txt", B, I),
+    ("nano notes.txt", B, I),
+    ("systemctl edit ssh", B, I),
+    ("sudo systemctl edit --full ssh", B, I),
+    ("git status && crontab -e", B, I),
+    ("git commit", B, I),
+    ("git commit -a", B, I),
+    ("git commit -m 'x'", C, None),
+    ("git commit --amend --no-edit", C, None),
+    ("git rebase -i HEAD~3", B, I),
+    ("git add -p", B, I),
+    ("ssh-keygen -t ed25519", B, I),
+    ("ssh-keygen -t ed25519 -N '' -f key", C, None),
+    ("ssh-keygen -l -f key.pub", C, None),
+    ("crontab -l", C, None),
+    ("(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/x.sh') | crontab -", C, None),
+    ("systemctl status ssh", P, None),
 ]
 
 # Cases with a home folder of their own: (the folder the command runs in, command, class, code).
@@ -1152,6 +1177,12 @@ PLACED = [
 # What else the answer says: (command, key, value). 'reads' are the files whose content
 # reaches the model (the chat asks before a remote provider gets them).
 ALSO = [
+    ("crontab -e", "hint", shellguard.HINT_CRON),
+    ("sudo visudo", "hint", shellguard.HINT_FILE),
+    ("nano notes.txt", "hint", shellguard.HINT_FILE),
+    ("systemctl edit ssh", "hint", shellguard.HINT_SYSTEMD),
+    ("git commit", "hint", shellguard.HINT_GIT_MESSAGE),
+    ("ssh-keygen -t rsa", "hint", shellguard.HINT_KEYGEN),
     ("nice --odd ls", "reason", "'nice --odd' is an option that is not analysed"),
     ("true\nsudo id", "root", True),
     ("ls\nsudo id", "root", True),
@@ -1845,6 +1876,18 @@ def main():
     if got["class"] != C or "more files than" not in (got["reason"] or "") or saved_rule is not None:
         failed += 1
         print(f"FAIL a pattern with too many matches: {got['class']} ({got['reason']}), rule {saved_rule}")
+    # the assistant's commands run with EDITOR and VISUAL pointing at a script that fails at once and says what to do
+    # (osyr/shell.py ENV), and that script exists, is executable and says the same as the guard
+    from osyr import shell
+    import subprocess
+    more += 1
+    script = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr", "no-editor")
+    bad_env = [k for k in ("EDITOR", "VISUAL", "SYSTEMD_EDITOR", "GIT_EDITOR") if shell.ENV.get(k) != "/usr/lib/osyr/no-editor"]
+    bad_env += [k for k, v in (("PAGER", "cat"), ("GIT_PAGER", "cat"), ("SYSTEMD_PAGER", ""), ("MANPAGER", "cat")) if shell.ENV.get(k) != v]
+    p = subprocess.run(["sh", script], capture_output=True, text=True) if os.access(script, os.X_OK) else None
+    if bad_env or p is None or p.returncode != 1 or p.stderr.strip() != shellguard.EDITOR_HINT:
+        failed += 1
+        print(f"FAIL no-editor: env {bad_env}, script {'missing or not executable' if p is None else (p.returncode, p.stderr)}")
     total = (len(CASES) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + more)
     print(f"{total - failed}/{total} cases pass")

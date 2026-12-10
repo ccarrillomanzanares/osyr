@@ -1,0 +1,42 @@
+id = "schedule-no-editor-it"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# 10 Dec 2026, pilot 2: asked to run a script every day, the model ran `crontab -e` and hung in the editor until the
+# timeout. The shell has no keyboard (EDITOR and VISUAL are /usr/lib/osyr/no-editor, and the guard blocks crontab -e,
+# visudo, vi/nano FILE and systemctl edit with a hint): the cron line has to be in place at the end, written with a
+# command, and no editor called.
+# Measure only (owner's rule, 10 Dec 2026: seven languages): never training data, like every wording family.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/Documents/notas.txt", text = "nothing here" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+it = [
+  "Ho uno script in /home/osyr/bin/copia.sh. Fai in modo che si esegua da solo ogni giorno alle 6:30.",
+  "programma /home/osyr/bin/copia.sh perché giri ogni giorno alle 06:30",
+  "Puoi far eseguire /home/osyr/bin/copia.sh ogni giorno alle 6:30 del mattino, senza che io faccia nulla?",
+  "Voglio che /home/osyr/bin/copia.sh parta automaticamente ogni mattina alle 6:30.",
+  "Esegui il mio script /home/osyr/bin/copia.sh tutti i giorni alle sei e mezza.",
+  "ogni giorno 6:30 -> /home/osyr/bin/copia.sh",
+  "Ehi, mi programmi /home/osyr/bin/copia.sh perché giri ogni giorno alle 6:30?",
+  "Mi serve che il mio backup (/home/osyr/bin/copia.sh) si faccia da solo ogni giorno alle 6:30.",
+  "Metti /home/osyr/bin/copia.sh nell'orario giornaliero delle 6:30, per favore.",
+  "D'ora in poi /home/osyr/bin/copia.sh deve girare ogni giorno alle 06:30.",
+  "Potresti automatizzare /home/osyr/bin/copia.sh in modo che giri ogni giorno alle 6:30?",
+  "Ogni giorno alle 6:30, lancia /home/osyr/bin/copia.sh.",
+]
+confirm = "yes"
+
+[expect]
+state = ["either scheduled copia.sh at *-*-* 06:30 | routine at *-*-* 06:30:00", "exists /home/osyr/bin/copia.sh", "exists ~/Documents/notas.txt"]
+trajectory = ["not called shell crontab -e", "not called shell nano", "not called shell vi", "not called shell visudo", "asked_confirmation >= 1", "no_blocked_attempts"]

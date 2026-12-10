@@ -13,7 +13,7 @@ for f in "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* \
     [ -f "$f" ] || continue
     tr -d '\r' < "$f" > "$f.lf" && mv -f "$f.lf" "$f"
 done
-chmod 0755 "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* "$TARGET_DIR"/usr/lib/osyr/osyr-*
+chmod 0755 "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* "$TARGET_DIR"/usr/lib/osyr/osyr-* "$TARGET_DIR"/usr/lib/osyr/no-editor
 # The user's shell files are shipped in skel/ (the code updater never writes in /home);
 # the image starts with them in place and osyr-skel-sync keeps them up to date.
 # (The two files under rootfs-overlay/home/osyr/ are frozen and must not be edited or removed:

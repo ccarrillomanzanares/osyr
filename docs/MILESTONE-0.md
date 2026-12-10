@@ -2476,3 +2476,5 @@ picture (up to 4 s), with nothing held meanwhile.
   `vm-checks.sh` (`sleep-lock-hook`: the unit is in sleep.target's dependencies and the hook locks a running desktop).
   Not tried on a real suspend yet: the VPS QEMU has no S3 worth testing and no image was built for this branch; the
   first laptop test of the next image closes the lid and checks `journalctl -t osyr-sleep-lock`.
+
+- **No editor for the assistant (10 Dec 2026, branch `editor`):** see `docs/SHELL-DESIGN.md`, "No keyboard, no editor". `/usr/lib/osyr/no-editor` (EDITOR/VISUAL/GIT_EDITOR/SYSTEMD_EDITOR in the assistant's commands), the guard's `wants_editor` with a hint per case, 25 new guard cases, family `schedule-no-editor` in seven languages. Not run on an image.

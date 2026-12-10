@@ -460,7 +460,7 @@ To run a program or script by itself at set times (every day at 06:30, every hou
 
 - `crontab -l` shows your table; `crontab -r` deletes all of it.
 - `crontab -` replaces the whole table with what it reads from standard input, so give it the lines you already have plus the new one: `(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/scripts/sync.sh') | crontab -`. Check it afterwards with `crontab -l`.
-- `crontab -e` opens the table in an editor: it needs a person at the keyboard, so the assistant uses `crontab -` instead.
+- `crontab -e` opens the table in an editor: it needs a person at the keyboard, so the assistant uses `crontab -` instead (the shell stops `crontab -e`, `visudo`, `vi` or `nano` with a file, `systemctl edit`, `git commit` without `-m` and `ssh-keygen` without `-N`, and says the command that does the same without a keyboard).
 
 A line is five time fields and then the command: minute (0-59), hour (0-23), day of the month (1-31), month (1-12) and day of the week (0-7; 0 and 7 are Sunday). `*` means every one. Write the command with full paths.
 
