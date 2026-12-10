@@ -537,6 +537,68 @@ def main():
     check("an exception gives 500 without detail", st == 500 and "SECRET" not in json.dumps(r), (st, r))
     check("and is counted by kind", app9.stats.get("error_ValueError") == 1, dict(app9.stats))
     check("stats hold no ids", not any(len(k) > 40 for k in app9.stats))
+    # -- TURN credentials (docs/CALLS-PLAN.md 4.4.1) -------------------------------------------
+    import base64 as _b64
+    import hmac as _hmac
+    secret = secrets.token_bytes(48)
+    urls = ["turn:turn.example.org:3478?transport=udp", "turns:turn.example.org:5349?transport=tcp"]
+    appt, srvt = start(turn_secret=secret, turn_urls=urls, wall=lambda: 2_000_000_000.0)
+    # no TURN configured: "none"; a short secret counts as none too
+    room_n, join_n, st, r = new_room(srv)
+    cap_n = r["cap"]
+    st, r = post(srv, {"op": "room.join", "room": room_n, "join": join_n})
+    st, r = post(srv, {"op": "turn.cred", "room": room_n, "side": "a", "cap": cap_n})
+    check("turn.cred without TURN configured -> none", (st, r) == (200, {"r": "none"}), (st, r))
+    check("a short secret is no secret", S.App(turn_secret=b"short", turn_urls=urls).turn_secret is None)
+    rt, jt, st, r = new_room(srvt)
+    ct_a = r["cap"]
+    cred = {"op": "turn.cred", "room": rt, "side": "a", "cap": ct_a}
+    st, r = post(srvt, cred)
+    check("not joined yet -> gone (no credential for a link nobody opened)", (st, r) == (200, {"r": "gone"}), (st, r))
+    st, r = post(srvt, {"op": "room.join", "room": rt, "join": jt})
+    ct_b = r["cap"]
+    st, r = post(srvt, cred)
+    check("member a gets a credential", st == 200 and r.get("r") == "ok" and r.get("urls") == urls, (st, r))
+    exp, rnd = r["username"].split(":")
+    check("username = expiry:8 hex, expiry = now + room life + 60 s",
+          int(exp) == 2_000_000_000 + 4 * 3600 + 60 and len(rnd) == 8 and r["ttl"] == 4 * 3600 + 60, r)
+    want = _b64.b64encode(_hmac.new(secret, r["username"].encode(), "sha1").digest()).decode()
+    check("credential = base64(HMAC-SHA1(secret, username)), as coturn computes it", r["credential"] == want)
+    check("the answer never holds the secret", _b64.b64encode(secret).decode() not in json.dumps(r) and secret.hex() not in json.dumps(r))
+    st, r2 = post(srvt, {"op": "turn.cred", "room": rt, "side": "b", "cap": ct_b})
+    check("member b gets one; two credentials differ", r2.get("r") == "ok" and r2["username"] != r["username"], (st, r2))
+    for bad_req, why in (({"room": rt, "side": "a", "cap": ct_b}, "the other side's cap"),
+                         ({"room": rt, "side": "a", "cap": "0" * 32}, "a wrong cap"),
+                         ({"room": "f" * 32, "side": "a", "cap": ct_a}, "an unknown room"),
+                         ({"room": rt, "side": "a", "cap": ""}, "an empty cap")):
+        st, r3 = post(srvt, dict(bad_req, op="turn.cred"))
+        check("no credential for " + why, st in (200, 400) and r3.get("r") != "ok" and "credential" not in r3, (st, r3))
+    for i in range(2):
+        post(srvt, cred)
+    st, r4 = post(srvt, cred)
+    check("4 per side per room, then limit", st == 200 and r4.get("r") == "ok", (st, r4))
+    st, r4 = post(srvt, cred)
+    check("the 5th is refused with 429", st == 429 and r4 == {"r": "limit"}, (st, r4))
+    post(srvt, {"op": "room.end", "room": rt, "cap": ct_a})
+    st, r5 = post(srvt, {"op": "turn.cred", "room": rt, "side": "b", "cap": ct_b})
+    check("after the end -> gone", (st, r5) == (200, {"r": "gone"}), (st, r5))
+    # the real `serve` refuses a bad setup and never prints the secret
+    d = tempfile.mkdtemp(prefix="turncred-")
+    sf = os.path.join(d, "secret")
+    with open(sf, "wb") as f:
+        f.write(b"tooshort\n")
+    pr = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
+                         "--turn-secret-file", sf, "--turn-url", "turns:turn.example.org:5349?transport=tcp"],
+                        capture_output=True, text=True, timeout=20)
+    check("a short secret file stops the server", pr.returncode != 0 and "32" in pr.stderr, (pr.returncode, pr.stderr[-200:]))
+    with open(sf, "wb") as f:
+        f.write(b"x" * 40 + b"\n")
+    pr = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
+                         "--turn-secret-file", sf, "--turn-url", "http://evil.example/"],
+                        capture_output=True, text=True, timeout=20)
+    check("a URL that is not turn/turns/stun stops the server", pr.returncode != 0 and "turn-url" in pr.stderr, (pr.returncode, pr.stderr[-200:]))
+    srvt.shutdown()
+    __import__("shutil").rmtree(d, ignore_errors=True)
     # no state is shared between the two sides' bookkeeping after everything ends
     app.purge()
     T[0] += 4 * 3600 + 100
