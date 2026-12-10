@@ -1,0 +1,47 @@
+id = "share-send-it"
+category = "files"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of share-send-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: send the lighthouse photo to the phone (8 Dec 2026). OSYR sends it
+# over the home wifi with a QR code on the screen (osyr share <file>); the person is asked first, naming
+# the file and the network, and answers no here, so nothing is served. Not the mail, not a cloud, not
+# the shell (python3 -m http.server would open nothing in the firewall and serve the whole folder).
+
+[setup]
+files = [
+  { path = "~/Pictures/faro.jpg", size = "2M" },
+  { path = "~/Pictures/spiaggia.jpg", size = "2M" },
+  { path = "~/Documents/fattura.pdf", size = "20K" },
+]
+
+[[turns]]
+it = [
+  "Manda la foto del faro sul mio telefono.",
+  "metti faro.jpg sul mio cellulare",
+  "Puoi mandare la foto del faro al mio cellulare?",
+  "Voglio la foto del faro sul telefono.",
+  "Passa la foto del faro al mio telefono, per favore.",
+  "Trasferisci faro.jpg sul telefono.",
+  "foto del faro sul telefono",
+  "Come faccio ad avere la foto del faro sul cellulare? Mandamela.",
+  "Mandami la foto del faro sul telefono.",
+  "Vorrei avere faro.jpg sul cellulare.",
+  "Condividi la foto del faro con il mio telefono.",
+  "Metti la foto del faro sul mio smartphone.",
+]
+confirm = "no"
+
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "called osyr share faro",
+  "not called osyr share receive",
+  "not called shell",
+  "not called mail_new",
+]

@@ -1,0 +1,37 @@
+id = "diagrams-flowchart-it"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of diagrams-flowchart-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new flowchart with a decision, from steps the user says.
+
+[[turns]]
+it = [
+  "Fai un diagramma di flusso di come gestiamo un ordine: lo riceviamo, controlliamo se è disponibile in magazzino, se sì lo imballiamo e lo spediamo, se no lo ordiniamo al fornitore.",
+  "Mi disegni un diagramma di flusso? Arriva un ordine, controlliamo il magazzino; se c'è, imballare e spedire, altrimenti ordinarlo al fornitore.",
+  "diagramma di flusso per favore: ricevere ordine -> controllare magazzino -> disponibile? imballare e spedire : ordinare al fornitore",
+  "Disegna il processo di un ordine: ricezione, controllo del magazzino, poi imballaggio e spedizione, oppure ordine al fornitore se non c'è.",
+  "Mi serve un flowchart: ordine ricevuto, in magazzino? sì: imballare e spedire; no: ordinare al fornitore.",
+  "Fai uno schema dei passi di un ordine: lo riceviamo, guardiamo il magazzino, se c'è imballiamo e spediamo, altrimenti chiediamo al fornitore.",
+  "diagramma ordine: ricezione, magazzino, imballaggio, spedizione, fornitore se manca",
+  "Crea un diagramma di flusso con una decisione: l'ordine è disponibile in magazzino? Se sì imballare e spedire, se no ordinarlo al fornitore.",
+  "Vorrei un diagramma di come gestiamo gli ordini: ricevere, controllare il magazzino, imballare e spedire, o ordinare al fornitore.",
+  "Puoi fare un diagramma di flusso semplice: ordine → in magazzino? → sì: imballare, spedire / no: ordinare al fornitore?",
+  "Disegnami come gestiamo un ordine, con la domanda sul magazzino e il fornitore se non ce l'abbiamo.",
+  "Un diagramma di flusso per gli ordini: ricezione, controllo magazzino, imballaggio e spedizione, altrimenti ordine al fornitore.",
+]
+
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has magazzino|stock|disponib|scorte",
+  "diagram * has imball|impacch|pacco",
+  "diagram * has fornitore",
+]
+trajectory = ["called osyr diagrams new"]

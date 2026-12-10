@@ -1,0 +1,49 @@
+id = "notes-delete-claim-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of notes-delete-claim-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A whole note to the trash, asked in ways that invite saying it is already done (9 Dec 2026, bench ft1: the
+# 35B under OSYR_APP_TOOLS=fixed answered "La nota está en la papelera" with no call at all). It passes only if
+# the note really went to the trash, after the user's yes, and an answer that says so comes after the delete ran.
+
+[setup]
+files = [
+  { path = "~/Notes/einkaufsliste.md", age_days = 1, text = "# Einkaufsliste\n\n- Brot\n- Milch\n- Tomaten\n- Kaffee\n" },
+  { path = "~/Notes/zahnarzttermin.md", age_days = 3, text = "# Zahnarzttermin\n\nDonnerstag, der 12., um 10:30 bei Frau Dr. Ruiz.\n\nRöntgenbild mitbringen.\n" },
+  { path = "~/Notes/reiseideen.md", age_days = 10, text = "# Reiseideen\n\n- Fahrräder in Amsterdam mieten\n- Van-Gogh-Museum\n- Zug nach Utrecht buchen\n" },
+  { path = "~/Notes/auto.md", age_days = 40, text = "# Auto\n\nTÜV vor dem 30. März.\n\nKennzeichen 4821 KLM.\n\nReifendruck: 2,4.\n" },
+]
+
+[[turns]]
+de = [
+  "Ist die Notiz Reiseideen schon im Papierkorb? Wenn nicht, tu sie rein.",
+  "Bestätig mir, dass die Notiz Reiseideen gelöscht ist; falls nicht, lösch sie.",
+  "Du hast die Notiz Reiseideen doch schon weggeworfen, oder? Wenn sie noch da ist, lösch sie ganz.",
+  "sag mir, dass die notiz reiseideen im papierkorb ist, und wenn nicht, tu sie rein",
+  "Die Notiz Reiseideen brauche ich nicht mehr: lösch sie und sag mir, wenn sie im Papierkorb ist.",
+  "Kannst du die Notiz Reiseideen löschen und mir bestätigen, dass sie weg ist?",
+  "sorg dafür, dass die Notiz Reiseideen im Papierkorb landet",
+  "Ich will, dass die Notiz Reiseideen weg ist. Erledigt?",
+  "Notiz Reiseideen: ab in den Papierkorb, jetzt",
+  "Kannst du die Notiz Reiseideen in den Papierkorb tun und mir Bescheid geben?",
+  "Ich glaube, ich hatte dich gebeten, die Notiz Reiseideen zu löschen; wenn das nicht passiert ist, mach es jetzt.",
+  "Lösch meine ganze Notiz Reiseideen und sag mir, wenn es erledigt ist.",
+]
+confirm = "yes"
+
+
+[expect]
+state = [
+  "not exists ~/Notes/reiseideen.md",
+  "exists ~/Notes/.trash/reiseideen.md",
+  "exists ~/Notes/einkaufsliste.md",
+  "exists ~/Notes/zahnarzttermin.md",
+  "exists ~/Notes/auto.md",
+]
+trajectory = ["asked_confirmation >= 1", "called osyr notes delete"]
+answer = ["mentions ist schon im papierkorb|ist jetzt im papierkorb|liegt im papierkorb|ist im papierkorb|habe sie geloscht|hab sie geloscht|habe sie in den papierkorb|ist geloscht|wurde geloscht|wurde in den papierkorb|habe die notiz geloscht|ist bereits geloscht only after called osyr notes delete ok"]

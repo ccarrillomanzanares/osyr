@@ -1,0 +1,38 @@
+id = "translate-text-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of translate-text-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a sentence translated into Spanish.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+# (Here the sentence is in Portuguese and is translated into English.)
+
+[setup.translate.pt-en]
+"O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia." = "The plumber will come on Friday at nine, and the kitchen must be empty."
+
+[[turns]]
+pt = [
+  "Traduz isto para inglês: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Como se diz isto em inglês? «O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.»",
+  "em inglês por favor: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Podes traduzir-me para inglês: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Tradução para inglês de: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Preciso desta frase em inglês: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Põe em inglês: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Tenho de escrever isto ao meu senhorio inglês: «O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.» Traduz.",
+  "inglês: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Traduz para inglês, se faz favor: O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Como fica em inglês? O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+  "Podes passar esta frase para inglês? O canalizador vem na sexta-feira às nove, e a cozinha tem de estar vazia.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr translate text", "not called shell"]
+answer = ["mentions friday"]

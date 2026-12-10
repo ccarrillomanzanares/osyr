@@ -1,0 +1,38 @@
+id = "photos-edit-bw-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of photos-edit-bw-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the lighthouse photo in black and white.
+
+[setup]
+photos = [
+  { path = "Faro 2025/IMG_0501.jpg", taken = "2025:08:12 18:03:00", size = "1600x1200", gps = [36.7213, -4.4214] },
+  { path = "Spiaggia 2025/IMG_0101.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Spiaggia 2025/IMG_0102.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Compleanno di Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+]
+
+[[turns]]
+it = [
+  "Metti la foto del faro in bianco e nero.",
+  "foto del faro in bianco e nero per favore",
+  "Puoi rendere la foto del faro in bianco e nero?",
+  "Vorrei la foto del faro in bianco e nero.",
+  "Togli i colori dalla foto del faro.",
+  "Fai una versione in bianco e nero della foto del faro.",
+  "la foto del faro, in bianco e nero",
+  "Converti la foto del faro in scala di grigi.",
+  "Mi piacerebbe vedere il faro in bianco e nero, puoi modificare la foto?",
+  "Passami la foto del faro in b/n.",
+  "Rendi la foto del faro in bianco e nero, per favore.",
+  "Bianco e nero per l'immagine del faro.",
+]
+
+
+[expect]
+state = ["photo */IMG_0501-edited.* gray", "photo Faro?2025/IMG_0501.jpg unchanged"]

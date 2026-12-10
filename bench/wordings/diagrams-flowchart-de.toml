@@ -1,0 +1,37 @@
+id = "diagrams-flowchart-de"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of diagrams-flowchart-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new flowchart with a decision, from steps the user says.
+
+[[turns]]
+de = [
+  "Mach ein Flussdiagramm, wie wir eine Bestellung bearbeiten: annehmen, prüfen ob sie auf Lager ist, wenn ja verpacken und verschicken, wenn nicht beim Lieferanten bestellen.",
+  "Kannst du mir ein Flussdiagramm zeichnen? Eine Bestellung kommt rein, wir prüfen den Bestand; auf Lager heißt verpacken und versenden, sonst beim Lieferanten bestellen.",
+  "flussdiagramm bitte: bestellung annehmen -> lager prüfen -> auf lager? verpacken und senden : beim lieferanten bestellen",
+  "Zeichne den Ablauf einer Bestellung: Eingang, Lagerprüfung, dann Verpacken und Versand oder Bestellung beim Lieferanten, wenn nichts da ist.",
+  "Ich brauche ein Ablaufdiagramm: Bestellung erhalten, auf Lager? Ja: verpacken und verschicken; nein: beim Lieferanten bestellen.",
+  "Mach ein Schema der Schritte einer Bestellung: annehmen, Lager prüfen, wenn vorhanden verpacken und versenden, sonst beim Lieferanten anfragen.",
+  "diagramm bestellung: eingang, lager, verpacken, versand, lieferant wenn nicht da",
+  "Erstell ein Flussdiagramm mit einer Entscheidung: Ist die Bestellung auf Lager? Wenn ja verpacken und verschicken, sonst beim Lieferanten bestellen.",
+  "Ich hätte gern ein Diagramm unserer Bestellabwicklung: annehmen, Lager prüfen, verpacken und verschicken oder beim Lieferanten bestellen.",
+  "Kannst du ein einfaches Flussdiagramm machen: Bestellung → auf Lager? → ja: verpacken, versenden / nein: beim Lieferanten bestellen?",
+  "Zeichne mir, wie wir eine Bestellung abwickeln, mit der Frage nach dem Lager und dem Lieferanten, wenn wir nichts haben.",
+  "Ein Flussdiagramm für Bestellungen: Eingang, Lagerkontrolle, Verpacken und Versand, sonst Bestellung beim Lieferanten.",
+]
+
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has lager|bestand|stock|vorrat",
+  "diagram * has pack|verpack",
+  "diagram * has lieferant",
+]
+trajectory = ["called osyr diagrams new"]

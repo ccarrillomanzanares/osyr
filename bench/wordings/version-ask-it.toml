@@ -1,0 +1,36 @@
+id = "version-ask-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of version-ask-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: which OSYR version this is. The model must call osyr version and say the
+# version it returned; it must never state one from memory (a laptop's assistant answered "OSYR version is 3.1",
+# 9 Dec 2026). "the installed OSYR version" in the checks is the newest entry of the changelog (bench/verify.py).
+
+[[turns]]
+it = [
+  "Che versione di OSYR ho?",
+  "versione osyr",
+  "Senti, il mio sistema che versione è?",
+  "Qual è la versione di OSYR installata?",
+  "Mi dici la versione del mio OSYR?",
+  "Che versione del sistema ho?",
+  "Qual è la versione attuale di OSYR su questo computer?",
+  "su che versione di osyr siamo",
+  "Vorrei sapere che versione di OSYR gira qui.",
+  "La mia versione di OSYR, qual è?",
+  "OSYR è aggiornato? Che versione ho?",
+  "Dammi il numero di versione di OSYR.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr version"]
+answer = [
+  { turn = 1, check = "mentions the installed OSYR version" },
+]

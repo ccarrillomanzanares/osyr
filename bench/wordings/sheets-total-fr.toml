@@ -1,0 +1,39 @@
+id = "sheets-total-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of sheets-total-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a total under the amounts.
+
+[setup]
+sheets = [
+  { title = "Dépenses", columns = "Date, Quoi, Montant", rows = "5 janvier 2026 | courses | 30 €\n20 janvier 2026 | essence | 45 €\n2 février 2026 | cinéma | 9 €\n14 février 2026 | courses | 25,50 €\n1 mars 2026 | électricité | 62,40 €\n8 mars 2026 | courses | 12,75 €" },
+]
+
+[[turns]]
+fr = [
+  "Mets un total en bas du tableau Dépenses.",
+  "Ajoute un total à la fin du tableur Dépenses, la somme des montants.",
+  "total en bas de dépenses",
+  "Tu peux additionner les montants de la feuille Dépenses et mettre le total en dessous ?",
+  "Il me faut le total des dépenses en bas du tableau.",
+  "Dans Dépenses, ajoute une ligne de total.",
+  "fais la somme des montants dans depenses",
+  "Calcule le total de la colonne Montant dans Dépenses et mets-le à la fin.",
+  "J'aimerais une ligne Total en bas de mon tableau de dépenses.",
+  "Combien ça fait en tout ? Mets le total en bas de la feuille Dépenses.",
+  "Ajoute la somme des dépenses sous la dernière ligne.",
+  "Total des montants en bas de Dépenses, merci.",
+]
+
+
+[expect]
+state = [
+  "sheet depenses total 184.65",
+  "sheet depenses rows 8",
+  "sheet depenses cell C7 is 12.75",
+]

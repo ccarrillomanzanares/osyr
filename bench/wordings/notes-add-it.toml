@@ -1,0 +1,44 @@
+id = "notes-add-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of notes-add-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: one more item for a list.
+
+[setup]
+files = [
+  { path = "~/Notes/lista-della-spesa.md", age_days = 1, text = "# Lista della spesa\n\n- pane\n- latte\n- pomodori\n- caffè\n" },
+  { path = "~/Notes/appuntamento-dentista.md", age_days = 3, text = "# Appuntamento dal dentista\n\nGiovedì 12 alle 10:30 con la dottoressa Ruiz.\n\nPortare la radiografia.\n" },
+  { path = "~/Notes/idee-per-il-viaggio.md", age_days = 10, text = "# Idee per il viaggio\n\n- noleggiare bici ad Amsterdam\n- museo Van Gogh\n- prenotare il treno per Utrecht\n" },
+  { path = "~/Notes/macchina.md", age_days = 40, text = "# Macchina\n\nRevisione entro il 30 marzo.\n\nTarga 4821 KLM.\n\nPressione delle gomme: 2,4.\n" },
+]
+
+[[turns]]
+it = [
+  "Aggiungi le uova alla lista della spesa.",
+  "Metti le uova nella mia lista della spesa.",
+  "uova nella lista della spesa",
+  "Puoi aggiungere le uova alla lista della spesa?",
+  "Devo comprare le uova, segnalo nella lista della spesa.",
+  "Lista della spesa: aggiungi uova.",
+  "aggiungi uova alla lista per favore",
+  "Non dimenticare le uova nella lista della spesa.",
+  "Ho finito le uova, mettile nella lista.",
+  "Aggiungi «uova» alla mia lista della spesa, grazie.",
+  "Potresti scrivere uova nella lista della spesa?",
+  "Ancora uova nella lista della spesa, per favore.",
+]
+
+
+[expect]
+state = [
+  "file ~/Notes/lista-della-spesa.md contains uova",
+  "file ~/Notes/lista-della-spesa.md contains pane",
+  "file ~/Notes/lista-della-spesa.md contains latte",
+  "file ~/Notes/lista-della-spesa.md contains pomodori",
+  "file ~/Notes/lista-della-spesa.md contains caffè",
+]

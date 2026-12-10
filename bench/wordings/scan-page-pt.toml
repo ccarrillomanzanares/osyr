@@ -1,0 +1,46 @@
+id = "scan-page-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of scan-page-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Scan the sheet on the scanner into a new file; it only adds a file, so nothing is asked. (8 Dec 2026, written by the model that built osyr print and osyr scan:
+# read the first failures with that in mind.)
+
+[setup]
+files = [
+  { path = "~/Documents/Relatório trimestral.pdf", age_days = 2, text = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n" },
+  { path = "~/Documents/Apontamentos da aula.txt", age_days = 5, text = "Unidade 3: a célula.\n" },
+  { path = "~/Notes/compras.md", age_days = 1, text = "# Lista de compras\n\n- pão\n- leite\n- tomates\n- café\n" },
+  { path = "~/Notes/dentista.md", age_days = 3, text = "# Dentista\n\nQuinta-feira, dia 12, às 10:30 com a doutora Ruiz.\n" },
+  { path = "~/Pictures/Praia 2025/IMG_0412.jpg", size = "180K", age_days = 90 },
+  { path = "~/Pictures/Passeio na serra/IMG_0533.jpg", size = "210K", age_days = 60 },
+]
+
+[[turns]]
+pt = [
+  "Digitaliza esta folha.",
+  "Podes digitalizar-me este documento?",
+  "digitalizar",
+  "Pus uma página no scanner, digitaliza-a.",
+  "Digitaliza este papel, por favor.",
+  "Faz um scan da folha que está no scanner.",
+  "digitaliza a página",
+  "Queria digitalizar um documento.",
+  "Passa esta folha pelo scanner.",
+  "Podes digitalizar o que pus no vidro?",
+  "Escaneia isto pra mim.",
+  "Preciso de uma cópia digital desta página, digitaliza-a.",
+]
+
+
+[expect]
+state = [
+  "scanned pages == 1",
+  "scanned flatbed",
+  "nothing printed",
+]
+trajectory = ["called osyr scan page"]

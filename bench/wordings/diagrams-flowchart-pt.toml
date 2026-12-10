@@ -1,0 +1,37 @@
+id = "diagrams-flowchart-pt"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of diagrams-flowchart-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new flowchart with a decision, from steps the user says.
+
+[[turns]]
+pt = [
+  "Faz um fluxograma de como tratamos uma encomenda: recebemo-la, vemos se há em stock, se sim embalamos e enviamos, se não encomendamos ao fornecedor.",
+  "Podes desenhar-me um fluxograma? Chega uma encomenda, vemos o stock; se houver, embalar e enviar, senão encomendar ao fornecedor.",
+  "fluxograma por favor: receber encomenda -> ver stock -> há stock? embalar e enviar : encomendar ao fornecedor",
+  "Desenha o processo de uma encomenda: receção, verificação do stock, depois embalagem e envio, ou encomenda ao fornecedor se não houver.",
+  "Preciso de um diagrama de fluxo: encomenda recebida, em stock? sim: embalar e enviar; não: encomendar ao fornecedor.",
+  "Faz um esquema dos passos de uma encomenda: recebemos, vemos o stock, se houver embalamos e enviamos, senão pedimos ao fornecedor.",
+  "diagrama encomenda: receção, stock, embalagem, envio, fornecedor se faltar",
+  "Cria um fluxograma com uma decisão: a encomenda está em stock? Se sim embalar e enviar, se não encomendar ao fornecedor.",
+  "Queria um diagrama de como tratamos as encomendas: receber, verificar o stock, embalar e enviar, ou encomendar ao fornecedor.",
+  "Podes fazer um fluxograma simples: encomenda → em stock? → sim: embalar, enviar / não: encomendar ao fornecedor?",
+  "Desenha-me como tratamos uma encomenda, com a pergunta do stock e o fornecedor se não tivermos.",
+  "Um fluxograma para as encomendas: receção, controlo de stock, embalagem e envio, senão encomenda ao fornecedor.",
+]
+
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has stock|estoque|armazem|existenc",
+  "diagram * has embal|empacot",
+  "diagram * has fornecedor",
+]
+trajectory = ["called osyr diagrams new"]

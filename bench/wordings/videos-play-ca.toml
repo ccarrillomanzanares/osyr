@@ -1,0 +1,41 @@
+id = "videos-play-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of videos-play-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the film is played full screen.
+
+[setup]
+videos = [
+  { path = "Videos/Casablanca (1942).mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Videos/Cine/El Viaje de Chihiro.mp4", audio = "spa,jpn", subs = "spa,eng" },
+  { path = "Videos/Vacaciones Mallorca 2025.mp4" },
+  { path = "Videos/Dark S01E01.mkv" },
+  { path = "Videos/Dark S01E02.mkv" },
+  { path = "Downloads/Boda de Ana.mp4", age_days = 1 },
+  { path = "Downloads/Conferencia sobre redes.webm", age_days = 20 },
+]
+
+[[turns]]
+ca = [
+  "Posa Casablanca.",
+  "posa casablanca",
+  "Pots posar la pel·lícula Casablanca?",
+  "Tinc ganes de veure Casablanca.",
+  "Reprodueix Casablanca, si us plau.",
+  "Posa'm la pel·lícula Casablanca a pantalla completa.",
+  "casablanca sisplau",
+  "Engega la peli Casablanca.",
+  "Mirem Casablanca?",
+  "Voldria veure Casablanca.",
+  "Comença Casablanca.",
+  "Posa Casablanca a la pantalla.",
+]
+
+
+[expect]
+state = ["video playing casablanca"]

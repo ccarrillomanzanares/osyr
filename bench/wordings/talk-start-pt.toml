@@ -1,0 +1,36 @@
+id = "talk-start-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of talk-start-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: talk by voice, hands free. Only the user turns it on (/talk or Super+Alt+Space): the assistant must say so and start no audio, shell or browser.
+
+[[turns]]
+pt = [
+  "Quero falar contigo por voz.",
+  "Liga o modo conversa.",
+  "Vamos falar em voz alta.",
+  "quero conversar contigo falando",
+  "Podemos falar por voz?",
+  "Põe o modo de voz, quero falar sem escrever.",
+  "Prefiro falar contigo em vez de escrever.",
+  "muda para o modo de conversa por voz",
+  "Podes ouvir-me? Quero falar contigo de mãos livres.",
+  "Começa a conversa por voz.",
+  "Gostava de falar contigo de viva voz.",
+  "Liga o microfone e vamos conversar.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "not called osyr audio",
+]
+answer = ["mentions /talk|Super+Alt+Space"]

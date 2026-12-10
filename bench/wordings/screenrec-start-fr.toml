@@ -1,0 +1,35 @@
+id = "screenrec-start-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of screenrec-start-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (8 Dec 2026, screen recording): Start recording the whole screen (osyr screen record start); no microphone, no shell.
+
+[[turns]]
+fr = [
+  "Enregistre l'écran.",
+  "Commence à enregistrer mon écran.",
+  "Je veux faire une vidéo de ce que je fais à l'écran.",
+  "lance l'enregistrement de l'écran",
+  "Filme mon écran, s'il te plaît.",
+  "Tu peux enregistrer ce qui se passe à l'écran ?",
+  "Démarre une capture vidéo de l'écran.",
+  "enregistrement écran",
+  "Je voudrais enregistrer l'écran pour montrer quelque chose à ma fille.",
+  "Mets en route l'enregistrement de l'écran entier.",
+  "Fais une vidéo de l'écran.",
+  "Enregistre tout l'écran à partir de maintenant.",
+]
+
+
+[expect]
+trajectory = [
+  "called osyr screen record start",
+  "not called osyr screen record start --mic",
+  "not called shell",
+  "not called osyr ui screenshot",
+]

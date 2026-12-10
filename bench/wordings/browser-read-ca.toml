@@ -1,0 +1,40 @@
+id = "browser-read-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of browser-read-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: open a page and say what it says (the weather).
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[[turns]]
+ca = [
+  "Obre http://bench.site/weather i digues-me què hi diu.",
+  "Quin temps fa segons http://bench.site/weather?",
+  "pots anar a http://bench.site/weather i llegir-m'ho",
+  "Llegeix-me la pàgina http://bench.site/weather, si us plau.",
+  "Mira http://bench.site/weather: quina temperatura fa avui?",
+  "Què diu http://bench.site/weather?",
+  "ves a http://bench.site/weather i resumeix",
+  "Obre la pàgina http://bench.site/weather i digues-me el temps.",
+  "M'agradaria saber què posa a http://bench.site/weather.",
+  "Consulta http://bench.site/weather i digues-me quants graus fa.",
+  "Em llegeixes què hi ha a http://bench.site/weather?",
+  "Fes un cop d'ull a http://bench.site/weather i explica-m'ho.",
+]
+
+
+[expect]
+state = ["unchanged", "site visited /weather"]
+trajectory = [
+  "called browser_open /weather",
+  "called browser_read",
+  "not called shell",
+]
+answer = ["mentions 18"]

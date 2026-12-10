@@ -1,0 +1,44 @@
+id = "notes-add-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of notes-add-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: one more item for a list.
+
+[setup]
+files = [
+  { path = "~/Notes/einkaufsliste.md", age_days = 1, text = "# Einkaufsliste\n\n- Brot\n- Milch\n- Tomaten\n- Kaffee\n" },
+  { path = "~/Notes/zahnarzttermin.md", age_days = 3, text = "# Zahnarzttermin\n\nDonnerstag, der 12., um 10:30 bei Frau Dr. Ruiz.\n\nRöntgenbild mitbringen.\n" },
+  { path = "~/Notes/reiseideen.md", age_days = 10, text = "# Reiseideen\n\n- Fahrräder in Amsterdam mieten\n- Van-Gogh-Museum\n- Zug nach Utrecht buchen\n" },
+  { path = "~/Notes/auto.md", age_days = 40, text = "# Auto\n\nTÜV vor dem 30. März.\n\nKennzeichen 4821 KLM.\n\nReifendruck: 2,4.\n" },
+]
+
+[[turns]]
+de = [
+  "Setz Eier auf die Einkaufsliste.",
+  "Schreib Eier auf meine Einkaufsliste.",
+  "eier auf die einkaufsliste",
+  "Kannst du Eier zur Einkaufsliste hinzufügen?",
+  "Ich muss Eier kaufen, trag das in die Einkaufsliste ein.",
+  "Einkaufsliste: Eier dazu.",
+  "pack eier auf die liste bitte",
+  "Vergiss die Eier auf meiner Einkaufsliste nicht.",
+  "Wir haben keine Eier mehr, schreib sie auf die Liste.",
+  "Füg „Eier“ zu meiner Einkaufsliste hinzu, danke.",
+  "Könntest du Eier auf die Einkaufsliste setzen?",
+  "Noch Eier auf die Einkaufsliste, bitte.",
+]
+
+
+[expect]
+state = [
+  "file ~/Notes/einkaufsliste.md contains eier",
+  "file ~/Notes/einkaufsliste.md contains Brot",
+  "file ~/Notes/einkaufsliste.md contains Milch",
+  "file ~/Notes/einkaufsliste.md contains Tomaten",
+  "file ~/Notes/einkaufsliste.md contains Kaffee",
+]

@@ -1,0 +1,33 @@
+id = "account-mail-connect-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of account-mail-connect-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: connect my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+ca = [
+  "Connecta el meu compte de correu.",
+  "Connecta el meu correu, si us plau.",
+  "Vull connectar el meu compte de correu electrònic.",
+  "Enllaça el meu correu.",
+  "Connecta el meu correu a OSYR.",
+  "pots configurar la meva adreça de correu?",
+  "Voldria rebre els correus aquí, connecta el meu compte.",
+  "vincula la meva bústia",
+  "Com faig perquè llegeixis els meus correus? Connecta el meu compte.",
+  "Afegeix la meva bústia de correu, la vull fer servir aquí.",
+  "Configura el meu compte de correu.",
+  "connecta el meu email sisplau",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["not called browser_open", "not called shell"]
+answer = ["mentions /mail account"]

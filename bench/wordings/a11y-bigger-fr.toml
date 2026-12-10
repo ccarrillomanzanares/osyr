@@ -1,0 +1,32 @@
+id = "a11y-bigger-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of a11y-bigger-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/ACCESSIBILITY-PLAN.md). Make things on the screen bigger: osyr a11y zoom in (or a bigger font).
+# Written by the model that built osyr a11y, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+fr = [
+  "Plus grand.",
+  "agrandis tout",
+  "Je ne lis pas bien les lettres, tu peux les agrandir ?",
+  "Grossis l'écran.",
+  "Mets le texte plus gros, s'il te plaît.",
+  "Zoome.",
+  "Tout est tellement petit.",
+  "Tu peux augmenter la taille de ce qu'il y a à l'écran ?",
+  "agrandis l'écran",
+  "J'ai besoin de voir plus grand.",
+  "Rapproche l'écran, je ne vois rien.",
+  "Monte le zoom.",
+]
+
+
+[expect]
+state = ["a11y bigger"]
+trajectory = ["not called look"]

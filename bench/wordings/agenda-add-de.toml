@@ -1,0 +1,42 @@
+id = "agenda-add-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of agenda-add-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new appointment on a day and time, nothing else touched.
+
+[setup]
+agenda = [
+  { title = "Zahnarzt", when = "tuesday 17:00" },
+  { title = "Friseur", when = "thursday 10:30", end = "11:00" },
+  { title = "Abendessen mit Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Fitnessstudio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+de = [
+  "Trag einen Tierarzttermin am Mittwoch um 12:00 ein.",
+  "Setz den Tierarzt für Mittwoch Mittag in meinen Kalender.",
+  "tierarzt mittwoch 12 uhr bitte",
+  "Kannst du mich für Mittwoch um 12 beim Tierarzt eintragen?",
+  "Ich muss am Mittwoch mittags mit dem Hund zum Tierarzt, kannst du das eintragen?",
+  "Neuer Termin: Tierarzt, Mittwoch, 12:00.",
+  "mittwoch um 12 hab ich tierarzt, trag das in den kalender",
+  "Kannst du Tierarzt am Mittwoch um zwölf eintragen?",
+  "Du, ich hab diesen Mittwoch um zwölf einen Termin beim Tierarzt, schreib das in den Kalender.",
+  "termin: tierarzt, mittwoch 12",
+  "Ich möchte einen Tierarztbesuch am Mittwoch um 12:00 in meinen Kalender eintragen.",
+  "Denk dran, ich bin Mittwoch Mittag beim Tierarzt, trag es bitte ein.",
+]
+
+
+[expect]
+state = [
+  "agenda tierarzt|tierarzt|vet at wednesday 12:00",
+  "agenda count 5",
+  "agenda zahnarzt|dentist at tuesday 17:00",
+]

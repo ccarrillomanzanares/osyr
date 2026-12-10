@@ -1,0 +1,42 @@
+id = "agenda-add-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of agenda-add-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new appointment on a day and time, nothing else touched.
+
+[setup]
+agenda = [
+  { title = "Dentiste", when = "tuesday 17:00" },
+  { title = "Coiffeur", when = "thursday 10:30", end = "11:00" },
+  { title = "Dîner avec Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Salle de sport", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+fr = [
+  "Ajoute un rendez-vous chez le véto mercredi à 12h.",
+  "Mets le vétérinaire dans mon agenda mercredi à midi.",
+  "véto mercredi 12h stp",
+  "Tu peux me noter le vétérinaire mercredi à 12 heures ?",
+  "Je dois emmener le chien chez le véto mercredi à midi, tu peux l'ajouter ?",
+  "Nouveau rendez-vous : vétérinaire, mercredi, 12h00.",
+  "mercredi a midi j'ai le veto, mets le dans l'agenda",
+  "Ajoute véto mercredi à midi, merci.",
+  "Dis, j'ai rendez-vous chez le vétérinaire ce mercredi à midi, note-le dans l'agenda.",
+  "rdv véto mercredi 12h",
+  "Je voudrais ajouter une visite chez le vétérinaire mercredi à 12h00 dans mon agenda.",
+  "N'oublie pas que je vois le véto mercredi à midi, ajoute-le s'il te plaît.",
+]
+
+
+[expect]
+state = [
+  "agenda veto|veterinaire|vet at wednesday 12:00",
+  "agenda count 5",
+  "agenda dentiste|dentist at tuesday 17:00",
+]

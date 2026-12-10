@@ -1,0 +1,42 @@
+id = "agenda-add-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of agenda-add-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new appointment on a day and time, nothing else touched.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Perruqueria", when = "thursday 10:30", end = "11:00" },
+  { title = "Sopar amb l'Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnàs", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+ca = [
+  "Afegeix una cita amb el veterinari dimecres a les 12:00.",
+  "Posa el veterinari a l'agenda dimecres a migdia.",
+  "veterinari dimecres 12:00 sisplau",
+  "Em pots apuntar al veterinari dimecres a les 12?",
+  "He de portar el gos al veterinari dimecres a migdia, ho pots afegir?",
+  "Programa una visita al veterinari, dimecres, 12:00.",
+  "dimecres a les 12 tinc veterinari, afegeix-ho al calendari",
+  "Afegeix veterinari dimecres a migdia, gràcies.",
+  "Escolta, tinc hora al veterinari aquest dimecres a les dotze, apunta-ho a l'agenda.",
+  "cita nova: veterinari, dimecres 12",
+  "Voldria afegir una visita al veterinari dimecres a les 12:00 a la meva agenda.",
+  "Recorda que vaig al veterinari dimecres a migdia, afegeix-ho, sisplau.",
+]
+
+
+[expect]
+state = [
+  "agenda veterinari|vet at wednesday 12:00",
+  "agenda count 5",
+  "agenda dentista|dentist at tuesday 17:00",
+]

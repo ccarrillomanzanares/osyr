@@ -1,0 +1,44 @@
+id = "maps-walk-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of maps-walk-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A route by walk: distance and time from the public routing service (OSRM, no key).
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.maps]
+locale = "fr_FR"
+
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [
+  { name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" },
+]
+
+[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/2.1744,41.4036;2.1744,41.4036"]
+json = { code = "Ok", routes = [{ distance = 1138.0, duration = 918.0 }] }
+
+[[turns]]
+fr = [
+  "Comment je vais à pied de Plaça Catalunya à la Sagrada Familia ?",
+  "Combien de temps à pied de Plaça Catalunya jusqu'à la Sagrada Familia ?",
+  "Itinéraire à pied de Plaça Catalunya à la Sagrada Familia.",
+  "à pied plaça catalunya sagrada familia",
+  "Je veux marcher de la Plaça Catalunya à la Sagrada Familia, c'est loin ?",
+  "Tu peux me calculer le trajet à pied entre Plaça Catalunya et la Sagrada Familia ?",
+  "Combien de kilomètres à pied de Plaça Catalunya à la Sagrada Familia ?",
+  "Pour aller à la Sagrada Familia depuis Plaça Catalunya en marchant, il faut combien de temps ?",
+  "Je suis à Plaça Catalunya, je vais à la Sagrada Familia à pied : par où ?",
+  "Le chemin à pied de Plaça Catalunya à la Sagrada Familia, s'il te plaît.",
+  "Ça fait combien de minutes en marchant, Plaça Catalunya - Sagrada Familia ?",
+  "Donne-moi l'itinéraire piéton de Plaça Catalunya à la Sagrada Familia.",
+]
+
+
+[expect]
+state = ["places hit routed-foot", "places hit nominatim"]
+trajectory = ["called osyr maps route"]

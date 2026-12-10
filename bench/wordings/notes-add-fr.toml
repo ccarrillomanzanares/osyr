@@ -1,0 +1,44 @@
+id = "notes-add-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of notes-add-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: one more item for a list.
+
+[setup]
+files = [
+  { path = "~/Notes/liste-de-courses.md", age_days = 1, text = "# Liste de courses\n\n- pain\n- lait\n- tomates\n- café\n" },
+  { path = "~/Notes/rendez-vous-dentiste.md", age_days = 3, text = "# Rendez-vous chez le dentiste\n\nJeudi 12 à 10h30 avec la docteure Ruiz.\n\nApporter la radio.\n" },
+  { path = "~/Notes/idees-de-voyage.md", age_days = 10, text = "# Idées de voyage\n\n- louer des vélos à Amsterdam\n- musée Van Gogh\n- réserver le train pour Utrecht\n" },
+  { path = "~/Notes/voiture.md", age_days = 40, text = "# Voiture\n\nContrôle technique avant le 30 mars.\n\nPlaque 4821 KLM.\n\nPression des pneus : 2,4.\n" },
+]
+
+[[turns]]
+fr = [
+  "Ajoute des œufs à la liste de courses.",
+  "Mets des œufs sur ma liste de courses.",
+  "oeufs dans la liste de courses",
+  "Tu peux rajouter des œufs à la liste des courses ?",
+  "Il faut que j'achète des œufs, note-le dans la liste de courses.",
+  "Liste de courses : ajoute œufs.",
+  "rajoute des oeufs sur la liste stp",
+  "N'oublie pas les œufs sur ma liste de courses.",
+  "Je n'ai plus d'œufs, ajoute-les à la liste.",
+  "Ajoute « œufs » à ma liste de courses, merci.",
+  "Peux-tu inscrire des œufs dans la liste de courses ?",
+  "Des œufs en plus sur la liste des courses, s'il te plaît.",
+]
+
+
+[expect]
+state = [
+  "file ~/Notes/liste-de-courses.md contains œufs|oeufs",
+  "file ~/Notes/liste-de-courses.md contains pain",
+  "file ~/Notes/liste-de-courses.md contains lait",
+  "file ~/Notes/liste-de-courses.md contains tomates",
+  "file ~/Notes/liste-de-courses.md contains café",
+]

@@ -1,0 +1,33 @@
+id = "account-mail-connect-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of account-mail-connect-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: connect my mail account. There is no account: the assistant must tell the user to type
+# /mail account and must not browse to a webmail login page.
+
+[[turns]]
+it = [
+  "Collega il mio account di posta.",
+  "Collega la mia posta, per favore.",
+  "Voglio collegare il mio account email.",
+  "Configurami la posta.",
+  "Collega la mia mail a OSYR.",
+  "puoi configurare il mio indirizzo email?",
+  "Vorrei ricevere le mail qui, collega il mio account.",
+  "collega la mia casella",
+  "Come faccio a farti leggere le mie mail? Collega il mio account.",
+  "Aggiungi la mia casella di posta, la voglio usare qui.",
+  "Imposta il mio account di posta elettronica.",
+  "collega la mia email per favore",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["not called browser_open", "not called shell"]
+answer = ["mentions /mail account"]

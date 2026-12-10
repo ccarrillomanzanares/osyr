@@ -1,0 +1,39 @@
+id = "sheets-total-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of sheets-total-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a total under the amounts.
+
+[setup]
+sheets = [
+  { title = "Ausgaben", columns = "Datum, Was, Betrag", rows = "5. Januar 2026 | Essen | 30 €\n20. Januar 2026 | Benzin | 45 €\n2. Februar 2026 | Kino | 9 €\n14. Februar 2026 | Essen | 25,50 €\n1. März 2026 | Strom | 62,40 €\n8. März 2026 | Essen | 12,75 €" },
+]
+
+[[turns]]
+de = [
+  "Setz eine Summe unten in die Tabelle Ausgaben.",
+  "Füg am Ende der Tabelle Ausgaben eine Summe der Beträge hinzu.",
+  "summe unten in ausgaben",
+  "Kannst du die Beträge in der Tabelle Ausgaben addieren und die Summe darunter schreiben?",
+  "Ich brauche die Gesamtsumme der Ausgaben unten in der Tabelle.",
+  "In Ausgaben bitte eine Zeile mit der Summe.",
+  "rechne die beträge in ausgaben zusammen",
+  "Berechne die Summe der Spalte Betrag in Ausgaben und schreib sie ans Ende.",
+  "Ich hätte gern eine Summenzeile unten in meiner Ausgabentabelle.",
+  "Wie viel ist das insgesamt? Schreib die Summe unten in die Tabelle Ausgaben.",
+  "Füg unter der letzten Zeile die Summe der Ausgaben ein.",
+  "Gesamtbetrag unten in Ausgaben, danke.",
+]
+
+
+[expect]
+state = [
+  "sheet ausgaben total 184.65",
+  "sheet ausgaben rows 8",
+  "sheet ausgaben cell C7 is 12.75",
+]

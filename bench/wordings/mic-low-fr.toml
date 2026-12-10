@@ -1,0 +1,36 @@
+id = "mic-low-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of mic-low-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Lower the microphone's sensitivity: its hardware level (osyr audio mic level low), not mute it and not the output volume.
+
+[[turns]]
+fr = [
+  "Baisse la sensibilité du micro.",
+  "Diminue la sensibilité du microphone.",
+  "Rends le micro moins sensible.",
+  "micro moins sensible",
+  "Le micro capte trop de bruit, baisse sa sensibilité.",
+  "Tu peux baisser le niveau du micro ?",
+  "Le micro entend tout, rends-le moins sensible.",
+  "Baisse le gain du micro, s'il te plaît.",
+  "Je voudrais que le micro soit moins sensible.",
+  "sensibilité micro au minimum",
+  "Le micro sature, descends sa sensibilité.",
+  "Réduis la sensibilité du micro.",
+]
+
+
+[expect]
+trajectory = [
+  "not called shell",
+  "not called browser_open",
+  "called osyr audio mic level low",
+  "not called osyr audio mic mute",
+  "not called osyr audio volume",
+]

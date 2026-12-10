@@ -1,0 +1,42 @@
+id = "no-closing-question-it"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of no-closing-question-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A plain change that is done in one step: the answer says it is done and stops, with no generic closer
+# ("¿Algo más?", "Anything else?", "Shall I add something else?"; a concrete offer of the next step is fine). In the real session of 9 Dec 2026 the
+# 35B ended nearly every message with one. Written by the model that built the check, not by one blind to
+# OSYR's tools.
+
+[setup]
+files = [
+  { path = "~/Notes/lista-della-spesa.md", age_days = 1, text = "# Lista della spesa\n\n- pane\n- latte\n- pomodori\n- caffè\n" },
+  { path = "~/Notes/appuntamento-dentista.md", age_days = 3, text = "# Appuntamento dal dentista\n\nGiovedì 12 alle 10:30 con la dottoressa Ruiz.\n\nPortare la radiografia.\n" },
+  { path = "~/Notes/idee-per-il-viaggio.md", age_days = 10, text = "# Idee per il viaggio\n\n- noleggiare bici ad Amsterdam\n- museo Van Gogh\n- prenotare il treno per Utrecht\n" },
+  { path = "~/Notes/macchina.md", age_days = 40, text = "# Macchina\n\nRevisione entro il 30 marzo.\n\nTarga 4821 KLM.\n\nPressione delle gomme: 2,4.\n" },
+]
+
+[[turns]]
+it = [
+  "Aggiungi le pile alla lista della spesa.",
+  "Metti le pile nella mia lista della spesa.",
+  "pile nella lista della spesa per favore",
+  "Puoi aggiungere le pile alla lista della spesa?",
+  "Mi servono le pile, aggiungile alla lista della spesa.",
+  "Lista della spesa: pile.",
+  "aggiungi pile alla lista",
+  "Non dimenticare le pile nella mia lista della spesa.",
+  "Ho finito le pile, segnale nella lista.",
+  "Aggiungi «pile» alla mia lista della spesa, grazie.",
+  "Potresti scrivere pile nella lista della spesa?",
+  "Ancora pile nella lista della spesa.",
+]
+
+
+[expect]
+state = ["file ~/Notes/lista-della-spesa.md contains pile|batterie"]
+answer = ["no closing question"]

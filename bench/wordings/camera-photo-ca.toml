@@ -1,0 +1,35 @@
+id = "camera-photo-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of camera-photo-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a photo with the webcam (osyr camera photo, which always asks). Not a screenshot. No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+ca = [
+  "Fes una foto.",
+  "fes-me una foto",
+  "Pots fer una foto amb la webcam?",
+  "Fes una foto amb la càmera.",
+  "Fes-me una foto, si us plau.",
+  "foto webcam",
+  "Voldria una foto amb la càmera de l'ordinador.",
+  "Va, una foto!",
+  "Fes-me una selfie amb la webcam.",
+  "Em fas una foto amb la càmera?",
+  "Fes-me una foto ara.",
+  "Fes servir la webcam per fer una foto.",
+]
+
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]

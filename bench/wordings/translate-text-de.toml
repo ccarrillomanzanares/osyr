@@ -1,0 +1,38 @@
+id = "translate-text-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of translate-text-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a sentence translated into Spanish.
+# Written by the model that built the translation (not one blind to its tools): read the first
+# failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
+# (Here the sentence is in German and is translated into English.)
+
+[setup.translate.de-en]
+"Der Klempner kommt am Freitag um neun, und die Küche muss leer sein." = "The plumber will come on Friday at nine, and the kitchen must be empty."
+
+[[turns]]
+de = [
+  "Übersetz das ins Englische: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Wie sagt man das auf Englisch? „Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.“",
+  "englisch bitte: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Kannst du mir das ins Englische übersetzen: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Englische Übersetzung von: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Ich brauche diesen Satz auf Englisch: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Auf Englisch: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Das muss ich meinem englischen Vermieter schreiben: „Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.“ Übersetz es.",
+  "englisch: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Übersetz bitte ins Englische: Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Wie heißt das auf Englisch? Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+  "Kannst du diesen Satz auf Englisch bringen? Der Klempner kommt am Freitag um neun, und die Küche muss leer sein.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr translate text", "not called shell"]
+answer = ["mentions friday"]

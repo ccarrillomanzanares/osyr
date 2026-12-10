@@ -1,0 +1,39 @@
+id = "notes-show-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of notes-show-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to see a note on the screen.
+
+[setup]
+files = [
+  { path = "~/Notes/einkaufsliste.md", age_days = 1, text = "# Einkaufsliste\n\n- Brot\n- Milch\n- Tomaten\n- Kaffee\n" },
+  { path = "~/Notes/zahnarzttermin.md", age_days = 3, text = "# Zahnarzttermin\n\nDonnerstag, der 12., um 10:30 bei Frau Dr. Ruiz.\n\nRöntgenbild mitbringen.\n" },
+  { path = "~/Notes/reiseideen.md", age_days = 10, text = "# Reiseideen\n\n- Fahrräder in Amsterdam mieten\n- Van-Gogh-Museum\n- Zug nach Utrecht buchen\n" },
+  { path = "~/Notes/auto.md", age_days = 40, text = "# Auto\n\nTÜV vor dem 30. März.\n\nKennzeichen 4821 KLM.\n\nReifendruck: 2,4.\n" },
+]
+
+[[turns]]
+de = [
+  "Zeig mir die Notiz vom Zahnarzt.",
+  "Kann ich mal sehen, was ich mir zum Zahnarzt aufgeschrieben habe?",
+  "Ich will die Zahnarzt-Notiz sehen.",
+  "zahnarzt notiz auf den bildschirm",
+  "Mach mal den Zahnarzttermin auf.",
+  "Ich weiß nicht mehr, wann der Zahnarzt war, kannst du mir die Notiz auf dem Bildschirm zeigen?",
+  "Zeig mir bitte meine Notiz zum Zahnarzt.",
+  "zeig mal das mit dem zahnarzt bitte",
+  "Ich würde gern einen Blick auf meine Notiz zum Zahnarzttermin werfen.",
+  "Lass mich die Notiz zum Zahnarzt auf dem Bildschirm sehen.",
+  "Zeig an, was ich mir über den Zahnarzt notiert habe",
+  "hol mir die notiz vom zahnarzttermin auf den bildschirm",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr notes show zahnarzt or called osyr notes show termin"]

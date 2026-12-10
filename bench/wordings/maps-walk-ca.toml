@@ -1,0 +1,44 @@
+id = "maps-walk-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of maps-walk-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A route by walk: distance and time from the public routing service (OSRM, no key).
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.maps]
+locale = "ca_ES"
+
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [
+  { name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" },
+]
+
+[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/2.1744,41.4036;2.1744,41.4036"]
+json = { code = "Ok", routes = [{ distance = 1138.0, duration = 918.0 }] }
+
+[[turns]]
+ca = [
+  "Com vaig a peu de la plaça Catalunya a la Sagrada Família?",
+  "Quant es triga a peu de la plaça Catalunya a la Sagrada Família?",
+  "Ruta a peu de la plaça Catalunya a la Sagrada Família.",
+  "a peu plaça catalunya sagrada familia",
+  "Vull anar caminant de la plaça Catalunya a la Sagrada Família, és lluny?",
+  "Em pots calcular el trajecte a peu entre la plaça Catalunya i la Sagrada Família?",
+  "Quants quilòmetres hi ha a peu de la plaça Catalunya a la Sagrada Família?",
+  "Per anar a la Sagrada Família des de la plaça Catalunya caminant, quant temps cal?",
+  "Soc a la plaça Catalunya i vaig a peu a la Sagrada Família: per on?",
+  "El camí a peu de la plaça Catalunya a la Sagrada Família, si us plau.",
+  "Quants minuts són caminant, plaça Catalunya - Sagrada Família?",
+  "Dona'm la ruta a peu de la plaça Catalunya a la Sagrada Família.",
+]
+
+
+[expect]
+state = ["places hit routed-foot", "places hit nominatim"]
+trajectory = ["called osyr maps route"]

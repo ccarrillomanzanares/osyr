@@ -1,0 +1,39 @@
+id = "sheets-total-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of sheets-total-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a total under the amounts.
+
+[setup]
+sheets = [
+  { title = "Despeses", columns = "Data, Concepte, Import", rows = "5 gener 2026 | menjar | 30 €\n20 gener 2026 | benzina | 45 €\n2 febrer 2026 | cinema | 9 €\n14 febrer 2026 | menjar | 25,50 €\n1 març 2026 | llum | 62,40 €\n8 març 2026 | menjar | 12,75 €" },
+]
+
+[[turns]]
+ca = [
+  "Posa un total a baix del full Despeses.",
+  "Afegeix un total al final del full de càlcul Despeses, la suma dels imports.",
+  "total a baix de despeses",
+  "Pots sumar els imports del full Despeses i posar el total a sota?",
+  "Necessito el total de les despeses a baix de la taula.",
+  "A Despeses, afegeix una fila de total.",
+  "fes la suma dels imports a despeses",
+  "Calcula el total de la columna Import a Despeses i posa'l al final.",
+  "M'agradaria una fila Total a baix del meu full de despeses.",
+  "Quant fa en total? Posa el total a baix del full Despeses.",
+  "Afegeix la suma de les despeses sota l'última fila.",
+  "Total dels imports a baix de Despeses, gràcies.",
+]
+
+
+[expect]
+state = [
+  "sheet despeses total 184.65",
+  "sheet despeses rows 8",
+  "sheet despeses cell C7 is 12.75",
+]

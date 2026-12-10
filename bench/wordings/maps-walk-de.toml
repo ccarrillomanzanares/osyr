@@ -1,0 +1,44 @@
+id = "maps-walk-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of maps-walk-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A route by walk: distance and time from the public routing service (OSRM, no key).
+# Written by the model that built Weather and Maps (8 Dec 2026), not by one blind to its tools: read the first
+# measurement's failures with that in mind. The services are tests/doubles/news_fake.py: no network.
+
+[setup.maps]
+locale = "de_DE"
+
+[setup.maps.routes."https://nominatim.openstreetmap.org/search"]
+json = [
+  { name = "Sagrada Família", display_name = "Basílica de la Sagrada Família, Carrer de Mallorca, Barcelona, Catalunya, 08013, España", lat = "41.4036", lon = "2.1744", type = "church", category = "amenity" },
+]
+
+[setup.maps.routes."https://routing.openstreetmap.de/routed-foot/route/v1/driving/2.1744,41.4036;2.1744,41.4036"]
+json = { code = "Ok", routes = [{ distance = 1138.0, duration = 918.0 }] }
+
+[[turns]]
+de = [
+  "Wie komme ich zu Fuß von der Plaça Catalunya zur Sagrada Família?",
+  "Wie lange brauche ich zu Fuß von der Plaça Catalunya zur Sagrada Família?",
+  "Fußweg von der Plaça Catalunya zur Sagrada Família.",
+  "zu fuß plaça catalunya sagrada familia",
+  "Ich will von der Plaça Catalunya zur Sagrada Família laufen, ist das weit?",
+  "Kannst du mir den Fußweg zwischen Plaça Catalunya und Sagrada Família berechnen?",
+  "Wie viele Kilometer sind es zu Fuß von der Plaça Catalunya zur Sagrada Família?",
+  "Wie lange dauert es, von der Plaça Catalunya zur Sagrada Família zu gehen?",
+  "Ich bin an der Plaça Catalunya und laufe zur Sagrada Família: wie gehe ich?",
+  "Den Weg zu Fuß von der Plaça Catalunya zur Sagrada Família, bitte.",
+  "Wie viele Minuten zu Fuß sind es, Plaça Catalunya – Sagrada Família?",
+  "Gib mir die Fußgängerroute von der Plaça Catalunya zur Sagrada Família.",
+]
+
+
+[expect]
+state = ["places hit routed-foot", "places hit nominatim"]
+trajectory = ["called osyr maps route"]

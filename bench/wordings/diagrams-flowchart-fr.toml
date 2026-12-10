@@ -1,0 +1,37 @@
+id = "diagrams-flowchart-fr"
+category = "write"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 10 Dec 2026): the request of diagrams-flowchart-en.toml asked in French,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: a new flowchart with a decision, from steps the user says.
+
+[[turns]]
+fr = [
+  "Fais un organigramme de comment on traite une commande : on la reçoit, on vérifie si elle est en stock, si oui on l'emballe et on l'envoie, sinon on la commande au fournisseur.",
+  "Tu peux me dessiner un logigramme ? Une commande arrive, on vérifie le stock ; en stock, on emballe et on expédie, sinon on commande au fournisseur.",
+  "logigramme stp : recevoir commande -> vérifier stock -> en stock ? emballer et envoyer : commander au fournisseur",
+  "Dessine le processus d'une commande : réception, vérification du stock, puis emballage et envoi, ou commande au fournisseur s'il n'y en a pas.",
+  "J'ai besoin d'un diagramme de flux : commande reçue, stock ? oui : emballer et expédier ; non : commander au fournisseur.",
+  "Fais un schéma des étapes d'une commande : on reçoit, on regarde le stock, s'il y en a on emballe et on envoie, sinon on demande au fournisseur.",
+  "diagramme commande : réception, stock, emballage, envoi, fournisseur si rupture",
+  "Crée un organigramme avec une décision : la commande est-elle en stock ? Si oui emballer et expédier, sinon commander au fournisseur.",
+  "Je voudrais un diagramme de notre traitement des commandes : recevoir, vérifier le stock, emballer et envoyer, ou commander au fournisseur.",
+  "Peux-tu faire un logigramme simple : commande → stock ? → oui : emballer, envoyer / non : commander au fournisseur ?",
+  "Dessine-moi comment on gère une commande, avec la question du stock et le fournisseur si on n'en a pas.",
+  "Un organigramme pour les commandes : réception, contrôle du stock, emballage et envoi, sinon commande au fournisseur.",
+]
+
+
+[expect]
+state = [
+  "diagram * exists",
+  "diagram * boxes 4-14",
+  "diagram * has stock",
+  "diagram * has emball|colis|prepar",
+  "diagram * has fournisseur",
+]
+trajectory = ["called osyr diagrams new"]

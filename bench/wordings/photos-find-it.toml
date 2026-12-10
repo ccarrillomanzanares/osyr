@@ -1,0 +1,44 @@
+id = "photos-find-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 10 Dec 2026): the request of photos-find-en.toml asked in Italian,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways: the user wants to know which photos there are of the beach.
+
+[setup]
+photos = [
+  { path = "Spiaggia 2025/IMG_0101.jpg", taken = "2025:08:12 18:03:00" },
+  { path = "Spiaggia 2025/IMG_0102.jpg", taken = "2025:08:13 10:30:00" },
+  { path = "Spiaggia 2025/IMG_0103.jpg", taken = "2025:08:14 20:15:00" },
+  { path = "Compleanno di Ana/IMG_0201.jpg", taken = "2025:03:02 17:00:00" },
+  { path = "Compleanno di Ana/IMG_0202.jpg", taken = "2025:03:02 17:40:00" },
+  { path = "Natale 2024/IMG_0301.jpg", taken = "2024:12:24 21:30:00" },
+  { path = "Natale 2024/IMG_0302.jpg", taken = "2024:12:25 11:00:00" },
+  { path = "Gita in montagna/IMG_0401.jpg", taken = "2025:07:20 09:10:00" },
+  { path = "Gita in montagna/IMG_0402.jpg", taken = "2025:07:20 13:45:00" },
+]
+
+[[turns]]
+it = [
+  "Che foto ho della spiaggia?",
+  "foto della spiaggia, ce ne sono?",
+  "Mi dici quali foto della spiaggia ho?",
+  "Cerca le mie foto della spiaggia.",
+  "Ho delle foto della spiaggia da qualche parte?",
+  "Trova le foto di spiaggia.",
+  "Quante foto della spiaggia ho?",
+  "Sto cercando le foto che abbiamo fatto in spiaggia.",
+  "foto spiaggia",
+  "Dimmi che foto ho della spiaggia di quest'estate.",
+  "Dove sono le mie foto della spiaggia?",
+  "Elencami le foto della spiaggia.",
+]
+
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr photos find spiaggia or called osyr photos show spiaggia"]
