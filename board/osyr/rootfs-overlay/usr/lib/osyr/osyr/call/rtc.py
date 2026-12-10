@@ -78,6 +78,15 @@ def proof_of_work(challenge, room_hex, bits):
         i += 1
 
 
+AUDIO_LEVEL = re.compile(r"^a=extmap:\S+ urn:ietf:params:rtp-hdrext:(ssrc|csrc)-audio-level\b[^\r\n]*\r?\n", re.I | re.M)
+
+
+def no_audio_level(sdp):
+    """An SDP without the RTP audio-level header extensions (RFC 6464/6465): they travel outside the encryption and
+    would tell anyone on the path who talks when (the page removes them too; the helper never offers them)."""
+    return AUDIO_LEVEL.sub("", sdp)
+
+
 def clean_signal(msg):
     """The page's signalling message rebuilt from known fields only (strings, bounded): the only thing that
     reaches the helper. None when it is not a usable sdp/ice message."""
@@ -86,7 +95,7 @@ def clean_signal(msg):
     if msg.get("t") == "sdp" and isinstance(msg.get("d"), dict):
         d = msg["d"]
         if d.get("type") in ("offer", "answer") and isinstance(d.get("sdp"), str) and 0 < len(d["sdp"]) <= MAX_SDP:
-            return {"t": "sdp", "d": {"type": d["type"], "sdp": d["sdp"]}}
+            return {"t": "sdp", "d": {"type": d["type"], "sdp": no_audio_level(d["sdp"])}}
         return None
     if msg.get("t") == "ice" and isinstance(msg.get("c"), dict):
         c = msg["c"]

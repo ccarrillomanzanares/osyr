@@ -3,6 +3,10 @@
  * No external resources; the link secret is read from the URL fragment only.
  *
  * Link:  #v1.<s>        guest (side b)        #v1.<s>.a   caller (side a, makes the room)
+ *        #r1.<L>        a person's personal call link (plan 5.7): this page is the caller (side a); it opens the
+ *                       sealed link card (link.get), makes a fresh room and rings the person's OSYR (link.ring)
+ * Audio level: the a=extmap lines of the RTP audio-level header extensions (ssrc-/csrc-audio-level) travel outside
+ * the encryption and tell who talks when; they are removed from every local and remote SDP.
  *
  * Crypto: callcrypto.js (P1), whose header is the byte-exact definition. Caller/Guest.create(s, caps);
  * receive(msg) -> messages to send; ready -> sasIndexes (4 indexes into SAS_EMOJI, same order as
@@ -23,6 +27,7 @@ import { sha256 as nobleSha256 } from './vendor/noble/hashes/sha2.js';
 const $ = (id) => document.getElementById(id);
 const ICE_DEFAULT = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const TTL = 3600;
+const RING_MS = 60000, PERSONAL_TTL = 120;     // a personal-link ring lives 60 s (plan 5.7)
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 // ---------- small helpers ----------
@@ -49,10 +54,12 @@ function t(key, vars) {
 function applyLang() {
   document.documentElement.lang = lang;
   document.title = t('title');
-  $('t-title').textContent = t('title');
+  $('t-title').textContent = personal ? (personal.name ? t('call_who', { name: personal.name }) : t('call_plain')) : t('title');
   $('t-language').textContent = t('language');
-  $('t-intro').textContent = t('intro');
-  $('btn-start').textContent = t('start');
+  $('t-intro').textContent = personal ? t('mylink_intro') : t('intro');
+  $('btn-start').textContent = personal ? t('call_btn') : t('start');
+  $('t-hours').hidden = !(personal && personal.hours);
+  if (personal && personal.hours) $('t-hours').textContent = t('mylink_hours', { from: String(personal.hours[0]).padStart(2, '0') + ':00', to: String(personal.hours[1] % 24).padStart(2, '0') + ':00' });
   $('t-mic').textContent = t('mic_note');
   $('t-code-title').textContent = t('code_title');
   $('t-code-help').textContent = t('code_help');
@@ -132,6 +139,7 @@ let side, other, roomHex, cap, sendSeq = 0, after = 0, hs = null, secret = null,
 let mode = null, muted = false, finished = false, connected = false, iceQueue = [], remoteSet = false, started = false;
 let sealedReady = false, unreadableTimer = null, guardOk = false, guardTimer = null, sendChain = Promise.resolve();
 let revealed = false, sdpDone = false, sendAttached = false;
+let personal = null, ringTimer = null, heard = false;   // personal link: {lid, pk, name, hours}; heard = the other side answered
 const GUARD_SENT = 5, GUARD_MS = 3000;
 
 // Every send goes through one chain: sealed messages must reach the other side in the order of their counter.
@@ -154,9 +162,13 @@ async function recvLoop() {
     let r;
     try { r = await api('room.recv', { room: roomHex, side, cap, after }); fails = 0; }
     catch (e) { if (e.kind === 'aborted' || finished) return; if (++fails > 4) throw e; await sleep(1000 * fails); continue; }
-    if (r.r !== 'ok') { if (connected) { return end('ended_other'); } throw new Fail('gone'); }
-    for (const m of r.msgs || []) { after = Math.max(after, m.n); await onBlob(b64.dec(m.blob)); if (finished) return; }
-    if (r.ended && !(r.msgs && r.msgs.length)) return end('ended_other');
+    if (r.r !== 'ok') { if (connected) { return end('ended_other'); } throw new Fail(personal && !heard ? 'no_answer' : 'gone'); }
+    for (const m of r.msgs || []) {
+      after = Math.max(after, m.n);
+      if (!heard) { heard = true; clearTimeout(ringTimer); }
+      await onBlob(b64.dec(m.blob)); if (finished) return;
+    }
+    if (r.ended && !(r.msgs && r.msgs.length)) return end(personal && !heard ? 'declined' : 'ended_other');
   }
 }
 
@@ -230,7 +242,7 @@ async function startMedia() {
   if (side === 'a') {
     const tr = pc.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
     attachTransform(tr.sender, 'send', keys.send);
-    await pc.setLocalDescription(opusCbr(await pc.createOffer()));
+    await pc.setLocalDescription(noAudioLevel(opusCbr(await pc.createOffer())));
     await sendSignal({ t: 'sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
   }
   pc._keys = keys;
@@ -249,6 +261,14 @@ function opusCbr(desc) {
   return { type: desc.type, sdp };
 }
 
+// The RTP audio-level header extensions (RFC 6464 ssrc-audio-level, RFC 6465 csrc-audio-level) are sent in the
+// clear outside SRTP's payload encryption: whoever sees the packets would learn who talks when. Never negotiated.
+const AUDIO_LEVEL = /^a=extmap:[^ ]+ urn:ietf:params:rtp-hdrext:(ssrc|csrc)-audio-level\b[^\r\n]*\r?\n/gim;
+function noAudioLevel(desc) {
+  if (!desc || typeof desc.sdp !== 'string') return desc;
+  return { type: desc.type, sdp: desc.sdp.replace(AUDIO_LEVEL, '') };
+}
+
 async function onSignal(m) {
   if (m.t === 'bye') return end('ended_other');
   if (!pc) throw new Fail('not_secure');
@@ -256,7 +276,7 @@ async function onSignal(m) {
     if (sdpDone) throw new Fail('not_secure');   // one offer and one answer per call, never a renegotiation
     sdpDone = true;
     if (side === 'b' && m.d.type === 'offer') {
-      await pc.setRemoteDescription(m.d);
+      await pc.setRemoteDescription(noAudioLevel(m.d));
       const track = stream.getAudioTracks()[0];
       const tr = pc.getTransceivers().find((x) => x.receiver && x.receiver.track && x.receiver.track.kind === 'audio');
       tr.direction = 'sendrecv';
@@ -264,10 +284,10 @@ async function onSignal(m) {
       tr.sender.setStreams && tr.sender.setStreams(stream);
       attachTransform(tr.sender, 'send', pc._keys.send);
       remoteSet = true;
-      await pc.setLocalDescription(opusCbr(await pc.createAnswer()));
+      await pc.setLocalDescription(noAudioLevel(opusCbr(await pc.createAnswer())));
       await sendSignal({ t: 'sdp', d: { type: 'answer', sdp: pc.localDescription.sdp } });
     } else if (side === 'a' && m.d.type === 'answer') {
-      await pc.setRemoteDescription(m.d); remoteSet = true;
+      await pc.setRemoteDescription(noAudioLevel(m.d)); remoteSet = true;
     } else throw new Fail('not_secure');
     for (const c of iceQueue.splice(0)) await pc.addIceCandidate(c).catch(() => {});
   } else if (m.t === 'ice') {
@@ -305,6 +325,7 @@ function checkGuard() {
 function teardown() {
   finished = true;
   clearTimeout(guardTimer);
+  clearTimeout(ringTimer);
   try { ctl.abort(); } catch (e) { /* ignore */ }
   if (pc) { try { pc.close(); } catch (e) { /* ignore */ } }
   if (worker) { try { worker.terminate(); } catch (e) { /* ignore */ } }
@@ -352,9 +373,17 @@ async function start() {
     const caps = C.encodeCaps({ codec: 'opus' });   // nothing in the clear about the browser or its API
     hs = side === 'a' ? await C.Caller.create(secret, caps) : await C.Guest.create(secret, caps);
     if (side === 'a') {
-      const r = await api('room.create', Object.assign({ room: roomHex, join_hash: hex(link.joinHash), ttl: TTL }, await pow(roomHex)));
+      const r = await api('room.create', Object.assign({ room: roomHex, join_hash: hex(link.joinHash), ttl: personal ? PERSONAL_TTL : TTL }, await pow(roomHex)));
       if (r.r !== 'ok') throw new Fail(r.r === 'limit' ? 'limit' : 'gone');
       cap = r.cap; setStatus('waiting_caller');
+      if (personal) {      // ring the person: the room's secret sealed to their card key (the server cannot read it)
+        const lidHex = hex(personal.lid);
+        const ring = await C.sealRing(personal.pk, secret, personal.lid);
+        const rr = await api('link.ring', Object.assign({ link: lidHex, blob: b64.enc(ring) }, await pow(lidHex)));
+        if (rr.r !== 'ok') throw new Fail(rr.r === 'limit' ? 'limit' : 'mylink_gone');
+        setStatus('ringing');
+        ringTimer = setTimeout(() => { if (!heard && !finished) end('no_answer'); }, RING_MS);
+      }
     } else {
       const r = await api('room.join', { room: roomHex, join: hex(link.join) });
       if (r.r !== 'ok') throw new Fail('gone');
@@ -387,10 +416,26 @@ async function init() {
 
   // The secret lives only in the fragment (never sent). Take it, then remove it from the address bar.
   const m = /^#v1\.([A-Za-z0-9_-]{43})(\.a)?$/.exec(location.hash);
+  const mp = /^#r1\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
   history.replaceState(null, '', location.pathname + location.search);
-  if (!m) { errKind = 'no_link'; return renderErrors(); }
+  if (!m && !mp) { errKind = 'no_link'; return renderErrors(); }
   mode = transformMode();
   if (!mode || !self.RTCPeerConnection || !navigator.mediaDevices || !self.crypto || !crypto.subtle) { errKind = 'unsupported'; return renderErrors(); }
+  if (mp) {            // a personal link: open its card; the room is made only when the person presses Call
+    let L, d, card = null;
+    try { L = C.fromB64url(mp[1], 32); d = await C.deriveMyLink(L); } catch (e) { errKind = 'no_link'; return renderErrors(); }
+    try {
+      const r = await api('link.get', { link: hex(d.lid) });
+      if (r.r === 'ok') card = await C.openLinkCard(d.lkey, d.lid, r.blob);
+    } catch (e) { errKind = e.kind === 'limit' ? 'limit' : 'network'; return renderErrors(); }
+    if (!card) { errKind = 'mylink_gone'; return renderErrors(); }
+    personal = Object.assign({ lid: d.lid }, card);
+    side = 'a'; other = 'b';
+    secret = C.newLinkSecret(); link = await C.deriveLink(secret);
+    roomHex = hex(link.room);
+    applyLang(); show('start'); $('btn-start').focus();
+    return;
+  }
   side = m[2] ? 'a' : 'b'; other = side === 'a' ? 'b' : 'a';
   try { secret = C.fromB64url(m[1], 32); link = await C.deriveLink(secret); } catch (e) { errKind = 'no_link'; return renderErrors(); }
   roomHex = hex(link.room);

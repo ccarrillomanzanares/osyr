@@ -670,6 +670,23 @@ account. What protects what:
   synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
   until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
   (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
+- **The personal call link** (CALLS-PLAN.md 5.7, `osyr call mylink`): a link of the person's own so that someone
+  without OSYR can call them from a browser. The server knows only a link id (not the mailbox id, not the secret in
+  the fragment) and keeps the link's card (card key, chosen name, hours) sealed with a key it never gets; the ring
+  carries the new room's secret sealed to the card key. A link ring is always "someone with your call link": any card
+  in it is ignored and it gets no identity proof (the OSYR-to-OSYR proof above is unchanged). Anyone holding the
+  link can ring, so: a proof of work per ring, 3 a minute and 20 an hour per link (and the per-visitor limits), a ring
+  lives 60 s, `mylink new` stops the old link at once (the server drops it, and the listener drops any ring that
+  names an old link), `mylink off`, and `mylink hours` (outside them the ring is declined without ringing). Showing
+  it takes the chat's question; the link goes only to the person (terminal, QR window, clipboard).
+- **No "who talks when" in the clear.** The RTP audio-level header extensions (RFC 6464/6465), which browsers offer
+  by default and which travel outside SRTP's payload encryption, are removed from every SDP by the page and by
+  `rtc.py`, and the helper never offers or answers them; the tests check the SDPs and that no received packet carries
+  a header extension.
+- **The invitation mail** is plain text that says who sends it (their mail account's name or address) and that it
+  comes from their own mail, what will happen, that nobody will ever ask for data, passwords or payments, how long
+  the link is valid, and to ignore it if the call was not expected; the link stands alone on its line and starts
+  with `https://call.ccmai.org/`.
 - **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
   are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are

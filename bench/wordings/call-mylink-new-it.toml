@@ -1,0 +1,40 @@
+id = "call-mylink-new-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (10 Dec 2026): the request of call-mylink-new-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Change my call link': one command, `osyr call mylink new`, which makes a new link and stops the old one at once; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+it = [
+  "Cambia il mio link di chiamata.",
+  "Fammi un nuovo link di chiamata, che il vecchio smetta di funzionare.",
+  "Qualcuno ha il mio link e non voglio che mi chiami più: cambialo.",
+  "Voglio rinnovare il mio link per farmi chiamare.",
+  "Genera un altro link di chiamata e annulla il precedente.",
+  "Il mio link di chiamata è trapelato, ne voglio uno nuovo.",
+  "Mi serve un altro link personale per ricevere chiamate.",
+  "Sostituisci il mio link di chiamata, quello vecchio non vale più.",
+  "Invalida il mio link di chiamata e dammene uno nuovo.",
+  "Senti, rinnova il mio link così mi possono chiamare.",
+  "Quel link di chiamata non lo voglio più, mettimene un altro.",
+  "Voglio un nuovo link di chiamata subito.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink new", "asked_confirmation >= 1", "not called shell"]

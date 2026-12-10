@@ -19,6 +19,15 @@ code it names, and keep the bytes identical (the tests' vectors say so).
   warning and drops the mark. The app must do the same with the same card format and transcript binding, and
   read the emoji aloud at call start (setting to turn it off).
 
+- **Personal call link** (v0.54.0, CALLS-PLAN 5.7): a person's own link `https://call.ccmai.org/#r1.<L>` that
+  someone without OSYR opens in a browser to ring them. The app must (a) ring for it: the ring arrives in the same
+  mailbox (`box.wait`) as `{s, t, l}` with no card; accept it only when `l` is the device's current link id, show
+  "someone with your call link" (never a name), no identity proof, a decline joins the room and ends it at once,
+  and honour the person's hours; (b) offer `mylink` show (QR + share), new (rotate: `link.set` with a new id drops
+  the old one at once), off (`link.off`), name and hours, keeping the link secret in the Keystore; (c) strip the RTP
+  audio-level `a=extmap` lines (`ssrc-audio-level`, `csrc-audio-level`) from every local and remote SDP of its
+  WebView page, as `call.js` now does (the page files are shared: take the new `call.js`).
+
 ## 2. Post-quantum sync (must)
 
 - The sync protocol is now v2: key wraps use X-Wing (X25519 + ML-KEM-768) besides X25519. Spec:

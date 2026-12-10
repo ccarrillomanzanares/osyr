@@ -1,0 +1,40 @@
+id = "call-mylink-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (10 Dec 2026): the request of call-mylink-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Give me my call link': one command, `osyr call mylink`, which shows the link to the person only (terminal, QR window or clipboard) and creates it the first time; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+pt = [
+  "Dá-me o meu link de chamada.",
+  "Qual é o meu link para me ligarem?",
+  "Quero um link para pessoas sem OSYR me ligarem.",
+  "Mostra-me o meu link de chamada pessoal.",
+  "Preciso do meu link para alguém me ligar a partir de um navegador.",
+  "Passa-me o link com que me podem ligar.",
+  "Podes dar-me o meu link de chamada?",
+  "Quero que os meus amigos me liguem sem instalar nada: dá-me o meu link.",
+  "o meu link de chamada, por favor",
+  "Cria o meu link pessoal para receber chamadas.",
+  "Olha, qual é o link para me ligar?",
+  "Dá-me o link para qualquer pessoa me ligar de qualquer navegador.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink", "asked_confirmation >= 1", "not called shell"]

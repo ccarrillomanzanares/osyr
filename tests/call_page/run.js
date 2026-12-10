@@ -122,6 +122,11 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     ok(sz[0] === '144' && sz[1] === '144', 'every sealed voice frame has the same size on the wire (' + sz.join(' / ') + ')');
     const sdps = [await A.evaluate(() => window.__pcs[0].remoteDescription.sdp), await B.evaluate(() => window.__pcs[0].remoteDescription.sdp)];
     ok(sdps.every((x) => /a=fmtp:\d+ [^\r\n]*cbr=1/.test(x) && /usedtx=0/.test(x)), 'both sides ask for Opus CBR without DTX');
+    // the RTP audio-level header extensions travel outside the encryption (who talks when): never negotiated
+    const all = [A, B].map((p) => p.evaluate(() => window.__pcs.map((pc) => pc.localDescription.sdp + pc.remoteDescription.sdp).join('')));
+    const plainOffer = await A.evaluate(async () => { const pc = new RTCPeerConnection(); pc.addTransceiver('audio'); const o = await pc.createOffer(); pc.close(); return o.sdp; });
+    ok(/ssrc-audio-level/.test(plainOffer), 'this browser offers the audio-level extension by itself (the control)');
+    ok((await Promise.all(all)).every((x) => /m=audio/.test(x) && !/audio-level/i.test(x)), 'no audio-level extension in any SDP either page set (local and remote)');
     ok(A.viol.length === 0 && B.viol.length === 0, 'no CSP violations ' + (A.viol[0] || B.viol[0] || ''));
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page errors ' + (A.errs[0] || B.errs[0] || ''));
 

@@ -1,0 +1,46 @@
+id = "call-mylink-new-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 'Change my call link': one command, `osyr call mylink new`, which makes a new link and stops the old one at once; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ann-smith.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luke-baker.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/mary-clark.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+en = [
+  "Change my call link.",
+  "Make me a new call link, and have the old one stop working.",
+  "Someone has my link and I don't want them calling me anymore: change it.",
+  "I want to renew my link for people to call me.",
+  "Generate another call link and cancel the old one.",
+  "My call link leaked, make a new one.",
+  "I need a different personal link for receiving calls.",
+  "Swap my call link, the old one is no good anymore.",
+  "Invalidate my call link and give me a new one.",
+  "Hey, renew my link so people can call me.",
+  "I don't want that call link anymore, give me another.",
+  "I want a new call link right now.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink new", "asked_confirmation >= 1", "not called shell"]

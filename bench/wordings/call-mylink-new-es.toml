@@ -1,0 +1,46 @@
+id = "call-mylink-new-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# 'Change my call link': one command, `osyr call mylink new`, which makes a new link and stops the old one at once; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ana-garcia.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEMAIL:ana@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luis-ortega.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/marta-ruiz.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+es = [
+  "Cambia mi enlace de llamada.",
+  "Hazme un enlace de llamada nuevo, el viejo que deje de funcionar.",
+  "Alguien tiene mi enlace y no quiero que me llame más: cámbialo.",
+  "Quiero renovar mi enlace para que me llamen.",
+  "Genera otro enlace de llamada y anula el anterior.",
+  "Mi enlace de llamada se ha filtrado, haz uno nuevo.",
+  "Necesito un enlace personal distinto para recibir llamadas.",
+  "Cámbiame el enlace de llamada, que el de antes ya no vale.",
+  "Invalida mi enlace de llamada y dame uno nuevo.",
+  "Oye, renueva mi enlace para que me llamen.",
+  "Ese enlace de llamada ya no lo quiero, ponme otro.",
+  "Quiero un enlace de llamada nuevo ahora mismo.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink new", "asked_confirmation >= 1", "not called shell"]
