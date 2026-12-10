@@ -331,6 +331,8 @@ def native():
         report("growroot-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/notify_cases.py"], capture_output=True, text=True)
         report("notify-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/routine_cases.py"], capture_output=True, text=True)
+        report("routine-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/screenrec_cases.py"], capture_output=True, text=True)
         report("screenrec-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bt_cases.py"], capture_output=True, text=True)

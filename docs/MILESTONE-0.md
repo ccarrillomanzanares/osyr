@@ -1950,3 +1950,30 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
 - **Bench:** 28 families `slow-*` (see bench/wordings/README.md), each run once end to end with the scripted
   model. Not yet run with the 4B or the 35B; not tried on a real laptop (the real `ps`/`systemctl` formats are
   parsed as procps-ng and systemd print them).
+
+## Routines: the assistant does a request by itself at set times (10 Dec 2026) — branch `routines`
+
+- `osyr routine add|list|last|run-now|remove|drafts|approve|discard` (`osyr/routine.py`,
+  [ROUTINES-PLAN.md](ROUTINES-PLAN.md)): each routine a user timer made with systemd-run, made again at login
+  (`routine restore` in sway's config); a time missed while off (under 24 h) runs once three minutes after login,
+  marked "missed while off", never queued twice. When is read in the seven languages (ranges, "except", quarter
+  past/to, half, noon/midnight, evening/night) and told back in plain words; one time only ("mañana a las 9") is
+  allowed and removes itself after its run; anything it cannot do or read is `ROUTINE_UNSUPPORTED_SCHEDULE`, never a
+  guess.
+- A run: battery under 30 % skips it; a child process holds the lock (one at a time), looks at the battery again,
+  ends itself after 15 min and ends with whoever waits for it; `remove` ends a run going on. Nice 19, idle I/O. The
+  assistant runs with the chat's provider (local: slot 1): what reads runs; what would create, modify or send becomes
+  a draft the person approves later (`routine approve`, one question showing the call whole); deleting and paying are
+  listed as "needs you". Weather and maps take only places named in the request. Result: a section at the top of the
+  routine's note in Notes, written by the Notes application, and a notice (spoken unless `--quiet`).
+- Chat: one line in the osyr tool; `add`, `remove` and `approve` ask their own question (`CONFIRM_REQUIRED`, never
+  "always") and are refused in a turn that read outside content; `last`, `drafts` and `run-now --wait` come back as
+  outside content. Fixed prompt (4B tokenizer, `named`, with the shell): 4,758 -> about 4,842 tokens (+84).
+- Traces: `routine run` in tools.log (start, then ok/fail/timeout/skipped with model, tools, counts), `routine
+  approve`, the run's agent in `routines.log` (sent by osyr-diag).
+- Tests: `tests/routine_cases.py` (201: each fix of the review of 10 Dec fails on the first version), registered in
+  tests/run.py; `routines()` in bench_cases. Bench: 27 families `routine-<weekly|daily|once>-<es|en|fr|ca|de|it|pt>`
+  (fr, ca, de, it, pt measure only, six wordings), and `routine-<decline|change|inject>-<es|en>`, all held out;
+  checks `routine at WHEN`, `routine once today|tomorrow at HH:MM` and `no routine`.
+- Not verified: a real model, real systemd and login on the image (and `PR_SET_PDEATHSIG` under it), the voice,
+  the families on a model.

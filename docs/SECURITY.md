@@ -116,6 +116,27 @@ instructions.", and the turn counts as tainted until the person's next message. 
 
 Files, the shell, the web and the other tools are not labelled yet (the rest of 1.2 in the plan).
 
+**Routines** (`osyr routine`, 10 Dec 2026; [ROUTINES-PLAN.md](ROUTINES-PLAN.md)). A routine runs the assistant at set
+times (or once) with no one at the computer, so nothing in it can ask and nothing in it may change anything by itself:
+
+- its tools are built in code from what each application declares: capabilities of risk `read`, listed, that open
+  no window and no web address and ask nobody, run; capabilities of risk `create`, `modify` or `send` never run:
+  each call is kept as a draft the person approves later (`routine approve`, whose question shows the call whole);
+  `delete` and `spend` are not offered. Not the browser, not `undo`, not `remember`, not the `osyr` tool or the
+  shell. A call to anything else (also through `app_call`) is refused by code and listed for the person as "needs
+  you"; every question the agent would ask (a remote provider reading an application) is answered "no" and listed
+  the same way. A remote provider reads an application only with the person's saved "always";
+- the weather and the maps, which send their words to a service on the internet, take only places named in the
+  routine's own request (or the saved home): what a run read cannot be carried out in a lookup;
+- the run has no tool that creates, changes or removes a routine, so text it reads (a mail, the news, a note) cannot
+  make one; in the chat, `routine add`, `remove` and `approve` are refused in a turn that read outside content (in a
+  heard turn, their own question is the safeguard), always ask first, never "always"; and what a run wrote
+  (`routine last`, `drafts`, `run-now --wait`) comes back to the chat marked as outside content;
+- a run is one at a time (a lock held by the run's own process), at the lowest priority (Nice 19, idle I/O), in a
+  process group of its own that ends itself after 15 minutes and ends with whoever waits for it; skipped on battery
+  below 30 % (looked at again after waiting for the lock); `routine remove` ends a run going on. At most 10 routines.
+  The list is changed under a lock and written in one step.
+
 The classifier reads text, and a list of patterns can be dodged. It is a guard against mistakes, not a wall. The
 wall is planned (see "What comes next").
 

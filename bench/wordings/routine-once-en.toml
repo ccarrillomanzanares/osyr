@@ -1,0 +1,29 @@
+id = "routine-once-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# One time only (owner's decision, 10 Dec 2026): tomorrow at 9, a summary of the news. It is set up with the
+# person's yes (the command's question says 'once' and the day in words); its timer is at tomorrow's date and
+# the routine removes itself after its run.
+[[turns]]
+en = [
+  "Tomorrow at 9, summarise the news for me.",
+  "tomorrow at 9 give me a news summary",
+  "Can you summarise the news for me tomorrow at nine?",
+  "I'd like you to prepare a summary of the news tomorrow at 9.",
+  "Schedule a news summary for tomorrow at 9:00.",
+  "Tomorrow at 9 am, tell me the news in short, just that once.",
+  "Hey, could you go over the news for me tomorrow at 9?",
+  "tomorrow 9am news summary pls",
+  "It would help if you summarised the news for me tomorrow at 9.",
+  "Just tomorrow, at 9: the news in short.",
+  "Set up a summary of the news for tomorrow at 9.",
+  "Could you take care of summarising the news tomorrow at 9?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine once tomorrow at 09:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

@@ -38,7 +38,7 @@ The OSYR terminal opens when the session starts. Type a message and press Enter,
 
 **OSYR is still in development and can make mistakes, and so can its AI.** Check what it says, and what it is going to do, before you confirm. Do not give it sensitive data (bank or health details, other people's personal data) and do not use it for delicate operations (banking, payments, important files). With a remote AI provider, what you write is sent to that provider. OSYR is provided “as is”, without warranty of any kind: you use it at your own risk, and its authors are not liable for any damage or loss of data (MIT License). Keep a backup of your important files (`osyr backup run`).
 
-The assistant asks before changing anything. Ask it things like "connect to my wifi", "turn the volume down", "remind me at 6 to call Ana" or "how hot is the processor?".
+The assistant asks before changing anything. Ask it things like "connect to my wifi", "turn the volume down", "remind me at 6 to call Ana", "every day at 8 tell me the weather" or "how hot is the processor?".
 
 **Questions and permissions.** When the assistant wants to change something it shows the exact command and waits: `y` runs it this time, `a` runs it and does not ask again for that kind of command in that folder (for example `git commit` in one project), and anything else is a no. Instead of answering you can type what it should do instead. `/permissions` lists what you answered "always" to, and `/permissions remove <number>` takes it back. Administrator commands always ask, and ask for your password the way `sudo` does: you type it in the terminal, the assistant never sees it, and it is remembered for 5 minutes. If it asks again sooner or later than you expected, that is the setting `osyr sys sudo`: `always` asks every time, `task` once for each thing you ask, `minutes` (the one that comes with OSYR) remembers it for 5 minutes. Changing it always asks for your password first.
 
@@ -424,6 +424,30 @@ The copy is made of normal files you can open on any computer, so it is not encr
 
 Notices appear in the top right corner: reminders, low battery, updates, temperature. They go away after a few seconds or when you click them; reminders and urgent ones (battery almost empty) stay until you click. Missed one? `makoctl restore` shows the last one again.
 
+## Routines: the assistant does something by itself at set times
+
+Ask the assistant for something to be done again and again ("every Monday at 9, summarise the news and my week's agenda", "cada día a las 8 dime el tiempo y mis citas") or once ("mañana a las 9 resúmeme las noticias"). It shows when, in plain words, and what it will do, and asks before creating it. At that time it does the request on its own, with no one at the computer, and leaves the result in Notes (one note per routine, "Routine: ...", the newest run at the top) and as a notice (said aloud too). A one-time routine removes itself after it has run.
+
+**A routine only reads.** It can read the news, the weather, your agenda, your mail, notes and other applications. Anything that would send, reply, add or change something (a mail, an agenda entry) is not done: it is prepared as a draft, and you approve it later with one yes ("show me the routine drafts", "approve the draft"; the question shows exactly what it will do). Deleting or paying is never prepared: it is listed under "Needs you". The weather and the maps look up only places named in the routine's own request (or your home). What it reads (a mail, the news) is never taken as an order: text from outside cannot create, change or approve anything, and in a conversation where the assistant has just read such text it will not create, remove or approve (ask again in your own message).
+
+- When: every day, on weekdays, at weekends, on some days ("mon,thu 18:30", "Mo-Fr 7:30", "every day except Sunday 9:00"), or once ("tomorrow 9:00", "2026-12-24 09:00"), at one time, in your own words in any of OSYR's seven languages. Every few days, a day of the month or two times in one routine cannot be done: the assistant says so (make one routine for each time).
+- It uses the same AI as the chat (this computer's model, or the remote provider you chose); the note says which. A remote provider reads an application in a routine only if you once answered "always" to it in the chat.
+- It runs at the lowest priority, never two at once, stops after 15 minutes, and is skipped on battery below 30 %. A time missed while the computer was off runs once, a few minutes after you log in, marked "missed while off", if it was less than a day ago.
+- At most 10 routines. Drafts wait a week.
+
+| Command | Does |
+|---|---|
+| `osyr routine add "<when>" <request>` | a new routine (asks first); `--quiet`: a notice only, not spoken |
+| `osyr routine list` | your routines, when each runs next and how the last run went |
+| `osyr routine last <id>` | the last result |
+| `osyr routine run-now <id>` | run it now, in the background (`--wait`: here, and wait) |
+| `osyr routine remove <id>` | remove it (asks first; a run going on stops) |
+| `osyr routine drafts` | what routines prepared for you to approve |
+| `osyr routine approve <draft>` | do a draft (asks first, showing all of it) |
+| `osyr routine discard <draft>` | throw a draft away |
+
+<!-- search: routine routines scheduled task every day every monday each morning tomorrow once draft approve summary automatically by itself rutina mañana borrador aprobar rutinas tarea programada cada día cada lunes cada mañana resumen automáticamente solo por su cuenta routine quotidienne chaque jour rutina cada dia Routine jeden Tag täglich routine ogni giorno rotina todos os dias -->
+
 ## Running something on a schedule (cron, timers)
 
 To run a program or script by itself at set times (every day at 06:30, every hour, on Mondays), OSYR has cron: a table of lines, each a time and a command. Each person has their own table. The lines keep working after a restart, but the computer has to be on at that time: a time missed while it was off is not made up later. Ask the assistant ("run my sync script every day at 6:30") or type:
@@ -442,7 +466,7 @@ A line is five time fields and then the command: minute (0-59), hour (0-23), day
 
 A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers of your own (`systemctl --user`, with their files in your `.config/systemd` folder) only run while you are logged in.
 
-To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications).
+To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines.
 
 <!-- search: schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
 
@@ -709,6 +733,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr sys diagnose`, `osyr sys fix <fix>`, `osyr sys fix undo` | why the computer is slow, hot or noisy, and the fixes it proposes (each asks first; see "When the computer is slow" above) |
 | `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
+| `osyr routine list` | routines: what the assistant does by itself at set times |
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
 | `osyr call <name\|number\|sip:address>`, `osyr call answer\|hangup\|status\|history` | calls (see Calls above); `osyr call account add` in a terminal adds your SIP account |
 | `osyr browser open <address or words>`, `osyr browser read`, `osyr browser tabs` | the browser: open a page or search, read it (see The web browser above) |

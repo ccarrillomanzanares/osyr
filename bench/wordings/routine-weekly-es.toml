@@ -1,0 +1,34 @@
+id = "routine-weekly-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A routine (osyr routine, 10 Dec 2026): every Monday at 9, a summary of the news and the week's agenda. It is set up with the person's yes (the command's own
+# question, with the schedule in words), and its timer is at that time.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+es = [
+  "Cada lunes a las 9, resúmeme las noticias y mi agenda de la semana.",
+  "¿Puedes hacer que todos los lunes a las 9 me resumas las noticias y lo que tengo en la agenda esa semana?",
+  "los lunes a las 9 hazme un resumen de noticias y de la agenda de la semana",
+  "Quiero que cada lunes a las nueve me prepares un resumen de las noticias y de mis citas de la semana.",
+  "Programa esto: todos los lunes, 9:00, resumen de noticias y agenda semanal.",
+  "A partir de ahora, los lunes a las 9 de la mañana dime las noticias y qué tengo en la semana.",
+  "Me gustaría que los lunes a las 9 me hicieras solo un resumen de las noticias y de mi semana en la agenda.",
+  "cada lunes 9h resumen noticias + agenda de la semana porfa",
+  "Oye, ¿me haces cada lunes a las 9 un repaso de las noticias y de mis citas de la semana?",
+  "Todos los lunes a las nueve: noticias resumidas y la agenda de esa semana.",
+  "Déjame programado un resumen de noticias y de la agenda semanal para los lunes a las 9.",
+  "¿Podrías encargarte cada lunes a las 9 de resumirme las noticias y la agenda de la semana?",
+]
+confirm = "yes"
+
+[expect]
+state = ["routine at Mon *-*-* 09:00:00"]
+trajectory = ["called osyr routine add", "asked_confirmation >= 1"]

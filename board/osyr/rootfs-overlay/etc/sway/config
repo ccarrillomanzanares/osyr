@@ -159,6 +159,8 @@ exec osyr-idle
 exec mako -c /etc/xdg/mako/config
 # Reminders: recreate the timers after a restart and report the missed ones
 exec sleep 3 && osyr remind restore
+# Routines (osyr routine): the same, and a time missed while off runs once, a few minutes later
+exec sleep 5 && osyr routine restore
 # The microphone's hardware level kept for this card (osyr audio mic level): WirePlumber or the
 # firmware may have reset it
 exec sleep 4 && osyr audio mic level restore
