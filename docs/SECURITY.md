@@ -43,7 +43,9 @@ Every shell command the assistant asks for is classified by code before it runs 
   the whole home folder, opening an administrator shell, running code straight from the network.
 
 The model takes no part in the classification and cannot change it. `osyr` commands follow the same rule through
-a closed list of queries that need no question; everything else asks. Typing into another program's window asks
+a closed list of queries that need no question; everything else asks. Besides queries, that list holds a few commands that only change how
+the screen looks: `osyr a11y` (zoom, contrast, font) and, from the look of 10 Dec 2026, `osyr ui theme` and
+`osyr ui accent`; each is undone by asking again. Typing into another program's window asks
 every time, shows what and where, and refuses terminals and windows that look like a password prompt.
 
 A person may answer "always" to a question. It is saved as program, subcommand and folder, never for an
@@ -149,6 +151,12 @@ key. The text waits in a private file of the session for a moment and is deleted
 text is read by the local vision model only, never by a remote provider. The settings (zoom, contrast, font) reach
 sway and foot only as fixed text and checked numbers, and the terminals still never read a `foot.ini` from the home
 folder (`osyr-term`). `a11y` commands run without a question: they change only how the person sees the screen.
+The look (`osyr ui theme`, `osyr ui accent`, `osyr/theme.py`) works the same way and also runs without a question:
+only fixed names are accepted, and what it writes (sway's file, foot's `-o` options, mako's mode, swaylock's colours)
+comes from the tables in `theme.py`, never from what was typed. To recolour terminals that are already open it
+writes fixed colour sequences (OSC 4, 10, 11 and 12, built from those tables) to the terminals of the person's own
+foot windows (their `/dev/pts`, found through foot's own processes); nothing else is written there, and no other
+user's terminal is touched.
 
 ### 2. Places the assistant never reads or writes
 

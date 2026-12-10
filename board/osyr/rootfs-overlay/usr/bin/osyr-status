@@ -398,26 +398,37 @@ def dot(colour):
     return {"name": "dot", "full_text": "●", "color": "#" + colour, "separator": False, "separator_block_width": 6}
 
 
+PRIVACY_WORDS = ("CAM", "photo", "TALK", "hearing", "understanding...", "REC")
+PRIVACY_RED = "ff6060"      # (high contrast: on the bar's black, 6.0:1)
+
+
+def privacy_text(text, words):
+    """'● CAM photo', '● TALK hearing', '● REC' in the system's language (the calls' words already are)."""
+    keys = {"CAM": "cam", "photo": "photo", "TALK": "talk", "hearing": "hearing", "understanding...": "understanding",
+            "REC": "rec"}
+    return " ".join(words.get(keys[w], w) if w in keys else w for w in text.split(" "))
+
+
 def blocks(look, words, s):
     """The blocks from the pieces' states `s` (a dict: cam, call, mic, ai, ctx, net, vol, bat, heat, ram, clock)."""
     contrast = look["theme"] == "contrast"
     base = look["base"] if look["base"] in theme.PALETTES else "dark"
     p = theme.PALETTES[base]
-    red = None if contrast else p["urgent"]
+    red = PRIVACY_RED if contrast else p["urgent"]
     green, amber = ("4cbc78", "d9a520") if base == "dark" else ("1f7a4a", "8a6400")
-    if contrast:                                # (high contrast: the bar's own white; only the dot is yellow)
+    if contrast:                                # (high contrast: the bar's own white, the dot yellow, the alarms red)
         green = amber = None
     dim = None if contrast else p["dim"]
     out = []
     for key in ("cam", "call", "mic"):          # what watches or listens: never quiet
         if s.get(key):
-            out.append(block(key, s[key], red, bold=True))
+            out.append(block(key, s[key] if key == "call" else privacy_text(s[key], words), red, bold=True))
     kind, label, up = s["ai"]
     if kind == "remote":
         text = words["remote"].format(name=label) + ("" if up else f" ({words['down']})")
-        colour = (amber or "ffff00") if up else (red or "ff6060")
+        colour = (amber or "ffff00") if up else red
     else:
-        text, colour = words[kind], {"ready": green, "loading": amber, "off": red}[kind] or "ff6060"
+        text, colour = words[kind], {"ready": green, "loading": amber, "off": red}[kind] or "ffff00"
     out += [dot("ffff00" if contrast else colour), block("ai", text, dim, gap=22)]
     if s.get("ctx") is not None and s["ctx"] >= CONTEXT_SHOWN:
         out.append(block("ctx", words["context"].format(n=s["ctx"]), amber if s["ctx"] < 90 else red))
@@ -425,17 +436,17 @@ def blocks(look, words, s):
     if throttled or hot:
         out.append(block("cpu", words["throttled" if throttled else "hot"] + (f" {round(t)}°C" if t else ""), red))
     if s.get("ram") is not None and s["ram"] < RAM_LOW_GB:
-        out.append(block("ram", "RAM " + words["lowram"].format(n=f"{s['ram']:.1f}"), amber))
+        out.append(block("ram", words["ram"] + " " + words["lowram"].format(n=f"{s['ram']:.1f}"), amber))
     kind, ssid = s["net"]
-    out.append(block("net", {"wifi": f"Wi-Fi {ssid}", "eth": words["wired"], "off": words["nonet"]}.get(kind, "?"),
+    out.append(block("net", {"wifi": f"{words['wifi']} {ssid}", "eth": words["wired"], "off": words["nonet"]}.get(kind, "?"),
                      None if kind in ("wifi", "eth") else dim))
     v = s.get("vol")
     if v is not None:
-        out.append(block("vol", f"Vol {words['muted']}" if v[1] else f"Vol {v[0]}%", dim if v[1] else None))
+        out.append(block("vol", f"{words['vol']} {words['muted']}" if v[1] else f"{words['vol']} {v[0]}%", dim if v[1] else None))
     for cap, st, left in s.get("bat") or []:
         extra = f" {words['charging']}" if st == "Charging" else (left.strip() and f" · {left.strip()}")
         low = cap.isdecimal() and int(cap) <= 10 and st == "Discharging"
-        out.append(block("bat", f"Bat {cap}%{extra}", red if low else None))
+        out.append(block("bat", f"{words['bat']} {cap}%{extra}", red if low else None))
     out.append(block("clock", s["clock"], bold=True, gap=0))
     return out
 

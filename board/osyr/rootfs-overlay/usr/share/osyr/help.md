@@ -675,7 +675,7 @@ theme", "make the accent green", "go back to the old green look"), or type:
 | `osyr ui theme light` | light |
 | `osyr ui theme contrast` | high contrast: white and yellow on black, thick borders (the same as Super+Ctrl+C) |
 | `osyr ui theme classic` | OSYR's first look: green on black, bar at the bottom |
-| `osyr ui accent green` | the colour of what has the focus: blue, green, teal, orange, red, pink, purple, amber or phosphor |
+| `osyr ui accent green` | the colour of what has the focus: blue, green, teal, orange, pink, purple, amber or phosphor |
 | `osyr ui theme`, `osyr ui accent` | the look now, and the choices |
 
 - It changes at once: windows, bar, notifications, menus and the terminals already open; the lock screen from the next

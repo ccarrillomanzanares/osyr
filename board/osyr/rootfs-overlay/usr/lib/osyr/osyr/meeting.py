@@ -541,9 +541,8 @@ def screen_locked():
 def ask_window():
     """The key pressed during a call: a small window (foot, floating: /etc/sway/config) runs
     `osyr meeting start --call`, which asks the call's question there."""
-    cmd = ["foot", "--app-id", ASK_APP_ID, "--window-size-chars=72x14", "osyr", "meeting", "start", "--call"]
-    if os.path.exists("/etc/xdg/foot/foot.ini"):
-        cmd[1:1] = ["-c", "/etc/xdg/foot/foot.ini"]
+    from . import a11y   # (the person's look and accessibility options, as every terminal of OSYR's)
+    cmd = a11y.terminal("--app-id", ASK_APP_ID, "--window-size-chars=72x14", "osyr", "meeting", "start", "--call")
     try:
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True, env=wayland_env())

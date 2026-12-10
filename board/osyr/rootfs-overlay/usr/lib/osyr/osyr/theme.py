@@ -20,8 +20,11 @@ program gets:
 - wmenu: /usr/lib/osyr/osyr-menu adds the colours and font.
 The high contrast itself stays in osyr/a11y.py ('contrast' here turns it on).
 """
+import contextlib
+import fcntl
 import os
 import re
+import tempfile
 
 from .result import Result, fail
 
@@ -42,6 +45,9 @@ PALETTES = {
     "light": {"ground": "e9ecf1", "bar": "ffffff", "panel": "ffffff", "soft": "eef2fa", "select": "cfdcf7",
               "ink": "1b2029", "dim": "5a6270", "line": "d5dae2", "urgent": "c0392b"},
 }
+# The lock screen's ring while nobody types: at least 3:1 on the ground (WCAG's non-text contrast), so the
+# screen never looks empty (etc/swaylock/config, etc/osyr/theme/swaylock-light.conf)
+LOCK_RING = {"dark": "5d6678", "light": "707a8c"}
 
 # The 16 colours of the terminals, readable on their panel (tests/theme_cases.py checks every colour 1-6 at 4.5:1)
 ANSI = {
@@ -57,7 +63,6 @@ ACCENTS = {
     "green": ("3fae6a", "1f7a4a"),
     "teal": ("2aa198", "1f7a6e"),
     "orange": ("e0823d", "a85a1a"),
-    "red": ("ec6a63", "c0392b"),
     "pink": ("e0679f", "b83f7a"),
     "purple": ("9b7bea", "7151c9"),
     "amber": ("d9a520", "8a6400"),
@@ -130,13 +135,36 @@ def load():
     return st
 
 
-def save(st):
-    path = conf_path()
+def atomic_write(path, text):
+    """The whole file or the old one, never half: a temporary file of its own in the same folder, then renamed."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as f:
-        f.write("# OSYR — the look (written by 'osyr ui theme' and 'osyr ui accent'; changed by them, not by hand)\n"
-                f"THEME={st['theme']}\nACCENT={st['accent']}\n")
-    os.replace(path + ".tmp", path)
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+@contextlib.contextmanager
+def changing():
+    """One change of the look at a time (a theme and an accent asked at once both stay): a lock on a file of its own."""
+    path = conf_path() + ".lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def save(st):
+    atomic_write(conf_path(), "# OSYR — the look (written by 'osyr ui theme' and 'osyr ui accent'; changed by them, "
+                 f"not by hand)\nTHEME={st['theme']}\nACCENT={st['accent']}\n")
 
 
 def high_contrast():
@@ -149,6 +177,17 @@ def effective(st=None):
     st = st or load()
     hc = high_contrast()
     return {"theme": "contrast" if hc else st["theme"], "base": st["theme"], "accent": st["accent"], "contrast": hc}
+
+
+BAR_HEIGHT = 26     # pixels of the dark and light looks' bar at its font size BAR_SIZE
+
+
+def bar_height(base, size):
+    """The bar's height for a font size (osyr a11y font): it grows with the font; 0 (sway's own, from the font) in
+    the classic look."""
+    if base == "classic":
+        return 0
+    return max(BAR_HEIGHT, round(BAR_HEIGHT * size / BAR_SIZE[base]))
 
 
 def ui_font(base):
@@ -278,11 +317,13 @@ def write_sway(st):
         except FileNotFoundError:
             pass
         return True
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w") as f:
-        f.write(text)
-    os.replace(path + ".tmp", path)
+    atomic_write(path, text)
     return True
+
+
+def border_width(base, hc):
+    """The windows' border in pixels: 3 in high contrast, 1 in the classic look, 2 otherwise."""
+    return "3" if hc else ("1" if base == "classic" else "2")
 
 
 def gaps_and_borders(base, hc):
@@ -291,7 +332,7 @@ def gaps_and_borders(base, hc):
     inner = "0" if base == "classic" else "8"
     display.swaymsg("gaps", "inner", "all", "set", inner)
     display.swaymsg("gaps", "outer", "all", "set", "0")
-    display.swaymsg("[all]", "border", "pixel", "3" if hc else ("1" if base == "classic" else "2"))
+    display.swaymsg("[all]", "border", "pixel", border_width(base, hc))
 
 
 # --- foot --------------------------------------------------------------------------------------------
@@ -441,31 +482,52 @@ BAR_WORDS = {
     "en": {"ready": "Assistant ready", "loading": "Assistant starting", "off": "Assistant off",
            "remote": "Assistant: {name}", "down": "not answering", "muted": "muted", "nonet": "Offline",
            "wired": "Cable", "charging": "charging", "context": "chat {n}% full", "hot": "CPU hot", "throttled":
-           "CPU slowed by heat", "lowram": "{n} GB free"},
+           "CPU slowed by heat", "lowram": "{n} GB free",
+           "wifi": "Wi-Fi", "vol": "Vol", "bat": "Bat", "ram": "RAM",
+           "cam": "CAM", "photo": "photo", "talk": "TALK",
+           "hearing": "hearing", "understanding": "understanding...", "rec": "REC"},
     "es": {"ready": "Asistente listo", "loading": "Asistente arrancando", "off": "Asistente apagado",
            "remote": "Asistente: {name}", "down": "no responde", "muted": "silencio", "nonet": "Sin red",
            "wired": "Cable", "charging": "cargando", "context": "chat al {n} %", "hot": "CPU caliente",
-           "throttled": "CPU frenada por calor", "lowram": "{n} GB libres"},
+           "throttled": "CPU frenada por calor", "lowram": "{n} GB libres",
+           "wifi": "Wi-Fi", "vol": "Vol", "bat": "Bat", "ram": "RAM",
+           "cam": "CÁMARA", "photo": "foto", "talk": "VOZ",
+           "hearing": "oyendo", "understanding": "entendiendo...", "rec": "GRABANDO"},
     "ca": {"ready": "Assistent a punt", "loading": "Assistent arrencant", "off": "Assistent apagat",
            "remote": "Assistent: {name}", "down": "no respon", "muted": "silenci", "nonet": "Sense xarxa",
            "wired": "Cable", "charging": "carregant", "context": "xat al {n} %", "hot": "CPU calenta",
-           "throttled": "CPU frenada per la calor", "lowram": "{n} GB lliures"},
+           "throttled": "CPU frenada per la calor", "lowram": "{n} GB lliures",
+           "wifi": "Wi-Fi", "vol": "Vol", "bat": "Bat", "ram": "RAM",
+           "cam": "CÀMERA", "photo": "foto", "talk": "VEU",
+           "hearing": "escoltant", "understanding": "entenent...", "rec": "GRAVANT"},
     "fr": {"ready": "Assistant prêt", "loading": "Assistant en démarrage", "off": "Assistant arrêté",
            "remote": "Assistant : {name}", "down": "ne répond pas", "muted": "muet", "nonet": "Hors ligne",
            "wired": "Câble", "charging": "en charge", "context": "chat plein à {n} %", "hot": "CPU chaud",
-           "throttled": "CPU ralenti par la chaleur", "lowram": "{n} Go libres"},
+           "throttled": "CPU ralenti par la chaleur", "lowram": "{n} Go libres",
+           "wifi": "Wi-Fi", "vol": "Vol", "bat": "Batt", "ram": "RAM",
+           "cam": "CAMÉRA", "photo": "photo", "talk": "VOIX",
+           "hearing": "écoute", "understanding": "compréhension...", "rec": "ENREG"},
     "de": {"ready": "Assistent bereit", "loading": "Assistent startet", "off": "Assistent aus",
            "remote": "Assistent: {name}", "down": "antwortet nicht", "muted": "stumm", "nonet": "Offline",
            "wired": "Kabel", "charging": "lädt", "context": "Chat zu {n} % voll", "hot": "CPU heiß",
-           "throttled": "CPU wegen Hitze gedrosselt", "lowram": "{n} GB frei"},
+           "throttled": "CPU wegen Hitze gedrosselt", "lowram": "{n} GB frei",
+           "wifi": "WLAN", "vol": "Lautst.", "bat": "Akku", "ram": "RAM",
+           "cam": "KAMERA", "photo": "Foto", "talk": "GESPRÄCH",
+           "hearing": "hört zu", "understanding": "versteht...", "rec": "AUFNAHME"},
     "it": {"ready": "Assistente pronto", "loading": "Assistente in avvio", "off": "Assistente spento",
            "remote": "Assistente: {name}", "down": "non risponde", "muted": "muto", "nonet": "Offline",
            "wired": "Cavo", "charging": "in carica", "context": "chat al {n}%", "hot": "CPU calda",
-           "throttled": "CPU rallentata dal calore", "lowram": "{n} GB liberi"},
+           "throttled": "CPU rallentata dal calore", "lowram": "{n} GB liberi",
+           "wifi": "Wi-Fi", "vol": "Vol", "bat": "Batt", "ram": "RAM",
+           "cam": "CAMERA", "photo": "foto", "talk": "VOCE",
+           "hearing": "ascolto", "understanding": "capisco...", "rec": "REG"},
     "pt": {"ready": "Assistente pronto", "loading": "Assistente a arrancar", "off": "Assistente desligado",
            "remote": "Assistente: {name}", "down": "não responde", "muted": "sem som", "nonet": "Sem rede",
            "wired": "Cabo", "charging": "a carregar", "context": "chat a {n}%", "hot": "CPU quente",
-           "throttled": "CPU travada pelo calor", "lowram": "{n} GB livres"},
+           "throttled": "CPU abrandada pelo calor", "lowram": "{n} GB livres",
+           "wifi": "Wi-Fi", "vol": "Vol", "bat": "Bat", "ram": "RAM",
+           "cam": "CÂMARA", "photo": "foto", "talk": "VOZ",
+           "hearing": "a ouvir", "understanding": "a perceber...", "rec": "A GRAVAR"},
 }
 
 
@@ -523,14 +585,15 @@ def theme_cmd(args):
         r.text = described(eff) + ("" if r.data.get("applied") else " (from the next login)")
         r.trace = f"theme=contrast base={st['theme']} applied={str(r.data.get('applied')).lower()}"
         return r
-    st["theme"] = v
-    save(st)
-    hc = a11y.load()
-    if hc["contrast"]:       # a look chosen by name ends the high contrast (Super+Ctrl+C brings it back)
-        r = a11y.contrast(type("A", (), {"value": "off"})())
-        if not r.ok:
-            return r
-    applied = apply_session(st)
+    with changing():
+        st = load()
+        st["theme"] = v
+        save(st)
+        if a11y.load()["contrast"]:   # a look chosen by name ends the high contrast (Super+Ctrl+C brings it back)
+            r = a11y.contrast(type("A", (), {"value": "off"})())
+            if not r.ok:
+                return r
+        applied = apply_session(st)
     eff = effective(st)
     r = Result(True, "OK", dict(eff, applied=applied), text=described(eff) + ("" if applied else " (from the next login)"))
     r.trace = f"theme={v} accent={st['accent']} applied={str(applied).lower()}"
@@ -545,9 +608,11 @@ def accent_cmd(args):
                       text=f"Accent: {st['accent']}. Others: {', '.join(a for a in ACCENTS if a != st['accent'])}.")
     if v not in ACCENTS:
         return fail("UI_UNKNOWN_ACCENT", f"Use one of: {', '.join(ACCENTS)}", {"value": v[:40], "accents": list(ACCENTS)})
-    st["accent"] = v
-    save(st)
-    applied = apply_session(st)
+    with changing():
+        st = load()
+        st["accent"] = v
+        save(st)
+        applied = apply_session(st)
     eff = effective(st)
     note = ""
     if eff["theme"] in ("contrast", "classic"):

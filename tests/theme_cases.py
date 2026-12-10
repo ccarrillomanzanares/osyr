@@ -84,7 +84,14 @@ def colours():
             check(f"accent-{base}-{name}-vs-bar", theme.contrast(a, p["bar"]) >= 3)
             check(f"accent-{base}-{name}-text-on-it", theme.contrast(theme.on_accent(base, name), a) >= 4.5,
                   theme.contrast(theme.on_accent(base, name), a))
-    check("accents-named", {"blue", "green", "orange", "purple", "red"} <= set(theme.ACCENTS))
+    check("accents-named", {"blue", "green", "orange", "purple"} <= set(theme.ACCENTS))
+    # the privacy red (camera, microphone, calls, recording) stays the only red: no accent is named or looks red
+    check("no-red-accent", "red" not in theme.ACCENTS, list(theme.ACCENTS))
+    import colorsys
+    for name, pair in theme.ACCENTS.items():
+        for k, base in enumerate(("dark", "light")):
+            h, _, sat = colorsys.rgb_to_hls(*(int(pair[k][i:i + 2], 16) / 255 for i in (0, 2, 4)))
+            check(f"accent-{name}-{base}-not-red", not (sat > 0.3 and (h * 360 < 18 or h * 360 > 345)), (pair[k], h * 360))
     check("light-dim-blends-to-white", theme.foot_palette("light", "blue")["dim-blend-towards"] == "white")
 
 
@@ -289,7 +296,21 @@ def bar():
                                               "CPU slowed by heat", "RAM 0.6 GB free", "Bat 7%")), text)
     hc = dict(look, theme="contrast", contrast=True)
     b = status["blocks"](hc, theme.bar_words("en"), loud)
-    check("bar-contrast-no-colours", all("color" not in x for x in b if x["name"] != "dot"), b)
+    privacy = [x for x in b if x["name"] in ("cam", "mic")]
+    check("bar-contrast-privacy-red", len(privacy) == 2 and all(x.get("color") == "#ff6060" for x in privacy)
+          and theme.contrast("ff6060", "000000") >= 4.5, privacy)
+    check("bar-contrast-rest-white", all("color" not in x for x in b if x["name"] in ("net", "vol", "clock")), b)
+    # every label in the system's language, kept short
+    for lang in LANGS:
+        w = theme.bar_words(lang)
+        b = status["blocks"](look, w, dict(loud, cam="● CAM photo", mic="● TALK hearing", net=("wifi", "Casa"),
+                                           vol=(40, False)))
+        text = " ".join(x["full_text"] for x in b)
+        check(f"bar-{lang}-labels", all(f"{w[k]} " in text for k in ("wifi", "vol", "bat", "ram"))
+              and f"● {w['cam']} {w['photo']}" in text and f"● {w['talk']} {w['hearing']}" in text, text)
+        check(f"bar-{lang}-labels-short", all(len(w[k]) <= 9 for k in ("wifi", "vol", "bat", "ram", "cam", "talk", "rec")))
+        check(f"bar-{lang}-own-camera", lang == "en" or w["cam"] != "CAM", w["cam"])
+    check("bar-pt-slowed", theme.bar_words("pt")["throttled"] == "CPU abrandada pelo calor")
     # classic: the line of before, word for word
     check("bar-classic-line", status["ai"](("ready", "", True)) == "AI ONLINE"
           and status["network"](("wifi", "Casa")) == "WIFI Casa"
@@ -313,9 +334,36 @@ def views():
     styled = view.frame(v, 60, 12, framed=True)
     check("view-only-attributes", not re.search(r"\x1b\[(?:3\d|4\d|9\d|10\d|38|48)", styled)
           and "\x1b[1mEnter" in styled, repr(styled[-200:]))
-    check("view-default-plain", view.FRAMED is False or os.environ.get("FALKEN_VIEW_STYLE") == "framed")
+    falken_lib = os.path.join(OVERLAY, "usr", "lib", "falken")
+    for style, want in ((None, "False"), ("plain", "False"), ("framed", "True")):
+        env = {k: v for k, v in os.environ.items() if k != "FALKEN_VIEW_STYLE"}
+        if style:
+            env["FALKEN_VIEW_STYLE"] = style
+        r = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {falken_lib!r}); "
+                            "from falken import view; print(view.FRAMED)"], env=env, capture_output=True, text=True)
+        check(f"view-style-{style or 'unset'}", r.stdout.strip() == want, (r.stdout, r.stderr[-200:]))
+    # osyr opens views framed in every look but the classic one
     from osyr import falkencli
-    check("views-framed-unless-classic", "FALKEN_VIEW_STYLE" in open(falkencli.__file__).read())
+    real_ini, saved = falkencli.FOOT_INI, {k: os.environ.get(k) for k in ("FALKEN_VIEW_CMD", "WAYLAND_DISPLAY")}
+    falkencli.FOOT_INI = os.path.join(OVERLAY, "etc/xdg/foot/foot.ini")
+    for look, want in (("classic", "plain"), ("dark", "framed"), ("light", "framed")):
+        theme.save({"theme": look, "accent": "blue"})
+        os.environ.pop("FALKEN_VIEW_CMD", None)
+        os.environ["WAYLAND_DISPLAY"] = "wayland-test"
+        falkencli.host()
+        cmd = json.loads(os.environ["FALKEN_VIEW_CMD"])
+        start = next((w for w in cmd if "FALKEN_VIEW_STYLE" in w), "")
+        check(f"views-{look}-{want}", f"'FALKEN_VIEW_STYLE', {want!r}" in start, cmd)
+    falkencli.FOOT_INI = real_ini
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    theme.save(dict(theme.DEFAULT))
+    # the change lives in Falken too: a sync (scripts/falken-sync.sh) must not take it away
+    synced = open(os.path.join(falken_lib, "falken", "view.py")).read()
+    check("falken-view-has-framed", "FRAMED = " in synced and "def hint_cells" in synced)
+    version = open(os.path.join(falken_lib, "VERSION")).read().split()
+    check("falken-version-after-framed", len(version) >= 2 and version[1] != "8bdf9ccc90f33d441b23e1caf972ec713199783f",
+          version)
 
 
 def bench():
@@ -353,16 +401,46 @@ def prompt():
     check("help", "osyr ui theme light" in overlay("usr/share/osyr/help.md"))
 
 
+INTER_SHA256 = "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"   # (package/inter-font)
+
+
+def inter_font():
+    """InterVariable.ttf if this machine has it (OSYR_TEST_INTER, the system's, the image's): checked by its hash."""
+    import hashlib
+    for path in (os.environ.get("OSYR_TEST_INTER") or "", "/usr/share/fonts/inter/InterVariable.ttf",
+                 os.path.join(ROOT, "..", "osyr", "build", "output", "target", "usr", "share", "fonts", "inter",
+                              "InterVariable.ttf")):
+        if path and os.path.exists(path) and hashlib.sha256(open(path, "rb").read()).hexdigest() == INTER_SHA256:
+            return path
+    return None
+
+
 def lock_picture():
     from osyr import lockscreen
     try:
-        import PIL  # noqa: F401
+        from PIL import Image
     except ImportError:
+        check("lock-picture-pillow", False, "Pillow is needed for the lock picture's checks")
         return
     font = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-    if not os.path.exists(font):
+    ui = inter_font() or "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    check("lock-picture-fonts", os.path.exists(font) and os.path.exists(ui), (font, ui))
+    if not (os.path.exists(font) and os.path.exists(ui)):
         return
-    lockscreen.FONT = font
+    if not inter_font():
+        print("NOTE lock picture: no InterVariable.ttf here (OSYR_TEST_INTER=<path>): the interface-font path ran "
+              "with DejaVu Sans")
+    lockscreen.FONT, lockscreen.UI_FONT = font, ui
+    for look, want in (("dark", ui), ("light", ui), ("classic", font)):
+        theme.save({"theme": look, "accent": "blue"})
+        check(f"lock-font-{look}", lockscreen.look()[4] == want, lockscreen.look())
+    theme.save({"theme": "dark", "accent": "blue"})
+    path = os.path.join(HOME, "lock-dark.png")
+    lockscreen.render(path, lang="es", size=(640, 360, 1.0))
+    img = Image.open(path).convert("RGB")
+    ink = tuple(int(theme.PALETTES["dark"]["ink"][i:i + 2], 16) for i in (0, 2, 4))
+    check("lock-picture-dark", img.getpixel((2, 2)) == (0x0c, 0x0f, 0x14) and ink in {img.getpixel((x, y)) for x in range(0, 640, 2) for y in range(0, 360, 2)},
+          img.getpixel((2, 2)))
     for look, bg in (("light", (0xe9, 0xec, 0xf1)), ("classic", (0, 0, 0))):
         theme.save({"theme": look, "accent": "blue"})
         path = os.path.join(HOME, f"lock-{look}.png")
@@ -370,6 +448,98 @@ def lock_picture():
         from PIL import Image
         check(f"lock-picture-{look}", Image.open(path).getpixel((2, 2)) == bg, Image.open(path).getpixel((2, 2)))
     theme.save(dict(theme.DEFAULT))
+
+
+def border_and_bar_height():
+    sway = display.swaymsg = Sway()
+    a11y.in_session = lambda: True
+    for look, hc, want in (("dark", False, "2"), ("light", False, "2"), ("classic", False, "1"), ("dark", True, "3")):
+        theme.save({"theme": look, "accent": "blue"})
+        sway.calls.clear()
+        a11y.apply_look(dict(a11y.DEFAULTS, contrast=hc), False, True)
+        check(f"a11y-border-{look}-{hc}", ("[all]", "border", "pixel", want) in sway.calls, sway.calls)
+    # the bar grows with a bigger font (osyr a11y font) so its text is never cut
+    for look, size, want in (("dark", 15, "bar osyr height 36"), ("light", 20, "bar osyr height 47"),
+                             ("classic", 15, "bar osyr height 0")):
+        theme.save({"theme": look, "accent": "blue"})
+        text = a11y.sway_text(dict(a11y.DEFAULTS, font=size))
+        check(f"bar-height-{look}-{size}", want in text, text)
+    for base in ("dark", "light"):
+        check(f"bar-height-{base}-default", f"height {theme.bar_height(base, theme.BAR_SIZE[base])}\n"
+              in theme.sway_text(base, "blue"))
+    a11y.in_session = lambda: False
+    theme.save(dict(theme.DEFAULT))
+
+
+def lock_ring():
+    for base, rel in (("dark", "etc/swaylock/config"), ("light", "etc/osyr/theme/swaylock-light.conf")):
+        conf = dict(l.split("=", 1) for l in overlay(rel).splitlines() if "=" in l and not l.startswith("#"))
+        ring, ground = conf["ring-color"], conf["inside-color"]
+        check(f"lock-ring-{base}", ring == theme.LOCK_RING[base] and ground == theme.PALETTES[base]["ground"]
+              and theme.contrast(ring, ground) >= 3, (ring, ground, theme.contrast(ring, ground)))
+
+
+def classic_terminals():
+    """Classic: a terminal of OSYR's (osyr-term, the QR code, the vault, a question, a translation) looks
+    exactly as in v0.51; every look reaches them all."""
+    def ini(text):
+        out, sec = {}, ""
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith("["):
+                sec = line.strip("[]")
+            elif "=" in line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                out[f"{sec}.{k.strip()}"] = v.strip()
+        return out
+    old = ini(head("etc/xdg/foot/foot.ini"))
+    new = ini(overlay("etc/xdg/foot/foot.ini"))
+    ov = theme.foot_overrides({"theme": "classic", "accent": "blue"})
+    for k, v in (o.split("=", 1) for o in ov[1::2]):
+        new[k if "." in k else "main." + k] = v
+    new.setdefault("colors-dark.dim-blend-towards", "black")
+    old.setdefault("colors-dark.dim-blend-towards", "black")
+    check("classic-foot-is-v051", new == old, {k: (old.get(k), new.get(k)) for k in set(old) | set(new)
+                                                if old.get(k) != new.get(k)})
+    theme.save({"theme": "classic", "accent": "blue"})
+    a11y._CHECKED.clear()
+    real_run = subprocess.run
+    subprocess.run = lambda args, *a, **k: (subprocess.CompletedProcess(args, 0, b"", b"") if args[0] == "foot"
+                                            else real_run(args, *a, **k))
+    cmd = a11y.terminal("--title", "x")
+    subprocess.run = real_run
+    a11y._CHECKED.clear()
+    check("terminal-gets-look", cmd[:3] == ["foot", "-c", a11y.FOOT_INI] and "pad=8x8" in cmd and cmd[-2:] == ["--title", "x"],
+          cmd)
+    theme.save(dict(theme.DEFAULT))
+    for rel in ("share.py", "meeting.py", "translate.py", "passwords/daemon.py", "passwords/cli.py"):
+        src = open(os.path.join(LIB, "osyr", rel)).read()
+        check(f"terminal-{rel}", "a11y.terminal(" in src and not re.search(r"""\[\s*["']foot["']""", src), rel)
+
+
+def concurrent_changes():
+    """A theme and an accent asked at the same moment: both stay, and no temporary file is left behind."""
+    env = dict(os.environ, PYTHONPATH=LIB)
+    code = ("import sys, types; sys.path.insert(0, {lib!r}); from osyr import theme, a11y; a11y.in_session = "
+            "lambda: False; f = theme.theme_cmd if sys.argv[1] == 'theme' else theme.accent_cmd; "
+            "r = f(types.SimpleNamespace(value=sys.argv[2])); sys.exit(0 if r.ok else 1)").format(lib=LIB)
+    lost = 0
+    for k in range(8):
+        theme.save(dict(theme.DEFAULT))
+        procs = [subprocess.Popen([sys.executable, "-I", "-c", code, *a], env=env, stderr=subprocess.PIPE)
+                 for a in (("theme", "light"), ("accent", "green"))]
+        errs = [p.communicate()[1] for p in procs]
+        if any(p.returncode for p in procs):
+            lost += 1
+            print(errs)
+        elif theme.load() != {"theme": "light", "accent": "green"}:
+            lost += 1
+    check("concurrent-theme-accent", lost == 0, lost)
+    left = [n for d in (os.path.dirname(theme.conf_path()), os.path.dirname(theme.sway_conf_path()))
+            for n in os.listdir(d) if n.endswith(".tmp") or n.startswith(".")]
+    check("no-temporary-files-left", left == [], left)
+    theme.save(dict(theme.DEFAULT))
+    theme.write_sway(theme.DEFAULT)
 
 
 def main():
@@ -381,6 +551,10 @@ def main():
     parser_and_trace()
     bar()
     views()
+    border_and_bar_height()
+    lock_ring()
+    classic_terminals()
+    concurrent_changes()
     bench()
     prompt()
     lock_picture()

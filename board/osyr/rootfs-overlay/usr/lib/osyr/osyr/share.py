@@ -679,9 +679,8 @@ def window_qr(url, said, seconds):
     path = url_file(url)
     script = ('qrencode -t ANSIUTF8 -m 2 < "$1"; printf "\\n%s\\n\\n%s\\n" "$(cat "$1")" "$2"; '
               'exec sleep "$3"')
-    cmd = ["foot", "--title", WINDOW_TITLE, "--window-size-chars=60x36"]
-    if os.path.exists("/etc/xdg/foot/foot.ini"):
-        cmd[1:1] = ["-c", "/etc/xdg/foot/foot.ini"]
+    from . import a11y   # (the person's look and accessibility options, as every terminal of OSYR's)
+    cmd = a11y.terminal("--title", WINDOW_TITLE, "--window-size-chars=60x36")
     try:
         return subprocess.Popen(cmd + ["-e", "sh", "-c", script, "sh", path, said, str(int(seconds))],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

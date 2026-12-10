@@ -43,7 +43,7 @@ lock_look() {
         while IFS='=' read -r k v; do
             case "$k=$v" in
                 THEME=dark|THEME=light|THEME=classic) look=$v ;;
-                ACCENT=*) case "$v" in blue|green|teal|orange|red|pink|purple|amber|phosphor) accent=$v ;; esac ;;
+                ACCENT=*) case "$v" in blue|green|teal|orange|pink|purple|amber|phosphor) accent=$v ;; esac ;;
             esac
         done < "$THEME_CONF"
     fi
@@ -58,7 +58,6 @@ lock_look() {
             green) a=1f7a4a ;;
             teal) a=1f7a6e ;;
             orange) a=a85a1a ;;
-            red) a=c0392b ;;
             pink) a=b83f7a ;;
             purple) a=7151c9 ;;
             amber) a=8a6400 ;;
@@ -69,7 +68,6 @@ lock_look() {
             green) a=3fae6a ;;
             teal) a=2aa198 ;;
             orange) a=e0823d ;;
-            red) a=ec6a63 ;;
             pink) a=e0679f ;;
             purple) a=9b7bea ;;
             amber) a=d9a520 ;;

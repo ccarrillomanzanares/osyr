@@ -477,9 +477,10 @@ def fill(args):
         elif getattr(args, "window", False) and os.environ.get("WAYLAND_DISPLAY"):
             # (Super+P with the vault locked: the master password is typed in a window of the vault's own)
             try:
-                subprocess.Popen(["foot", "--log-level=error", "--app-id=falken-passwords", "--title",
-                                  "OSYR passwords", "--window-size-chars=72x10", "osyr", "passwords", "unlock",
-                                  "--fill"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                from .. import a11y   # (the person's look and accessibility options, as every terminal)
+                subprocess.Popen(a11y.terminal("--log-level=error", "--app-id=falken-passwords", "--title",
+                                               "OSYR passwords", "--window-size-chars=72x10", "osyr", "passwords",
+                                               "unlock", "--fill"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
             except OSError:
                 return fail("LOCKED", UNLOCK_HINT)

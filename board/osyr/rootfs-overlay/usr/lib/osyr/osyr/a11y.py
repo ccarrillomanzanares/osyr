@@ -251,7 +251,8 @@ def sway_text(st):
         from . import theme
         base = theme.load()["theme"]
         size, family = bar_font(int(st["font"]), base), theme.ui_font(base)
-        parts.append(f"font pango:{family} {size}\nbar osyr font pango:{family} {size}\n")
+        parts.append(f"font pango:{family} {size}\nbar osyr font pango:{family} {size}\n"
+                     f"bar osyr height {theme.bar_height(base, size)}\n")
     if not parts:
         return ""
     return "# OSYR — accessibility (written by 'osyr a11y'; changed by it, not by hand)\n" + "".join(parts)
@@ -295,6 +296,15 @@ def foot_overrides(st=None):
 
 
 _CHECKED = {}
+
+
+def terminal(*args):
+    """A window of OSYR's own (the QR code, a question, the vault, a translation): foot with the system's settings,
+    the look and the accessibility options, as osyr-term opens them, then args."""
+    try:
+        return [*foot_command(), *args]
+    except Exception:  # noqa: BLE001 (the window opens whatever happens)
+        return ["foot", "-c", FOOT_INI, *args]
 
 
 def foot_command(st=None):
@@ -372,8 +382,9 @@ def apply_look(st, reload_sway, borders):
         return False
     if reload_sway:
         display.swaymsg("reload")
-    if borders:
-        display.swaymsg("[all]", "border", "pixel", "3" if st["contrast"] else "1")
+    if borders:   # (the look's own width when high contrast goes off: osyr ui theme)
+        from . import theme
+        display.swaymsg("[all]", "border", "pixel", theme.border_width(theme.load()["theme"], st["contrast"]))
     return True
 
 

@@ -315,8 +315,9 @@ def prompt_command(sock, token):
     elif os.environ.get("WAYLAND_DISPLAY"):
         # A terminal window of its own: app id falken-passwords (sway floats it; `osyr app type` never types in a
         # falken- window), and a page cannot draw over another window
-        words = ["foot", "--log-level=error", "--app-id=falken-passwords", "--title", "OSYR passwords",
-                 "--window-size-chars=72x14", sys.executable, "-I", "-B", PROMPT, "{sock}", "{token}"]
+        from .. import a11y   # (the person's look and accessibility options, as every terminal of OSYR's)
+        words = a11y.terminal("--log-level=error", "--app-id=falken-passwords", "--title", "OSYR passwords",
+                              "--window-size-chars=72x14", sys.executable, "-I", "-B", PROMPT, "{sock}", "{token}")
     else:
         raise Refused("NO_SCREEN", "The vault asks for the person's key in a window: there is no screen.")
     return [str(w).replace("{sock}", sock).replace("{token}", token) for w in words]
