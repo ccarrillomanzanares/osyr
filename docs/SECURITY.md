@@ -116,6 +116,21 @@ instructions.", and the turn counts as tainted until the person's next message. 
 
 Files, the shell, the web and the other tools are not labelled yet (the rest of 1.2 in the plan).
 
+**Routines** (`osyr routine`, 10 Dec 2026; [ROUTINES-PLAN.md](ROUTINES-PLAN.md)). A routine runs the assistant at set
+times with no one at the computer, so nothing in it can ask and nothing in it may change anything:
+
+- its tools are built in code from what each application declares: only capabilities of risk `read`, listed, that
+  open no window and no web address and ask nobody; not the browser, not `undo`, not `remember`, not the `osyr`
+  tool or the shell. A call to anything else (also through `app_call`) is refused by code and listed for the
+  person as "needs you"; every question the agent would ask (a remote provider reading an application) is answered
+  "no" and listed the same way. A remote provider reads an application only with the person's saved "always";
+- the run has no tool that creates, changes or removes a routine, so text it reads (a mail, the news, a note) cannot
+  make one; in the chat, `routine add` and `routine remove` are refused in a turn that read outside content (in a
+  heard turn, their own question, showing the schedule and the request, is the safeguard), and always ask first,
+  with the schedule in plain words, never "always";
+- a run is one at a time (a lock), at the lowest priority (Nice 19, idle I/O), in a process group of its own ended
+  after 15 minutes, and skipped on battery below 30 %. At most 10 routines.
+
 The classifier reads text, and a list of patterns can be dodged. It is a guard against mistakes, not a wall. The
 wall is planned (see "What comes next").
 

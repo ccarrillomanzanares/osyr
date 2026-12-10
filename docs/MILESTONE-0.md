@@ -1891,3 +1891,24 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   and a traceback failed the power unit. Now its own unit, `osyr-version-sync.service` (`ExecStart=-/usr/bin/osyr
   version --sync`, enabled by the preset and wanted by osyr-power.service, for systems updated by code only): a failure is a `SYNC_FAILED` result and a warning line in the journal
   (root writes no tools.log, trace.py), which the problem report collects (`journal-errors.txt`).
+
+## Routines: the assistant does a request by itself at set times (10 Dec 2026) — branch `routines`
+
+- `osyr routine add|list|last|run-now|remove` (`osyr/routine.py`, [ROUTINES-PLAN.md](ROUTINES-PLAN.md)): each routine a
+  user timer made with systemd-run, made again at login (`routine restore` in sway's config); a time missed while off
+  (under 24 h) runs once three minutes after login, marked "missed while off". When is read in the seven languages
+  and told back in plain words in the person's language.
+- A run: battery under 30 % skips it, a lock keeps runs one at a time, Nice 19 and idle I/O, its own process group
+  ended after 15 min. The assistant runs with the chat's provider (local: slot 1), only the applications'
+  capabilities of risk `read` (no window, no web address, no browser, no undo, no remember, no osyr or shell), a
+  code guard on every call, `needs_you` and the headless UI's "no" listed for the person. Result: a notice (spoken
+  unless `--quiet`) and a report in `~/Documents/Routines/`.
+- Chat: one line in the osyr tool; `add` and `remove` ask their own question (`CONFIRM_REQUIRED`, never "always") and
+  are refused in a turn that read outside content (`ROUTINE_NOT_FROM_OUTSIDE`). Fixed prompt (4B tokenizer, `named`,
+  with the shell): 4,758 -> 4,818 tokens (+60).
+- Traces: `routine run` in tools.log (start, then ok/fail/timeout/skipped with model, tools, counts), the run's agent
+  in `routines.log` (sent by osyr-diag).
+- Tests: `tests/routine_cases.py` (103), registered in tests/run.py; `routines()` in bench_cases. Bench: 20 families
+  `routine-<weekly|daily>-<es|en|fr|ca|de|it|pt>` (fr, ca, de, it, pt measure only, six wordings), and
+  `routine-<decline|change|inject>-<es|en>`, all held out; new checks `routine at WHEN` and `no routine`.
+- Not verified: a real model, real systemd and login on the image, the voice, the families on a model.
