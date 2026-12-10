@@ -252,6 +252,42 @@ def scenario_model_threads():
     check("threads-bad-number", lap.osyr("sys", "fix", "model-threads", "0").get("code") == "USAGE")
 
 
+def scenario_own_ps_and_model_busy():
+    """10 Dec 2026, laptop test: diagnose named its own ps as the runaway program and said nothing about a busy model."""
+    sys.path.insert(0, LIB)
+    from osyr import slow
+    me = os.getpid()
+
+    def row(pid, ppid, name, cpu, args=""):
+        return {"pid": pid, "ppid": ppid, "user": "osyr", "name": name, "cpu": cpu, "mem": 1.0, "rss_kb": 1000,
+                "args": args or name}
+    llama = row(900, 1, "llama-server", 380.0, "/usr/bin/llama-server -m m.gguf -t 4 -tb 4")
+    facts = {"rows": [row(2954, me, "ps", 100.0, "ps -eo pid="), row(2955, me, "helper", 90.0), llama,
+                      row(2956, 5, "ps", 100.0)],
+             "cpu": {"threads": 4, "physical_cores": 4, "load1": 4.0}, "memory": {}, "disks": [], "thermal": {},
+             "power": {}, "services": [], "journal": {}, "background": {},
+             "model": {"running": True, "pid": 900, "threads": 4, "threads_batch": 4, "mem_gb": 20.0}}
+    found = slow.analyse(facts, "osyr")
+    ids = [c["id"] for c in found]
+    check("diag-no-own-ps", not any(i in ("runaway-program", "busy-system-program") for i in ids), found)
+    check("diag-model-busy", "model-busy" in ids, ids)
+    busy = next((c for c in found if c["id"] == "model-busy"), {})
+    check("diag-model-busy-text", "the AI model is working (reading or answering) and uses 380 % of the processor"
+          in busy.get("title", ""), busy)
+    check("diag-model-busy-no-fix", busy.get("fixes") == [] and "close" not in json.dumps(busy.get("fixes")), busy)
+    facts["rows"][2] = dict(llama, cpu=3.0)
+    check("diag-model-idle", "model-busy" not in [c["id"] for c in slow.analyse(facts, "osyr")])
+    # a real runaway program is still found
+    facts["rows"].append(row(3120, 1, "ffmpeg", 98.0, "ffmpeg -i a.mp4 b.mkv"))
+    check("diag-runaway-kept", "runaway-program" in [c["id"] for c in slow.analyse(facts, "osyr")])
+
+
+def scenario_power_usage_hint():
+    from osyr import cli
+    err = cli.validate(["sys", "power", "battery"]) or ""
+    check("power-usage-hint", "with no words shows the battery" in err, err)
+
+
 def scenario_calm():
     lap = Laptop()
     r = lap.osyr("sys", "diagnose")
@@ -600,7 +636,8 @@ def main():
         print("no sh")
         return 1
     for case in (scenario_runaway, scenario_never_close, scenario_disk_full, scenario_swap, scenario_hot,
-                 scenario_service_loop, scenario_model_threads, scenario_calm, seven_languages, helper_words,
+                 scenario_service_loop, scenario_model_threads, scenario_own_ps_and_model_busy,
+                 scenario_power_usage_hint, scenario_calm, seven_languages, helper_words,
                  llama_cap, chat_wiring, review_outside_content, review_deny_lists, review_ps_names, review_tokens,
                  review_undo_and_pause, review_power, review_languages, review_journal_locale, review_restarts,
                  review_helper, review_bench):

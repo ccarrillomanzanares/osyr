@@ -1323,7 +1323,8 @@ def run_shell(command, sess, timeout=None):
         if not sudo_ready():
             oshell.audit(**log, answer=answer, code="SUDO_FAILED")
             return {"ok": False, "code": "SUDO_FAILED", "data": {},
-                    "hint": "The user did not give the administrator password. Do not ask for it in the chat."}
+                    "hint": "The user did not give the administrator password. Do not ask for it in the chat."
+                            + (" " + shellguard.UPDATE_HINT if shellguard.is_update_command(command) else "")}
     try:
         saved = termios.tcgetattr(sys.stdin.fileno())
     except (termios.error, OSError, ValueError):

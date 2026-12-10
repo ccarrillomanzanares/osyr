@@ -20,8 +20,10 @@ class UsageError(Exception):
 
 
 class Parser(argparse.ArgumentParser):
+    usage_hint = None   # what to say after the error when the words are the usual mistake (set by the command's register)
+
     def error(self, message):
-        raise UsageError(f"{self.prog}: {message}")
+        raise UsageError(f"{self.prog}: {message}" + (f". {self.usage_hint}" if self.usage_hint else ""))
 
 
 def build_parser():

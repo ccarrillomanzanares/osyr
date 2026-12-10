@@ -271,6 +271,9 @@ def register(s):
     p = s.add_parser("power", help="automatic power profile (battery / plugged in)")
     ps = p.add_subparsers(dest="power_action")
     p.set_defaults(func=show)
+    # 10 Dec 2026, the owner's laptop: the model called 'osyr sys power battery' for the battery level
+    p.usage_hint = ("'osyr sys power' with no words shows the battery and the power (plugged in or not); "
+                    "'apply' is only for the administrator to change the profile")
     a = ps.add_parser("apply", help="apply the profile for the current power source (root)")
     a.add_argument("--profile", choices=("auto", "battery", "ac"), default="auto")
     a.add_argument("--force", action="store_true", help="apply even if it did not change")
