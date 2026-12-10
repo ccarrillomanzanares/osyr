@@ -49,7 +49,7 @@ import time
 import unicodedata
 from datetime import date as Date, datetime, timedelta
 
-from . import trace
+from . import trace, yesno
 from .agent.ui import UI
 from .result import Result, fail
 
@@ -802,7 +802,7 @@ def asked(args, token, question, data):
             ans = input("[y/N] ").strip().lower()
         except EOFError:
             ans = ""
-        if ans in ("y", "yes", "s", "si", "sí", "o", "oui", "j", "ja", "sim"):
+        if yesno.yes(ans):
             return None
         return fail("CANCELLED", text="Nothing was changed.")
     return Result(False, "CONFIRM_REQUIRED", data, question, confirm=token, text=question)

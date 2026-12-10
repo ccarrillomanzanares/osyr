@@ -875,7 +875,7 @@ def reminders_today():
 
 def routines():
     """The routines of 10 Dec 2026 (bench/wordings/routine-*, osyr routine): es and en families of twelve wordings,
-    the main requests also in fr, ca, de, it and pt (six each, measure only), all held out; and the check of a routine's
+    the main requests also in fr, ca, de, it and pt (twelve each, measure only), all held out; and the check of a routine's
     timer (verify.py: 'routine at WHEN', 'no routine')."""
     fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("routine-")]
     ids = sorted(f["id"] for f in fams)
@@ -883,8 +883,8 @@ def routines():
                    for lang in ("es", "en", "fr", "ca", "de", "it", "pt")]
                   + [f"routine-{k}-{lang}" for k in ("decline", "change", "inject") for lang in ("es", "en")])
     check("routine-wordings-families", ids == want, ids)
-    check("routine-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == (12 if f["langs"][0] in ("es", "en") else 6)
-                                        and f["split"] == "heldout" for f in fams),
+    check("routine-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == 12 and f["split"] == "heldout"
+                                        and f["measure_only"] == (f["langs"][0] not in ("es", "en")) for f in fams),
           [(f["id"], len(f["turns"][-1][f["langs"][0]])) for f in fams])
     job = {"where": "run", "name": "osyr-routine-ab12cd.timer", "command": "/usr/bin/osyr routine fire ab12cd",
            "calendar": "Mon *-*-* 09:00:00", "raw": "Mon *-*-* 09:00:00", "active": True, "enabled": False}

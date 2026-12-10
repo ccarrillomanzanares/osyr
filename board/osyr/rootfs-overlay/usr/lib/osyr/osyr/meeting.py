@@ -50,7 +50,7 @@ import urllib.error
 import urllib.request
 import wave
 
-from . import trace
+from . import trace, yesno
 from .result import Result, fail
 
 RATE = 16000                    # what whisper reads: 16 kHz, 16 bits, one channel
@@ -509,7 +509,7 @@ def ask_here(question):
         return None
     try:
         print(question, file=sys.stderr)
-        return input("[y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí", "o", "oui", "j", "ja", "sim")
+        return yesno.yes(input("[y/N] "))
     except (EOFError, KeyboardInterrupt):
         return False
 
