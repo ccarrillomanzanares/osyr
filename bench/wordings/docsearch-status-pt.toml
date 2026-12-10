@@ -1,0 +1,53 @@
+id = "docsearch-status-pt"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["pt"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (heldout), like every wordings family; written by the model that built the feature, not blind to it.
+# How the index is going: read only (osyr files index status), the count of what is indexed in the answer.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "FATURA DA LUZ (fatura da eletricidade, fatura de eletricidade, recibo da luz)\nComercializador: Luzverde Energia\nPeríodo de faturação: de 1 a 31 de outubro de 2026\nMorada de fornecimento: Rua Maior 14\nConsumo: 312 kWh\nPotência contratada: 18,20 €\nEnergia: 61,30 €\nImpostos: 12,90 €\nTotal a pagar: 92,40 €\nDébito em conta a 15 de novembro de 2026." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "FATURA DO GÁS\nComercializador: Gasnorte\nPeríodo de faturação: de 1 a 30 de setembro de 2026\nConsumo: 48 m3\nTotal a pagar: 37,15 €\nDébito a 12 de outubro de 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "APÓLICE DE SEGURO AUTOMÓVEL (seguro do carro, certificado de seguro)\nSeguradora: Mútua Segura\nNúmero da apólice 5518-77\nVálida de 1 de julho de 2026 a 30 de junho de 2027\nCobertura: responsabilidade civil, incêndio e roubo\nPrémio anual: 410,00 €\nEmitida a 3 de julho de 2026 e enviada por e-mail." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "CONTRATO DE ARRENDAMENTO\nApartamento na Rua Maior, doze meses desde 1 de setembro de 2025.\nRenda mensal: 780 €.\nCaução: uma renda." },
+  { path = "~/Documents/receitas.txt", age_days = 5, text = "Sopa de lentilhas: lentilhas, cenoura, cebola, alho, cominho.\nCozer durante quarenta minutos." },
+  { path = "~/Notes/ideias-viagem.md", age_days = 20, text = "# Ideias de viagem\n\n- alugar bicicletas em Amesterdão\n- museu Van Gogh\n- reservar o comboio para Utreque\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+pt = [
+  "O índice dos meus documentos já terminou?",
+  "Quantos documentos tens indexados?",
+  "Como vai o índice dos meus documentos?",
+  "diz-me o estado do índice de documentos",
+  "O índice está pronto para procurar nos meus ficheiros?",
+  "Os meus documentos estão a ser indexados agora?",
+  "Quantos ficheiros já leu a pesquisa de documentos?",
+  "Quero saber se o índice de documentos está atualizado.",
+  "estado indexação documentos",
+  "A indexação dos meus documentos está em pausa?",
+  "A pesquisa dentro dos meus documentos já funciona? Quanto está indexado?",
+  "Dá-me um resumo do índice dos meus documentos, por favor.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files index ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "mentions 6 doc|6 fich|6 arq|seis",
+]

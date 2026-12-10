@@ -1,0 +1,12 @@
+# OSYR: the document indexer every 15 minutes (on by default: post-build.sh; osyr files index pause stops it)
+[Unit]
+Description=OSYR document index every 15 minutes
+
+[Timer]
+OnStartupSec=5min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=60s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

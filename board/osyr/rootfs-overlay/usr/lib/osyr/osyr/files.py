@@ -144,8 +144,9 @@ def find(args):
     if provider and args.content and terms:
         token = hashlib.sha256("\0".join(["files-find", provider, root] + terms).encode()).hexdigest()[:12]
         if getattr(args, "confirm", None) != token:
-            question = (f"Look inside the text files of {short(root)} for: {' '.join(terms)}. "
-                        f"The names of the files that hold these words go to {provider}.")
+            question = (f"Look inside the text files and documents of {short(root)} for: {' '.join(terms)}. "
+                        f"The names of the files that hold these words, and the passages of your documents "
+                        f"that match them, go to {provider}.")
             return Result(False, "CONFIRM_REQUIRED", {"in": short(root)}, question, confirm=token, text=question)
     hits, partial = search(args.content)
     dirs = folders(root, terms) if terms else []
@@ -167,6 +168,15 @@ def find(args):
     found.sort(key=lambda h: h["modified"], reverse=True)
     if dirs and loose:      # a folder has every word: the files with only some of them are noise
         found, loose = [], False
+    if not found and not dirs and (not provider or args.content):
+        # Nothing by name, nor inside the text files: the index of the documents, by what they say
+        # (osyr/docsearch.py; PDFs and office files too). A remote provider only after the same yes.
+        indexed = by_index(args.words, root)
+        if indexed:
+            return Result(True, "OK", {"files": indexed, "by_index": True},
+                          "No name has these words: these documents say something like it (the snippet "
+                          "shows why). To read one: osyr files read <path>.",
+                          text="\n".join(f'{h["date"]}  {h["path"]}\n    {h["snippet"]}' for h in indexed))
     if not found and not dirs:
         if provider and not args.content:  # (only the names were looked at)
             return Result(True, "FILES_NONE", {"files": []}, "No file's name has these words. To look "
@@ -181,6 +191,23 @@ def find(args):
                   "No name has all the words: these have some of them." if loose
                   else "No name has these words: they are inside these files." if inside else None,
                   text="\n".join([f'{h["modified"]}  {h["size"]:>7}  {h["path"]}' for h in found] + dirs))
+
+
+def by_index(words, root=HOME):
+    """What the index of the documents finds for these words under root ([] without an index, or when it fails:
+    then traced)."""
+    from . import docsearch, trace
+    if not docsearch.has_fts5():
+        return []
+    try:
+        hits, _ = docsearch.search_index(" ".join(words), limit=20)
+        hits = [h for h in hits if h[0]["path"] == root or h[0]["path"].startswith(root.rstrip("/") + "/")][:5]
+    except docsearch.NoIndex:
+        return []
+    except Exception as e:  # noqa: BLE001 (find works without the index: by name and in text files; the fault is traced)
+        trace.record("files find index", "crash", "INDEX_BROKEN", None, trace.crash(e))
+        return []
+    return docsearch.hits_as_data(hits)
 
 
 def by_name(name):
@@ -289,5 +316,6 @@ def register(sub):
     r.set_defaults(func=read)
     u = s.add_parser("undo", help="put back the previous version of the last file the assistant changed")
     u.set_defaults(func=undo)
-    from . import archive  # (here: the module reads this one)
+    from . import archive, docsearch  # (here: the modules read this one)
     archive.register(s)
+    docsearch.register(s)

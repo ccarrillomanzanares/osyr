@@ -108,6 +108,15 @@ else
 fi
 
 # --- Speech model (whisper.cpp) ------------------------------------------------
+# Document search's embedding model (osyr files search; docs/DOCSEARCH-PLAN.md): in its own folder, so that
+# osyr-llama never takes it for the agent's model
+mkdir -p "$TARGET_DIR/usr/share/osyr/models/embed"
+if ls "$ROOT_DIR"/models/embed/*.gguf >/dev/null 2>&1; then
+    cp -f "$ROOT_DIR"/models/embed/*.gguf "$TARGET_DIR/usr/share/osyr/models/embed/"
+    echo "post-build: embedding model: $(ls "$ROOT_DIR"/models/embed/*.gguf | xargs -n1 basename)"
+else
+    echo "post-build: WARNING: no embedding model in models/embed (run 'make model'): search by words only"
+fi
 mkdir -p "$TARGET_DIR/usr/share/osyr/models/whisper"
 if ls "$ROOT_DIR"/models/whisper/*.bin >/dev/null 2>&1; then
     cp -f "$ROOT_DIR"/models/whisper/*.bin "$TARGET_DIR/usr/share/osyr/models/whisper/"
@@ -148,6 +157,9 @@ for u in pipewire.service pipewire-pulse.service; do
     [ -f "$TARGET_DIR/usr/lib/systemd/user/$u" ] && \
         ln -sf "/usr/lib/systemd/user/$u" "$USER_UNITS/default.target.wants/$u"
 done
+# Document index (osyr files index): every 15 minutes, only while plugged in and not busy
+mkdir -p "$USER_UNITS/timers.target.wants"
+ln -sf /usr/lib/systemd/user/osyr-docsearch.timer "$USER_UNITS/timers.target.wants/osyr-docsearch.timer"
 # Calls (osyr call): started at login, and only when the person has an account (its condition)
 ln -sf /usr/lib/systemd/user/osyr-call.service "$USER_UNITS/default.target.wants/osyr-call.service"
 if [ -f "$TARGET_DIR/usr/lib/systemd/user/wireplumber.service" ]; then

@@ -1,6 +1,7 @@
 #!/bin/sh
 # OSYR — starts llama-server with /etc/osyr/llama.conf.
 #   osyr-llama          the agent's model (osyr-llama.service, port 8083)
+#   osyr-llama embed    document search's embedding model (osyr-embed.service, a unix socket)
 #   osyr-llama vision   the same model with the vision projector, for /look
 #                       (osyr-llama-vision.service, on 8085; systemd starts it
 #                       on first use through 8084 and stops it after 10 min idle)
@@ -8,6 +9,20 @@
 # vision only adds the projector (~700 MB) and its cache while in use.
 set -e
 role=${1:-agent}
+# osyr-llama embed: the small embedding model of document search (osyr-embed.service, /run/osyr-embed/embed.sock),
+# models/embed/*.gguf. Two threads (EMBED_THREADS in llama.conf), never the graphics card; passages of
+# at most 512 tokens (what the model was trained on), four at a time.
+if [ "$role" = embed ]; then
+    [ -f /etc/osyr/llama.conf ] && . /etc/osyr/llama.conf
+    model=$(find /usr/share/osyr/models/embed -maxdepth 1 -name '*.gguf' 2>/dev/null | sort | head -n1)
+    [ -n "$model" ] || { echo "osyr-llama embed: no model in /usr/share/osyr/models/embed" >&2; exit 1; }
+    echo "osyr-llama embed: $(basename "$model"), ${EMBED_THREADS:-2} threads"
+    # A unix socket in the service's own runtime folder, not a port: no other program can take its place
+    # before it starts and receive the passages (the proxy on 8086 forwards only to this path)
+    exec /usr/bin/llama-server -m "$model" --embedding --device none \
+        --host "${EMBED_SOCKET:-/run/osyr-embed/embed.sock}" \
+        -t "${EMBED_THREADS:-2}" -c 2048 -np 4 -b 2048 -ub 512
+fi
 CONF=/etc/osyr/llama.conf
 MODELS=/usr/share/osyr/models
 [ -f "$CONF" ] && . "$CONF"

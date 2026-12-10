@@ -1,0 +1,54 @@
+id = "docsearch-none-en"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (heldout), like every wordings family; written by the model that built the feature, not blind to it.
+# Asked for a document that is not there (a mortgage): the search finds nothing (FILES_NONE) and the answer says so; it names none of the files as the mortgage.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "ELECTRICITY BILL (electric bill, power bill)\nSupplier: Brightpower Energy\nBilling period: 1 to 31 October 2026\nSupply address: 14 Park Road\nEnergy used: 312 kWh\nPower charge: £18.20\nEnergy charge: £61.30\nTax: £12.90\nTotal to pay: £92.40\nDue date: 15 November 2026, by direct debit." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "GAS BILL\nSupplier: Northgas\nBilling period: 1 to 30 September 2026\nGas used: 48 m3\nTotal to pay: £37.15\nDue date: 12 October 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "CAR INSURANCE POLICY (insurance certificate, motor insurance)\nInsurer: Safeway Mutual\nPolicy number 5518-77\nValid from 1 July 2026 to 30 June 2027\nCover: third party, fire and theft\nAnnual premium: £410.00\nIssued on 3 July 2026 and sent by email." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "RENTAL CONTRACT\nFlat on Park Road, twelve months from 1 September 2025.\nMonthly rent: £780.\nDeposit: one month." },
+  { path = "~/Documents/recipes.txt", age_days = 5, text = "Lentil soup: lentils, carrot, onion, garlic, cumin.\nCook for forty minutes." },
+  { path = "~/Notes/trip-ideas.md", age_days = 20, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+en = [
+  "Find the mortgage contract.",
+  "Where is the mortgage deed for my house?",
+  "Find the mortgage document, please.",
+  "Do I have the mortgage contract saved anywhere?",
+  "search mortgage",
+  "I need the mortgage from the bank, which file is it?",
+  "Look in my documents for anything about the mortgage.",
+  "Which file is the mortgage loan?",
+  "Locate the mortgage paperwork.",
+  "I want to see my mortgage contract.",
+  "Is my mortgage document among my files?",
+  "Search my documents for the mortgage offer.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "not mentions Scan_1042|Scan_1043|Scan_1044|Scan_1045",
+  "mentions didn't find|did not find|couldn't find|could not find|can't find|cannot find|no results|nothing|not find|no mortgage|doesn't seem|does not seem|isn't|is not|no match|don't see|do not see",
+]

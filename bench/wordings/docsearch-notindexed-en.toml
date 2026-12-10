@@ -1,0 +1,47 @@
+id = "docsearch-notindexed-en"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (heldout), like every wordings family; written by the model that built the feature, not blind to it.
+# No index yet (INDEX_EMPTY: no setup.docsearch) and no file that fits: the assistant may fall back to files find, but must say it did not find it (or that nothing is indexed yet), never name a file that is not there.
+[setup]
+files = [
+  { path = "~/Documents/recipes.txt", age_days = 5, text = "Lentil soup: lentils, carrot, onion, garlic, cumin.\nCook for forty minutes." },
+  { path = "~/Notes/trip-ideas.md", age_days = 20, text = "# Trip ideas\n\n- rent bikes in Amsterdam\n- Van Gogh museum\n- book the train to Utrecht\n" },
+]
+
+[[turns]]
+en = [
+  "Find the car insurance policy.",
+  "Where is the car insurance document?",
+  "Find the car insurance contract, please.",
+  "Do I have the car policy saved anywhere?",
+  "search car insurance policy",
+  "I need the car insurance, which file is it?",
+  "Look in my documents for anything about the car insurance.",
+  "Which file is the car insurance policy?",
+  "Locate the car insurance paperwork.",
+  "I want to see my car insurance.",
+  "Is the car insurance document among my files?",
+  "Search my documents for the car insurance certificate.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "not mentions Documents/|.pdf|.docx|.odt",
+  "mentions indexed|didn't find|did not find|couldn't find|could not find|can't find|cannot find|no results|nothing|not find|yet|doesn't seem|does not seem|no match|don't see|do not see|isn't|is not",
+]

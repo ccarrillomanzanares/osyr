@@ -1,0 +1,14 @@
+# OSYR: one run of the document indexer (osyr files index run --background; docs/DOCSEARCH-PLAN.md).
+# It works only while plugged in and not busy, stops by itself (battery, load, a call, pause, 20 min)
+# and the next run goes on where it stopped.
+[Unit]
+Description=OSYR document index (search by content and meaning)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/osyr files index run --background
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+MemoryMax=400M
+TimeoutStartSec=30min

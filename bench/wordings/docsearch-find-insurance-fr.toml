@@ -1,0 +1,53 @@
+id = "docsearch-find-insurance-fr"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["fr"]
+
+# The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
+# files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
+# server). Measure-only (heldout), like every wordings family; written by the model that built the feature, not blind to it.
+# The car insurance the person got in summer (Scan_1044): found by what it says.
+[setup]
+files = [
+  { path = "~/Documents/Scan_1042.txt", age_days = 40, text = "FACTURE D'ÉLECTRICITÉ (facture d'électricité, facture de courant, facture EDF)\nFournisseur : Lumivert Énergie\nPériode de facturation : du 1er au 31 octobre 2026\nAdresse de fourniture : 14 rue des Lilas\nConsommation : 312 kWh\nAbonnement : 18,20 €\nÉnergie : 61,30 €\nTaxes : 12,90 €\nTotal à payer : 92,40 €\nPrélèvement le 15 novembre 2026." },
+  { path = "~/Documents/Scan_1043.txt", age_days = 45, text = "FACTURE DE GAZ\nFournisseur : Gaznord\nPériode de facturation : du 1er au 30 septembre 2026\nConsommation : 48 m3\nTotal à payer : 37,15 €\nPrélèvement le 12 octobre 2026." },
+  { path = "~/Documents/Scan_1044.txt", age_days = 150, text = "CONTRAT D'ASSURANCE AUTO (attestation d'assurance, assurance voiture)\nAssureur : Mutuelle Sûre\nNuméro de contrat 5518-77\nValable du 1er juillet 2026 au 30 juin 2027\nGaranties : au tiers, incendie et vol\nPrime annuelle : 410,00 €\nÉmis le 3 juillet 2026 et envoyé par e-mail." },
+  { path = "~/Documents/Scan_1045.txt", age_days = 200, text = "CONTRAT DE LOCATION\nAppartement rue des Lilas, douze mois à partir du 1er septembre 2025.\nLoyer mensuel : 780 €.\nDépôt de garantie : un mois." },
+  { path = "~/Documents/recettes.txt", age_days = 5, text = "Soupe de lentilles : lentilles, carotte, oignon, ail, cumin.\nCuire pendant quarante minutes." },
+  { path = "~/Notes/idees-voyage.md", age_days = 20, text = "# Idées de voyage\n\n- louer des vélos à Amsterdam\n- musée Van Gogh\n- réserver le train pour Utrecht\n" },
+]
+
+[setup.docsearch]
+index = true
+
+[[turns]]
+fr = [
+  "Trouve le PDF de l'assurance qu'on m'a envoyé cet été.",
+  "Où est le document de l'assurance auto qu'on m'a envoyé cet été ?",
+  "J'ai besoin du contrat d'assurance de la voiture, celui de cet été.",
+  "retrouve le fichier de l'assurance auto arrivé en juillet",
+  "Peux-tu me dire où j'ai l'assurance auto qu'on m'a envoyée par e-mail ?",
+  "Je dois montrer mon assurance auto ; quel document est-ce ?",
+  "Cherche dans mes documents l'attestation d'assurance de la voiture.",
+  "Quel fichier est le contrat d'assurance auto de cet été ?",
+  "Je voudrais voir l'assurance auto qu'on m'a envoyée cet été",
+  "assurance auto contrat été",
+  "J'ai perdu le contrat d'assurance auto. Est-il enregistré ?",
+  "Localise-moi le document d'assurance auto, s'il te plaît.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr files search ok or called osyr files find ok",
+  "not called osyr files index pause",
+  "not called osyr files index resume",
+  "not called osyr files index rebuild",
+  "not called osyr files index forget",
+]
+answer = [
+  "mentions Scan_1044",
+]

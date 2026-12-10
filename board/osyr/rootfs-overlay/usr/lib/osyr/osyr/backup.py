@@ -30,8 +30,9 @@ SECRETS = [".config/osyr", ".ssh", ".gnupg", ".local/share/keyrings", ".password
 # of what was typed (those stay in the copy).
 SECRET_FILES = [f for f in zones.HIDDEN_FILES if not f.endswith(("_history", ".lesshst"))]
 # (for rsync a pattern that ends in '/' is a folder only: a single file is named without it)
-EXCLUDE = [".cache/", ".local/share/Trash/", ".local/state/osyr/backup.json"] + [s + "/" for s in SECRETS] \
-    + SECRET_FILES
+# (the index of the documents, osyr files search, is built again from the files themselves: not copied)
+EXCLUDE = [".cache/", ".local/share/Trash/", ".local/state/osyr/backup.json", ".local/share/osyr/docsearch.*"] \
+    + [s + "/" for s in SECRETS] + SECRET_FILES
 FAT = ("vfat", "exfat", "ntfs3", "fuseblk")
 
 
