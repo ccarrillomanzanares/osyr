@@ -511,10 +511,10 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              # translating a text or the page only reads (a model it needs is asked about apart, with its size);
              # 'translate file' writes a new file, so it asks
              ("translate", "text"), ("translate", "page"), ("translate", "list"),
-             # the vault: sites and user names only, and whether it is open (never a password)
-             ("passwords", "list"), ("passwords", "status"), ("passwords", "lock"),
              # a form's boxes only read (osyr-chat asks before they go to a remote provider, as for files read)
-             ("pdf", "form", "fields")]
+             ("pdf", "form", "fields"),
+             # the vault: sites and user names only, and whether it is open (never a password)
+             ("passwords", "list"), ("passwords", "status"), ("passwords", "lock")]
 # Not asked with the usual "Run ...?" (8 Dec 2026): 'print file' asks its own question, with the printer,
 # the pages and the paper (CONFIRM_REQUIRED, never an "always": printing spends paper); scanning only
 # adds a new file in ~/Documents, or a page to a PDF it made itself (the "modify" level of the agent's
