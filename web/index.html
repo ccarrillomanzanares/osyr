@@ -140,6 +140,19 @@ h1{color:var(--bright);letter-spacing:.18em;text-shadow:0 0 14px rgba(0,255,0,.4
 .links a:hover{text-shadow:0 0 8px rgba(0,255,0,.6)}
 .warn{color:#ccff33;font-size:.72rem;margin:.65rem auto .85rem;max-width:640px;border:1px solid #556600;border-radius:4px;padding:.35rem .7rem;background:#0b0f00}
 .tech{color:var(--bright);border:1px solid var(--line);border-radius:4px;padding:.3rem .6rem;font-size:.75rem;letter-spacing:.05em}
+@media (max-width:760px){
+  html,body{height:auto;overflow-x:hidden}
+  body{display:block;min-height:100vh}
+  .v1 .screen{width:100%;max-width:100%;min-width:0;border-radius:0;margin:0}
+  .v1 .term-body{min-width:0;overflow-x:hidden}
+  .v1 .phrase{min-width:0;overflow-wrap:anywhere}
+  .links{display:flex;flex-direction:column;align-items:center;gap:.7rem;margin-bottom:1.4rem}
+  .links a{margin:0;white-space:nowrap}
+  .partners{gap:1.2rem 1.6rem}
+  .partners img,.v1 .partners img{max-width:100%;height:auto;max-height:30px}
+  .partners img.inception,.v1 .partners img.inception{max-height:42px}
+  .dl-col{min-width:0}
+}
 </style>
 </head>
 <body class="v1">
