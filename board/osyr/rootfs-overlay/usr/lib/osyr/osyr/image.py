@@ -39,6 +39,7 @@ import time
 import urllib.parse
 
 from . import slots
+from . import warmup
 from . import yesno
 from . import update as code
 from .result import Result, fail
@@ -939,6 +940,28 @@ def merge_osyr_conf(src, dst, base):
     return kept
 
 
+def carry_llama_slot(src, dst):
+    """The local model's fixed prompt already read (osyr-chat's warm_prefix; minutes on a slow laptop, 24 on the
+    A8 one) goes to the new system too: only the newest file (198 MB for 4,441 tokens of the 4B; three are kept).
+    Its name says which model, llama.cpp and prompt it is for (osyr/warmup.py), so a new version that changed any of them never restores
+    it and osyr-llama prunes it later. The folders are root's 0700 as systemd makes them (DynamicUser: it gives
+    them to the service's user when it starts). A failure is told and the update goes on (it is only a cache)."""
+    newest = warmup.newest_slot(src)
+    if newest is None:
+        return None
+    try:
+        folder = os.path.join(dst, warmup.SLOTS_DIR)
+        private = os.path.dirname(os.path.dirname(folder))  # var/cache/private
+        os.makedirs(private, mode=0o700, exist_ok=True)
+        os.chmod(private, 0o700)
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy2(newest, os.path.join(folder, os.path.basename(newest)))
+        return os.path.basename(newest)
+    except OSError as e:
+        print(f"The local model's saved prompt was not carried over ({e}); it is read again when needed.", flush=True)
+        return None
+
+
 def migrate(src, dst, target_slot, base, fresh=True):
     """System state from src (the current root) to dst (the new one, mounted)."""
     merge_accounts(src, dst)
@@ -961,6 +984,7 @@ def migrate(src, dst, target_slot, base, fresh=True):
         if os.path.isdir(f"{src}/{rel}"):
             os.makedirs(os.path.dirname(f"{dst}/{rel}"), exist_ok=True)
             copy_path(f"{src}/{rel}", f"{dst}/{rel}")
+    carry_llama_slot(src, dst)
     kept = merge_osyr_conf(src, dst, base)
     # The release applied last stays the floor in the new system: an older signed one is not
     # offered again there. And a test system stays a test system

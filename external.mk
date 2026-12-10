@@ -87,3 +87,11 @@ define SANE_BACKENDS_OSYR_NO_SANED
 endef
 SANE_BACKENDS_POST_INSTALL_TARGET_HOOKS += SANE_BACKENDS_OSYR_NO_SANED
 SANE_BACKENDS_TARGET_FINALIZE_HOOKS += SANE_BACKENDS_OSYR_NO_SANED
+
+# Wifi of the RTL8723BE (rtl8723be): the driver asks first for rtlwifi/rtl8723befw_36.bin, the newer firmware,
+# and only falls back to rtl8723befw.bin; Buildroot's list (RTL_87XX) installs only the old one, although the
+# linux-firmware tarball has both (seen on the owner's laptop, 10 Dec 2026). Same licence (LICENCE.rtlwifi_firmware).
+# The list is read when the recipe runs; an image built before this needs 'make linux-firmware-rebuild'.
+ifeq ($(BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX),y)
+LINUX_FIRMWARE_FILES += rtlwifi/rtl8723befw_36.bin
+endif

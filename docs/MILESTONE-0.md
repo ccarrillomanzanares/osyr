@@ -2026,3 +2026,59 @@ The branches `langs`, `pdfforms`, `slowpc`, `routines`, `meetnotes` and `docsear
   measured with a model.
 - **Bench**: the measure-only families of pdfforms, slowpc, routines and docsearch got the `measure_only = true` mark
   at the merge (they had a comment), and slowpc's and routines' twelve wordings each (they had six).
+
+## What the owner's laptop showed on 10 Dec 2026, fixed (branch `laptopfix-1210`)
+
+From the tests of v0.50.0 on the owner's laptop (HP, AMD A8-7410, no battery, RTL8723BE; `docs/TRAINING-LOG.md`,
+10 Dec). Version: MINOR at the next release (a new trace, a new field in `osyr sys power`, a changed behaviour at
+start, a new firmware file and a new bench option), batched with the next changes.
+
+- **The chat at boot, with the remote provider not reachable yet.** The chat opened at 08:35, the wifi connected at
+  08:39; the chat fell back to the local 4B at once and started reading its 4,758-token fixed prompt ahead with a
+  300 s limit, which at 1.4-3.5 tokens/s needs 23-57 min. The chat gave up at 300 s; llama-server went on to the end
+  of its 2,048-token batch (~10 min of four cores) and nothing was saved. Now (`osyr/warmup.py`, `osyr-chat`):
+  - At start, a remote provider that does not answer while the computer has just started (under 10 min since boot)
+    is asked again every 5 s for up to 2 min (`OSYR_REMOTE_WAIT`), with a line in the person's language (seven) that
+    says so; Ctrl+C falls back at once. Traced as `remote_wait` in chat.log (reached, gave up, not waited).
+  - A fallback to the local model never reads the fixed prompt ahead (`LOCAL_FALLBACK`; traced as `warm_local`
+    skipped). The next message still goes to the remote provider as soon as it answers (`follow_active`, as before);
+    a message to the local model reads the prompt as any message does. Choosing the local model (`/ai local`) warms it
+    as before.
+  - The read-ahead is not started when the measured reading speed (`osyr ai advise`'s `ai-speed.json`) says it cannot
+    finish within its 300 s limit (with a 25 % margin): `warm_local` skipped, with the tokens (`/tokenize`), the
+    speed and the seconds it would need. Without a measured speed it goes, as before. `bench/real_remote.py warm`
+    calls it without a limit (and keeps the old path for images up to v0.51.0).
+  - Its saved state's name is a hash of the model file (name and size), llama.cpp's build (`/props` `build_info`)
+    and the prompt (`warmup.slot_name`): a state of another model, llama.cpp or prompt is never restored.
+  - An image update carries the newest saved state to the new system (`image.carry_llama_slot`, in `migrate`: the
+    same path as iwd's or Bluetooth's state, `var/cache/private/osyr-llama/slots`, since osyr-llama runs with
+    `DynamicUser` and systemd gives the folder to it at start). Not `/home`: a dynamic user's files there could change
+    owner between boots, and the service sees no `/home` (`ProtectHome=tmpfs`). A failure is printed and the update
+    goes on. One file: 198 MB for a 4,441-token prompt of the 4B (measured on the VPS, b8117, whose `build_info` is `b115-35acaa0`), on the root partition where it already was.
+  - llama-server's batch: `-b 512 -ub 512` (`osyr-llama`; `BATCH` in llama.conf). llama-server notices a request
+    that was given up only between batches; the default batch is 2,048 tokens (with a micro-batch of 512, so the
+    computation does not change). Measured on the VPS (llama.cpp b8117, the image's 4B, 4 threads, ~2,000-token
+    prompts, two runs of three each, the VPS loaded): reading 21.5-24.6 tokens/s with 2,048 and 23.0-24.5 with 512;
+    a 4,000-token request given up after 5 s kept the server busy 80-82 s (313-319 CPU-seconds) with 2,048 and 16-17 s
+    (60-64) with 512. At the A8's 1.4-3.5 tokens/s that is 2.5-6 min instead of 10-24. 256 was as fast here (7 s
+    after the cancel), but its micro-batch would change the computation, untried on the laptop: not taken.
+- **`osyr sys power` without a battery** now says `has_battery: false`, "this computer has no battery" in its text
+  and a hint ("tell the user plainly there is no battery ... it runs on mains power"). Before, only `battery: null`:
+  the 4B answered read-battery#0 "the battery level isn't shown". Nothing in the fixed prompt changes. Bench:
+  `bench/wordings/battery-none-<lang>.toml`, seven languages (fr, ca, de, it, pt measure-only), twelve wordings;
+  not run with a model yet.
+- **Wifi firmware**: `external.mk` adds `rtlwifi/rtl8723befw_36.bin` to linux-firmware's list (the tarball of
+  linux-firmware-20260810 has it; Buildroot's RTL_87XX list installs only `rtl8723befw.bin`, and the driver asked
+  for `_36` first and fell back). Checked with `make printvars`. A build tree made before needs
+  `make linux-firmware-rebuild`. Not tried on the laptop yet.
+- **Proposal, not in the image** (needs the owner's laptop and his OK first): the drops ("rtlwifi: AP off, try to
+  reconnect now", three in a morning) could be the card's power saving or its antenna choice. Try on the laptop, one
+  at a time, each for a morning: `options rtl8723be aspm=0` in `/etc/modprobe.d/`, then `ant_sel=1` and `ant_sel=2`
+  (the module reads `ant_sel=0 aspm=1` now). Only the one that ends the drops goes into the image, and only for this
+  card.
+- **Bench**: `bench/real_remote.py` keeps each label's conversations in its own folder on the machine
+  (`runs/LABEL/VARIANT-run0`): a new label took the results of 1 Dec silently. `bench/real.py --first-minutes`
+  (default 15) for the first conversation of a call, which reads the fixed prompt fresh (the 35B needed 5 min for
+  4.9k tokens).
+- **Tests**: `tests/laptopfix_cases.py` (the decisions, the chat with a pretend llama-server, the update's carry,
+  the battery, the firmware line); `tests/bench_cases.py` `real_labels`; `tests/slow_llama.py` answers `/tokenize`.

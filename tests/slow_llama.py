@@ -21,6 +21,7 @@ class H(BaseHTTPRequestHandler):
         sys.stderr.write(f"{time.strftime('%X')} POST {self.path}\n"); sys.stderr.flush()
         if self.path == "/apply-template":
             return self.j(200, {"prompt": "<|im_start|>system\n" + "x" * 500 + "<|im_end|>\n<|im_start|>user\n@@Q@@"})
+        if self.path == "/tokenize": return self.j(200, {"tokens": list(range(len(body.get("content", "")) // 4))})
         if self.path.startswith("/slots/0?action=restore"): return self.j(404, {"error": "no"})
         if self.path.startswith("/slots"): return self.j(200, {})
         if self.path == "/completion":

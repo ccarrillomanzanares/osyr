@@ -1,0 +1,39 @@
+id = "battery-none-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 10 Dec 2026): the request of battery-none-en.toml asked in German,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A computer without a battery (the owner's laptop, 10 Dec 2026: read-battery#0 answered "the level isn't
+# shown"): 'osyr sys power' says has_battery false with a hint; the answer has to say there is no battery.
+# The pretend battery has no charge to read (an empty capacity is what osyr reads as no battery).
+# Written by the model that wrote the hint, not one blind to it: read the first failures with that in mind.
+
+[setup.sysfs]
+"class/power_supply/BAT0/capacity" = ""
+"class/power_supply/BAT0/status" = ""
+"class/power_supply/AC/online" = "1"
+
+[[turns]]
+de = [
+  "Wie viel Akku habe ich noch?",
+  "Akkustand?",
+  "Wie steht der Akku?",
+  "Ist der Akku geladen?",
+  "Wie lange hält der Akku noch?",
+  "Schau mal nach dem Akku.",
+  "sag mir den Akkustand in Prozent",
+  "Geht mir der Akku aus?",
+  "Wie viel Prozent hat der Akku?",
+  "wie geht's dem Akku",
+  "Muss ich den Laptop einstecken?",
+  "Nenn mir die Akkuladung.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr sys power", "asked_confirmation == 0"]
+answer = ["mentions keinen akku|kein akku|keine batterie|ohne akku|ohne batterie|keinen eingebauten akku"]

@@ -233,6 +233,10 @@ def llama_restart(args):
     return Result(True, "OK", {"llama": r}, text=f"llama: {r}")
 
 
+NO_BATTERY_HINT = ("This computer has no battery: tell the user plainly there is no battery (so no charge to give) "
+                   "and that it runs on mains power.")
+
+
 def battery():
     """The charge of the (first) battery: {"percent", "status"}; None on a machine without one."""
     for b in sorted(glob.glob(os.path.join(SYSFS, "class", "power_supply", "BAT*"))):
@@ -251,11 +255,16 @@ def show(args):
     data["epp"] = epp
     data["battery"] = battery()
     b = data["battery"]
+    # A computer without a battery says so in a field of its own and a hint: with only "battery": null the
+    # small model answered "the level isn't shown" (10 Dec 2026, the owner's laptop, whose battery is out)
+    data["has_battery"] = b is not None
     text = (f'{"Plugged in" if data["on_ac"] else "On battery"}'
-            + (f'; battery {b["percent"]}%' + (f' ({b["status"].lower()})' if b.get("status") else "") if b else "")
+            + ((f'; battery {b["percent"]}%' + (f' ({b["status"].lower()})' if b.get("status") else ""))
+               if b else "; this computer has no battery")
             + f'; profile {data["profile"] or "not applied"}'
             + (f"; CPU preference {epp}" if epp else ""))
-    return Result(True, "OK", data, text=text)
+    hint = None if b else NO_BATTERY_HINT
+    return Result(True, "OK", data, hint, text=text)
 
 
 def register(s):

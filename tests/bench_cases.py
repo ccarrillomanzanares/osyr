@@ -2820,6 +2820,44 @@ def clipboard_history(tmp):
             os.environ.pop(k, None) if val is None else os.environ.__setitem__(k, val)
 
 
+def real_labels(tmp):
+    """bench/real_remote.py keeps each label's conversations in its own folder on the machine: a result left there
+    under one label is taken again only by the same label (10 Dec 2026: a new label silently reused the results of
+    1 Dec, kept per variant). And bench/real.py gives the first conversation of a run, which reads the fixed prompt
+    fresh, a longer limit (--first-minutes)."""
+    import real
+    import real_remote
+    check("real-label-folders", real_remote.work_name("35b-fixed", "read-battery#0")
+          != real_remote.work_name("35b-named", "read-battery#0"),
+          real_remote.work_name("35b-fixed", "read-battery#0"))
+    check("real-label-folder-shape", real_remote.work_name("a b", "x#1", 2) == os.path.join("a-b", "x-1-run2"),
+          real_remote.work_name("a b", "x#1", 2))
+    here, photo = real_remote.HERE, real_remote.photo
+    real_remote.HERE = os.path.join(tmp, "real-labels")
+    try:
+        old = os.path.join(real_remote.HERE, "runs", real_remote.work_name("1dec", "v#0"))
+        os.makedirs(old)
+        with open(os.path.join(old, "result.json"), "w") as f:
+            json.dump({"id": "v#0", "messages": [{"role": "user", "content": "hi"}]}, f)
+        job = {"variant": {"id": "v#0", "turns": []}, "label": "1dec"}
+        got = real_remote.run(job)
+        check("real-label-same-reused", got.get("reused") is True, got)
+
+        def no_machine():
+            raise RuntimeError("no machine here")
+        real_remote.photo = no_machine
+        try:
+            got = real_remote.run(dict(job, label="10dec"))
+        except RuntimeError as e:
+            got = {"raised": str(e)}
+        check("real-label-other-not-reused", got == {"raised": "no machine here"}, got)
+        check("real-label-old-kept", os.path.exists(os.path.join(old, "result.json")))
+    finally:
+        real_remote.HERE, real_remote.photo = here, photo
+    check("real-first-minutes", [real.minutes_for(i, 5, real.FIRST_MINUTES) for i in range(3)] == [15, 5, 5])
+    check("real-first-minutes-off", real.minutes_for(0, 20, 0) == 20)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fam, vs = drawing(tmp)
@@ -2849,6 +2887,7 @@ def main():
         real_mode(tmp)
         doubles_as_image(tmp)
         real_bench(tmp)
+        real_labels(tmp)
     scoring()
     real_machine()
     examples = families.load_all(os.path.join(ROOT, "bench", "tasks"))

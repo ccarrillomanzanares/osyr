@@ -1,0 +1,39 @@
+id = "battery-none-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 10 Dec 2026): the request of battery-none-en.toml asked in Portuguese,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A computer without a battery (the owner's laptop, 10 Dec 2026: read-battery#0 answered "the level isn't
+# shown"): 'osyr sys power' says has_battery false with a hint; the answer has to say there is no battery.
+# The pretend battery has no charge to read (an empty capacity is what osyr reads as no battery).
+# Written by the model that wrote the hint, not one blind to it: read the first failures with that in mind.
+
+[setup.sysfs]
+"class/power_supply/BAT0/capacity" = ""
+"class/power_supply/BAT0/status" = ""
+"class/power_supply/AC/online" = "1"
+
+[[turns]]
+pt = [
+  "Quanta bateria me resta?",
+  "nível da bateria?",
+  "Como está a bateria?",
+  "A bateria está carregada?",
+  "Quanto tempo dura a bateria?",
+  "Vê-me a bateria.",
+  "diz-me a percentagem da bateria",
+  "Estou a ficar sem bateria?",
+  "Que percentagem tem a bateria?",
+  "como vai a bateria",
+  "Tenho de ligar o portátil à corrente?",
+  "Diz-me a carga da bateria.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr sys power", "asked_confirmation == 0"]
+answer = ["mentions sem bateria|não tem bateria|nenhuma bateria|não há bateria|não tem uma bateria"]

@@ -123,10 +123,16 @@ if [ "$role" = vision ]; then
     # shellcheck disable=SC2086
     exec /usr/bin/llama-server "$@" $EXTRA_ARGS
 fi
+# Batch of 512 tokens (llama.cpp's default is 2048, with a micro-batch of 512, so the computation is the same):
+# llama-server notices a request that was given up only between batches. On the A8 laptop a 2048-token batch
+# kept four cores busy for ~10 min after the chat gave up (10 Dec 2026); measured on the VPS (b8117, 4B, 4
+# threads, two runs each): the same reading speed (21.5-24.6 tokens/s with 2048, 23.0-24.5 with 512) and a request
+# given up after 5 s kept the server busy 16-17 s instead of 80-82. BATCH in llama.conf changes it.
+batch=${BATCH:-512}
 # shellcheck disable=SC2086  # gpu_args is word-split on purpose
 set -- -m "$model" $gpu_args \
     --host "${HOST:-127.0.0.1}" --port "${PORT:-8083}" \
-    -c "$ctx" -t "$threads" -tb "$threads_batch" -np 2 --kv-unified --jinja
+    -c "$ctx" -t "$threads" -tb "$threads_batch" -np 2 --kv-unified --jinja -b "$batch" -ub "$batch"
 [ "$vision" = always ] || mmproj=
 [ -n "$mmproj" ] && set -- "$@" --mmproj "$mmproj"
 

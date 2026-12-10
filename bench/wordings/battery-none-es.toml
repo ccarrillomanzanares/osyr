@@ -1,0 +1,36 @@
+id = "battery-none-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A computer without a battery (the owner's laptop, 10 Dec 2026: read-battery#0 answered "the level isn't
+# shown"): 'osyr sys power' says has_battery false with a hint; the answer has to say there is no battery.
+# The pretend battery has no charge to read (an empty capacity is what osyr reads as no battery).
+# Written by the model that wrote the hint, not one blind to it: read the first failures with that in mind.
+
+[setup.sysfs]
+"class/power_supply/BAT0/capacity" = ""
+"class/power_supply/BAT0/status" = ""
+"class/power_supply/AC/online" = "1"
+
+[[turns]]
+es = [
+  "¿Cuánta batería me queda?",
+  "nivel de batería?",
+  "¿Cómo va la batería?",
+  "¿Está cargada la batería?",
+  "¿Cuánto me dura la batería?",
+  "Mírame la batería.",
+  "dime el porcentaje de batería",
+  "¿Me estoy quedando sin batería?",
+  "¿Qué porcentaje tiene la batería?",
+  "qué tal la batería",
+  "¿Tengo que enchufar el portátil?",
+  "Dime la carga de la batería.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr sys power", "asked_confirmation == 0"]
+answer = ["mentions no tiene bater|sin bater|ninguna bater|no hay bater|no lleva bater|no dispone de bater"]
