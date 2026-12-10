@@ -2182,6 +2182,25 @@ From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file 
 - **Version**: new behaviour (the shell guard, diagnose's new cause, the font cache at login) makes it MINOR by
   docs/VERSIONING.md; the number is decided at release.
 
+### Photos that look like photos (10 Dec 2026, branch `photoq`; Falken branch `photo-quality`)
+
+- **The report**: a photo shown in a Falken view (Photos, the office's pictures) looked very low quality, like an old
+  256-colour screen. `falken/picture.py` brought every picture to one fixed palette (6x6x6 and 24 greys) with no
+  dither: a sky became a dozen flat bands.
+- **Now** each photo has its own palette: ffmpeg's `palettegen` picks up to 256 colours from the photo and
+  `paletteuse` dithers it with them (`sierra2_4a`), answered as an 8-bit BMP that Falken reads (`read_bmp`). The
+  palette is made once for the whole photo, so the bands of rows the window draws and keeps one at a time match.
+  The window also asks the terminal for its colour registers (XTSMGRAPHICS `CSI ? 1 ; 1 ; 0 S`, with the cell size
+  and `CSI c`) and uses fewer when it has fewer; foot has more, but ffmpeg's palettes stop at 256, which is plenty
+  with the dither. Without `palettegen` (another ffmpeg) the fixed palette is the fallback, as before.
+- **Measured on the VPS** (a 12-megapixel JPEG in a 1000x700 window, 933x700 drawn): colours 116 → 256; colour
+  error against the true pixels 13.6 → 3.5 (per pixel) and 12.1 → 1.5 (4x4 averages, what the eye sees); on a
+  gradient fixture 15.2 → 0.8 and 14.5 → 0.5. Time 0.43 s → 0.8 s (palette 0.2 s, the dithered sixel 0.15 s
+  more; sixel text 0.14 → 0.92 MB); on the A8 laptop expect 2-3 times that for the first draw, then the kept bands.
+- Tests: Falken's `tests/test_photos.py` (`PhotoQualityTest`: palette size, dither, colour error, a time bound,
+  the fallback; the BMP reader; the registers' answer). `usr/lib/falken` is a `scripts/falken-sync.sh` of that branch.
+- **Version**: visible behaviour changes (how photos look), so MINOR by docs/VERSIONING.md; decided at release.
+
 ## A graphical login screen (10 Dec 2026) — branch `login`
 
 The text login on tty1 is replaced, when a password is needed, by a full-screen screen in the person's look: the
