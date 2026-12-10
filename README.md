@@ -24,10 +24,11 @@ Website and downloads: [ccmai.org/osyr](https://ccmai.org/osyr/) · Help and key
 
 ## Status
 
-Early test build, **v0.52.0** (10 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
+Early test build, **v0.53.0** (10 Dec 2026). It boots in QEMU (BIOS and UEFI) and earlier versions have been tested on two HP laptops (2019 and 2014), installed to disk on the older one. Calls, printing, scanning, the camera and screen recording of v0.47.0 have not yet been tried on real hardware, only with stand-ins in the tests. Roadmap and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); work log: [docs/MILESTONE-0.md](docs/MILESTONE-0.md); the applications: [docs/APPS-PLAN.md](docs/APPS-PLAN.md); the assistant's benchmark and training (paused): [docs/TRAINING-PLAN.md](docs/TRAINING-PLAN.md) and [docs/TRAINING-LOG.md](docs/TRAINING-LOG.md). Full list of changes: [changelog](https://ccmai.org/osyr/changelog.html), or `osyr doc changes` on the system itself.
 
 ### Recent versions
 
+- **v0.53.0**: a login screen in your look (the ccmai logo in your accent, the text login as fallback) with a lock screen to match and a wait after 10 wrong passwords, photos in their real colours, voice conversations that ignore noise, document search that really works, and fixes from the v0.52.0 laptop test.
 - **v0.52.0**: a new look (dark by default, light, high contrast or the classic green one, an accent colour, a thin bar on top, the Inter font), the chat waits for the network after a start instead of falling back at once, the AI's saved state kept across updates, wifi firmware for the RTL8723BE, and a plain answer on computers without a battery.
 - **v0.51.0**: finding a document by what it says, routines the assistant runs by itself at set times, notes from a meeting or a call, filling in PDF forms, "why is my laptop slow?", more of OSYR in French, Catalan, German, Italian and Portuguese, and the wifi found sooner.
 - **v0.50.0**: `osyr version`; a slow answer says why; with a remote provider, opening an application no longer re-reads the conversation.
@@ -185,6 +186,7 @@ make          # target-finalize copies the per-package targets again; post-build
 
 (`--remove-destination` breaks the hard links between per-package folders instead of writing through them. The library is the same version with one more module, so the packages built against the old one need no rebuild.)
 A build tree made before v0.52.0 needs `make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD linux-firmware-rebuild` once (the RTL8723BE's `rtl8723befw_36.bin`, added in `external.mk`); the new Inter font package (`package/inter-font`) is built by itself, since the changed defconfig is applied again.
+A build tree made before v0.53.0 needs nothing by hand for the login screen: the new packages greetd (`package/greetd`, Rust, its crates downloaded once) and Buildroot's cage are built by themselves, since the changed defconfig is applied again; the FTS5 note above also applies to a tree that built v0.51.0 or v0.52.0 on top of an older one (post-build stops it).
 
 The image is written to `build/output/images/osyr.img`. Write it to a USB stick with `dd`, balenaEtcher or Rufus.
 

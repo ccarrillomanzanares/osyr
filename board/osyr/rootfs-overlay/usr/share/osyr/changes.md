@@ -1,6 +1,28 @@
 # OSYR: what each version brought
 
 
+## v0.53.0 — 2026-12-10
+### changes
+- A login screen. When an installed computer asks for your password at start, it does so on a full screen in your look and language: the ccmai logo in your accent colour, your user name, the password field (one asterisk per key), the clock, the version and the network. Nothing changes on the USB stick or on an encrypted disk, which start without asking. If the screen cannot start or stops answering, the text login of before asks instead; Ctrl+Alt+F2 opens a text console at any time. The image grows by about 1.4 MB.
+- The lock screen looks like the login screen: the logo, your user name, a small ring in the middle, the version, the time it was locked and the network.
+- After 10 wrong passwords within 15 minutes, the account waits 5 minutes before it accepts the right one, at the login screen and at the text login alike (the screen says so in your language; restarting also ends the wait). Your home folder is now readable only by you.
+- Photos look like photos. Each photo is drawn with its own colours and a fine dither, so a sky or a face is smooth instead of a few flat bands like an old 256-colour screen. The first draw of a big photo takes a moment longer.
+- In a voice conversation, sounds that are not a voice (typing, a knock on the table, a cough) are ignored in silence instead of getting "I did not understand that" each time; that message now comes only after someone really spoke. Short answers such as "mhm", "ja" or "sì" still count. Whispering is not heard: speak in your normal voice.
+- The light look is a warm ivory, like cream paper, instead of cool white and grey, on the desktop, the login screen and the lock screen.
+- Asking to update the system with apt, dnf or pacman is pointed to `/update` (OSYR has no package manager; programs go in the box with `osyr box install`).
+- "Why is my laptop slow?" now says when the AI model itself is busy reading or answering.
+- The bar shows a short model name ("QWEN4 35B") instead of the model's file name.
+### fixes
+- A note's list (shopping, things to take) shows one item per line.
+- Bluetooth finds devices: the scan keeps searching for the whole wait instead of stopping at once, and a device that sends extra data no longer makes every Bluetooth command fail.
+- A microphone that is too loud is turned down further, below the old lowest level, until it no longer distorts; in a voice conversation a distorted or very long recording no longer counts as the model being slow.
+- The screen locks before the computer goes to sleep (closing the lid, low battery, idle), not after it wakes up. Pressing lock several times starts it only once.
+- "Look at the screen" with a remote model sends a smaller picture and gets the answer as it comes, so a slow answer no longer fails after 100 seconds.
+- Finding a document by what it says really works now: the images of v0.51.0 and v0.52.0 were built without the full-text search it needs. The build now stops if it is missing, and a build without it says plainly that the search is not available, instead of failing in the background every 15 minutes.
+- The Inter font of the new look is used after `osyr update image` too (an old font list was kept).
+- "Why is my laptop slow?" no longer names its own check as the cause.
+- The update log says how each update went: by files or the whole image, how many files were copied or downloaded, and how much.
+
 ## v0.52.0 — 2026-12-10
 ### changes
 - A new look. The desktop is dark by default, with a thin bar on top that stays quiet until something needs you: the camera, the microphone and calls in red first, whether the assistant is ready, then the network, volume, battery and clock, in your language. Windows have small gaps and a coloured border on the one in use; the bar, titles, notices and menus use the Inter font. Ask "put the light theme", "make the accent green" or "go back to the old green look", or type `osyr ui theme dark|light|contrast|classic` and `osyr ui accent` with a colour (blue, green, teal, orange, pink, purple, amber or phosphor). Classic is the earlier look exactly; high contrast is still Super+Ctrl+C. Windows, bar, notices, menus, open terminals and the lock screen all follow the look. Applications still never choose colours: their windows now show the status beside the title, thin lines above and below, and the keys in bold. The image grows by about 860 KB.
@@ -66,32 +88,3 @@
 - Help, the README and the documentation reviewed against the system as it is.
 ### known limits
 - The new echo canceller cycle and the light conversation mode have been measured with the image's sound system on this build server, not yet on a slow laptop or in a real call.
-
-## v0.47.0 — 2026-12-09
-### new
-- Clipboard history: OSYR keeps your last 30 text copies. Super+V picks one and puts it back on the clipboard; the assistant can find and paste an earlier copy when you ask. Copies marked as passwords are never kept. `osyr clipboard history pause|clear`.
-- You can type, or speak, while the assistant is working: what you say waits in a queue and is answered next, never lost. A status line shows what it is doing ("Reading the instructions 47%, about 6 min", "Using Notes…", "In queue: 2").
-- Send files to your phone: "send the lighthouse photo to my phone" shows a QR code, and the phone downloads it over your home wifi, with no cable, cloud or app. The other way round too: `osyr share receive`, and the files arrive in Downloads/phone.
-- Accessibility: Super+R reads the window aloud, Super+Shift+R the selected text, Super+Escape stops. Super+Plus, Super+Minus and Super+0 zoom; Super+Ctrl+Plus and Super+Ctrl+Minus change the font size; Super+Ctrl+C switches high contrast. The assistant does the same when asked ("read this to me", "make everything bigger").
-- Camera: "take a photo" takes one with the webcam, after asking every time; it goes to Pictures/Camera. The bar shows ● CAM whenever any program has the camera on.
-- Zip and other archives: "unzip holiday.zip", "make a zip of my Taxes folder". It opens .zip, .tar(.gz, .xz, .zst), .7z and .rar, and makes all of them except .rar. It refuses dangerous archives (files that would land outside the folder, zip bombs) and never extracts over your files without asking.
-- Printing and scanning with printers and scanners that need no driver (almost every printer since about 2015, on the network or USB): "print the report, two copies on both sides", "scan this page". Printing always asks first, with the printer, pages and sheets. A scan goes to a new PDF in Documents.
-- New Weather and Maps applications: "will it rain tomorrow?", "how do I get from A to B by bike?". No account or key; your home address stays on this computer and is sent only for a route you ask from or to home.
-- New Videos application: "play Casablanca", "pause", "forward two minutes", "subtitles in Spanish". Full screen, and it remembers where you stopped.
-- New Contacts application: people, their numbers, emails, birthdays and groups, imported from your phone's export (vCard). Mail finds addresses by name, and the Agenda shows birthdays.
-- Passwords: a vault with one master password (`osyr passwords unlock`). The assistant can list your sites, make a strong password and save it, and fill a sign-in page; Super+P fills the page you are on, after you press the letter shown in the vault's window. The assistant never sees a password; showing or copying one is done by you in a terminal.
-- Screen recording: "record the screen" (the whole screen, a window or an area, with sound and, if you say so, your microphone) to a video in Videos. A red band shows while it records; Super+Alt+R stops.
-- Calls over the internet with a SIP account (free between SIP accounts; to phones with a provider that has credit): "call Ana", Super+Alt+A answers, Super+Alt+H hangs up, also with the screen locked. In voice conversation, "contesta" or "cuelga" answers or refuses a ringing call.
-- Translation with no Internet: "translate this into English", the page in the browser, or a whole file, to and from English, Spanish, Catalan, French, German, Italian and Portuguese. Each pair of languages needs a model of about 37 MB, downloaded once after asking; then nothing you translate leaves the computer.
-### fixes
-- With your own AI server, the first answer after a restart no longer takes minutes in silence: the instructions are read ahead, and the assistant says how long the first answer will take.
-- Voice conversation no longer drops what you said while the server was busy; it pauses during a call and comes back after it, and waits while the screen is being read aloud.
-- The sound echo canceller no longer crackles ("tick, tick").
-- When a system update fails or falls back to file-by-file, the reason goes to the problem report.
-### known limits
-- Translation needs a processor with AVX2, like the local AI. Without it the command says so before downloading anything.
-- Passwords: a site that sends your password back in a page, in any form, can make it reach the assistant. It is marked so the assistant does not repeat it, but that cannot be guaranteed.
-- Encrypted .7z and .rar archives cannot be opened yet (zip files with a password can). A .rar cannot be made.
-- The browser cannot use the camera or the microphone, so video calls in web pages do not work; calls go through SIP.
-- Printers and scanners that need a maker's driver are not supported.
-- Calls, printing, scanning, the camera and screen recording have not yet been tried on real hardware, only with stand-ins in the tests.

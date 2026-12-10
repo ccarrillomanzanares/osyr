@@ -141,7 +141,7 @@ login and after each change (`osyr-login-sync`, `osyr/login.py`); the screen nev
 itself shown (`/run/osyr-greeter/ready`); `osyr-getty` gives the text login when it is not shown within 3 minutes, when
 its heartbeat (that file, touched every 5 s) is older than 60 s with no login accepted, or greetd ends, and keeps the text login for the rest of that start. Why this shape: greetd keeps PAM and the session
 out of the screen's process (the screen has no privilege), cage and foot are small and already share the image's
-libraries, and the screen is ~600 lines of Python with tests, where a GTK greeter would bring a toolkit the image
+libraries, and the screen is about 1,200 lines of Python (`osyr-greeter` and `osyr/login.py`) with tests, where a GTK greeter would bring a toolkit the image
 does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and settings).
 
 **Using it by voice has consequences for the model:** short spoken answers (no tables or code), tolerance to recognition errors and spoken confirmations. They go into the benchmark and the training data as a mode of their own.
