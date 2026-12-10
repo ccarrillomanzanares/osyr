@@ -214,6 +214,27 @@ manifest_build() {
         python3 "$ROOT/scripts/image-manifest.py" "$IMG" "$1" "$VERSION" "$FULL" "$m" --update "$upd" --key - \
             ${OSYR_UPDATE_KEEP:+--keep "$OSYR_UPDATE_KEEP"} ${FILES_LIST:+--files "$FILES_LIST"} >/dev/null
     fi
+    # A model the published version does not have (v0.51.0: models/embed) makes every
+    # computer on it download the whole image (4 GB): it must go with OSYR_UPDATE_KEEP.
+    if [ -f "$RELEASES/osyr.img.xz.manifest" ] && [ -z "${OSYR_NEW_MODELS_OK:-}" ]; then
+        new=$(python3 - "$RELEASES/osyr.img.xz.manifest" "$m" <<'PY'
+import sys
+def paths(f):
+    for l in open(f):
+        if l.startswith("MODELS="):
+            return {i.rsplit(":", 2)[0] for i in l.strip()[7:].split(",") if i}
+    return set()
+print(" ".join(sorted(paths(sys.argv[2]) - paths(sys.argv[1]))))
+PY
+)
+        if [ -n "$new" ]; then
+            rm -f "$m" "$m.sig"
+            echo "Models not in the published version: $new" >&2
+            echo "Computers on it would download the whole image. Publish with" >&2
+            echo "OSYR_UPDATE_KEEP=<their folder> (or OSYR_NEW_MODELS_OK=1 if that is meant)." >&2
+            exit 1
+        fi
+    fi
     if [ -z "$TAG" ] || [ ! -f "$m.sig" ]; then
         sum=$(sha256sum "$m" | cut -d' ' -f1)
         cat <<EOT
