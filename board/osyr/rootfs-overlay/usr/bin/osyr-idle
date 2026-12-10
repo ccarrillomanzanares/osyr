@@ -54,7 +54,7 @@ lock_look() {
         classic) LOCK_CONF=/etc/osyr/theme/swaylock-classic.conf; return 0 ;;
         light) LOCK_CONF=/etc/osyr/theme/swaylock-light.conf
             case "$accent" in
-            blue) a=3d6fe6 ;;
+            blue) a=3a68e0 ;;
             green) a=1f7a4a ;;
             teal) a=1f7a6e ;;
             orange) a=a85a1a ;;

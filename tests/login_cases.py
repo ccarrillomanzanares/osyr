@@ -720,7 +720,7 @@ def colours():
             check(f"colour-logo-fill-{name}", theme.contrast(c["accent"], c["fill"]) >= 3, c)
             check(f"colour-error-{name}", theme.contrast(c["error"], c["bg"]) >= 4.5, c)
             check(f"colour-warn-{name}", theme.contrast(c["warn"], c["bg"]) >= 4.5, c)
-    check("light-is-white", login.colours("light", "blue")["bg"] == "ffffff"
+    check("light-is-ivory", login.colours("light", "blue")["bg"] == "faf9f5"
           and theme.luminance(login.colours("light", "blue")["fg"]) < 0.05)
     check("dark-is-dark", theme.luminance(login.colours("dark", "blue")["bg"]) < 0.02)
     for a in theme.ACCENTS:
@@ -794,14 +794,14 @@ def lock_picture():
             st["contrast"] = False
             a11y.save(st)
     theme.save(dict(theme.DEFAULT))
-    check("lock-light-white", login.colours("light", "blue")["bg"] == "ffffff" == theme.LOCK_GROUND["light"])
+    check("lock-light-ivory", login.colours("light", "blue")["bg"] == "faf9f5" == theme.LOCK_GROUND["light"])
     sw = {}
     for rel in ("etc/swaylock/config", "etc/osyr/theme/swaylock-light.conf", "etc/osyr/theme/swaylock-contrast.conf"):
         sw[rel] = dict(l.split("=", 1) for l in overlay(rel).splitlines() if "=" in l and not l.startswith("#"))
         check(f"lock-ring-size {rel}", int(sw[rel]["indicator-radius"]) + int(sw[rel]["indicator-thickness"])
               == lockscreen.RING_DEFAULT, sw[rel]["indicator-radius"])
-    check("lock-light-swaylock-white", sw["etc/osyr/theme/swaylock-light.conf"]["color"] == "ffffff"
-          and sw["etc/osyr/theme/swaylock-light.conf"]["inside-color"] == "ffffff")
+    check("lock-light-swaylock-ivory", sw["etc/osyr/theme/swaylock-light.conf"]["color"] == "faf9f5"
+          and sw["etc/osyr/theme/swaylock-light.conf"]["inside-color"] == "faf9f5")
     classic = dict(l.split("=", 1) for l in overlay("etc/osyr/theme/swaylock-classic.conf").splitlines()
                    if "=" in l and not l.startswith("#"))
     check("lock-classic-ring", int(classic["indicator-radius"]) + int(classic["indicator-thickness"])
@@ -888,7 +888,7 @@ def files():
     check("session-syncs-look", "/usr/lib/osyr/osyr-login-sync login" in sess and "&" in sess)
     check("foot-ini-fullscreen", "initial-window-mode=fullscreen" in overlay("etc/osyr/greeter/foot.ini"))
     cmd = greeter.foot_command(login.parse_mirror("THEME=light\nACCENT=green\n"))
-    check("foot-command-colours", "colors-dark.background=ffffff" in cmd and cmd[-1] == "--screen", cmd)
+    check("foot-command-colours", "colors-dark.background=faf9f5" in cmd and cmd[-1] == "--screen", cmd)
 
 
 decisions()

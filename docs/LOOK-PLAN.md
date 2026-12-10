@@ -37,8 +37,8 @@ Previews of the real configuration files: [look/](look/) (`dark.png`, `light.png
 | Terminals | foot's `[colors-dark]` is the dark palette (16 colours readable at 4.5:1 on the panel, tested), cursor in the accent, 12×10 padding. Other looks: `-o colors-dark.…` from `osyr-term` (only if `foot -C` accepts them, as the accessibility's). The same options reach every terminal OSYR opens (`a11y.terminal`: the QR code, the vault, a meeting's question, a translation), so in the classic look all of them are exactly v0.51's. Terminals already open are recoloured at once by the standard colour sequences (OSC 4/10/11/12) written to their own terminal | DejaVu Sans Mono stays: no new monospace in the image. High contrast is still foot's `[colors-light]`, switched by SIGUSR2/SIGUSR1 |
 | Falken views | `FALKEN_VIEW_STYLE=framed` (`falken/view.py`, set by `osyr` except in the classic look): the status beside the title, a dim rule under it and above the footer, the footer's keys in bold. The body does not move, the default frame is unchanged (Falken's own `tests/test_view.py` pass) | Still only bold, dim, italic and reverse: the view follows the terminal's palette, so every look and high contrast apply to it; applications get no drawing power. In the Falken repository too (branch `view-framed`, with its test, merged into Falken's `main` for v0.52.0); `usr/lib/falken/VERSION` names the Falken commit copied and `tests/theme_cases.py` fails if a sync loses it |
 | Notifications | mako: Inter 10, rounded, the bar's colour; modes `theme-light`, `theme-classic`; the accessibility's mode stays last | The red of a critical notice, the camera and a recording stays in every look (a deeper red on light) |
-| Lock (laid out as the login screen since 10 Dec 2026: logo, "CCMAI", the login name, a ring of radius 44 where the login screen has its field, version, lock time with the date in the person's language and the network; light is white; `docs/look/lock-*.png`) | `/etc/swaylock/config` is the dark look; `/etc/osyr/theme/swaylock-{light,contrast,classic}.conf`; osyr-idle picks it (`lock_look`, fixed names only, its accent table checked against `theme.py`); the lock picture in the look's colours with Inter. The ring while nobody types is at least 3:1 on the ground (`theme.LOCK_RING`) | The lock in high contrast was point 3 of the accessibility plan: done. Nothing private on it, as before |
-| Login screen (10 Dec 2026) | When a password is asked at start: full screen in the person's look (light: white ground and dark text; dark; high contrast; classic green), the ccmai logo (the website's hexagon with a dot) in the accent with "CCMAI" under it, the user's name, the password field (one asterisk per character), the clock, the version and the network; messages in the person's language. `/usr/lib/osyr/osyr-greeter` in foot inside cage, run by greetd ([ARCHITECTURE.md](ARCHITECTURE.md) "Login"); previews `docs/look/login-*.png` by `scripts/login-preview.sh` | Terminal text and one picture, no toolkit; the settings come from a system copy the session writes (never the home); any failure gives the text login of before |
+| Lock (laid out as the login screen since 10 Dec 2026: logo, "CCMAI", the login name, a ring of radius 44 where the login screen has its field, version, lock time with the date in the person's language and the network; light is warm ivory; `docs/look/lock-*.png`) | `/etc/swaylock/config` is the dark look; `/etc/osyr/theme/swaylock-{light,contrast,classic}.conf`; osyr-idle picks it (`lock_look`, fixed names only, its accent table checked against `theme.py`); the lock picture in the look's colours with Inter. The ring while nobody types is at least 3:1 on the ground (`theme.LOCK_RING`) | The lock in high contrast was point 3 of the accessibility plan: done. Nothing private on it, as before |
+| Login screen (10 Dec 2026) | When a password is asked at start: full screen in the person's look (light: warm ivory ground and warm near-black text; dark; high contrast; classic green), the ccmai logo (the website's hexagon with a dot) in the accent with "CCMAI" under it, the user's name, the password field (one asterisk per character), the clock, the version and the network; messages in the person's language. `/usr/lib/osyr/osyr-greeter` in foot inside cage, run by greetd ([ARCHITECTURE.md](ARCHITECTURE.md) "Login"); previews `docs/look/login-*.png` by `scripts/login-preview.sh` | Terminal text and one picture, no toolkit; the settings come from a system copy the session writes (never the home); any failure gives the text login of before |
 | Menus | `/usr/lib/osyr/osyr-menu`: wmenu with the look's font and colours (Super+D, Super+O, Super+V) | Any failure opens the menu in the classic colours |
 | Recording band | Inter SemiBold, 26 px; still red (`#cc0000`, white text 5.9:1) and shown whenever something records | Unchanged rule: no key turns it off |
 | First start | Each step's title in bold with "n / 6" and a dim rule (classic keeps the typed capitals) | Terminal attributes only |
@@ -47,9 +47,33 @@ Previews of the real configuration files: [look/](look/) (`dark.png`, `light.png
 turns it on over the dark or light layout, choosing another look by name turns it off. The accent shows in dark and
 light only.
 
-**Accents** (dark / light): blue `5b8def`/`3d6fe6` (default), green, teal, orange, pink, purple, amber,
+**Accents** (dark / light): blue `5b8def`/`3a68e0` (default; the light blue was `3d6fe6`, 4.3:1 on ivory, darkened to 4.7:1), green, teal, orange, pink, purple, amber,
 phosphor (no red: it stays the privacy signals' colour). Each is at least 4.5:1 against the terminal's background, 3:1 against the bar, and the text over it
 (dark ground or white, whichever reads better) at least 4.5:1 (`tests/theme_cases.py`).
+
+### The light palette: warm ivory (12 Dec 2026, branch `ivory`)
+
+The owner asked for the light look to be a warm ivory, like a cream paper, instead of cool white and grey. Same
+structure, warm values (`PALETTES["light"]` in `osyr/theme.py`; every other file takes them from it or is checked
+against it):
+
+| Role | Was | Now | Contrast |
+| --- | --- | --- | --- |
+| Surfaces: terminal panel, login screen, lock picture | `ffffff` | `faf9f5` | - |
+| Bar, notices, behind the windows | `ffffff` / `e9ecf1` | `f0eee6` | - |
+| Active workspace / selection | `eef2fa` / `cfdcf7` | `e6e3d8` / `e3dcc8` | ink over both 12:1 or more |
+| Text (ink) | `1b2029` | `1f1e1d` | 16:1 on the panel |
+| Secondary text (dim) | `5a6270` | `6b6a64` | 5.2:1 on the panel, 4.7:1 on the bar |
+| Lines and unfocused borders | `d5dae2` | `d9d6ca` | decoration only |
+| Privacy red / errors | `c0392b` | unchanged | 5.2:1 panel, 4.7:1 bar |
+| Lock ring while idle | `707a8c` | `8a877c` | 3.4:1 on the lock ground |
+
+The 16 terminal colours keep their hues (all 1-6 at 4.5:1 or more on `faf9f5`; tested); only the black, the greys and
+the bright black and white became warm (`1f1e1d`, `6b6a64`, `5a5953`, `3a3935`). Accents: every light variant still
+passes 4.5:1 on the panel, 3:1 on the bar and its own text 4.5:1, except the blue (`3d6fe6`, 4.3:1 on ivory), now
+`3a68e0` (4.7:1; white text on it 5.0:1); the others are unchanged. The dark look and high contrast do not change. The
+wording is "warm ivory": no brand's name, logo or fonts. Previews: `docs/look/light*.png`, `login-light*.png`,
+`lock-light.png`, remade with `scripts/look-preview.sh` and `scripts/login-preview.sh`.
 
 ## 3. Size and memory
 

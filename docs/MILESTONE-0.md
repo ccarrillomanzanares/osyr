@@ -2338,3 +2338,12 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
 - **Tests:** `tests/bt_cases.py` models BlueZ's rule (a discovery lasts as long as its starter): the v0.52.0 scan finds nothing, the new one finds the devices; also the failed-scan and unreadable-device cases. `tests/doubles/hw.py` has the same rule and a `bluetoothctl` double.
 - **Checked on the laptop** (read-only, temp copy): 6 devices found in 8 s, the unreadable ones read by parts.
 - Tracing unchanged (`osyr bt` still goes to tools.log).
+
+## Light look in warm ivory (12 Dec 2026) — branch `ivory`
+
+The light look's ground is now a warm ivory (`faf9f5` surfaces, `f0eee6` bar and notices, text `1f1e1d`, dim `6b6a64`,
+warm lines) instead of cool white and grey: `PALETTES["light"]`, the 16-colour palette's black and greys, the lock
+ring, `swaylock-light.conf`, mako's light mode, the login screen and the lock picture. The light blue accent went from
+`3d6fe6` to `3a68e0` (4.3:1 to 4.7:1 on the new ground); the other accents already passed. Tests: `theme_cases`
+(ivory palette, contrast of ink, dim, red and every accent) and `login_cases` updated; previews remade. Palette and
+reasons: [LOOK-PLAN.md](LOOK-PLAN.md).

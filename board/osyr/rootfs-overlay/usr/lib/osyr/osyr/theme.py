@@ -43,26 +43,27 @@ BAR_SIZE = {"dark": 10, "light": 10, "classic": 9}
 PALETTES = {
     "dark": {"ground": "0c0f14", "bar": "151922", "panel": "12161e", "soft": "1b2231", "select": "263352",
              "ink": "e4e8ef", "dim": "9aa3b2", "line": "2c3340", "urgent": "e5534b"},
-    "light": {"ground": "e9ecf1", "bar": "ffffff", "panel": "ffffff", "soft": "eef2fa", "select": "cfdcf7",
-              "ink": "1b2029", "dim": "5a6270", "line": "d5dae2", "urgent": "c0392b"},
+    # warm ivory (12 Dec 2026): faf9f5 on the surfaces, f0eee6 on the bar and behind the windows, warm greys
+    "light": {"ground": "f0eee6", "bar": "f0eee6", "panel": "faf9f5", "soft": "e6e3d8", "select": "e3dcc8",
+              "ink": "1f1e1d", "dim": "6b6a64", "line": "d9d6ca", "urgent": "c0392b"},
 }
 # The lock screen's ring while nobody types: at least 3:1 on the ground (WCAG's non-text contrast), so the
 # screen never looks empty (etc/swaylock/config, etc/osyr/theme/swaylock-light.conf)
-LOCK_RING = {"dark": "5d6678", "light": "707a8c"}
-# The lock's ground: the login screen's (osyr/login.py colours): white in the light look (10 Dec 2026)
-LOCK_GROUND = {"dark": PALETTES["dark"]["ground"], "light": "ffffff"}
+LOCK_RING = {"dark": "5d6678", "light": "8a877c"}
+# The lock's ground: the login screen's (osyr/login.py colours): warm ivory in the light look
+LOCK_GROUND = {"dark": PALETTES["dark"]["ground"], "light": PALETTES["light"]["panel"]}
 
 # The 16 colours of the terminals, readable on their panel (tests/theme_cases.py checks every colour 1-6 at 4.5:1)
 ANSI = {
     "dark": ["1b2029", "f0605a", "4cbc78", "d9a520", "6b9af2", "c08cf0", "36b5ab", "c9ced8",
              "6b7383", "ff8a80", "74d396", "f0c75e", "93b4ff", "d6b0ff", "5fd4c9", "ffffff"],
-    "light": ["1b2029", "c0392b", "1f7a4a", "8a6400", "2f5fcf", "8a3fb8", "1a7068", "6b7280",
-              "5a6270", "a32a1f", "17663c", "735300", "2450b0", "72309c", "155e57", "3a404c"],
+    "light": ["1f1e1d", "c0392b", "1f7a4a", "8a6400", "2f5fcf", "8a3fb8", "1a7068", "6b6a64",
+              "5a5953", "a32a1f", "17663c", "735300", "2450b0", "72309c", "155e57", "3a3935"],
 }
 
 # Accents: (on dark, on light). On dark the bright one with dark text over it; on light the deep one with white text.
 ACCENTS = {
-    "blue": ("5b8def", "3d6fe6"),
+    "blue": ("5b8def", "3a68e0"),
     "green": ("3fae6a", "1f7a4a"),
     "teal": ("2aa198", "1f7a6e"),
     "orange": ("e0823d", "a85a1a"),

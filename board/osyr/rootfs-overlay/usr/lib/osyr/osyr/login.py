@@ -201,7 +201,7 @@ def colours(theme_name, accent):
                 "error": "ff5555", "warn": "ccff66"}
     if theme_name == "light":
         p, a = theme.PALETTES["light"], theme.accent_hex("light", accent)
-        return {"bg": "ffffff", "fg": p["ink"], "dim": p["dim"], "accent": a, "fill": mix("ffffff", a, 0.08),
+        return {"bg": p["panel"], "fg": p["ink"], "dim": p["dim"], "accent": a, "fill": mix(p["panel"], a, 0.08),
                 "error": p["urgent"], "warn": "8a6400"}
     p, a = theme.PALETTES["dark"], theme.accent_hex("dark", accent)
     return {"bg": p["ground"], "fg": p["ink"], "dim": p["dim"], "accent": a, "fill": mix(p["ground"], a, 0.10),
