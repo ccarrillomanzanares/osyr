@@ -17,6 +17,7 @@ import sys
 import time
 
 from . import app as apps
+from . import yesno
 from .result import Result, fail
 
 MAX_TEXT = 4000        # characters per call
@@ -162,7 +163,7 @@ def confirmed(args, token, question):
         return None
     if not args.json and sys.stdin.isatty() and args.confirm is None:
         print(question)
-        if input("Continue? [y/N] ").strip().lower() in ("y", "yes", "s", "si", "sí"):
+        if yesno.yes(input("Continue? [y/N] ")):
             return None
         return fail("CANCELLED", text="Nothing was typed.")
     return Result(False, "CONFIRM_REQUIRED", {}, question, confirm=token, text=question)

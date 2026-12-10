@@ -22,7 +22,7 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-firstboot")
-from osyr import factorypw, security  # noqa: E402  (security.SUDO: sudo by its full path)
+from osyr import factorypw, security, yesno  # noqa: E402  (security.SUDO: sudo by its full path)
 from osyr.term import read_password  # noqa: E402
 
 DEFAULT_PASSWORD = "osyr"
@@ -278,7 +278,7 @@ def network():
         nets = (scan.get("data") or {}).get("networks") or []
         if not nets:
             print(scan.get("hint") or "No wifi networks found.")
-            if ask("Try again? [Y/n] ", "y").lower() not in ("y", "yes", "s", "si", "sí"):
+            if not yesno.yes(ask("Try again? [Y/n] ", "y"), default=True):
                 return False
             continue
         for i, n in enumerate(nets[:15], 1):
@@ -321,7 +321,7 @@ def assistant():
     from osyr import advise
     print(advise.text_of(data))
     if data["recommended"] == "server" and data["active"] == "local":
-        if ask("\nConnect a model on another machine now? [y/N] ").lower() in ("y", "yes", "s", "si", "sí"):
+        if yesno.yes(ask("\nConnect a model on another machine now? [y/N] ")):
             subprocess.run(["osyr", "ai", "pair"])
         else:
             print("The model on this computer stays in use. Later, in the chat: /pair")

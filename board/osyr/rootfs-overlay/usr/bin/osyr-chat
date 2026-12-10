@@ -41,6 +41,7 @@ if __name__ == "__main__":
     procname.own("osyr-chat")
 from osyr import clipboard as clipboard_history  # noqa: E402  (the history of copies: only what is asked for)
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
+from osyr import yesno  # noqa: E402  (a yes or a no in the seven languages)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
@@ -1129,9 +1130,9 @@ class Session(agent.Session):
 # --- Tools ----------------------------------------------------------------------------
 
 # A yes and a no in OSYR's seven languages (10 Dec 2026: "oui", "ja", "sì" and "sim" were taken as a no with
-# words for the model)
-YES = ("y", "yes", "s", "si", "sí", "sì", "o", "oui", "j", "ja", "sim")
-NO = ("", "n", "no", "non", "nein", "não", "nao")
+# words for the model): osyr/yesno.py, the same for every question of OSYR
+YES = yesno.YES
+NO = ("",) + yesno.NO
 
 
 def ask_yes(question):
@@ -1177,7 +1178,7 @@ def __ask(question, always=None):
     low = reply.lower()
     if low in YES:
         return "yes", ""
-    if always and low in ("a", "always", "siempre", "toujours", "sempre", "immer"):
+    if always and yesno.always(low):
         oshell.add(always)
         return "always", ""
     return "no", "" if low in NO else reply

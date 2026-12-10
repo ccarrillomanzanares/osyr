@@ -38,6 +38,7 @@ import urllib.parse
 import urllib.request
 
 from . import files, trace, zones
+from . import yesno
 from .result import Result, fail
 
 LANGS = {"en": "English", "es": "Spanish", "ca": "Catalan", "fr": "French", "de": "German", "it": "Italian",
@@ -357,7 +358,7 @@ def ensure(directions, args, what):
     if getattr(args, "confirm", None) != token:
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print(question)
-            if input("[y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
+            if not yesno.yes(input("[y/N] ")):
                 return Result(True, "TRANSLATE_CANCELLED", data, text="Nothing was downloaded.")
         else:
             return Result(False, "CONFIRM_REQUIRED", data, question, confirm=token, text=question)

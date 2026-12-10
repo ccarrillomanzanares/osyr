@@ -149,7 +149,7 @@ if [ "$shotnow" = ask ]; then
     if [ -t 0 ] && graphical; then
         printf "Take a screenshot of the screen now? It goes in the report (it may show private things). [y/N] "
         read -r ans
-        case "$ans" in y|Y|yes|s|S|si|sí) shotnow=yes ;; esac
+        case "$ans" in y|Y|yes|s|S|si|sí|sì|o|O|oui|j|J|ja|sim) shotnow=yes ;; esac
     fi
 fi
 if [ "$shotnow" = yes ]; then
@@ -365,7 +365,7 @@ print((u[0] if u else "").replace("\n", " ")[:60])' "$f" 2>/dev/null)
         done
         printf "Include them? They help us see what went wrong, but we will read them. [y/N] "
         read -r ans
-        case "$ans" in y|Y|yes|s|S|si|sí) SEND_CHATS=yes ;; esac
+        case "$ans" in y|Y|yes|s|S|si|sí|sì|o|O|oui|j|J|ja|sim) SEND_CHATS=yes ;; esac
     fi
 fi
 if [ "$SEND_CHATS" = yes ]; then
@@ -451,7 +451,7 @@ if [ "$yes" != yes ]; then
     printf "Send this report? [y/N] "
     read -r ans
     case "$ans" in
-        y|Y|yes|s|S|si|sí) ;;
+        y|Y|yes|s|S|si|sí|sì|o|O|oui|j|J|ja|sim) ;;
         *) echo "OSYR diag: not sent, and nothing was kept."; exit 0 ;;
     esac
 fi

@@ -20,6 +20,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from osyr import yesno
+
 from .result import Result, fail
 
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
@@ -393,7 +395,7 @@ def use(args):
                    f'({p.get("model") or "remote model"}).')
             if not args.json and sys.stdin.isatty() and args.confirm is None:
                 print(msg)
-                if input("Continue? [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
+                if not yesno.yes(input("Continue? [y/N] ")):
                     return Result(True, "AI_CANCELLED", text="Still using " + cfg["active"] + ".")
             else:
                 return Result(False, "CONFIRM_REQUIRED", {"name": args.name, "url": p["url"]},

@@ -1405,7 +1405,12 @@ TOO_SLOW = 6.0      # seconds: slower than this with every model it has, the mod
 SLOW_NOTE = 10.0    # an utterance that takes (or will take) longer than this is told, once
 RECHECK_REFUSAL = 86400        # a refusal older than a day is measured again at the next /talk
 REFUSAL_KEEP = 7 * 86400       # ...and after a week the chat no longer tells the model the mode is not here
-PROBE = {"es": "Hola, ¿qué tiempo hace hoy en Madrid?", "en": "Hello, what is the weather like in Madrid today?"}
+# The sentence the speech speed is measured with, in the person's language (the seven of OSYR since 10 Dec 2026;
+# before, French or German speakers were measured with the English one)
+PROBE = {"es": "Hola, ¿qué tiempo hace hoy en Madrid?", "en": "Hello, what is the weather like in Madrid today?",
+         "fr": "Bonjour, quel temps fait-il aujourd'hui à Madrid ?", "ca": "Hola, quin temps fa avui a Madrid?",
+         "de": "Hallo, wie ist das Wetter heute in Madrid?", "it": "Ciao, che tempo fa oggi a Madrid?",
+         "pt": "Olá, como está o tempo hoje em Madrid?"}
 
 
 def speed_file():
@@ -1526,7 +1531,9 @@ def probe_pcm(lang):
     return pcm, len(pcm) / (2 * RATE)
 
 
-TTS_PROBE = {"es": "Hola, esta es mi voz.", "en": "Hello, this is my voice."}
+TTS_PROBE = {"es": "Hola, esta es mi voz.", "en": "Hello, this is my voice.", "fr": "Bonjour, voici ma voix.",
+             "ca": "Hola, aquesta és la meva veu.", "de": "Hallo, das ist meine Stimme.", "it": "Ciao, questa è la mia voce.",
+             "pt": "Olá, esta é a minha voz."}
 TTS_SLOW_S = 1.5      # Piper slower than this for the short sentence: the fast voice (espeak) in "auto"
 TTS_SLOW_RTF = 0.5    # ...or slower than half the sentence's own length
 

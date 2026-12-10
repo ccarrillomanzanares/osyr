@@ -28,6 +28,7 @@ import threading
 import time
 
 from . import notify, trace, voice
+from . import yesno
 from .result import Result, fail
 
 DEV = os.environ.get("OSYR_DEV", "/dev")
@@ -441,7 +442,7 @@ def photo(args):
     if not take_ticket(getattr(args, "confirm", None), cam["device"]):
         if not args.json and sys.stdin.isatty() and getattr(args, "confirm", None) is None:
             print(question)
-            if input("Continue? [y/N] ").strip().lower() not in ("y", "yes", "s", "si", "sí"):
+            if not yesno.yes(input("Continue? [y/N] ")):
                 return fail("CANCELLED", text="No photo was taken.")
         else:
             return Result(False, "CONFIRM_REQUIRED", {"camera": cam["name"]}, question,

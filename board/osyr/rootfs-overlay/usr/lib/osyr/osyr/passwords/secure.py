@@ -13,6 +13,7 @@ import resource
 import termios
 
 from . import ossl
+from .. import yesno
 
 PR_SET_DUMPABLE = 4
 MCL_CURRENT, MCL_FUTURE = 1, 2
@@ -122,7 +123,7 @@ def confirm(question, fd=None):
             if not b or b == b"\n":
                 break
             line += b
-        return line.strip().lower() in (b"y", b"yes", b"s", b"si", b"s\xc3\xad")
+        return yesno.yes(line)
     finally:
         if own:
             os.close(fd)

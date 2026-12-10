@@ -345,11 +345,27 @@ APP_TRAPS = (
     r"\bnota\s+bene\b",
 )
 
+# German writes an application's word at the end of a compound ("Leuchtturmfoto", "Wirtschaftsnachrichten",
+# "Zahnarzttermin"): these words also name their application as the last part of a longer word, after at least
+# three letters (10 Dec 2026). Not "karte" (Speisekarte, Fahrkarte) nor "bild" (Vollbild, Bildschirm's kin,
+# Vorbild), and not the compounds in APP_PART_TRAPS.
+APP_WORD_PARTS = {
+    "photos": "foto fotos", "notes": "notiz notizen", "agenda": "kalender termin termine",
+    "news": "nachrichten", "music": "musik lied lieder", "sheets": "tabelle tabellen",
+    "slides": "folie folien prasentation prasentationen", "documents": "dokument dokumente",
+    "contacts": "kontakt kontakte", "mail": "mail mails", "weather": "wetter", "videos": "video videos",
+    "diagrams": "diagramm diagramme",
+}
+APP_PART_TRAPS = {"alufolie", "frischhaltefolie", "schutzfolie", "klarsichtfolie", "sprachnachrichten",
+                  "sprachnachricht", "blickkontakt", "augenkontakt", "korperkontakt", "wackelkontakt", "sichtkontakt"}
+
 
 class _AppWords(dict):
     """application -> its words (APP_WORDS_BY_APP and the one-word names of APP_NAMES), with the phrases that name
     none (traps)."""
     traps = ()
+    parts = {}
+    part_traps = set()
 
 
 def _app_words():
@@ -360,6 +376,8 @@ def _app_words():
 
     out = _AppWords()
     out.traps = tuple(re.compile(plain(t)) for t in APP_TRAPS)
+    out.parts = {app: set(words.split()) for app, words in APP_WORD_PARTS.items()}
+    out.part_traps = set(APP_PART_TRAPS)
     for app, words in APP_WORDS_BY_APP.items():
         first, *phrases = words.split("|")
         out.setdefault(app, set()).update(plain(w) for w in first.split() + phrases)
