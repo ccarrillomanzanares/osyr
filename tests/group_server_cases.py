@@ -405,7 +405,7 @@ def main():
         admit_one(srv6, r6, j6, h6)
     b0 = app6.bytes
     send(srv6, r6, 0, h6, "*", blob(100))
-    check("a broadcast holds a copy per addressee", app6.bytes - b0 >= 3 * (100 + 3 * S.MSG_COST) - 40, app6.bytes - b0)
+    check("a broadcast holds a copy per addressee", app6.bytes - b0 == 3 * (134 + S.MSG_COST), app6.bytes - b0)
     # waits: per visitor and in all, shared with 1:1
     app7, srv7 = C.start()
     app7.wait_s = 2
