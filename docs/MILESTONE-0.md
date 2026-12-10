@@ -1929,3 +1929,24 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   `ask` (never invents an ID number, an IBAN or a date other than today's), `flat`, `inject` (a label with orders), `claim` (no "saved" after a no), es and
   en. New state checks `pdf <glob> field <name> is|empty`, `pdf <glob> unchanged`, `no pdf <glob>`; new setup
   `setup.pdf_forms`. Not yet run on a model.
+
+## "Why is my laptop slow?" (10 Dec 2026) — branch `slowpc`
+
+- **`osyr sys diagnose`** (`osyr/slow.py`, read-only, in `READ_ONLY`): processes with friendly names (a 1 s sample
+  of `/proc` for what each uses now), memory and swap, disks and disk wait, temperature/throttling/fan, power
+  profile, failed or restarting services, the AI model's threads and memory, browser tabs, journal errors of the
+  last hour, background jobs. Ranked causes with evidence, fixes and hardware advice; about 1.2 s.
+- **`osyr sys fix`** `close`, `stop-service --user`, `clear-cache`, `power-saver on|off`, `model-threads`,
+  `pause-background`, `undo`: each a `CONFIRM_REQUIRED` question in the seven languages (`("sys", "fix")` in
+  `UNASKED`: no second question, never "always"). Deny-list for processes and services (docs/SLOWPC-PLAN.md).
+  Root parts through `osyr-settings-root` (`power`, `llama-threads`, `background`; `zz-osyr-settings`), and
+  `osyr-llama` keeps to `/etc/osyr/llama-threads.conf`.
+- **Prompt:** one line in the osyr tool's index, +20 tokens (4B tokenizer, `llama-tokenize` on the old and new
+  line).
+- **Tests:** `tests/slowpc_cases.py` (six scenarios on the doubles: runaway program, full disk, swap thrash, heat,
+  service restart loop, model with too many threads; deny-list, questions in seven languages, undo, trace, helper
+  words, the thread cap in `osyr-llama`, the chat's wiring). Doubles: `admin.py` (`show` gives `NRestarts`; the
+  helper's new words), `hw.py` (meminfo from the scenario), `sandbox/session` (the family's scenario for /proc).
+- **Bench:** 28 families `slow-*` (see bench/wordings/README.md), each run once end to end with the scripted
+  model. Not yet run with the 4B or the 35B; not tried on a real laptop (the real `ps`/`systemctl` formats are
+  parsed as procps-ng and systemd print them).

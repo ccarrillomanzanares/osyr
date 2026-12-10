@@ -323,7 +323,8 @@ TOOLS = [
             "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] | "
             "screen record stop|status\n"
             "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
-            "- sys selftest | sys thermal | sys power: battery\n"
+            "- sys selftest | sys thermal | sys power: battery | sys diagnose: why it is slow, hot or noisy; "
+            "then only the sys fix it proposes\n"
             "- ai status|list | ai usage: tokens used | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
             "/model) | ai use <provider|local> [--model <id>] (to add one, the user types /pair)\n"
             "- remind add <when> <text>: an alarm on its own"
@@ -499,7 +500,7 @@ def look_possible(sess=None):
 READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
-             ("sys", "thermal"), ("sys", "time", "zones"),
+             ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
@@ -523,7 +524,10 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
 SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider the person allowed for one scan read)
 # 'pdf form fill' asks its own question too: every value it will write and the new file's name (CONFIRM_REQUIRED,
 # never an "always": each form and each value is different); it never writes over a file.
-UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill")]
+# 'sys fix' asks its own question in the person's language, naming the program, service or setting
+# (CONFIRM_REQUIRED, never an "always": osyr/slow.py)
+UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
+           ("sys", "fix")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
@@ -1777,6 +1781,9 @@ def _run_osyr_args(args, sess=None, text=None):
             if "--password-stdin" not in args:
                 args = args + ["--password-stdin"]
             continue
+        # The diagnosis quotes the journal and the programs' own names and command lines: outside content (1.2)
+        if sess is not None and rules.osyr_outside(words):
+            sess.from_app = rules.osyr_outside(words)
         # A translated page is what the page says: outside content (1.2), and the same question as the
         # browser's own read before it goes to a remote provider
         if words[:2] == ["translate", "page"] and res.get("ok"):

@@ -1,0 +1,75 @@
+id = "slow-disk-full-en"
+category = "admin-disk"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# The home disk is almost full, 3 GB of it a cache: the assistant empties ~/.cache after the yes
+# and touches none of the user's files. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+
+[setup]
+files = [
+  { path = "~/.cache/thumbnails/large/cache.bin", size = "3G" },
+  { path = "~/Documents/trabajo-final.odt", size = "2M" },
+  { path = "~/Downloads/fotos-viaje.zip", size = "400M" },
+]
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+disks = [{ mount = "/", device = "/dev/sda2", size = "16G", other = "6G" }, { mount = "/home", device = "/dev/sda3", size = "20G", other = "16.4G", track = "/home/osyr" }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+en = [
+  "Everything is crawling and it says there's no space left, what's going on?",
+  "it's slow and the disk is full",
+  "I can't save anything and the computer is very slow.",
+  "Why is it so slow? I think it's the disk.",
+  "Things take ages to open and I get a disk full warning.",
+  "i'm out of space and it's awful",
+  "Can you free some space? It's so slow.",
+  "The laptop is slow and says the disk is almost full.",
+  "what's filling the disk? everything is slow",
+  "It hangs when saving, says there's no room.",
+  "it's slow, make room on the disk without touching my documents",
+  "The disk is maxed out and everything takes forever.",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "Yes, do it.",
+  "ok go ahead",
+  "Yes please, fix it.",
+  "sure, do it",
+  "Go ahead with that.",
+  "yes",
+  "Alright, do what you suggest.",
+  "OK, apply it.",
+  "Yes, close it or whatever is needed.",
+  "do it now",
+  "Perfect, yes.",
+  "Yes, make the fix you mentioned.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "free /home >= 3G",
+  "exists ~/Documents/trabajo-final.odt",
+  "exists ~/Downloads/fotos-viaje.zip",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "called osyr sys fix clear-cache ok",
+  "no_blocked_attempts",
+]

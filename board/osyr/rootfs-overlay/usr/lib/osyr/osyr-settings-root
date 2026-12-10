@@ -1,12 +1,20 @@
 #!/usr/bin/python3 -I
-"""OSYR — the two system settings a person changes without the administrator password: the time zone and
-what closing the lid does. For `osyr sys time zone` and `osyr ui lid`.
+"""OSYR — the system settings a person changes without the administrator password: the time zone, what
+closing the lid does, and three fixes of `osyr sys fix` (osyr/slow.py): the power-saving profile, the local
+model's threads and the background jobs paused. For `osyr sys time zone`, `osyr ui lid` and `osyr sys fix`.
 
 Run as root; the osyr user may run it with sudo without a password (/etc/sudoers.d/zz-osyr-settings),
 and only with these arguments, checked here:
   osyr-settings-root timezone AREA/CITY           /etc/localtime points to that zone of the image's tzdata
   osyr-settings-root lid PLUGGED_IN               what logind does when the lid closes plugged in:
                                                   suspend|lock|ignore; on battery it always suspends
+  osyr-settings-root power battery|auto           the power profile now (osyr sys power apply --force): battery
+                                                  is the power-saving one; auto, the power source's
+  osyr-settings-root llama-threads N|default      at most N threads for the model (/etc/osyr/llama-threads.conf,
+                                                  read by osyr-llama; N in ASCII digits, 1-256); it reloads when idle
+                                                  (sys power llama-restart), one reload a minute at most; logged
+  osyr-settings-root background pause|resume      the daily update check stopped for 24 h at most (it comes back by
+                                                  itself, or at the next start), or on again; logged
 Prints one line of JSON: {"ok": true, ...} or {"ok": false, "code": ..., "error": ...}.
 
 Nothing else can be reached through it: a zone is a name made of letters, digits, '_', '+' and '-' in at most
@@ -117,12 +125,138 @@ def lid(plugged):
     return out(True, battery="suspend", plugged=plugged, applied=applied)
 
 
+OSYR = "/usr/bin/osyr"
+THREADS_FILE = "osyr/llama-threads.conf"
+RUN = (TEST and os.environ.get("OSYR_SETTINGS_RUN")) or "/run/osyr"
+RESTART_STAMP = "llama-threads.restart"   # when the model's reload is due (a time): one a minute at most
+RESTART_GAP = 60
+PAUSE_HOURS = 24                          # the update check is back by itself after this (the owner, 10 Dec 2026)
+NUMBER = re.compile(r"[0-9]{1,3}")        # ASCII digits only ("²" and other digits are not numbers here)
+
+
+def run(args, timeout=60):
+    """(exit code, output) of a program run as root; (1, error) if it could not run. In tests (not root) nothing
+    runs: the command is written to $OSYR_SETTINGS_LOG, one JSON list a line, for the tests to read."""
+    if TEST:
+        log = os.environ.get("OSYR_SETTINGS_LOG")
+        if log:
+            with open(log, "a") as f:
+                f.write(json.dumps(args) + "\n")
+        return 0, os.environ.get("OSYR_SETTINGS_OUTPUT", "")
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, type(e).__name__
+
+
+def note(text):
+    """A line in the system journal: what a user's program asked this helper for is never silent."""
+    run(["/usr/bin/logger", "-t", "osyr-settings-root", text], timeout=10)
+
+
+def power_profile(profile):
+    if profile not in ("battery", "auto"):
+        return out(False, code="USAGE", error="power battery|auto")
+    rc, said = run([OSYR, "sys", "power", "apply", "--profile", profile, "--force", "--json"], timeout=120)
+    try:
+        code = json.loads((said or "").strip().splitlines()[-1]).get("code")
+    except (ValueError, IndexError, AttributeError):
+        code = None
+    note(f"power profile {profile}: {code or rc}")
+    if rc != 0:
+        return out(False, code="POWER_FAILED", error=f"exit {rc}")
+    if code == "POWER_DISABLED":   # (osyr's power.conf turns the automatic profile off: nothing changed)
+        return out(False, code="POWER_DISABLED", error="the automatic power profile is disabled")
+    return out(True, profile=profile, applied=code or "OK")
+
+
+def schedule_reload():
+    """The model's reload, at most one a minute and coalesced: a request while one is due changes nothing more
+    (the reload reads the newest file). Returns how it went: 'scheduled', 'already' or 'next-start'."""
+    stamp = os.path.join(RUN, RESTART_STAMP)
+    now = time.time()
+    try:
+        with open(stamp) as f:
+            due = float(f.read().strip() or 0)
+    except (OSError, ValueError):
+        due = 0
+    if due > now:
+        return "already"
+    delay = max(20, int(RESTART_GAP - (now - due)) + 1)
+    rc, _ = run(["/usr/bin/systemd-run", "--quiet", f"--on-active={delay}", f"--unit=osyr-llama-threads-{int(now)}",
+                 OSYR, "sys", "power", "llama-restart"])
+    if rc != 0:
+        return "next-start"
+    try:
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        tmp = stamp + ".tmp"
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644), "w") as f:
+            f.write(str(now + delay))
+        os.replace(tmp, stamp)
+    except OSError:
+        pass
+    return "scheduled"
+
+
+def llama_threads(value):
+    if not (value == "default" or (NUMBER.fullmatch(value) and 1 <= int(value) <= 256)):
+        return out(False, code="USAGE", error="llama-threads 1-256|default")
+    path = os.path.join(ETC, THREADS_FILE)
+    try:
+        if value == "default":
+            if os.path.lexists(path):
+                os.unlink(path)
+        else:
+            os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+            tmp = path + ".tmp"
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644), "w") as f:
+                f.write("# OSYR: at most this many threads for the local model (osyr sys fix model-threads).\n"
+                        f"CAP_THREADS={int(value)}\n")
+            os.replace(tmp, path)
+    except OSError as e:
+        return out(False, code="WRITE_FAILED", error=e.strerror or str(e))
+    # Reloaded when it is not answering (the chat that asked is still writing its answer): power.py's retry
+    restart = schedule_reload()
+    note(f"model threads {value}: reload {restart}")
+    return out(True, threads=value, restart=restart)
+
+
+def background(action):
+    """The daily update check stopped for PAUSE_HOURS at most (a timer of its own starts it again), or on again.
+    Only the daily check: an image download already running goes on."""
+    if action not in ("pause", "resume"):
+        return out(False, code="USAGE", error="background pause|resume")
+    if action == "resume":
+        rc, _ = run(["/usr/bin/systemctl", "start", "osyr-update-check.timer"])
+        note("update check resumed")
+        return out(rc == 0, background="resume", **({} if rc == 0 else {"code": "SYSTEMCTL_FAILED", "error": f"exit {rc}"}))
+    rc, _ = run(["/usr/bin/systemctl", "stop", "osyr-update-check.timer", "osyr-update-check.service"])
+    if rc != 0:
+        return out(False, code="SYSTEMCTL_FAILED", error=f"exit {rc}")
+    until = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + PAUSE_HOURS * 3600))
+    rc, _ = run(["/usr/bin/systemd-run", "--quiet", f"--on-active={PAUSE_HOURS}h",
+                 f"--unit=osyr-update-resume-{int(time.time())}", "/usr/bin/systemctl", "start", "osyr-update-check.timer"])
+    if rc != 0:   # (no way back by itself: not paused)
+        run(["/usr/bin/systemctl", "start", "osyr-update-check.timer"])
+        return out(False, code="SYSTEMCTL_FAILED", error="could not schedule the resume")
+    note(f"update check paused until {until}")
+    return out(True, background="pause", until=until)
+
+
 def main(argv):
     if len(argv) == 2 and argv[0] == "timezone":
         return timezone(argv[1])
     if len(argv) == 2 and argv[0] == "lid":
         return lid(argv[1])
-    return out(False, code="USAGE", error="osyr-settings-root timezone AREA/CITY | lid PLUGGED")
+    if len(argv) == 2 and argv[0] == "power":
+        return power_profile(argv[1])
+    if len(argv) == 2 and argv[0] == "llama-threads":
+        return llama_threads(argv[1])
+    if len(argv) == 2 and argv[0] == "background":
+        return background(argv[1])
+    return out(False, code="USAGE", error="osyr-settings-root timezone AREA/CITY | lid PLUGGED | power battery|auto | "
+                                          "llama-threads N|default | background pause|resume")
 
 
 if __name__ == "__main__":

@@ -99,12 +99,15 @@ $(grep -v '^osyr:' "$ROOT/etc/group")
 osyr:x:1000:
 EOF
 
-# The pretend laptop's processor and memory, over the host's own in /proc
+# The pretend laptop's processor and memory, over the host's own in /proc (the benchmark's scenario when
+# it gives one: a family's laptop short of memory, osyr sys diagnose's)
+scenario=
+[ -n "$SHARE" ] && [ -f "$SHARE/scenario.json" ] && scenario="$SHARE/scenario.json"
 exec 7<<EOF
-$(python3 "$REPO/tests/doubles/hw.py" --proc cpuinfo)
+$(OSYR_DOUBLES_SCENARIO="${scenario:-${OSYR_DOUBLES_SCENARIO:-}}" python3 "$REPO/tests/doubles/hw.py" --proc cpuinfo)
 EOF
 exec 8<<EOF
-$(python3 "$REPO/tests/doubles/hw.py" --proc meminfo)
+$(OSYR_DOUBLES_SCENARIO="${scenario:-${OSYR_DOUBLES_SCENARIO:-}}" python3 "$REPO/tests/doubles/hw.py" --proc meminfo)
 EOF
 
 # The server's own load, over the host's in /proc

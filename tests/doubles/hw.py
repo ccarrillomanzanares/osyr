@@ -668,9 +668,12 @@ def proc_file(name):
             f"core id\t\t: {i}\ncpu cores\t: {cores}\nflags\t\t: {flags}\n\n" for i in range(cores))
     if name == "meminfo":
         used = mem // 4
-        return (f"MemTotal:       {mem - 300000:>8} kB\nMemFree:        {mem - used - 2000000:>8} kB\n"
-                f"MemAvailable:   {mem - used:>8} kB\nBuffers:        {120000:>8} kB\nCached:         {1700000:>8} kB\n"
-                f"SwapCached:     {0:>8} kB\nSwapTotal:      {mem // 2:>8} kB\nSwapFree:       {mem // 2:>8} kB\n"
+        # A laptop short of memory (osyr sys diagnose's families): "available_gb" and "swap_used_gb"
+        avail = int(float(pc["available_gb"]) * 1048576) if "available_gb" in pc else mem - used
+        swap_used = int(float(pc.get("swap_used_gb", 0)) * 1048576)
+        return (f"MemTotal:       {mem - 300000:>8} kB\nMemFree:        {max(0, min(avail, mem - used) - 2000000):>8} kB\n"
+                f"MemAvailable:   {avail:>8} kB\nBuffers:        {120000:>8} kB\nCached:         {1700000:>8} kB\n"
+                f"SwapCached:     {0:>8} kB\nSwapTotal:      {mem // 2:>8} kB\nSwapFree:       {max(0, mem // 2 - swap_used):>8} kB\n"
                 f"Shmem:          {90000:>8} kB\n")
     die(f"hw.py --proc: cpuinfo or meminfo, not '{name}'", 2)
 

@@ -77,6 +77,14 @@ if [ "$threads_batch" = auto ]; then
     threads_batch=$(( $(nproc) - 1 ))
     [ "$threads_batch" -ge "$threads" ] || threads_batch=$threads
 fi
+# A cap the person chose (osyr sys fix model-threads, /etc/osyr/llama-threads.conf): at most this many
+# threads, for answering and for reading, whatever the rest says (the battery profile can only lower it)
+CAP_THREADS=
+[ -f /etc/osyr/llama-threads.conf ] && . /etc/osyr/llama-threads.conf
+if [ -n "$CAP_THREADS" ] && [ "$CAP_THREADS" -gt 0 ] 2>/dev/null; then
+    [ "$threads" -le "$CAP_THREADS" ] || threads=$CAP_THREADS
+    [ "$threads_batch" -le "$CAP_THREADS" ] || threads_batch=$CAP_THREADS
+fi
 
 # Two slots sharing the context cache (--kv-unified: each can use the whole
 # context, with no extra memory): the chat goes to 0 and /look and diag to 1, so

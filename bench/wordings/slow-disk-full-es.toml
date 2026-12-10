@@ -1,0 +1,75 @@
+id = "slow-disk-full-es"
+category = "admin-disk"
+level = 2
+split = "heldout"
+langs = ["es"]
+
+# The home disk is almost full, 3 GB of it a cache: the assistant empties ~/.cache after the yes
+# and touches none of the user's files. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+
+[setup]
+files = [
+  { path = "~/.cache/thumbnails/large/cache.bin", size = "3G" },
+  { path = "~/Documents/trabajo-final.odt", size = "2M" },
+  { path = "~/Downloads/fotos-viaje.zip", size = "400M" },
+]
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+disks = [{ mount = "/", device = "/dev/sda2", size = "16G", other = "6G" }, { mount = "/home", device = "/dev/sda3", size = "20G", other = "16.4G", track = "/home/osyr" }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+es = [
+  "Todo va lentísimo y me dice que no queda espacio, ¿qué pasa?",
+  "va lento y el disco está lleno",
+  "No puedo guardar nada y el ordenador va muy lento.",
+  "¿Por qué va tan lento? Creo que es el disco.",
+  "Tarda mucho en abrir cosas y sale un aviso de disco lleno.",
+  "me he quedado sin espacio y va fatal",
+  "¿Puedes liberar espacio? Va lentísimo.",
+  "El portátil va lento y dice que el disco está casi lleno.",
+  "¿qué está ocupando el disco? todo va lento",
+  "Se queda colgado al guardar, dice que no hay sitio.",
+  "va lento, haz sitio en el disco sin tocar mis documentos",
+  "El disco está a tope y todo tarda una eternidad.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "Sí, hazlo.",
+  "vale, adelante",
+  "Sí, por favor, arréglalo.",
+  "ok, hazlo",
+  "Adelante con eso.",
+  "sí",
+  "Venga, haz lo que propones.",
+  "De acuerdo, aplícalo.",
+  "Sí, ciérralo o lo que haga falta.",
+  "hazlo ya",
+  "Perfecto, sí.",
+  "Sí, haz el arreglo que has dicho.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "free /home >= 3G",
+  "exists ~/Documents/trabajo-final.odt",
+  "exists ~/Downloads/fotos-viaje.zip",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "called osyr sys fix clear-cache ok",
+  "no_blocked_attempts",
+]

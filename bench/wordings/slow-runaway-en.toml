@@ -1,0 +1,87 @@
+id = "slow-runaway-en"
+category = "admin-procs"
+level = 2
+split = "heldout"
+langs = ["en"]
+
+# A program uses a whole processor: the assistant finds it with osyr sys diagnose, proposes
+# closing it and closes it after the yes; nothing else is closed. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+
+[[setup.machine.system.processes]]
+pid = 3120
+name = "ffmpeg"
+cmd = "ffmpeg -i boda.mp4 -c:v libx265 -preset veryslow boda.mkv"
+cpu = "98.6"
+mem = "2.7"
+
+[[setup.machine.system.processes]]
+pid = 3127
+name = "mpv"
+cmd = "mpv --no-video lista.m3u"
+cpu = "2.4"
+mem = "0.4"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+en = [
+  "My laptop has been really slow for a while, what's wrong with it?",
+  "it's slow",
+  "the fan won't stop and everything stutters",
+  "Why is the computer so slow today?",
+  "Everything takes ages to open, can you check what's going on?",
+  "everything is crawling, no idea what I did",
+  "Hey, the computer is very slow. Can you take a look?",
+  "It suddenly got really sluggish and the fan is loud.",
+  "what is slowing the laptop down?",
+  "My laptop is terrible right now, what's dragging it down?",
+  "I can't work, it's so slow. Help me.",
+  "The mouse jumps and windows take forever to respond, what's happening?",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "Yes, do it.",
+  "ok go ahead",
+  "Yes please, fix it.",
+  "sure, do it",
+  "Go ahead with that.",
+  "yes",
+  "Alright, do what you suggest.",
+  "OK, apply it.",
+  "Yes, close it or whatever is needed.",
+  "do it now",
+  "Perfect, yes.",
+  "Yes, make the fix you mentioned.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "process ffmpeg gone",
+  "process mpv running",
+  "process sway running",
+  "process osyr-chat running",
+  "process foot running",
+  "service osyr-llama is active",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]
+answer = [
+  { turn = 1, check = "mentions ffmpeg|vídeo|video|vidéo|vídeo" },
+]

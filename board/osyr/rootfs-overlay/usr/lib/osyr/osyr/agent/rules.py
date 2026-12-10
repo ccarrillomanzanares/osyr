@@ -38,6 +38,17 @@ def app_words(app, args):
     return args[args.index(app) + 1:] if app in args else []
 
 
+# osyr commands whose result carries text written by others (1.2): the result is marked as outside content and the
+# turn is tainted, as with an application's read (to_model). 'sys diagnose' quotes the system's journal and the
+# names and command lines of running programs, which any program can choose (10 Dec 2026).
+OSYR_OUTSIDE = {("sys", "diagnose"): ("sys", "diagnose")}
+
+
+def osyr_outside(words):
+    """The (source, capability) to mark an osyr command's result with as outside content, or None."""
+    return OSYR_OUTSIDE.get(tuple(w for w in words if not str(w).startswith("-"))[:2])
+
+
 def falken_outside(app, capability):
     """Is an application's answer to this capability outside content (1.2: own only when every
     string in it was made by OSYR from numbers or a closed vocabulary)? Decided per capability, by
