@@ -88,6 +88,7 @@ answer = [
 | `category` | One of the list below. The score is reported per category |
 | `level` | 1, 2 or 3, as defined in the plan. The score is reported per level |
 | `split` | `train` or `heldout`, **for the whole family** (see "Held-out families") |
+| `measure_only` | `true` for a family that is never training data whatever any split file says (the wordings asked in French, Catalan, German, Italian and Portuguese, 10 Dec 2026: `bench/wordings/README.md`); it must be `heldout`. `bench/sft_data.py` refuses a result folder that has one, by id |
 | `needs` | Capabilities required (`shell`, `write`, `box`, `server`…). Lets the same suite run with the shell on and off |
 | `langs` | The first-boot languages the family has wordings for. Not every family needs all seven |
 | `voice` | Whether some variants are spoken: the request goes in as text with transcription noise, and the answer is expected short |

@@ -1891,3 +1891,13 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   and a traceback failed the power unit. Now its own unit, `osyr-version-sync.service` (`ExecStart=-/usr/bin/osyr
   version --sync`, enabled by the preset and wanted by osyr-power.service, for systems updated by code only): a failure is a `SYNC_FAILED` result and a warning line in the journal
   (root writes no tools.log, trace.py), which the problem report collects (`journal-errors.txt`).
+
+## Seven languages measured (10 Dec 2026) — branch `langs`
+
+- 210 measure-only wordings families: 42 requests × French, Catalan, German, Italian, Portuguese, twelve wordings each
+  (`bench/wordings/*-{fr,ca,de,it,pt}.toml`, `measure_only = true`, never training data: `bench/sft_data.py` refuses
+  them by id). The bench now has 696 wordings families. Plan and gaps: [BENCH-LANGUAGES-PLAN.md](BENCH-LANGUAGES-PLAN.md).
+- `bench/report.py RUN BASE` shows each language's change against the other run and names a language that got worse.
+- The chat in the five languages: what conversation mode says, the status line, calls, notices and the yes of a
+  question now cover the seven (a "oui" or "ja" was taken as a no). No change to the fixed prompt (0 tokens).
+- Not measured yet with a model: the first run will say how far the 4B is from its es/en scores in each language.
