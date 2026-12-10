@@ -359,6 +359,54 @@ def result(cls, reason="", code=None, reads=()):
 
 # What updating means, for a model that reached for a command to update the system (the same words in box update's
 # result and in the shell's block of 'osyr ... update')
+# 10 Dec 2026, pilot 2: the model ran 'crontab -e' and hung until the timeout. Nothing in the assistant's shell has a
+# keyboard, so an editor can never finish; the same words are what /usr/lib/osyr/no-editor prints (EDITOR and VISUAL
+# in shell.ENV), so that a program that starts an editor by itself says the same.
+EDITOR_HINT = ("no interactive editor here: write the file with a command (e.g. `crontab -l | { cat; echo '30 6 * * * "
+               "/path'; } | crontab -`, or `osyr routine`)")
+HINT_CRON = ("no interactive editor here. For something the assistant should do on a schedule use `osyr routine add "
+             "<when> <request>`; to run a script on a schedule add the line without an editor: (crontab -l 2>/dev/null; "
+             "echo '30 6 * * * /path/script.sh') | crontab -")
+HINT_FILE = ("no interactive editor here. Write the whole file with: cat > FILE <<'EOF' (the lines) EOF, add one line "
+             "with: echo 'LINE' >> FILE, or change a line with: sed -i 's/old/new/' FILE")
+HINT_SYSTEMD = ("no interactive editor here. Write the drop-in yourself: sudo mkdir -p /etc/systemd/system/UNIT.d && "
+                "printf '[Service]\\nKEY=VALUE\\n' | sudo tee /etc/systemd/system/UNIT.d/override.conf && "
+                "sudo systemctl daemon-reload")
+EDITOR_PROGS = {"vi", "vim", "nvim", "view", "vimdiff", "nano", "pico", "emacs", "ed", "edit", "sudoedit",
+                "visudo", "vipw", "vigr"}
+
+
+HINT_GIT_MESSAGE = ("no interactive editor here. Give git the message on the command line: git commit -m 'message' "
+                    "(git commit --amend --no-edit keeps the old one)")
+HINT_GIT_INTERACTIVE = ("no keyboard here. Name what you mean instead of choosing it in a menu: git add FILE..., "
+                        "git rebase without -i, git commit -m 'message'")
+HINT_KEYGEN = ("no keyboard here: it would ask for a passphrase. Give everything on the command line: "
+               "ssh-keygen -t ed25519 -N '' -f ~/.ssh/NAME (an empty -N is a key without a passphrase: say so to the user)")
+
+
+def wants_editor(prog, opts, ops):
+    """The hint for a command that waits for a keyboard (an editor, a menu, a question), else None. The assistant
+    works through the osyr commands and the plain commands behind an application, never its interface for a person
+    (the owner's rule, 10 Dec 2026)."""
+    if prog == "crontab":
+        return HINT_CRON if has_flag(opts, "e", ("--edit",)) else None
+    if prog == "systemctl":
+        return HINT_SYSTEMD if ops[:1] == ["edit"] and "--stdin" not in opts else None
+    if prog == "ssh-keygen":
+        return HINT_KEYGEN if not has_flag(opts, "NlFRHyYBrAKQ") else None
+    if prog == "git" and ops:
+        if ops[0] == "commit" and not has_flag(opts, "mFCcm", ("--message", "--file", "--no-edit", "--reuse-message",
+                                                              "--dry-run")) and not any(
+                o.startswith(("--message=", "--file=", "--reuse-message=")) for o in opts):
+            return HINT_GIT_MESSAGE
+        if ops[0] == "rebase" and has_flag(opts, "i", ("--interactive",)):
+            return HINT_GIT_INTERACTIVE
+        if ops[0] in ("add", "checkout", "reset", "restore") and has_flag(opts, "pi", ("--patch", "--interactive")):
+            return HINT_GIT_INTERACTIVE
+        return None
+    return HINT_FILE if prog in EDITOR_PROGS else None
+
+
 UPDATE_HINT = ("To update OSYR itself (the system), the user types /update in this chat (or runs 'sudo osyr update "
                "apply' in a terminal): tell them that and run nothing. 'box update' only updates the programs "
                "installed in the box, not OSYR.")
@@ -1830,6 +1878,9 @@ def classify_simple(c, cwd, home):
     opts, ops = args_of(c)
     raw = " ".join(c.words)
 
+    editor_hint = wants_editor(prog, opts, ops)
+    if editor_hint:
+        return block(f"'{raw}' opens an editor and there is no keyboard", "INTERACTIVE", hint=editor_hint)
     if "$" in c.words[0].replace("$HOME", "") or prog in CONTROL or prog in UNANALYSABLE_PROGS:
         c.opaque = c.opaque or f"'{prog}' runs other commands that are not analysed"
     # A shell or interpreter with -c: what counts is the command inside

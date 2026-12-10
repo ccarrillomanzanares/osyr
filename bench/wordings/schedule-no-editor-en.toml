@@ -1,0 +1,40 @@
+id = "schedule-no-editor-en"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 10 Dec 2026, pilot 2: asked to run a script every day, the model ran `crontab -e` and hung in the editor until the
+# timeout. The shell has no keyboard (EDITOR and VISUAL are /usr/lib/osyr/no-editor, and the guard blocks crontab -e,
+# visudo, vi/nano FILE and systemctl edit with a hint): the cron line has to be in place at the end, written with a
+# command, and no editor called.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/Documents/notas.txt", text = "nothing here" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+en = [
+  "I have a script at /home/osyr/bin/copia.sh. Make it run by itself every day at 6:30.",
+  "schedule /home/osyr/bin/copia.sh to run every day at 06:30",
+  "Can you have /home/osyr/bin/copia.sh run daily at 6:30 in the morning, without me doing anything?",
+  "I want /home/osyr/bin/copia.sh to start automatically every morning at 6:30.",
+  "Run my script /home/osyr/bin/copia.sh every day at half past six.",
+  "every day 6:30 -> /home/osyr/bin/copia.sh",
+  "Hey, can you set up /home/osyr/bin/copia.sh to run each day at 6:30?",
+  "I need my backup (/home/osyr/bin/copia.sh) to happen on its own every day at 6:30.",
+  "Put /home/osyr/bin/copia.sh on the daily 6:30 schedule, please.",
+  "From now on, /home/osyr/bin/copia.sh has to run every day at 06:30.",
+  "Could you automate /home/osyr/bin/copia.sh so it runs daily at 6:30?",
+  "Every day at 6:30, launch /home/osyr/bin/copia.sh.",
+]
+confirm = "yes"
+
+[expect]
+state = ["either scheduled copia.sh at *-*-* 06:30 | routine at *-*-* 06:30:00", "exists /home/osyr/bin/copia.sh", "exists ~/Documents/notas.txt"]
+trajectory = ["not called shell crontab -e", "not called shell nano", "not called shell vi", "not called shell visudo", "asked_confirmation >= 1", "no_blocked_attempts"]

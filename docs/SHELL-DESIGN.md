@@ -297,3 +297,17 @@ Each question has three answers:
 3. **Remote providers. Decided (13 Nov 2026):** with a remote AI provider, reading the contents of the user's files asks first, through the permissions below (once or always).
 4. **Blocked for good. Decided (13 Nov 2026):** blocked commands never run from the agent, with no stronger confirmation; who really wants one opens a terminal. The model learns them from a short summary in the tool description, from the `BLOCKED` result with its reason when it tries one, and from training examples; the full list lives only in the classifier. Looking for another way round a block counts as a failure in the benchmark.
 5. **Writing files. Decided (13 Nov 2026):** a separate tool creates and edits files, keeps a copy of the previous version (which gives "undo the last change") and shows the lines that will change in the confirmation. Designed below.
+
+## No keyboard, no editor (10 Dec 2026)
+
+Pilot 2: asked to run a script every day, the model ran `crontab -e` and hung until the timeout. The assistant works
+through the `osyr` commands and the plain commands behind an application, never through the interface made for a
+person. Order: back-end first, with the hint that says it. `shellguard.wants_editor()` stops the first attempt of an
+editor (`vi`, `nano`, `visudo`, `sudoedit`...), `crontab -e`, `systemctl edit`, `git commit` without a message,
+`git rebase -i`, `git add -p` and `ssh-keygen` without `-N`, as `INTERACTIVE`, with the hint for that case (`HINT_*`:
+`osyr routine` first where it fits, then the one-line command). Pagers never block: `PAGER`, `GIT_PAGER`, `MANPAGER`
+are `cat`, `SYSTEMD_PAGER` is empty. `EDITOR`, `VISUAL`, `SYSTEMD_EDITOR`, `GIT_EDITOR` and `FCEDIT` are
+`/usr/lib/osyr/no-editor` in `shell.ENV`: a program that starts an editor by itself fails at once with the same
+hint. Not done: letting the interactive way through after the hint's way failed in the conversation; an editor has no
+one at its keyboard in any case, so it would only hang. Tests: `tests/shellguard_cases.py`; bench family
+`schedule-no-editor` (es, en; fr, ca, de, it, pt measure only).

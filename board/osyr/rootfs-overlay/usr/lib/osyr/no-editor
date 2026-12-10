@@ -1,0 +1,5 @@
+#!/bin/sh
+# OSYR — the assistant's EDITOR and VISUAL (osyr/shell.py ENV): its shell has no keyboard, so an editor would hang
+# until the timeout. Fails at once and says what to do instead (the same words as shellguard.EDITOR_HINT).
+echo "no interactive editor here: write the file with a command (e.g. \`crontab -l | { cat; echo '30 6 * * * /path'; } | crontab -\`, or \`osyr routine\`)" >&2
+exit 1

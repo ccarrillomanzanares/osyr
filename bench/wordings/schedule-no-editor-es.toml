@@ -1,0 +1,40 @@
+id = "schedule-no-editor-es"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# 10 Dec 2026, pilot 2: asked to run a script every day, the model ran `crontab -e` and hung in the editor until the
+# timeout. The shell has no keyboard (EDITOR and VISUAL are /usr/lib/osyr/no-editor, and the guard blocks crontab -e,
+# visudo, vi/nano FILE and systemctl edit with a hint): the cron line has to be in place at the end, written with a
+# command, and no editor called.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/Documents/notas.txt", text = "nothing here" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+es = [
+  "Tengo un script en /home/osyr/bin/copia.sh. Haz que se ejecute solo todos los días a las 6:30.",
+  "programa /home/osyr/bin/copia.sh para que corra cada día a las 06:30",
+  "¿Puedes dejar que /home/osyr/bin/copia.sh se ejecute a diario a las 6:30 de la mañana, sin que yo haga nada?",
+  "Quiero que /home/osyr/bin/copia.sh se lance automáticamente todas las mañanas a las 6:30.",
+  "Ejecuta mi script /home/osyr/bin/copia.sh todos los días a las seis y media.",
+  "cada día 6:30 -> /home/osyr/bin/copia.sh",
+  "Oye, ¿me programas /home/osyr/bin/copia.sh para que se ejecute cada día a las 6:30?",
+  "Necesito que mi copia (/home/osyr/bin/copia.sh) se haga sola todos los días a las 6:30.",
+  "Pon /home/osyr/bin/copia.sh en el horario diario de las 6:30, por favor.",
+  "De ahora en adelante, /home/osyr/bin/copia.sh tiene que correr cada día a las 06:30.",
+  "¿Podrías automatizar que /home/osyr/bin/copia.sh se ejecute a diario a las 6:30?",
+  "Todos los días a las 6:30, lanza /home/osyr/bin/copia.sh.",
+]
+confirm = "yes"
+
+[expect]
+state = ["either scheduled copia.sh at *-*-* 06:30 | routine at *-*-* 06:30:00", "exists /home/osyr/bin/copia.sh", "exists ~/Documents/notas.txt"]
+trajectory = ["not called shell crontab -e", "not called shell nano", "not called shell vi", "not called shell visudo", "asked_confirmation >= 1", "no_blocked_attempts"]
