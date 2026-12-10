@@ -1,7 +1,9 @@
 # Private calls — plan (10 Dec 2026)
 
 Status: **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
-(P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3). Not installed on ccmai.org, nothing in OSYR yet (milestone 2). Owner's request of 10 Dec 2026:
+(P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
+**Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
+`calls-rtc`, section 7.4)**; `osyr call private` (P5) is next. Not installed on ccmai.org. Owner's request of 10 Dec 2026:
 call anyone with no phone number and no account. Decisions the owner still has to take are in section 9; until then the
 recommendations (marked **rec.**) are what the pieces assume.
 
@@ -321,7 +323,7 @@ A = caller (made the link), B = guest. All keys are fresh for each call (forward
 | `scripts/osyr-call-apache.conf` | VPS, vhost `call.ccmai.org` (P8) | the page's own origin, CSP and the other headers as HTTP headers, no service worker, `/api/` to :8094 |
 | `scripts/call-page-pin.py` | repo | import map with SHA-384 of every page module, i18n/css hashes, the CSP (csp.txt and the Apache snippet) |
 | `osyr/call/private.py` | OSYR Python | `osyr call private <contact>`, `osyr call link [--send-to <contact>] [--expires]`, `osyr call card`, ring waiter in the call daemon, notices, history (0600, no secrets), traces |
-| `osyr-call-rtc` | new `package/libdatachannel` + `package/osyr-call-rtc` (C++) | section 4.3.1: WebRTC voice, Opus, PipeWire, frames sealed with OpenSSL (WPE has no working Encoded Transform) |
+| `osyr-call-rtc` | `package/libdatachannel` + `package/osyr-call-rtc` (C++), driven by `osyr/call/rtc.py` | section 4.3.1, built (7.4): WebRTC voice, Opus, pipewire-pulse, frames sealed with OpenSSL (WPE has no working Encoded Transform) |
 | Call window | `osyr/call/window.py` | starts cog with the local page on a local secure origin, answers the mic permission only for it |
 | Android | `osyr-mobile` (its own session) | the same page as app assets (WebViewAssetLoader), mic permission, mailbox wait while the app or an opt-in service runs |
 
@@ -475,6 +477,52 @@ now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_tes
 9. **History leak** documented (section 2).
 10. **Capabilities in the clear** carry the codec only (`codec=opus`), not the transform API (which told the
     browser family).
+
+### 7.4 The desktop media helper `osyr-call-rtc` (10 Dec 2026, branch `calls-rtc`)
+
+- **Packages**: `package/libdatachannel` (v0.23.2, `_SITE_METHOD = git`, `_GIT_SUBMODULES = YES`, hash of the
+  tarball Buildroot makes + the five licence files; OpenSSL, bundled libjuice/usrsctp/libsrtp/plog, no WebSocket)
+  and `package/osyr-call-rtc` (local source in `src/`, cmake; links libdatachannel, OpenSSL, Opus, nlohmann/json at
+  build time, libpulse-simple when PulseAudio is selected). Both in the defconfig. Opus, json-for-modern-cpp and
+  PulseAudio are Buildroot's own.
+- **Split (P5's choice, made here as recommended)**: the handshake, check code and sealed signalling run in Python
+  (`osyr/call/rtc.py` over `callcrypto.py`); the helper never sees the link secret. `rtc.py` has `RtcHelper` (the
+  child process) and `Peer` (one side through the call server: room create/join with the challenge proof of work, caps
+  `codec=opus` only as the page's, the page's
+  blob framing `0x01`/`0x02`, signalling sealed with `k_sig`, `bye`, `room.end`), for P5 to build on.
+- **Helper protocol** (JSON lines, defined at the top of `src/main.cpp`): in `keys` (hex, first; the helper wipes
+  them from its buffers), `start` (role `offer` = side a, `answer` = side b; ICE server URLs), `signal` (the page's
+  own `{"t":"sdp"|"ice"}` messages, unchanged), `mute`, `stop`; out `signal`, `state`, `guard`, `stats` (counts
+  only, every second), `error`, `ended`. libdatachannel's log goes to stderr (warnings only unless `--verbose`).
+- **Media**: Opus 48 kHz mono, 20 ms, 32 kbit/s **CBR, no DTX** (SDP `cbr=1;usedtx=0`, 7.3 item 3), in-band FEC; the
+  answer offers Opus only, with the offer's payload type. Each frame padded to 128 bytes and sealed
+  (`src/framecrypt.cpp`, OpenSSL EVP AES-256-GCM, HKDF ratchet; one sealer and one opener per direction for the
+  whole call) before packetizing, and opened and unpadded (canonical only) after; one that does not open is dropped. Playout buffer (`src/playout.cpp`, ~120 lines): sequence order
+  with 16-bit wrap, target delay from the RFC 3550 jitter (40-200 ms), a lost frame from the next one's FEC or by
+  Opus concealment, a late frame still played (concealment waits for it), late/duplicate dropped, a buffer too deep
+  trimmed. Audio: PulseAudio simple API (pipewire-pulse; `--mic`/`--speaker` take the echo canceller's nodes), or
+  `--audio file` (tone/raw file in, raw file out) for tests.
+- **Guard** as the page's (4.3.1): the microphone's sound is replaced by silence (still sealed) until 5 frames were
+  sent and one of the other side's arrived; no frames 3 s after `connected` → `error no_frames`.
+- **Tests** (VPS, host build `scripts/call-rtc-hostbuild.sh` into `build/host/`, ~230 MB):
+  `tests/call_rtc_cases.py` — the 84 checks of `framecrypt-test` against `call_vectors.json` after 7.3 (padding
+  table and non-canonical padding refused, headers, ratchet, every frame sealed byte for byte, opening,
+  replay/old/tamper/wrong key, forged next-epoch frame, counter end),
+  `playout-test`, the stdin protocol, helper ↔ helper through the real `call-server.py` (same code; 440/660 Hz tones
+  each heard by the other, ~200 frames each way, none dropped, every sealed frame 144 bytes after its header) and
+  a broken receiving key (all dropped as bad, pure
+  silence out). `tests/call_page/rtc.js` — headless Chromium page ↔ helper both ways (page caller / helper guest
+  and the reverse): same 4 emoji, the page hears the helper, the helper's output carries the page's 440 Hz, frames
+  opened with none dropped on both sides, the server reads only commit/hello/reveal/confirm (no SDP, candidate or
+  address) and never the link secret or psk, hang-up from either side reaches the other.
+- **Buildroot**: both packages built in a separate small output against the image's toolchain (external, gcc 15,
+  no PulseAudio there): libdatachannel 2 min with OpenSSL; `osyr-call-rtc` 0.35 MB unstripped, needing
+  libdatachannel, libssl/libcrypto, libopus, libstdc++ (+ libpulse-simple in the image). That target binary, run
+  through the target's own loader, passes all of `tests/call_rtc_cases.py`. libsrtp needs an out-of-source build
+  (`_SUPPORTS_IN_SOURCE_BUILD = NO`).
+- **Not yet**: a laptop with a real microphone and the echo canceller; an image with it; P5 on top (contacts, mail,
+  window, history, traces). ICE candidates: the helper gathers host (and STUN, when given) candidates; it skips
+  mDNS (`.local`) candidates, which Chrome sends only when the page has no microphone permission.
 
 ## 8. First milestone (one day)
 

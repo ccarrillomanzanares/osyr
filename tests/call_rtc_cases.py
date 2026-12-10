@@ -1,0 +1,180 @@
+"""osyr-call-rtc, the desktop media helper of private calls (docs/CALLS-PLAN.md 4.3.1), on the host:
+
+  1. framecrypt-test: frame sealing against tests/call_vectors.json (the same bytes as callcrypto.js/.py)
+  2. playout-test: the playout buffer (order, FEC, concealment, late/duplicate, trimming, jitter)
+  3. the helper's stdin protocol: no keys -> refused; bad input -> error; nothing starts without keys
+  4. helper <-> helper through the REAL call server (scripts/call-server.py on a free port) with
+     osyr/call/rtc.py doing the handshake: same check code, guard on, each side hears the other's tone
+     (440 / 660 Hz), frames sealed and opened, none dropped; hang-up reaches the other side
+  5. a broken receiving key: the other side's frames are dropped, silence comes out (never noise)
+
+The helper is built by scripts/call-rtc-hostbuild.sh (build/host/rtc-build; OSYR_RTC_BUILD to change).
+The page <-> helper test is tests/call_page/rtc.js. Kills only its own children.
+    python3 tests/call_rtc_cases.py        exit 0 = all passed
+"""
+import array
+import base64
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUILD = os.environ.get("OSYR_RTC_BUILD", os.path.join(ROOT, "build/host/rtc-build"))
+HELPER = os.path.join(BUILD, "osyr-call-rtc")
+fails = 0
+
+
+def ok(cond, msg):
+    global fails
+    print(("  ok   " if cond else "  FAIL ") + msg)
+    if not cond:
+        fails += 1
+
+
+def tone_power(path, hz, skip_s=1.0):
+    """Mean power at hz (Goertzel over 20 ms blocks) and the overall RMS of a raw s16le 48 kHz file."""
+    a = array.array("h")
+    with open(path, "rb") as f:
+        a.frombytes(f.read())
+    a = a[int(48000 * skip_s):]
+    if len(a) < 4800:
+        return 0.0, 0.0
+    k = 2 * math.cos(2 * math.pi * hz / 48000)
+    tot, blocks = 0.0, 0
+    for o in range(0, len(a) - 960, 960):
+        s1 = s2 = 0.0
+        for x in a[o:o + 960]:
+            s1, s2 = x + k * s1 - s2, s1
+        tot += (s1 * s1 + s2 * s2 - k * s1 * s2) / 960 ** 2
+        blocks += 1
+    rms = math.sqrt(sum(x * x for x in a) / len(a))
+    return tot / max(blocks, 1), rms
+
+
+def call_server():
+    p = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "scripts/call-server.py"), "serve", "--port", "0",
+                          "--pow-bits", "0"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    for line in p.stdout:
+        m = re.search(r"127\.0\.0\.1:(\d+)", line)
+        if m:
+            threading.Thread(target=lambda: [None for _ in p.stdout], daemon=True).start()
+            return p, int(m.group(1))
+    raise RuntimeError("call-server did not start")
+
+
+def peer(side, secret, port, tone, out, seconds=0, extra=()):
+    args = [sys.executable, os.path.join(ROOT, "tests/call_rtc_peer.py"), "--side", side, "--secret", secret,
+            "--api", f"http://127.0.0.1:{port}/call/api/v1", "--helper", HELPER, "--tone", str(tone),
+            "--out", out] + (["--seconds", str(seconds)] if seconds else []) + list(extra)
+    return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+
+def wait_room(p):
+    """The caller's first line is its room event: start the guest only then (no race with room.create)."""
+    first = p.stdout.readline()
+    p.first = first
+    return '"room"' in first
+
+
+def events(p, timeout=60):
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        out = getattr(p, "first", "") + out
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, _ = p.communicate()
+    ev = [json.loads(x) for x in out.splitlines() if x.startswith("{")]
+    last = lambda k: next((e["data"] for e in reversed(ev) if e["ev"] == k), None)  # noqa: E731
+    return ev, last
+
+
+def helper_lines(lines, timeout=5):
+    p = subprocess.run([HELPER, "--audio", "file"], input="".join(x + "\n" for x in lines), capture_output=True,
+                       text=True, timeout=timeout)
+    return p.returncode, [json.loads(x) for x in p.stdout.splitlines()]
+
+
+def main():
+    if not os.path.exists(HELPER):
+        print("no helper at", HELPER, "(run scripts/call-rtc-hostbuild.sh)")
+        return 1
+    print("1. frame sealing vectors")
+    r = subprocess.run([os.path.join(BUILD, "framecrypt-test"), os.path.join(ROOT, "tests/call_vectors.json")],
+                       capture_output=True, text=True, timeout=120)
+    print("  " + r.stdout.strip().replace("\n", "\n  "))
+    ok(r.returncode == 0, "framecrypt-test (callcrypto.js/.py bytes)")
+    print("2. playout buffer")
+    r = subprocess.run([os.path.join(BUILD, "playout-test")], capture_output=True, text=True, timeout=60)
+    print("  " + r.stdout.strip().replace("\n", "\n  "))
+    ok(r.returncode == 0, "playout-test")
+
+    print("3. stdin protocol")
+    rc, ev = helper_lines(['{"op":"start","role":"offer"}'])
+    ok(rc == 1 and any(e.get("why") == "no_keys" for e in ev) and not any(e.get("ev") == "signal" for e in ev),
+       "start without keys refused, no SDP")
+    rc, ev = helper_lines(["not json"])
+    ok(rc == 1 and any(e.get("why") == "bad_input" for e in ev), "bad input: error and exit 1")
+    rc, ev = helper_lines(['{"op":"keys","send":{"key":"00","salt":"00"},"recv":{"key":"00","salt":"00"}}'])
+    ok(rc == 1 and any(e.get("why") == "bad_input" for e in ev), "short keys refused")
+    rc, ev = helper_lines([])
+    ok(rc == 0 and ev[0]["ev"] == "hello" and ev[-1]["ev"] == "ended", "end of input: hello ... ended, exit 0")
+
+    cs, port = call_server()
+    tmp = tempfile.mkdtemp(prefix="callrtc-")
+    try:
+        print("4. helper <-> helper through the real call server")
+        s = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        oa, ob = os.path.join(tmp, "a.s16"), os.path.join(tmp, "b.s16")
+        A = peer("a", s, port, 440, oa, seconds=5)
+        ok(wait_room(A), "caller's room made")
+        B = peer("b", s, port, 660, ob)
+        ea, la = events(A)
+        eb, lb = events(B)
+        ok(la("code") is not None and la("code") == lb("code") and len(la("code")) == 4, f"same check code {la('code')}")
+        ok(la("guard") and lb("guard"), "guard passed on both sides (frames sealed and arriving)")
+        sa, sb = la("stats") or {}, lb("stats") or {}
+        print(f"  a: sent {sa.get('sent')} opened {sa.get('opened')} dropped {sa.get('dropped')} playout {sa.get('playout')}")
+        print(f"  b: sent {sb.get('sent')} opened {sb.get('opened')} dropped {sb.get('dropped')} playout {sb.get('playout')}")
+        ok(sa.get("opened", 0) > 150 and sb.get("opened", 0) > 150 and sa.get("dropped") == 0 and sb.get("dropped") == 0,
+           "frames sealed and opened both ways, none dropped")
+        ok(sa.get("sealed_body") == [144, 144] and sb.get("sealed_body") == [144, 144],
+           f"every sealed frame the same size after its header (CBR + padding): {sa.get('sealed_body')}")
+        pa = (sa.get("playout") or {})
+        ok(pa.get("late", 99) <= 3 and pa.get("trimmed", 99) <= 3, "playout on a quiet link: few late or trimmed frames")
+        p440a, rmsa = tone_power(oa, 440)
+        p660a, _ = tone_power(oa, 660)
+        p660b, rmsb = tone_power(ob, 660)
+        p440b, _ = tone_power(ob, 440)
+        ok(p660a > 20 * p440a and rmsa > 1000, f"a hears b's 660 Hz (rms {rmsa:.0f}, 660/440 power {p660a / max(p440a, 1e-9):.0f})")
+        ok(p440b > 20 * p660b and rmsb > 1000, f"b hears a's 440 Hz (rms {rmsb:.0f}, 440/660 power {p440b / max(p660b, 1e-9):.0f})")
+        ok(la("ended") == "hangup" and lb("ended") == "other", f"hang-up: a {la('ended')}, b {lb('ended')}")
+
+        print("5. broken receiving key")
+        s = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        oa, ob = os.path.join(tmp, "a2.s16"), os.path.join(tmp, "b2.s16")
+        A = peer("a", s, port, 440, oa, seconds=3)
+        ok(wait_room(A), "caller's room made")
+        B = peer("b", s, port, 660, ob, extra=["--break-key"])
+        ea, la = events(A)
+        eb, lb = events(B)
+        sb = lb("stats") or {}
+        ok(sb.get("opened") == 0 and sb.get("dropped", 0) > 50 and sb["drops"]["bad"] == sb["dropped"],
+           f"b: every frame dropped as bad ({sb.get('dropped')}), none opened")
+        _, rmsb = tone_power(ob, 440, skip_s=0)
+        ok(rmsb == 0, "b plays pure silence, never noise")
+        ok((la("stats") or {}).get("opened", 0) > 50, "a still opens b's frames (its own keys are right)")
+    finally:
+        cs.terminate()
+        cs.wait()
+    print("FAILED: %d" % fails if fails else "all passed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
