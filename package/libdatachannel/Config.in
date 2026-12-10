@@ -1,0 +1,18 @@
+config BR2_PACKAGE_LIBDATACHANNEL
+	bool "libdatachannel"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_8 # C++17
+	select BR2_PACKAGE_OPENSSL
+	help
+	  WebRTC (ICE, DTLS-SRTP, SCTP data channels, RTP media) in C++
+	  with a C API. For OSYR's private calls helper osyr-call-rtc
+	  (docs/CALLS-PLAN.md 4.3.1). Built with OpenSSL and its bundled
+	  libjuice (ICE), usrsctp, libsrtp and plog, linked in
+	  statically; no WebSocket.
+
+	  https://github.com/paullouisageneau/libdatachannel
+
+comment "libdatachannel needs a toolchain w/ C++, threads, gcc >= 8"
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS || \
+		!BR2_TOOLCHAIN_GCC_AT_LEAST_8
