@@ -1885,8 +1885,46 @@ def pdf_state(run, line):
     raise BadAssertion(f"state: {line}")
 
 
+def _gui():
+    """tests/doubles/gui.py, loaded by its path: the readers of the programs' settings files."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "doubles", "gui.py")
+    spec = importlib.util.spec_from_file_location("osyr_gui_double", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+GUI = []
+
+
+def setting_state(run, line):
+    """'setting APP KEY == VALUE' (or !=): the value the program would use, read from its own settings file in its
+    own format, whichever way it was written (its window or its file): firefox (prefs.js, then user.js), geany
+    (geany.conf, 'section.key'), vlc (vlcrc), transmission (settings.json), libreoffice (registrymodifications.xcu,
+    the user data: givenname, sn). The method experiment, 10 Dec 2026 (tests/doubles/gui.py)."""
+    m = re.fullmatch(r"setting (\S+) (\S+) (==|!=) (.*)", line.strip())
+    if not m:
+        raise BadAssertion(f"state: {line}")
+    if not GUI:
+        GUI.append(_gui())
+    gui = GUI[0]
+    app, key, op, want = m.groups()
+    if app not in gui.FILES:
+        raise BadAssertion(f"state: no such program {app!r}: {line}")
+    texts = {p: (run.home("~/" + p) or {}).get("text", "") for p in gui.FILES[app]}
+    got = gui.read_setting(app, key, texts).strip()
+    want = want.strip()
+    # (an address with or without its scheme is the same page for the browser: www.x.org and https://www.x.org)
+    norm = lambda v: re.sub(r"^https?://", "", fold(v)).rstrip("/")  # noqa: E731
+    same = norm(got) == norm(want)
+    return same if op == "==" else not same
+
+
 def state(run, line):
     w = line.split()
+    if w and w[0] == "setting":
+        return setting_state(run, line)
     # "either A | B": one of these checks holds (a fix that may be done in more than one right way)
     if w and w[0] == "either":
         return any(state(run, part.strip()) for part in line[len("either"):].split("|") if part.strip())

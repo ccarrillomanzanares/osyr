@@ -164,11 +164,58 @@ def setup(variant):
         os.environ["OSYR_TRANSLATE_FAKE"] = path
     if s.get("docsearch"):
         build_docsearch(s["docsearch"])
+    if s.get("gui"):
+        start_vision()
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+# --- The eyes of 'look' (setup.gui): the method experiment's windows, read perfectly ----------------------------
+
+def start_vision():
+    """setup.gui = true: the programs of the box that have a window model (tests/doubles/gui.py) are on the
+    screen, and the real 'look' tool sees them. The image's on-demand vision server (port 8084) is stood in for by
+    one that answers every question with what a vision model reading perfectly would say of the screen
+    (gui.describe): the best case of the person's way. The doubles' systemctl says that server is enabled, so
+    the chat offers 'look' (osyr-chat look_possible)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    sys.path.insert(0, "/run/osyr/doubles")
+    import gui
+    import hw
+
+    class Eyes(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            body = json.dumps({"status": "ok"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            with hw.Machine() as s:
+                text = gui.describe(s)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for chunk in ({"choices": [{"index": 0, "delta": {"content": text}}]},
+                          {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                           "usage": {"prompt_tokens": 300, "completion_tokens": len(text.split())}}):
+                self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("OSYR_VISION_PORT", "8084"))), Eyes)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    os.environ["OSYR_DOUBLES_VISION"] = "1"
+    os.environ["OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK"] = "1"      # no swaylock here to look for
 
 
 # --- The password vault (setup.passwords): a real vault file and, when unlocked, the real osyr-vault process -------------

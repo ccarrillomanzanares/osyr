@@ -1300,3 +1300,69 @@ Real failures with the remote 35B, each now a family (es and en; fr, ca, de, it,
 after some mail and notes turns got "No sé a qué tema te refieres" (`look-light-mid`); "asmejo una foto" got "I have no
 camera access" in English (`camera-photo-garbled`). Not measured yet: the first run's failures are to be read with the
 checks in mind (the language is checked by listing the denials in every language, not by a detector).
+
+## 10 Dec 2026 (night) — the method experiment: the person's way or the back-end first, for ordinary programs
+
+**The question (the owner's).** Falken applications go capability first (their own tools), with the person's way as
+the fallback. For an *ordinary* program, should the small model first try the interface made for a person (the
+program's window: `app run`, `look`, `app key`, `app type`) or the back-end (its settings file, its command-line
+options, the shell)? Built to be settled by measurement; **not run yet with a model** (only the scripted model's smoke
+test below).
+
+**Eight tasks, both ways really possible in the bench** (`bench/method/`, written by `bench/make_method_families.py`
+from one table): Firefox's home page (prefs.js / user.js; Settings > Home), Geany's indentation width (geany.conf;
+Edit > Preferences > Editor: its Ctrl+Alt+P is refused by `app key`, so the menu), VLC "continue playback: always"
+(vlcrc; Tools > Preferences, Ctrl+P), Transmission's download folder (settings.json; Edit > Preferences >
+Downloading), the user's name in LibreOffice (registrymodifications.xcu; Tools > Options, Alt+F12), renaming a file
+(Thunar's F2 or `mv`), moving a file into a folder (Thunar's Ctrl+X, Ctrl+L, Ctrl+V or `mv`), and writing a short
+text file (Mousepad: type, Ctrl+S, the name; or the shell). Each in the seven languages (six wordings and four to six
+values a language), each twice: 112 families. **Dropped, and why:** foot's font size and mpv's volume (the person's
+way, Ctrl+= or the 9/0 keys, changes only the open window, not the setting; and `app key` refuses terminals), the
+keyboard layout and a daily script (no window for them in OSYR: `osyr ui keyboard`, cron and systemd timers are the
+only ways), and anything with the mouse (the agent has none).
+
+**How each way is steered.** The family's `env` (a new field of the format): `OSYR_METHOD=person` or `backend`. With
+it osyr-chat changes one sentence of its prompt: *person* replaces "You cannot see a program's window..." with "do it
+first as a person would, in the program's own window: open it, look at the screen, use its menus, shortcuts and
+fields with app key and app type, looking again after each step; files are renamed and moved in the file manager's
+window and texts written in the text editor's; the files, options or shell only if the window cannot"; and its
+results of `app key`/`app type` say "look at the screen" instead of "ask the user what they see", and a look is
+allowed again after each `app run|key|type` (otherwise one look per turn). *backend* adds "do it first without its
+window: its settings file in the home folder, its command-line options or the shell; open its window only if that
+cannot". Without the variable nothing changes. The two families of a pair are identical but for the variable: the
+same wordings, machine and checks (`tests/method_cases.py` checks it).
+
+**The windows are doubles** (`tests/doubles/gui.py`): the box double's programs get a window model (menus with their
+accelerators, a settings dialog of pages, fields, Tab order, OK/Save/Cancel; Thunar's location bar, type-ahead, F2,
+cut and paste, new folder; Mousepad's text and Save As), `wtype` is a double that sends the keys to the focused
+window, the sway double shows titles, dialogs as floating windows and the focus, and `look` reads the screen through a
+stand-in for the image's vision server (port 8084, `setup.gui = true`) that answers with what a perfect pair of eyes
+would say (`gui.describe`). **So the person's way is measured at its best**: a real vision model on the laptop reads
+worse and takes minutes per look on the CPU. Saved settings are read in each program's own file and format by the new
+check `setting APP KEY == VALUE`, the same for both ways. The chat's own limit of 12 steps a turn applies to both
+(the families allow 40 tool calls, so the end state decides). Default `not escalated` kept; all families held out,
+the five other languages measure-only.
+
+**How to run it** (laptop or GPU; the model's server as for any bench run):
+
+    bench/run.py --model MODEL.gguf --tasks bench/method --only backend-es,backend-en,person-es,person-en \
+        --variants 5 --runs 1 --label method-4b
+    bench/method_report.py build/bench/method-4b            # per task and way: passed, median time, calls,
+                                                            # questions to the person, and the way really taken
+
+(`--server HOST:PORT` for a running server; drop `--only` for the seven languages.) The report's "way taken" says
+whether a conversation sent keys to a window, changed files with the shell or the write tools, both, or neither: a
+model that ignores the steering shows there.
+
+**Estimated time on the owner's laptop with the 4B** (not measured: from the 10 Dec laptop run's 180 s median per
+level-1 conversation): back-end way ~2-3 min a conversation (3-4 steps), person's way ~5-8 min (8-12 steps, a look
+after each, a question to the person before every `app key`/`app type`). es+en, 5 variants, 1 run = 160
+conversations: **about 9-14 hours**; es+en with 10 variants twice that; all seven languages (560 conversations at 5
+variants) is a Lambda job.
+
+**Smoke test (VPS, scripted model, the real osyr-chat in a sandbox session):** `method-vlc-resume-person-en#0`
+passed through app run, look, Ctrl+P, look (the "Simple Preferences" dialog seen with its fields), Tab Tab Down Enter,
+look: 6 calls, 3 questions, 24 s. `method-vlc-resume-backend-en#0` passed with one `sed` on vlcrc: 1 call, 8 s.
+`method-files-move-person-en#4` passed through Thunar (Ctrl+L, typed paths, type-ahead, Ctrl+X, Ctrl+V): 9 calls, 47 s.
+`bench/method_report.py` printed the table from those runs. `tests/bench_cases.py`, `tests/langs_cases.py` and
+`tests/method_cases.py` pass.

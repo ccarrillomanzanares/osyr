@@ -244,6 +244,15 @@ def act(args, what, wargs, secret, done, hint_of):
     return Result(data=data, text=done[0].format(name=app["name"]), hint=hint.strip() or None)
 
 
+def person_way():
+    """The method experiment's person's way (OSYR_METHOD=person, set only by the benchmark): the assistant looks at
+    the window with 'look' instead of asking the person what it shows."""
+    return os.environ.get("OSYR_METHOD") == "person"
+
+
+LOOK_NEXT = "Look at the screen (the look tool) to see what the window shows now, then go on."
+
+
 def type_text(args):
     text = args.text_opt if args.text_opt is not None else args.text
     if not text:
@@ -260,7 +269,8 @@ def type_text(args):
                ("Typed " + f"{n} characters into {{name}}.", {"typed": n}),
                lambda ws: ("It is typed, NOT saved: saving is a separate key press (app key <id> ctrl+s), then a "
                            "save dialog needs the file name typed (app type <id> <name>) and app key <id> enter. "
-                           "You cannot see the window: say what you did and ask the user what they see."
+                           + (LOOK_NEXT if person_way() else
+                              "You cannot see the window: say what you did and ask the user what they see.")
                            + (f" The window is on workspace {ws}: Super+{ws} shows it." if ws else "")))
 
 
@@ -272,8 +282,9 @@ def press_keys(args):
     shown = say_keys(args.keys)
     return act(args, f"Press {shown} in {{name}}", wargs, "key\0" + " ".join(args.keys),
                (f"Pressed {shown} in {{name}}.", {"pressed": args.keys}),
-               lambda ws: ("You cannot see the window: if the keys open a dialog or change something, say what "
-                           "you did and ask the user what they see before going on."
+               lambda ws: ((LOOK_NEXT if person_way() else
+                            "You cannot see the window: if the keys open a dialog or change something, say what "
+                            "you did and ask the user what they see before going on.")
                            + (f" The window is on workspace {ws}: Super+{ws} shows it." if ws else "")))
 
 
