@@ -65,13 +65,18 @@ li.sub:before{content:"– ";color:var(--dim)}
 <li>After 10 wrong passwords within 15 minutes, the account waits 5 minutes before it accepts the right one, at the login screen and at the text login alike (the screen says so in your language; restarting also ends the wait). Your home folder is now readable only by you.</li>
 <li>Photos look like photos. Each photo is drawn with its own colours and a fine dither, so a sky or a face is smooth instead of a few flat bands like an old 256-colour screen. The first draw of a big photo takes a moment longer.</li>
 <li>In a voice conversation, sounds that are not a voice (typing, a knock on the table, a cough) are ignored in silence instead of getting "I did not understand that" each time; that message now comes only after someone really spoke. Short answers such as "mhm", "ja" or "sì" still count. Whispering is not heard: speak in your normal voice.</li>
-<!-- pending: ivory --><li>The light look is a warm ivory, like cream paper, instead of cool white and grey, on the desktop, the login screen and the lock screen.</li>
+<li>The light look is a warm ivory, like cream paper, instead of cool white and grey, on the desktop, the login screen and the lock screen.</li>
 <li>Asking to update the system with apt, dnf or pacman is pointed to <code>/update</code> (OSYR has no package manager; programs go in the box with <code>osyr box install</code>).</li>
 <li>"Why is my laptop slow?" now says when the AI model itself is busy reading or answering.</li>
 <li>The bar shows a short model name ("QWEN4 35B") instead of the model's file name.</li>
 </ul>
 <h3>fixes</h3>
-<ul><li>Finding a document by what it says really works now: the images of v0.51.0 and v0.52.0 were built without the full-text search it needs. The build now stops if it is missing, and a build without it says plainly that the search is not available, instead of failing in the background every 15 minutes.</li>
+<ul><li>A note's list (shopping, things to take) shows one item per line.</li>
+<li>Bluetooth finds devices: the scan keeps searching for the whole wait instead of stopping at once, and a device that sends extra data no longer makes every Bluetooth command fail.</li>
+<li>A microphone that is too loud is turned down further, below the old lowest level, until it no longer distorts; in a voice conversation a distorted or very long recording no longer counts as the model being slow.</li>
+<li>The screen locks before the computer goes to sleep (closing the lid, low battery, idle), not after it wakes up. Pressing lock several times starts it only once.</li>
+<li>"Look at the screen" with a remote model sends a smaller picture and gets the answer as it comes, so a slow answer no longer fails after 100 seconds.</li>
+<li>Finding a document by what it says really works now: the images of v0.51.0 and v0.52.0 were built without the full-text search it needs. The build now stops if it is missing, and a build without it says plainly that the search is not available, instead of failing in the background every 15 minutes.</li>
 <li>The Inter font of the new look is used after <code>osyr update image</code> too (an old font list was kept).</li>
 <li>"Why is my laptop slow?" no longer names its own check as the cause.</li>
 <li>The update log says how each update went: by files or the whole image, how many files were copied or downloaded, and how much.</li>

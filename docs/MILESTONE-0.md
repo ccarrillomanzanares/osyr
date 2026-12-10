@@ -2316,9 +2316,8 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
 ## v0.53.0 (10 Dec 2026): the login screen, photos, the v0.52.0 laptop fixes
 
 The branches `login`, `v052fix`, `photoq` and `voicenoise` merged, with the laptop test log of 10 Dec
-(`laptop-v052`); `ivory` (the light look in warm ivory) is expected before the build, and its changelog line is a
-draft marked `<!-- pending: ivory -->` in `web/changelog.html`, to drop with the line (and `scripts/changes-md.py`
-run again) if the branch does not land. MINOR:
+(`laptop-v052`), then `ivory` (the light look in warm ivory), `noteslist`, `btscan`, `lookfam`, `miclevel` and
+`sleeplock`. MINOR:
 two new packages (`greetd`, `cage`), a new login screen and lock picture, new behaviour (the shell guard's package
 managers, diagnose's `model-busy` cause, the font cache at login, faillock), a new log field (`update image apply`'s
 `kind`, `copied`, `fetched`, `bytes`). The changelog entry is in `web/changelog.html` (and `changes.md`, so
