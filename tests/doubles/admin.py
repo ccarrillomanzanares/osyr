@@ -327,7 +327,8 @@ def systemctl(argv):
                 rc = max(rc, 0 if svc.get("enabled", True) else 1)
             elif verb in ("show", "cat"):
                 print(f"Id={name}.service\nDescription={svc.get('description', name)}\nActiveState={state}\n"
-                      f"UnitFileState={'enabled' if svc.get('enabled', True) else 'disabled'}")
+                      f"UnitFileState={'enabled' if svc.get('enabled', True) else 'disabled'}\n"
+                      f"NRestarts={int(svc.get('restarts', 0))}")
             elif verb in STARTING + ("enable", "disable"):
                 if not ROOT:
                     print(f"Failed to {verb} {name}.service: Access denied\n"
@@ -551,7 +552,8 @@ NFT_RULESET = """table inet osyr {
 
 
 def settings_root(argv):
-    """The double of /usr/lib/osyr/osyr-settings-root: 'timezone AREA/CITY' and 'lid PLUGGED'."""
+    """The double of /usr/lib/osyr/osyr-settings-root: 'timezone AREA/CITY', 'lid PLUGGED', 'power battery|auto',
+    'llama-threads N|default' and 'background pause|resume'."""
     def out(d):
         print(json.dumps(d))
         return 0 if d.get("ok") else 1
@@ -571,6 +573,33 @@ def settings_root(argv):
         if len(argv) == 2 and argv[0] == "lid" and argv[1] in ("suspend", "lock", "ignore"):
             sysm["lid"] = {"battery": "suspend", "plugged": "nothing" if argv[1] == "ignore" else argv[1]}
             return out({"ok": True, "battery": "suspend", "plugged": argv[1], "applied": True})
+        # The fixes of 'osyr sys fix' (osyr/slow.py): written down on the pretend system, and shown where the
+        # diagnosis reads them again (the model's command line, the power state file, the update check)
+        if len(argv) == 2 and argv[0] == "power" and argv[1] in ("battery", "auto"):
+            sysm["power_profile"] = argv[1]
+            run_dir = os.environ.get("OSYR_POWER_RUN", "/run/osyr")
+            try:
+                os.makedirs(run_dir, exist_ok=True)
+                with open(os.path.join(run_dir, "power.json"), "w") as f:
+                    json.dump({"profile": "battery" if argv[1] == "battery" else "ac"}, f)
+            except OSError:
+                pass
+            return out({"ok": True, "profile": argv[1]})
+        if len(argv) == 2 and argv[0] == "llama-threads" and (argv[1] == "default" or argv[1].isdigit() and 1 <= int(argv[1]) <= 256):
+            sysm["llama_threads"] = argv[1]
+            svc = sysm["services"].get("osyr-llama")
+            if svc and argv[1].isdigit():
+                svc.setdefault("command_before", svc.get("command", ""))
+                svc["command"] = re.sub(r"(-t|-tb) \d+", lambda m: f"{m.group(1)} {argv[1]}", svc["command_before"])
+            elif svc and "command_before" in svc:
+                svc["command"] = svc.pop("command_before")
+            return out({"ok": True, "threads": argv[1], "restart": "scheduled"})
+        if len(argv) == 2 and argv[0] == "background" and argv[1] in ("pause", "resume"):
+            sysm["background"] = "paused" if argv[1] == "pause" else "running"
+            svc = sysm["services"].get("osyr-update-check")
+            if svc and argv[1] == "pause":
+                svc["state"] = "inactive"
+            return out({"ok": True, "background": argv[1]})
     return out({"ok": False, "code": "USAGE", "error": "osyr-settings-root timezone AREA/CITY | lid PLUGGED"})
 
 

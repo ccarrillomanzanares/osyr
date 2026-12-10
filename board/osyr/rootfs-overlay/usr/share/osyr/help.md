@@ -565,6 +565,21 @@ call ordinary phones you need a SIP provider with credit, whose account you add 
 - `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
 - No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
 
+## When the computer is slow, hot or noisy
+
+Tell the assistant in your own words ("it's very slow", "va lento", "se calienta", "the fan never stops", "tarda mucho en abrir..."), or run `osyr sys diagnose`. In a few seconds, and without changing anything, it looks at what usually makes a laptop slow: the programs that use the processor or the memory (with their names in plain words), memory and swap, free disk space and disk waits, the temperature, throttling and the fan, the power profile and the battery, services that failed or keep restarting, the AI model's own threads and memory (often the cause on these laptops), browser tabs, the errors of the last hour in the system log, and jobs in the background (the update check, syncing, a copy). It lists the likely causes, the most likely first, with what it saw, and proposes fixes. Each fix asks you first, in your language, and the ones that can be taken back are undone with `osyr sys fix undo`:
+
+| Fix | What it does | Undo |
+|---|---|---|
+| `osyr sys fix close <process>` (`--force` if it does not close) | closes one of your programs; unsaved work in it is lost | no: open it again |
+| `osyr sys fix stop-service <name> --user` | stops a service of your own that keeps failing (a system service needs your administrator password: the assistant uses `sudo systemctl stop`, which asks) | yes |
+| `osyr sys fix clear-cache` | empties `~/.cache` (programs make it again) | no |
+| `osyr sys fix power-saver on\|off` | the power-saving profile: cooler and quieter, somewhat slower; or full speed while plugged in | yes |
+| `osyr sys fix model-threads <n\|default>` | how many processor threads the local AI uses (`/etc/osyr/llama-threads.conf`); it reloads when it is idle | yes |
+| `osyr sys fix pause-background` | pauses the daily update check and syncing until the next start | yes |
+
+It never closes or stops the system's own programs or other users', the desktop, the terminal, sound, the network, the chat, any OSYR program or the AI model's server (it lowers its threads instead). What only a person can do (air vents free, cleaning the dust, more memory, an SSD, a new battery) it gives as advice.
+
 ## The firewall
 
 OSYR's firewall is nftables, loaded by `osyr-firewall.service` from `/etc/nftables.conf`: everything goes out, and from outside only replies to connections opened from this computer come in (plus ping and DHCP). There is no iptables, ufw or firewalld. `osyr net firewall` shows the active rules in plain words (ask the assistant: "show me the firewall rules"). While `osyr share` runs it opens one port, only to the home network and only for those minutes (set `share4`; the kernel closes it by itself when the time is up). To open a port, add a file in `/etc/nftables.d/` (for SSH, `ssh.nft` with `add rule inet osyr input tcp dport 22 accept`) and run `sudo systemctl reload osyr-firewall`.
@@ -669,6 +684,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr sys status` | what needs your attention, for example a password still the factory one |
 | `osyr-hwtest` | guided test of this computer (about 10 minutes: model, vision, browser, USB, battery...; asks a few questions) and send the result |
 | `osyr sys thermal`, `osyr sys power` | temperature and battery |
+| `osyr sys diagnose`, `osyr sys fix <fix>`, `osyr sys fix undo` | why the computer is slow, hot or noisy, and the fixes it proposes (each asks first; see "When the computer is slow" above) |
 | `osyr sys sudo [always\|task\|minutes]` | how often the assistant asks for your password for administrator commands (every time, once for each thing you ask, or remembered 5 minutes); changing it asks for your password |
 | `osyr remind list` | reminders |
 | `osyr clipboard history list` | the last 30 texts you copied (`paste N`, `delete N`, `clear`, `pause`) |
