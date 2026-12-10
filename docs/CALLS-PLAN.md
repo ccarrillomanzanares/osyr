@@ -356,9 +356,7 @@ allocation to 127.0.0.1, 10.0.0.1, 172.17.0.1, 169.254.169.254, `[::1]` and 31.2
 expired username (`<past>:x`) and a wrong password are refused 401; (3) a fifth credential in a room gets 429;
 (4) STUN with no credential gets no answer (`secure-stun`); (5) a phone on mobile data to a laptop, forced relay
 (a test-only relay-only switch, not in the page yet: D10), both a page call and a helper call; (6) `ss -ulnp` shows only 3478 and the relay
-range; `nmap -sU` from outside sees nothing else; (7) libdatachannel accepts `turn:USER:PASS@host` with the
-username's ':' and the password's `+/=` percent-encoded (the helper's `ice` list; if it does not decode them, add an
-object form `{urls, username, credential}` to the helper's `start` op).
+range; `nmap -sU` from outside sees nothing else; (7) a helper call through the relay (libdatachannel v0.23.2's `IceServer(url)` was read: it splits `user:pass@host` with a regex and percent-decodes both, so the encoded `:` and `+/=` are right; only the real call proves it).
 
 **Cost.** Opus CBR 32-40 kbit/s of payload, plus per packet (50/s) RTP 12 + SRTP tag 10 + our frame tag + UDP 8 +
 IP 20 + TURN channel header 4, about 55-60 kbit/s on the wire per direction. A relayed call crosses the VPS four

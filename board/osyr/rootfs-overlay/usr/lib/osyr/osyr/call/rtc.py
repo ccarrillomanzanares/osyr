@@ -156,7 +156,7 @@ class RtcHelper:
 def turn_ice(cred):
     """The helper's ice list entries for a turn.cred answer: "turn:USER:PASS@host:port?transport=x", user and
     password percent-encoded (the username holds a ':' and the password base64's + / =). [] for anything odd:
-    a call without TURN is still a call. (libdatachannel must decode them: checked in P7, docs/CALLS-PLAN.md 4.4.1.)"""
+    a call without TURN is still a call. (libdatachannel v0.23.2 percent-decodes both: docs/CALLS-PLAN.md 4.4.1.)"""
     try:
         if cred.get("r") != "ok":
             return []
