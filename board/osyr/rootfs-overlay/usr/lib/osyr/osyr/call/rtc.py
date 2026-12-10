@@ -29,11 +29,13 @@ import hashlib
 import json
 import os
 import queue
+import re
 import struct
 import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from osyr.call import callcrypto as cc
@@ -151,10 +153,28 @@ class RtcHelper:
                 self.proc.wait()
 
 
+def turn_ice(cred):
+    """The helper's ice list entries for a turn.cred answer: "turn:USER:PASS@host:port?transport=x", user and
+    password percent-encoded (the username holds a ':' and the password base64's + / =). [] for anything odd:
+    a call without TURN is still a call. (libdatachannel must decode them: checked in P7, docs/CALLS-PLAN.md 4.4.1.)"""
+    try:
+        if cred.get("r") != "ok":
+            return []
+        user, pw = urllib.parse.quote(cred["username"], safe=""), urllib.parse.quote(cred["credential"], safe="")
+        out = []
+        for u in cred["urls"][:4]:
+            m = re.fullmatch(r"(turns?):([A-Za-z0-9.\-\[\]:]{3,100}(?:\?transport=(?:udp|tcp))?)", u)
+            if m:
+                out.append("%s:%s:%s@%s" % (m.group(1), user, pw, m.group(2)))
+        return out
+    except (KeyError, TypeError, AttributeError):
+        return []
+
+
 class Peer:
     """One side of a private call through the call server (P2's API), media through RtcHelper."""
 
-    def __init__(self, side, secret, api, helper, ice=None, ttl=TTL, timeout=30, cap=None):
+    def __init__(self, side, secret, api, helper, ice=None, ttl=TTL, timeout=30, cap=None, no_turn=False):
         assert side in ("a", "b")
         self.side, self.timeout = side, timeout
         if callable(api):
@@ -166,6 +186,7 @@ class Peer:
         self.helper = helper if isinstance(helper, RtcHelper) else None
         self.ice = ICE_DEFAULT if ice is None else list(ice)
         self.ttl = ttl
+        self.no_turn = no_turn      # D10 relay-only is a later step; this switch is for tests and for settings
         self.link = cc.derive_link(secret)
         self.room = self.link["room"].hex()
         self.hs = cc.Caller(secret, CAPS) if side == "a" else cc.Guest(secret, CAPS)
@@ -311,7 +332,17 @@ class Peer:
                 raise CallEnded("no_helper")
             threading.Thread(target=self._helper_loop, args=(self.helper,), daemon=True).start()
         self.helper.give_keys(self.hs.media_keys())
-        self.helper.send({"op": "start", "role": "offer" if self.side == "a" else "answer", "ice": self.ice})
+        ice = list(self.ice) + self._turn_servers()
+        self.helper.send({"op": "start", "role": "offer" if self.side == "a" else "answer", "ice": ice})
+
+    def _turn_servers(self):
+        """Short-lived TURN credentials from the call server (room members only); none on any failure."""
+        if self.no_turn:
+            return []
+        try:
+            return turn_ice(self.api("turn.cred", room=self.room, side=self.side, cap=self.cap))
+        except CallEnded:
+            return []
 
     def _helper_loop(self, helper):
         while True:

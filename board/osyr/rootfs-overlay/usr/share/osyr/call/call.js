@@ -210,7 +210,7 @@ function attachTransform(rtp, dir, keyInfo) {
 
 async function startMedia() {
   const keys = hs.mediaKeys();
-  const cfg = { iceServers: iceServers(), bundlePolicy: 'max-bundle' };
+  const cfg = { iceServers: iceServers().concat(await turnServers()), bundlePolicy: 'max-bundle' };
   if (mode === 'streams') cfg.encodedInsertableStreams = true;
   pc = new RTCPeerConnection(cfg);
   pc.onicecandidate = (e) => { if (e.candidate) sendSignal({ t: 'ice', c: e.candidate.toJSON() }).catch(fail); };
@@ -277,6 +277,19 @@ async function onSignal(m) {
 
 function iceServers() {
   return new URLSearchParams(location.search).get('ice') === 'none' ? [] : ICE_DEFAULT;
+}
+// TURN (docs/CALLS-PLAN.md 4.4.1): short-lived credentials from the call server, only for a member of the room
+// (side + cap). Any failure (no TURN on this server, a limit, the network) means STUN only: the call goes on.
+async function turnServers() {
+  if (new URLSearchParams(location.search).get('ice') === 'none') return [];
+  try {
+    const r = await api('turn.cred', { room: roomHex, side, cap });
+    if (r && r.r === 'ok' && typeof r.username === 'string' && typeof r.credential === 'string' && Array.isArray(r.urls)) {
+      const urls = r.urls.filter((u) => typeof u === 'string' && /^turns?:[A-Za-z0-9.\-\[\]:]+(\?transport=(udp|tcp))?$/.test(u)).slice(0, 4);
+      if (urls.length) return [{ urls, username: r.username, credential: r.credential }];
+    }
+  } catch (e) { /* STUN only */ }
+  return [];
 }
 
 // ---------- ending ----------
