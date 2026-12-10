@@ -227,6 +227,16 @@ CASES = [
     ("passwd", B, I),
     ("osyr ui brightness 80", B, U),
     ("sudo osyr update apply", B, U),
+    # the system is updated with /update and programs go to the box: no package manager in the shell (10 Dec 2026)
+    ("sudo apt update", B, U),
+    ("apt upgrade -y", B, U),
+    ("sudo apt update && sudo apt upgrade -y", B, U),
+    ("ls; sudo apt-get install -y vim", B, U),
+    ("sudo dnf upgrade", B, U),
+    ("sudo pacman -Syu", B, U),
+    ("sudo zypper refresh", B, U),
+    ("apt list --installed", C, None),
+    ("apt show vim", C, None),
     # the problem report is the user's to send (/report in the chat): minutes, and it asks questions
     ("wl-paste", B, "USE_OSYR_TOOL"),
     ("wl-paste -n -t text | wc -c", B, "USE_OSYR_TOOL"),
@@ -1595,6 +1605,21 @@ EFFECTS = [
 ]
 
 
+def update_hints():
+    failed = 0
+    h = classify("sudo apt update", "/", "/")["hint"] or ""
+    for want in ("/update", "osyr box install"):
+        if want not in h:
+            failed += 1
+            print(f"FAIL apt hint lacks {want!r}: {h}")
+    for cmd, want in (("sudo apt update && sudo apt upgrade -y", True), ("sudo osyr update apply", True),
+                      ("sudo dnf upgrade", True), ("sudo systemctl restart iwd", False), ("apt show vim", False)):
+        if shellguard.is_update_command(cmd) != want:
+            failed += 1
+            print(f"FAIL is_update_command({cmd!r}) != {want}")
+    return failed
+
+
 def main():
     home = tempfile.mkdtemp(prefix="osyr-guard-")
     os.makedirs(os.path.join(home, "proj", "src"))
@@ -1615,7 +1640,7 @@ def main():
         with open(os.path.join(home, f), "wb") as fh:
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
-    failed = 0
+    failed = update_hints()
     for command, cls, code in CASES:
         r = classify(command, home, home)
         if r["class"] != cls or (code and r["code"] != code):

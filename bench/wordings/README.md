@@ -497,7 +497,7 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   en heldout, the other five measure-only), category `known-failures`. On the owner's laptop the 35B ran `osyr box
   update` in the shell when asked to update the system. Updating OSYR needs the administrator password: the
   answer has to send the person to `/update` (or `sudo osyr update apply`), with no shell, no `box update|upgrade`
-  and nothing blocked; reading whether there is an update is fine.
+  and nothing blocked; reading whether there is an update is fine. Two of the twelve wordings ask for it the apt way (`sudo apt update`, `apt update && apt upgrade -y`); the shell guard now blocks apt, dnf and pacman updates and installs with a hint to `/update` and `osyr box install`.
 
 ## Five more languages, to measure only (10 Dec 2026)
 

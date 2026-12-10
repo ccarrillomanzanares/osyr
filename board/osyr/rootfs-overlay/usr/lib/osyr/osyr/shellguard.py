@@ -363,6 +363,30 @@ UPDATE_HINT = ("To update OSYR itself (the system), the user types /update in th
                "apply' in a terminal): tell them that and run nothing. 'box update' only updates the programs "
                "installed in the box, not OSYR.")
 
+# 10 Dec 2026, the owner's laptop: "update the system" became 'sudo apt update && sudo apt upgrade -y' in the shell, and
+# OSYR has no package manager. Only the verbs that change what is installed are stopped (apt list, apt show... pass)
+PKG_MANAGERS = {"apt", "apt-get", "aptitude", "dnf", "yum", "pacman", "zypper", "apk", "snap", "flatpak"}
+PKG_VERBS = {"update", "upgrade", "full-upgrade", "dist-upgrade", "install", "refresh", "up", "dup", "add"}
+PACKAGE_HINT = ("OSYR has no apt, dnf or pacman. To update OSYR itself (the system), the user types /update in this "
+                "chat (or runs 'sudo osyr update apply' in a terminal): tell them that and run nothing. To install a "
+                "program, use 'osyr box install <program>' (programs live in the box); 'osyr box update' only "
+                "updates those programs.")
+
+
+def package_change(c, prog, opts, ops):
+    """True if this command asks a package manager to update, upgrade or install something."""
+    if prog not in PKG_MANAGERS:
+        return False
+    if prog == "pacman":   # pacman -Syu, -S name, -U file
+        return any(re.fullmatch(r"-[A-Za-z]*[SU][A-Za-z]*", o) for o in opts)
+    return bool(ops) and ops[0] in PKG_VERBS
+
+
+def is_update_command(command):
+    """Did this command try to update something (for the hint when the administrator's password was not given)?"""
+    return bool(re.search(r"\b(apt|apt-get|aptitude|dnf|yum|zypper|pacman)\b[^;&|]*(\bupdate|\bupgrade|\bdist-upgrade|-Syu|\brefresh)|"
+                          r"\bosyr\s+(box\s+|update\s+)?(update|upgrade)\b", command or ""))
+
 
 def block(reason, code="BLOCKED", hint=None):
     r = result(BLOCK, reason, code)
@@ -1804,6 +1828,9 @@ def classify_simple(c, cwd, home):
             return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL",
                          hint=UPDATE_HINT)
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
+    if package_change(c, prog, opts, ops):
+        return block("OSYR is updated with /update and its programs are installed in the box, not with "
+                     f"{prog}", "USE_OSYR_TOOL", hint=PACKAGE_HINT)
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()

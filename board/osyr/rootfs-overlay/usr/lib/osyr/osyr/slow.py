@@ -473,7 +473,11 @@ def fix(command, does, undo):
 def analyse(facts, user):
     """The likely causes, most likely first."""
     out = []
-    rows, cpu, mem = facts.get("rows") or [], facts.get("cpu") or {}, facts.get("memory") or {}
+    # The listing this run made is not the cause: its own ps (a fresh ps reads ~100 % for its first moments) and
+    # every child of this process (10 Dec 2026, the owner's laptop: "ps uses 100% of a processor", offered to close)
+    me_pid = os.getpid()
+    rows = [r for r in facts.get("rows") or [] if r["name"] != "ps" and r.get("ppid") != me_pid and r["pid"] != me_pid]
+    cpu, mem = facts.get("cpu") or {}, facts.get("memory") or {}
     th, pw, mdl = facts.get("thermal") or {}, facts.get("power") or {}, facts.get("model") or {}
     up = ancestors()
     threads = cpu.get("threads") or os.cpu_count() or 1
@@ -551,6 +555,18 @@ def analyse(facts, user):
                           f'fan at {max(th["fans_rpm"])} rpm' if th.get("fans_rpm") else None], fx,
                          ["Air vents free: a hard, flat surface, not a bed or the lap.",
                           "Dust inside or dried thermal paste is cleaned by a technician (hardware)."]))
+
+    # The model working: reading a question or answering uses every core it is given. Nothing is wrong and nothing
+    # is closed (stopping it stops the assistant): the cause only explains the slowness while it works
+    model_cpu = sum(r["cpu"] for r in rows if r["name"] == "llama-server")
+    if mdl.get("running") and model_cpu >= 50:
+        out.append(cause("model-busy", 50,
+                         f"the AI model is working (reading or answering) and uses {model_cpu:.0f} % of the processor",
+                         [f'llama-server uses {model_cpu:.0f}% of a processor ({mdl.get("threads") or "?"} threads, '
+                          f'{physical} physical cores)',
+                          f'load {cpu["load1"]:.1f} on {threads} threads' if cpu.get("load1") is not None else None],
+                         advice=["It is the assistant itself: it is busy for as long as it reads or answers, and "
+                                 "the computer feels slower meanwhile. Waiting for the answer is enough; it is not closed."]))
 
     # The model's own threads
     if mdl.get("running") and mdl.get("threads") and mdl["threads"] > physical:
