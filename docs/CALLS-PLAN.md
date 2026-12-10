@@ -129,6 +129,64 @@ QEMU and on the test laptop: `RTCPeerConnection` audio to Chrome/Firefox, `getUs
 `RTCRtpScriptTransform` (or an equivalent). If the transform is missing, **B** is the fallback (frames sealed in
 C++ with the same format and test vectors), not shipping without the inner layer.
 
+**Superseded by the P4 result below: A is not possible; the desktop uses B.**
+
+### 4.3.1 P4 result (spike of 10 Dec 2026): WPE cannot do it; use B
+
+Answered from WebKit's own source; no WPE build was made, because the source leaves nothing for a build to
+show (a build would only confirm a stub, at ~2 h of WPE compile).
+
+**1. WPE has one WebRTC backend in practice, and its Encoded Transform is an empty stub.**
+- WPE 2.50.5 (the image's) chooses the backend in `Source/cmake/GStreamerChecks.cmake`: `USE_GSTREAMER_WEBRTC`
+  (default ON) → GStreamer `webrtcbin`; LibWebRTC only if that is OFF, but **release tarballs do not ship
+  `Source/ThirdParty/libwebrtc`** (checked: absent in 2.50.5, 2.54.4 and 2.55.1). So WPE from Buildroot = GstWebRTC.
+- In that backend the transform does nothing: `GStreamerRtpTransformBackend::processTransformedFrame()` is
+  `notImplemented()`; `GStreamerRtpSenderTransformBackend::setTransformableFrameCallback()` stores the callback
+  and calls `notImplemented()`; the stored callback (`m_inputCallback`) is **never called anywhere** in the
+  GStreamer code (in LibWebRTC's backend it is called for every frame). Frames never reach the worker.
+- Same in the newest stable, **WPE 2.54.4** (downloaded and read: identical stubs).
+- Upstream **removed the GstWebRTC backend on 24 Jul 2026** (commit 317849@main: "un-maintained and provides
+  incomplete WebRTC support. The WPE and GTK ports will leverage LibWebRTC"). 2.55.1 (development) has only
+  LibWebRTC, still not in the tarball: WebRTC there means building Google's libwebrtc out of tree. Not a path for
+  Buildroot today; worth a new look when a stable WPE with it (2.56, about March 2027) reaches Buildroot.
+
+**2. A trap for the page (affects P3, and any WebKitGTK browser on Linux, e.g. GNOME Web):** with GstWebRTC,
+`WebRTCEncodedTransformEnabled` defaults to **true** (`UnifiedWebPreferences.yaml`: `"USE(GSTREAMER_WEBRTC)":
+true`), so `RTCRtpScriptTransform` **exists** and feature detection passes, while frames go out without the inner
+layer (DTLS-SRTP only) and incoming sealed frames go straight to the decoder. A Chrome/Safari peer drops the
+unsealed frames (silence), so that side fails closed, but the WebKit side's own voice leaves without the inner
+layer. **Rule for `transform-worker.js`/`call.js`:** the API existing is not enough; keep the mic track off
+(`replaceTrack(null)`) until the worker has sealed at least a few frames and opened at least one, and hang up with
+"this browser cannot do a private call" if that has not happened within ~3 s of `connected`. P3's Playwright
+WebKit run must not be read as Safari's result unless that build uses LibWebRTC.
+
+**3. What A would have cost (for the record):** override `wpewebkit.mk` (`ENABLE_WEB_RTC=ON`,
+`ENABLE_MEDIA_STREAM=ON`), gst1-plugins-bad webrtc+dtls+srtp+sctp, libnice, libsrtp; WPE rebuild 112 min on
+16 cores (measured in today's `build-time.log`), plus ~2-3 MB of image. Moot: the transform would not work.
+
+**4. The fallback, measured.** libdatachannel v0.23.2 built on the VPS with its bundled libjuice (ICE), usrsctp,
+libsrtp and plog, OpenSSL backend, no websocket, media on: **51 s** build (4 jobs), **3.0 MB** stripped, needing
+only libssl/libcrypto, libstdc++, zlib and zstd (all already in the image). It has `OpusRtpPacketizer` /
+`OpusRtpDepacketizer` and a C API (`rtc.h`). Not yet a Buildroot package.
+
+| | B. libdatachannel helper (rec.) | C. GStreamer webrtcbin helper |
+|---|---|---|
+| New packages | `libdatachannel` (git, `_GIT_SUBMODULES = YES`) | gst1-plugins-bad webrtc/dtls/srtp/sctp, libnice (+gst element), libsrtp (all in Buildroot) |
+| Image growth | ~3.1 MB (lib 3.0 + helper ~0.1) | ~2-2.5 MB (libnice 0.4, gstnice 0.08, libsrtp 0.12, plugins with internal usrsctp ~1.5; distro sizes); + PyGObject and gobject-introspection (several MB, heavy to cross-build) if the helper is Python |
+| Build time | ~1 min | ~3-4 min (gst-bad rebuild 2.3 min measured, + libnice) |
+| Frame access | direct: seal the Opus frame, then packetize; open after depacketize | a C element or appsink/appsrc between `opusenc`→`rtpopuspay` and `rtpopusdepay`→`opusdec` |
+| Written by hand | playout/jitter buffer (~150 lines; Opus PLC covers losses), PipeWire capture/play, libopus | little media code (rtpbin jitter buffer, RTCP), but GLib signal-driven C |
+| Echo cancel | PipeWire `module-echo-cancel` (webrtc-audio-processing already in the image) | same, or gst `webrtcdsp` |
+
+**Recommendation: B**, a small C++ `osyr-call-rtc` on libdatachannel, sealing with OpenSSL's AES-256-GCM and
+checked against P1's `tests/call_vectors.json` (the same bytes as the JS). About 3 MB and a 1-minute package; no
+WPE rebuild, no GStreamer WebRTC (whose WebKit side upstream has abandoned). C stays as the plan B of B if the
+hand-made playout buffer sounds poor. Extra time against A as planned: about 2-3 days (section 10). The OSYR call
+window keeps the page for the UI (check code, buttons) without WebRTC in WPE; media goes through the helper,
+driven over a Unix socket like baresip's. Where the handshake runs (in the page, passing the frame keys to the
+helper over that socket, or in the helper with OpenSSL 3.6's native ML-KEM-768 + X25519, cross-checked with P1's
+vectors) is P5's choice.
+
 ### 4.4 NAT traversal
 
 - **STUN** tells each side its public address. Public STUN servers (Google's, Cloudflare's) see the IPs of both
@@ -241,7 +299,7 @@ A = caller (made the link), B = guest. All keys are fresh for each call (forward
 | `call.html` + `call.js` + `i18n.json` | same | the page: link parsing, signalling client, WebRTC, 7 languages from the browser's language, big check code, mute/hang up, "not secure" stop |
 | `scripts/call-server.py` | VPS `/opt/osyr-call/`, account `osyr-call`, :8094 | section 5.2 |
 | `osyr/call/private.py` | OSYR Python | `osyr call private <contact>`, `osyr call link [--send-to <contact>] [--expires]`, `osyr call card`, ring waiter in the call daemon, notices, history (0600, no secrets), traces |
-| WPE with WebRTC | `package/wpewebkit` override + defconfig | section 4.3 A |
+| `osyr-call-rtc` | new `package/libdatachannel` + `package/osyr-call-rtc` (C++) | section 4.3.1: WebRTC voice, Opus, PipeWire, frames sealed with OpenSSL (WPE has no working Encoded Transform) |
 | Call window | `osyr/call/window.py` | starts cog with the local page on a local secure origin, answers the mic permission only for it |
 | Android | `osyr-mobile` (its own session) | the same page as app assets (WebViewAssetLoader), mic permission, mailbox wait while the app or an opt-in service runs |
 
@@ -292,8 +350,8 @@ the spike's answer on OSYR's own window.**
    same 4 emoji on both, the tone arrives, a wrong key gives silence, the server holds nothing 10 s after the end.
 3. The same page opened from a phone through the owner's laptop or a tunnel, once the owner says yes to P8
    (install on ccmai.org; STUN from Cloudflare, no TURN, so no ports opened).
-4. P4 answers whether WPE does `RTCRtpScriptTransform`; if yes, OSYR's window joins the same call in QEMU
-   (fake audio); if no, the plan switches the desktop to option B and says so in MILESTONE-0.md.
+4. P4 answered (section 4.3.1): WPE does not do `RTCRtpScriptTransform` (stub in its GStreamer backend), so the
+   desktop uses option B (libdatachannel helper); MILESTONE-0.md says so when the work starts.
 
 Milestone 2: OSYR integration (P5, P6), ringing between OSYR devices, Android (P9), TURN (P7). Milestone 3: video
 (VP8/Opus, same frame encryption; needs libvpx or openh264 in the image: licence check first, no x264).
@@ -323,8 +381,9 @@ Milestone 2: OSYR integration (P5, P6), ringing between OSYR devices, Android (P
 
 ## 10. Risks
 
-- **WPE's GStreamer WebRTC backend** may lack `RTCRtpScriptTransform` or be unstable → fallback B (libdatachannel),
-  about 2-3 days more. Image grows (gst-plugins-bad parts, libnice; WPE rebuild).
+- **WPE's GStreamer WebRTC backend** has only a stub `RTCRtpScriptTransform` (P4, section 4.3.1) → option B
+  (libdatachannel helper, ~3 MB), about 2-3 days more. The stub also fools feature detection in WebKitGTK
+  browsers: the page must prove frames pass through its worker before the mic goes on.
 - **noble-post-quantum's audit status**: not independently audited (checked 10 Dec 2026, section 7.1); if not audited, the plan still uses it (the hybrid
   keeps X25519's security if ML-KEM code is wrong) and states it in SECURITY.md; cross-checked against OpenSSL 3.6
   with vectors.
