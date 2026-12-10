@@ -116,7 +116,8 @@ TITLES = {"vlc": "VLC media player", "gimp": "GNU Image Manipulation Program", "
           "transmission-gtk": "Transmission", "filezilla": "FileZilla", "calibre-gui": "calibre",
           "org.gnome.Calculator": "Calculator", "org.gnome.Evince": "Document Viewer", "simple-scan": "Document Scanner",
           "org.telegram.desktop": "Telegram Desktop", "org.gnome.Chess": "Chess", "supertuxkart": "SuperTuxKart",
-          "mpv": "mpv Media Player", "xeyes": "xeyes"}
+          "mpv": "mpv Media Player", "xeyes": "xeyes", "thunar": "Thunar File Manager", "org.xfce.mousepad": "Mousepad",
+          "geany": "Geany", "firefox-esr": "Firefox ESR"}
 X11_ONLY = {"xeyes"}
 # What a bare Debian has: the commands a model may try in the box before installing anything
 BARE = {"sh", "bash", "ls", "cat", "echo", "true", "env", "id", "whoami", "uname", "pwd", "date", "grep", "sed",
@@ -302,8 +303,9 @@ def script(cmd, b):
     return 0, "", ""
 
 
-def stay_open(prog):
-    """A program with a window: a process of that name that sleeps until it is ended."""
+def stay_open(prog, args=()):
+    """A program with a window: a process of that name that sleeps until it is ended. A program with a window
+    model (gui.py: the method experiment's) gets its window, read from its files as they are now."""
     try:
         with open("/proc/self/comm", "w") as f:
             f.write(prog[:15])
@@ -314,6 +316,8 @@ def stay_open(prog):
         # on the workspace that is in front now: 'osyr app run' has just moved to a free one
         s.setdefault("box", {}).setdefault("opened", []).append(
             {"app": prog, "pid": os.getpid(), "workspace": s.get("desktop", {}).get("workspace", 3)})
+        import gui
+        gui.opened(s, prog, args)
     while True:
         time.sleep(3600)
 
@@ -445,7 +449,7 @@ def podman(args):
         b.setdefault("ran", []).append(cmd)
         done = as_user(cmd, b)
     if done is None:
-        stay_open(os.path.basename(cmd[0]))
+        stay_open(os.path.basename(cmd[0]), cmd[1:])
     rc, out, err = done
     sys.stdout.write(out)
     if err:

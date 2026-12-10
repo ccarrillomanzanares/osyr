@@ -163,6 +163,25 @@ NO_TALK_TEXT = ("this computer is too slow for the hands-free voice conversation
                 "by voice, tell them to hold Super+Space while they speak (push to talk), and never offer /talk; ")
 SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRITE else ""), limit=SHELL_LIMIT if SHELL else NO_SHELL_LIMIT,
                        talk=TALK_TEXT if talk.capable() else NO_TALK_TEXT)
+# The method experiment (docs/TRAINING-LOG.md, 10 Dec 2026): which way the model tries first for an ordinary program
+# (not a Falken application): the person's way, in the program's window, or the back-end way, its files, options and
+# the shell. Set only by the benchmark's method families (bench/method); without it the prompt is as it always was.
+METHOD = os.environ.get("OSYR_METHOD", "")
+BLIND_TEXT = "You cannot see a program's window: after app type or app key, say what you did and ask what they see. "
+PERSON_TEXT = ("For an ordinary program (one installed in the box; app list shows them) do it first as a person "
+               "would, in the program's own window: open it (app run <id>), look at the screen to see the window, "
+               "and use its menus, keyboard shortcuts and fields with app key and app type, looking again after each "
+               "step; files are renamed and moved in the file manager's window and texts are written in the text "
+               "editor's window. Use the program's files, its command-line options or the shell only if the window "
+               "cannot do it. ")
+BACKEND_TEXT = ("For an ordinary program (one installed in the box) do it first without its window: change its "
+                "settings file in the home folder (~/.config, ~/.mozilla...), use its command-line options, or the "
+                "shell; files are renamed, moved and written with the shell. Open its window only if that way "
+                "cannot do it. ")
+if METHOD == "person":
+    SYSTEM = SYSTEM.replace(BLIND_TEXT, PERSON_TEXT)
+elif METHOD == "backend":
+    SYSTEM = SYSTEM.replace(BLIND_TEXT, BLIND_TEXT + BACKEND_TEXT)
 # The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
 # them; each says what it can do and osyr/agent/apps.py turns it into tools of their own (a tool per
 # capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose, fixed). Without
@@ -1101,7 +1120,15 @@ class Chat(agent.Agent):
 
     def before_tool(self, call, sess):
         # Looking at the screen takes minutes on a laptop CPU and the answer changes every time, so
-        # the repeat check never catches it: one look per turn.
+        # the repeat check never catches it: one look per turn. In the method experiment's person's way
+        # (OSYR_METHOD=person) a look again after the keys reached a program's window: the window changed.
+        if METHOD == "person" and call["name"] == "osyr":
+            try:
+                cmd = str(json.loads(call.get("arguments") or "{}").get("command") or "")
+            except (ValueError, AttributeError):
+                cmd = ""
+            if re.match(r"\s*app\s+(run|key|type)\b", cmd):
+                sess.looked = False
         if call["name"] == "look" and getattr(sess, "seen", None) is not None:
             if sess.looked:
                 sess.repeats += 1

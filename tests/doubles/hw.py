@@ -506,6 +506,21 @@ def sway_output(o):
             "modes": [dict(m, picture_aspect_ratio="none") for m in o["modes"]], "type": "output"}
 
 
+def focused_con(s, wins, floats):
+    """The window with the keyboard focus: the one last focused if it is still on the workspace shown (its dialog if
+    it has one), else the newest window there (its dialog first), else the assistant's terminal."""
+    desk = s.get("desktop", {}).get("workspace", 1)
+    want = s.get("desktop", {}).get("focus")
+    here = [w for w in wins if w["workspace"] == desk]
+    for w in here:
+        if want in (w["id"], w["id"] + 1000):
+            return floats[w["id"]]["id"] if w["id"] in floats else w["id"]
+    if here:
+        w = here[-1]
+        return floats[w["id"]]["id"] if w["id"] in floats else w["id"]
+    return 7 if desk == 1 else None
+
+
 def swaymsg(argv):
     args = [a for a in argv if a not in ("-r", "--raw", "-q", "--quiet")]
     with Machine() as s:
@@ -543,6 +558,22 @@ def swaymsg(argv):
         wins = [{"id": 100 + i, "pid": o["pid"], "app_id": o["app"], "name": o["app"],
                  "workspace": o.get("workspace", 3)}
                 for i, o in enumerate(s.get("box", {}).get("opened", [])) if os.path.exists(f"/proc/{o['pid']}")]
+        # Programs with a window model (gui.py, the method experiment): their title, their dialog as a floating
+        # window of its own (id + 1000), and which window has the keyboard focus. Only once such a program was
+        # opened, so that every other family sees the same tree as before.
+        g = s.get("gui")
+        floats, focus = {}, None
+        if g is not None:
+            import gui
+            for w in wins:
+                m = g.get(w["app_id"])
+                if m:
+                    w["name"] = gui.title(w["app_id"], m)
+                    t = gui.dialog_title(w["app_id"], m)
+                    if t:
+                        floats[w["id"]] = {"id": w["id"] + 1000, "pid": w["pid"], "app_id": w["app_id"], "name": t,
+                                           "type": "floating_con", "nodes": [], "floating_nodes": []}
+            focus = focused_con(s, wins, floats)
         if args[:2] == ["-t", "get_workspaces"]:
             nums = sorted({1, desk["workspace"]} | {w["workspace"] for w in wins})
             print(json.dumps([{"num": n, "name": str(n), "focused": n == desk["workspace"], "visible": n == desk["workspace"],
@@ -550,13 +581,19 @@ def swaymsg(argv):
             return
         if args[:2] == ["-t", "get_tree"]:
             chat = {"id": 7, "pid": 671, "app_id": "foot", "name": "osyr-chat", "nodes": [], "floating_nodes": []}
-            spaces = {}
+            spaces, floating = {}, {}
             for w in wins:
                 spaces.setdefault(w["workspace"], []).append(
                     {"id": w["id"], "pid": w["pid"], "app_id": w["app_id"], "name": w["name"], "nodes": [], "floating_nodes": []})
+                if w["id"] in floats:
+                    floating.setdefault(w["workspace"], []).append(floats[w["id"]])
             spaces.setdefault(1, []).insert(0, chat)
+            if focus is not None:
+                for n in [x for v in spaces.values() for x in v] + [x for v in floating.values() for x in v]:
+                    n["focused"] = n["id"] == focus
             print(json.dumps({"id": 1, "name": "root", "nodes": [{"id": 2, "name": outs[0]["name"] if outs else "eDP-1", "nodes": [
-                {"id": 10 + n, "type": "workspace", "num": n, "name": str(n), "nodes": nodes, "floating_nodes": []}
+                {"id": 10 + n, "type": "workspace", "num": n, "name": str(n), "nodes": nodes,
+                 "floating_nodes": floating.get(n, [])}
                 for n, nodes in sorted(spaces.items())], "floating_nodes": []}], "floating_nodes": []}))
             return
         if args[:1] == ["workspace"]:
@@ -564,9 +601,21 @@ def swaymsg(argv):
             if num is None:
                 die("Error: Invalid workspace", 2)
             s.setdefault("desktop", {})["workspace"] = num
+            s["desktop"].pop("focus", None)
             print(json.dumps([{"success": True}]))
             return
         m = re.fullmatch(r"\[con_id=(\d+)\]", args[0]) if args else None
+        if m and args[1:2] == ["focus"] and g is not None:
+            con = int(m[1])
+            w = next((x for x in wins if con in (x["id"], x["id"] + 1000)), None)
+            if con == 7:
+                s.setdefault("desktop", {}).update(workspace=1, focus=7)
+            elif w:
+                # a window with a dialog over it gives the focus to the dialog (it is modal)
+                s.setdefault("desktop", {}).update(workspace=w["workspace"],
+                                                   focus=floats[w["id"]]["id"] if w["id"] in floats else w["id"])
+            print(json.dumps([{"success": w is not None or con == 7}]))
+            return
         if m and args[1:2] == ["kill"]:
             w = next((x for x in wins if x["id"] == int(m[1])), None)
             if w:    # asked to close, as with the window's own button
