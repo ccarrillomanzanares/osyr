@@ -2266,3 +2266,12 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
     the third try showed the lock in Spanish (`docs/look/login-qemu-locked.png`) and the journal said so; after the
     login nothing of `osyr-greeter` was left; Ctrl+Alt+F2 gave a text login; the screen frozen (SIGSTOP) → after
     63 s the text login with `screen-stopped` above it. Not checked: the simpledrm → amdgpu swap (needs the A8).
+
+## Light look in warm ivory (12 Dec 2026) — branch `ivory`
+
+The light look's ground is now a warm ivory (`faf9f5` surfaces, `f0eee6` bar and notices, text `1f1e1d`, dim `6b6a64`,
+warm lines) instead of cool white and grey: `PALETTES["light"]`, the 16-colour palette's black and greys, the lock
+ring, `swaylock-light.conf`, mako's light mode, the login screen and the lock picture. The light blue accent went from
+`3d6fe6` to `3a68e0` (4.3:1 to 4.7:1 on the new ground); the other accents already passed. Tests: `theme_cases`
+(ivory palette, contrast of ink, dim, red and every accent) and `login_cases` updated; previews remade. Palette and
+reasons: [LOOK-PLAN.md](LOOK-PLAN.md).
