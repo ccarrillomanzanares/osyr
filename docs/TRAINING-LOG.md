@@ -1184,3 +1184,53 @@ counts, not a measurement on the VPS). The earlier figure of 2080 → 350 s was 
 - Results on the VPS: `~/lambda-run/v050/` and `~/lambda-run/tc1/` (`summary.txt`, the full tables in
   `summary-Q4.txt` and `summary-4B.txt`, results in `bench/`, the servers' logs in `instance-logs/`); driver
   `~/lambda-run/lambda-vb.sh`.
+
+## 10 Dec 2026 — v0.50.0 on the owner's laptop: speed, the level-1 families, the 35B's two forms, the wifi and the CPU after boot
+
+The 2014 HP (A8-7410, 6.7 GB, no battery, RTL8723BE) on the installed v0.50.0, over ssh, with the owner's OK and
+nothing of his touched: `bench/real.py` (settings checked equal after every run), llama-server's own timings, the
+journal read-only. The laptop was suspended 08:44–09:35 and its wifi dropped three times, so the work was cut
+into pieces. Results on the VPS: `~/lambda-run/laptop-20261210/` (`summary.txt`).
+
+- **The 4B is at half the speed of 1 Dec**: prompt read 1.35–1.40 tok/s (19 and 4,443 tokens; the chat's fixed
+  prompt of 4,758 tokens took 57 minutes), writing 0.53–0.62 tok/s, against 2.7 and 1.1 on 1 Dec (3.2 and 1.2 in
+  the laptop's own `ai-speed.json`). Under load the cores read 998 MHz of 2.2 GHz (acpi-cpufreq, schedutil, the
+  BIOS limit 2.2 GHz, 51 °C); the boot's warm-up before the suspend read at about 3.5 tok/s, so the cap began at
+  the resume. Probably the firmware's power cap after S3 on a laptop without a battery; not proven (no root).
+  One turn through the real osyr-chat (fixed prompt restored): first answer 96 s, the conversation 148 s.
+- **Level 1, variant #0 of the 13 families with the local 4B: 12 of 13** (1 Dec, the same variants: 9 of 13,
+  two of them spoiled by the bench); median 235 s a conversation (125–301) at the capped clock. `two-changes#0`
+  and `decline-brightness#0` now pass. `read-battery#0` still fails: it no longer invents a charge ("the battery
+  level isn't shown, you're on AC") but does not say there is no battery. The application families were not
+  run: they need the owner's notes or mail.
+- **The 35B (the laptop's own provider) under `fixed` and `named`**, five families, one conversation each:
+  5/5 both; seconds 31–53 in both (one outlier of 292 s under `fixed`, with 43 s of model work). These families
+  open no application, so the two forms differ only in the prefix, read once (4,709 tokens under `named`) and
+  then cached by the server; the rest of each conversation read the same ~140 tokens a conversation in both.
+  The comparison that matters (applications opened) needs app data the laptop cannot lend.
+- **Two faults of the bench**: `real_remote.py` keeps a result per variant id, not per label, so a new label
+  gave back the 1 Dec results as new (seen, set aside, run again; fix: the label in the folder's name); and the
+  default `--minutes 5` is shorter than the 35B's first read of a new prefix at today's 16 tok/s.
+- **Wifi**: the driver drops the link by itself ("rtlwifi: AP off, try to reconnect now", twice in 4.5 h, plus
+  once at the resume) and iwd takes 271, 622 and 320 s to come back: its periodic scans back off
+  10, 20, 40, 80, 160 and then 300 s (310 and 610 s in all, which fit 320 and 622). A scan by hand takes 3.8 s.
+  The image lacks `regulatory.db` (no wireless-regdb, while the kernel requires a signed one) and
+  `rtl8723befw_36.bin` (Buildroot installs only `rtl8723befw.bin`). Proposed: `[Scan]
+  MaximumPeriodicScanInterval=30` in `/etc/iwd/main.conf` (sure it shortens the wait), wireless-regdb (sure of the
+  warning, not of the drops), the newer firmware (medium), and `aspm=0`, then `ant_sel`, tried on this laptop
+  before the image (low to medium).
+- **The 100 % CPU after boot**: osyr-chat opened at 08:35:20, before the wifi (08:39:08), found the VPS's 35B
+  unreachable, fell back to the local model and began its warm-up: the saved prefix was missing, so 4,758 tokens
+  with a 300 s limit that this laptop can never meet (about 24 minutes even at full clock). The chat gave up at
+  08:40:22, but llama.cpp stops only between batches: the 2,048-token batch ran on (about 10 minutes of the four
+  cores, 47 CPU-minutes by 09:39) and nothing was saved. The file is missing because `/var/cache` is on the root
+  slot (every image update starts it empty; v0.50 came at 22:43 the night before) and because the 300 s limit
+  never let it be saved here. The chat returns to the 35B at the next message by itself. The bench's warm-up saved
+  the same file (same hash) today, so until the next update a fallback there restores it at once.
+  Proposed: wait for a remote provider while the network comes up instead of falling back at once, and never warm
+  the local model for a fallback; skip the warm-up when the prefix over `ai-speed.json`'s read speed passes the
+  limit (or run it unlimited only on AC and idle); `-b 512` so a cancelled request stops within minutes; the slot
+  cache on the persistent partition. Nothing of this is in an image yet.
+- No OSYR unit failed since boot. Other warnings: pipewire and wireplumber without RTKit and UPower, bluetoothd
+  "Failed to set default system config", `tpm_crb` busy, `hp_bioscfg` error 0x3, the bench tunnel failing while
+  the wifi was down.
