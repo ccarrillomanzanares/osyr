@@ -649,26 +649,42 @@ sends a photo by itself: sending one is a mail or a message the person asks for,
 `~/.local/share/osyr/docsearch.db` (with its `-wal` and `-shm`), mode 0600 in OSYR's own 0700 folder, which
 `osyr/zones.py` already hides from the assistant's shell, its file tools and the box. It holds the indexed files'
 paths, sizes, dates and hashes, their text cut into passages (FTS5), and a meaning vector of 384 bytes per passage.
-Nothing in it leaves the computer, and `osyr backup` leaves it out (it is built again from the files). It is
-deleted with the person's home, or at once with `osyr files index forget` (which also pauses indexing) or
+Nothing in it leaves the computer by itself, and `osyr backup` leaves it out (it is built again from the files). It
+is deleted with the person's home, or at once with `osyr files index forget` (which also pauses indexing) or
 `rebuild`; both are asked every time from the chat.
 
-What is never indexed: anything `zones.hidden()` names (keys, password stores, OSYR's and Falken's own folders),
-any hidden folder or file (so browser profiles, `~/.ssh`, `~/.gnupg`), links, and files whose name says they hold
-keys or passwords in any of the seven languages (`.kdbx`, `.pem`, `.key`, `.p12`, `id_rsa`, "passwords",
-"contraseñas", "Passwort", "senha", "mot de passe"...). Only Documents, Downloads, Desktop and Notes (and the
-person's own XDG names for the first three) are walked. A document's own text is extracted in-process (zip and XML
-parts up to 20 MB each, the tree walked without recursion) or by `pdftotext` with a time limit.
+**Which folders.** Documents, Downloads, Desktop and Notes, the person's XDG names for the first three, and the
+folders added with `osyr files index add` (less those removed with `remove`). Every one is resolved (links
+followed) and must be **strictly inside the home**: never the home itself, never above it, never a hidden folder or
+a place `zones.hidden()` names. A `user-dirs.dirs` that says `XDG_DESKTOP_DIR="$HOME/"`, or a `~/Documents` that is
+a link to `/` or to the home, is refused (`osyr files index folders` lists what is refused). Inside them, never
+indexed: hidden folders and files (so browser profiles, `~/.ssh`), links, `zones.hidden()`, and files whose name
+says they hold keys or passwords in any of the seven languages (`.kdbx`, `.pem`, `.key`, `.p12`, `id_rsa`,
+"passwords", "contraseñas", "Passwort", "senha", "mot de passe"...). The same check runs again for every indexed
+file at the start of every run, and for every result of a search: a file renamed to a secret name, moved under a
+hidden folder, deleted or in a folder no longer listed leaves the index at once and is never shown.
 
-The meaning model runs as `osyr-embed.service`, like the vision model: a `DynamicUser` llama-server on the loopback
-(8087, reached through the socket on 8086 and stopped after 5 idle minutes) with `ProtectHome=yes`, no devices, the
-idle CPU and disk class and a 600 MB memory cap. It never sees a file, only the passages the indexer sends it. Any
-local program could ask it for vectors, as it can the agent's model on 8083; it holds nothing of the person's.
+**Reading hostile files.** Each file is read in a child process limited to 60 s of processor (pdftotext's
+included), 15 minutes of clock and 384 MB of address space; XML is streamed with expat (no tree; expat refuses
+entity bombs), HTML with `html.parser`, whitespace tidied line by line, at most 400,000 characters a file, 300
+parts and 60 MB uncompressed for a zip document (a part said to be over 20 MB is refused), at most 1.6 MB of
+pdftotext's output. A file that fails or runs out of time is marked and tried again only after 7 days, so no file
+can stop the indexer or be retried in a loop; a pause kills the child within a second.
 
-The passages a search returns are the person's documents: with a remote provider, `files search` (and `files find`
-falling back to the index) returns `CONFIRM_REQUIRED` first, naming the provider, with a token bound to the
-question. A passage is untrusted text like any file the assistant reads: a document that tells the assistant to
-do something is not an order (bench families with such a passage).
+**The meaning model** runs as `osyr-embed.service`, like the vision model: a `DynamicUser` llama-server with
+`ProtectHome=yes`, no devices, the idle CPU and disk class and a 600 MB memory cap. It never sees a file, only the
+passages the indexer sends it. It listens on a **unix socket** in its own runtime folder
+(`/run/osyr-embed/embed.sock`, a folder only that service can write), and `systemd-socket-proxyd` on
+`127.0.0.1:8086` (held by systemd from boot) forwards only to that path: no other program can take the server's
+place and receive the passages, as it could with a TCP port opened only when the server starts. Any local program
+can ask it for vectors, as it can the agent's model on 8083; it holds nothing of the person's.
+
+**What a remote provider sees.** The passages a search returns are the person's documents: with a remote provider,
+`files search` returns `CONFIRM_REQUIRED` first, naming the provider, with a token bound to the question, and
+`files find --content` asks with a text that says the matching passages go too. `osyr files index` (status), like
+`files list`, runs without a question and returns to whoever reads the answer the paths of up to five files it
+could not read, so a remote provider sees those names. A passage is untrusted text like any file the assistant
+reads: a document that tells the assistant to do something is not an order (bench families with such a passage).
 
 ### 12. OSYR's own servers
 
