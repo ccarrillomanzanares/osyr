@@ -1,6 +1,6 @@
 # Private calls — plan (10 Dec 2026)
 
-Status: **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
+Status (v0.54.0 adds the personal call link, 5.7 and 7.8): **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
 (P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
 **Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
 `calls-rtc`, section 7.4)**; `osyr call private` (P5, section 7.5) runs on it and calls a browser end to end
@@ -635,6 +635,39 @@ that arrive but do not open (the other side's sealing is its own business; ours 
 - Tests: `tests/callprivate_cases.py` `identity_cases` (proof both ways, verify, second call verified with nothing to
   compare, key changed warns in 7 languages, an impostor holding the right box but not the key gets no media and
   `IDENTITY_FAILED`, link call has no key, say-code on/off, commands) and the listener case with a real caller card.
+
+### 7.8 Personal call link, audio level, invitation mail (10 Dec 2026, v0.54.0, branch `calllink`)
+
+- **Personal call link** as in 5.7: server ops `link.set/off/get/ring` (`tests/call_server_cases.py`: ring through a
+  link, rotation kills the old one for `get` and `ring`, one link per box, another box cannot take an id, 3 a minute
+  and 20 an hour per link, proof of work bound to the link id, 60 s ring life, a box that expires drops its link,
+  guessing ids counts as wrong guesses); `osyr call mylink [new|off|name|hours]` and the listener in `private.py` /
+  `privatecli.py` (`tests/callprivate_cases.py` `mylink_cases`: the result never holds the link, file 0600, the
+  card on the server opens only with the link key, a link ring carrying a contact's card still rings as unknown with
+  no identity proof, answer gives the same code, decline ends the browser's room, out-of-hours declined without
+  ringing, a rotated link's ring is dropped even if a server forwarded it, off, traces without ids); the page
+  (`#r1.`) in `call.js` with `callcrypto.js` `parseMyLink/deriveMyLink/openLinkCard/sealRing`. End to end
+  `tests/call_page/mylink.js`: headless Chromium opens the link, sees "Call Marcos", rings; the real listener
+  (`tests/call_mylink_osyr.py`) with the host-built helper answers: same 4 emoji, voice both ways (440/660 Hz), no
+  identity proof, the server never saw the link secret, link key, room secret or psk; decline reaches the page at
+  once; the rotated link is refused and the new one opens; a `#v1.` link still opens as before.
+- **No audio level in the clear** (piece G0 of GROUP-CALLS-PLAN): `call.js` removes the `ssrc-audio-level` and
+  `csrc-audio-level` `a=extmap` lines from every local and remote SDP; `rtc.clean_signal` removes them before the
+  helper reads the other side's SDP; the helper never offers them and now counts received packets with any RTP header
+  extension (`rtp_ext` in its stats). Tests: `run.js` (Chromium offers it by itself — the control — and no SDP of
+  either page has it), `mylink.js` (the page's SDPs; OSYR received `rtp_ext` 0), `call_rtc_cases.py` part 7 (no
+  extension in the helper's offer, nor in its answer to an offer that has both; rtc.py strips them) and part 4
+  (`rtp_ext` 0 both ways).
+- **Invitation mail** (owner's request): plain text in the person's language; subject "<sender> invites you to a
+  private call" (the mail account's name, else its address); who sends it and that it comes from their own mail;
+  opens in the browser, nothing to install, no sign-up; never asks for data, passwords or payments; "valid N hours,
+  single use"; the 4-picture check in one line; "ignore it if you did not expect it"; the link alone on its line.
+  The personal link goes to the clipboard with a share text built the same way. The link itself stays
+  `https://call.ccmai.org/#v1.<43 characters>`: 43 base64url characters are already the shortest URL-safe writing of
+  the 256-bit secret (base32 would take 52, words more), and a shorter secret would change the protocol and its
+  vectors; the host is at the start, as asked. Tests: `callprivate_cases.py` `mail_text_cases` (7 languages).
+- Headless Chromium on the VPS: a `DISPLAY` left by an X-forwarded SSH session that is gone stalls Chromium's frames
+  (clicks never land): run the page tests with `env -u DISPLAY`.
 
 ## 8. First milestone (one day)
 

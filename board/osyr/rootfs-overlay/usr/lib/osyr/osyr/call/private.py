@@ -57,10 +57,10 @@ WORDS = {
            "mylink_in_clip": "Tu enlace de llamada está en el portapapeles (y en la pantalla, con su código QR). Quien lo tenga puede llamarte desde un navegador.",
            "q_mail": "¿Enviar por correo un enlace de llamada privada a {who} ({addr})? Solo ella o él lo abre; la llamada va cifrada.",
            "q_ring": "¿Hacer sonar la llamada privada en el OSYR de {who}?",
-           "subject": "Te invito a una llamada privada",
-           "body": "Hola,\n\nTe invito a una llamada de voz privada, cifrada de extremo a extremo. Abre este enlace en tu navegador "
-                   "(móvil u ordenador), pulsa «Empezar» y habla:\n\n{link}\n\nEl enlace sirve para una sola persona. En las dos "
-                   "pantallas aparecerán 4 dibujos: dilos en voz alta; si no coinciden, cuelga.\n",
+           "subject": "{who} te invita a una llamada privada",
+           "body": "{who} te invita a una llamada de voz privada. Este correo lo ha enviado {who} desde su propia cuenta de correo.\n\nSe abre en el navegador del móvil o del ordenador: no hay que instalar nada ni registrarse. Abre el enlace, pulsa «Empezar» y habla.\n\n{link}\n\nVálido {dur}, un solo uso.\nAl conectar, las dos pantallas muestran 4 dibujos: decidlos en voz alta; si no coinciden, cuelga.\nNunca te pediremos datos, contraseñas ni pagos.\nSi no esperabas esta llamada, ignora este correo.\n",
+           "share": "Mi enlace de llamada privada (de {who}). Se abre en el navegador: no hay que instalar nada ni registrarse; pulsa «Llamar».\n\n{link}\n\nSirve hasta que lo cambie. Al conectar, las dos pantallas muestran 4 dibujos: decidlos en voz alta; si no coinciden, cuelga.\nNunca te pediremos datos, contraseñas ni pagos.\n",
+           "dur_h1": "1 hora", "dur_hn": "{n} horas", "dur_mn": "{n} minutos",
            "n_wait": "Llamada privada: esperando a que abran el enlace", "n_code": "Llamada privada · código de comprobación",
            "n_code_body": "Decid estos 4 dibujos en voz alta: {code}. Si no coinciden, cuelga.",
            "n_in": "Llamada privada de {who}", "n_in_keys": "Super+Alt+A contesta · Super+Alt+H rechaza",
@@ -86,10 +86,10 @@ WORDS = {
            "mylink_in_clip": "Your call link is in the clipboard (and on the screen, with its QR code). Whoever has it can call you from a browser.",
            "q_mail": "Send a private call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted.",
            "q_ring": "Ring {who}'s OSYR with a private call?",
-           "subject": "An invitation to a private call",
-           "body": "Hi,\n\nI would like to talk with you in a private voice call, end-to-end encrypted. Open this link in your browser "
-                   "(phone or computer), press \"Start\" and talk:\n\n{link}\n\nThe link works for one person only. Both screens "
-                   "show 4 pictures: say them out loud to each other; if they differ, hang up.\n",
+           "subject": "{who} invites you to a private call",
+           "body": "{who} invites you to a private voice call. {who} sent this mail from their own mail account.\n\nIt opens in the browser of your phone or computer: nothing to install, no sign-up. Open the link, press \"Start\" and talk.\n\n{link}\n\nValid for {dur}, single use.\nOnce connected, both screens show 4 pictures: say them out loud; if they differ, hang up.\nWe will never ask you for personal data, passwords or payments.\nIf you were not expecting this call, ignore this mail.\n",
+           "share": "My private call link (from {who}). It opens in the browser: nothing to install, no sign-up; press \"Call\".\n\n{link}\n\nIt works until I change it. Once connected, both screens show 4 pictures: say them out loud; if they differ, hang up.\nWe will never ask you for personal data, passwords or payments.\n",
+           "dur_h1": "1 hour", "dur_hn": "{n} hours", "dur_mn": "{n} minutes",
            "n_wait": "Private call: waiting for the link to be opened", "n_code": "Private call · check code",
            "n_code_body": "Say these 4 pictures to each other: {code}. If they differ, hang up.",
            "n_in": "Private call from {who}", "n_in_keys": "Super+Alt+A answers · Super+Alt+H refuses",
@@ -115,10 +115,10 @@ WORDS = {
            "mylink_in_clip": "Ton lien d'appel est dans le presse-papiers (et à l'écran, avec son code QR). Qui l'a peut t'appeler depuis un navigateur.",
            "q_mail": "Envoyer par courrier un lien d'appel privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout.",
            "q_ring": "Faire sonner l'appel privé sur l'OSYR de {who} ?",
-           "subject": "Invitation à un appel privé",
-           "body": "Bonjour,\n\nJe voudrais te parler dans un appel vocal privé, chiffré de bout en bout. Ouvre ce lien dans ton navigateur "
-                   "(téléphone ou ordinateur), appuie sur « Démarrer » et parle :\n\n{link}\n\nLe lien ne sert qu'à une personne. Les deux "
-                   "écrans montrent 4 images : dites-les à voix haute ; si elles diffèrent, raccroche.\n",
+           "subject": "{who} t'invite à un appel privé",
+           "body": "{who} t'invite à un appel vocal privé. Ce courrier a été envoyé par {who} depuis son propre compte de courrier.\n\nIl s'ouvre dans le navigateur du téléphone ou de l'ordinateur : rien à installer, aucune inscription. Ouvre le lien, appuie sur « Démarrer » et parle.\n\n{link}\n\nValable {dur}, une seule utilisation.\nUne fois connectés, les deux écrans montrent 4 images : dites-les à voix haute ; si elles diffèrent, raccroche.\nNous ne te demanderons jamais de données personnelles, de mots de passe ni de paiements.\nSi tu n'attendais pas cet appel, ignore ce courrier.\n",
+           "share": "Mon lien d'appel privé (de {who}). Il s'ouvre dans le navigateur : rien à installer, aucune inscription ; appuie sur « Appeler ».\n\n{link}\n\nIl marche jusqu'à ce que je le change. Une fois connectés, les deux écrans montrent 4 images : dites-les à voix haute ; si elles diffèrent, raccroche.\nNous ne te demanderons jamais de données personnelles, de mots de passe ni de paiements.\n",
+           "dur_h1": "1 heure", "dur_hn": "{n} heures", "dur_mn": "{n} minutes",
            "n_wait": "Appel privé : en attente que le lien soit ouvert", "n_code": "Appel privé · code de vérification",
            "n_code_body": "Dites-vous ces 4 images : {code}. Si elles diffèrent, raccrochez.",
            "n_in": "Appel privé de {who}", "n_in_keys": "Super+Alt+A répond · Super+Alt+H refuse",
@@ -144,10 +144,10 @@ WORDS = {
            "mylink_in_clip": "El teu enllaç de trucada és al porta-retalls (i a la pantalla, amb el codi QR). Qui el tingui et pot trucar des d'un navegador.",
            "q_mail": "Enviar per correu un enllaç de trucada privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada.",
            "q_ring": "Fer sonar la trucada privada a l'OSYR de {who}?",
-           "subject": "Et convido a una trucada privada",
-           "body": "Hola,\n\nEt convido a una trucada de veu privada, xifrada d'extrem a extrem. Obre aquest enllaç al navegador "
-                   "(mòbil o ordinador), prem «Comença» i parla:\n\n{link}\n\nL'enllaç serveix per a una sola persona. A les dues "
-                   "pantalles apareixeran 4 dibuixos: digueu-los en veu alta; si no coincideixen, penja.\n",
+           "subject": "{who} et convida a una trucada privada",
+           "body": "{who} et convida a una trucada de veu privada. Aquest correu l'ha enviat {who} des del seu propi compte de correu.\n\nS'obre al navegador del mòbil o de l'ordinador: no cal instal·lar res ni registrar-se. Obre l'enllaç, prem «Comença» i parla.\n\n{link}\n\nVàlid {dur}, un sol ús.\nEn connectar, les dues pantalles mostren 4 dibuixos: digueu-los en veu alta; si no coincideixen, penja.\nMai et demanarem dades, contrasenyes ni pagaments.\nSi no esperaves aquesta trucada, ignora aquest correu.\n",
+           "share": "El meu enllaç de trucada privada (de {who}). S'obre al navegador: no cal instal·lar res ni registrar-se; prem «Trucar».\n\n{link}\n\nFunciona fins que el canviï. En connectar, les dues pantalles mostren 4 dibuixos: digueu-los en veu alta; si no coincideixen, penja.\nMai et demanarem dades, contrasenyes ni pagaments.\n",
+           "dur_h1": "1 hora", "dur_hn": "{n} hores", "dur_mn": "{n} minuts",
            "n_wait": "Trucada privada: esperant que s'obri l'enllaç", "n_code": "Trucada privada · codi de comprovació",
            "n_code_body": "Digueu-vos aquests 4 dibuixos: {code}. Si no coincideixen, penjeu.",
            "n_in": "Trucada privada de {who}", "n_in_keys": "Super+Alt+A contesta · Super+Alt+H rebutja",
@@ -173,10 +173,10 @@ WORDS = {
            "mylink_in_clip": "Dein Anruf-Link liegt in der Zwischenablage (und auf dem Bildschirm, mit QR-Code). Wer ihn hat, kann dich aus einem Browser anrufen.",
            "q_mail": "Einen Link zu einem privaten Anruf per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt.",
            "q_ring": "Den privaten Anruf auf dem OSYR von {who} klingeln lassen?",
-           "subject": "Einladung zu einem privaten Anruf",
-           "body": "Hallo,\n\nich möchte mit dir in einem privaten, Ende-zu-Ende-verschlüsselten Sprachanruf sprechen. Öffne diesen Link in deinem Browser "
-                   "(Handy oder Computer), tippe auf „Start“ und sprich:\n\n{link}\n\nDer Link gilt nur für eine Person. Beide "
-                   "Bildschirme zeigen 4 Bilder: Sagt sie euch laut; wenn sie sich unterscheiden, leg auf.\n",
+           "subject": "{who} lädt dich zu einem privaten Anruf ein",
+           "body": "{who} lädt dich zu einem privaten Sprachanruf ein. {who} hat diese Mail vom eigenen Mailkonto gesendet.\n\nEr öffnet sich im Browser von Handy oder Computer: nichts zu installieren, keine Anmeldung. Öffne den Link, tippe auf „Start“ und sprich.\n\n{link}\n\nGültig {dur}, nur einmal nutzbar.\nNach dem Verbinden zeigen beide Bildschirme 4 Bilder: sagt sie euch laut; wenn sie sich unterscheiden, leg auf.\nWir fragen dich nie nach persönlichen Daten, Passwörtern oder Zahlungen.\nWenn du diesen Anruf nicht erwartet hast, ignoriere diese Mail.\n",
+           "share": "Mein Link für private Anrufe (von {who}). Er öffnet sich im Browser: nichts zu installieren, keine Anmeldung; tippe auf „Anrufen“.\n\n{link}\n\nEr gilt, bis ich ihn ändere. Nach dem Verbinden zeigen beide Bildschirme 4 Bilder: sagt sie euch laut; wenn sie sich unterscheiden, leg auf.\nWir fragen dich nie nach persönlichen Daten, Passwörtern oder Zahlungen.\n",
+           "dur_h1": "1 Stunde", "dur_hn": "{n} Stunden", "dur_mn": "{n} Minuten",
            "n_wait": "Privater Anruf: warte, bis der Link geöffnet wird", "n_code": "Privater Anruf · Prüfcode",
            "n_code_body": "Sagt euch diese 4 Bilder: {code}. Wenn sie sich unterscheiden, legt auf.",
            "n_in": "Privater Anruf von {who}", "n_in_keys": "Super+Alt+A nimmt ab · Super+Alt+H lehnt ab",
@@ -202,10 +202,10 @@ WORDS = {
            "mylink_in_clip": "Il tuo link di chiamata è negli appunti (e sullo schermo, con il codice QR). Chi lo ha può chiamarti da un browser.",
            "q_mail": "Inviare per posta un link di chiamata privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end.",
            "q_ring": "Far squillare la chiamata privata sull'OSYR di {who}?",
-           "subject": "Invito a una chiamata privata",
-           "body": "Ciao,\n\nvorrei parlare con te in una chiamata vocale privata, cifrata end-to-end. Apri questo link nel browser "
-                   "(telefono o computer), premi «Inizia» e parla:\n\n{link}\n\nIl link vale per una sola persona. Su entrambi gli "
-                   "schermi compaiono 4 immagini: ditele ad alta voce; se sono diverse, riaggancia.\n",
+           "subject": "{who} ti invita a una chiamata privata",
+           "body": "{who} ti invita a una chiamata vocale privata. Questa mail l'ha inviata {who} dal proprio account di posta.\n\nSi apre nel browser del telefono o del computer: niente da installare, nessuna registrazione. Apri il link, premi «Inizia» e parla.\n\n{link}\n\nValido {dur}, un solo uso.\nUna volta collegati, i due schermi mostrano 4 immagini: ditele ad alta voce; se sono diverse, riaggancia.\nNon ti chiederemo mai dati personali, password o pagamenti.\nSe non aspettavi questa chiamata, ignora questa mail.\n",
+           "share": "Il mio link di chiamata privata (di {who}). Si apre nel browser: niente da installare, nessuna registrazione; premi «Chiama».\n\n{link}\n\nVale finché non lo cambio. Una volta collegati, i due schermi mostrano 4 immagini: ditele ad alta voce; se sono diverse, riaggancia.\nNon ti chiederemo mai dati personali, password o pagamenti.\n",
+           "dur_h1": "1 ora", "dur_hn": "{n} ore", "dur_mn": "{n} minuti",
            "n_wait": "Chiamata privata: in attesa che il link sia aperto", "n_code": "Chiamata privata · codice di verifica",
            "n_code_body": "Ditevi queste 4 immagini: {code}. Se sono diverse, riagganciate.",
            "n_in": "Chiamata privata da {who}", "n_in_keys": "Super+Alt+A risponde · Super+Alt+H rifiuta",
@@ -231,10 +231,10 @@ WORDS = {
            "mylink_in_clip": "A tua ligação de chamada está na área de transferência (e no ecrã, com o código QR). Quem a tiver pode ligar-te a partir de um navegador.",
            "q_mail": "Enviar por correio uma ligação de chamada privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta.",
            "q_ring": "Fazer tocar a chamada privada no OSYR de {who}?",
-           "subject": "Convite para uma chamada privada",
-           "body": "Olá,\n\nqueria falar contigo numa chamada de voz privada, cifrada de ponta a ponta. Abre esta ligação no navegador "
-                   "(telemóvel ou computador), carrega em «Começar» e fala:\n\n{link}\n\nA ligação serve só para uma pessoa. Nos dois "
-                   "ecrãs aparecem 4 desenhos: dizei-os em voz alta; se forem diferentes, desliga.\n",
+           "subject": "{who} convida-te para uma chamada privada",
+           "body": "{who} convida-te para uma chamada de voz privada. Este correio foi enviado por {who} a partir da sua própria conta de correio.\n\nAbre no navegador do telemóvel ou do computador: nada para instalar, sem registo. Abre a ligação, carrega em «Começar» e fala.\n\n{link}\n\nVálido {dur}, uma só utilização.\nAo ligar, os dois ecrãs mostram 4 desenhos: dizei-os em voz alta; se forem diferentes, desliga.\nNunca te pediremos dados, palavras-passe nem pagamentos.\nSe não esperavas esta chamada, ignora este correio.\n",
+           "share": "A minha ligação de chamada privada (de {who}). Abre no navegador: nada para instalar, sem registo; carrega em «Ligar».\n\n{link}\n\nFunciona até eu a mudar. Ao ligar, os dois ecrãs mostram 4 desenhos: dizei-os em voz alta; se forem diferentes, desliga.\nNunca te pediremos dados, palavras-passe nem pagamentos.\n",
+           "dur_h1": "1 hora", "dur_hn": "{n} horas", "dur_mn": "{n} minutos",
            "n_wait": "Chamada privada: à espera de que a ligação seja aberta", "n_code": "Chamada privada · código de verificação",
            "n_code_body": "Dizei estes 4 desenhos: {code}. Se forem diferentes, desligai.",
            "n_in": "Chamada privada de {who}", "n_in_keys": "Super+Alt+A atende · Super+Alt+H recusa",
@@ -321,6 +321,47 @@ def say(text, language=None):
         voice.speak(text, language or lang())
     except Exception:  # noqa: BLE001 (no voice is no reason to end a call)
         trace.record("call private", "say", "VOICE_FAILED")
+
+
+def sender_name():
+    """How the person's invitations say who sends them: the name of their mail account, else its address ("" with no
+    account). Read from Mail's own account file (MAIL_ACCOUNT, else ~/.config/osyr/mail/account.json); nothing else
+    of it is read or kept."""
+    path = os.environ.get("MAIL_ACCOUNT") or os.path.join(os.path.expanduser("~"), ".config", "osyr", "mail", "account.json")
+    try:
+        with open(path) as f:
+            acc = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(acc, dict):
+        return ""
+    name = " ".join(str(acc.get("name") or "").split())[:60]
+    addr = str(acc.get("address") or "").strip()[:120]
+    return name or addr
+
+
+def duration(seconds):
+    """"1 hour", "2 hours", "30 minutes" in the person's language (how long an invitation link is valid)."""
+    seconds = int(seconds)
+    if seconds % 3600 == 0 and seconds >= 3600:
+        return words("dur_h1") if seconds == 3600 else words("dur_hn", n=seconds // 3600)
+    return words("dur_mn", n=max(1, round(seconds / 60)))
+
+
+def invitation(link, ttl, who=None):
+    """(subject, body) of the mail with a one-person link: plain text, who sends it first, what happens, validity, the
+    check code in one line, never asks for data, "ignore it if you did not expect it", the link on its own line."""
+    who = who if who is not None else sender_name()
+    who = who or "OSYR"
+    return words("subject", who=who), words("body", who=who, link=link, dur=duration(ttl))
+
+
+def share_text(link, who=""):
+    """The text that goes with the personal call link (plan 5.7), the link on its own line."""
+    text = words("share", who=who or "x", link=link)
+    if not who:
+        text = re.sub(r" \([^()\n]*\bx\)", "", text, count=1)
+    return text
 
 
 def page_url(server):
@@ -787,7 +828,7 @@ class Session:
         elif kind == "guard":
             self.trace("guard", "OK")
         elif kind == "stats" and isinstance(data, dict):
-            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped")}
+            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped", "rtp_ext")}
 
     def tell_code(self):
         """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""

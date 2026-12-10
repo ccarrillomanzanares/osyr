@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -119,17 +120,54 @@ def words_cases():
         os.environ["LANG"] = code + "_XX.UTF-8"
         try:
             q = pv.words("q_mail", who="Ana", addr="a@b.c")
-            body = pv.words("body", link="https://x/#v1.y")
+            body = pv.words("body", link="https://x/#v1.y", who="Bea", dur=pv.duration(3600))
             n = pv.words("n_code_body", code="X")
             check(f"words-{code}-format", "Ana" in q and "https://x/#v1.y" in body and "X" in n and "{" not in q + body + n, q)
             names = [n for _, n in pv.emoji_names([0, 1, 2, 3], code)]
             check(f"emoji-names-{code}", len(set(names)) == 4 and all(names), str(names))
         finally:
             os.environ["LANG"] = "en_US.UTF-8"
+    mail_text_cases()
     check("emoji-names-translated", pv.emoji_names([0], "es")[0][1] != pv.emoji_names([0], "en")[0][1])
     check("page-url", pv.page_url("https://call.ccmai.org/api/v1") == "https://call.ccmai.org/", pv.page_url("https://call.ccmai.org/api/v1"))
     check("default-server", pv.DEFAULT_SERVER == "https://call.ccmai.org/api/v1")
     check("pow", pv.solve_pow("ab" * 16, 8, "c.d.e") and pv.solve_pow("cd" * 16, 12))
+
+
+def mail_text_cases():
+    """The invitation must not look like phishing (owner's request, 10 Dec 2026): plain text, who sends it and from
+    their own mail, what happens, never asks for data, validity, the check code in one line, ignore if unexpected, the
+    link alone on its line and starting with the call host; the same rules for the personal link's text."""
+    acc = os.path.join(HOME, "mail-account.json")
+    with open(acc, "w") as f:
+        json.dump({"address": "bea@example.org", "name": "Bea Soler", "password": "not-read"}, f)
+    os.environ["MAIL_ACCOUNT"] = acc
+    link = "https://call.ccmai.org/#v1." + cc.b64url(os.urandom(32))
+    want = {"es": ("Bea Soler te invita", "propia cuenta de correo", "instalar nada ni registrarse", "Nunca te pediremos datos, contraseñas ni pagos",
+                   "Válido 1 hora, un solo uso", "4 dibujos", "Si no esperabas esta llamada, ignora este correo"),
+            "en": ("Bea Soler invites you", "own mail account", "nothing to install, no sign-up", "never ask you for personal data, passwords or payments",
+                   "Valid for 1 hour, single use", "4 pictures", "If you were not expecting this call, ignore this mail")}
+    try:
+        for code in pv.WORDS:
+            os.environ["LANG"] = code + "_XX.UTF-8"
+            subject, body = pv.invitation(link, 3600)
+            check(f"mail-{code}-subject-names-sender", subject.startswith("Bea Soler ") and "{" not in subject, subject)
+            check(f"mail-{code}-plain-text", not re.search(r"<[a-zA-Z/!]", body) and "{" not in body and "http" not in body.replace(link, ""), body)
+            lines = body.splitlines()
+            check(f"mail-{code}-link-alone", link in lines and lines.index(link) > 0, body)
+            check(f"mail-{code}-says-who-validity-warning", body.count("Bea Soler") >= 2 and pv.duration(3600) in body and len(lines) >= 8, body)
+            for frag in want.get(code, ()):
+                check(f"mail-{code}-has: {frag[:30]}", frag in subject + body, body)
+            share = pv.share_text("https://call.ccmai.org/#r1." + "A" * 43, "Bea Soler")
+            check(f"share-{code}", "Bea Soler" in share and "\nhttps://call.ccmai.org/#r1." + "A" * 43 + "\n" in share and "{" not in share, share)
+            check(f"share-{code}-no-name", "x)" not in pv.share_text("https://call.ccmai.org/#r1.B", "") and "(" not in pv.share_text("https://call.ccmai.org/#r1.B", "").split("\n")[0], pv.share_text("https://call.ccmai.org/#r1.B", ""))
+        os.environ["LANG"] = "es_ES.UTF-8"
+        check("mail-duration-minutes", pv.duration(1800) == "30 minutos" and pv.duration(7200) == "2 horas", pv.duration(1800))
+        check("mail-link-starts-with-host", link.startswith("https://call.ccmai.org/#"))
+        check("mail-sender-address-when-no-name", (json.dump({"address": "bea@example.org"}, open(acc, "w")), pv.sender_name())[1] == "bea@example.org")
+    finally:
+        os.environ["LANG"] = "en_US.UTF-8"
+        os.environ.pop("MAIL_ACCOUNT", None)
 
 
 def ring_cases():
@@ -471,7 +509,8 @@ def _mylink_cases(srv2, url2):
     res = pc.mylink_cmd(ns(["mylink"]), server=srv2, put=lambda text, what: (shown.append(text), ["clipboard"])[1],
                         qr=lambda text: shown.append("qr:" + text) or True)
     ml = pv.mylink_load()
-    check("mylink-show-ok", res.ok and ml is not None and shown and shown[0].startswith(pv.page_url(url2) + "#r1."), f"{res.code} {shown}")
+    check("mylink-show-ok", res.ok and ml is not None and shown and (pv.page_url(url2) + "#r1.") in shown[0], f"{res.code} {shown}")
+    check("mylink-share-text", shown and pv.page_url(url2) + "#r1." + ml["secret"] in shown[0].splitlines() and "Marcos" not in shown[0], shown[:1])
     out = json.dumps(res.data) + (res.text or "") + (res.hint or "")
     check("mylink-result-has-no-link", ml and ml["secret"] not in out and ml["lid"] not in out and "#r1." not in out, out)
     check("mylink-qr-shown", any(x.startswith("qr:") for x in shown) and "qr" in res.data.get("shown", []), str(res.data))
@@ -565,6 +604,15 @@ def _mylink_cases(srv2, url2):
     check("mylink-traced", "OLD_LINK" in tl and "OUT_OF_HOURS" in tl, tl[-300:])
     check("mylink-trace-has-no-link", all(x not in tl for x in (ml["lid"], ml2["lid"], ml["secret"], ml2["secret"])))
     check("mylink-action", ccli.action_of(["mylink", "new"])[0] == "mylink")
+    chat_src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/bin/osyr-chat")).read()
+    nq = chat_src.split("CALL_NO_QUESTION = (", 1)[1].split(")", 1)[0]
+    check("mylink-takes-the-chat-question", '"mylink"' not in nq and '"card"' not in nq, nq)
+    sys.path.insert(0, os.path.join(ROOT, "bench"))
+    import families
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("call-mylink")}
+    langs = ("es", "en", "fr", "ca", "de", "it", "pt")
+    check("mylink-bench-families", sorted(fams) == sorted([f"call-mylink-{x}" for x in langs] + [f"call-mylink-new-{x}" for x in langs])
+          and all(fams[f"call-mylink{n}-{x}"]["measure_only"] == (x not in ("es", "en")) for n in ("", "-new") for x in langs), sorted(fams))
 
 
 def two_cards():

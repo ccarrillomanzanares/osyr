@@ -85,13 +85,15 @@ def start_session(side, secret, cap, name, server_url, peer_card=""):
     return p
 
 
-def send_link_mail(addr, name, link, mail=None):
+def send_link_mail(addr, name, link, mail=None, ttl=None):
     """The mail with the link, sent by this command through Mail (osyr mail send): Mail's limits and rules apply;
     the person's yes to this recipient was this command's question, so Mail may take that address.
-    -> (ok, code). The text, the address and Mail's own answer stay here."""
+    Plain text (pv.invitation: who sends it, validity, never asks for data). -> (ok, code). The text, the address
+    and Mail's own answer stay here."""
     if mail is None:
         mail = _mail_run
-    return mail(addr, pv.words("subject"), pv.words("body", link=link))
+    subject, body = pv.invitation(link, ttl or min(pv.settings()["ttl"], pv.DEFAULT_TTL))
+    return mail(addr, subject, body)
 
 
 def _mail_run(addr, subject, body):
@@ -366,7 +368,7 @@ def mylink_cmd(args, server=None, put=None, qr=None):
     if sub in ("name", "hours"):
         return Result(True, "OK", data, listen, text="Call link updated (the link itself is the same).")
     link = pv.mylink_string(srv.url, pv.cc.from_b64url(ml["secret"], 32))
-    where = (put or show_secret)(link, "Your call link")
+    where = (put or show_secret)(pv.share_text(link, ml.get("name") or pv.sender_name()), "Your call link, with a text to send")
     if (qr or show_link_qr)(link):
         where.append("qr")
     if not where:

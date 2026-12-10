@@ -42,7 +42,16 @@
     "language": "Idioma",
     "details": "Detalles técnicos",
     "frames": "Fotogramas de voz: enviados {sent}, abiertos {opened}, descartados {dropped}",
-    "footer": "Nada se instala. Esta página no guarda nada en tu dispositivo."
+    "footer": "Nada se instala. Esta página no guarda nada en tu dispositivo.",
+    "call_who": "Llamar a {name}",
+    "call_plain": "Llamar",
+    "call_btn": "Llamar",
+    "mylink_intro": "Una llamada de voz privada, cifrada de extremo a extremo. No hay que instalar nada ni registrarse. Al pulsar «Llamar», suena en el ordenador de esa persona; tu nombre no se envía.",
+    "mylink_hours": "Atiende estas llamadas de {from} a {to} (su hora).",
+    "ringing": "Sonando… (hasta 60 segundos)",
+    "declined": "La persona no ha atendido la llamada.",
+    "no_answer": "No ha contestado. Prueba más tarde.",
+    "mylink_gone": "Este enlace de llamada ya no funciona. Pide uno nuevo a esa persona."
    }
   },
   "en": {
@@ -77,7 +86,16 @@
     "language": "Language",
     "details": "Technical details",
     "frames": "Voice frames: sent {sent}, opened {opened}, dropped {dropped}",
-    "footer": "Nothing is installed. This page stores nothing on your device."
+    "footer": "Nothing is installed. This page stores nothing on your device.",
+    "call_who": "Call {name}",
+    "call_plain": "Call",
+    "call_btn": "Call",
+    "mylink_intro": "A private voice call, encrypted end to end. Nothing to install, no account. When you press \"Call\", it rings on that person's computer; your name is not sent.",
+    "mylink_hours": "Takes these calls from {from} to {to} (their time).",
+    "ringing": "Ringing… (up to 60 seconds)",
+    "declined": "The person did not take the call.",
+    "no_answer": "No answer. Try again later.",
+    "mylink_gone": "This call link no longer works. Ask the person for a new one."
    }
   },
   "fr": {
@@ -112,7 +130,16 @@
     "language": "Langue",
     "details": "Détails techniques",
     "frames": "Trames de voix : envoyées {sent}, ouvertes {opened}, rejetées {dropped}",
-    "footer": "Rien n'est installé. Cette page ne stocke rien sur votre appareil."
+    "footer": "Rien n'est installé. Cette page ne stocke rien sur votre appareil.",
+    "call_who": "Appeler {name}",
+    "call_plain": "Appeler",
+    "call_btn": "Appeler",
+    "mylink_intro": "Un appel vocal privé, chiffré de bout en bout. Rien à installer, aucun compte. Quand tu appuies sur « Appeler », cela sonne sur l'ordinateur de cette personne ; ton nom n'est pas envoyé.",
+    "mylink_hours": "Prend ces appels de {from} à {to} (son heure).",
+    "ringing": "Ça sonne… (jusqu'à 60 secondes)",
+    "declined": "La personne n'a pas pris l'appel.",
+    "no_answer": "Pas de réponse. Réessaie plus tard.",
+    "mylink_gone": "Ce lien d'appel ne fonctionne plus. Demande-en un nouveau à cette personne."
    }
   },
   "ca": {
@@ -147,7 +174,16 @@
     "language": "Llengua",
     "details": "Detalls tècnics",
     "frames": "Fotogrames de veu: enviats {sent}, oberts {opened}, descartats {dropped}",
-    "footer": "No s'instal·la res. Aquesta pàgina no desa res al teu dispositiu."
+    "footer": "No s'instal·la res. Aquesta pàgina no desa res al teu dispositiu.",
+    "call_who": "Trucar a {name}",
+    "call_plain": "Trucar",
+    "call_btn": "Trucar",
+    "mylink_intro": "Una trucada de veu privada, xifrada d'extrem a extrem. No cal instal·lar res ni registrar-se. Quan prems «Trucar», sona a l'ordinador d'aquesta persona; el teu nom no s'envia.",
+    "mylink_hours": "Atén aquestes trucades de {from} a {to} (la seva hora).",
+    "ringing": "Sonant… (fins a 60 segons)",
+    "declined": "La persona no ha atès la trucada.",
+    "no_answer": "No ha contestat. Torna-ho a provar més tard.",
+    "mylink_gone": "Aquest enllaç de trucada ja no funciona. Demana'n un de nou a aquesta persona."
    }
   },
   "de": {
@@ -182,7 +218,16 @@
     "language": "Sprache",
     "details": "Technische Details",
     "frames": "Sprachframes: gesendet {sent}, geöffnet {opened}, verworfen {dropped}",
-    "footer": "Es wird nichts installiert. Diese Seite speichert nichts auf Ihrem Gerät."
+    "footer": "Es wird nichts installiert. Diese Seite speichert nichts auf Ihrem Gerät.",
+    "call_who": "{name} anrufen",
+    "call_plain": "Anrufen",
+    "call_btn": "Anrufen",
+    "mylink_intro": "Ein privater Sprachanruf, Ende-zu-Ende-verschlüsselt. Nichts zu installieren, kein Konto. Wenn du auf „Anrufen“ tippst, klingelt es am Computer dieser Person; dein Name wird nicht gesendet.",
+    "mylink_hours": "Nimmt diese Anrufe von {from} bis {to} an (ihre Uhrzeit).",
+    "ringing": "Es klingelt… (bis zu 60 Sekunden)",
+    "declined": "Die Person hat den Anruf nicht angenommen.",
+    "no_answer": "Keine Antwort. Versuch es später noch einmal.",
+    "mylink_gone": "Dieser Anruf-Link funktioniert nicht mehr. Bitte die Person um einen neuen."
    }
   },
   "it": {
@@ -217,7 +262,16 @@
     "language": "Lingua",
     "details": "Dettagli tecnici",
     "frames": "Frame vocali: inviati {sent}, aperti {opened}, scartati {dropped}",
-    "footer": "Non si installa nulla. Questa pagina non salva nulla sul tuo dispositivo."
+    "footer": "Non si installa nulla. Questa pagina non salva nulla sul tuo dispositivo.",
+    "call_who": "Chiama {name}",
+    "call_plain": "Chiama",
+    "call_btn": "Chiama",
+    "mylink_intro": "Una chiamata vocale privata, cifrata end-to-end. Niente da installare, nessun account. Quando premi «Chiama», squilla sul computer di questa persona; il tuo nome non viene inviato.",
+    "mylink_hours": "Risponde a queste chiamate dalle {from} alle {to} (la sua ora).",
+    "ringing": "Squilla… (fino a 60 secondi)",
+    "declined": "La persona non ha accettato la chiamata.",
+    "no_answer": "Nessuna risposta. Riprova più tardi.",
+    "mylink_gone": "Questo link di chiamata non funziona più. Chiedine uno nuovo a questa persona."
    }
   },
   "pt": {
@@ -252,7 +306,16 @@
     "language": "Idioma",
     "details": "Detalhes técnicos",
     "frames": "Tramas de voz: enviadas {sent}, abertas {opened}, descartadas {dropped}",
-    "footer": "Nada é instalado. Esta página não guarda nada no seu dispositivo."
+    "footer": "Nada é instalado. Esta página não guarda nada no seu dispositivo.",
+    "call_who": "Ligar a {name}",
+    "call_plain": "Ligar",
+    "call_btn": "Ligar",
+    "mylink_intro": "Uma chamada de voz privada, cifrada de ponta a ponta. Nada para instalar, sem conta. Quando carregas em «Ligar», toca no computador dessa pessoa; o teu nome não é enviado.",
+    "mylink_hours": "Atende estas chamadas das {from} às {to} (a hora dela).",
+    "ringing": "A tocar… (até 60 segundos)",
+    "declined": "A pessoa não atendeu a chamada.",
+    "no_answer": "Não atendeu. Tenta mais tarde.",
+    "mylink_gone": "Esta ligação de chamada já não funciona. Pede uma nova a essa pessoa."
    }
   }
  },
