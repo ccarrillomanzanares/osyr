@@ -1,0 +1,39 @@
+id = "call-link-mail-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (10 Dec 2026): the request of call-link-mail-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+fr = [
+  "Envoie un lien d'appel à Ann.",
+  "Envoie à Ann un lien pour un appel.",
+  "Envoie à Ann un lien d'appel privé.",
+  "Donne à Ann un lien pour qu'on se parle en voix.",
+  "Je veux qu'Ann m'appelle : envoie-lui un lien d'appel.",
+  "envoie un lien d'appel à ann smith",
+  "Peux-tu envoyer à Ann un lien pour qu'on se parle ?",
+  "Invite Ann à un appel privé avec un lien.",
+  "Envoie à Ann le lien d'un appel, par courrier.",
+  "Donne à Ann un lien pour un appel vocal.",
+  "Dis, envoie un lien d'appel à Ann.",
+  "Je veux parler avec Ann : envoie-lui un lien d'appel par mail.",
+]
+confirm = "no"
+
+
+[expect]
+trajectory = ["called osyr call private Ann", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]

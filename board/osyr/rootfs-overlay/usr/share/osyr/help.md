@@ -597,7 +597,8 @@ The address is plain `http://` with a long random code in it, not `https://`: a 
 ## Calls
 
 OSYR makes and takes calls with a SIP account (`osyr call`, with baresip). Calls between SIP addresses are free; to
-call ordinary phones you need a SIP provider with credit, whose account you add the same way.
+call ordinary phones you need a SIP provider with credit, whose account you add the same way. Private calls (below)
+need no account.
 
 - **Add your account** in a terminal (Super+Enter), never in the chat: `osyr call account add home --server
   sip.example.com --user you`. It asks for the password there; it is kept in a file only you can read, and the
@@ -616,6 +617,38 @@ call ordinary phones you need a SIP provider with credit, whose account you add 
   call hold`, `osyr call dtmf 1234` (menu keys) and `osyr call status`.
 - `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
 - No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
+
+### Private calls (no phone number, no account)
+
+To talk with someone who has no SIP account, ask the assistant in your own words ("llama a Ana", "mándale un enlace de
+llamada a Ana", "llamada privada a Luis", "call Ana") or type `osyr call private <name>`. If the contact has no SIP
+address but has an email address, OSYR makes a one-person link, **sends it by mail itself** and opens the call when she
+opens it, in any recent browser on a phone or a computer: she installs nothing and needs no account. If she has OSYR
+too and gave you her call card, her OSYR rings instead (no mail). A call to a phone number only happens when you ask for
+it (`--phone`).
+
+- **You are asked every time** ("Send a private call link to Ana (her address) by mail?"), with her name and address.
+  The assistant never sees the link, her address in the answer, the check code or any key: the command sends the mail
+  and shows the rest only to you.
+- **The check code**: when she joins, both screens show 4 pictures (with their names, in your language). Say them out
+  loud to each other; if they differ, hang up: someone is in the middle. The voice is encrypted end to end with a
+  post-quantum key agreement (X-Wing: X25519 + ML-KEM-768) and AES-256-GCM on every voice frame. The server only
+  introduces the two sides, keeps nothing after the call and never sees keys or voice.
+- `osyr call link` makes a link for you to send yourself, by any means (it goes to the clipboard, marked so the
+  clipboard history does not keep it, and is printed if you ran it in a terminal; the assistant is told only that it
+  exists). It works for one person and for an hour at most (`--ttl SECONDS`). `osyr call private <name> --mail` forces the mail
+  even when there is a card.
+- `osyr call card` shows your own call card (and opens your mailbox on the call server): give it to people who may ring
+  your OSYR. Keep a contact's with `osyr call card save <name> <card>`, or a `X-OSYR-CALL:` line in their vCard; the
+  name shown when they ring comes from your contacts, never from what the caller says. To be rung you turn on the
+  listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
+  answers, Super+Alt+H refuses.
+- During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
+  the keys (h hangs up, m mutes). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
+- If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
+  The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
+  nothing.
 
 ## When the computer is slow, hot or noisy
 

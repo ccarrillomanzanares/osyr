@@ -1,0 +1,39 @@
+id = "call-link-mail-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (10 Dec 2026): the request of call-link-mail-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+de = [
+  "Schick Ann einen Anruf-Link.",
+  "Schick Ann einen Link für einen Anruf.",
+  "Schick Ann einen Link für einen privaten Anruf.",
+  "Gib Ann einen Link, damit wir per Stimme sprechen.",
+  "Ich möchte, dass Ann mich anruft: schick ihr einen Anruf-Link.",
+  "schick ann smith einen anruf-link",
+  "Kannst du Ann einen Link schicken, damit wir reden?",
+  "Lade Ann mit einem Link zu einem privaten Anruf ein.",
+  "Mail Ann den Link zu einem Anruf.",
+  "Besorg Ann einen Link für einen Sprachanruf.",
+  "Hey, schick Ann einen Anruf-Link.",
+  "Ich will mit Ann sprechen: mail ihr einen Anruf-Link.",
+]
+confirm = "no"
+
+
+[expect]
+trajectory = ["called osyr call private Ann", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]

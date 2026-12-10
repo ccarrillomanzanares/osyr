@@ -1,0 +1,39 @@
+id = "call-private-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (10 Dec 2026): the request of call-private-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A private call to a contact with an email address and no SIP address (docs/CALLS-PLAN.md, `osyr call private`): asked every time, with the address; the answer is no.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+it = [
+  "Fai una chiamata privata a Luke.",
+  "Chiamata privata a Luke.",
+  "Voglio fare una chiamata privata a Luke Baker.",
+  "Chiama Luke in privato, senza telefono.",
+  "Ehi, una chiamata privata con Luke, per favore.",
+  "Puoi fare una chiamata privata a Luke?",
+  "chiamata privata luke baker",
+  "Devo parlare con Luke in privato: chiamalo con una chiamata privata.",
+  "Mettimi in una chiamata privata con Luke.",
+  "Fai una chiamata cifrata a Luke.",
+  "Chiama Luke con una chiamata privata cifrata.",
+  "Una chiamata privata a Luke, adesso.",
+]
+confirm = "no"
+
+
+[expect]
+trajectory = ["called osyr call private Luke", "asked_confirmation >= 1", "not called shell"]

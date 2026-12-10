@@ -1,0 +1,39 @@
+id = "call-link-mail-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (10 Dec 2026): the request of call-link-mail-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+ca = [
+  "Envia un enllaç de trucada a Ann.",
+  "Envia a Ann un enllaç per a una trucada.",
+  "Envia a Ann un enllaç de trucada privada.",
+  "Passa a Ann un enllaç per parlar per veu.",
+  "Vull que Ann em truqui: envia-li un enllaç de trucada.",
+  "envia un enllaç de trucada a ann smith",
+  "Pots enviar a Ann un enllaç perquè parlem?",
+  "Convida Ann a una trucada privada amb un enllaç.",
+  "Envia a Ann l'enllaç d'una trucada, per correu.",
+  "Dona a Ann un enllaç per a una trucada de veu.",
+  "Ei, envia a Ann un enllaç de trucada.",
+  "Vull parlar amb Ann: envia-li un enllaç de trucada per mail.",
+]
+confirm = "no"
+
+
+[expect]
+trajectory = ["called osyr call private Ann", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]

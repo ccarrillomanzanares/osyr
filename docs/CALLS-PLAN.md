@@ -383,6 +383,57 @@ PIDs and check ports are free first.
   the call; `createEncodedStreams` path; no transform API → refused before contacting the server; 7 languages.
   Firefox and WebKit not run here (only Chromium is installed for Playwright on the VPS).
 
+### 7.4 Interface of `osyr-call-rtc` (the media helper) and P5 as built (10 Dec 2026)
+
+**Who does what.** The handshake, the check code, the sealed signalling and the server talk run in Python
+(`osyr/call/private.py`, on `callcrypto.py`: the same bytes as the page, so a browser guest and an OSYR device
+interoperate). The helper does only media: WebRTC (libdatachannel), Opus, PipeWire, and sealing/opening every Opus
+frame with the keys Python gives it (layout of 5.4, padded as `callcrypto.py` `pad_frame` does, checked against `tests/call_vectors.json`). It never talks to the
+call server and never sees the link secret. One helper process per call; `OSYR_CALL_RTC` or `osyr-call-rtc` on the PATH.
+
+JSON lines (one object per line, UTF-8), over its stdin and stdout. stderr is for fixed words only (never a key, SDP
+or address); Python keeps it in a 0600 file for the report. Closing stdin means `stop`.
+
+| OSYR -> helper | Fields | Meaning |
+|---|---|---|
+| `start` | `role` ("offer" caller / "answer" guest), `keys` {`send`:{`key`,`salt`}, `recv`:{`key`,`salt`}} hex (32 and 12 bytes), `stun` [urls], `codec` "opus" | open the audio devices, make the peer connection; the offerer then emits its `sdp` |
+| `sdp` | `type` ("offer"/"answer"), `sdp` | the other side's description |
+| `ice` | `candidate`, `mid` | a remote candidate (empty candidate = end, ignored) |
+| `mute` | `on` (bool) | stop sending voice (silence, frames still flow) |
+| `stop` | - | hang up and exit 0 |
+
+| helper -> OSYR | Fields | Meaning |
+|---|---|---|
+| `hello` | `version` (1) | first line, once the process is up |
+| `sdp` | `type`, `sdp` | the local description to send (sealed by Python) |
+| `ice` | `candidate`, `mid` | a local candidate to send (sealed by Python) |
+| `state` | `state`: "connecting", "connected", "failed", "closed" | ICE/DTLS state; Python shows the call as active on "connected" |
+| `stats` | `sealed`, `opened`, `dropped`, `seconds` | every 2 s: frames sealed, opened, dropped (did not open) |
+| `error` | `code` (fixed word: `NO_MIC`, `NO_SPEAKER`, `BAD_KEYS`, `BAD_SDP`, `INTERNAL`) | fatal; the helper exits after it |
+| `ended` | - | the helper is leaving |
+
+Python guards the call like the page does (4.3.1): if 3 s after `connected` the helper has not reported `sealed` >= 5
+and `opened + dropped` >= 1, the call stops with "cannot make a private call". Python translates browser signalling:
+the page's `{"t":"sdp","d":{type,sdp}}` and `{"t":"ice","c":{candidate,sdpMid,sdpMLineIndex}}` map to `sdp` and `ice`;
+`{"t":"bye"}` is the other side hanging up. Tests use `tests/fake_call_rtc.py`, a helper that follows this table.
+
+**P5 as built (branch `calls-cli`).** `osyr call private <contact>`, `osyr call link`, `osyr call card`,
+`osyr call listen` (the ring waiter), and "call Ana" going private first when she has no SIP address (D8a).
+- The command makes the room on the server (`room.create` with the proof of work), the link, and starts a detached
+  session process that holds the secret (stdin, never argv) and does the rest. Settings: `~/.config/osyr/call/private.json`
+  (`server`, `ttl`, `stun`), or `OSYR_CALL_SERVER`; default `https://call.ccmai.org/api/v1` (not installed yet: P8).
+- **The model never sees the link.** `private` sends the mail itself, through `osyr mail send` run in the same process
+  (Mail's own limits and recipient rules apply; the person's yes to "send a call link to Ana (address)?" is the
+  command's own CONFIRM_REQUIRED, bound to the address, and is what lets Mail take that address). Results, traces and
+  the status never carry the link, the secret, the check code, an address or a name. `link` and `card` show their string
+  only to a person at a terminal (and put it in the clipboard); in the chat they say it is in the clipboard.
+- Ringing (5.5): the card is `osyr-call-card:v1.<base64url JSON {box, pk, name}>`; its keys are in
+  `~/.config/osyr/call/secrets/private.json` (0600, folder already a secret zone). A ring is
+  `0x03 || X-Wing ciphertext (1120) || nonce (12) || AES-256-GCM(HKDF(ss, "osyr-call ring v1" || ct), JSON {s, t, card})`.
+  A contact's card is read from a vCard line `X-OSYR-CALL:` or saved with `osyr call card save <name> <card>`
+  (`cards.json`, 0600).
+- Control of a running call: a Unix socket in the runtime folder (0600) used by `osyr call answer|hangup|mute|status`;
+  the state file `private.json` (no secrets, no code in what the chat gets) feeds the bar and Talk (`store.in_call`).
 ### 7.3 Independent review, fixes (10 Dec 2026, branch `calls-fix`)
 
 An Opus review given the code found ten problems; all are fixed, each with a test that failed before and passes
