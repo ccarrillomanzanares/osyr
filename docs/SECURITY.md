@@ -664,8 +664,9 @@ says they hold keys or passwords in any of the seven languages (`.kdbx`, `.pem`,
 file at the start of every run, and for every result of a search: a file renamed to a secret name, moved under a
 hidden folder, deleted or in a folder no longer listed leaves the index at once and is never shown.
 
-**Reading hostile files.** Each file is read in a child process limited to 60 s of processor (pdftotext's
-included), 15 minutes of clock and 384 MB of address space; XML is streamed with expat (no tree; expat refuses
+**Reading hostile files.** PDF and zip-based documents (odt, ods, odp, docx, xlsx, pptx) are read in a child
+process limited to 60 s of processor (pdftotext's included); plain text and web pages are read in the indexer
+itself with linear code and a size cap; a file that cannot be read is marked as an error. The child gets 15 minutes of clock and 384 MB of address space; XML is streamed with expat (no tree; expat refuses
 entity bombs), HTML with `html.parser`, whitespace tidied line by line, at most 400,000 characters a file, 300
 parts and 60 MB uncompressed for a zip document (a part said to be over 20 MB is refused), at most 1.6 MB of
 pdftotext's output. A file that fails or runs out of time is marked and tried again only after 7 days, so no file

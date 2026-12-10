@@ -295,6 +295,9 @@ ZIP_BYTES = 60_000_000            # uncompressed bytes of one document in all
 PDF_PAGES = 60
 RETRY_DAYS = 7                    # a file that failed is tried again after this many days
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The kinds read in a child process: a program of its own (pdftotext) or a zip that inflates. The first index of
+# 2,000 files took 686 s with every file in a child (a Python start each) and 357 s before; text is read here
+ISOLATED = {".pdf", ".odt", ".ods", ".odp", ".docx", ".xlsx", ".pptx"}
 
 
 class Unreadable(Exception):
@@ -683,9 +686,14 @@ def read_file(path, st, kind, interrupted):
     if st.st_size > MAX_FILE_BYTES:
         return "skipped", "too_big", "", title_of(path)
     try:
-        text, title = extract_isolated(path, kind, interrupted)
+        if os.path.splitext(path)[1].lower() in ISOLATED:
+            text, title = extract_isolated(path, kind, interrupted)
+        else:   # (plain text and web pages: at most TEXT_MAX * 2 bytes, read with linear code, in milliseconds)
+            text, title = extract(path, kind)
     except Unreadable as e:
         return "error", str(e).lower(), "", title_of(path)
+    except (OSError, ValueError, LookupError) as e:   # (a text file that cannot be opened: marked like the rest)
+        return "error", type(e).__name__.lower(), "", title_of(path)
     if not text.strip():
         return "skipped", "no_text", "", title   # (a scanned PDF without its text, an empty file)
     return "ok", None, text, title
@@ -961,18 +969,19 @@ def _run(background):
             break
         try:
             digest = file_hash(path) if st.st_size <= MAX_FILE_BYTES else f"size:{st.st_size}"
-        except OSError:
-            continue
-        twin = gone.get(digest)
+        except OSError as e:   # (no permission to read it: marked, shown by osyr files index, tried again later)
+            digest, got = None, ("error", type(e).__name__.lower(), "", title_of(path))
+        twin = gone.get(digest) if digest else None
         if twin and not had:
             move_file(db, twin.pop(), path, st)
             counts["moved"] += 1
             db.commit()
             continue
-        try:
-            got = read_file(path, st, kind, lambda: bool(stop()))
-        except Interrupted:
-            break
+        if digest:
+            try:
+                got = read_file(path, st, kind, lambda: bool(stop()))
+            except Interrupted:
+                break
         status, why = store(db, path, st, digest, kind, got)
         db.commit()
         counts["changed" if had else "new"] += 1

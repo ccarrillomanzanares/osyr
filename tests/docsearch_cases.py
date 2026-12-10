@@ -497,6 +497,22 @@ def hostile_cases():
     run()
 
 
+def unreadable_text_cases():
+    """A text file that cannot be opened is marked, and the run goes on."""
+    p = os.path.join(HOME, "Documents", "cerrado.txt")
+    with open(p, "w") as f:
+        f.write("no se puede leer")
+    os.chmod(p, 0)
+    try:
+        r = run()
+        check("text-unreadable-marked", r.ok and r.data["skipped_why"].get("permissionerror") == 1 or os.geteuid() == 0,
+              r.data)
+    finally:
+        os.chmod(p, 0o644)
+        os.remove(p)
+    run()
+
+
 def privacy_cases():
     """Only folders strictly inside the home, links resolved: never the home, never above it."""
     real = os.path.realpath(HOME)
@@ -711,6 +727,7 @@ def main():
     no_embedder_cases()
     cli_cases(corpus)
     hostile_cases()
+    unreadable_text_cases()
     privacy_cases()
     stale_cases(corpus)
     move_title_cases()
