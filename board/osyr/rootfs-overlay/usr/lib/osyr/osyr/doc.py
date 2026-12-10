@@ -45,7 +45,12 @@ def score(query, title, body, extra=""):
     q = words(query)
     if not q:
         return 0
-    return 3 * len(q & words(title)) + len(q & (words(body) | words(extra)))
+    # The whole query as a phrase among the section's own search words (written for this) weighs more
+    # than the same words met in passing in a sentence of some other section ("every day at 8 ..." in the intro)
+    phrase = 0
+    if len(q) > 1 and " ".join(re.findall(r"[a-z0-9áéíóúñü+-]+", query.lower())) in " ".join(re.findall(r"[a-z0-9áéíóúñü+-]+", extra.lower())):
+        phrase = 2
+    return 3 * len(q & words(title)) + len(q & (words(body) | words(extra))) + phrase
 
 
 CHANGES = os.environ.get("OSYR_CHANGES", "/usr/share/osyr/changes.md")
