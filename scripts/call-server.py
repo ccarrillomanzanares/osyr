@@ -677,13 +677,18 @@ def upkeep_loop(app, log_every=600):
 
 
 def main(argv=None):
+    global MAX_WAITS
     p = argparse.ArgumentParser(description="OSYR private calls signalling server")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve", help="run the server on 127.0.0.1")
     s.add_argument("--port", type=int, default=8094)
     s.add_argument("--pow-bits", type=int, default=POW_BITS)
     s.add_argument("--max-ttl", type=int, default=MAX_TTL, help="at most %d" % MAX_TTL)
+    s.add_argument("--max-waits", type=int, default=MAX_WAITS,
+                   help="long polls in all; behind Apache keep it well under its MaxRequestWorkers, since each "
+                        "long poll holds one Apache worker and the rest of the site needs the others")
     args = p.parse_args(argv)
+    MAX_WAITS = max(MAX_WAITS_PER_BUCKET, min(args.max_waits, MAX_WAITS))
     app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL))
     srv = make_server(app, args.port)
     threading.Thread(target=upkeep_loop, args=(app,), daemon=True).start()

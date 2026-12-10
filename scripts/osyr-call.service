@@ -9,13 +9,14 @@ After=network.target
 [Service]
 User=osyr-call
 Group=osyr-call
-ExecStart=/usr/bin/python3 -I /opt/osyr-call/call-server.py serve --port 8094
+ExecStart=/usr/bin/python3 -I /opt/osyr-call/call-server.py serve --port 8094 --max-waits 60
 Restart=on-failure
 UMask=0077
 # The server refuses rooms and sends with 429 long before this (call-server.py: MAX_BYTES 96 MB of messages,
 # 10 000 rooms ~32 MB, 3000 long polls ~65 MB of threads; ~250 MB in all at the caps).
 MemoryMax=512M
-# One thread per request: up to MAX_WAITS (3000) long polls plus short requests.
+# --max-waits 60: each long poll also holds one Apache worker (MaxRequestWorkers 150 on ccmai.org); 60 keeps
+# the rest of the site answering when someone fills them. One thread per request: up to MAX_WAITS (3000) long polls plus short requests.
 TasksMax=3600
 LimitNOFILE=8192
 NoNewPrivileges=true
