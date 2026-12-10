@@ -62,7 +62,10 @@ and never sees a name, key or SDP; link guests' IPs are never given to anyone, m
         (that member's cap dies at once).  group.lock / group.unlock {room, cap}: no more knocks (tickets too).
   group.invite {room, cap (host), invite_hash} -> ok | limit.  Hash of a single-use ticket.
   group.send   {room, slot, cap, to (slot | "*"), seq, blob} -> ok + to (how many) | absent | gone | limit
-  group.recv   {room, slot, cap, after}    -> ok + msgs [{n, from, seq, blob}] + ended + host | gone (long poll)
+  group.recv   {room, slot, cap, after}    -> ok + msgs [{n, from, seq, blob} | {n, from, gone: true}] + ended + host | gone
+        (long poll). `from` is stamped from the sender's cap; per recipient the order is the order of arrival, and a
+        member's leave or removal is a {from: slot, gone: true} entry in that same order (before what follows it).
+  turn.cred    {room, slot, cap}           -> as for 1:1 (below), for a present member; 4 per slot.
   group.leave  {room, slot, cap}           -> ok. The host leaving hands the host rights to the lowest slot left;
         the last one out ends the group.  group.end {room, cap (host)} -> ok. Forgotten 10 s later, link spent.
 Limits: members, lobby, knocks per visitor per hour, sends per member and bytes per group (scaled with members^2),
@@ -216,11 +219,13 @@ class Group:
         self.started = False               # someone besides the host was admitted
         self.ended_at = None
         self.ver = 0                       # changes whenever the host's view (lobby, members, lock) changes
-        self.q = {}                        # slot -> [(n, from slot, seq, blob)] waiting to be read
+        self.q = {}                        # slot -> [(n, from slot, seq, blob)] waiting to be read; blob None =
+                                           # "from" left or was removed (an event in the same order as the messages)
         self.n = {}                        # slot -> messages ever queued for it
         self.sent = {}                     # slot -> sends made
         self.sent_bytes = 0
         self.waiters = {}
+        self.turn_n = {}                   # slot -> TURN credentials issued
 
 
 class GroupMixin:
@@ -247,7 +252,7 @@ class GroupMixin:
 
     def gset_queue(self, g, slot, msgs):
         old = g.q.get(slot, [])
-        self.bytes -= sum(len(m[3]) + MSG_COST for m in old) - sum(len(m[3]) + MSG_COST for m in msgs)
+        self.bytes -= sum(len(m[3] or "") + MSG_COST for m in old) - sum(len(m[3] or "") + MSG_COST for m in msgs)
         g.q[slot] = msgs
 
     def gtouch(self, g):
@@ -579,9 +584,16 @@ class GroupMixin:
         return self._host_op(who, d, fn)
 
     def _drop_member(self, g, s):
+        """Removal or leave. Every member left gets a "gone" event for slot s in its queue, after the messages
+        queued before it and before any sent after it (plan 5.3: a leave reaches each member in the same order as the
+        messages around it, e.g. before the next host's epoch). Events are never refused by the queue limits."""
         del g.members[s]
         self.gset_queue(g, s, [])
         g.q.pop(s, None)
+        for t in g.members:
+            g.n[t] += 1
+            self.bytes += MSG_COST
+            g.q[t].append((g.n[t], s, 0, None))
         self.gtouch(g)
 
     def group_lock(self, who, d, value=True):
@@ -711,7 +723,8 @@ class GroupMixin:
                 if self.member_of(who, g, d) is None:
                     return None
                 self.gset_queue(g, slot, [m for m in g.q[slot] if m[0] > after])
-                msgs = [{"n": n, "from": f, "seq": s, "blob": b} for n, f, s, b in g.q[slot]]
+                msgs = [{"n": n, "from": f, "seq": s, "blob": b} if b is not None else {"n": n, "from": f, "gone": True}
+                        for n, f, s, b in g.q[slot]]
                 return bool(msgs), {"msgs": msgs, "ended": False, "host": g.host}
             return self._gpoll(who, g, ("slot", slot), evaluate, {"msgs": [], "ended": False, "host": g.host})
 
@@ -934,6 +947,8 @@ class App(GroupMixin):
         return r, side
 
     def turn_cred(self, who, d):
+        if "slot" in d:
+            return self.group_turn_cred(who, d)
         why = self.check_room_shape(d)
         if why:
             return self.bad(why)
@@ -957,6 +972,39 @@ class App(GroupMixin):
             self.stats["turn_cred"] += 1
             return 200, {"r": "ok", "urls": self.turn_urls, "username": user,
                          "credential": base64.b64encode(mac).decode(), "ttl": ttl}
+
+    def turn_answer(self, left):
+        ttl = int(max(0, left)) + TURN_GRACE
+        user = "%d:%s" % (int(self.wall()) + ttl, secrets.token_hex(4))
+        mac = hmac.new(self.turn_secret, user.encode(), hashlib.sha1).digest()
+        self.stats["turn_cred"] += 1
+        return 200, {"r": "ok", "urls": self.turn_urls, "username": user,
+                     "credential": base64.b64encode(mac).decode(), "ttl": ttl}
+
+    def group_turn_cred(self, who, d):
+        """turn.cred {room, slot, cap} for a member of a group (the page's relay-only mode, GROUP-CALLS-PLAN G-D4).
+        TURN_PER_SIDE per slot; expiry = the group's end (at most 4 h) + TURN_GRACE."""
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        if not good_int(d.get("slot"), 0, 255):
+            return self.bad("slot")
+        if not self.turn_secret or not self.turn_urls:
+            return 200, {"r": "none"}
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(d["room"])
+            if g is None or g.ended_at is not None:
+                return 200, {"r": "gone"}
+            s = self.member_of(who, g, d)
+            if s is None:
+                return 200, {"r": "gone"}
+            if g.turn_n.get(s, 0) >= TURN_PER_SIDE:
+                self.stats["limit_turn"] += 1
+                return 429, {"r": "limit"}
+            g.turn_n[s] = g.turn_n.get(s, 0) + 1
+            return self.turn_answer(g.expires - self.clock())
 
     def check_room_shape(self, d, side=True):
         if not (isinstance(d.get("room"), str) and HEX32.fullmatch(d["room"])):

@@ -65,6 +65,11 @@ def recv(srv, room, slot, cap, after=0):
     return post(srv, {"op": "group.recv", "room": room, "slot": slot, "cap": cap, "after": after})
 
 
+def data(r):
+    """The messages of a group.recv answer without the leave/removal events."""
+    return [m for m in r.get("msgs", []) if not m.get("gone")]
+
+
 def hop(srv, op, room, cap, **kw):
     return post(srv, {"op": op, "room": room, "cap": cap, **kw})
 
@@ -186,20 +191,22 @@ def main():
     st, r = send(srv, room, 1, cap1, 3, b1, seq=7)
     check("direct send", r == {"r": "ok", "to": 1}, r)
     st, r = recv(srv, room, 3, cap3)
-    check("addressee gets it with the sender's slot", r.get("msgs") == [{"n": 1, "from": 1, "seq": 7, "blob": b1}]
+    d3 = data(r)
+    check("addressee gets it with the sender's slot", [(m["from"], m["seq"], m["blob"]) for m in d3] == [(1, 7, b1)]
           and r["ended"] is False and r["host"] == 0, r)
     st, r = recv(srv, room, 5, cap5)
-    check("another member does not", r.get("msgs") == [], r)
+    check("another member does not", data(r) == [], r)
     st, r = recv(srv, room, 1, cap1)
-    check("not even the sender", r.get("msgs") == [], r)
+    check("not even the sender", data(r) == [], r)
     st, r = recv(srv, room, 3, cap1)
     check("slot with another member's cap -> gone", r == {"r": "gone"}, r)
     st, r = send(srv, room, 1, cap1, "*", blob(10))
     check("broadcast reaches everyone else", r == {"r": "ok", "to": 3}, r)
-    st, r = recv(srv, room, 3, cap3, after=1)
-    check("after drops what was read; the broadcast is next", [(m["n"], m["from"]) for m in r["msgs"]] == [(2, 1)], r)
+    st, r = recv(srv, room, 3, cap3, after=d3[0]["n"])
+    check("after drops what was read; the broadcast is next", [(m["n"], m["from"]) for m in r["msgs"]]
+          == [(d3[0]["n"] + 1, 1)], r)
     st, r = recv(srv, room, 1, cap1)
-    check("a broadcast is not sent back", r.get("msgs") == [], r)
+    check("a broadcast is not sent back", data(r) == [], r)
     st, r = send(srv, room, 1, cap1, 1)
     check("send to self refused", st == 400, (st, r))
     st, r = send(srv, room, 1, cap1, 2)
@@ -526,6 +533,7 @@ def main():
     T[0] += 5 * 3600
     app.purge()
     check("everything is forgotten in the end", not app.groups and app.bytes == 0, (len(app.groups), app.bytes))
+    order_cases()
     print(f"{total[0]} checks")
     if bad:
         print("FAILED:")
@@ -534,6 +542,102 @@ def main():
         return 1
     print("all pass")
     return 0
+
+
+def order_cases():
+    """G1 needs (plan 5.3): `from` stamped from the sender's cap, per-recipient order, and a leave or removal
+    delivered to each member in the same order as the messages around it."""
+    app, srv = C.start()
+    room, join, st, r = new_group(srv, mx=5)
+    h = r["cap"]
+    m1 = admit_one(srv, room, join, h)
+    m2 = admit_one(srv, room, join, h)
+    m3 = admit_one(srv, room, join, h)
+    caps = {0: h, m1[0]: m1[1], m2[0]: m2[1], m3[0]: m3[1]}
+    st, r = post(srv, {"op": "group.send", "room": room, "slot": 1, "cap": h, "to": 2, "seq": 0, "blob": blob()})
+    check("order: slot 1 with the host's cap is refused (from cannot be chosen)", r == {"r": "gone"}, r)
+    app.hits.pop("wrong", None)
+    sent = []
+    for i in range(30):                          # three senders interleaved towards slot 3
+        f = (0, 1, 2)[i % 3]
+        b = blob(8 + i)
+        send(srv, room, f, caps[f], 3, b, seq=i)
+        sent.append((f, i, b))
+    st, r = recv(srv, room, 3, caps[3])
+    check("order: every message, in the order sent, from stamped", [(m["from"], m["seq"], m["blob"]) for m in r["msgs"]]
+          == sent, r)
+    check("order: n grows by one", [m["n"] for m in r["msgs"]] == list(range(1, 31)), r)
+    after = {k: 0 for k in caps}
+    for k in caps:                                 # read everything so far
+        st, r = recv(srv, room, k, caps[k])
+        if r.get("msgs"):
+            after[k] = r["msgs"][-1]["n"]
+    # host sends A to everyone, removes slot 2, then sends B (the next epoch): every member sees A, gone(2), B
+    hop_send = lambda to, b: send(srv, room, 0, h, to, b)   # noqa: E731
+    ba, bb = blob(20), blob(21)
+    for k in (1, 2, 3):
+        hop_send(k, ba)
+    st, rm = hop(srv, "group.remove", room, h, slot=2)
+    for k in (1, 3):
+        hop_send(k, bb)
+    bc = blob(22)
+    send(srv, room, 3, caps[3], 1, bc)        # a member's message after the removal too
+    for k in (1, 3):
+        st, r = recv(srv, room, k, caps[k], after=after[k])
+        seen = [("gone", m["from"]) if m.get("gone") else (m["from"], m["blob"]) for m in r["msgs"]]
+        want = [(0, ba), ("gone", 2), (0, bb)] + ([(3, bc)] if k == 1 else [])
+        check(f"removal: slot {k} sees A, gone(2), B in that order", seen == want, seen)
+        check("removal event carries no blob or seq", all(set(m) == {"n", "from", "gone"} for m in r["msgs"] if m.get("gone")), r)
+        after[k] = r["msgs"][-1]["n"]
+    st, r = recv(srv, room, 2, caps[2])
+    check("the removed slot reads nothing", r == {"r": "gone"}, r)
+    # a member leaves: the others get gone(slot) after what it sent before leaving
+    bl = blob(23)
+    send(srv, room, 3, caps[3], 1, bl)
+    hop(srv, "group.leave", room, caps[3], slot=3)
+    for k in (0, 1):
+        st, r = recv(srv, room, k, caps[k], after=after.get(k, 0) if k else 0)
+        seen = [("gone", m["from"]) if m.get("gone") else (m["from"], m["blob"]) for m in r["msgs"]]
+        check(f"leave: slot {k} sees the leaver's last message, then gone(3)", seen[-1] == ("gone", 3)
+              and (k == 0 or seen[-2] == (3, bl)), seen)
+    # the host leaves: the new host (lowest slot) gets gone(0) before anything it sends next
+    hop(srv, "group.leave", room, h, slot=0)
+    st, r = recv(srv, room, 1, caps[1], after=after[1])
+    check("host leaves: slot 1 gets gone(0) and the host rights", r["msgs"][-1] == {"n": r["msgs"][-1]["n"], "from": 0,
+          "gone": True} and r["host"] == 1, r)
+    check("gone events count in the held bytes and leave none behind",
+          app.bytes == sum(len(m[3] or "") + S.MSG_COST for g in app.groups.values() for q in g.q.values() for m in q),
+          app.bytes)
+    T = C.T
+    T[0] += 5 * 3600
+    app.purge()
+    check("order: everything forgotten", not app.groups and app.bytes == 0, app.bytes)
+    # turn.cred for a group member
+    secret = secrets.token_bytes(40)
+    appt, srvt = C.start(turn_secret=secret, turn_urls=["turn:127.0.0.1:3478?transport=udp"])
+    room, join, st, r = new_group(srvt, mx=3)
+    h = r["cap"]
+    s1, c1 = admit_one(srvt, room, join, h)
+    st, t = post(srvt, {"op": "turn.cred", "room": room, "slot": s1, "cap": c1})
+    import base64 as _b64
+    import hmac as _hmac
+    check("group turn.cred ok for a member", t.get("r") == "ok" and t["urls"] == ["turn:127.0.0.1:3478?transport=udp"]
+          and t["credential"] == _b64.b64encode(_hmac.new(secret, t["username"].encode(), "sha1").digest()).decode(), t)
+    st, t = post(srvt, {"op": "turn.cred", "room": room, "slot": s1, "cap": h})
+    check("group turn.cred with another member's cap -> gone", t == {"r": "gone"}, t)
+    appt.hits.pop("wrong", None)
+    st, k = knock(srvt, room, join)
+    st, t = post(srvt, {"op": "turn.cred", "room": room, "slot": 2, "cap": k["cap"]})
+    check("a knocker in the lobby gets no TURN", t == {"r": "gone"}, t)
+    appt.hits.pop("wrong", None)
+    got = [post(srvt, {"op": "turn.cred", "room": room, "slot": 0, "cap": h})[1].get("r") for _ in range(5)]
+    check("4 TURN credentials per slot", got == ["ok"] * 4 + ["limit"], got)
+    app0, srv0 = C.start()
+    room, join, st, r = new_group(srv0, mx=3)
+    st, t = post(srv0, {"op": "turn.cred", "room": room, "slot": 0, "cap": r["cap"]})
+    check("no TURN configured -> none", t == {"r": "none"}, t)
+    for x in (srv, srvt, srv0):
+        x.shutdown()
 
 
 if __name__ == "__main__":
