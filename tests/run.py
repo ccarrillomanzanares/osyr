@@ -1054,14 +1054,29 @@ def install():
                                     "ls /etc/crypttab 2>&1")
                 report("install-home-plain", re.search(r"^/dev/vda4 ext4$", out, re.M) is not None
                        and "ENCRYPTED=no" in out and "No such file" in out, out[-300:])
-                # Unencrypted: tty1 does not log in by itself: no flag, an agetty without --autologin
-                # (the console asks "login:"), and no session on tty1
-                out = serial_run(s, "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*tty1'; "
-                                    "echo SESSIONS=$(loginctl list-sessions --no-legend | grep -c tty1); "
-                                    "/usr/lib/osyr/osyr-getty --decide")
-                report("install-plain-asks-password-on-console", "No such file" in out
-                       and re.search(r"agetty.*tty1", out) is not None and "--autologin" not in out
-                       and "SESSIONS=0" in out and re.search(r"^password$", out, re.M) is not None, out[-300:])
+                # Unencrypted: tty1 does not log in by itself: no flag, no automatic login, no person's
+                # session on tty1; the graphical login screen asks (greetd, the screen shown, nothing failed)
+                out = serial_run(s, "for i in $(seq 180); do [ -e /run/osyr-greeter/ready ] && break; sleep 2; done; "
+                                    "ls /run/osyr/autologin-done 2>&1; ps -eo args | grep '[a]getty.*tty1'; "
+                                    "echo SESSIONS=$(loginctl list-sessions --no-legend | grep tty1 | grep -vc osyr-greeter); "
+                                    "/usr/lib/osyr/osyr-getty --decide; ls /run/osyr-greeter/ready; "
+                                    "pgrep -x greetd >/dev/null && echo GREETD-UP; cat /run/osyr/greeter-failed 2>&1", 400)
+                open(f"{RESULTS}/install-plain-login-screen.txt", "w").write(out)
+                report("install-plain-asks-password-on-screen", "No such file" in out
+                       and "--autologin" not in out and "SESSIONS=0" in out
+                       and re.search(r"^password$", out, re.M) is not None and "GREETD-UP" in out
+                       and re.search(r"^/run/osyr-greeter/ready$", out, re.M) is not None, out[-400:])
+                # The person types the password at the screen: the desktop starts as after the console's login
+                sendkeys(f"{tmp}/disk-plain-monitor.sock", "wrong-pw\n")
+                time.sleep(8)
+                sendkeys(f"{tmp}/disk-plain-monitor.sock", INSTALL_PW + "\n")
+                out = serial_run(s, "for i in $(seq 120); do pgrep -x sway >/dev/null && break; sleep 5; done; "
+                                    "pgrep -x sway >/dev/null && echo SWAY-UP; "
+                                    "loginctl list-sessions --no-legend | grep tty1; "
+                                    "journalctl -b -t osyr-greeter --no-pager | tail -5", 700)
+                open(f"{RESULTS}/install-plain-login-screen-session.txt", "w").write(out)
+                report("install-plain-screen-logs-in", "SWAY-UP" in out and "wrong password (try 1" in out
+                       and INSTALL_PW not in out.replace(f"echo {INSTALL_PW}", ""), out[-400:])
             q.kill()
             q.wait()
         if want("update-image"):

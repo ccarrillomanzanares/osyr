@@ -5,3 +5,6 @@
 # with it any osyr process could read the raw keyboard (passwords included).
 # Password "osyr" (=osyr in clear text). To be changed in the installer (milestone 4).
 osyr 1000 osyr 1000 =osyr /home/osyr /bin/bash audio,video,render,wheel,systemd-journal OSYR user
+# The graphical login screen (/usr/lib/osyr/osyr-greeter, run by greetd): no password, no home, no
+# group of anyone's, no shell. uid fixed for its slice's limits (etc/systemd/system/user-970.slice.d).
+osyr-greeter 970 osyr-greeter 970 ! - /bin/false - OSYR login screen

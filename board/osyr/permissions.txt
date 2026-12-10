@@ -13,3 +13,8 @@
 # /etc/network: Buildroot's own table makes the four folders inside it and leaves this one
 # with whatever mode it gets, which came out as 777 (seen in the published list of files).
 /etc/network	d	755	0	0	-	-	-	-	-
+#
+# The person's home: only the person (10 Dec 2026). Before, 0755: any other account of the system (the login
+# screen's osyr-greeter among them) could read what is not private inside it. etc/tmpfiles.d/osyr-greeter.conf
+# sets it again at each start, for installed /home partitions and computers updated from an older image.
+/home/osyr	d	700	1000	1000	-	-	-	-	-

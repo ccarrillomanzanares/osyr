@@ -2200,3 +2200,69 @@ From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file 
 - Tests: Falken's `tests/test_photos.py` (`PhotoQualityTest`: palette size, dither, colour error, a time bound,
   the fallback; the BMP reader; the registers' answer). `usr/lib/falken` is a `scripts/falken-sync.sh` of that branch.
 - **Version**: visible behaviour changes (how photos look), so MINOR by docs/VERSIONING.md; decided at release.
+
+## A graphical login screen (10 Dec 2026) — branch `login`
+
+The text login on tty1 is replaced, when a password is needed, by a full-screen screen in the person's look: the
+ccmai hexagon and dot in the accent colour, "CCMAI" under it, the user name, a password field (one `*` per key,
+Backspace removes one), the clock and the date in the person's language, the OSYR version (`osyr version`'s), the
+network (Wi-Fi name or "Cable") and the messages (wrong password, Caps Lock on, wait) in es, en, fr, ca, de, it, pt.
+Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.png`, `docs/look/lock-{dark,light}.png`
+(`scripts/login-preview.sh`, a container with cage, foot and grim).
+
+- **When**: the three decisions are unchanged (`osyr-getty --decide`): on the USB stick and on an encrypted install
+  (first login of the start) there is no password and no screen. Only "password" shows the screen
+  (`osyr-getty --decide-screen` says graphical or text and why).
+- **How**: greetd 0.10.3 (new package, `package/greetd`, cargo) runs the screen as `osyr-greeter` (uid 970, no
+  password, no shell, no home, no network: `user-970.slice` has `IPAddressDeny=any`) inside cage + foot; the screen is
+  terminal text plus one sixel picture (the logo, drawn with Pillow). PAM is greetd's job, with the same stack as the
+  text login (`/etc/pam.d/greetd` = `login`): same waits after a wrong password, same faillock. Earlier attempts
+  failed on the AMD A8 because the screen started before the graphics card: `osyr-getty` now waits up to 45 s for a
+  seat card, retries cage once with the software renderer, and waits up to 3 min for the screen to say it is shown.
+- **Never without a way in**: no card, greetd ending without a session, the screen not shown in time, or
+  `osyr.login=text` on the kernel line → the old agetty login on tty1, with the reason in the journal (`osyr-login`)
+  and in `/run/osyr/greeter-failed` (that start keeps the text login); agetty shows the reason above its greeting
+  (`--issue-file`, because logind can reset tty1 after a line printed before it). The recovery entry is untouched.
+- **The look without the home**: the home is now 0700, so the screen reads `/var/lib/osyr/login-look.conf`
+  (theme, accent, language, keyboard; root-owned, written atomically by `osyr-settings-root login-look` at each
+  login and after each change of theme, accent, contrast or keyboard; checked word by word when read; anything wrong
+  → the defaults). Copied by `osyr image` with the settings.
+- **Lock screen**: the lock picture uses the same layout and colours (logo, CCMAI, name, localized date and time,
+  version and network at the bottom). What differs from the login: swaylock 1.8.6 cannot move its ring, so the ring
+  (radius 44, in the accent) sits at the centre where the login has its field, and shows key presses instead of
+  `*`; the time is the time of locking, not a live clock; the network is the one at locking; the lock text is Inter,
+  the login is the terminal's monospace font; classic keeps its bigger ring. Locking itself is unchanged
+  (ext-session-lock).
+- **Image**: +1.35 MB (greetd 1.2 MB, cage 86 KB, ~60 KB of code and settings); foot, Pillow and wlroots were
+  already there.
+- **Tests**: `tests/login_cases.py` (448: decisions, every fallback with a fake greetd and fake cage, the mirror and
+  its checks, the greetd messages, the field's asterisks, the words in 7 languages, version and dates, colours per
+  theme and accent, the pictures, the network name, Caps Lock); vm `[login]` checks; `tests/run.py` install-plain
+  now logs in on the screen.
+- **QEMU** (10 Dec, the published v0.52.0 image patched with this branch, installed without encryption, no KVM,
+  software renderer): the screen showed 32 s after greetd started, in the mirrored look (light, teal, Spanish;
+  `docs/look/login-qemu-wrong.png`); a wrong password gave the message after PAM's wait, the right one started sway
+  (class user session on tty1, the mirror then rewritten from the person's settings); `osyr-greeter` could not
+  list `/home/osyr` (0700); with cage broken and the session ended, greetd ended and agetty came back on tty1 with
+  `greetd-ended-0` in the journal, in `/run/osyr/greeter-failed` and on the screen
+  (`docs/look/login-qemu-fallback.png`). A first run found that greetd's credentials
+  step fails when the screen's PAM service denies everything (`pam_setcred: CRED_ERR`): the text login came back as
+  designed, and `greetd-greeter` now allows that one account only. Not yet on hardware (the AMD A8 race).
+- **Independent security review, fixed the same day**:
+  - the firmware's simple framebuffer (simpledrm, an early seat card on EFI) no longer ends the GPU wait: the screen
+    waits for a real driver's card (up to 45 s, then uses what there is), `udevadm settle` before it starts, and a
+    shown screen whose card changes under it starts once more, drawing with the CPU;
+  - a watchdog: the screen touches its ready file every 5 s; older than 60 s with no login accepted → greetd stopped,
+    text login (`screen-stopped`);
+  - `pam_faillock` in both logins (10 wrong in 15 min → 5 min lock, root never; there was none before, the docs
+    were wrong), the lock said in 7 languages on the screen and the console (`osyr-login-locked`);
+  - greetd writes no utmp/wtmp: screen logins are not in `who`/`last` (SECURITY.md says so; the journal has them);
+  - the screen's own seccomp filter (Unix and netlink sockets only, no io_uring), `DevicePolicy=closed` on its slice,
+    leftovers ended by logind (`KillOnlyUsers=osyr-greeter`);
+  - the login user's home (from `install.conf`) closed to 700 by `osyr-getty`, not only `/home/osyr`;
+  - help: Ctrl+Alt+F2, and `osyr.login=text` through GRUB (hold Shift, `e`, add it to the `linux` line, Ctrl+X).
+  - checked in QEMU (same patched v0.52.0 image): the socket filter on every process of the screen's user
+    (`Seccomp: 2`, `NoNewPrivs: 1`), `DevicePolicy=closed`, the screen shown as before; with `deny = 2` for the test,
+    the third try showed the lock in Spanish (`docs/look/login-qemu-locked.png`) and the journal said so; after the
+    login nothing of `osyr-greeter` was left; Ctrl+Alt+F2 gave a text login; the screen frozen (SIGSTOP) → after
+    63 s the text login with `screen-stopped` above it. Not checked: the simpledrm → amdgpu swap (needs the A8).

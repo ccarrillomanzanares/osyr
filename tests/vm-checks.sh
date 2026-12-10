@@ -171,6 +171,38 @@ fi
     && pass login-stick-automatic || fail login-stick-automatic "$(ps -o user=,args= -t tty1 | tr '\n' ' ')"
 [ "$(systemctl show getty@tty1 -p ExecStart --value | grep -c 'osyr-getty')" -ge 1 ] && pass login-getty-wrapper || \
     fail login-getty-wrapper "$(systemctl show getty@tty1 -p ExecStart --value | cut -c1-200)"
+# The graphical login screen (10 Dec 2026): its pieces, its account, the decision on an installed disk, the
+# person's home closed to it, no IP for it, and the session's copy of the look (written at this login)
+[ -x /usr/bin/greetd ] && [ -x /usr/bin/cage ] && [ -x /usr/lib/osyr/osyr-greeter ] && [ -r /etc/greetd/osyr.toml ] \
+    && pass login-screen-pieces || fail login-screen-pieces "$(ls -l /usr/bin/greetd /usr/bin/cage 2>&1 | tr '\n' ' ')"
+[ "$(getent passwd osyr-greeter | cut -d: -f3,7)" = "970:/bin/false" ] && [ -z "$(id -Gn osyr-greeter | tr ' ' '\n' | grep -vx osyr-greeter)" ] \
+    && pass login-screen-account || fail login-screen-account "$(getent passwd osyr-greeter) $(id osyr-greeter 2>&1)"
+lt=$(mktemp -d) && printf 'ENCRYPTED=no\n' > "$lt/install.conf"
+r=$(OSYR_INSTALL_INFO="$lt/install.conf" OSYR_GREETER_FAILED="$lt/none" /usr/lib/osyr/osyr-getty --decide-screen)
+[ "$r" = graphical ] && pass login-screen-decision-installed || fail login-screen-decision-installed "$r"
+[ "$(/usr/lib/osyr/osyr-getty --decide-screen)" = "text autologin" ] && pass login-screen-not-on-stick || \
+    fail login-screen-not-on-stick "$(/usr/lib/osyr/osyr-getty --decide-screen)"
+rm -rf "$lt"
+lh=$(S -u osyr-greeter ls /home/osyr 2>&1 >/dev/null)
+[ "$(stat -c %a /home/osyr)" = 700 ] && case $lh in *"Permission denied"*) true ;; *) false ;; esac \
+    && pass login-screen-no-home || fail login-screen-no-home "$(stat -c %a /home/osyr): $lh"
+systemctl show user-970.slice -p IPAddressDeny --value | grep -q . && pass login-screen-no-ip || \
+    fail login-screen-no-ip "$(systemctl show user-970.slice -p IPAddressDeny 2>&1)"
+[ "$(systemctl show user-970.slice -p DevicePolicy --value)" = closed ] && pass login-screen-devices || \
+    fail login-screen-devices "$(systemctl show user-970.slice -p DevicePolicy -p DeviceAllow 2>&1)"
+fl=$(S python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import login; print(len(login.socket_filter()))' 2>&1)
+[ "$fl" = 112 ] && pass login-screen-socket-filter || fail login-screen-socket-filter "$fl"
+grep -q '^deny = 10' /etc/security/faillock.conf && grep -q 'pam_faillock.so preauth' /etc/pam.d/login \
+    && grep -q 'pam_faillock.so preauth' /etc/pam.d/greetd && [ -x /usr/lib/osyr/osyr-login-locked ] \
+    && pass login-faillock || fail login-faillock "$(grep -c faillock /etc/pam.d/login /etc/pam.d/greetd 2>&1)"
+[ "$(systemd-analyze cat-config systemd/logind.conf 2>/dev/null | sed -n 's/^KillOnlyUsers=//p' | tail -n 1)" = osyr-greeter ] \
+    && pass login-screen-leftovers-ended || fail login-screen-leftovers-ended "KillOnlyUsers not osyr-greeter"
+[ "$(grep -v '^#' /etc/pam.d/greetd | grep .)" = "$(grep -v '^#' /etc/pam.d/login | grep .)" ] \
+    && pass login-screen-same-pam || fail login-screen-same-pam "differs"
+for i in $(seq 30); do [ -s /var/lib/osyr/login-look.conf ] && break; sleep 1; done
+[ "$(stat -c %U:%a /var/lib/osyr/login-look.conf 2>&1)" = root:644 ] && grep -qx 'THEME=[a-z]*' /var/lib/osyr/login-look.conf \
+    && grep -q '"tool": "login-look"' ~/.local/state/osyr/tools.log \
+    && pass login-screen-look-copied || fail login-screen-look-copied "$(cat /var/lib/osyr/login-look.conf 2>&1 | tr '\n' ' ')"
 
 # --- [network] Network ---------------------------------------------------------------------
 check net-status osyr net status

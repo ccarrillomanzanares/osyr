@@ -1,0 +1,30 @@
+#!/usr/bin/python3 -I
+"""OSYR — the message of a locked account, in the person's language (osyr/login.py WORDS "locked").
+
+/etc/pam.d/login and /etc/pam.d/greetd run it (pam_exec, as root, its output shown to the person) when
+pam_faillock says the account is locked after too many wrong passwords. The language comes from the system's
+mirror of the person's settings (/var/lib/osyr/login-look.conf), never from the home. Always exits 1: the
+login goes no further."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    from osyr import procname
+    procname.own("osyr-login-locked")      # its own name in ps and the journal, not python3
+except Exception:
+    pass
+try:
+    from osyr import login
+    look, _ = login.screen_look()
+    print(login.words(look["lang"])["locked"])
+except Exception:     # still a clear refusal, in English, when the mirror or the module cannot be read
+    print("Too many wrong passwords: this account waits 5 minutes. Try again then.")
+try:
+    import syslog
+    syslog.openlog("osyr-login", 0, syslog.LOG_AUTH)
+    syslog.syslog(syslog.LOG_WARNING, f"login refused for {os.environ.get('PAM_USER', '?')}: account locked "
+                  "(too many wrong passwords)")
+except OSError:
+    pass
+sys.exit(1)

@@ -746,6 +746,8 @@ def contrast(args):
     r = Result(True, "OK", {"contrast": st["contrast"], "applied": applied},
                text=f"High contrast {'on' if st['contrast'] else 'off'}." + ("" if applied else " (from the next login)"))
     r.trace = f"contrast={'on' if st['contrast'] else 'off'} applied={str(applied).lower()}"
+    from . import login
+    login.sync_later("contrast")
     return r
 
 

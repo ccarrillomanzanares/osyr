@@ -1,0 +1,15 @@
+# OSYR — greetd's configuration for the graphical login screen (docs/ARCHITECTURE.md "Login").
+# greetd is not a service of its own: /usr/lib/osyr/osyr-getty runs it on tty1 only when a password is
+# needed, and gives the text login if it ends. The automatic logins never reach it.
+[terminal]
+vt = 1
+
+[general]
+# the person's session: the same PAM stack as the console login (/etc/pam.d/greetd)
+service = "greetd"
+
+[default_session]
+# the screen, as its own user with no home, no group and no IP access (user-970.slice.d)
+command = "/usr/lib/osyr/osyr-greeter"
+user = "osyr-greeter"
+service = "greetd-greeter"

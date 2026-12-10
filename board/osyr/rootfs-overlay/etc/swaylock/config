@@ -1,10 +1,11 @@
 # OSYR — screen lock, the default look (dark, blue accent; docs/LOOK-PLAN.md). osyr-idle starts it, with a picture
-# that says what to do (osyr-lockimage) in the middle; the ring is always shown, so the screen is never only empty.
+# laid out as the login screen (osyr-lockimage): the small ring in the middle stands where the login screen has its
+# password field; it is always shown, so the screen is never only empty.
 # Other looks: /etc/osyr/theme/swaylock-<look>.conf, chosen by osyr-idle from ~/.config/osyr/theme.conf, with the
 # accent given as options (its table in osyr-idle, checked against osyr/theme.py by tests/theme_cases.py).
 color=0c0f14
-indicator-radius=90
-indicator-thickness=8
+indicator-radius=44
+indicator-thickness=6
 inside-color=0c0f14
 inside-clear-color=0c0f14
 inside-ver-color=0c0f14

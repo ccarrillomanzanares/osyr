@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""OSYR — copies the person's look, accent, language and keyboard to the login screen's system file
+(osyr/login.py sync, through osyr-settings-root). osyr-session runs it at each login, in the background; the
+look's commands call the same function after each change. Traced in tools.log (login-look); always exits 0."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+try:
+    from osyr import login, procname  # noqa: E402
+    procname.own("osyr-login-sync")
+    login.sync(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].isalpha() else "login")
+except Exception:  # noqa: BLE001 (never in the way of the session; login.sync traces its own failures)
+    pass
+sys.exit(0)

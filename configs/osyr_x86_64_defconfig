@@ -216,6 +216,12 @@ BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7921_BT=y
 BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_9377_BT=y
 BR2_PACKAGE_SWAY=y
 BR2_PACKAGE_SWAY_SWAYBAR=y
+# --- The graphical login screen (10 Dec 2026, docs/ARCHITECTURE.md "Login") ---
+# greetd (package/greetd) does PAM and starts the session as root; the screen itself is
+# /usr/lib/osyr/osyr-greeter in foot inside cage (a kiosk compositor on the same wlroots
+# as sway), run by its own user osyr-greeter. osyr-getty falls back to the text login.
+BR2_PACKAGE_CAGE=y
+BR2_PACKAGE_GREETD=y
 # --- X11 programs: Xwayland (4 Dec 2026) ------------------------------------
 # Programs of the box that only speak X11 (Blender from Debian has no Wayland
 # backend) need an X server. sway starts Xwayland only when one asks, so it costs

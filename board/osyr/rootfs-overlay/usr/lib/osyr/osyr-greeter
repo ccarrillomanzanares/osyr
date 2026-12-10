@@ -1,0 +1,498 @@
+#!/usr/bin/python3 -I
+"""OSYR — the graphical login screen (docs/ARCHITECTURE.md "Login"; osyr/login.py).
+
+greetd runs it as the user osyr-greeter, with $GREETD_SOCK, when osyr-getty asks for a password:
+  osyr-greeter              starts cage (a kiosk compositor) with foot full screen, foot running the screen below;
+                            the look and the keyboard come from the system's mirror of the person's settings
+                            (/var/lib/osyr/login-look.conf), never from the person's home. If cage cannot start
+                            with the graphics card, it tries once more drawing with the CPU (pixman), as osyr-session.
+  osyr-greeter --screen     the screen itself, inside foot: the ccmai logo in the accent colour (a sixel picture),
+                            "CCMAI", the user's name, the password field (one asterisk per character), the clock,
+                            the OSYR version and the network; messages in the person's language.
+  osyr-greeter --preview THEME ACCENT LANG   the screen without greetd (scripts/login-preview.sh)
+Any exit without a session makes greetd stop, and osyr-getty gives the text login: there is always a way in.
+The screen touches its ready file every HEARTBEAT seconds (osyr-getty's watchdog) and writes the session file when a
+login is accepted. The launcher first sets a socket filter on itself (osyr/login.py restrict_sockets).
+Every step goes to the system journal (syslog, tag osyr-greeter); never the password.
+"""
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+from osyr import login  # noqa: E402
+
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-greeter")
+
+RUN = os.environ.get("OSYR_GREETER_RUN", "/run/osyr-greeter")
+FOOT_INI = "/etc/osyr/greeter/foot.ini"
+UI_FONT = os.environ.get("OSYR_LOCK_UI_FONT", "/usr/share/fonts/inter/InterVariable.ttf")
+MONO_FONT = os.environ.get("OSYR_GREETER_MONO_FONT", "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf")
+XKB_SYMBOLS = "/usr/share/X11/xkb/symbols"
+FIELD = 32
+
+
+def log(msg, err=False):
+    import syslog
+    try:
+        syslog.openlog("osyr-greeter", 0, syslog.LOG_AUTH)
+        syslog.syslog(syslog.LOG_ERR if err else syslog.LOG_INFO, msg)
+    except OSError:
+        pass
+    if os.environ.get("OSYR_GREETER_STDERR"):
+        print(f"osyr-greeter: {msg}", file=sys.stderr)
+
+
+# --- The launcher (cage + foot) ------------------------------------------------------------------------
+
+def foot_command(look):
+    c = login.colours(look["theme"], look["accent"])
+    opts = [f"colors-dark.background={c['bg']}", f"colors-dark.foreground={c['fg']}",
+            f"colors-dark.cursor={c['bg']} {c['accent']}", f"colors-light.background={c['bg']}",
+            f"colors-light.foreground={c['fg']}"]
+    cmd = ["foot", "-c", FOOT_INI]
+    for o in opts:
+        cmd += ["-o", o]
+    return cmd + [os.path.abspath(__file__), "--screen"]
+
+
+def cards(dri="/dev/dri"):
+    try:
+        return sorted(n for n in os.listdir(dri) if n.startswith("card"))
+    except OSError:
+        return []
+
+
+DEVICE_LOST = re.compile(r"(?i)(no such device|ENODEV|device (was )?(removed|lost|gone)|could not take device|"
+                         r"drm.*(failed|error)|failed to (commit|page.?flip|open))")
+
+
+def device_lost(before, after, tail):
+    """Did cage end because the graphics card went away (the firmware's simple framebuffer replaced by the real
+    driver, as on the AMD A8 laptop)?"""
+    return before != after or bool(DEVICE_LOST.search(tail or ""))
+
+
+def launch():
+    import subprocess
+    try:
+        login.restrict_sockets()
+    except (OSError, AttributeError) as e:      # a hardening: the screen still starts, the failure is in the journal
+        log(f"socket filter not applied: {e}", err=True)
+    look, why = login.screen_look()
+    if why != "ok":
+        log(f"look: defaults ({why})")
+    os.makedirs(os.path.join(RUN, "cache"), exist_ok=True)
+    env = dict(os.environ, HOME=RUN, XDG_CACHE_HOME=os.path.join(RUN, "cache"), XDG_CONFIG_HOME=os.path.join(RUN, "cfg"),
+               WLR_NO_HARDWARE_CURSORS="1", OSYR_GREETER_READY=os.path.join(RUN, "ready"),
+               OSYR_GREETER_SESSION=os.path.join(RUN, "session"))
+    for marker in ("OSYR_GREETER_READY", "OSYR_GREETER_SESSION"):   # a new round: osyr-getty waits for it to show
+        try:
+            os.unlink(env[marker])
+        except FileNotFoundError:
+            pass
+    kb = look["keyboard"]
+    if kb and os.path.exists(os.path.join(XKB_SYMBOLS, kb)):
+        env["XKB_DEFAULT_LAYOUT"] = kb
+    elif kb:
+        log(f"keyboard {kb}: no such layout, the default one")
+    try:
+        probe = subprocess.run(["/usr/bin/osyr-gpu-probe"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f"gpu probe: {type(e).__name__}", err=True)
+        probe = None
+    if probe is None or probe.returncode != 0:
+        env["WLR_RENDERER"] = "pixman"
+    gpu = (probe.stdout.strip() if probe else "") or "none"
+    foot = foot_command(look)
+    check = subprocess.run(foot[:-2] + ["-C"], capture_output=True, text=True, env=env, timeout=30)
+    if check.returncode != 0:      # an option this foot does not know: its own configuration only
+        log(f"foot refused the look's options: {check.stderr.strip()[:200]}", err=True)
+        foot = ["foot", "-c", FOOT_INI] + foot[-2:]
+    for attempt in (1, 2):
+        before = cards()
+        log(f"start: theme={look['theme']} accent={look['accent']} lang={look['lang']} keyboard={kb or '-'} "
+            f"gpu={gpu} renderer={env.get('WLR_RENDERER', 'auto')} try={attempt}")
+        t0 = time.monotonic()
+        logf = os.path.join(RUN, "cage.log")
+        with open(logf, "w") as f:
+            rc = subprocess.run(["cage", "-d", "-s", "--"] + foot, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
+        secs = time.monotonic() - t0
+        try:
+            tail = open(logf, errors="replace").read()[-600:].replace("\n", " | ")
+        except OSError:
+            tail = ""
+        if rc == 0:
+            log(f"cage ended (0) after {secs:.0f} s")
+            return 0
+        log(f"cage failed (exit {rc}) after {secs:.0f} s: {tail}", err=True)
+        if attempt == 2:
+            break
+        if os.path.exists(env["OSYR_GREETER_READY"]):     # it had shown: again only if the card went away under it
+            if not device_lost(before, cards(), tail):
+                break
+            log(f"the graphics card changed under the screen ({' '.join(before) or '-'} -> {' '.join(cards()) or '-'}): "
+                "starting it again, drawing with the CPU")
+            os.unlink(env["OSYR_GREETER_READY"])
+        elif env.get("WLR_RENDERER") == "pixman":
+            break
+        env["WLR_RENDERER"] = "pixman"
+    return rc or 1
+
+
+# --- The picture: the logo and "CCMAI" ------------------------------------------------------------------
+
+def logo_image(height, look):
+    """The ccmai logo with "CCMAI" under it (osyr/login.py logo_image), in this screen's fonts."""
+    return login.logo_image(height, look["theme"], look["accent"], UI_FONT, MONO_FONT)
+
+
+def sixel(img, colours=24):
+    """The picture as a sixel sequence; the background colour (the most common one) is left transparent."""
+    import re
+    from PIL import Image
+    p = img.convert("P", palette=Image.ADAPTIVE, colors=colours, dither=Image.Dither.NONE)
+    w, h = p.size
+    data = p.tobytes()
+    pal = p.getpalette()[:3 * colours]
+    counts = p.getcolors(w * h) or []
+    bg = max(counts)[1] if counts else -1
+    out = ["\x1bP0;1;0q", f'"1;1;{w};{h}']
+    for i in range(len(pal) // 3):
+        r, g, b = pal[3 * i:3 * i + 3]
+        out.append(f"#{i};2;{r * 100 // 255};{g * 100 // 255};{b * 100 // 255}")
+    run = re.compile(r"(.)\1{3,}")
+    for band in range(0, h, 6):
+        rows = [data[(band + k) * w:(band + k + 1) * w] for k in range(6) if band + k < h]
+        present = set()
+        for r_ in rows:
+            present.update(r_)
+        present.discard(bg)
+        first = True
+        for col in sorted(present):
+            acc = 0
+            for k, r_ in enumerate(rows):
+                table = bytes((1 << k) if v == col else 0 for v in range(256))
+                acc |= int.from_bytes(r_.translate(table), "big")
+            line = acc.to_bytes(w, "big").translate(bytes((63 + v) if v < 64 else 63 for v in range(256))).decode()
+            line = run.sub(lambda m: f"!{len(m.group(0))}{m.group(1)}", line)
+            out.append(("" if first else "$") + f"#{col}" + line)
+            first = False
+        out.append("-")
+    out.append("\x1b\\")
+    return "".join(out)
+
+
+# --- The screen ------------------------------------------------------------------------------------------
+
+def caps_lock(leds="/sys/class/leds"):
+    """Is Caps Lock on? The keyboards' LEDs, which the compositor keeps in step (readable by anyone)."""
+    try:
+        names = [n for n in os.listdir(leds) if n.endswith("::capslock")]
+    except OSError:
+        return False
+    for n in names:
+        try:
+            with open(os.path.join(leds, n, "brightness")) as f:
+                if f.read().strip() not in ("", "0"):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def sgr(hexrgb, bold=False):
+    r, g, b = (int(hexrgb[i:i + 2], 16) for i in (0, 2, 4))
+    return f"\x1b[{'1;' if bold else ''}38;2;{r};{g};{b}m"
+
+
+class Screen:
+    def __init__(self, look, user, ipc_factory, cmd, out=sys.stdout):
+        self.look, self.user, self.ipc_factory, self.cmd, self.out = look, user, ipc_factory, cmd, out
+        self.c = login.colours(look["theme"], look["accent"])
+        self.w = login.words(look["lang"])
+        self.password = ""
+        self.message, self.kind = "", "dim"
+        self.failures = 0
+        self.picture = None
+        self.size = None
+        self.net = ""
+        self.net_at = 0.0
+        self.version = login.osyr_version()
+
+    # drawing
+    def geometry(self):
+        import fcntl
+        import struct
+        import termios
+        try:
+            rows, cols, xp, yp = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+        except OSError:
+            rows, cols, xp, yp = 30, 100, 0, 0
+        return rows or 30, cols or 100, (xp // cols if xp and cols else 10), (yp // rows if yp and rows else 20)
+
+    def put(self, row, col, text, colour, bold=False):
+        self.out.write(f"\x1b[{row};{max(1, col)}H{sgr(colour, bold)}{text}\x1b[0m")
+
+    def centre(self, row, text, colour, bold=False):
+        rows, cols = self.size[:2]
+        self.out.write(f"\x1b[{row};1H\x1b[2K")
+        self.put(row, (cols - len(text)) // 2 + 1, text, colour, bold)
+
+    def layout(self):
+        """Rows, built around the password field in the middle of the screen: the lock screen's ring is in the same
+        place (osyr/lockscreen.py), so both screens look the same."""
+        rows = self.size[0]
+        field = (rows + 1) // 2
+        name = field - 3
+        pic_rows = max(3, min(14, int(rows * 0.32), name - 3))
+        return {"pic": max(1, name - 1 - pic_rows), "pic_rows": pic_rows, "name": name, "label": field - 1,
+                "field": field, "line": field + 1, "msg": field + 3, "hint": field + 4, "foot": rows}
+
+    def draw_all(self):
+        self.size = self.geometry()
+        rows, cols, cw, ch = self.size
+        L = self.layout()
+        self.out.write("\x1b[?25l\x1b[2J")
+        try:
+            if self.picture is None or self.picture[0] != (L["pic_rows"], ch):
+                img = logo_image(L["pic_rows"] * ch, self.look)
+                self.picture = ((L["pic_rows"], ch), sixel(img), img.size[0])
+            _, seq, pw = self.picture
+            self.out.write(f"\x1b[{L['pic']};{max(1, (cols - pw // max(cw, 1)) // 2 + 1)}H{seq}")
+        except Exception as e:  # noqa: BLE001 (no picture is no reason to lose the login: the word stays)
+            log(f"logo not drawn: {type(e).__name__}: {e}", err=True)
+            self.centre(L["pic"] + L["pic_rows"] // 2, "C C M A I", self.c["accent"], True)
+        self.centre(L["name"], self.user, self.c["fg"], True)
+        left = (cols - FIELD) // 2 + 1
+        self.out.write(f"\x1b[{L['label']};1H\x1b[2K")
+        self.put(L["label"], left, self.w["password"], self.c["dim"])     # over the field's first column
+        self.centre(L["line"], "━" * FIELD, self.c["accent"])
+        self.draw_field()
+        self.draw_message()
+        self.draw_footer(force=True)
+        self.place_cursor()
+
+    def draw_field(self):
+        L = self.layout()
+        cols = self.size[1]
+        left = (cols - FIELD) // 2 + 1
+        self.out.write(f"\x1b[{L['field']};1H\x1b[2K")
+        self.put(L["field"], left, login.masked(self.password, FIELD), self.c["fg"], True)
+
+    def draw_message(self):
+        L = self.layout()
+        caps = caps_lock()
+        msg, kind = self.message, self.kind
+        self.centre(L["msg"], msg, self.c.get(kind, self.c["dim"]), kind in ("error", "warn"))
+        self.centre(L["hint"], self.w["caps"] if caps else self.w["hint"], self.c["warn"] if caps else self.c["dim"],
+                    caps)
+
+    def draw_footer(self, force=False):
+        rows, cols = self.size[:2]
+        now = time.time()
+        if force or now - self.net_at > 10:
+            try:
+                self.net = login.network_label(self.look["lang"])
+            except Exception as e:  # noqa: BLE001
+                log(f"network name: {type(e).__name__}", err=True)
+                self.net = ""
+            self.net_at = now
+        clock = login.date_text(self.look["lang"], time.localtime(now))
+        self.out.write(f"\x1b[{rows};1H\x1b[2K")
+        self.put(rows, 3, self.version, self.c["dim"])
+        self.put(rows, (cols - len(clock)) // 2 + 1, clock, self.c["fg"])
+        self.put(rows, cols - len(self.net) - 1, self.net, self.c["dim"])
+
+    def place_cursor(self):
+        L = self.layout()
+        left = (self.size[1] - FIELD) // 2 + 1
+        self.out.write(f"\x1b[{L['field']};{left + len(login.masked(self.password, FIELD))}H\x1b[6 q\x1b[?25h")
+        self.out.flush()
+
+    def say(self, text, kind="dim"):
+        self.message, self.kind = text, kind
+        self.draw_message()
+        self.place_cursor()
+
+    # keys
+    def key(self, ch):
+        """One character typed. Returns "submit" for Enter, else None."""
+        if ch in ("\r", "\n"):
+            return "submit"
+        if ch in ("\x7f", "\x08"):
+            self.password = self.password[:-1]
+        elif ch == "\x15":                          # Ctrl+U: the field empty
+            self.password = ""
+        elif ch.isprintable() and len(self.password) < 512:
+            self.password += ch
+        else:
+            return None
+        if self.kind == "error":
+            self.message, self.kind = "", "dim"
+        return None
+
+    def submit(self):
+        """One try. True when the session is starting (the screen then exits)."""
+        if not self.password:
+            self.say(self.w["empty"], "warn")
+            return False
+        self.say(self.w["checking"])
+        notes = []
+        t0 = time.monotonic()
+        try:
+            ipc = self.ipc_factory()
+            try:
+                outcome, detail = login.login(ipc, self.user, self.password, self.cmd, notes)
+            finally:
+                ipc.close()
+        except login.IpcError as e:
+            outcome, detail = "error", f"greetd: {e}"
+        self.password = ""
+        if outcome == "ok":
+            mark(os.environ.get("OSYR_GREETER_SESSION"))   # osyr-getty stops watching the screen's heartbeat
+            log(f"login accepted after {self.failures} wrong tries; starting the session")
+            self.say(self.w["starting"])
+            return True
+        if outcome == "wrong" and self.w["locked"] in notes:
+            # pam_faillock's lock (/etc/security/faillock.conf), said by osyr-login-locked in this language
+            log("login refused: the account is locked for a few minutes (too many wrong passwords)")
+            self.draw_field()
+            self.say(self.w["locked"], "error")
+            return False
+        if outcome == "wrong":
+            self.failures += 1
+            log(f"wrong password (try {self.failures}, {time.monotonic() - t0:.1f} s)")
+            self.draw_field()
+            wait = login.backoff(self.failures)
+            for n in range(wait, 0, -1):
+                self.say(self.w["wait"].format(n=n), "error")
+                time.sleep(1)
+            if wait:
+                try:                                # what was typed during the wait does not count
+                    import termios
+                    termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+                except (OSError, ValueError, AttributeError):
+                    pass
+            self.say(" ".join([self.w["wrong"]] + notes), "error")
+            return False
+        log(f"login error: {detail}", err=True)
+        self.draw_field()
+        self.say(self.w["failed"].format(why=detail), "error")
+        return False
+
+
+def read_key(fd, timeout):
+    """One character, or "" when the time passed. Escape sequences (arrows, function keys) are read whole and
+    dropped."""
+    import select
+    r, _, _ = select.select([fd], [], [], timeout)
+    if not r:
+        return ""
+    b = os.read(fd, 1)
+    if not b:
+        raise EOFError
+    if b == b"\x1b":
+        while select.select([fd], [], [], 0.05)[0]:
+            if os.read(fd, 64) == b"":
+                break
+        return "\x1b"
+    n = 1 if b[0] < 0xc0 else 2 if b[0] < 0xe0 else 3 if b[0] < 0xf0 else 4
+    if n > 1:
+        b += os.read(fd, n - 1)
+    return b.decode("utf-8", "replace")
+
+
+def mark(path):
+    """Writes (or touches) a marker file; a failure goes to the journal, never stops the screen."""
+    if not path:
+        return
+    try:
+        with open(path, "w") as f:
+            f.write(f"{os.getpid()}\n")
+    except OSError as e:
+        log(f"{os.path.basename(path)} file: {type(e).__name__}", err=True)
+
+
+HEARTBEAT = 5    # seconds between touches of the ready file; osyr-getty gives the text login when it goes stale
+
+
+def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
+    import termios
+    import tty
+    s = Screen(look, user, ipc_factory, cmd)
+    s.password = preset[0]                       # previews only (scripts/login-preview.sh)
+    if preset[1]:
+        s.message, s.kind = s.w[preset[1]], "error"
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    tty.setraw(fd)
+    try:
+        s.draw_all()
+        mark(ready)
+        beat = time.monotonic()
+        log(f"shown: theme={look['theme']} accent={look['accent']} lang={look['lang']}")
+        last = 0
+        while True:
+            ch = read_key(fd, 1.0)
+            now = int(time.time())
+            if s.geometry() != s.size:
+                s.draw_all()
+            if ch:
+                if s.key(ch) == "submit":
+                    if s.submit():
+                        return 0
+                s.draw_field()
+                s.draw_message()
+                s.place_cursor()
+            if ready and time.monotonic() - beat >= HEARTBEAT:
+                beat = time.monotonic()
+                try:
+                    os.utime(ready)
+                except OSError as e:
+                    log(f"heartbeat: {type(e).__name__}", err=True)
+            if now != last:
+                last = now
+                s.draw_footer()
+                s.draw_message()
+                s.place_cursor()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def main(argv):
+    import pwd
+    if argv[:1] == ["--preview"]:
+        t, a, lang = (argv[1:4] + ["dark", "blue", "en"][len(argv[1:4]):])
+        look = login.parse_mirror(f"THEME={t}\nACCENT={a}\nLANG={lang}\n")
+        user = os.environ.get("OSYR_LOGIN_USER", "osyr")
+        sock = os.environ.get("GREETD_SOCK")
+        typed = os.environ.get("OSYR_GREETER_PREVIEW_TYPED", "")
+        msg = os.environ.get("OSYR_GREETER_PREVIEW_MESSAGE", "")
+        return screen(look, user, lambda: login.Greetd(sock), ["/bin/true"], os.environ.get("OSYR_GREETER_READY"),
+                      preset=("x" * int(typed) if typed.isdigit() else "", msg if msg in login.WORDS["en"] else ""))
+    if argv[:1] == ["--screen"]:
+        look, _ = login.screen_look()
+        user = login.login_user()
+        try:
+            shell = pwd.getpwnam(user).pw_shell or "/bin/bash"
+        except KeyError:
+            shell = "/bin/bash"
+        sock = os.environ.get("GREETD_SOCK")
+        try:
+            return screen(look, user, lambda: login.Greetd(sock), [shell, "-l"], os.environ.get("OSYR_GREETER_READY"))
+        except Exception as e:
+            log(f"screen crashed: {type(e).__name__}: {e}", err=True)
+            raise
+    try:
+        return launch()
+    except Exception as e:
+        log(f"launcher failed: {type(e).__name__}: {e}", err=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

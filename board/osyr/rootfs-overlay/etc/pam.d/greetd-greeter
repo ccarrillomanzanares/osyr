@@ -1,0 +1,12 @@
+# OSYR — the login screen's own session (user osyr-greeter), opened by greetd without asking anything.
+# greetd still calls pam_setcred, which runs this auth stack: it succeeds for osyr-greeter only, and for no
+# other account (pam_succeed_if); osyr-greeter has no password and no shell, so no other way logs it in.
+# pam_systemd registers the session (class greeter) on the seat, which gives the screen the graphics card
+# and the keyboard.
+auth		required	pam_succeed_if.so quiet user = osyr-greeter
+auth		required	pam_permit.so
+account		required	pam_succeed_if.so quiet user = osyr-greeter
+account		required	pam_unix.so
+password	required	pam_deny.so
+session		required	pam_unix.so
+session		optional	pam_systemd.so

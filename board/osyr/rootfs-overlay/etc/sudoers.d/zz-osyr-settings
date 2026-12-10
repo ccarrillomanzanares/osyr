@@ -2,7 +2,8 @@
 # 'osyr ui lid'), as on other desktops; and three fixes of 'osyr sys fix' (the power-saving profile, the
 # local model's threads, the daily update check paused). Only these forms; the helper checks every word: a zone
 # of the image's tzdata, one of three fixed words for the lid plugged in (on battery it always suspends),
-# battery|auto, a number of threads or "default", pause|resume.
+# battery|auto, a number of threads or "default", pause|resume; and the login screen's copy of the look
+# (four words of fixed lists, osyr/login.py).
 # The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
 # and wheel's (with a password) would win over this one.
-osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *
+osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *, /usr/lib/osyr/osyr-settings-root login-look *
