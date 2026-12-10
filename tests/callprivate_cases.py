@@ -558,6 +558,16 @@ def identity_cases():
     r = pc.card_cmd(ns(["card", "save", "Bea", pv.card_string(b2)]))
     check("card-save-unverified-quiet", r.ok and "verified" not in r.data, str(r.data))
     pv.trust.forget("Bea")
+    # the bench families of verified contacts: 7 languages each, and their contact card is a real card
+    sys.path.insert(0, os.path.join(ROOT, "bench"))
+    import families
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("call-verif")}
+    check("bench-verify-families", len(fams) == 14 and all(not fams[f"call-{k}-{x}"]["measure_only"] for k in ("verify", "verified")
+                                                             for x in ("es", "en")), sorted(fams))
+    for fid, f in fams.items():
+        vcards = [x["text"] for x in f["setup"]["files"] if x["path"].endswith(".vcf")]
+        cards = [ct.CARD.search(v.replace("\\n", "\n")) for v in vcards]
+        check(f"bench-{fid}-card", any(c and pv.parse_card(c.group(0)) for c in cards))
     for w in ("verify", "unverify", "say-code"):
         check(f"action-{w}", ccli.action_of([w, "Bea"])[0] == w)
 

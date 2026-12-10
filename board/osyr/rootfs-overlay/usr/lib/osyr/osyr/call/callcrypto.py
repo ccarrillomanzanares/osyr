@@ -1,8 +1,8 @@
 """Private calls: the reference of the crypto core in Python (docs/CALLS-PLAN.md, 5.1, 5.3, 5.4).
 
 The call itself runs in the page (usr/share/osyr/call/callcrypto.js); this module gives the same bytes
-from an independent implementation, OpenSSL's libcrypto through ctypes: ML-KEM-768 (OpenSSL 3.5 or
-later), X25519 and AES-256-GCM (osyr.sync.crypto), SHA3/SHAKE/SHA-256/HMAC (hashlib). The tests
+from an independent implementation, OpenSSL's libcrypto through ctypes: ML-KEM-768 and X-Wing
+(osyr.sync.xwing, shared with the sync; OpenSSL 3.5 or later), X25519 and AES-256-GCM (osyr.sync.crypto), SHA3/SHAKE/SHA-256/HMAC (hashlib). The tests
 compare both (tests/callcrypto_cases.py, tests/call_vectors.json); OSYR's own Python can use it too.
 The byte layout of every value is written at the top of callcrypto.js.
 
@@ -15,7 +15,6 @@ The byte layout of every value is written at the top of callcrypto.js.
   Caller / Guest                                 the handshake (5.3), same messages as the JS
   FrameSealer / FrameOpener                      voice frames (5.4)
 """
-import ctypes
 import hashlib
 import hmac
 import json
@@ -23,12 +22,11 @@ import os
 
 from osyr.sync import crypto as _c
 
-XWING_PK, XWING_CT = 1216, 1120
+from osyr.sync.xwing import XWING_CT, XWING_PK  # noqa: E402,F401
 FRAME_RATCHET = 2 ** 20
 FRAME_CTR_MAX = 2 ** 48
 REPLAY_WINDOW = 128
 FRAME_PAD = 128          # sealed frame plaintext: u16 length || frame || zeros, a multiple of this (callcrypto.js)
-_LABEL = b"\\.//^\\"
 
 # The 64 check-code emoji (same order as SAS_EMOJI in callcrypto.js).
 SAS_EMOJI = [
@@ -52,167 +50,10 @@ class NotSecure(Exception):
     """The handshake stopped: a check failed. Nothing more is accepted."""
 
 
-# ---------- ML-KEM-768 through libcrypto ----------
+# ---------- ML-KEM-768 and X-Wing: osyr/sync/xwing.py, shared with the sync (one implementation) ----------
 
-class _Param(ctypes.Structure):
-    _fields_ = [("key", ctypes.c_char_p), ("data_type", ctypes.c_uint), ("data", ctypes.c_void_p),
-                ("data_size", ctypes.c_size_t), ("return_size", ctypes.c_size_t)]
-
-
-_OCTET = 5  # OSSL_PARAM_OCTET_STRING
-_vp, _int, _sz = ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t
-_MLKEM = {
-    "EVP_PKEY_CTX_new_from_name": (_vp, [_vp, ctypes.c_char_p, ctypes.c_char_p]),
-    "EVP_PKEY_CTX_new_from_pkey": (_vp, [_vp, _vp, ctypes.c_char_p]),
-    "EVP_PKEY_CTX_free": (None, [_vp]),
-    "EVP_PKEY_keygen_init": (_int, [_vp]),
-    "EVP_PKEY_CTX_set_params": (_int, [_vp, _vp]),
-    "EVP_PKEY_generate": (_int, [_vp, ctypes.POINTER(_vp)]),
-    "EVP_PKEY_get_octet_string_param": (_int, [_vp, ctypes.c_char_p, _vp, _sz, ctypes.POINTER(_sz)]),
-    "EVP_PKEY_new_raw_public_key_ex": (_vp, [_vp, ctypes.c_char_p, ctypes.c_char_p, _vp, _sz]),
-    "EVP_PKEY_new_raw_private_key_ex": (_vp, [_vp, ctypes.c_char_p, ctypes.c_char_p, _vp, _sz]),
-    "EVP_PKEY_encapsulate_init": (_int, [_vp, _vp]),
-    "EVP_PKEY_encapsulate": (_int, [_vp, _vp, ctypes.POINTER(_sz), _vp, ctypes.POINTER(_sz)]),
-    "EVP_PKEY_decapsulate_init": (_int, [_vp, _vp]),
-    "EVP_PKEY_decapsulate": (_int, [_vp, _vp, ctypes.POINTER(_sz), _vp, _sz]),
-    "EVP_PKEY_free": (None, [_vp]),
-}
-_ready = None
-
-
-def _lib():
-    global _ready
-    lib = _c._load()
-    if _ready is not lib:
-        for fn, (res, args) in _MLKEM.items():
-            f = getattr(lib, fn)  # AttributeError: a libcrypto older than OpenSSL 3.5
-            f.restype, f.argtypes = res, args
-        _ready = lib
-    return lib
-
-
-def _params(**kv):
-    """An OSSL_PARAM array of octet strings; keeps the buffers alive on the array object."""
-    arr = (_Param * (len(kv) + 1))()
-    bufs = []
-    for i, (k, v) in enumerate(kv.items()):
-        b = ctypes.create_string_buffer(bytes(v), len(v))
-        bufs.append(b)
-        arr[i] = _Param(k.encode(), _OCTET, ctypes.cast(b, _vp), len(v), 0)
-    arr._bufs = bufs
-    return arr
-
-
-def _octet(lib, pkey, name, size):
-    buf = ctypes.create_string_buffer(size)
-    n = _sz(0)
-    if lib.EVP_PKEY_get_octet_string_param(pkey, name.encode(), buf, size, ctypes.byref(n)) != 1 or n.value != size:
-        raise RuntimeError(f"ML-KEM: no {name}")
-    return buf.raw
-
-
-def mlkem_keygen(seed):
-    """(ek, dk) from the 64-byte seed d || z."""
-    if len(seed) != 64:
-        raise ValueError("the ML-KEM seed must be 64 bytes")
-    lib = _lib()
-    ctx = lib.EVP_PKEY_CTX_new_from_name(None, b"ML-KEM-768", None)
-    if not ctx:
-        raise RuntimeError("this libcrypto has no ML-KEM-768 (OpenSSL 3.5 or later needed)")
-    pkey = _vp()
-    try:
-        p = _params(seed=seed)
-        if (lib.EVP_PKEY_keygen_init(ctx) != 1 or lib.EVP_PKEY_CTX_set_params(ctx, p) != 1
-                or lib.EVP_PKEY_generate(ctx, ctypes.byref(pkey)) != 1):
-            raise RuntimeError("ML-KEM keygen failed")
-        return _octet(lib, pkey, "pub", 1184), _octet(lib, pkey, "priv", 2400)
-    finally:
-        if pkey:
-            lib.EVP_PKEY_free(pkey)
-        lib.EVP_PKEY_CTX_free(ctx)
-
-
-def mlkem_encaps(ek, m):
-    """(ct, ss). OpenSSL checks the key (FIPS 203 7.2) on import: a bad key raises ValueError."""
-    if len(ek) != 1184 or len(m) != 32:
-        raise ValueError("bad ML-KEM input")
-    lib = _lib()
-    pkey = lib.EVP_PKEY_new_raw_public_key_ex(None, b"ML-KEM-768", None, bytes(ek), len(ek))
-    if not pkey:
-        raise ValueError("the ML-KEM public key is not valid")
-    ctx = lib.EVP_PKEY_CTX_new_from_pkey(None, pkey, None)
-    try:
-        ct = ctypes.create_string_buffer(1088)
-        ss = ctypes.create_string_buffer(32)
-        nct, nss = _sz(1088), _sz(32)
-        if (not ctx or lib.EVP_PKEY_encapsulate_init(ctx, _params(ikme=m)) != 1
-                or lib.EVP_PKEY_encapsulate(ctx, ct, ctypes.byref(nct), ss, ctypes.byref(nss)) != 1):
-            raise RuntimeError("ML-KEM encapsulate failed")
-        return ct.raw[:nct.value], ss.raw[:nss.value]
-    finally:
-        if ctx:
-            lib.EVP_PKEY_CTX_free(ctx)
-        lib.EVP_PKEY_free(pkey)
-
-
-def mlkem_decaps(dk, ct):
-    if len(dk) != 2400 or len(ct) != 1088:
-        raise ValueError("bad ML-KEM input")
-    lib = _lib()
-    pkey = lib.EVP_PKEY_new_raw_private_key_ex(None, b"ML-KEM-768", None, bytes(dk), len(dk))
-    if not pkey:
-        raise ValueError("the ML-KEM private key is not valid")
-    ctx = lib.EVP_PKEY_CTX_new_from_pkey(None, pkey, None)
-    try:
-        ss = ctypes.create_string_buffer(32)
-        n = _sz(32)
-        if (not ctx or lib.EVP_PKEY_decapsulate_init(ctx, None) != 1
-                or lib.EVP_PKEY_decapsulate(ctx, ss, ctypes.byref(n), bytes(ct), len(ct)) != 1):
-            raise RuntimeError("ML-KEM decapsulate failed")
-        return ss.raw[:n.value]
-    finally:
-        if ctx:
-            lib.EVP_PKEY_CTX_free(ctx)
-        lib.EVP_PKEY_free(pkey)
-
-
-# ---------- X-Wing (draft-connolly-cfrg-xwing-kem-11) ----------
-
-def _expand(seed):
-    if len(seed) != 32:
-        raise ValueError("the X-Wing seed must be 32 bytes")
-    e = hashlib.shake_256(bytes(seed)).digest(96)
-    ek, dk = mlkem_keygen(e[:64])
-    sk_x = e[64:]
-    return dk, sk_x, ek, _c.x25519_public(sk_x)
-
-
-def _combine(ss_m, ss_x, ct_x, pk_x):
-    return hashlib.sha3_256(ss_m + ss_x + ct_x + pk_x + _LABEL).digest()
-
-
-def xwing_keygen(seed):
-    _, _, ek, pk_x = _expand(seed)
-    return ek + pk_x
-
-
-def xwing_encaps(pk, eseed):
-    if len(pk) != XWING_PK or len(eseed) != 64:
-        raise ValueError("bad X-Wing input")
-    pk_m, pk_x = pk[:1184], pk[1184:]
-    ek_x = eseed[32:]
-    ct_x = _c.x25519_public(ek_x)
-    ss_x = _c.x25519(ek_x, pk_x)
-    ct_m, ss_m = mlkem_encaps(pk_m, eseed[:32])
-    return ct_m + ct_x, _combine(ss_m, ss_x, ct_x, pk_x)
-
-
-def xwing_decaps(ct, seed):
-    if len(ct) != XWING_CT:
-        raise ValueError("bad X-Wing ciphertext")
-    dk, sk_x, _, pk_x = _expand(seed)
-    ct_m, ct_x = ct[:1088], ct[1088:]
-    return _combine(mlkem_decaps(dk, ct_m), _c.x25519(sk_x, ct_x), ct_x, pk_x)
+from osyr.sync.xwing import (mlkem_decaps, mlkem_encaps, mlkem_keygen, xwing_decaps, xwing_encaps,  # noqa: E402,F401
+                             xwing_keygen)
 
 
 # ---------- helpers ----------

@@ -2528,7 +2528,10 @@ osyr-diag reads). Docs for the release: changelog, README, ARCHITECTURE ("Privat
 
 Verified contacts and the check code read aloud (CALLS-PLAN 5.6, 7.7; owner approved): OSYR-to-OSYR rings prove each
 card key inside the sealed signalling before any media; `osyr call verify|unverify <contact>`, `osyr call say-code
-on|off`, window `y/n`, warnings in 7 languages when a verified key changes; `tests/callprivate_cases.py` 198 checks.
+on|off`, window `y/n`, warnings in 7 languages when a verified key changes; `tests/callprivate_cases.py` 213 checks.
+Branches `pqsync` and `mobile-handoff` merged for v0.54.0 (owner OK); calls now use the shared `osyr/sync/xwing.py`
+(the ML-KEM/X-Wing copy in `callcrypto.py` is gone): call vectors (`callcrypto_cases` 347), call, call-rtc,
+callprivate and the five sync suites pass.
 
 ## Post-quantum device sync, protocol v2 (10 Dec 2026) — branch `pqsync`, for the next release
 
