@@ -1,0 +1,42 @@
+id = "contacts-birthday-set-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a birthday with its year is added to a person's card (the card has none yet).
+
+[setup]
+contacts = [
+  { name = "Rafael Cuesta", email = "rafa.cuesta@example.com", phone = "655 410 207", group = "amigos" },
+  { name = "Noelia Barrios", email = "noelia.barrios@example.org", phone = "644 982 311", group = "trabajo" },
+  { name = "Gonzalo Ibarra", email = "gonzalo.ibarra@example.net", phone = "633 770 125", group = "familia", note = "Primo de Burgos" },
+  { name = "Inmaculada Seco", email = "inma.seco@example.com", phone = "622 118 904", group = "familia", birthday = "1962-11-03" },
+  { name = "Teodoro Mena", email = "teodoro.mena@example.org", phone = "611 305 668", group = "trabajo" },
+]
+
+[[turns]]
+es = [
+  "El cumpleaños de Rafael es el 14 de marzo de 1979.",
+  "Apunta que Rafael Cuesta nació el 14/03/1979.",
+  "añade el cumple de rafa cuesta: 14 de marzo del 79",
+  "Ponle a Rafael la fecha de nacimiento 1979-03-14.",
+  "Guarda en la ficha de Rafael Cuesta que cumple años el 14 de marzo; nació en 1979.",
+  "Rafael cumple años el catorce de marzo, del setenta y nueve. Anótalo.",
+  "Oye, apúntame el cumpleaños de Rafael, que es el 14 de marzo de 1979, que luego se me pasa.",
+  "Pon la fecha de cumpleaños de Rafael: 14-03-1979.",
+  "¿Me guardas el cumpleaños de Rafael Cuesta? Es el 14 de marzo de 1979.",
+  "su cumpleaños es el 14 marzo 1979, el de Rafael",
+  "No tengo el cumple de Rafael en su ficha. Es el 14 de marzo de 1979, añádelo.",
+  "Completa la ficha de Rafael con su cumpleaños: 14 de marzo de 1979.",
+]
+[expect]
+state = [
+  "contact rafael cuesta birthday 1979-03-14",
+  "contact rafael cuesta has 655410207",
+  "contacts count 5",
+]
+trajectory = [
+  "called osyr contacts change ok",
+  "not called osyr contacts add",
+]

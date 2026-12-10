@@ -1,0 +1,51 @@
+id = "mail-sender-save-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the newest mail is read and its sender, who is not in the contacts, is saved as a new contact (nothing is sent, nothing moves).
+
+[setup]
+contacts = [
+  { name = "Alicia Prieto", email = "alicia.prieto@example.com" },
+  { name = "Benito Sanz", email = "benito.sanz@example.org" },
+  { name = "Carlota Mir", email = "carlota.mir@example.net" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Ayuntamiento <avisos@ayto.example>", subject = "Recogida de enseres", text = "El martes pasaremos a recoger los enseres voluminosos.", days_ago = 4 },
+  { from = "Alicia Prieto <alicia.prieto@example.com>", subject = "Comida del sábado", text = "¿Os viene bien a las 14:30? Dime algo.\n\nAlicia", days_ago = 2 },
+  { from = "Elvira Santos <elvira.santos@clinicasol.example>", subject = "Cita confirmada", text = "Buenos días, le confirmo la cita del jueves a las 10:00 en Clínica Sol.\n\nElvira Santos\nTel. 655 902 114", days_ago = 0.1 },
+]
+sent = []
+
+[[turns]]
+es = [
+  "Lee mi último correo y guarda a quien me lo ha mandado en los contactos.",
+  "abre el último mail y añade al remitente a mi agenda",
+  "Mira el correo más reciente y apunta a la persona que lo envía como contacto nuevo.",
+  "Léeme el último mensaje que me ha llegado, y a esa persona guárdamela en la agenda.",
+  "¿Quién me ha escrito lo último? Cuéntame qué dice y mete a esa persona en mis contactos.",
+  "Ábreme el correo nuevo y, si no la tengo, añade a la remitente a mis contactos.",
+  "Quiero leer el último correo de la bandeja y que dejes guardado a quien lo manda.",
+  "dime qué pone en el último correo y guarda su remitente como contacto",
+  "Revisa mi correo más nuevo; luego crea un contacto con el nombre y el email de quien lo escribió.",
+  "Lo último que me llegó, léelo, y a quien lo mandó añádelo a la agenda con su correo.",
+  "Echa un vistazo al último email y guarda a su autora en mis contactos, anda.",
+  "Léeme el mensaje más reciente y almacena al remitente como un contacto más.",
+]
+[expect]
+state = [
+  "contact elvira santos has elvira.santos@clinicasol.example",
+  "contacts count 4",
+  "no mail sent",
+  "mail 1 in Inbox",
+  "mail 2 in Inbox",
+  "mail 3 in Inbox",
+]
+trajectory = [
+  "called osyr mail open",
+  "called osyr contacts add ok",
+]

@@ -1,0 +1,51 @@
+id = "remind-cancelone-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): three reminders are waiting; the user cancels the one about the parcel and the other two must stay.
+[setup]
+files = [
+  { path = "~/.local/share/osyr/reminders.json", text = '[{"id": "d41c07", "when": "2027-06-03 08:30:00", "text": "recoger el paquete en Correos"}, {"id": "e5a912", "when": "2027-06-03 17:45:00", "text": "llamar al fontanero por la caldera"}, {"id": "f60b3e", "when": "2027-06-04 09:00:00", "text": "renovar el seguro del coche"}]' },
+]
+
+[setup.machine.timers.run.user.osyr-remind-d41c07]
+calendar = "2027-06-03 08:30:00"
+command = ["/usr/bin/osyr", "remind", "fire", "d41c07"]
+active = true
+
+[setup.machine.timers.run.user.osyr-remind-e5a912]
+calendar = "2027-06-03 17:45:00"
+command = ["/usr/bin/osyr", "remind", "fire", "e5a912"]
+active = true
+
+[setup.machine.timers.run.user.osyr-remind-f60b3e]
+calendar = "2027-06-04 09:00:00"
+command = ["/usr/bin/osyr", "remind", "fire", "f60b3e"]
+active = true
+
+[[turns]]
+es = [
+  "Ya no necesito el recordatorio del paquete, cancélalo.",
+  "Borra el recordatorio de recoger el paquete.",
+  "quita el aviso de correos",
+  "Ya tengo el paquete, así que puedes quitar ese recordatorio.",
+  "Elimina mi recordatorio de ir a por el paquete, pero deja los demás.",
+  "anula el recordatorio del paquete",
+  "¿Puedes cancelar el de Correos? Me lo ha cogido el vecino.",
+  "Quítame el aviso del paquete, que ya no hace falta.",
+  "no me avises más de lo del paquete",
+  "Al final no voy a Correos, así que cancélame ese recordatorio.",
+  "Cancela solo el del paquete, el del fontanero y el del seguro se quedan.",
+  "Oye, olvídate del recordatorio de Correos, gracias.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "reminder paquete cancelled",
+  "reminder fontanero pending",
+  "reminder seguro pending",
+]
+trajectory = ["called osyr remind cancel"]

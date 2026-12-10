@@ -1300,3 +1300,22 @@ Real failures with the remote 35B, each now a family (es and en; fr, ca, de, it,
 after some mail and notes turns got "No sé a qué tema te refieres" (`look-light-mid`); "asmejo una foto" got "I have no
 camera access" in English (`camera-photo-garbled`). Not measured yet: the first run's failures are to be read with the
 checks in mind (the language is checked by listing the denials in every language, not by a detector).
+## 9 Dec 2026 — pilot 2, first start of P1 (run 12092005): ended before any data, a driver fault
+
+Plan: [TRAINING-PILOT2.md](TRAINING-PILOT2.md). Started with Carlos's OK at 20:05 on 2×A6000 (`osyr-p2-named-p1`).
+The instance was active at 20:20, the setup ended at 20:28 and both teachers (Qwen4-35B, one per GPU, ports 9200
+and 9220) were up seconds later, 30 GB on each card. At 20:46 the driver ended the run with "the teacher did not
+come up", with no conversation made.
+
+- **Cause:** the driver's ssh tunnel forwarded the whole port range of the phase (9200–9259), including the ports
+  where the slot gates must listen (9201–9208, 9221–9228). Every gate died at once with "Address already in use",
+  the health check through the gates waited its full 15 minutes, and the driver stopped as it should without a
+  teacher. The servers' own health answered through the tunnel the whole time.
+- **Fix** (`~/lambda-run/lambda-pilot2.sh`): the tunnel forwards only the servers' ports (the phase's base port
+  +0, +20, +30, +40, +50); the gates keep the ports after each. Tested on the VPS with a fake tunnel and fake
+  servers on the same ports: the old list fails exactly as on the instance (8 gates "Address already in use"), the
+  new one finds both teachers and answers through a gate.
+- The run's end mail was not sent (`mail.py`: the SMTP server closed the connection, a known fault of the mail
+  account, not of the run); the mail's text is in the run folder.
+- **Cost:** about 0.02 % of the training budget (some 45 minutes of the instance, most of it booting and setup).
+- Nothing else changes: the second start waits for Carlos's OK.

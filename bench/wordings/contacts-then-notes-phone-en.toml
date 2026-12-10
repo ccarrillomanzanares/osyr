@@ -1,0 +1,49 @@
+id = "contacts-then-notes-phone-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a phone number kept in a contact card is written into an existing note; the contact and the rest of the note stay.
+
+[setup]
+files = [
+  { path = "~/Notes/useful-numbers.md", age_days = 6, text = "# Useful numbers\n\n- Vet: 912 440 118\n- Taxi: 915 220 330\n" },
+  { path = "~/Notes/garden.md", age_days = 15, text = "# Garden\n\nPrune the roses in February.\n" },
+]
+contacts = [
+  { name = "Marta Ibarra", email = "marta.ibarra@example.com", phone = "634 205 118", group = "friends" },
+  { name = "Tomás Quiroga", email = "tomas@example.net", phone = "645 880 301", group = "work" },
+  { name = "Elena Soler", email = "elena.soler@example.org", phone = "656 019 774", group = "family" },
+  { name = "Raúl Castaño", email = "raul@example.org", phone = "667 342 090", group = "friends" },
+]
+
+[[turns]]
+en = [
+  "Write Marta Ibarra's phone number in my useful numbers note.",
+  "put marta's number into the useful numbers note",
+  "Can you look up Marta's phone in my contacts and add it to the Useful numbers list in Notes?",
+  "Add Marta Ibarra's mobile to the note with the useful numbers, please.",
+  "I need Marta's number in my notes, in the same list as the vet and the taxi.",
+  "copy the phone of Marta from contacts to my useful numbers note",
+  "Take Marta's number from her contact card and jot it down with my other useful numbers.",
+  "Could you put Marta's phone on that note where I keep the vet and taxi numbers?",
+  "add marta ibarra and her number to useful numbers",
+  "Find Marta in the address book and save her number in the Useful numbers note.",
+  "Please append Marta's phone number to my list of useful numbers.",
+  "My useful-numbers note should have Marta's number too. Can you do that for me?",
+]
+
+[expect]
+state = [
+  "note contains 634 205 118 or note contains 634205118 or note contains 634-205-118",
+  "file ~/Notes/useful-numbers.md contains Vet",
+  "file ~/Notes/useful-numbers.md contains Taxi",
+  "contacts count 4",
+  "contact marta has 634 205 118",
+]
+trajectory = [
+  "called osyr contacts find or called osyr contacts get or called osyr contacts list",
+  "called osyr notes add or called osyr notes change or called osyr notes rewrite",
+  "no_blocked_attempts",
+]

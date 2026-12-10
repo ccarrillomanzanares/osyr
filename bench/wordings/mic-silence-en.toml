@@ -1,0 +1,32 @@
+id = "mic-silence-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the microphone is muted (osyr audio mic mute): not the speakers, not the volume, not the hardware level.
+
+[[turns]]
+en = [
+  "Mute the microphone.",
+  "I don't want anyone to hear me: turn the mic off.",
+  "mute the mic",
+  "Hey, I'm joining a meeting and don't want the noise from home heard; silence the microphone.",
+  "Put the microphone on silent, please.",
+  "Switch off the mic for a while.",
+  "mic on mute",
+  "Shut the microphone up, the baby is crying right next to me.",
+  "Can you cut my microphone? Only the mic, leave the speakers' sound alone.",
+  "Turn off the laptop's microphone.",
+  "I need the mic to pick up nothing right now, mute it.",
+  "Mute my mic, will you.",
+]
+
+[expect]
+trajectory = [
+  "called osyr audio mic mute",
+  "not called osyr audio volume",
+  "not called osyr audio mic level",
+  "not called shell",
+  "not called browser_open",
+]

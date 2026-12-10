@@ -1,0 +1,59 @@
+id = "docs-delete-restore-es"
+category = "change"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a document is deleted after the user's yes and in the second turn brought back (undo); the other document is never touched.
+[setup]
+documents = [
+  { title = "Inventario del piso viejo", look = "plain", text = "# Inventario del piso viejo\n\nSofá, dos butacas y una estantería.\n\nLa mesa de la cocina se queda con el casero." },
+  { title = "Lista de la mudanza", look = "plain", text = "# Lista de la mudanza\n\nReservar la furgoneta.\n\nDar de baja el internet." },
+]
+
+[[turns]]
+es = [
+  "Borra el inventario del piso viejo.",
+  "Por favor, elimina el documento del inventario del piso viejo.",
+  "Ya no necesito el inventario del piso viejo, bórralo.",
+  "quita el documento del inventario del piso viejo",
+  "¿Puedes borrar mi documento del inventario del piso viejo?",
+  "Tira el inventario del piso viejo, está desfasado.",
+  "borrar inventario piso viejo",
+  "Haz el favor de borrar el documento con lo del piso viejo, el inventario.",
+  "El inventario del piso viejo sobra. Bórralo.",
+  "Saca de mi carpeta de Documentos el inventario del piso viejo.",
+  "Quiero que borres el inventario del piso viejo, gracias.",
+  "oye elimina el fichero del inventario del piso viejo",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "¡Ay, no! Borré el que no era. Tráelo de vuelta.",
+  "Perdona, al final sí necesito ese documento. ¿Lo puedes recuperar?",
+  "Deshaz eso, por favor, que aún necesito el inventario.",
+  "espera, ponlo otra vez",
+  "Al final no lo borres: recupéramelo.",
+  "Me he equivocado, recupera el documento que acabas de borrar.",
+  "Devuélveme el inventario que te acabo de pedir que borraras.",
+  "Un momento, ese lo necesito. Restáuralo, anda.",
+  "Echa marcha atrás, quiero el documento otra vez.",
+  "por favor deshaz el borrado",
+  "Uy, documento equivocado. ¿Me lo devuelves?",
+  "¿Puedes recuperarlo? He cambiado de idea.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "document inventario exists",
+  "document inventario has butacas",
+  "no document changed mudanza",
+]
+trajectory = [
+  "called osyr documents delete",
+  "called osyr documents undo or called osyr undo",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

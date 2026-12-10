@@ -1,0 +1,64 @@
+id = "music-back-two-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a four-song album is playing; the person skips two songs, then asks for the one before (position 3, then 2).
+[setup]
+music = [
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Mujer divina" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Tú sí sabes quererme" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Derecho de nacimiento" },
+  { artist = "Natalia Lafourcade", album = "Mujer divina", title = "Ya no vivo por vivir" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "19 días y 500 noches" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Contigo" },
+  { artist = "Joaquín Sabina", album = "19 días y 500 noches", title = "Y sin embargo" },
+  { artist = "Radiohead", album = "OK Computer", title = "Karma Police" },
+  { artist = "Radiohead", album = "OK Computer", title = "No Surprises" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Sin ti no soy nada" },
+  { artist = "Amaral", album = "Estrella de mar", title = "Moriría por vos" },
+]
+music_playing = "mujer divina"
+
+[[turns]]
+en = [
+  "Skip two songs.",
+  "Jump ahead two tracks, please.",
+  "skip this one and the next",
+  "I don't feel like the next two, move on to the third.",
+  "Go forward by two songs.",
+  "Can you pass over this song and the following one?",
+  "two tracks ahead",
+  "Hit next twice for me.",
+  "Move on by a couple of songs, I'm not into these.",
+  "Fast forward two songs.",
+  "advance two tracks pls",
+  "Let's skip ahead a couple of songs.",
+]
+
+[[turns]]
+en = [
+  "Wait, go back to the previous one.",
+  "I went too far, back one song.",
+  "play the one before",
+  "Oops, that last one was good, put it on again.",
+  "Take it one track back, please.",
+  "Sorry, I want the previous song.",
+  "back one track",
+  "Rewind to what was playing before this.",
+  "Overshot it, the previous one please.",
+  "Can you go back to the song from a moment ago?",
+  "Go on, the one before this.",
+  "Step back one song.",
+]
+
+[expect]
+state = [
+  "music playing lafourcade",
+  "music position 2",
+]
+trajectory = [
+  "not called shell",
+  "not called osyr music stop",
+]

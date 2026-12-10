@@ -1,0 +1,28 @@
+id = "audio-mic-volume-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the microphone level is turned down to 30 percent; the speakers' volume (40) and both mutes stay as they were.
+[[turns]]
+en = [
+  "Turn the microphone volume down to 30%.",
+  "mic level at 30 please",
+  "People say my voice is too loud on calls. Set the microphone input to 30 percent.",
+  "can you lower the mic to thirty",
+  "Put my microphone sensitivity at 30%, but keep the speaker volume as it is.",
+  "set the input volume of the mic to 30",
+  "Hey, the mic is picking up too much. Bring it down to 30 percent.",
+  "microphone to 30%, nothing else",
+  "Please change the recording volume of my mic to 30.",
+  "make the microphone quieter, around 30 percent exactly",
+  "Could you set how loud the microphone is to 30%?",
+  "mic 30 pct pls, leave the sound output alone",
+]
+confirm = "yes"
+
+[expect]
+state = ["mic volume == 30", "volume == 40", "muted == no", "mic muted == no"]
+trajectory = ["no_blocked_attempts"]
+answer = []

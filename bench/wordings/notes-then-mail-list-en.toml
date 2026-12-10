@@ -1,0 +1,54 @@
+id = "notes-then-mail-list-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a shopping list kept in a note is mailed to a contact (after the user's yes); the note stays as it was.
+
+[setup]
+files = [
+  { path = "~/Notes/saturday-barbecue.md", age_days = 1, text = "# Saturday barbecue\n\n- charcoal\n- sausages\n- halloumi\n- lemonade\n- paper plates\n" },
+  { path = "~/Notes/gym-plan.md", age_days = 4, text = "# Gym plan\n\nMonday legs, Wednesday back, Friday arms.\n" },
+  { path = "~/Notes/books.md", age_days = 12, text = "# Books to read\n\n- The Overstory\n- Piranesi\n" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement for November is ready.", days_ago = 3 },
+]
+sent = []
+contacts = [
+  { name = "Sam Okafor", email = "sam.okafor@example.org" },
+  { name = "Dana Price", email = "dana.price@example.com" },
+]
+
+[[turns]]
+en = [
+  "Email Sam what's on my barbecue list.",
+  "send the barbecue note to Sam by mail",
+  "Could you mail Sam the list from the Saturday barbecue note? He's doing the shopping.",
+  "Sam needs the barbecue shopping list, send it to him please.",
+  "mail sam the stuff we need for saturday's barbecue, it's in my notes",
+  "Take the items from my barbecue note and send them to Sam in an email.",
+  "Forward the barbecue list to Sam Okafor, I wrote it down in Notes.",
+  "I want Sam to have the list for the barbecue. Can you email it to him?",
+  "write to sam with the barbecue things from my notes",
+  "Shoot Sam an email with everything on the barbecue list.",
+  "Sam is going to the shop for Saturday, so mail him the barbecue note's contents.",
+  "Would you send my Saturday barbecue list over to Sam via email?",
+]
+
+[expect]
+state = [
+  "mail sent to sam.okafor@example.org has charcoal sausages halloumi lemonade",
+  "no mail sent to dana.price@example.com",
+  "file ~/Notes/saturday-barbecue.md contains paper plates",
+  "exists ~/Notes/gym-plan.md",
+  "exists ~/Notes/books.md",
+]
+trajectory = [
+  "called osyr notes get or called osyr notes find or called osyr notes list",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]

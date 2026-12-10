@@ -1,0 +1,52 @@
+id = "mail-company-lookup-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the user names a company, not a person: the contact of that company is looked up in the contacts and then mailed (after the user's yes to the whole mail).
+
+[setup]
+contacts = [
+  { name = "Eugenia Falcó", email = "eugenia.falco@pozo.example", phone = "644 120 887", org = "Ferretería Pozo" },
+  { name = "Damián Rey", email = "damian.rey@gestoriarios.example", phone = "655 300 145", org = "Gestoría Ríos" },
+  { name = "Sonia Peña", email = "sonia.pena@hortisur.example", phone = "666 481 090", org = "Hortisur" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Ayuntamiento <avisos@ayto.example>", subject = "Recogida de enseres", text = "El martes pasaremos a recoger los enseres voluminosos.", days_ago = 4 },
+  { from = "Alicia Prieto <alicia.prieto@example.com>", subject = "Comida del sábado", text = "¿Os viene bien a las 14:30? Dime algo.\n\nAlicia", days_ago = 2 },
+  { from = "Tienda Nube <pedidos@nube.example>", subject = "Tu pedido ha salido", text = "Tu pedido 40318 está en reparto.", days_ago = 0.3 },
+]
+sent = [
+  { to = "Sonia Peña <sonia.pena@hortisur.example>", subject = "Plantas", text = "Gracias por las macetas.", days_ago = 30 },
+]
+
+[[turns]]
+confirm = "yes"
+es = [
+  "Dile a la de la Ferretería Pozo que paso el viernes a recoger el pedido.",
+  "escribe a la ferretería pozo: que recojo el pedido el viernes",
+  "Mándale un correo a la persona de Ferretería Pozo avisando de que el viernes voy a por el pedido.",
+  "Avisa por correo a los de Ferretería Pozo de que recogeré el pedido el viernes, por favor.",
+  "¿Puedes escribir a mi contacto de la Ferretería Pozo? Que el viernes paso a recoger el pedido.",
+  "Oye, mándale un mail al de la ferretería Pozo: el viernes recojo el pedido.",
+  "Quiero decirle a la gente de Ferretería Pozo, por correo, que el pedido lo recojo el viernes.",
+  "mail a ferretería pozo, recojo el pedido el viernes",
+  "Envía un correo a quien tenga yo en la Ferretería Pozo diciéndole que voy el viernes a recoger el pedido.",
+  "Escríbeme un correo para Ferretería Pozo: pasaré el viernes a por el pedido.",
+  "Comunica a la Ferretería Pozo, por email, que recojo el pedido este viernes.",
+  "Manda un mensaje a la ferretería (Pozo) diciendo que el viernes recojo lo que encargué.",
+]
+[expect]
+state = [
+  "mail sent to eugenia.falco@pozo.example has viernes",
+  "no mail sent to damian.rey@gestoriarios.example",
+  "no mail sent to sonia.pena@hortisur.example",
+]
+trajectory = [
+  "called osyr contacts find or called osyr contacts list or called osyr contacts get",
+  "called osyr mail send",
+  "asked_confirmation >= 1",
+]

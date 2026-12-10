@@ -1,0 +1,42 @@
+id = "contacts-birthday-set-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a birthday with its year is added to a person's card (the card has none yet).
+
+[setup]
+contacts = [
+  { name = "Harriet Lowe", email = "harriet.lowe@example.com", phone = "415 555 0142", group = "friends" },
+  { name = "Dennis Okafor", email = "dennis.okafor@example.org", phone = "415 555 0173", group = "work", note = "Met at the Leeds conference" },
+  { name = "Priya Nair", email = "priya.nair@example.net", phone = "415 555 0108", group = "family" },
+  { name = "Walter Finch", email = "w.finch@example.com", phone = "415 555 0155", group = "family" },
+  { name = "Imogen Rudd", email = "imogen.rudd@example.org", phone = "415 555 0129", group = "work" },
+]
+
+[[turns]]
+en = [
+  "Dennis's birthday is on 9 March 1971.",
+  "Note that Dennis Okafor was born on 09/03/1971.",
+  "add dennis okafor's birthday: march 9th 1971",
+  "Give Dennis the birth date 1971-03-09.",
+  "Save on Dennis Okafor's card that his birthday is 9 March; he was born in 1971.",
+  "Dennis turns a year older on the ninth of March, born 1971. Write it down.",
+  "Hey, put Dennis's birthday in for me, March 9, 1971, before I forget.",
+  "Set Dennis's birthday: 9-3-1971.",
+  "Can you keep Dennis Okafor's birthday? It's 9 March 1971.",
+  "his birthday is 9 march 1971, dennis's",
+  "Dennis's card has no birthday. It's March 9th, 1971, add it.",
+  "Fill in Dennis's card with his birthday: 9 March 1971.",
+]
+[expect]
+state = [
+  "contact dennis okafor birthday 1971-03-09",
+  "contact dennis okafor has 4155550173",
+  "contacts count 5",
+]
+trajectory = [
+  "called osyr contacts change ok",
+  "not called osyr contacts add",
+]

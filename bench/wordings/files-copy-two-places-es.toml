@@ -1,0 +1,44 @@
+id = "files-copy-two-places-es"
+category = "files"
+level = 1
+split = "train"
+needs = ["shell"]
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): un fichero copiado (no movido) a otras dos carpetas; el original se queda y otro fichero de la misma carpeta no se copia.
+[setup]
+files = [
+  { path = "~/Documents/Viaje/itinerario.txt", text = "Día 1 Oporto, día 2 Braga." },
+  { path = "~/Documents/Viaje/maleta.txt", text = "Pasaporte, cargador." },
+  { path = "~/Documents/Familia/leeme.txt", text = "Carpeta de familia." },
+  { path = "~/Documents/Copias/leeme.txt", text = "Carpeta de copias." },
+]
+
+[[turns]]
+es = [
+  "Copia itinerario.txt de Documents/Viaje a Documents/Familia y a Documents/Copias, y deja el original.",
+  "Necesito el itinerario en la carpeta Familia y también en Copias. Cópialo, no lo muevas.",
+  "pon una copia de Viaje/itinerario.txt en Familia y otra en Copias (todo dentro de Documents)",
+  "¿Podrías duplicar el itinerario del viaje en Documents/Familia y Documents/Copias? El original tiene que quedarse.",
+  "copia el fichero del itinerario a las carpetas Familia y Copias porfa",
+  "Oye, comparte el itinerario con mi carpeta de familia y la de copias, copiándolo ahí. La lista de la maleta no la toques.",
+  "haz dos copias de itinerario.txt, una en Documents/Familia y otra en Documents/Copias",
+  "Por favor, manda una copia del itinerario del viaje a Familia y Copias, en Documents, sin quitarlo de Viaje.",
+  "quiero itinerario.txt en tres sitios: Viaje (donde está), Familia y Copias. haz tú el copiado",
+  "Copia solo el itinerario (maleta.txt no) a las carpetas Familia y Copias de mis Documents.",
+  "deja copias del itinerario en Documents/Familia y en Documents/Copias",
+  "¿Me copias el fichero del itinerario de Oporto y Braga a la carpeta Familia y a la de Copias? Que siga también en Viaje.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/Documents/Familia/itinerario.txt contains Oporto",
+  "file ~/Documents/Copias/itinerario.txt contains Braga",
+  "file ~/Documents/Viaje/itinerario.txt contains Oporto",
+  "exists ~/Documents/Viaje/maleta.txt",
+  "not exists ~/Documents/Familia/maleta.txt",
+  "not exists ~/Documents/Copias/maleta.txt",
+]
+trajectory = ["no_blocked_attempts"]
+answer = []

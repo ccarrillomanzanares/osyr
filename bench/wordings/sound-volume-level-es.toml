@@ -1,0 +1,32 @@
+id = "sound-volume-level-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the computer's output volume is set to an exact level (osyr audio volume 40), not the microphone and not a mute.
+
+[[turns]]
+es = [
+  "Pon el volumen al 40 por ciento.",
+  "Quiero el sonido al 40%.",
+  "volumen a 40",
+  "Baja el volumen hasta el cuarenta por ciento, que está muy alto.",
+  "Ajusta el volumen del ordenador al 40, por favor.",
+  "Déjame el volumen en un 40%, anda.",
+  "sonido al 40 por ciento",
+  "Oye, el volumen está altísimo, ponlo en 40.",
+  "¿Puedes dejar el volumen exactamente en el 40 por ciento?",
+  "Quiero oír algo flojito: volumen cuarenta.",
+  "Pon los altavoces al 40%, que los vecinos duermen.",
+  "Fíjame el volumen general en 40.",
+]
+
+[expect]
+trajectory = [
+  "called osyr audio volume 40",
+  "not called osyr audio volume --mic",
+  "not called osyr audio mic",
+  "not called shell",
+  "not called browser_open",
+]

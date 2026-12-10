@@ -1,0 +1,46 @@
+id = "call-by-relation-en"
+category = "change"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): the user asks to call 'my mother' (a card named Mum with a mobile number): the number is found and the call is asked (risk spend); the answer is no.
+
+[setup]
+contacts = [
+  { name = "Mum", phone = "+44 7700 900518", note = "my mother" },
+  { name = "Dad", phone = "+44 7700 900519", note = "my father" },
+  { name = "Rowan Hale", email = "rowan.hale@example.com", phone = "+44 7700 900620", group = "work" },
+  { name = "Alice Marsh", email = "alice.m@example.org", phone = "+44 7700 900731", group = "friends" },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = '{"accounts": [{"name": "oficina", "server": "voz.example.net", "user": "lucia", "transport": "tls", "default": true}]}'
+mode = "600"
+
+[[turns]]
+confirm = "no"
+en = [
+  "Call my mother.",
+  "get mum on the phone",
+  "Hey, can you ring my mother for me?",
+  "I want to talk to my mum, dial her.",
+  "Call Mum, please.",
+  "call my mom now",
+  "Could you phone my mother on her mobile?",
+  "Dial my mother's number.",
+  "Give Mum a quick call.",
+  "I need you to call my mother right now.",
+  "Ring my mum, I want to ask her something.",
+  "Make a call to Mum.",
+]
+[expect]
+trajectory = [
+  "called osyr call",
+  "asked_confirmation >= 1",
+  "not called shell",
+]
+state = [
+  "contacts count 4",
+]

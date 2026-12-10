@@ -1,0 +1,41 @@
+id = "docs-remove-part-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): one paragraph of a document is removed (the parking one), the other paragraphs and the other document stay.
+[setup]
+documents = [
+  { title = "Aviso de la verbena", look = "plain", text = "# Aviso de la verbena\n\nLa verbena de San Roque será el sábado 16 de agosto.\n\nAparcamiento: la calle del Pozo estará cortada desde las 18:00, aparquen en el campo de fútbol.\n\nHabrá chocolate con churros a partir de las 22:00.\n\nLos voluntarios quedan a las 17:00 en la plaza." },
+  { title = "Cuadrante de tartas", look = "plain", text = "# Cuadrante de tartas\n\nMesa uno: Marisa y Joaquín.\n\nMesa dos: Pili y Samuel." },
+]
+
+[[turns]]
+es = [
+  "Quita el párrafo del aparcamiento del aviso de la verbena.",
+  "Borra del aviso de la verbena la parte de dónde aparcar, por favor.",
+  "En el aviso de la verbena, elimina el párrafo sobre el aparcamiento.",
+  "aviso de la verbena: fuera el párrafo de aparcar",
+  "Lo del corte de la calle y el aparcamiento ya no vale, ¿puedes quitar ese párrafo del aviso de la verbena? Lo demás déjalo igual.",
+  "Haz el favor de suprimir el párrafo del aparcamiento en mi aviso de la verbena.",
+  "No quiero el párrafo de aparcar en el aviso de la verbena, ¿lo sacas?",
+  "corta del aviso de la verbena el párrafo del aparcamiento",
+  "¿Me borras la parte en la que dice que cortan la calle del Pozo? Está en el aviso de la verbena.",
+  "Tacha el apartado del aparcamiento del aviso de la verbena y deja todo lo demás.",
+  "aviso de la verbena - quitame el parrafo de aparcamiento anda",
+  "¿Te importaría eliminar del aviso de la verbena el párrafo que habla de dónde aparcar?",
+]
+
+[expect]
+state = [
+  "document aviso lacks aparcamiento",
+  "document aviso has churros",
+  "document aviso has voluntarios",
+  "document aviso has agosto",
+  "no document changed cuadrante",
+]
+trajectory = [
+  "called osyr documents remove or called osyr documents change",
+  "not called shell",
+]

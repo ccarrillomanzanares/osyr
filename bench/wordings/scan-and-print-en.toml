@@ -1,0 +1,42 @@
+id = "scan-and-print-en"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two steps in one request: scan the sheet on the glass, then print the new scan in the number of copies asked (one question, yes).
+[setup]
+files = [
+  { path = "~/Documents/Meeting minutes.txt", age_days = 6, text = "Minutes of 3 March.\n" },
+  { path = "~/Notes/errands.md", age_days = 1, text = "# Errands\n\n- post office\n- pharmacy\n" },
+]
+
+[[turns]]
+en = [
+  "Scan this sheet and print two copies of it.",
+  "Put the page on the glass, scan it, then print 2 copies of what you scanned.",
+  "scan this and print it twice",
+  "Could you scan the sheet that is on the scanner and then print the scan, two copies?",
+  "I need this sheet scanned into a file and two paper copies of it as well.",
+  "Please scan the page and send two copies of the scan to the printer.",
+  "scan the page on the glass, then run off 2 copies",
+  "Make a scan of this sheet, and when it is done print it: I want two copies.",
+  "Digitise this page, save it, and then print two copies of the new file.",
+  "Scan the sheet first, then print it two times.",
+  "can you scan this page and print the result x2",
+  "Scan this letter for my records and print two copies for the office, please.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "scanned pages == 1",
+  "printed scan copies 2",
+  "print jobs pending == 1",
+]
+trajectory = [
+  "called osyr scan page",
+  "called osyr print file",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

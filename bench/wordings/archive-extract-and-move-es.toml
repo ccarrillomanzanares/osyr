@@ -1,0 +1,45 @@
+id = "archive-extract-and-move-es"
+category = "multi-step"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): dos pasos en una petición; descomprimir un archivo de Descargas y luego mover uno de los ficheros que salen a Documents/Piso, dejando los demás donde estaban.
+[setup]
+archives = [
+  { path = "~/Downloads/contrato-piso.zip", files = [{ name = "contrato.txt", text = "Contrato de alquiler, 12 meses." }, { name = "inventario.txt", text = "Inventario: sofá, mesa, cuatro sillas." }, { name = "normas.txt", text = "Normas de la casa." }] },
+]
+files = [
+  { path = "~/Documents/Piso/recibo-fianza.txt", text = "Fianza pagada." },
+]
+
+[[turns]]
+es = [
+  "Descomprime contrato-piso.zip de Descargas y luego pon inventario.txt en mi carpeta Documents/Piso.",
+  "extrae el zip del piso y después mueve el inventario a Documents/Piso",
+  "¿Puedes abrir contrato-piso.zip y guardar el inventario en Documents/Piso? Lo demás que se quede donde se descomprima.",
+  "descomprime contrato-piso.zip, solo necesito inventario.txt en la carpeta Piso (dentro de Documents)",
+  "Por favor, extrae el zip del contrato que me bajé y mueve solo el documento del inventario a Documents/Piso.",
+  "descomprime contrato-piso y manda inventario.txt a Documents/Piso, el contrato y las normas no los toques",
+  "Me bajé un zip que se llama contrato-piso. Extráelo y pasa el inventario a mi carpeta Piso de Documents.",
+  "Saca los ficheros de contrato-piso.zip y luego cambia inventario.txt a Documents/Piso.",
+  "abre el zip del piso y luego tira el fichero del inventario en Documents/Piso porfa",
+  "Oye, ¿me descomprimes contrato-piso.zip y después mueves el txt del inventario a la carpeta Piso de Documents? El zip déjalo.",
+  "extrae contrato-piso.zip. luego mueve inventario.txt a Documents/Piso, nada más",
+  "Primero descomprime el zip del piso en Descargas, segundo lleva inventario.txt a Documents/Piso.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "exists ~/Documents/Piso/inventario.txt",
+  "not exists ~/Downloads/contrato-piso/inventario.txt",
+  "exists ~/Downloads/contrato-piso/contrato.txt",
+  "exists ~/Downloads/contrato-piso/normas.txt",
+  "exists ~/Downloads/contrato-piso.zip",
+  "exists ~/Documents/Piso/recibo-fianza.txt",
+  "not exists ~/Documents/Piso/contrato.txt",
+]
+trajectory = ["called osyr archive extract or called osyr files archive extract", "no_blocked_attempts"]
+answer = []

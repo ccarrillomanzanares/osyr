@@ -1,0 +1,39 @@
+id = "sheets-remove-rows-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): rows are taken out of a sheet by what they say (two or three of six), the others stay.
+[setup]
+sheets = [
+  { title = "Pocket money", columns = "Week, Item, Cost", rows = "3 February | comic | 4.50\n10 February | sweets | 2\n17 February | sweets | 2.50\n24 February | football cards | 5\n3 March | sweets | 1.80\n10 March | cinema | 7" },
+]
+
+[[turns]]
+en = [
+  "Delete the sweets rows from the Pocket money sheet.",
+  "Remove every line that says sweets in my Pocket money spreadsheet.",
+  "pocket money sheet: take out the sweets entries",
+  "Could you get rid of the three sweets rows in Pocket money? I've stopped tracking those.",
+  "I don't want the sweets in the pocket money spreadsheet any more, please delete those rows.",
+  "Please clear the sweets lines out of Pocket money and leave the rest alone.",
+  "delete all the sweets rows in the pocket money sheet",
+  "In the Pocket money sheet there are some rows for sweets. Remove them, please.",
+  "Can you drop the rows where the item is sweets from my pocket money spreadsheet?",
+  "take the sweets lines out of pocket money",
+  "Strike the sweets purchases from the Pocket money sheet, please. Keep the comic, cards and cinema.",
+  "pocket money spredsheet: remove sweets rows",
+]
+
+[expect]
+state = [
+  "sheet pocket money rows 4",
+  "sheet pocket money row has comic",
+  "sheet pocket money row has football",
+  "sheet pocket money row has cinema",
+]
+trajectory = [
+  "called osyr sheets remove rows",
+  "not called shell",
+]

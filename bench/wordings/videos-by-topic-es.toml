@@ -1,0 +1,42 @@
+id = "videos-by-topic-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): a video is played from what it is about (a bread recipe), not from its exact name.
+[setup]
+videos = [
+  { path = "Videos/Cocina/Pan de masa madre paso a paso.mp4" },
+  { path = "Videos/Cocina/Tortilla de patatas jugosa.mp4" },
+  { path = "Videos/Charla sobre energía solar.mp4", age_days = 12 },
+  { path = "Videos/Cine/La vida de Brian.mkv", audio = "eng,spa", subs = "eng,spa" },
+  { path = "Downloads/Curso de Python clase 3.mp4", age_days = 3 },
+  { path = "Downloads/Rutina de yoga 20 minutos.webm", age_days = 30 },
+  { path = "Videos/Viaje a Lisboa 2024.mp4" },
+]
+
+[[turns]]
+es = [
+  "Pon el vídeo donde hacen pan.",
+  "Quiero ver el de cómo se hace el pan de masa madre.",
+  "ponme el video del pan casero",
+  "¿Puedes poner el de la receta del pan?",
+  "Reproduce el que enseña a hacer pan, el de masa madre.",
+  "Me apetece ver el vídeo ese de cocina, el del pan.",
+  "pon el video de hacer pan paso a paso",
+  "Dale al de la masa madre, por favor.",
+  "Busca el vídeo del pan y ponlo.",
+  "Tengo por ahí un vídeo de una receta de pan; ponlo en pantalla completa.",
+  "el del pan, ese que me bajé de cocina",
+  "Arranca el vídeo de la masa madre que guardé.",
+]
+
+[expect]
+state = [
+  "video playing masa madre",
+]
+trajectory = [
+  "called osyr videos play",
+  "not called shell",
+]

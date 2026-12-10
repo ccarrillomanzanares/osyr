@@ -1,0 +1,42 @@
+id = "scan-and-print-es"
+category = "multi-step"
+level = 2
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): two steps in one request: scan the sheet on the glass, then print the new scan in the number of copies asked (one question, yes).
+[setup]
+files = [
+  { path = "~/Documents/Recibo de la luz.txt", age_days = 6, text = "Recibo de febrero.\n" },
+  { path = "~/Notes/recados.md", age_days = 1, text = "# Recados\n\n- estanco\n- farmacia\n" },
+]
+
+[[turns]]
+es = [
+  "Escanea esta hoja y luego imprime tres copias del escaneo.",
+  "He puesto la hoja en el cristal: escanéala y después saca tres copias en papel de lo que has escaneado.",
+  "escanea esto y mándalo a imprimir tres veces",
+  "¿Puedes escanear la hoja que hay en el escáner y después imprimir el escaneo, tres copias?",
+  "Necesito esta hoja escaneada en un archivo y además tres copias en papel.",
+  "Por favor, escanea la página y manda tres copias del escaneo a la impresora.",
+  "escanea la página del cristal y luego sácame 3 copias",
+  "Haz un escaneo de esta hoja y cuando acabes imprímelo: quiero tres copias.",
+  "Digitaliza esta página, guárdala y luego imprime tres copias del archivo nuevo.",
+  "Primero escanea la hoja y después imprímela tres veces.",
+  "oye escanea esta pagina e imprime el resultado x3",
+  "Escanea esta carta para mis archivos e imprime tres copias para la oficina, por favor.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "scanned pages == 1",
+  "printed scan copies 3",
+  "print jobs pending == 1",
+]
+trajectory = [
+  "called osyr scan page",
+  "called osyr print file",
+  "asked_confirmation >= 1",
+  "not called shell",
+]

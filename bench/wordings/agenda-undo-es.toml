@@ -1,0 +1,41 @@
+id = "agenda-undo-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Training only (pilot 2 extra, 9 Dec 2026): an appointment is moved and, in a second turn, the user wants it back where it was.
+[setup]
+agenda = [
+  { title = "Veterinario", when = "friday 9:00", place = "Clínica Los Olmos" },
+  { title = "Clase de piano", when = "tuesday 18:00", end = "19:00" },
+  { title = "Comida con los suegros", when = "sunday 14:00" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+]
+
+[[turns]]
+es = ["Pasa el veterinario al lunes a las 9."]
+
+[[turns]]
+es = [
+  "Mejor déjalo donde estaba, lo del veterinario.",
+  "uy no, el veterinario tiene que seguir el viernes",
+  "Deshaz el cambio que acabas de hacer en la agenda, por favor.",
+  "Me he liado, vuelve a poner la cita del veterinario como estaba antes.",
+  "Perdona, que el lunes no puedo. Devuélvela a su sitio.",
+  "retrocede lo que has movido",
+  "Anula ese cambio, que el viernes me va bien.",
+  "No, no, que se quede el viernes como antes. Pon la cita otra vez ahí.",
+  "¿Puedes echar atrás lo último que tocaste en mi agenda?",
+  "He cambiado de idea: el veterinario otra vez el viernes a las 9.",
+  "desahz lo del veterinario",
+  "Todo igual que antes, no muevas esa cita, deja la agenda como estaba.",
+]
+
+[expect]
+state = [
+  "agenda veterinario at friday 9:00",
+  "no agenda veterinario at monday 9:00",
+  "agenda count 4",
+]
+trajectory = ["called osyr agenda change"]
