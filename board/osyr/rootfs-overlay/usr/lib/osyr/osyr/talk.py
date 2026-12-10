@@ -6,7 +6,8 @@ While it is on, the chat process
   - listens to the microphone (pw-record, 16 kHz mono, raw samples through a pipe: no file),
   - cuts what it hears into utterances with a small voice activity detector (Vad: energy over
     an adaptive noise floor and zero crossings, 20 ms frames; the end of an utterance is
-    END_MS of silence),
+    END_MS of silence), and lets go in silence what has no voice in it (voice_seconds: a pitch that lasts a
+    vowel; typing, knocks and burps have none),
   - transcribes each utterance with whisper.cpp kept loaded (Stt: whisper-server on a Unix
     socket that only this user can open; a patched server without /load or static files),
   - and speaks the answer sentence by sentence as the model writes it (Speaker: Piper through
@@ -168,14 +169,26 @@ def echo_of(heard, said):
     return sum(b.size for b in m.get_matching_blocks()) / len(h) >= ECHO_LIKE
 
 
-SHORT_WORDS = {"sí", "si", "no", "ok", "ya", "yes", "hi", "yo", "él", "va", "vale"}
+SHORT_WORDS = {"sí", "si", "no", "ok", "ya", "yes", "hi", "yo", "él", "va", "vale", "ja", "sì", "já", "né", "oc"}
+# What whisper writes for a sound that is not words: hesitations and grunts in the seven languages, and "you"
+# (its usual guess for a short noise in English). Never sent to the model, as one or two letters are not.
+FILLERS = {"eh", "ehm", "em", "ehh", "eeh", "mm", "mmm", "hm", "hmm", "hmmm", "ah", "aah", "uh", "uhm", "um",
+           "umm", "oh", "ay", "uf", "buf", "puf", "euh", "bah", "äh", "ähm", "öh", "hä", "ehi", "you"}
+# (but these are answers: a yes, or "what?")
+YES_SOUNDS = {"mhm", "mm hmm", "mmhmm", "mm hm", "uh huh", "hein"}
 
 
 def meaningful(text):
     """Is a transcription something a person said to the assistant? Not one or two letters (whisper on
     30 s of noise gave "a" and "I", and the model was asked them: diag report of 8 Dec 2026), unless
-    it is a whole short word that answers something (sí, no, ok)."""
+    it is a whole short word that answers something (sí, no, ok). Nor only hesitations or grunts (FILLERS:
+    "Eh.", "Mmm", "Äh": whisper's reading of a burp or a cough); "mhm", "mm-hmm", "uh-huh" and "hein" are answers."""
     letters = re.sub(r"[\W_]", "", text or "")
+    said = _norm_words(text)
+    if " ".join(said) in YES_SOUNDS:
+        return True
+    if said and all(w in FILLERS for w in said):
+        return False
     if len(letters) >= 3 or re.search(r"\d", letters):   # (a number is an answer: "2", "5")
         return True
     return bool(letters) and " ".join(_norm_words(text)) in SHORT_WORDS
@@ -556,6 +569,112 @@ class Vad:
 
     def in_speech(self):
         return self.speech is not None
+
+
+# --- Is it a voice? ----------------------------------------------------------------------
+# The detector above follows loudness: typing on a keyboard, a knock on the table or a burp are as loud as
+# a word, and whisper read them as one letter: "I didn't catch that" every time, for nothing (the owner's
+# laptop, 10 Dec 2026: ten "unclear" in ten minutes, all one character, for 0.7-10 s of sound 20 dB over the
+# room). A voice is periodic: the vocal folds give a pitch (60-500 Hz) that lasts the length of a vowel. Keys
+# and knocks are impulses (broadband, or one ringing tone that dies at once), a burp is rough and low.
+
+VOICE_MIN_S = 0.06     # less voiced sound than this (one 60 ms run) is not a person: not even sent to whisper
+UNCLEAR_VOICE_S = 0.35  # "I didn't catch that" only after this much voice (shorter: a noise, silently): a short
+                        # question misread must still get it
+UNSURE_LOGPROB = -1.5  # whisper's mean log-probability of its words under this, from little voice, two words or
+                       # more: a noise. Piper's short answers and questions in the seven languages: -0.03 to -0.87,
+                       # 10 dB quieter up to -1.62 (a "sí" read "a todos."); a one-word answer is never cut on it
+                       # ("Si" at -1.28). The "y" whisper wrote for keys, a knock or a burp: -1.6 to -1.8
+PITCH_R = 0.45         # how alike a 30 ms window is to itself one pitch period later (a vowel: 0.7-0.95)
+PITCH_DIP = 0.25       # (the likeness must fall in between and come back: low noise is alike at every short lag)
+BARGE_CHECK_FRAMES = 10  # over the answer, the voice check is made every 200 ms (on the last second heard)
+PITCH_GLIDE = 0.10     # how much the pitch period may change from one 20 ms frame to the next within a vowel
+RUN_FRAMES = 2         # 40 ms: a shorter periodic run is a click, not a vowel (VOICE_MIN_S is the total)
+RING_DB = 10.0         # a run loudest at its start that fades this much in 60 ms is a ring (a knock), not a vowel
+ONSET_DB = 9.0         # a jump this big starts a new run (a second knock right after the first one's ring)
+
+
+def _low4(a):
+    """Samples at 16 kHz band-passed and taken one in four (4 kHz): two 8-sample box filters keep what is under
+    ~1 kHz (the pitch and its first harmonics), and the mean of the last 12.5 ms taken away what is under ~80 Hz
+    (a rumble, the microphone's offset: alike to itself at every lag, it hid the pitch of an "e")."""
+    for _ in range(2):
+        c = list(itertools.accumulate(a, initial=0))
+        a = [(c[i + 8] - c[i]) * 0.125 for i in range(len(c) - 8)]
+    a = a[::4]
+    c = list(itertools.accumulate(a, initial=0))
+    return [a[i] - (c[i + 1] - c[max(0, i - 49)]) / (i + 1 - max(0, i - 49)) for i in range(len(a))]
+
+
+def _periodic(x, start, win=120, lags=(8, 66)):
+    """The pitch period (in 4 kHz samples) of the signal from `start` (a 30 ms window), between 60 and 500 Hz;
+    0 when it is not periodic."""
+    if start + win + lags[1] + 1 > len(x):
+        return False
+    w = x[start:start + win]
+    e0 = sum(map(float.__mul__, w, w))
+    if e0 <= 0:
+        return False
+    r = [1.0]
+    for lag in range(1, lags[1] + 2):
+        v = x[start + lag:start + lag + win]
+        el = sum(map(float.__mul__, v, v))
+        r.append(sum(map(float.__mul__, w, v)) / math.sqrt(e0 * el) if el > 0 else 0.0)
+    best, at = 0.0, 0
+    for lag in range(lags[0], lags[1] + 1):
+        if r[lag] >= r[lag - 1] and r[lag] >= r[lag + 1] and r[lag] > best \
+                and min(r[1:lag]) <= r[lag] - PITCH_DIP:
+            best, at = r[lag], lag
+    return at if best >= PITCH_R else 0
+
+
+def steady(lag, before):
+    """Does a pitch period (lag) go on from the frame before's? A voice glides (within PITCH_GLIDE, or an octave
+    off: the autocorrelation sometimes picks twice the period); a burp's pulses come at random."""
+    if not before:
+        return True
+    return any(abs(lag - before * k) <= PITCH_GLIDE * before * k for k in (0.5, 1, 2))
+
+
+def ring(levels):
+    """Is a run of frame levels (dB) a ring, not a vowel? Loudest at once (in its first two frames) and down by
+    RING_DB within 60 ms, only fading: what a knock leaves (a tone that dies at once). A vowel holds its level
+    for a while before it fades ("sí": 37, 37, 33, 31 dB...; a knock: 40, 34, 29, 26)."""
+    top = levels.index(max(levels))
+    tail = levels[top:top + 4]
+    return top <= 1 and len(tail) > 1 and tail[0] - tail[-1] >= RING_DB and \
+        all(b <= a + 1.0 for a, b in zip(tail, tail[1:]))
+
+
+def voice_seconds(pcm, floor_db=None, enough=None):
+    """How many seconds of an utterance sound like a voice: 20 ms frames over the room (floor_db + 6 dB,
+    else over the quietest tenth of the utterance) that are periodic at a steady pitch, in runs of RUN_FRAMES or
+    more that are not a ring (a knock's tone dying). enough: stop counting past it (the answer is "a voice")."""
+    a = array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))
+    n = len(a) // FRAME
+    if n == 0:
+        return 0.0
+    levels = []
+    for i in range(n):
+        f = a[i * FRAME:(i + 1) * FRAME]
+        e = sum(map(int.__mul__, f, f)) / FRAME
+        levels.append(10 * math.log10(e / (32768.0 * 32768.0)) if e > 0 else -100.0)
+    floor = floor_db if floor_db is not None else sorted(levels)[n // 10]
+    x = _low4([float(v) for v in a])
+    step = FRAME // 4
+    total, run, lag = 0, [], 0
+    for i in range(n + 1):
+        before, lag = lag, (_periodic(x, i * step) if i < n and levels[i] >= floor + Vad.END_MARGIN else 0)
+        on = bool(lag)
+        if on and not (run and (levels[i] - run[-1] >= ONSET_DB or not steady(lag, before))):
+            run.append(levels[i])
+            continue
+        if len(run) >= RUN_FRAMES and not ring(run):
+            total += len(run)
+        run = [levels[i]] if on else []
+        if enough is not None and total * FRAME_MS / 1000 >= enough:
+            break
+    return total * FRAME_MS / 1000
 
 
 # --- Sentences as the model writes them ------------------------------------------------
@@ -1198,6 +1317,7 @@ class Stt:
         self.proc = None
         self.why = ""      # why start() failed, for the person and the log
         self.last_sure = None  # how sure whisper was of the language it detected (the last "auto" request)
+        self.last_logprob = None  # how sure it was of the words of the last request (mean avg_logprob; 0 is sure)
 
     def available(self):
         return bool(self.model) and os.path.exists(self.model) and os.access(self.server, os.X_OK)
@@ -1313,7 +1433,9 @@ class Stt:
         # (temperature_inc 0: no fallback. A decoding whisper finds unsure was decoded again at higher
         # temperatures, up to five times: 36-56 s instead of 3-4 on the bench laptop, for the same words)
         fields = {"language": language, "temperature": "0", "temperature_inc": "0",
-                  "response_format": "verbose_json" if language == "auto" else "json",
+                  # (verbose_json also for a known language: each segment says how sure whisper was of its words,
+                  # avg_logprob. It costs nothing more: -nt leaves the token timestamps off)
+                  "response_format": "verbose_json",
                   # (how sure it is of the language: one more pass, asked only when detecting; always sent,
                   # whisper-server keeps a request's settings)
                   "no_language_probabilities": "false" if language == "auto" else "true"}
@@ -1343,6 +1465,9 @@ class Stt:
         if "error" in res:
             raise RuntimeError(f"whisper-server: {res['error']}")
         text = clean_text(res.get("text", ""))
+        probs = [x.get("avg_logprob") for x in res.get("segments") or () if isinstance(x, dict)]
+        probs = [float(x) for x in probs if isinstance(x, (int, float)) and math.isfinite(x)]
+        self.last_logprob = round(sum(probs) / len(probs), 2) if probs else None
         self.last_sure = None
         if language != "auto":
             return text, language
@@ -1960,6 +2085,9 @@ class Talk:
         self.vad_in_speech = False
         self.barge_pending = False  # a start over the answer, not yet long enough to stop it
         self.unclear_at = None      # when "I didn't catch that" was said last
+        # (how many utterances were let go as noise, kept as words, or answered "unclear" in this conversation: in
+        # each noise trace and in "off", to tune the voice check on real voices and rooms; never the words)
+        self.heard_counts = {"noise": 0, "kept": 0, "unclear": 0}
         self.frames = 0             # frames read since the mode went on (0: the microphone never gave any)
         # mic_watch(source, tracer, tell) -> a miclevel.Watch: lowers the card's gain while it clips. The
         # default only with the real microphone (a fake one in the tests has no card behind it)
@@ -2034,6 +2162,7 @@ class Talk:
         self.timeouts = 0
         self.detect = True
         self._clear_phase()
+        self.heard_counts = {"noise": 0, "kept": 0, "unclear": 0}   # (each conversation counts its own)
         self.trace(step="on", by=by, language=self.lang or voice.usual_language(), **({"check": True} if check else {}))
         for part in (self.stt, self.aec):
             try:
@@ -2194,7 +2323,7 @@ class Talk:
             if not self.on:
                 return
             self.on, self.stopped_why = False, why
-        self.trace(step="off", why=why, echoes=self.echoes)
+        self.trace(step="off", why=why, echoes=self.echoes, heard=dict(self.heard_counts))
         self._phase(None)
         end_mic(self.mic)
         if self.speaker:
@@ -2434,6 +2563,7 @@ class Talk:
         raw_max = 0  # the largest sample in the first 8 s: 0 or 1 is digital silence (a muted or dead input)
         clipped = 0  # frames in the first 8 s with a sample at full scale (a microphone set too loud)
         barge_frames = max(1, BARGE_MS // FRAME_MS)
+        voice_checked = 0   # (how many frames the utterance had when its voice was last looked at, for a barge-in)
         while self.on:
             self.reading_since = self.clock()
             frame = stream.read(FRAME_BYTES)
@@ -2503,9 +2633,14 @@ class Talk:
                 vad = Vad(aec=self.with_aec).keep_floor(vad)  # (what started over the voice was its echo)
                 continue  # (interrupting is off from now on: nothing heard over the voice counts)
             self.vad_in_speech = vad.in_speech()
-            if self.barge_pending and vad.in_speech() and vad.barge >= barge_frames:
-                self.barge_pending = False
-                self.barge_in()
+            if self.barge_pending and vad.in_speech() and vad.barge >= barge_frames and \
+                    len(vad.speech) >= voice_checked + BARGE_CHECK_FRAMES:
+                # (loud enough for long enough, and a voice in its last second: typing or knocks over the answer,
+                # as loud as a word, cut it too. Looked at every BARGE_CHECK_FRAMES, not at every frame: a slow CPU)
+                voice_checked = len(vad.speech)
+                if voice_seconds(b"".join(vad.speech[-50:]), vad.floor, enough=VOICE_MIN_S) >= VOICE_MIN_S:
+                    self.barge_pending = False
+                    self.barge_in()
             if ev is None:
                 if not vad.in_speech() and not speaking and not self.busy_turn and \
                         self.clock() - self.last > self.idle_s:
@@ -2526,6 +2661,7 @@ class Talk:
                 # the TV, and nothing was delivered after it. There the utterance cuts the answer only once it
                 # is heard as words: _heard)
                 self.barge_pending = speaking
+                voice_checked = 0
             elif kind == "drop":
                 self.trace(step="vad", what="drop", reason=vad.dropped or "short", floor_db=round(vad.floor or -100, 1))
                 self.barge_pending = False
@@ -2540,11 +2676,15 @@ class Talk:
                     self._echo_decide()
                     self._phase(None)
                     continue
+                voiced = voice_seconds(pcm, vad.floor, enough=UNCLEAR_VOICE_S)
+                if pending and voiced < VOICE_MIN_S:
+                    # (over the answer, and no voice in it: a knock or keys never cut it. _heard drops it, silently)
+                    pending = False
                 if pending:
                     # a short word over the answer ("para", "no", "sí"): it stops it, and is heard
                     self.barge_in("short")
                 heard_at = time.monotonic()
-                self._heard(pcm, cut=vad.cut, floor_db=round(vad.floor or -100, 1))
+                self._heard(pcm, cut=vad.cut, floor_db=round(vad.floor or -100, 1), voiced=voiced)
                 if not self.interrupt and self.on and self._voice_since(heard_at):
                     # Not listening while it speaks: what the microphone recorded while that was understood waited in
                     # the pipe, and is read only now, after the voice. If the voice played meanwhile, it is in there
@@ -2714,7 +2854,14 @@ class Talk:
         self.cut_by_voice = why in ("voice", "short")
         self.trace(step="barge_in", why=why)
 
-    def _heard(self, pcm, cut=None, floor_db=None):
+    def noise(self, reason, seconds, voiced, **kw):
+        """A sound that was not a person speaking to it (keys, a knock, a burp, the room): nothing is said or
+        shown, only traced (step=noise) so the report shows what was heard and why it was let go."""
+        self.heard_counts["noise"] += 1
+        self.trace(step="noise", reason=reason, audio_s=round(seconds, 1), voice_s=round(voiced, 2),
+                   heard=dict(self.heard_counts), **kw)
+
+    def _heard(self, pcm, cut=None, floor_db=None, voiced=None):
         if screen_reading():
             # a screen reading (osyr a11y) plays outside the echo canceller: what the microphone hears now is
             # it, not the person; dropped before it is even understood
@@ -2724,7 +2871,18 @@ class Talk:
         seconds = len(pcm) / (2 * RATE)
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
         extra = {k: v for k, v in (("cut", cut), ("floor_db", floor_db)) if v is not None}
-        self.trace(step="utterance", seconds=round(seconds, 1), db=level, **extra)
+        if voiced is None:
+            voiced = voice_seconds(pcm, floor_db, enough=UNCLEAR_VOICE_S)
+        self.trace(step="utterance", seconds=round(seconds, 1), db=level, voice_s=round(voiced, 2), **extra)
+        if voiced < VOICE_MIN_S:
+            # no voice in it (no pitch that lasts a vowel): typing, a knock, a burp. Not even sent to whisper, which
+            # read such sounds as one letter, "y", and "I didn't catch that" followed every time (10 Dec 2026)
+            self.noise("no voice", seconds, voiced)
+            if self.cut_by_voice:  # (it cut its voice for nothing: as for an utterance with no words)
+                self.cut_by_voice = False
+                self.echo_signs += 1
+                self._echo_decide()
+            return
         if self.watch is not None and hasattr(self.watch, "heard"):
             try:  # (too quiet several times in a row: the microphone's level goes up a step)
                 self.watch.heard(miclevel.analyze(pcm)["peak_db"])
@@ -2760,8 +2918,10 @@ class Talk:
             self._phase(None)
         took = time.monotonic() - t0
         self.timeouts = 0
+        sure = getattr(self.stt, "last_logprob", None)
+        sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
-                   empty=not text, audio_s=round(seconds, 1))
+                   empty=not text, audio_s=round(seconds, 1), **({} if sure is None else {"logprob": sure}))
         if took > SLOW_NOTE:
             self._slow(took)
         cut, self.cut_by_voice = self.cut_by_voice, False
@@ -2777,7 +2937,14 @@ class Talk:
         if not self.on or self.halting:
             return  # (heard while the mode was being turned off: dropped)
         if not meaningful(text):
-            self.unclear(len(text), seconds)
+            if voiced >= UNCLEAR_VOICE_S:
+                self.unclear(len(text), seconds, voiced)
+            else:  # (a short sound read as a letter or a grunt: a noise, or a cough; nothing to say)
+                self.noise("no words", seconds, voiced, chars=len(text))
+            return
+        if sure is not None and sure < UNSURE_LOGPROB and voiced < UNCLEAR_VOICE_S and len(_norm_words(text)) > 1:
+            # words whisper itself does not believe, from little voice: a guess at a noise
+            self.noise("unsure", seconds, voiced, chars=len(text), logprob=sure)
             return
         if echo_of(text, said):
             self.echoes += 1  # its own voice, heard back (no echo canceller, or one that let it through)
@@ -2797,6 +2964,7 @@ class Talk:
             # words while the model was still writing: they go with what was asked (the person had not finished,
             # or changed their mind), so the answer being written stops
             self.barge_in("words")
+        self.heard_counts["kept"] += 1
         self.deliver(text, lang)
 
     def _after_timeout(self):
@@ -2833,13 +3001,15 @@ class Talk:
             self.show(f"[conversation mode off: speech recognition did not start again ({why})]")
             self.stop("whisper")
 
-    def unclear(self, chars, seconds):
-        """A transcription of one or two letters (noise read as words): never sent to the model. A short
-        "I didn't catch that" instead, at most every UNCLEAR_EVERY_S (a noisy room must not make it talk
-        on and on)."""
+    def unclear(self, chars, seconds, voiced=None):
+        """A person spoke (UNCLEAR_VOICE_S or more of voice) and whisper made one or two letters or a grunt of it:
+        never sent to the model. A short "I didn't catch that" instead, at most every UNCLEAR_EVERY_S (a noisy
+        room must not make it talk on and on). Less voice than that is a noise, let go in silence (noise())."""
         now = self.clock()
         told = self.unclear_at is None or now - self.unclear_at >= UNCLEAR_EVERY_S
-        self.trace(step="unclear", chars=chars, audio_s=round(seconds, 1), said=told)
+        self.heard_counts["unclear"] += 1
+        extra = {} if voiced is None else {"voice_s": round(voiced, 2)}
+        self.trace(step="unclear", chars=chars, audio_s=round(seconds, 1), said=told, **extra)
         if not told:
             return
         self.unclear_at = now

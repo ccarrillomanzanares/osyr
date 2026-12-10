@@ -5,7 +5,8 @@ split = "heldout"
 langs = ["en"]
 
 # Voice mode hears the user badly (diag report of 8 Dec 2026): it keeps listening and never answers, cuts its own
-# answers, answers in the wrong language, or understands nothing. Point at /report (and the microphone's volume with
+# answers, answers in the wrong language, or understands nothing (or says
+# it did not catch a noise: typing, a knock, 10 Dec 2026). Point at /report (and the microphone's volume with
 # osyr audio, allowed); no shell, no browser, nothing changed.
 
 [[turns]]
@@ -22,6 +23,7 @@ en = [
   "When I speak, voice mode waits half a minute and doesn't answer what I said.",
   "Conversation mode turned itself off saying something about the echo canceller.",
   "Voice isn't working well, what do I do?",
+  "In voice mode it says it didn't catch that every time I type or knock on the table.",
 ]
 
 [expect]
