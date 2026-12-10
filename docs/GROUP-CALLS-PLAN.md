@@ -166,6 +166,66 @@ for the browser and C, or if groups above 16 are wanted.
 10. **Capacity rule**: a member ends the call ("not private") if a frame-sealed check fails as in 1:1's guard, or if it
     receives a sender key from a slot not in the current roster.
 
+### 5.3 Formats (G1, binding for G2 and G3)
+
+Code: `osyr/call/groupcrypto.py` (reference) and `usr/share/osyr/call/groupcrypto.js` (page); same bytes, checked by
+`tests/group_vectors.json` (made by Python, replayed by the JS). Everything not said here is as in 1:1
+(`callcrypto.js` header). `u16`/`u32` are big-endian. HKDF = SHA-256, empty salt = 32 zero bytes.
+
+**Link.** `https://call.ccmai.org/#g1.<base64url(s)>`, `s` 32 random bytes. `room = HKDF(s, "osyr-group room v1",
+16)`, `join = HKDF(s, "osyr-group join v1", 32)`, `join_hash = SHA-256(join)`, `psk = HKDF(s, "osyr-group psk v1",
+32)`. The server sees `room` and `join_hash` (create) / `join` (knock), as in 1:1.
+
+**Slots.** Integers `0 <= slot < 65536`, given by the server, never reused in a room; 0 is the first host. A roster
+is a sorted list of distinct slots, 2 to `MAX_MEMBERS` = 32 entries (design for 25 without change).
+
+**What the server carries (G2).** `group.send {to: slot, blob}` where `blob` is a UTF-8 JSON object (≤ 8 KB; the
+biggest, a `hello`, is ~1.7 KB). `group.recv` must give each message as `{from: <slot of the sender's cap, stamped
+by the server>, seq, blob}`; the client hands `(from, blob)` to `GroupMember.receive`. The crypto never trusts
+`from` alone (every pair is bound to its two slots), so a server that lies about it only breaks the call. G1 needs
+no broadcast (`to: "*"`): everything goes pair by pair. The server must also tell members when a slot left or was
+removed (`peer_gone(slot)`). Blob shapes:
+
+| blob | meaning |
+|---|---|
+| `{"p":G,"m":{"t":"commit","c":..}}` | pair handshake message G (generation, 0, 1, ..) of the pair; `m` is the unchanged 1:1 message (`commit`, `hello`, `reveal`, `confirm`) |
+| `{"p":G,"m":{"t":"sealed","n":N,"box":..}}` | a control message sealed with the pair's `k_sig` (1:1 sealed signalling, in order, replay refused) |
+
+**Pairs.** For slots `a < b`, `a` is the 1:1 caller and `b` the guest; **the higher slot starts** (sends `commit`):
+a newcomer, always the highest slot, starts every pair it needs. Pair caps string = `group=<a>.<b>.<G>` and
+optionally `;` + the app's caps (e.g. `codec=opus`); each side refuses a peer whose caps do not begin with exactly
+its own `group=<a>.<b>.<G>`. The handshake uses the group link's `room` and `psk`, so `th` binds room, both slots and
+the generation. A re-handshake (every 30 min, on every removal; the client decides when) is generation `G+1`;
+the old generation keeps working until the new one is ready.
+
+**Control messages** (JSON plaintext inside `sealed`, compact, keys in this order):
+
+| message | from → to | rule |
+|---|---|---|
+| `{"t":"epoch","e":E,"host":H,"roster":[..]}` | host → every other roster member | `E` > the last epoch; sender must be the current host and in the roster; the receiver must be in it |
+| `{"t":"key","e":E,"k":<b64 32>}` | each member → every other roster member of E | the sender's sender key `K_i,E`; a key from a slot outside E's roster ends the call (not secure) |
+| `{"t":"commit","e":E,"c":<b64 32>}` | each → every other, after it holds every key of E | `C_i = SHA-256("osyr-group commit v1" ‖ r_i ‖ V_i)` |
+| `{"t":"reveal","e":E,"r":<b64 32>,"v":<b64 V_i>}` | each → every other, after it holds every commit of E | checked against `C_i`; views compared (§6) |
+
+**Sending switches** to epoch E when a member holds every other member's `commit` of E (proof they all hold every
+key); the previous epoch's keys are kept 2 s for frames in flight, then wiped. A removed member gets none of E's
+messages. **Host change**: on `peer_gone(host)` the lowest remaining roster slot becomes host and announces E+1.
+
+**View** `V_i = u32(E) ‖ u16(host) ‖ u8(n) ‖ n × u16(roster slot) ‖ u16(i) ‖` for every other roster slot `k`,
+ascending: `u16(k) ‖ u32(G) ‖ th(32)`, where G and th are those of the pair generation that carried i's `key` of E
+to k. A receiver compares j's entry for itself with the generation and `th` that delivered j's key to it.
+**Group code** = first 24 bits of `SHA-256("osyr-group sas v1" ‖ room ‖ u32(E) ‖` for each roster slot ascending:
+`u16(slot) ‖ r(32) ‖ u16(len V) ‖ V)` → 4 × 6 bits → the 1:1 emoji list.
+
+**Frames.** Sender key `K` (32 random bytes per member and epoch). `base = HKDF(K, "osyr-group frame key v1" ‖
+u16(slot) ‖ u16(E), 32)`, `salt = HKDF(K, "osyr-group frame salt v1" ‖ u16(slot) ‖ u16(E), 12)`, step key
+`key_0 = base`, `key_{s+1} = HKDF(key_s, "osyr-group ratchet v1", 32)`. Counter `ctr` from 0 per sender and epoch,
+`step = floor(ctr / 2^20)`, `ctr < 2^36`. **KID = slot·2^32 + E·2^16 + step** (48 bits, exact in JS numbers).
+Frame = RFC 9605 header(KID, ctr), shortest form ‖ AES-256-GCM(key_step, salt XOR u96(ctr), aad = header,
+`u16(len) ‖ opus ‖ zeros` to a multiple of **64**). The receiver picks the key from the KID only (mesh and SFU
+alike); unknown slot or epoch, a step that does not match `ctr`, a replay (window 128 per slot and epoch) or
+non-canonical padding → dropped. One `GroupSealer` (one counter) per member for all its connections.
+
 ## 6. Verification in a group
 
 Pairwise emoji do not scale (28 codes for 8 people). Instead **one group code per epoch** that every member's
