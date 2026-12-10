@@ -1,6 +1,17 @@
 # OSYR: what each version brought
 
 
+## v0.52.0 — 2026-12-10
+### changes
+- A new look. The desktop is dark by default, with a thin bar on top that stays quiet until something needs you: the camera, the microphone and calls in red first, whether the assistant is ready, then the network, volume, battery and clock, in your language. Windows have small gaps and a coloured border on the one in use; the bar, titles, notices and menus use the Inter font. Ask "put the light theme", "make the accent green" or "go back to the old green look", or type `osyr ui theme dark|light|contrast|classic` and `osyr ui accent <colour>` (blue, green, teal, orange, pink, purple, amber or phosphor). Classic is the earlier look exactly; high contrast is still Super+Ctrl+C. Windows, bar, notices, menus, open terminals and the lock screen all follow the look. Applications still never choose colours: their windows now show the status beside the title, thin lines above and below, and the keys in bold. The image grows by about 860 KB.
+- Right after the computer starts, wakes up or you log in, while the wifi may still be connecting, the chat waits up to two minutes for your remote AI provider instead of falling back to the model of this computer at once (Ctrl+C falls back straight away; a server that answers with an error is not waited for). A fallback no longer spends minutes reading the assistant's instructions ahead, and that reading is skipped when this computer is measured too slow to finish it in time.
+- The model of this computer keeps its instructions already read after `osyr update image`, so the first answer after an update is not slower.
+- On a computer without a battery, asking about the battery gets a plain "this computer has no battery; it runs on mains power" (`osyr sys power` says `has_battery`).
+### fixes
+- A request the model of this computer gives up on stops in seconds instead of keeping the processor busy for minutes (it reads in smaller batches, at the same speed).
+- Wifi: the newer firmware of the Realtek RTL8723BE card is in the image (the driver asked for it first and fell back to the older one).
+- "Update the system" no longer ends up running the box's package update in the shell: the assistant is pointed to `/update`.
+
 ## v0.51.0 — 2026-12-10
 ### changes
 - Find a document by what it says, not only by its name: "the insurance PDF they sent me in summer", "la factura de la luz de octubre". `osyr files search` (and the assistant) looks in an index of your documents (Documents, Downloads, Desktop and Notes: PDF, LibreOffice, Word, Excel, PowerPoint and text) by their words and their meaning, in several languages, and shows the passage that matched. The index is built in the background only while the computer is plugged in and free, at the lowest priority; `osyr files index` shows it and pauses, resumes, rebuilds or deletes it. It stays on the computer, readable only by you; keys, passwords and hidden folders are never indexed. When no file has the words in its name, `osyr files find` now also looks in the index. The image adds a small model for meaning (about 115 MB).
@@ -84,23 +95,3 @@
 - The browser cannot use the camera or the microphone, so video calls in web pages do not work; calls go through SIP.
 - Printers and scanners that need a maker's driver are not supported.
 - Calls, printing, scanning, the camera and screen recording have not yet been tried on real hardware, only with stand-ins in the tests.
-
-## v0.46.0 — 2026-12-08
-### changes
-- The microphone adjusts itself: when your voice comes in too loud (clipped) it lowers its sensitivity, and raises it again if you are too quiet; it tells you once. `osyr audio mic check` listens for 5 seconds and says whether it hears you well; `osyr audio mic level low|medium|high` sets it yourself.
-- Choose the assistant's voice: `osyr audio voice engine natural` (Piper) or `fast`. By default OSYR measures this computer and uses the fast voice where the natural one takes too long, and says so.
-- `osyr audio voice interrupt on|off` and `osyr audio voice echo on|off` for voice conversation.
-- Photo captions in colour ("en rojo debajo del icono"), and crops by naming the area ("la parte de arriba a la derecha"); a crop that names a thing in the picture is not guessed: the assistant asks where it is.
-- A PDF is shown as its pages, not as text.
-- Leaving the assistant in the first window offers to open it again (Enter) instead of leaving a bare terminal.
-### fixes
-- Voice conversation no longer cuts its own voice when the laptop's speaker is close to its microphone: if its echo is loud it stops being interruptible for that conversation and says so.
-- Voice conversation no longer takes a minute to understand a sentence on slow computers (no language guessing there), and gives up with a message instead of waiting forever.
-- Sound no longer stutters while speech is being understood: sound has priority over recognition.
-- Push to talk (Super+Space) and /voice understand you much sooner: the speech model stays loaded for a few minutes and starts loading as soon as you press the key; presses made while it is still understanding the last one wait their turn instead of slowing each other down, and messages said while the assistant is busy are joined in order. It always uses your language.
-- Pressing Ctrl+C after the assistant has already done something keeps what it did, so the next request still knows about it; Ctrl+C never closes the assistant with an error.
-- A crop or blur that named something in the picture cut the middle of the photo instead; the assistant now says when the result is not what was asked.
-- Diagrams: class diagrams written with the members on one line, and C4 diagrams written as "[Name]: description", are drawn properly; the assistant no longer says a new diagram, sheet or presentation is on the screen before showing it.
-- A sheet's chart asked for in a presentation is drawn as a picture, and goes into a new presentation unless one is named, instead of into the last one used.
-- Bold text in the assistant's answers shows as bold instead of with stars; code is left as written. Hacker News no longer fills the Technology and AI section with stories that are not about technology.
-- Tests no longer leave programs running behind them.

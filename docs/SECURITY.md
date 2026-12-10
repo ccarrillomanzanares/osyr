@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.51.0 (10 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.52.0 (10 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -306,6 +306,12 @@ SSH is off by default; when turned on it takes keys only, and never root.
   again; so does a rollback towards it. A system whose desktop does not start, or dies, after the login is never kept
   by itself, and nothing done while the check waits is undone by it.
 - The daily check only tells the person; it never installs.
+- From v0.52.0 an image update also carries the local model's newest saved prompt state (the service's own
+  folder, `var/cache/private/osyr-llama/slots`) to the new system, as it carries iwd's and Bluetooth's state. Root
+  never follows a link there (each folder opened with `O_NOFOLLOW`, the file checked with `fstat`), refuses a
+  destination that is a link, checks the room first, writes under a temporary name and renames; a failure is
+  printed and the update goes on. The state's name is a hash of the model file, llama.cpp's build and the prompt,
+  so a state of another model or prompt is never restored.
 - The signed manifest of an image carries the date it is good until (90 days from publishing): after it the
   laptop refuses it and says the server is out of date, so an old signed version cannot be shown for ever. The
   date is judged against a time never earlier than the installed image's own build. With no new version in 90

@@ -7,7 +7,7 @@ Open this help at any time with Super+F1, or type `osyr-help` in a terminal. Sup
 The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and before the laptop sleeps (lid closed). All three are the same lock: the screen shows "Locked", a ring, "Type your password and press Enter." and the time it was locked (that time does not move: it is not a clock). It never shows notifications, names or windows. 5 minutes after locking the screen also turns off, and after 30 minutes without use the laptop sleeps (see below to change both). Super+R on the locked screen says aloud that it is locked and how to unlock it, nothing else.
 
 - Black screen: press any key or move the mouse.
-- Green ring: the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
+- The ring (grey, or green in the classic look): the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
 - Red ring: wrong password. Type it again; check Caps Lock and the keyboard layout.
 - If the password is never accepted or the screen stays black: press Ctrl+Alt+F2, log in as `osyr` with your password, type `pkill swaylock` and press Enter, then press Ctrl+Alt+F1 to go back. Until you lock and unlock once more (Super+Ctrl+L), Super+R keeps saying the screen is locked.
 - If nothing reacts at all, hold the power button for 5 seconds. Then run `osyr-diag` so we can see what happened.

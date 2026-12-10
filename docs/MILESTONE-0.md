@@ -2111,3 +2111,27 @@ start, a new firmware file and a new bench option), batched with the next change
   against a real HTTP server, the update's carry with a real cut copy (the process's file-size limit), links and no
   room, the battery, the firmware line, `BATCH`); `tests/bench_cases.py` `real_labels`; `tests/slow_llama.py`
   answers `/tokenize`.
+
+## v0.52.0 (10 Dec 2026): the look, the laptop fixes of 10 Dec
+
+The branches `look` and `laptopfix-1210` merged, with the laptop test log of 10 Dec (`laptop-v050`). MINOR: new
+commands `osyr ui theme dark|light|contrast|classic` and `osyr ui accent`, a new package (`inter-font`), a new field
+in `osyr sys power` (`has_battery`), changed behaviour at the chat's start (the wait for the remote provider). The
+changelog entry is in `web/changelog.html` (and `changes.md`, so `osyr version` says 0.52.0).
+
+- **Falken**: the framed view style is merged into Falken's `main` (branch `view-framed` on top of `notes-secretary`
+  4af9d48, merge 6312034, pushed); `usr/lib/falken` is a fresh `scripts/falken-sync.sh` of it. Beyond the view, the
+  newer copy only changes comments and the licence line (Falken's own removal of a personal name, ed40de3) and a
+  steadier Videos test, which OSYR does not ship: nothing for OSYR's docs.
+- **Build notes** (a build tree made before this version):
+  - `make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD linux-firmware-rebuild` once: `external.mk`
+    adds `rtlwifi/rtl8723befw_36.bin` to linux-firmware's list, read only when that recipe runs.
+  - The Inter font (`package/inter-font`, `BR2_PACKAGE_INTER_FONT=y`) needs nothing by hand: the changed defconfig
+    makes `make` apply it again, and the package downloads `InterVariable.ttf` and `LICENSE.txt` from
+    github.com/rsms/inter (tag v4.1; the build needs the network once). Check after the build that
+    `build/output/target/usr/share/fonts/inter/InterVariable.ttf` is there (vm `[look]` checks Inter is found).
+  - Nothing else: no new model, `make model` unchanged.
+- **The fixed prompt** grows by 16 tokens over v0.51 (the `ui` line of the `osyr` tool, LOOK-PLAN.md); the laptop
+  fixes add none.
+- **Not yet on hardware**: the look (previews only, `docs/look/`), the RTL8723BE firmware, the wait for the remote
+  provider at boot.
