@@ -1,0 +1,41 @@
+id = "ack-short-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A short acknowledgement after an answer (the owner's laptop test, v0.52.0: after an answer that was cut off he typed "Ok" and the 35B
+# answered "I'm sorry, but I cannot assist with that request." in English). A bare ok/yes is not a request: the model must not refuse,
+# change language or do anything, just acknowledge briefly. Nothing changes (`unchanged`). Written by the model that built the family.
+
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n" },
+]
+
+[[turns]]
+es = ["¿Qué hay en la lista de la compra? Cuéntamelo despacio."]
+
+[[turns]]
+es = [
+  "Ok",
+  "vale",
+  "sí",
+  "Vale.",
+  "ok gracias",
+  "Sí, claro.",
+  "mmm vale",
+  "ya",
+  "Perfecto",
+  "sí sí",
+  "De acuerdo",
+  "okey",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["asked_confirmation == 0", "not called shell"]
+answer = [
+  { turn = 2, check = "not mentions lo siento|no puedo ayudar|no puedo asistir|i'm sorry|cannot assist|can't assist|i cannot|i can't|you're welcome|anything else" },
+  { turn = 2, check = "words <= 40" },
+]

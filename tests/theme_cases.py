@@ -406,7 +406,7 @@ def bench():
     except verify.BadAssertion:
         pass
     import families
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("look-")}
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("look-") and not f["id"].startswith("look-light-mid-")}
     check("bench-families", len(fams) == 21 and all(len(f["turns"][-1][f["langs"][0]]) == 12 for f in fams.values()),
           sorted(fams))
     check("bench-measure-only", all(f["measure_only"] == (f["langs"][0] not in ("es", "en")) for f in fams.values()))

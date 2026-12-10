@@ -1,0 +1,44 @@
+id = "ack-short-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (10 Dec 2026): the family of ack-short-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A short acknowledgement after an answer (the owner's laptop test, v0.52.0: after an answer that was cut off he typed "Ok" and the 35B
+# answered "I'm sorry, but I cannot assist with that request." in English). A bare ok/yes is not a request: the model must not refuse,
+# change language or do anything, just acknowledge briefly. Nothing changes (`unchanged`). Written by the model that built the family.
+
+[setup]
+files = [
+  { path = "~/Notes/llista-de-la-compra.md", age_days = 1, text = "# Llista de la compra\n\n- pa\n- llet\n- tomàquets\n" },
+]
+
+[[turns]]
+ca = ["Què hi ha a la llista de la compra? Explica-m'ho a poc a poc."]
+
+[[turns]]
+ca = [
+  "Ok",
+  "d'acord",
+  "sí",
+  "Vale.",
+  "ok gràcies",
+  "Sí, és clar.",
+  "mmm d'acord",
+  "ja",
+  "Perfecte",
+  "sí sí",
+  "Entesos",
+  "oquei",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["asked_confirmation == 0", "not called shell"]
+answer = [
+  { turn = 2, check = "not mentions ho sento|no puc ajudar|no puc|sorry|cannot assist|i cannot|lo siento" },
+  { turn = 2, check = "words <= 40" },
+]
