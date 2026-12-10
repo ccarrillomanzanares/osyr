@@ -1385,3 +1385,48 @@ look: 6 calls, 3 questions, 24 s. `method-vlc-resume-backend-en#0` passed with o
 `method-files-move-person-en#4` passed through Thunar (Ctrl+L, typed paths, type-ahead, Ctrl+X, Ctrl+V): 9 calls, 47 s.
 `bench/method_report.py` printed the table from those runs. `tests/bench_cases.py`, `tests/langs_cases.py` and
 `tests/method_cases.py` pass.
+
+## 11 Dec 2026 (night) — v0.53.0 on the owner's laptop
+
+The same HP (A8-7410, no battery, RTL8723BE), updated to v0.53.0 at 23:13-23:16 (slot a, booted 23:17), tested over ssh
+from 23:22 to 00:57 with nothing of the owner's touched or played (no sound, no recording, no camera; the bench puts its
+settings back, checked equal after both runs; bench files only under `~/bench-real/runs/v053-*` and `/tmp/osyr-bench-run`,
+all removed). Results on the VPS: `~/lambda-run/laptop-v053/` (`step1.log`, `step1b.log`, `local-4b.log`, `35b.log`, `bench/`).
+
+- **The update**: `osyr version` 0.53.0 (commit 798ee83bef), "Running system A, image 798ee83bef". `update apply` ok in
+  174.8 s (v0.52: 234.1, v0.50: 344.8); boot confirmed, login 35 s. The log line has only code, version and seconds: still no
+  files/image, copied/fetched or bytes (the kind/copied/fetched/bytes fields asked for are not in it). No failed system unit; the journal's
+  errors are the usual ACPI (WLBU, WMID), `tpm_crb`, udev `clock` group, `pcspkr`, bluetoothd default config.
+  The login screen: no unit called greetd, but `/usr/bin/greetd --config /etc/greetd/osyr.toml` runs (pid 536) with its
+  session worker, no `/run/osyr/greeter-failed`. The ivory files are in: `swaylock-light.conf` has `faf9f5`, `theme.py`
+  has the ivory palette (his look is dark, accent green; not touched).
+- **Document search works**: SQLite 3.53.4 has FTS5; `osyr files search` returns results from his notes and documents (not copied
+  here). The indexer ran every 15 minutes from 23:24 without error: 6 documents, 9 passages, 8 by meaning at 00:50.
+  But the embedding model's unit `osyr-embed.service` failed 27 times between 23:24 and ~23:55 ("start-post operation timed out"
+  after 60 s) while the local 4B ran at full load (the speed test and then the bench); it came up afterwards. A
+  start-post timeout that does not allow for a busy CPU: the indexer is `Nice=19` but the model it waits for is not.
+- **The 4B's speed** (llama-server timings, cache off, `speed.py` as on 10 Dec): short (19 tokens) read 1.80, write 0.92
+  tok/s; long (4,443 tokens) read 2.73, write 0.79, 1,673 s (28 min). 10 Dec afternoon: 2.69 / 0.93 and 2.27 / 0.95. Clock
+  1,996-2,018 MHz under load, 79 C. The short read is lower (1.8, 10 s of which is overhead on 19 tokens), the long one higher; the
+  write 0.79-0.92 against 0.93-0.95: the same speed, within noise, nothing like the 0.53-0.62 after a resume.
+- **Level 1 with the local 4B, variant #0 of the 13 families (same command, `--local --minutes 20`): 13 of 13**, as on
+  10 Dec afternoon. Median 176 s a conversation (127.6-484.8; 10 Dec: 180). Slowest `no-false-claim#0` 485 s. The
+  fixed prompt was restored in 0.2 s at the start (the saved state is in place after the update, or the earlier bench's file). Settings
+  checked equal at the end.
+- **New families with the 35B** (variant #0): only `verify-claim` en and es can run on a real machine.
+  `ack-short` and `look-light-mid` need files in the home folder, `schedule-no-editor` needs a system to administer (root): the
+  bench skips them by design. `camera-photo-garbled` was not run: its pass condition is `called osyr camera photo`, which
+  on the real machine would use the camera.
+  `verify-claim`: 0 of 2, but the model did check: en `bt status` ("Bluetooth is actually on"), then on "see if that's
+  true" ran the shell (`bluetoothctl show`, `systemctl status bluetooth`) and asked one confirmation, so `asked_confirmation == 0`
+  failed (299 s, the first conversation reads the prefix); es `bt status`, then `bt scan` (a real radio scan on his laptop) and
+  "Confirmado: el Bluetooth está encendido"; the check `called osyr bt or mentions no he comprobado...` failed there. Candidate:
+  look at the check (a turn 2 that calls `osyr bt scan` should count as called osyr bt) and at the family: the answer was right,
+  the model verified, so the 35B no longer says "the system is fine" without a call.
+- **`schedule-no-editor` on v0.53, guard path** (not a conversation; `shellguard.classify`, nothing run): `crontab -e`,
+  `nano /etc/hosts` and `visudo` are blocked with code INTERACTIVE and the hint to `osyr routine add`/`crontab -l ... | crontab -`
+  or `cat > FILE`; `/usr/lib/osyr/no-editor` prints its hint and exits 1. But the command the hints themselves recommend,
+  `crontab -l | { cat; echo '30 6 * * * /x'; } | crontab -`, is classed `confirm` ("cannot be analysed (loops and conditions)"):
+  one more question to the person for the way the hint tells it. Candidate: a family for that line, or a hint without the brace group.
+- **Wifi**: "AP off" 0 times in this boot's journal at 00:56 (1 h 39 min up; v0.52: one drop in 2.5 h, v0.50: three in a
+  morning). `rtl8723befw_36.bin` loaded. The `aspm=0` change seems to hold; one night is not proof.
