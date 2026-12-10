@@ -75,7 +75,7 @@ def fts5_cases():
 
 
 def font_dates_cases():
-    code = section("# --- Fonts: their folders", "# --- osyr-diag: receiver token")
+    code = section("# --- Fonts: their folders", "# --- OSYR version of this image")
     check("post-build-has-font-dates", bool(code))
     if not code:
         return
