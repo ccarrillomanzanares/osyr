@@ -1,0 +1,45 @@
+# OSYR private-call server on the VPS (docs/CALLS-PLAN.md section 5.2; install steps are piece P8, not done yet).
+# Open to the Internet through Apache at /call/api/: its own account, code root owns in /opt/osyr-call, no /home,
+# only this machine's network, no state directory at all (RAM only: nothing to write, nothing kept).
+# Update: sudo install -m 644 scripts/call-server.py /opt/osyr-call/ && sudo systemctl restart osyr-call
+[Unit]
+Description=OSYR call server (signalling only, RAM only, docs/CALLS-PLAN.md)
+After=network.target
+
+[Service]
+User=osyr-call
+Group=osyr-call
+ExecStart=/usr/bin/python3 -I /opt/osyr-call/call-server.py serve --port 8094
+Restart=on-failure
+UMask=0077
+MemoryMax=512M
+TasksMax=700
+LimitNOFILE=2048
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

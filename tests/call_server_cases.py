@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""OSYR — the call server (scripts/call-server.py), docs/CALLS-PLAN.md section 5.2
+
+Usage: tests/call_server_cases.py     prints the cases that fail; exit code 1 if any.
+The server runs in a thread of this process on a random free port, with an injected clock (no sleeping) and a
+short long-poll; nothing is installed, no root. One case starts the real `serve` command as a child process on a
+free port to read its log and its files. Covers: create/join/send/recv/end, one guest only, caps, expiry (unjoined
+ttl, joined 4 h), forget 10 s after the end, proof of work, limits (rooms, wrong proofs, messages, waits, rings,
+whole-service), malformed input, mailboxes, long-poll timing, nothing on disk, no ids or addresses in the log.
+"""
+import hashlib
+import http.client
+import importlib.util
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("call_server", os.path.join(ROOT, "scripts", "call-server.py"))
+S = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(S)
+
+bad = []
+total = [0]
+T = [1000.0]
+
+
+def check(name, ok, detail=""):
+    total[0] += 1
+    if not ok:
+        bad.append(f"{name}  {detail}")
+
+
+def clock():
+    return T[0]
+
+
+def start(**kw):
+    kw.setdefault("pow_bits", 0)
+    kw.setdefault("wait_s", 0.3)
+    app = S.App(clock=clock, **kw)
+    srv = S.make_server(app, 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return app, srv
+
+
+def post(srv, body, ip=None, path="/call/api/v1", raw=None, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    h = {"Content-Type": "application/json"}
+    if ip:
+        h["X-Forwarded-For"] = ip
+    h.update(headers or {})
+    c.request("POST", path, raw if raw is not None else json.dumps(body), h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    try:
+        return r.status, json.loads(data)
+    except ValueError:
+        return r.status, data
+
+
+def blob(n=20):
+    return __import__("base64").urlsafe_b64encode(secrets.token_bytes(n)).decode().rstrip("=")
+
+
+def new_room(srv, ip=None, ttl=3600):
+    room = secrets.token_hex(16)
+    join = secrets.token_bytes(32)
+    st, r = post(srv, {"op": "room.create", "room": room, "join_hash": hashlib.sha256(join).hexdigest(),
+                       "ttl": ttl, "pow": "x"}, ip)
+    return room, join.hex(), st, r
+
+
+def main():
+    app, srv = start()
+    # -- create, join, relay -------------------------------------------------------------------
+    room, join, st, r = new_room(srv)
+    check("create ok", st == 200 and r.get("r") == "ok" and len(r.get("cap", "")) == 32, (st, r))
+    cap_a = r["cap"]
+    st, r = post(srv, {"op": "room.create", "room": room, "join_hash": "0" * 64, "ttl": 3600, "pow": "x"})
+    check("create same id -> exists", (st, r) == (200, {"r": "exists"}), (st, r))
+    st, r = post(srv, {"op": "room.join", "room": room, "join": "1" * 64})
+    check("join with a wrong proof -> gone", (st, r) == (200, {"r": "gone"}), (st, r))
+    st, r = post(srv, {"op": "room.join", "room": room, "join": join})
+    check("join ok", st == 200 and r.get("r") == "ok" and len(r.get("cap", "")) == 32, (st, r))
+    cap_b = r["cap"]
+    st, r = post(srv, {"op": "room.join", "room": room, "join": join})
+    check("second guest with the right proof -> gone", (st, r) == (200, {"r": "gone"}), (st, r))
+    check("caps differ", cap_a != cap_b)
+
+    def send(side, cap, seq, b=None, room_=None):
+        return post(srv, {"op": "room.send", "room": room_ or room, "side": side, "cap": cap, "seq": seq,
+                          "blob": b or blob()})
+
+    def recv(side, cap, after, room_=None):
+        return post(srv, {"op": "room.recv", "room": room_ or room, "side": side, "cap": cap, "after": after})
+
+    b1 = blob(30)
+    st, r = send("b", cap_b, 0, b1)
+    check("send b", (st, r.get("r"), r.get("n")) == (200, "ok", 1), (st, r))
+    st, r = recv("a", cap_a, 0)
+    check("a gets b's message", r.get("msgs") == [{"n": 1, "seq": 0, "blob": b1}] and r["joined"] is True
+          and r["ended"] is False, (st, r))
+    st, r = recv("b", cap_b, 0)
+    check("b does not get its own", st == 200 and r.get("msgs") == [], (st, r))
+    send("a", cap_a, 0)
+    send("a", cap_a, 1)
+    st, r = recv("b", cap_b, 1)
+    check("after drops what was read", [m["n"] for m in r["msgs"]] == [2], r)
+    st, r = recv("b", cap_b, 0)
+    check("read messages are gone from the room", [m["n"] for m in r["msgs"]] == [2], r)
+    st, r = send("a", cap_b, 5)
+    check("a's side with b's cap -> gone", r == {"r": "gone"}, r)
+    st, r = send("b", cap_a, 5)
+    check("b's side with a's cap -> gone", r == {"r": "gone"}, r)
+    st, r = send("a", "0" * 32, 5)
+    check("unknown cap -> gone", r == {"r": "gone"}, r)
+    st, r = recv("a", cap_a, 0, room_="f" * 32)
+    check("unknown room -> gone (same as wrong cap)", r == {"r": "gone"}, r)
+    # long poll
+    t0 = time.monotonic()
+    st, r = recv("a", cap_a, 1)
+    dt = time.monotonic() - t0
+    check("long poll answers empty after wait_s", r.get("msgs") == [] and 0.25 <= dt < 2, (r, dt))
+    res = []
+    th = threading.Thread(target=lambda: res.append(recv("a", cap_a, 1)))
+    app.wait_s = 5
+    th.start()
+    time.sleep(0.3)
+    t0 = time.monotonic()
+    send("b", cap_b, 9, "AAAA")
+    th.join(5)
+    check("long poll wakes on a message", res and res[0][1].get("msgs") and time.monotonic() - t0 < 1.5, res)
+    app.wait_s = 0.3
+    # message limit per side
+    room2, join2, _, r2 = new_room(srv)
+    ca2 = r2["cap"]
+    codes = [send("a", ca2, i, room_=room2)[0] for i in range(S.SENDS_PER_SIDE + 1)]
+    check("64 sends per side then 429", codes[:64] == [200] * 64 and codes[64] == 429, codes[-3:])
+    # -- end and forget --------------------------------------------------------------------------
+    st, r = post(srv, {"op": "room.end", "room": room, "cap": "0" * 32})
+    check("end with a wrong cap -> gone, room stays", r == {"r": "gone"} and room in app.rooms, r)
+    st, r = post(srv, {"op": "room.end", "room": room, "cap": cap_b})
+    check("end (by b)", (st, r) == (200, {"r": "ok"}), (st, r))
+    check("messages dropped now", app.rooms[room].q == {"a": [], "b": []})
+    st, r = recv("a", cap_a, 0)
+    check("peer sees ended", r.get("ended") is True, r)
+    st, r = send("a", cap_a, 3)
+    check("send after end -> gone", r == {"r": "gone"}, r)
+    st, r = post(srv, {"op": "room.create", "room": room, "join_hash": "0" * 64, "ttl": 3600, "pow": "x"})
+    check("id stays taken during the 10 s", r == {"r": "exists"}, r)
+    T[0] += 9
+    app.purge()
+    check("still there at 9 s", room in app.rooms)
+    T[0] += 2
+    app.purge()
+    check("forgotten 10 s after the end", room not in app.rooms and room not in app.rooms)
+    st, r = recv("a", cap_a, 0)
+    check("recv after forgetting -> gone", r == {"r": "gone"}, r)
+    # -- expiry ----------------------------------------------------------------------------------
+    room3, join3, _, r3 = new_room(srv, ttl=60)
+    T[0] += 61
+    st, r = post(srv, {"op": "room.join", "room": room3, "join": join3})
+    check("join after the ttl -> gone", r == {"r": "gone"}, r)
+    app.purge()
+    check("unjoined room purged after ttl", room3 not in app.rooms)
+    room4, join4, _, r4 = new_room(srv, ttl=86400)
+    st, r = post(srv, {"op": "room.join", "room": room4, "join": join4})
+    cb4 = r["cap"]
+    T[0] += 4 * 3600 - 5
+    check("joined room alive before 4 h", send("b", cb4, 0, room_=room4)[1].get("r") == "ok")
+    T[0] += 10
+    check("joined room over after 4 h", send("b", cb4, 1, room_=room4)[1] == {"r": "gone"})
+    app.purge()
+    check("joined room purged after 4 h", room4 not in app.rooms)
+    # waiting receivers are released when the room is ended
+    room5, join5, _, r5 = new_room(srv)
+    ca5 = r5["cap"]
+    app.wait_s = 5
+    res = []
+    th = threading.Thread(target=lambda: res.append(recv("a", ca5, 0, room_=room5)))
+    th.start()
+    time.sleep(0.3)
+    post(srv, {"op": "room.end", "room": room5, "cap": ca5})
+    th.join(5)
+    check("end wakes the waiting side", res and res[0][1].get("ended") is True, res)
+    app.wait_s = 0.3
+    # -- malformed input ---------------------------------------------------------------------------
+    cases = [
+        ("not json", dict(raw="{nope")), ("array", dict(raw="[1]")), ("string", dict(raw='"x"')),
+        ("empty", dict(raw="")), ("deep", dict(raw="[" * 15000)),
+        ("no op", dict(body={})), ("op not str", dict(body={"op": 5})), ("unknown op", dict(body={"op": "x"})),
+        ("room short", dict(body={"op": "room.create", "room": "ab", "join_hash": "0" * 64, "ttl": 100})),
+        ("room upper", dict(body={"op": "room.create", "room": "A" * 32, "join_hash": "0" * 64, "ttl": 100})),
+        ("room int", dict(body={"op": "room.join", "room": 5, "join": "0" * 64})),
+        ("room dict", dict(body={"op": "room.join", "room": {}, "join": "0" * 64})),
+        ("ttl low", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": 5})),
+        ("ttl high", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": 10 ** 9})),
+        ("ttl bool", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": True})),
+        ("ttl str", dict(body={"op": "room.create", "room": "a" * 32, "join_hash": "0" * 64, "ttl": "100"})),
+        ("join non hex", dict(body={"op": "room.join", "room": "a" * 32, "join": "z" * 64})),
+        ("side bad", dict(body={"op": "room.send", "room": "a" * 32, "side": "c", "cap": "0" * 32, "seq": 0,
+                                "blob": "AAAA"})),
+        ("seq neg", dict(body={"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32, "seq": -1,
+                               "blob": "AAAA"})),
+        ("seq float", dict(body={"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32, "seq": 1.5,
+                                 "blob": "AAAA"})),
+        ("blob big", dict(body={"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32, "seq": 0,
+                                "blob": "A" * 8193})),
+        ("blob chars", dict(body={"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32, "seq": 0,
+                                  "blob": "a b!"})),
+        ("blob null", dict(body={"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32, "seq": 0,
+                                 "blob": None})),
+        ("after neg", dict(body={"op": "room.recv", "room": "a" * 32, "side": "a", "cap": "0" * 32, "after": -1})),
+        ("ring blob", dict(body={"op": "box.ring", "box": "a" * 32, "blob": ""})),
+        ("wait key", dict(body={"op": "box.wait", "box": "a" * 32, "key": "xx", "after": 0})),
+    ]
+    for name, kw in cases:
+        st, r = post(srv, kw.get("body"), raw=kw.get("raw"))
+        check("malformed: " + name, st == 400, (st, r))
+    st, r = post(srv, None, raw=json.dumps({"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32,
+                                            "seq": 0, "blob": "A" * 8192}))
+    check("blob of exactly 8192 accepted shape", st == 200 and r == {"r": "gone"}, (st, r))
+    st, r = post(srv, None, raw="x" * (S.MAX_BODY + 1))
+    check("body over 16 KB -> 413", st == 413, (st, r))
+    s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5)
+    s.sendall(b"POST /call/api/v1 HTTP/1.0\r\n\r\n")
+    check("no Content-Length -> 411", b" 411 " in s.recv(4096).split(b"\r\n")[0])
+    s.close()
+    for path in ("/", "/call/api/v2", "/call/api/v1/x", "/etc/passwd"):
+        st, r = post(srv, {"op": "room.join"}, path=path)
+        check("wrong path 404: " + path, st == 404, st)
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+    c.request("GET", "/call/api/v1")
+    check("GET -> 405", c.getresponse().status == 405)
+    c.close()
+    st, r = post(srv, {"op": "room.join", "room": "a" * 32, "join": "0" * 64}, path="/api/v1")
+    check("/api/v1 prefix accepted too", st == 200, st)
+    # truncated body: the server does not hang a thread
+    s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=5)
+    s.sendall(b"POST /call/api/v1 HTTP/1.0\r\nContent-Length: 100\r\n\r\n{\"op\"")
+    s.shutdown(socket.SHUT_WR)
+    data = s.recv(4096)
+    s.close()
+    check("truncated body -> 400", b" 400 " in data.split(b"\r\n")[0], data[:40])
+    st, r = post(srv, {"op": "room.join", "room": "a" * 32, "join": "0" * 64})
+    check("server alive after malformed input", st == 200)
+    # -- proof of work -----------------------------------------------------------------------------
+    app2, srv2 = start(pow_bits=12)
+    room = secrets.token_hex(16)
+    body = {"op": "room.create", "room": room, "join_hash": "0" * 64, "ttl": 100}
+    st, r = post(srv2, dict(body, pow="nope"))
+    check("create without proof of work -> 400", st == 400, (st, r))
+    n = 0
+    while not S.pow_ok(room, str(n), 12):
+        n += 1
+    st, r = post(srv2, dict(body, pow=str(n)))
+    check("create with proof of work", r.get("r") == "ok", (st, r))
+    st, r = post(srv2, dict(body, room=secrets.token_hex(16), pow=str(n)))
+    check("proof of work is bound to the id", st == 400, (st, r))
+    box = secrets.token_hex(16)
+    st, r = post(srv2, {"op": "box.open", "box": box, "box_hash": "0" * 64, "pow": "zz"})
+    check("box.open needs proof of work too", st == 400, (st, r))
+    # -- limits ------------------------------------------------------------------------------------
+    app3, srv3 = start()
+    codes = [new_room(srv3, ip="203.0.113.7")[2:] for _ in range(S.LIM_ROOMS[0] + 1)]
+    check("rooms per address per hour", all(c[0] == 200 for c in codes[:-1]) and codes[-1] == (429, {"r": "limit"}),
+          codes[-1])
+    check("other address not affected", new_room(srv3, ip="203.0.113.8")[2] == 200)
+    check("IPv6 /64 counts as one visitor", [new_room(srv3, ip=f"2001:db8:1:1::{i:x}")[2]
+                                             for i in range(S.LIM_ROOMS[0] + 1)][-1] == 429)
+    T[0] += 3601
+    check("limit frees after the hour", new_room(srv3, ip="203.0.113.7")[2] == 200)
+    r3, j3, _, rr = new_room(srv3, ip="198.51.100.1")
+    out = [post(srv3, {"op": "room.join", "room": r3, "join": secrets.token_hex(32)}, ip="198.51.100.9")[0]
+           for _ in range(S.LIM_WRONG[0] + 3)]
+    check("wrong proofs are limited per address", out[:10] == [200] * 10 and out[-1] == 429, out)
+    st, r = post(srv3, {"op": "room.join", "room": r3, "join": j3}, ip="198.51.100.9")
+    check("a blocked guesser cannot join even with the right proof", st == 429, (st, r))
+    st, r = post(srv3, {"op": "room.join", "room": r3, "join": j3}, ip="198.51.100.10")
+    check("the real guest from another address joins", r.get("r") == "ok", r)
+    T[0] += 61
+    # whole-service limits
+    S_MAX = S.MAX_ROOMS
+    S.MAX_ROOMS = 3
+    app4, srv4 = start()
+    res = [new_room(srv4, ip=f"192.0.2.{i}")[2] for i in range(5)]
+    S.MAX_ROOMS = S_MAX
+    check("rooms in RAM are capped", res == [200, 200, 200, 429, 429], res)
+    # per-IP request rate
+    app5, srv5 = start()
+    S.LIM_REQUESTS, old = (5, 60), S.LIM_REQUESTS
+    res = [post(srv5, {"op": "room.join", "room": "a" * 32, "join": "0" * 64}, ip="192.0.2.50")[0] for _ in range(7)]
+    S.LIM_REQUESTS = old
+    check("requests per address per minute", res == [200] * 5 + [429] * 2, res)
+    # waits
+    app6, srv6 = start(wait_s=2)
+    S.MAX_WAITS_PER_IP, oldw = 2, S.MAX_WAITS_PER_IP
+    rm, jn, _, rr = new_room(srv6)
+    ths, out = [], []
+    for _ in range(3):
+        t = threading.Thread(target=lambda: out.append(post(srv6, {"op": "room.recv", "room": rm, "side": "a",
+                                                                   "cap": rr["cap"], "after": 0})[0]))
+        t.start()
+        ths.append(t)
+        time.sleep(0.15)
+    for t in ths:
+        t.join(6)
+    S.MAX_WAITS_PER_IP = oldw
+    check("concurrent waits per address", sorted(out) == [200, 200, 429], out)
+    check("wait counters back to zero", app6.waits == 0 and not app6.waits_ip, (app6.waits, app6.waits_ip))
+    # -- mailboxes ---------------------------------------------------------------------------------
+    app7, srv7 = start()
+    box, key = secrets.token_hex(16), secrets.token_bytes(32)
+    bh = hashlib.sha256(key).hexdigest()
+    st, r = post(srv7, {"op": "box.open", "box": box, "box_hash": bh, "pow": "x"})
+    check("box.open", r == {"r": "ok"}, r)
+    st, r = post(srv7, {"op": "box.open", "box": box, "box_hash": "1" * 64, "pow": "x"})
+    check("box.open by another -> exists", r == {"r": "exists"}, r)
+    st, r = post(srv7, {"op": "box.open", "box": box, "box_hash": bh, "pow": "x"})
+    check("owner re-opening is fine", r == {"r": "ok"}, r)
+    rb = blob(100)
+    st, r = post(srv7, {"op": "box.ring", "box": box, "blob": rb})
+    check("ring", r == {"r": "ok"}, r)
+    st, r = post(srv7, {"op": "box.ring", "box": "e" * 32, "blob": rb})
+    check("ring to an unknown box -> gone", r == {"r": "gone"}, r)
+    st, r = post(srv7, {"op": "box.wait", "box": box, "key": "2" * 64, "after": 0})
+    check("wait with a wrong key -> gone (a contact cannot read)", r == {"r": "gone"}, r)
+    st, r = post(srv7, {"op": "box.wait", "box": box, "key": key.hex(), "after": 0})
+    check("wait gets the ring", r.get("rings") == [{"n": 1, "blob": rb}], r)
+    st, r = post(srv7, {"op": "box.wait", "box": box, "key": key.hex(), "after": 1})
+    check("after drops what was read", r.get("rings") == [], r)
+    check("box holds nothing after read", app7.boxes[box].rings == [])
+    post(srv7, {"op": "box.ring", "box": box, "blob": rb})
+    T[0] += S.RING_TTL + 1
+    st, r = post(srv7, {"op": "box.wait", "box": box, "key": key.hex(), "after": 1})
+    check("rings expire after 1 hour", r.get("rings") == [], r)
+    for i in range(S.MAX_RINGS_PENDING + 1):
+        st, r = post(srv7, {"op": "box.ring", "box": box, "blob": rb}, ip=f"192.0.2.{i + 1}")
+    check("pending rings per box are capped", st == 429, (st, r))
+    T[0] += S.BOX_TTL + 1
+    app7.purge()
+    check("box expires 7 days after last use", box not in app7.boxes)
+    app8, srv8 = start()
+    box8 = secrets.token_hex(16)
+    post(srv8, {"op": "box.open", "box": box8, "box_hash": bh, "pow": "x"})
+    out = [post(srv8, {"op": "box.ring", "box": box8, "blob": rb}, ip="192.0.2.99")[0] for _ in range(70)]
+    check("rings per address per hour", out[-1] == 429 and 200 in out, out[-3:])
+    codes = [post(srv8, {"op": "box.open", "box": secrets.token_hex(16), "box_hash": bh, "pow": "x"},
+                  ip="192.0.2.98")[0] for _ in range(S.LIM_BOXES[0] + 1)]
+    check("boxes per address per hour", codes[-1] == 429 and codes[0] == 200, codes)
+    # -- the state holds no addresses and no secrets in logs; real process: disk and log -------------
+    srv_dirs = tempfile.mkdtemp(prefix="osyr-call-test-")
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()      # the port was free a moment ago; nothing else of ours listens on it
+    out_path = os.path.join(srv_dirs, "out.log")
+    with open(out_path, "wb") as logf:
+        p = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "scripts", "call-server.py"), "serve",
+                              "--port", str(port), "--pow-bits", "0"], stdout=logf, stderr=subprocess.STDOUT,
+                             cwd=srv_dirs)
+        try:
+            for _ in range(50):
+                try:
+                    socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+
+            class Fake:
+                server_address = ("127.0.0.1", port)
+            before = set(os.listdir(srv_dirs))
+            room, join, st, r = new_room(Fake, ip="203.0.113.77")
+            secret_cap = r["cap"]
+            post(Fake, {"op": "room.join", "room": room, "join": join}, ip="203.0.113.77")
+            post(Fake, {"op": "room.join", "room": room, "join": "9" * 64}, ip="203.0.113.77")
+            post(Fake, None, raw="{broken " + room, ip="203.0.113.77")
+            post(Fake, {"op": "room.send", "room": room, "side": "a", "cap": secret_cap, "seq": 0,
+                        "blob": "SECRETBLOBSECRET"})
+            post(Fake, {"op": "room.end", "room": room, "cap": secret_cap})
+            nfiles = len(os.listdir("/proc/%d/fd" % p.pid))
+            files_open = [os.readlink(f"/proc/{p.pid}/fd/{x}") for x in os.listdir(f"/proc/{p.pid}/fd")]
+            check("server answers as a real process", st == 200, (st, r))
+            check("process has no regular file open for writing", not [f for f in files_open
+                  if f.startswith("/") and not f.startswith(("/dev/", "/proc/", "/usr/", "/lib", "/etc/",
+                                                             "/opt/", "/home/", "/sys/")) and f != out_path
+                  and "socket" not in f and "pipe" not in f and "anon_inode" not in f], files_open)
+            check("process made no file in its folder", set(os.listdir(srv_dirs)) == before)
+            time.sleep(0.2)
+        finally:
+            p.terminate()
+            p.wait(10)
+    logtext = open(out_path, "rb").read().decode(errors="replace")
+    for secret in (room, join, secret_cap, "203.0.113.77", "SECRETBLOBSECRET", "9" * 64):
+        check("log has no secret: " + secret[:8], secret not in logtext, logtext[:200])
+    check("log says what it should", "call-server on 127.0.0.1" in logtext and "RAM only" in logtext, logtext[:200])
+    # an exception inside an op logs a kind only
+    app9, srv9 = start()
+    st, r = post(srv9, {"op": "room.join", "room": "a" * 32, "join": "0" * 64})
+    check("sane before the fault", st == 200)
+    app9.room_join = lambda who, d: (_ for _ in ()).throw(ValueError("SECRETROOM"))
+    st, r = post(srv9, {"op": "room.join", "room": "a" * 32, "join": "0" * 64})
+    check("an exception gives 500 without detail", st == 500 and "SECRET" not in json.dumps(r), (st, r))
+    check("and is counted by kind", app9.stats.get("error_ValueError") == 1, dict(app9.stats))
+    check("stats hold no ids", not any(len(k) > 40 for k in app9.stats))
+    # no state is shared between the two sides' bookkeeping after everything ends
+    app.purge()
+    T[0] += 4 * 3600 + 100
+    app.purge()
+    check("everything forgotten at the end", not app.rooms and not app.counts()["waits"], app.counts())
+    srv.shutdown()
+    print(f"{total[0]} checks")
+    if bad:
+        print("FAILED:")
+        for b in bad:
+            print("  ", b)
+        return 1
+    print("all pass")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
