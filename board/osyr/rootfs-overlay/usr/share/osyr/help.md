@@ -644,8 +644,19 @@ it (`--phone`).
   name shown when they ring comes from your contacts, never from what the caller says. To be rung you turn on the
   listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
   answers, Super+Alt+H refuses.
+- **Verified contacts** (between two OSYR computers, when she rang you or you rang her with her card): each computer
+  also proves it holds the key of its call card. Once you both see the same 4 pictures, answer `y` in the call window
+  (`n` hangs up), or ask "verifica a Ana" / `osyr call verify Ana` during the call (it asks you first). From then on a
+  call with the same key shows and says "verified contact": no need to compare. If her key changes (a new card, a new
+  computer), the call warns you clearly — "this contact's security key changed — compare the emoji before talking" —
+  and she is no longer marked verified until you compare and confirm again. `osyr call unverify Ana` drops the mark;
+  "¿está verificada la llamada?" or `osyr call status` says whether the current call is. A link call with someone in a
+  browser has no such key: compare the pictures when it matters. The marks stay on this computer only
+  (`~/.config/osyr/call/secrets/verified.json`, never synced) and the assistant never sees a key.
+- **The pictures read aloud**: at the start of a call OSYR says the names of the 4 pictures in your language, on your
+  own loudspeaker only (the other side reads theirs). `osyr call say-code off` turns it off, `on` back on.
 - During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
-  the keys (h hangs up, m mutes). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  the keys (h hangs up, m mutes, y confirms the pictures match). The call server is `https://call.ccmai.org/api/v1` unless you set another in
   `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes

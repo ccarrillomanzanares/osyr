@@ -661,6 +661,17 @@ account. What protects what:
 - **Ringing** needs your call card (`osyr call card`), and the listener is off until you turn it on. A ring is
   sealed to your keys (kept in `~/.config/osyr/call/secrets/`, 0600); the name shown comes from your contacts,
   never from what the caller says.
+- **Verified contacts** (CALLS-PLAN.md 5.6, 7.7). In an OSYR-to-OSYR ring each side also proves it holds the key of its
+  call card: an X-Wing encapsulation to the other's card key, sealed, and a MAC over this call's transcript and both
+  card keys; no media until it checks, and a wrong or missing proof ends the call (`IDENTITY_FAILED`). Before this, a
+  person holding your card could ring you showing the name of a contact whose card they also had. After the person
+  confirms the emoji (window `y`, or `osyr call verify <name>`, which asks them: CONFIRM_REQUIRED bound to the call),
+  the contact's key fingerprint is kept in `~/.config/osyr/call/secrets/verified.json` (0600, a secret zone, not
+  synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
+  until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
+  (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
+- **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
+  are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
 - **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
   pinned by hash in this repository and served with a strict content security policy, and the check code still
   catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the

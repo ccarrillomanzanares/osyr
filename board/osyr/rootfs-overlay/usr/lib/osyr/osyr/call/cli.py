@@ -5,6 +5,7 @@
     osyr call <number | sip:address | contact> [--account <name>] [--phone]
     osyr call answer | hangup | mute [on|off] | hold [on|off] | dtmf <digits> | status | history [n]
     osyr call private <contact> [--mail | --ring] | link [--ttl N] | card [save <name> <card>] | listen | window
+    osyr call verify <contact> | unverify <contact> | say-code [on|off]     (verified contacts, the code read aloud)
         (private calls, no phone number and no account: privatecli.py, docs/CALLS-PLAN.md)
 
 Who is asked (docs/SECURITY.md, "Calls"):
@@ -29,7 +30,7 @@ from . import contacts as ct
 from . import daemon, private, privatecli, store
 
 ACTIONS = ("account", "answer", "hangup", "mute", "hold", "dtmf", "status", "history", "private", "link", "card",
-           "listen", "window")
+           "listen", "window", "verify", "unverify", "say-code")
 SERVICE = "osyr-call.service"
 NO_SERVICE_HINT = ("The call service is not running. If there is an account (osyr call account list), "
                    "start it with: systemctl --user restart osyr-call")
@@ -266,10 +267,21 @@ def status(args, send=None):
             words = {"ringing": "Ringing (incoming, private)", "calling": "Private call, waiting for the other side",
                      "active": "In a private call"}
             who = f": {c['peer']}" if c.get("peer") and c["peer"] != "guest" else ""
-            return Result(True, "OK", {"service": "on", "call": {"state": c.get("state"), "kind": "private",
-                                                                 "muted": c.get("muted")}},
+            call = {"state": c.get("state"), "kind": "private", "muted": c.get("muted")}
+            # (only a word about the other side's security key, never the key or the emoji: plan 7.7)
+            verified = {"verified": "verified", "changed": "changed", "new": "not verified", "pending": "checking",
+                        None: "no key (link call)"}.get(c.get("trust"), "no key (link call)")
+            if c.get("state") == "active":
+                call["verified"] = verified
+            say = {"verified": ", verified contact (same security key as when you compared the emoji)",
+                   "changed": ", WARNING: this contact's security key changed: compare the 4 emoji before talking",
+                   "not verified": ", not verified: compare the 4 emoji out loud (osyr call verify <name> after)",
+                   "checking": ", checking the other side's key",
+                   "no key (link call)": ", a link call: compare the 4 emoji out loud when it matters"}
+            return Result(True, "OK", {"service": "on", "call": call},
                           "Answer: osyr call answer" if c.get("state") == "ringing" else "Hang up: osyr call hangup",
-                          text=words.get(c.get("state"), "Private call") + who + (", microphone muted" if c.get("muted") else ""))
+                          text=words.get(c.get("state"), "Private call") + who + (", microphone muted" if c.get("muted") else "")
+                          + (say[verified] if c.get("state") == "active" else ""))
     res = (send or daemon.request)({"op": "status"})
     if res is None:
         n = len(store.load_accounts())
@@ -331,9 +343,14 @@ def main(args):
         return fail("USAGE", "osyr call account add <name> --server <host> --user <user> | account list | "
                     "account remove <name>")
     if first == "answer":
-        if store.in_call() == "ringing":
+        ringing = store.in_call()
+        if ringing == "ringing":
             pause_talk()
-        return _simple("answer", ok_text="Answered: you are talking (osyr call hangup to end).")
+        private_ring = ringing == "ringing" and bool(private.private_pid())
+        r = _simple("answer", ok_text="Answered: you are talking (osyr call hangup to end).")
+        if r.ok and private_ring:
+            privatecli.open_window()   # (the check code, the verified mark and the y/n question; best effort)
+        return r
     if first == "hangup":
         return _simple("hangup", ok_text="Call ended.")
     if first in ("mute", "hold"):
@@ -361,12 +378,18 @@ def main(args):
         return privatecli.listen_cmd(args)
     if first == "window":
         return privatecli.window_main()
+    if first == "verify":
+        return privatecli.verify_cmd(args)
+    if first == "unverify":
+        return privatecli.unverify_cmd(args)
+    if first == "say-code":
+        return privatecli.say_code_cmd(args)
     return dial(args)
 
 
 def register(sub):
     p = sub.add_parser("call", help="phone, SIP and private calls: osyr call <number|sip:address|contact>, private <contact>, "
-                       "link, card, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
+                       "link, card, verify, unverify, say-code, answer, hangup, mute, hold, dtmf, status, history, account add|list|remove")
     _arguments(p)
     p.set_defaults(func=main)
 

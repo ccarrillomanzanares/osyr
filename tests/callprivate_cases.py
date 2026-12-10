@@ -53,6 +53,7 @@ URL = f"http://127.0.0.1:{PORT}/call/api/v1"
 os.environ["OSYR_CALL_SERVER"] = URL
 os.environ["OSYR_CALL_RTC"] = FAKE   # (a script that is executable: helper_command finds it)
 srv = pv.Server()
+pv.set_say_code(False)   # (nothing makes a sound: the tests that read the code aloud inject their own voice)
 
 
 class Recording(pv.Server):
@@ -260,7 +261,8 @@ def people(**kw):
 
 def command_cases(card_text):
     started, mailed = [], []
-    start = lambda *a: started.append(a)                                   # noqa: E731
+    peer_cards = []
+    start = lambda *a, peer_card="": started.append(a) or peer_cards.append(peer_card)   # noqa: E731
     mail = lambda addr, subject, body: (mailed.append((addr, subject, body)) or (True, "OK"))   # noqa: E731
     lookup = people()
     r = pc.private_call(ns(["private", "Ana"]), lookup, mail, srv, start)
@@ -328,6 +330,8 @@ def command_cases(card_text):
     ring = pv.ring_open(mine, got["rings"][0]["blob"]) if got.get("rings") else None
     check("private-ring-opens-with-same-secret", ring and ring["s"] == started[0][1], str(got)[:80])
     check("private-ring-carries-callers-card", ring and pv.parse_card(ring["card"]))
+    check("private-ring-session-knows-their-card", peer_cards[-1] == card_text, str(peer_cards[-1])[:40])
+    check("private-mail-session-no-card", peer_cards[0] == "")
     # --mail overrides the card
     mailed.clear()
     qm = pc.private_call(ns(["private", "Ana"], mail=True), people(card=card_text), mail, srv, start)
@@ -381,7 +385,8 @@ def listener_cases():
     mine = pv.card_load()
     card = pv.parse_card(pv.card_string(mine))
     # a caller's card saved under a name, so the ring shows that name
-    caller_card = pv.card_string({"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "Ana"})
+    caller = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "Ana"}
+    caller_card = pv.card_string(caller)
     store.private_dir(store.conf_dir())
     store.write_private(store.cards_file(), json.dumps({"Ana": caller_card}))
     notes = []
@@ -393,7 +398,8 @@ def listener_cases():
     lst.after = max([x["n"] for x in old.get("rings") or []] or [0])
     room = pv.make_room(srv)
     sa = pv.Session("a", room["s"], cap=room["cap"], name="Luis", server=srv, helper=helper(os.path.join(HOME, "rtc-lcaller.log")),
-                    run=os.path.join(HOME, "run-lcaller"), notice=lambda *a: None)
+                    run=os.path.join(HOME, "run-lcaller"), notice=lambda *a: None,
+                    identity=pv.identity_for(pv.card_string(mine), caller))
     ta = threading.Thread(target=sa.run, daemon=True)
     ta.start()
     r = srv.call("box.ring", box=card["box"], blob=pv.ring_seal(card, room["s"], caller_card))
@@ -412,6 +418,8 @@ def listener_cases():
     check("listen-answer-ok", res and res.get("ok"), str(res))
     check("listen-call-active", wait(lambda: lst.session is not None and lst.session.state == "active" and sa.state == "active"), f"{sa.state}")
     check("listen-same-code", lst.session and lst.session.code == sa.code)
+    check("listen-identity-proven", wait(lambda: lst.session is not None and lst.session.trust == "new" and sa.trust == "new"),
+          f"{lst.session and lst.session.trust} {sa.trust}")
     res = pv.request("hangup", lrun)
     check("listen-hangup", res and res.get("ok"))
     ta.join(15)
@@ -427,6 +435,131 @@ def listener_cases():
     lst2.one_round()
     check("listen-missed-in-history", any(h.get("kind") == "private" and not h.get("answered") for h in store.history(5)))
     check("listen-answer-with-nothing", lst2.handle("answer").get("code") == "CALL_NOTHING_RINGING")
+
+
+def two_cards():
+    a = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "A"}
+    b = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "B"}
+    return a, b
+
+
+def id_call(a, b, name_a="Bea", name_b="Ana", b_holds=None, hang=True):
+    """An OSYR-to-OSYR call: a rings b (a holds card a, knows b's card; b knows a's card from the ring)."""
+    room = pv.make_room(srv)
+    said = {"a": [], "b": [], "na": [], "nb": []}
+    paths = {x: os.path.join(HOME, f"rtc-id-{x}-{time.time_ns()}.log") for x in "ab"}
+    sa = pv.Session("a", room["s"], cap=room["cap"], name=name_a, server=srv, helper=helper(paths["a"]),
+                    run=os.path.join(HOME, f"run-ida-{time.time_ns()}"), notice=lambda t, bd, tag: said["na"].append((t, bd)),
+                    identity=pv.identity_for(pv.card_string(b), a), speak=lambda t, *x: said["a"].append(t))
+    sb = pv.Session("b", room["s"], name=name_b, server=srv, helper=helper(paths["b"]),
+                    run=os.path.join(HOME, f"run-idb-{time.time_ns()}"), notice=lambda t, bd, tag: said["nb"].append((t, bd)),
+                    identity=pv.identity_for(pv.card_string(b_holds or a), b), speak=lambda t, *x: said["b"].append(t))
+    out = {}
+    ta = threading.Thread(target=lambda: out.__setitem__("a", sa.run()), daemon=True)
+    tb = threading.Thread(target=lambda: out.__setitem__("b", sb.run()), daemon=True)
+    ta.start()
+    time.sleep(0.2)
+    tb.start()
+    return sa, sb, ta, tb, out, said, paths
+
+
+def identity_cases():
+    """Verified contacts (plan 7.7) and the check code read aloud."""
+    a, b = two_cards()
+    # first call: both prove their card keys; nothing verified yet; the code is read aloud on each side
+    sa, sb, ta, tb, out, said, paths = id_call(a, b)
+    check("id-both-active", wait(lambda: sa.state == "active" and sb.state == "active", 20), f"{sa.reason} {sb.reason}")
+    check("id-proven-new", sa.trust == "new" and sb.trust == "new", f"{sa.trust} {sb.trust}")
+    names = ", ".join(n for _, n in pv.emoji_names(sa.code))
+    check("say-code-aloud", said["a"] == [pv.words("say_code", code=names)] and len(said["b"]) == 1, str(said["a"]))
+    check("id-sealed-before-media", [x["op"] for x in read_log(paths["a"])][:2] == ["keys", "start"])
+    w = pc.render(store.read_private(sa.run_dir), "en")
+    check("window-asks-yes-no", "Same emoji on both screens?" in w and "y + Enter" in w, w)
+    check("window-no-ask-link-call", "Same emoji" not in pc.render({"call": {"state": "active", "peer": "guest", "trust": None},
+                                                                     "code": [1, 2, 3, 4]}, "en"))
+    st = sa.handle("status")["data"]["call"]
+    check("id-status-word", st["trust"] == "new" and "pk" not in json.dumps(st) and "fp" not in json.dumps(st), str(st))
+    r = sa.handle("verify")
+    check("verify-in-call", r.get("ok") and sa.trust == "verified", str(r))
+    vf = os.path.join(store.secrets_dir(), "verified.json")
+    check("verified-file-0600", os.stat(vf).st_mode & 0o777 == 0o600 and "/secrets/" in vf)
+    raw = open(vf).read()
+    check("verified-file-no-key", cc.b64url(pv.parse_card(pv.card_string(b))["pk"]) not in raw and b["seed"] not in raw, raw[:80])
+    check("verified-window", "Verified contact" in pc.render(store.read_private(sa.run_dir), "en"))
+    sa.handle("hangup")
+    ta.join(15)
+    tb.join(15)
+    # second call, same key: verified at once, no comparing; only "verified contact" is said
+    sa, sb, ta, tb, out, said, paths = id_call(a, b)
+    check("id2-active", wait(lambda: sa.state == "active" and sb.state == "active", 20), f"{sa.reason}")
+    check("id2-verified", sa.trust == "verified" and sb.trust == "new", f"{sa.trust} {sb.trust}")
+    check("id2-says-verified", said["a"] == [pv.words("say_verified")], str(said["a"]))
+    check("id2-notice-verified", any("verified contact" in t for t, _ in said["na"]), str(said["na"]))
+    check("id2-window-no-ask", "Same emoji" not in pc.render(store.read_private(sa.run_dir), "en"))
+    sa.handle("hangup")
+    ta.join(15)
+    tb.join(15)
+    # the contact's key changed (a new card): a warning, the mark is dropped until confirmed again
+    b2 = dict(b, seed=cc.b64url(os.urandom(32)))
+    sa, sb, ta, tb, out, said, paths = id_call(a, b2)
+    check("id3-active", wait(lambda: sa.state == "active", 20), f"{sa.reason}")
+    check("id3-changed", sa.trust == "changed", sa.trust)
+    check("id3-warns-aloud", said["a"] and "security key changed" in said["a"][0], str(said["a"]))
+    check("id3-notice-warns", any("security key changed" in t for t, _ in said["na"]), str(said["na"]))
+    w = pc.render(store.read_private(sa.run_dir), "en")
+    check("id3-window-warns-and-asks", "security key changed" in w and "Same emoji" in w, w)
+    for lang in pv.WORDS:
+        wl = pc.render(store.read_private(sa.run_dir), lang)
+        check(f"id3-window-{lang}", pv.WORDS[lang]["win_changed"] in wl and pv.WORDS[lang]["win_ask"] in wl)
+    check("id3-mark-dropped", pv.trust.word("Bea") == "changed")
+    sa.handle("hangup")
+    ta.join(15)
+    tb.join(15)
+    check("id3-still-changed-next-call", pv.trust.state("Bea", pv.parse_card(pv.card_string(b2))["pk"]) == "changed")
+    # an impostor: someone with b's card rings claiming to be a (b checks a's real key): no media, the call ends
+    impostor = dict(a, seed=cc.b64url(os.urandom(32)))
+    sa, sb, ta, tb, out, said, paths = id_call(impostor, b, b_holds=a)
+    ta.join(30)
+    tb.join(30)
+    check("impostor-refused", out.get("b") == "IDENTITY_FAILED", str(out))
+    check("impostor-no-media", not any(x["op"] == "start" for x in read_log(paths["b"])), str(read_log(paths["b"]))[:200])
+    check("impostor-notice", any("could not prove" in bd for _, bd in said["nb"]), str(said["nb"]))
+    # a link call (browser-like guest, no card): no keys, the code is read aloud, nothing to verify
+    room, sa, sb, ta, tb, out, notes, paths = sessions()
+    sa.speak = lambda t, *x: notes.setdefault("said", []).append(t)
+    check("link-active", wait(lambda: sa.state == "active" and sb.state == "active"))
+    check("link-no-trust", sa.trust is None and sa.handle("verify").get("code") == "CALL_VERIFY_NO_KEY")
+    sa.handle("hangup")
+    ta.join(15)
+    tb.join(15)
+    # say-code setting
+    pv.set_say_code(True)
+    check("say-code-on", pv.settings()["say_code"] is True and pc.say_code_cmd(ns(["say-code"])).data["say_code"] is True)
+    r = pc.say_code_cmd(ns(["say-code", "off"]))
+    check("say-code-off", r.ok and pv.settings()["say_code"] is False and not r.data["say_code"])
+    check("say-code-usage", pc.say_code_cmd(ns(["say-code", "loud"])).code == "USAGE")
+    s = pv.Session("a", os.urandom(32), cap="0" * 32, server=srv, helper=None, run=os.path.join(HOME, "run-sc"), notice=lambda *x: None)
+    check("say-code-off-silent", s.speak is not pv.say)
+    # commands
+    lookup = lambda w: [{"name": "Bea", "sip": [], "phones": [], "emails": [], "card": ""}] if "bea" in ct.fold(w) else []   # noqa: E731
+    r = pc.verify_cmd(ns(["verify", "Bea"]), lookup)
+    check("verify-needs-call", r.code == "CALL_VERIFY_NEEDS_CALL", r.code)
+    check("verify-usage", pc.verify_cmd(ns(["verify"]), lookup).code == "USAGE")
+    pv.trust.mark("Bea", pv.parse_card(pv.card_string(b))["pk"])
+    r = pc.unverify_cmd(ns(["unverify", "Bea"]), lookup)
+    check("unverify", r.ok and pv.trust.word("Bea") == "not verified", r.text)
+    # saving a new card for a verified contact says the key changed
+    pv.trust.mark("Bea", pv.parse_card(pv.card_string(b))["pk"])
+    r = pc.card_cmd(ns(["card", "save", "Bea", pv.card_string(b2)]))
+    check("card-save-key-changed", r.ok and r.data.get("verified") == "changed" and "security key changed" in r.text, r.text)
+    r = pc.card_cmd(ns(["card", "save", "Bea", pv.card_string(b2)]))
+    check("card-save-still-warns-until-confirmed", r.ok and r.data.get("verified") == "changed", str(r.data))
+    pv.trust.forget("Bea")
+    r = pc.card_cmd(ns(["card", "save", "Bea", pv.card_string(b2)]))
+    check("card-save-unverified-quiet", r.ok and "verified" not in r.data, str(r.data))
+    pv.trust.forget("Bea")
+    for w in ("verify", "unverify", "say-code"):
+        check(f"action-{w}", ccli.action_of([w, "Bea"])[0] == w)
 
 
 def process_cases():
@@ -445,6 +578,12 @@ def process_cases():
     st = store.read_private()
     check("process-state-has-its-own-pid", st.get("pid") == proc.pid and store.in_call(st) == "active", str(st))
     sr = ccli.status(ns([]))
+    check("process-status-link-call-no-key", sr.data["call"].get("verified") == "no key (link call)", str(sr.data))
+    look = lambda w: [{"name": "Ana", "sip": [], "phones": [], "emails": [], "card": ""}]   # noqa: E731
+    vr = pc.verify_cmd(ns(["verify", "Ana"]), look)
+    check("process-verify-asks", vr.code == "CONFIRM_REQUIRED" and vr.confirm and "emoji" in vr.text, vr.code)
+    vr2 = pc.verify_cmd(ns(["verify", "Ana"], confirm=vr.confirm), look)
+    check("process-verify-link-call-no-key", vr2.code == "CALL_VERIFY_NO_KEY", vr2.code)
     check("process-status", sr.ok and "In a private call" in sr.text and "check" not in json.dumps(sr.as_dict()).lower() and '"code": [' not in json.dumps(sr.as_dict()), sr.text)
     check("process-secret-not-in-argv", cc.b64url(room["s"]) not in open(f"/proc/{proc.pid}/cmdline", errors="ignore").read())
     hr = ccli._simple("hangup")
@@ -510,6 +649,7 @@ try:
     failure_cases()
     command_cases(card_text)
     listener_cases()
+    identity_cases()
     process_cases()
     trace_cases()
     cli_cases()

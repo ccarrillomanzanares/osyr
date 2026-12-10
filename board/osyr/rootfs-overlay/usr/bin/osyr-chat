@@ -341,7 +341,9 @@ TOOLS = [
             "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
             "privately first (a link sent by mail, or a ring; no phone number or account) | call link: a link the user "
-            "sends themself (you never see it) | call answer|hangup|mute|hold|dtmf|status|history\n"
+            "sends themself (you never see it) | call verify <name>: during a private call, after both saw the same 4 emoji "
+            "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
+            "hold|dtmf|history\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
@@ -1478,7 +1480,8 @@ def records_voice(args):
 # and the account every time (CONFIRM_REQUIRED, never "always"). 'account remove' asks; 'account add' is refused.
 # 'private <contact>' asks itself too (the contact and the address, never the link); 'link' and 'card' take the generic
 # question (they open a room or a mailbox on the call server and put something on the clipboard).
-CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private")
+CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private",
+                    "verify", "unverify", "say-code")   # (verify asks its own question: CONFIRM_REQUIRED)
 
 
 def call_action(args):

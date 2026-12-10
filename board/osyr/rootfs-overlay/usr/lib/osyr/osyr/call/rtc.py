@@ -20,12 +20,18 @@ Events for on_event: ("room", None) room made/joined, ("code", [4 indexes into S
 ("state", "connected"|...), ("guard", True) the microphone is live, ("stats", {...counts}),
 ("ended", why) with why "hangup", "other", "not_secure", "no_frames", "ice_failed", "gone", "network", "limit",
 "no_helper", "helper" or the helper's own error word ("audio", "bad_input", "internal", ...).
+Identity (OSYR to OSYR rings, plan 5.6): with `identity={"seed", "pk", "peer"}` (this device's long-term card key and
+the card key the other side should hold), each side sends sealed {"t": "id", "ct": X-Wing to the other's card key} and,
+once it has the other's, {"t": "idok", "mac": HMAC(K, side)} with K from both shared secrets, this call's transcript
+and both card keys. Media starts only when the other's mac is right; a wrong one or none in ID_S ends the call with
+"identity". Event ("identity", True) when proven. A link call (a browser guest) has no identity: nothing changes.
 Blob framing inside room.send (the page's): 0x01 || JSON (handshake), 0x02 || u32 n || box (sealed signalling).
 Guard (4.3.1): the helper keeps the microphone silent until its frames are sealed and the other side's arrive and
 stops with no_frames otherwise; Python checks it again: no "guard" event GUARD_S after "connected" ends the call.
 """
 import base64
 import hashlib
+import hmac
 import json
 import os
 import queue
@@ -46,6 +52,7 @@ USER_AGENT = "osyr-call/1"          # Cloudflare refuses urllib's own (error 101
 GUARD_S = 5                         # Python's own check, after the helper's (3 s)
 MAX_SDP = 32768                     # the most the other side may make the helper parse
 MAX_CANDIDATE = 1024
+ID_S = 15                           # the other side proves its card key within this after the keys, or the call ends
 
 
 class CallEnded(Exception):
@@ -154,7 +161,7 @@ class RtcHelper:
 class Peer:
     """One side of a private call through the call server (P2's API), media through RtcHelper."""
 
-    def __init__(self, side, secret, api, helper, ice=None, ttl=TTL, timeout=30, cap=None):
+    def __init__(self, side, secret, api, helper, ice=None, ttl=TTL, timeout=30, cap=None, identity=None):
         assert side in ("a", "b")
         self.side, self.timeout = side, timeout
         if callable(api):
@@ -180,6 +187,9 @@ class Peer:
         self._end_lock = threading.Lock()
         self._why = None
         self.on_event = lambda kind, data: None
+        self.identity = identity            # {"seed": 32 bytes, "pk": this card's key, "peer": the other's} or None
+        self._id_out = self._id_in = None
+        self.id_proven = False
 
     # --- server ---
     def _urllib_api(self, op, **body):
@@ -292,6 +302,9 @@ class Peer:
             msg = json.loads(self.hs.open_signal({"t": "sealed", "n": n, "box": cc.b64url(b[5:])}))
             if isinstance(msg, dict) and msg.get("t") == "bye":
                 raise CallEnded("other")
+            if isinstance(msg, dict) and msg.get("t") in ("id", "idok"):
+                self._on_identity(msg)
+                return
             clean = clean_signal(msg)
             if clean is None:
                 raise cc.NotSecure("unknown signal")
@@ -304,6 +317,47 @@ class Peer:
     def _keyed(self):
         self.sealed_ready = True
         self.on_event("code", list(self.hs.sas_indexes))
+        if self.identity:
+            ct, self._id_out = cc.xwing_encaps(self.identity["peer"], os.urandom(64))
+            self.send_signal({"t": "id", "ct": cc.b64url(ct)})
+            t = threading.Timer(ID_S, self._id_check)
+            t.daemon = True
+            t.start()
+            return   # (no media until the other side has proven its card key)
+        self._start_media()
+
+    # --- identity (plan 5.6) ---
+    def _id_mac(self, side):
+        mine, peer = self.identity["pk"], self.identity["peer"]
+        pk_a, pk_b = (mine, peer) if self.side == "a" else (peer, mine)
+        ss_ab, ss_ba = (self._id_out, self._id_in) if self.side == "a" else (self._id_in, self._id_out)
+        k = cc._c.hkdf(ss_ab + ss_ba, b"osyr-call id v1" + self.hs.th + cc.sha256(pk_a) + cc.sha256(pk_b), 32,
+                       salt=self.hs.keys["conf"])
+        return hmac.new(k, b"osyr-call id ok v1" + side.encode(), hashlib.sha256).digest()
+
+    def _on_identity(self, msg):
+        if not self.identity:
+            raise cc.NotSecure("identity not expected")
+        if msg["t"] == "id":
+            if self._id_in is not None:
+                raise cc.NotSecure("identity twice")
+            self._id_in = cc.xwing_decaps(cc.from_b64url(msg.get("ct"), cc.XWING_CT), self.identity["seed"])
+            self.send_signal({"t": "idok", "mac": cc.b64url(self._id_mac(self.side))})
+            return
+        if self._id_in is None or self.id_proven:
+            raise cc.NotSecure("identity out of order")
+        got = cc.from_b64url(msg.get("mac"), 32)
+        if not hmac.compare_digest(got, self._id_mac(self.hs.peer)):
+            raise CallEnded("identity")
+        self.id_proven = True
+        self.on_event("identity", True)
+        self._start_media()
+
+    def _id_check(self):
+        if not self.id_proven and not self.finished.is_set():
+            self._end("identity")
+
+    def _start_media(self):
         if self.helper is None:
             try:
                 self.helper = self._helper_arg()

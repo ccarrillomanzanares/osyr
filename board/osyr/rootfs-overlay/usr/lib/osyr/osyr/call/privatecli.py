@@ -1,4 +1,5 @@
-"""The commands of private calls: osyr call private | link | card | listen | window (docs/CALLS-PLAN.md 7.5).
+"""The commands of private calls: osyr call private | link | card | listen | window | verify | unverify | say-code
+(docs/CALLS-PLAN.md 7.5, 7.7).
 
 Who is asked (docs/SECURITY.md, "Calls"):
 - `private <contact>` sends something to someone (a link by mail, or a ring): risk 'send'. Asked every time, with the
@@ -18,6 +19,7 @@ from ..result import Result, fail
 from . import contacts as ct
 from . import private as pv
 from . import store
+from . import trust
 
 NO_ROUTE = ("Ana has no email address and no OSYR call card. Tell the user: they can ask for a link with 'osyr call "
             "link' and send it themself, or add her address in Contacts.")
@@ -70,7 +72,7 @@ def _server_failure(e, data=None):
     return fail(code, "Tell the user." if code != "CALL_LIMIT" else "Tell the user to wait a while.", data, text=text)
 
 
-def start_session(side, secret, cap, name, server_url):
+def start_session(side, secret, cap, name, server_url, peer_card=""):
     """The detached process that holds the call (the secret goes through its stdin, never its arguments)."""
     lib = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     cmd = [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {lib!r}); from osyr.call import private; "
@@ -78,7 +80,7 @@ def start_session(side, secret, cap, name, server_url):
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True, close_fds=True)
     p.stdin.write(json.dumps({"side": side, "secret": pv.cc.b64url(secret), "cap": cap, "name": name,
-                              "server": server_url}).encode())
+                              "server": server_url, "peer_card": peer_card}).encode())
     p.stdin.close()
     return p
 
@@ -178,6 +180,7 @@ def private_call(args, lookup=None, mail=None, server=None, start=None):
     except pv.ServerError as e:
         return _server_failure(e, data)
     sent_via = how
+    mine = None
     if how == "ring":
         card = pv.parse_card(what)
         mine = pv.card_load()
@@ -198,7 +201,10 @@ def private_call(args, lookup=None, mail=None, server=None, start=None):
             _trace("fail", "MAIL_" + str(code)[:20])
             return fail("CALL_MAIL_FAILED", "The mail was not sent (code %s); nothing else happened. Tell the user." % code,
                         dict(data, mail_code=code), text=f"The mail with the link could not be sent ({code}).")
-    (start or start_session)("a", room["s"], room["cap"], name, srv.url)
+    if how == "ring" and mine:
+        (start or start_session)("a", room["s"], room["cap"], name, srv.url, peer_card=what)
+    else:
+        (start or start_session)("a", room["s"], room["cap"], name, srv.url)
     _trace("start", "OK", sent_via)
     open_window()
     return Result(True, "OK", dict(data, state="waiting"),
@@ -261,6 +267,11 @@ def card_cmd(args, server=None, put=None):
         d[name[:60]] = card
         store.private_dir(store.conf_dir())
         store.write_private(store.cards_file(), json.dumps(d))
+        if trust.card_saved(name[:60], pv.parse_card(card)["pk"]):
+            return Result(True, "OK", {"saved": True, "verified": "changed"},
+                          "Tell the user: compare the 4 emoji in the next private call with this person before talking.",
+                          text="Card saved. Warning: this contact's security key changed — compare the emoji before "
+                               "talking in your next call (it is no longer marked verified).")
         return Result(True, "OK", {"saved": True}, text="Card saved: that person can ring you back by name only when "
                       "you have their card too; their calls show this name.")
     srv = server or pv.Server()
@@ -287,6 +298,88 @@ def listen_cmd(args):
     return Result(code == 0, "OK" if code == 0 else "CALL_NO_CARD", {})
 
 
+# --- Verified contacts (plan 7.7) ------------------------------------------------------------------------------
+
+def _live_call():
+    """The running private call's status data, or None."""
+    if not pv.private_pid():
+        return None
+    res = pv.request("status")
+    return ((res or {}).get("data") or {}).get("call") if res and res.get("ok") else None
+
+
+VERIFY_TEXT = {
+    "CALL_VERIFY_NO_KEY": ("This call has no security key to remember (a link call: the other side may be a browser). "
+                           "Comparing the 4 emoji is how to check it.", "Tell the user; nothing was saved."),
+    "CALL_VERIFY_NOT_YET": ("The other side has not proven its key yet; try again in a moment.", "Try again in a few seconds."),
+    "CALL_VERIFY_UNKNOWN": ("The caller is not in your contacts: save their call card first (osyr call card save).",
+                            "Tell the user."),
+}
+
+
+def verify_cmd(args, lookup=None):
+    """osyr call verify <contact>: during a private call with that contact, after both people saw the same 4 emoji.
+    Asks the person (CONFIRM_REQUIRED: only their yes in the chat, or at a terminal). The model never sees a key."""
+    target = " ".join(args.words[1:])
+    if not target:
+        return fail("USAGE", "osyr call verify <contact>")
+    person, failure = pick_person(target, lookup)
+    if failure:
+        return failure
+    name = person["name"]
+    call = _live_call()
+    if not call or call.get("state") != "active" or ct.fold(call.get("peer") or "") != ct.fold(name):
+        return fail("CALL_VERIFY_NEEDS_CALL", f"Verifying is done during a private call with {name}: ring them "
+                    f"(osyr call private {name}), compare the 4 emoji out loud, then verify.", {"name": name},
+                    text=f"Verify {name} during a private call with them, after you both see the same 4 emoji.")
+    question = (f"Do both screens show the same 4 emoji in this call with {name}? Yes remembers {name}'s security key "
+                "as verified.")
+    tok = store.token("verify", "private", f"{name}:{pv.private_pid()}")   # (a yes for this call only)
+    if getattr(args, "confirm", None) != tok:
+        here = None if args.json else _ask_here(question)
+        if here is None:
+            return Result(False, "CONFIRM_REQUIRED", {"name": name}, question, confirm=tok, text=question)
+        if not here:
+            return fail("USER_DECLINED", "If the emoji differ, tell the user to hang up.", {"name": name}, text="Not verified.")
+    res = pv.request("verify") or {"ok": False, "code": "CALL_NO_CALL"}
+    if not res.get("ok"):
+        code = res.get("code") or "CALL_NO_CALL"
+        text, hint = VERIFY_TEXT.get(code, ("There is no private call now.", None))
+        return fail(code, hint, {"name": name}, text=text)
+    return Result(True, "OK", {"name": name, "verified": "verified"},
+                  text=f"{name} is now a verified contact: next calls with the same key need no comparing.")
+
+
+def unverify_cmd(args, lookup=None):
+    """osyr call unverify <contact>: drops the verified mark (the next call asks to compare the emoji again)."""
+    target = " ".join(args.words[1:])
+    if not target:
+        return fail("USAGE", "osyr call unverify <contact>")
+    person, failure = pick_person(target, lookup)
+    if failure:
+        return failure
+    name = person["name"]
+    had = trust.forget(name)
+    call = _live_call()
+    if call and ct.fold(call.get("peer") or "") == ct.fold(name):
+        pv.request("unverify")
+    return Result(True, "OK", {"name": name, "verified": "not verified"},
+                  text=f"{name} is no longer marked verified." if had else f"{name} was not marked verified.")
+
+
+def say_code_cmd(args):
+    """osyr call say-code [on|off]: the call window reads the 4 emoji aloud (this computer only)."""
+    w = [x.lower() for x in args.words[1:]]
+    if w[:1] not in ([], ["on"], ["off"]):
+        return fail("USAGE", "osyr call say-code [on|off]")
+    if w:
+        pv.set_say_code(w[0] == "on")
+    on = pv.settings()["say_code"]
+    return Result(True, "OK", {"say_code": on},
+                  text="The check code is read aloud at the start of a private call (on this computer only)." if on
+                  else "The check code is not read aloud; it is still shown in the call window.")
+
+
 # --- The window -----------------------------------------------------------------------------------------------
 
 def render(state, language=None):
@@ -301,6 +394,13 @@ def render(state, language=None):
         if code:
             e = pv.emoji_names(code, language)
             lines += [pv.words("win_code"), "", "   ".join(g for g, _ in e), "   ".join(n for _, n in e), ""]
+        t = c.get("trust")
+        if t == "verified":
+            lines += [pv.words("win_verified"), ""]
+        elif t == "changed":
+            lines += [pv.words("win_changed"), ""]
+        if t in ("new", "changed") and c.get("peer") not in (None, "", "guest") and code:
+            lines += [pv.words("win_ask"), ""]
         lines.append(pv.words("win_on") if c.get("state") == "active" else pv.words("win_wait"))
         lines += ["", pv.words("win_keys")]
         return "\n".join(lines)
@@ -328,8 +428,10 @@ def window_main(run=None):
         r, _, _ = select.select([sys.stdin], [], [], 1.0)
         if r:
             line = sys.stdin.readline().strip().lower()
-            if line == "h":
+            if line in ("h", "n"):
                 pv.request("hangup", run)
+            elif line in ("y", "s", "o", "j"):   # (yes in the 7 languages: y, sí/sim/sì, oui, ja)
+                pv.request("verify", run)
             elif line == "m":
                 pv.request("mute", run)
         elif not pv.private_pid(run):

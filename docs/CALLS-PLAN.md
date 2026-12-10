@@ -313,6 +313,19 @@ A = caller (made the link), B = guest. All keys are fresh for each call (forward
 - Who can ring you: whoever holds your card. Forgetting a contact = a new `box` given to the others (per-contact
   boxes are a later option). A box with too many rings from unknown keys mutes itself and says so.
 
+### 5.6 Identity of OSYR devices (verified contacts, v0.54.0)
+
+A ring is between two cards: the caller knows the card it rings, the one rung learns the caller's card from the ring.
+Both then prove they hold their card's key, inside the call's sealed signalling, after step 5 of 5.3:
+- each side sends `{"t": "id", "ct"}` with `ct, ss = XWing.Encaps(other's card key)`;
+- on the other's `id`: `ss_in = Decaps(ct, own card seed)`, then `{"t": "idok", "mac"}` with
+  `K = HKDF(ikm = ss_ab || ss_ba, salt = k_conf, info = "osyr-call id v1" || th || SHA-256(cardA) || SHA-256(cardB))`
+  and `mac = HMAC(K, "osyr-call id ok v1" || side)`;
+- the helper gets the media keys only once the other's `mac` checks; a wrong one, or none within 15 s, ends the call
+  (`IDENTITY_FAILED`). Only the holder of the card's seed can open `ct`, and `K` depends on `th`, so the proof is bound
+  to this call and to the check code the two people compare: confirming the emoji once vouches for that card key.
+The check code (5.3 step 6) is unchanged, so the page's bytes are too; a link call (a browser guest) sends no `id`.
+
 ## 6. Components
 
 | Component | Where | What |
@@ -548,6 +561,27 @@ it), the ratchet (only an authentic frame derives the next epoch), malformed or 
 (error, exit 1), deep JSON and lines over 1 MB, keys of the wrong type. Left as they are (as in browsers): the
 other side's candidates make the helper send STUN checks to the addresses they name; the guard counts frames
 that arrive but do not open (the other side's sealing is its own business; ours is checked).
+
+### 7.7 Verified contacts and the code read aloud (10 Dec 2026, v0.54.0)
+
+- Protocol 5.6 in `rtc.Peer(identity=...)`; `private.identity_for(card)` builds it when this device has a card and the
+  other's card is known (`osyr call private --ring` passes the contact's card to the session; the listener the
+  caller's card from the ring). Session `trust`: `None` (link call), `pending`, `new`, `verified`, `changed`.
+- `osyr/call/trust.py`: `~/.config/osyr/call/secrets/verified.json` (0600) maps a folded contact name to
+  `{fp: SHA-256("osyr-call identity v1" || card key), state: verified | changed}`. A different key turns `verified`
+  into `changed`, kept until the person confirms again (a new card saved with `osyr call card save` says so at once).
+- The window shows "verified contact", or the warning, and asks "same emoji? y/n" while the contact is not verified
+  (`y` = verify, `n` = hang up). `osyr call verify <contact>` does the same during the call, after the person's yes
+  (CONFIRM_REQUIRED bound to the call's process); `osyr call unverify <contact>`; `osyr call status` gives
+  `verified: verified | changed | not verified | checking | no key (link call)`. The model never sees keys or emoji.
+- The code read aloud: at the start (or after the identity proof) the session says the 4 names in the person's
+  language with OSYR's voice (`voice.speak`: Piper or espeak), on this computer's loudspeaker only; for a verified
+  contact only "verified contact"; for a changed key the warning and the names. Decision: local only, the other side
+  reads theirs; `osyr call say-code on|off` (`say_code` in `private.json`, default on).
+- The answering side opens the call window when `osyr call answer` answers a private ring.
+- Tests: `tests/callprivate_cases.py` `identity_cases` (proof both ways, verify, second call verified with nothing to
+  compare, key changed warns in 7 languages, an impostor holding the right box but not the key gets no media and
+  `IDENTITY_FAILED`, link call has no key, say-code on/off, commands) and the listener case with a real caller card.
 
 ## 8. First milestone (one day)
 

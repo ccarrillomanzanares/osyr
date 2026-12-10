@@ -2525,3 +2525,7 @@ merging: the ring listener `osyr-calld-ring` now carries its own process name (`
 the schedule's per-run logs are recorded as never sent in `diag_cases` (they live outside the state folder
 osyr-diag reads). Docs for the release: changelog, README, ARCHITECTURE ("Private calls"), SECURITY 10c, help.md
 (no relay yet: mobile networks may fail), about page. Not yet in a built image.
+
+Verified contacts and the check code read aloud (CALLS-PLAN 5.6, 7.7; owner approved): OSYR-to-OSYR rings prove each
+card key inside the sealed signalling before any media; `osyr call verify|unverify <contact>`, `osyr call say-code
+on|off`, window `y/n`, warnings in 7 languages when a verified key changes; `tests/callprivate_cases.py` 198 checks.

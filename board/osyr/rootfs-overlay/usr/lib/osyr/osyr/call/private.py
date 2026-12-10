@@ -31,6 +31,7 @@ from . import callcrypto as cc
 from . import rtc
 from . import contacts as ct
 from . import store
+from . import trust
 
 DEFAULT_SERVER = "https://call.ccmai.org/api/v1"
 DEFAULT_STUN = ["stun:stun.cloudflare.com:3478"]
@@ -62,7 +63,18 @@ WORDS = {
            "win_keys": "h + Intro: colgar · m + Intro: silenciar", "win_wait": "Esperando…", "win_on": "En llamada",
            "no_helper": "Este equipo aún no tiene el programa de voz de las llamadas privadas.",
            "link_in_clip": "El enlace está en el portapapeles; envíalo tú por el medio que prefieras.",
-           "card_in_clip": "La tarjeta está en el portapapeles; pásala a quien quieras que te llame."},
+           "card_in_clip": "La tarjeta está en el portapapeles; pásala a quien quieras que te llame.",
+           "n_verified": 'Llamada privada · contacto verificado',
+           "n_verified_body": '{who} tiene la misma clave de seguridad que cuando comparasteis los dibujos: no hace falta compararlos.',
+           "n_changed": 'Atención: la clave de seguridad de {who} ha cambiado',
+           "n_changed_body": 'La clave de seguridad de este contacto ha cambiado: comparad los dibujos antes de hablar: {code}. Si no coinciden, cuelga.',
+           "win_verified": '✓ Contacto verificado: la misma clave de seguridad que cuando comparasteis los dibujos.',
+           "win_changed": '⚠ La clave de seguridad de este contacto ha cambiado: comparad los dibujos antes de hablar.',
+           "win_ask": '¿Los mismos dibujos en las dos pantallas? s + Intro: sí, recordar este contacto como verificado · n + Intro: no, colgar',
+           "say_code": 'Código de comprobación: {code}.',
+           "say_verified": 'Contacto verificado.',
+           "say_changed": 'Atención: la clave de seguridad de este contacto ha cambiado. Comparad los dibujos antes de hablar: {code}.',
+           "identity_fail": 'El otro lado no pudo demostrar que es {who}: la llamada se ha cortado.'},
     "en": {"q_mail": "Send a private call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted.",
            "q_ring": "Ring {who}'s OSYR with a private call?",
            "subject": "An invitation to a private call",
@@ -78,7 +90,18 @@ WORDS = {
            "win_keys": "h + Enter: hang up · m + Enter: mute", "win_wait": "Waiting…", "win_on": "In a call",
            "no_helper": "This computer does not have the private-call voice program yet.",
            "link_in_clip": "The link is in the clipboard; send it yourself in whatever way you like.",
-           "card_in_clip": "The card is in the clipboard; give it to whoever should be able to ring you."},
+           "card_in_clip": "The card is in the clipboard; give it to whoever should be able to ring you.",
+           "n_verified": 'Private call · verified contact',
+           "n_verified_body": '{who} has the same security key as when you compared the emoji: no need to compare them.',
+           "n_changed": "Warning: {who}'s security key changed",
+           "n_changed_body": "This contact's security key changed — compare the emoji before talking: {code}. If they differ, hang up.",
+           "win_verified": '✓ Verified contact: the same security key as when you compared the emoji.',
+           "win_changed": "⚠ This contact's security key changed — compare the emoji before talking.",
+           "win_ask": 'Same emoji on both screens? y + Enter: yes, remember this contact as verified · n + Enter: no, hang up',
+           "say_code": 'Check code: {code}.',
+           "say_verified": 'Verified contact.',
+           "say_changed": "Warning: this contact's security key changed. Compare the emoji before talking: {code}.",
+           "identity_fail": 'The other side could not prove it is {who}: the call was ended.'},
     "fr": {"q_mail": "Envoyer par courrier un lien d'appel privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout.",
            "q_ring": "Faire sonner l'appel privé sur l'OSYR de {who} ?",
            "subject": "Invitation à un appel privé",
@@ -94,7 +117,18 @@ WORDS = {
            "win_keys": "h + Entrée : raccrocher · m + Entrée : couper le micro", "win_wait": "En attente…", "win_on": "En appel",
            "no_helper": "Cet ordinateur n'a pas encore le programme vocal des appels privés.",
            "link_in_clip": "Le lien est dans le presse-papiers ; envoie-le toi-même comme tu veux.",
-           "card_in_clip": "La carte est dans le presse-papiers ; donne-la à qui doit pouvoir t'appeler."},
+           "card_in_clip": "La carte est dans le presse-papiers ; donne-la à qui doit pouvoir t'appeler.",
+           "n_verified": 'Appel privé · contact vérifié',
+           "n_verified_body": '{who} a la même clé de sécurité que lorsque vous avez comparé les images : inutile de les comparer.',
+           "n_changed": 'Attention : la clé de sécurité de {who} a changé',
+           "n_changed_body": 'La clé de sécurité de ce contact a changé — comparez les images avant de parler : {code}. Si elles diffèrent, raccrochez.',
+           "win_verified": '✓ Contact vérifié : la même clé de sécurité que lorsque vous avez comparé les images.',
+           "win_changed": '⚠ La clé de sécurité de ce contact a changé — comparez les images avant de parler.',
+           "win_ask": 'Les mêmes images sur les deux écrans ? o + Entrée : oui, retenir ce contact comme vérifié · n + Entrée : non, raccrocher',
+           "say_code": 'Code de vérification : {code}.',
+           "say_verified": 'Contact vérifié.',
+           "say_changed": 'Attention : la clé de sécurité de ce contact a changé. Comparez les images avant de parler : {code}.',
+           "identity_fail": "L'autre côté n'a pas pu prouver qu'il est {who} : l'appel a été coupé."},
     "ca": {"q_mail": "Enviar per correu un enllaç de trucada privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada.",
            "q_ring": "Fer sonar la trucada privada a l'OSYR de {who}?",
            "subject": "Et convido a una trucada privada",
@@ -110,7 +144,18 @@ WORDS = {
            "win_keys": "h + Retorn: penjar · m + Retorn: silenciar", "win_wait": "Esperant…", "win_on": "En trucada",
            "no_helper": "Aquest equip encara no té el programa de veu de les trucades privades.",
            "link_in_clip": "L'enllaç és al porta-retalls; envia'l tu pel mitjà que vulguis.",
-           "card_in_clip": "La targeta és al porta-retalls; dona-la a qui t'hagi de poder trucar."},
+           "card_in_clip": "La targeta és al porta-retalls; dona-la a qui t'hagi de poder trucar.",
+           "n_verified": 'Trucada privada · contacte verificat',
+           "n_verified_body": '{who} té la mateixa clau de seguretat que quan vau comparar els dibuixos: no cal comparar-los.',
+           "n_changed": 'Atenció: la clau de seguretat de {who} ha canviat',
+           "n_changed_body": "La clau de seguretat d'aquest contacte ha canviat: compareu els dibuixos abans de parlar: {code}. Si no coincideixen, penja.",
+           "win_verified": '✓ Contacte verificat: la mateixa clau de seguretat que quan vau comparar els dibuixos.',
+           "win_changed": "⚠ La clau de seguretat d'aquest contacte ha canviat: compareu els dibuixos abans de parlar.",
+           "win_ask": 'Els mateixos dibuixos a les dues pantalles? s + Retorn: sí, recordar aquest contacte com a verificat · n + Retorn: no, penjar',
+           "say_code": 'Codi de comprovació: {code}.',
+           "say_verified": 'Contacte verificat.',
+           "say_changed": "Atenció: la clau de seguretat d'aquest contacte ha canviat. Compareu els dibuixos abans de parlar: {code}.",
+           "identity_fail": "L'altre costat no ha pogut demostrar que és {who}: la trucada s'ha tallat."},
     "de": {"q_mail": "Einen Link zu einem privaten Anruf per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt.",
            "q_ring": "Den privaten Anruf auf dem OSYR von {who} klingeln lassen?",
            "subject": "Einladung zu einem privaten Anruf",
@@ -126,7 +171,18 @@ WORDS = {
            "win_keys": "h + Eingabe: auflegen · m + Eingabe: stumm", "win_wait": "Warte…", "win_on": "Im Gespräch",
            "no_helper": "Dieser Computer hat das Sprachprogramm für private Anrufe noch nicht.",
            "link_in_clip": "Der Link liegt in der Zwischenablage; schick ihn selbst, wie du möchtest.",
-           "card_in_clip": "Die Karte liegt in der Zwischenablage; gib sie dem, der dich anrufen können soll."},
+           "card_in_clip": "Die Karte liegt in der Zwischenablage; gib sie dem, der dich anrufen können soll.",
+           "n_verified": 'Privater Anruf · verifizierter Kontakt',
+           "n_verified_body": '{who} hat denselben Sicherheitsschlüssel wie beim Vergleich der Bilder: kein Vergleich nötig.',
+           "n_changed": 'Achtung: der Sicherheitsschlüssel von {who} hat sich geändert',
+           "n_changed_body": 'Der Sicherheitsschlüssel dieses Kontakts hat sich geändert — vergleicht die Bilder, bevor ihr sprecht: {code}. Wenn sie sich unterscheiden, leg auf.',
+           "win_verified": '✓ Verifizierter Kontakt: derselbe Sicherheitsschlüssel wie beim Vergleich der Bilder.',
+           "win_changed": '⚠ Der Sicherheitsschlüssel dieses Kontakts hat sich geändert — vergleicht die Bilder, bevor ihr sprecht.',
+           "win_ask": 'Dieselben Bilder auf beiden Bildschirmen? j + Eingabe: ja, diesen Kontakt als verifiziert merken · n + Eingabe: nein, auflegen',
+           "say_code": 'Prüfcode: {code}.',
+           "say_verified": 'Verifizierter Kontakt.',
+           "say_changed": 'Achtung: der Sicherheitsschlüssel dieses Kontakts hat sich geändert. Vergleicht die Bilder, bevor ihr sprecht: {code}.',
+           "identity_fail": 'Die andere Seite konnte nicht beweisen, dass sie {who} ist: der Anruf wurde beendet.'},
     "it": {"q_mail": "Inviare per posta un link di chiamata privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end.",
            "q_ring": "Far squillare la chiamata privata sull'OSYR di {who}?",
            "subject": "Invito a una chiamata privata",
@@ -142,7 +198,18 @@ WORDS = {
            "win_keys": "h + Invio: riagganciare · m + Invio: silenzio", "win_wait": "In attesa…", "win_on": "In chiamata",
            "no_helper": "Questo computer non ha ancora il programma vocale delle chiamate private.",
            "link_in_clip": "Il link è negli appunti; mandalo tu nel modo che preferisci.",
-           "card_in_clip": "La scheda è negli appunti; dalla a chi deve poterti chiamare."},
+           "card_in_clip": "La scheda è negli appunti; dalla a chi deve poterti chiamare.",
+           "n_verified": 'Chiamata privata · contatto verificato',
+           "n_verified_body": '{who} ha la stessa chiave di sicurezza di quando avete confrontato le immagini: non serve confrontarle.',
+           "n_changed": 'Attenzione: la chiave di sicurezza di {who} è cambiata',
+           "n_changed_body": 'La chiave di sicurezza di questo contatto è cambiata — confrontate le immagini prima di parlare: {code}. Se sono diverse, riaggancia.',
+           "win_verified": '✓ Contatto verificato: la stessa chiave di sicurezza di quando avete confrontato le immagini.',
+           "win_changed": '⚠ La chiave di sicurezza di questo contatto è cambiata — confrontate le immagini prima di parlare.',
+           "win_ask": 'Le stesse immagini sui due schermi? s + Invio: sì, ricordare questo contatto come verificato · n + Invio: no, riagganciare',
+           "say_code": 'Codice di verifica: {code}.',
+           "say_verified": 'Contatto verificato.',
+           "say_changed": 'Attenzione: la chiave di sicurezza di questo contatto è cambiata. Confrontate le immagini prima di parlare: {code}.',
+           "identity_fail": "L'altra parte non ha potuto dimostrare di essere {who}: la chiamata è stata chiusa."},
     "pt": {"q_mail": "Enviar por correio uma ligação de chamada privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta.",
            "q_ring": "Fazer tocar a chamada privada no OSYR de {who}?",
            "subject": "Convite para uma chamada privada",
@@ -158,7 +225,18 @@ WORDS = {
            "win_keys": "h + Enter: desligar · m + Enter: silenciar", "win_wait": "À espera…", "win_on": "Em chamada",
            "no_helper": "Este computador ainda não tem o programa de voz das chamadas privadas.",
            "link_in_clip": "A ligação está na área de transferência; envia-a tu pelo meio que preferires.",
-           "card_in_clip": "O cartão está na área de transferência; dá-o a quem deva poder ligar-te."},
+           "card_in_clip": "O cartão está na área de transferência; dá-o a quem deva poder ligar-te.",
+           "n_verified": 'Chamada privada · contacto verificado',
+           "n_verified_body": '{who} tem a mesma chave de segurança de quando compararam os desenhos: não é preciso compará-los.',
+           "n_changed": 'Atenção: a chave de segurança de {who} mudou',
+           "n_changed_body": 'A chave de segurança deste contacto mudou — comparai os desenhos antes de falar: {code}. Se forem diferentes, desliga.',
+           "win_verified": '✓ Contacto verificado: a mesma chave de segurança de quando compararam os desenhos.',
+           "win_changed": '⚠ A chave de segurança deste contacto mudou — comparai os desenhos antes de falar.',
+           "win_ask": 'Os mesmos desenhos nos dois ecrãs? s + Enter: sim, lembrar este contacto como verificado · n + Enter: não, desligar',
+           "say_code": 'Código de verificação: {code}.',
+           "say_verified": 'Contacto verificado.',
+           "say_changed": 'Atenção: a chave de segurança deste contacto mudou. Comparai os desenhos antes de falar: {code}.',
+           "identity_fail": 'O outro lado não conseguiu provar que é {who}: a chamada foi cortada.'},
 }
 
 
@@ -175,8 +253,9 @@ def words(key, **kw):
 # --- Settings -----------------------------------------------------------------------------------------
 
 def settings():
-    """{"server", "ttl", "stun"}: ~/.config/osyr/call/private.json, OSYR_CALL_SERVER over the server."""
-    cfg = {"server": DEFAULT_SERVER, "ttl": DEFAULT_TTL, "stun": list(DEFAULT_STUN)}
+    """{"server", "ttl", "stun", "say_code"}: ~/.config/osyr/call/private.json, OSYR_CALL_SERVER over the server.
+    say_code (default on): the call window reads the 4 emoji aloud, on this computer only (osyr call say-code on|off)."""
+    cfg = {"server": DEFAULT_SERVER, "ttl": DEFAULT_TTL, "stun": list(DEFAULT_STUN), "say_code": True}
     try:
         with open(os.path.join(store.conf_dir(), "private.json")) as f:
             d = json.load(f)
@@ -187,12 +266,38 @@ def settings():
                 cfg["ttl"] = d["ttl"]
             if isinstance(d.get("stun"), list) and all(isinstance(u, str) and u.startswith(("stun:", "turn:")) for u in d["stun"]):
                 cfg["stun"] = d["stun"]
+            if isinstance(d.get("say_code"), bool):
+                cfg["say_code"] = d["say_code"]
     except (OSError, ValueError):
         pass
     env = os.environ.get("OSYR_CALL_SERVER")
     if env:
         cfg["server"] = env.rstrip("/")
     return cfg
+
+
+def set_say_code(on):
+    """Turns reading the check code aloud on or off (kept in private.json with the other settings)."""
+    path = os.path.join(store.conf_dir(), "private.json")
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    d["say_code"] = bool(on)
+    store.private_dir(store.conf_dir())
+    store.write_private(path, json.dumps(d))
+
+
+def say(text, language=None):
+    """Reads a text aloud on this computer only (OSYR's own voice, Piper or espeak): never sent into the call by
+    itself. Best effort: a voice that cannot start is traced by osyr/voice.py, and the call goes on."""
+    try:
+        from .. import voice
+        voice.speak(text, language or lang())
+    except Exception:  # noqa: BLE001 (no voice is no reason to end a call)
+        trace.record("call private", "say", "VOICE_FAILED")
 
 
 def page_url(server):
@@ -341,6 +446,17 @@ def open_box(server, c):
         raise ServerError("bad")
 
 
+def identity_for(peer_card_text, mine=None):
+    """{"seed", "pk", "peer"} for rtc.Peer when this device has a card and the other side's card is known (an OSYR to
+    OSYR ring), else None (a link call: the other side may be a browser, which has no long-term key)."""
+    mine = mine if mine is not None else card_load()
+    peer = parse_card(peer_card_text) if peer_card_text else None
+    if not mine or not peer:
+        return None
+    seed = cc.from_b64url(mine["seed"], 32)
+    return {"seed": seed, "pk": cc.xwing_keygen(seed), "peer": peer["pk"]}
+
+
 def ring_seal(card, secret, my_card_string="", now=None):
     """The blob that rings the owner of `card` (parse_card): the link secret, sealed to their key."""
     ct, ss = cc.xwing_encaps(card["pk"], os.urandom(64))
@@ -416,7 +532,7 @@ def emoji_names(indexes, language=None):
 # The room, the handshake, the sealed signalling and the helper's protocol are osyr/call/rtc.py's Peer (one
 # implementation, also used by the helper's own tests); Session adds what the person and the assistant see.
 
-REASONS = {"hangup": "ended", "other": "ended_other", "not_secure": "NOT_SECURE", "no_frames": "NOT_PRIVATE",
+REASONS = {"identity": "IDENTITY_FAILED", "hangup": "ended", "other": "ended_other", "not_secure": "NOT_SECURE", "no_frames": "NOT_PRIVATE",
            "ice_failed": "ICE_FAILED", "network": "NO_NETWORK", "limit": "LIMIT", "no_helper": "NO_HELPER",
            "audio": "NO_AUDIO", "helper": "HELPER_ENDED", "no_keys": "INTERNAL", "bad_input": "INTERNAL",
            "internal": "INTERNAL"}
@@ -428,7 +544,7 @@ class Session:
     run() returns when the call is over; the reason is in .reason (a fixed word, also the trace's code)."""
 
     def __init__(self, side, secret, cap=None, name="", server=None, helper=None, run=None, notice=None,
-                 start_time=None, stun=None):
+                 start_time=None, stun=None, identity=None, speak=None):
         self.side = side
         self.cap, self.name = cap, name
         self.server = server or Server()
@@ -436,7 +552,12 @@ class Session:
         self.run_dir = run or store.run_dir()
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
         self.stun = stun or settings()["stun"]
-        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap)
+        self.identity = identity
+        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap, identity=identity)
+        self.speak = speak if speak is not None else (say if settings()["say_code"] else (lambda *a: None))
+        # None: no long-term keys (a link call); "pending": waiting for the other's proof; then "verified" (same key
+        # as when the person confirmed the emoji), "changed" (another key: warn) or "new" (proven, not yet verified)
+        self.trust = "pending" if identity else None
         self.room = self.peer.room
         self.reason = None
         self.state = "calling"
@@ -466,7 +587,7 @@ class Session:
     # state file (for the bar, Talk, osyr call status); never the link, the secret or an address
     def write_state(self):
         c = {"state": self.state, "peer": self.name or "guest", "kind": "private", "muted": self.muted,
-             "seconds": int(time.time() - self.connected_at) if self.connected_at else 0}
+             "seconds": int(time.time() - self.connected_at) if self.connected_at else 0, "trust": self.trust}
         try:
             store.private_dir(self.run_dir)
             store.write_private(store.private_state_file(self.run_dir),
@@ -481,10 +602,14 @@ class Session:
         if kind == "code":
             self.code = list(data)
             self.write_state()
-            shown = " ".join(g for g, _ in emoji_names(self.code))
-            spoken = ", ".join(n for _, n in emoji_names(self.code))
-            self.notice(words("n_code"), words("n_code_body", code=f"{shown} ({spoken})"), "osyr-call-private")
             self.trace("handshake", "OK")
+            if self.identity is None:      # (with card keys, what to say waits for the other side's proof)
+                self.tell_code()
+        elif kind == "identity":
+            self.trust = trust.state(self.name, self.identity["peer"]) if self.name else "new"
+            self.write_state()
+            self.trace("identity", "OK", self.trust)
+            self.tell_code()
         elif kind == "state" and data == "connected" and not self.connected_at:
             self.connected_at = time.time()
             self.state, self.answered = "active", True
@@ -495,7 +620,37 @@ class Session:
         elif kind == "stats" and isinstance(data, dict):
             self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped")}
 
-    # control (osyr call hangup / mute / status)
+    def tell_code(self):
+        """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""
+        e = emoji_names(self.code or [])
+        shown = " ".join(g for g, _ in e)
+        spoken = ", ".join(n for _, n in e)
+        who = self.name or words("unknown")
+        if self.trust == "verified":
+            self.notice(words("n_verified"), words("n_verified_body", who=who), "osyr-call-private")
+            self.speak(words("say_verified"))
+        elif self.trust == "changed":
+            self.notice(words("n_changed", who=who), words("n_changed_body", code=f"{shown} ({spoken})"), "osyr-call-private")
+            self.speak(words("say_changed", code=spoken))
+        else:
+            self.notice(words("n_code"), words("n_code_body", code=f"{shown} ({spoken})"), "osyr-call-private")
+            self.speak(words("say_code", code=spoken))
+
+    def verify(self):
+        """The person said both screens show the same emoji: remember this contact's card key as verified."""
+        if self.trust is None:
+            return {"ok": False, "code": "CALL_VERIFY_NO_KEY"}
+        if self.trust == "pending" or not self.code:
+            return {"ok": False, "code": "CALL_VERIFY_NOT_YET"}
+        if not self.name:
+            return {"ok": False, "code": "CALL_VERIFY_UNKNOWN"}
+        trust.mark(self.name, self.identity["peer"])
+        self.trust = "verified"
+        self.write_state()
+        self.trace("verify", "OK")
+        return {"ok": True, "data": {"verified": "verified", "name": self.name}}
+
+    # control (osyr call hangup / mute / status / verify)
     def handle(self, op, **kw):
         if op == "hangup":
             self.finish("ended")
@@ -508,7 +663,14 @@ class Session:
             return {"ok": True, "data": {"muted": self.muted}}
         if op == "status":
             return {"ok": True, "data": {"call": {"state": self.state, "peer": self.name or "guest", "kind": "private",
-                                                  "muted": self.muted}}}
+                                                  "muted": self.muted, "trust": self.trust}}}
+        if op == "verify":
+            return self.verify()
+        if op == "unverify":
+            if self.trust in ("verified", "changed"):
+                self.trust = "new"
+                self.write_state()
+            return {"ok": True}
         return {"ok": False, "code": "CALL_NO_CALL"}
 
     def finish(self, reason="ended"):
@@ -545,7 +707,9 @@ class Session:
                    f"dropped {self.stats.get('dropped')}" if self.stats else None)
         store.add_history({"t": store.now(), "dir": "out" if self.side == "a" else "in", "peer": "private",
                            "name": self.name, "answered": self.answered, "seconds": seconds, "kind": "private"})
-        if not ok:
+        if self.reason == "IDENTITY_FAILED":
+            self.notice(words("n_fail"), words("identity_fail", who=self.name or words("unknown")), "osyr-call-private")
+        elif not ok:
             self.notice(words("n_fail"), self.reason or "", "osyr-call-private")
         else:
             self.notice(words("n_end"), "", "osyr-call-private")
@@ -647,12 +811,13 @@ def private_pid(run=None):
 class Listener:
     """Waits on the person's mailbox; a ring shows a notice and waits for `osyr call answer`."""
 
-    def __init__(self, server=None, helper=None, run=None, notice=None, card=None, answer_s=RING_ANSWER_S):
+    def __init__(self, server=None, helper=None, run=None, notice=None, card=None, answer_s=RING_ANSWER_S, speak=None):
         self.server = server or Server()
         self.helper, self.run_dir = helper, run or store.run_dir()
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
         self.card = card or card_load()
         self.answer_s = answer_s
+        self.speak = speak
         self.after = 0
         self.stop = threading.Event()
         self.pending = None      # {"s", "name"} while it rings
@@ -709,7 +874,7 @@ class Listener:
     def ring(self, info):
         name = name_of_card(info["card"]) if info["card"] else ""
         shown = name or words("unknown")
-        self.pending = {"s": info["s"], "name": name}
+        self.pending = {"s": info["s"], "name": name, "card": info["card"]}
         self.answer.clear()
         self.refuse.clear()
         self.write_idle()
@@ -726,7 +891,7 @@ class Listener:
             self.write_idle()
             return
         self.session = Session("b", pending["s"], name=name, server=self.server, helper=self.helper, run=self.run_dir,
-                               notice=self.notice)
+                               notice=self.notice, identity=identity_for(pending["card"], self.card), speak=self.speak)
         try:
             self.session.run()
         finally:
@@ -763,7 +928,8 @@ def _main_session():
     job = json.loads(sys.stdin.read())
     secret = cc.from_b64url(job["secret"], 32)
     sess = Session(job.get("side", "a"), secret, cap=job.get("cap"), name=job.get("name", ""),
-                   helper=helper_command(), server=Server(job.get("server")))
+                   helper=helper_command(), server=Server(job.get("server")),
+                   identity=identity_for(job.get("peer_card") or ""))
     ctl = Control(sess.handle)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: sess.finish("ended"))
