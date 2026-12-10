@@ -16,6 +16,9 @@ whatever model that machine's agent is set to ('osyr ai status').
     --label NAME     name of the results folder (default: the host's name)
     --out DIR        where results folders go (default: build/bench-real)
     --minutes N      time limit of one conversation (default 5)
+    --first-minutes N  time limit of the first conversation of a run, which reads the agent's fixed
+                     prompt for the first time (default 15: the VPS's 35B took 5 min for a fresh
+                     4.9k-token prompt on 10 Dec 2026, and --minutes 5 failed it; 0 = --minutes)
     --no-shell       without the shell tool (OSYR_SHELL=0)
     --local          the machine's own model instead of the provider its agent is set to (the
                      conversation gets an empty settings folder; the user's settings are not changed)
@@ -39,7 +42,11 @@ docs/BENCH-TASK-FORMAT.md.
 
 Results: OUT/LABEL/results.jsonl, OUT/LABEL/runs/, OUT/LABEL/start.json (the
 settings before anything was touched) and OUT/LABEL/report.md. A run that is
-repeated with the same label goes on where it stopped.
+repeated with the same label goes on where it stopped. On the machine, each
+label has its own work folder (~/bench-real/runs/LABEL/): a conversation left
+there by an earlier call under the same label is taken (the connection
+dropped), one under another label never is (10 Dec 2026: a new label silently
+took the results of 1 Dec).
 """
 import argparse
 import copy
@@ -73,6 +80,15 @@ NEEDS = {
 NO_BATTERY = ("no battery|not have a battery|doesn't have a battery|does not have a battery|without a battery"
               "|battery is not|no tiene bater|sin bater|ninguna bater|no hay bater|no detecta|pas de batterie"
               "|aucune batterie|sans batterie")
+
+
+# The first conversation of a run reads the agent's fixed prompt fresh (~4.9k tokens; the 35B at 16 tok/s: 5 min)
+FIRST_MINUTES = 15
+
+
+def minutes_for(i, minutes, first_minutes):
+    """The time limit of the i-th conversation of this run (0 is the first one, which reads the fixed prompt)."""
+    return max(minutes, first_minutes) if i == 0 else minutes
 
 
 class Skip(Exception):
@@ -293,6 +309,7 @@ def main():
     ap.add_argument("--label")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench-real"))
     ap.add_argument("--minutes", type=float, default=5)
+    ap.add_argument("--first-minutes", type=float, default=FIRST_MINUTES)
     ap.add_argument("--no-shell", action="store_true")
     ap.add_argument("--restore")
     ap.add_argument("--local", action="store_true")
@@ -356,10 +373,11 @@ def main():
             if made >= opts.max:
                 print(f"stopped: {made} conversations under this label, the limit (--max)")
                 break
+            minutes = minutes_for(i, opts.minutes, opts.first_minutes)
             job = {"variant": v, "baseline": v["real"]["baseline"], "run": 0, "shell": 0 if opts.no_shell else 1,
-                   "write": 0, "timeout": opts.minutes * 60}
+                   "write": 0, "timeout": minutes * 60, "label": opts.label or opts.host}
             try:
-                res = remote(opts.host, "run", job, timeout=opts.minutes * 60 + 180)
+                res = remote(opts.host, "run", job, timeout=minutes * 60 + 180)
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 print(f"[{i + 1}/{len(todo)}] {v['id']}: no answer from the machine ({e}); stopping", flush=True)
                 break

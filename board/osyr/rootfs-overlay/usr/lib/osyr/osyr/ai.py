@@ -230,13 +230,27 @@ def context_of(p):
 
 
 def reachable(p):
+    ok, err, _ = probe(p)
+    return ok, err
+
+
+def probe(p, timeout=5):
+    """(ok, error, kind): kind 'network' when the server could not be reached (no route, no name, no answer in
+    time: worth asking again while the network comes up), 'refused' when it answered no (HTTP 401, 403, 404, 5xx,
+    a certificate that does not hold, an answer that is not JSON: asking again would not help)."""
     try:
-        get_json(p["url"].rstrip("/") + "/models", p, timeout=5)
-        return True, None
+        get_json(p["url"].rstrip("/") + "/models", p, timeout=timeout)
+        return True, None, None
     except urllib.error.HTTPError as e:
-        return False, f"HTTP {e.code}"
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        return False, str(getattr(e, "reason", e))
+        return False, f"HTTP {e.code}", "refused"  # (as before: 'osyr ai status' reads "HTTP 503" as loading)
+    except urllib.error.URLError as e:
+        reason = getattr(e, "reason", e)
+        kind = "refused" if isinstance(reason, ssl.SSLError) else "network"
+        return False, str(reason), kind
+    except ValueError as e:
+        return False, f"not an API answer ({e})"[:200], "refused"
+    except OSError as e:
+        return False, str(e), "network"
 
 
 def model_ids(p):

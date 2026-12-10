@@ -213,18 +213,24 @@ def conversation_result(work):
     return old if old.get("messages") or old.get("terminal") else None
 
 
+def work_name(label, variant_id, run=0):
+    """runs/LABEL/VARIANT-runN (the same as bench/real.py's work_name: this file runs alone on the machine)."""
+    return os.path.join(re.sub(r"[^\w.-]", "-", label or "default"), re.sub(r"[^\w.-]", "-", f"{variant_id}-run{run}"))
+
+
 def run(job):
     import driver
     variant = job["variant"]
-    work = os.path.join(HERE, "runs", re.sub(r"[^\w.-]", "-", f"{variant['id']}-run{job.get('run', 0)}"))
+    work = os.path.join(HERE, "runs", work_name(job.get("label"), variant["id"], job.get("run", 0)))
     # A conversation that ended here while nobody was listening (the connection dropped, or the
-    # caller stopped) counts: its result is given, not made again
+    # caller stopped) counts: its result is given, not made again. Only under the same label: the folder
+    # is the label's (10 Dec 2026: a new label took the results of 1 Dec, kept per variant)
     old = conversation_result(work)
     if old is not None:
         old["reused"] = True
         return old
     shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
+    os.makedirs(work)  # (with the label's folder)
     os.makedirs(os.path.join(HERE, "home"), exist_ok=True)
     # What the conversation writes by itself stays in this folder, as osyr-chat and osyr read these
     os.environ.update(XDG_DATA_HOME=os.path.join(work, "data"), XDG_STATE_HOME=os.path.join(work, "state"),
@@ -262,7 +268,7 @@ def run(job):
 
 def warm():
     """The local model's fixed prompt, processed and saved the way osyr-chat does it when it opens
-    (warm_prefix), only without its five-minute limit. On a slow computer (the 2014 laptop: about
+    (warm_prefix), only without its five-minute limit (warm_prefix(limit=None)). On a slow computer (the 2014 laptop: about
     12 minutes) that limit is always passed, nothing is saved, and every new conversation starts by
     processing the whole fixed prompt again, which with the first message passes the chat's own
     limit of ten minutes now and then ("ERROR: timed out"). Saved once, every chat restores it.
@@ -272,6 +278,17 @@ def warm():
     loader = importlib.machinery.SourceFileLoader("osyr_chat", "/usr/bin/osyr-chat")
     chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
     loader.exec_module(chat)
+    import inspect
+    if "limit" not in inspect.signature(chat.warm_prefix).parameters:
+        return warm_older_image(chat)
+    # (its own decision: without a limit it always reads it; the file's name and the outcome are its own)
+    got = chat.warm_prefix(limit=None)
+    return {"saved": got.get("outcome") in ("saved", "restored"), "file": got.get("file"),
+            "outcome": got.get("outcome"), "error": got.get("error") or got.get("why"), "seconds": got.get("seconds")}
+
+
+def warm_older_image(chat):
+    """The same on an image whose warm_prefix has no limit to give (v0.51.0 and before) and names its file otherwise."""
     post = chat.local_post
     chat.local_post = lambda path, body, timeout=300: post(path, body, timeout=max(timeout, 3600))
     t0 = time.time()

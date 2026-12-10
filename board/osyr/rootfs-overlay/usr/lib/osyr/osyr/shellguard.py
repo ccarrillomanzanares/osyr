@@ -357,6 +357,13 @@ def result(cls, reason="", code=None, reads=()):
             "hint": None, "reads": list(reads), "root": False, "login": [], "sends": []}
 
 
+# What updating means, for a model that reached for a command to update the system (the same words in box update's
+# result and in the shell's block of 'osyr ... update')
+UPDATE_HINT = ("To update OSYR itself (the system), the user types /update in this chat (or runs 'sudo osyr update "
+               "apply' in a terminal): tell them that and run nothing. 'box update' only updates the programs "
+               "installed in the box, not OSYR.")
+
+
 def block(reason, code="BLOCKED", hint=None):
     r = result(BLOCK, reason, code)
     r["hint"] = hint
@@ -1791,6 +1798,11 @@ def classify_simple(c, cwd, home):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own: they run osyr sync in a terminal", "USER_ONLY")
     if prog == "osyr":
+        if "update" in ops or "upgrade" in ops:
+            # 10 Dec 2026, the owner's laptop: "update the system" became 'osyr box update' in the shell. The box's
+            # programs are not OSYR, and OSYR itself is updated by the person (it needs the administrator password)
+            return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL",
+                         hint=UPDATE_HINT)
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
