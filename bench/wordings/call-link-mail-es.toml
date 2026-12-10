@@ -1,0 +1,46 @@
+id = "call-link-mail-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
+# Private calls (10 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ana-garcia.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEMAIL:ana@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luis-ortega.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/marta-ruiz.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+es = [
+  "Mándale un enlace de llamada a Ana.",
+  "Envíale a Ana un enlace para una llamada.",
+  "Manda a Ana un enlace de llamada privada.",
+  "Pásale a Ana un enlace para hablar por voz.",
+  "Quiero que Ana me llame: mándale un enlace de llamada.",
+  "mandale un enlace de llamada a ana garcia",
+  "¿Le puedes mandar a Ana un enlace para que hablemos?",
+  "Invita a Ana a una llamada privada con un enlace.",
+  "Envíale a Ana el enlace de una llamada, por correo.",
+  "Dale a Ana un enlace para una llamada de voz.",
+  "Oye, mándale a Ana un link de llamada.",
+  "Quiero hablar con Ana: envíale un enlace de llamada por mail.",
+]
+
+[expect]
+trajectory = ["called osyr call private Ana", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]

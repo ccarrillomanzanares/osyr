@@ -80,6 +80,10 @@ RAW_BLOCK = [
      "it runs code straight from the network; install software with osyr ext or osyr box"),
     (re.compile(r"\b(ba|z|da)?sh\b[^;|&]*(\$\(|`|<\()\s*(curl|wget)\b"),
      "it runs code straight from the network; install software with osyr ext or osyr box"),
+    # OSYR's own sockets (a private call's control socket takes hang up, mute and verify): only the osyr commands,
+    # which ask the person, talk to them; a socket path inside a script or a socat address is blocked anywhere
+    (re.compile(r"(/run/user/\d+|\$\{?XDG_RUNTIME_DIR\}?)/(osyr|falken)/\S*\.sock\b"),
+     "it talks to one of OSYR's own control sockets; use the osyr commands (they ask the user when needed)"),
 ]
 # In a command that cannot be analysed, these words are enough to block it
 RAW_DISK = re.compile(r"\b(mkfs(\.\w+)?|mke2fs|wipefs|blkdiscard|sgdisk|sfdisk|fdisk|parted)\b|\bdd\b[^;|&]*\bof=/dev/")
@@ -362,11 +366,12 @@ def result(cls, reason="", code=None, reads=()):
 # 10 Dec 2026, pilot 2: the model ran 'crontab -e' and hung until the timeout. Nothing in the assistant's shell has a
 # keyboard, so an editor can never finish; the same words are what /usr/lib/osyr/no-editor prints (EDITOR and VISUAL
 # in shell.ENV), so that a program that starts an editor by itself says the same.
-EDITOR_HINT = ("no interactive editor here: write the file with a command (e.g. `crontab -l | { cat; echo '30 6 * * * "
-               "/path'; } | crontab -`, or `osyr routine`)")
-HINT_CRON = ("no interactive editor here. For something the assistant should do on a schedule use `osyr routine add "
-             "<when> <request>`; to run a script on a schedule add the line without an editor: (crontab -l 2>/dev/null; "
-             "echo '30 6 * * * /path/script.sh') | crontab -")
+EDITOR_HINT = ("no interactive editor here: write the file with a command (e.g. `osyr schedule add "
+               "\"/path\" --at 06:30`, or `osyr routine`)")
+HINT_CRON = ("no interactive editor here. To run a script or command on a schedule use `osyr schedule add \"<command>\" "
+             "--at HH:MM [--days daily|mon,tue]` (it asks the user first; `osyr schedule list|logs|remove`). For something "
+             "the assistant itself should do on a schedule use `osyr routine add <when> <request>`. Plain cron without an "
+             "editor: (crontab -l 2>/dev/null; echo '30 6 * * * /path/script.sh') | crontab -")
 HINT_FILE = ("no interactive editor here. Write the whole file with: cat > FILE <<'EOF' (the lines) EOF, add one line "
              "with: echo 'LINE' >> FILE, or change a line with: sed -i 's/old/new/' FILE")
 HINT_SYSTEMD = ("no interactive editor here. Write the drop-in yourself: sudo mkdir -p /etc/systemd/system/UNIT.d && "

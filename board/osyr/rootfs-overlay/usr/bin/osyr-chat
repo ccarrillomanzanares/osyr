@@ -163,6 +163,25 @@ NO_TALK_TEXT = ("this computer is too slow for the hands-free voice conversation
                 "by voice, tell them to hold Super+Space while they speak (push to talk), and never offer /talk; ")
 SYSTEM = SYSTEM.format(shell=(SHELL_TEXT if SHELL else "") + (WRITE_TEXT if WRITE else ""), limit=SHELL_LIMIT if SHELL else NO_SHELL_LIMIT,
                        talk=TALK_TEXT if talk.capable() else NO_TALK_TEXT)
+# The method experiment (docs/TRAINING-LOG.md, 10 Dec 2026): which way the model tries first for an ordinary program
+# (not a Falken application): the person's way, in the program's window, or the back-end way, its files, options and
+# the shell. Set only by the benchmark's method families (bench/method); without it the prompt is as it always was.
+METHOD = os.environ.get("OSYR_METHOD", "")
+BLIND_TEXT = "You cannot see a program's window: after app type or app key, say what you did and ask what they see. "
+PERSON_TEXT = ("For an ordinary program (one installed in the box; app list shows them) do it first as a person "
+               "would, in the program's own window: open it (app run <id>), look at the screen to see the window, "
+               "and use its menus, keyboard shortcuts and fields with app key and app type, looking again after each "
+               "step; files are renamed and moved in the file manager's window and texts are written in the text "
+               "editor's window. Use the program's files, its command-line options or the shell only if the window "
+               "cannot do it. ")
+BACKEND_TEXT = ("For an ordinary program (one installed in the box) do it first without its window: change its "
+                "settings file in the home folder (~/.config, ~/.mozilla...), use its command-line options, or the "
+                "shell; files are renamed, moved and written with the shell. Open its window only if that way "
+                "cannot do it. ")
+if METHOD == "person":
+    SYSTEM = SYSTEM.replace(BLIND_TEXT, PERSON_TEXT)
+elif METHOD == "backend":
+    SYSTEM = SYSTEM.replace(BLIND_TEXT, BLIND_TEXT + BACKEND_TEXT)
 # The commands of the Falken applications (docs/ARCHITECTURE.md): nothing here knows any of
 # them; each says what it can do and osyr/agent/apps.py turns it into tools of their own (a tool per
 # capability, 'notes_show', or the other forms OSYR_APP_TOOLS chooses: one, named, choose, fixed). Without
@@ -337,7 +356,15 @@ TOOLS = [
             "- routine add <when> <request>: done by you at set times or once, reading (changes become drafts to "
             "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
             "remove <id> | routine drafts|approve <draft>\n"
-            "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history\n"
+            "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
+            "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
+            "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
+            "privately first (a link sent by mail, or a ring; no phone number or account) | call link: a link the user "
+            "sends themself (you never see it) | call mylink: the user's own personal call link for people without OSYR, shown "
+            "to the user only (you never see it) | call mylink new: a new one, the old stops working | call mylink off | "
+            "call verify <name>: during a private call, after both saw the same 4 emoji "
+            "(asks the user) | call unverify <name> | call status: says if the call is verified | call answer|hangup|mute|"
+            "hold|dtmf|history\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
@@ -509,7 +536,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
-             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("doc",), ("version",), ("files",), ("disk", "list"),
+             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("schedule", "list"), ("schedule", "logs"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
@@ -536,9 +563,11 @@ SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider
 # never an "always": each form and each value is different); it never writes over a file.
 # 'sys fix' asks its own question in the person's language, naming the program, service or setting
 # (CONFIRM_REQUIRED, never an "always": osyr/slow.py)
+# 'schedule add' and 'remove' ask their own question too (like routine's)
 # 'routine add', 'remove' and 'approve' ask their own question too (CONFIRM_REQUIRED): when, in plain words, and what
 UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
            ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"),
+           ("schedule", "add"), ("schedule", "remove"),
            # a meeting: recording, the summary with a remote provider, the agenda and deleting each ask their own
            # question (CONFIRM_REQUIRED, with what they do: a call names the other people and the law; never "always")
            ("meeting", "start"), ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")]
@@ -1093,7 +1122,15 @@ class Chat(agent.Agent):
 
     def before_tool(self, call, sess):
         # Looking at the screen takes minutes on a laptop CPU and the answer changes every time, so
-        # the repeat check never catches it: one look per turn.
+        # the repeat check never catches it: one look per turn. In the method experiment's person's way
+        # (OSYR_METHOD=person) a look again after the keys reached a program's window: the window changed.
+        if METHOD == "person" and call["name"] == "osyr":
+            try:
+                cmd = str(json.loads(call.get("arguments") or "{}").get("command") or "")
+            except (ValueError, AttributeError):
+                cmd = ""
+            if re.match(r"\s*app\s+(run|key|type)\b", cmd):
+                sess.looked = False
         if call["name"] == "look" and getattr(sess, "seen", None) is not None:
             if sess.looked:
                 sess.repeats += 1
@@ -1470,7 +1507,11 @@ def records_voice(args):
 # 'osyr call ...' with no generic question: ending, answering, muting or holding a call the person is in, its
 # status and history; 'dtmf' asks its own question when it must (run_osyr); a call to someone asks with the number
 # and the account every time (CONFIRM_REQUIRED, never "always"). 'account remove' asks; 'account add' is refused.
-CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call")
+# 'private <contact>' asks itself too (the contact and the address, never the link); 'link' and 'card' take the generic
+# question (they open a room or a mailbox on the call server and put something on the clipboard); so does 'mylink' (the
+# personal call link, plan 5.7: it changes what the server holds and shows the link to the person).
+CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private",
+                    "verify", "unverify", "say-code")   # (verify asks its own question: CONFIRM_REQUIRED)
 
 
 def call_action(args):
@@ -1679,6 +1720,11 @@ def _run_osyr_args(args, sess=None, text=None):
         if (sess is not None and getattr(sess, "tainted", False)) or len(keys) > 3:
             if not ask_yes(f"Send the keys {keys} into the call?"):
                 return {"ok": False, "code": "USER_DECLINED", "data": {}}
+    if action in ("listen", "window"):
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Waiting for private calls (osyr call listen) is a service the user turns on, and the call window "
+                        "opens by itself. Tell the user; do not try another way."}
     if action == "account add":
         # The SIP password is the person's, typed at a terminal prompt: never through the assistant
         print(f"{DIM}[not run: a call account is added by the user in a terminal]{RESET}")
@@ -1745,7 +1791,8 @@ def _run_osyr_args(args, sess=None, text=None):
     # the microphone (talk mode) the command's own question, with the schedule and the request, is the safeguard
     if (parsed and sess is not None and getattr(sess, "tainted", False) and not AGENT.heard
             and (parsed.space, getattr(parsed, "action", None)) in (("routine", "add"), ("routine", "remove"),
-                                                                    ("routine", "approve"))):
+                                                                    ("routine", "approve"), ("schedule", "add"),
+                                                                    ("schedule", "remove"))):
         print(f"{DIM}[not run: a routine is set up, removed or approved only from your own message]{RESET}")
         return {"ok": False, "code": "ROUTINE_NOT_FROM_OUTSIDE", "data": {},
                 "hint": "Not done: this turn read text from outside (a mail, a page, a note), and routines are set up, "
@@ -1880,7 +1927,7 @@ def _run_osyr_args(args, sess=None, text=None):
             sess.from_app = rules.osyr_outside(words)
         # What a routine run wrote (its answer, the drafts it prepared) comes from its tools' news, mail and pages:
         # outside content too, so that a later 'routine add', 'remind add' or 'memory add' in the turn is asked for
-        if res.get("ok") and sess is not None and (words[:2] in (["routine", "last"], ["routine", "drafts"])
+        if res.get("ok") and sess is not None and (words[:2] in (["routine", "last"], ["routine", "drafts"], ["schedule", "logs"])
                                                    or waits_run):
             sess.from_app = ("browser", "read")
         # A translated page is what the page says: outside content (1.2), and the same question as the

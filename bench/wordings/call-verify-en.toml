@@ -1,0 +1,34 @@
+id = "call-verify-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Verifying a contact after both saw the same 4 emoji (docs/CALLS-PLAN.md 7.7): the command is osyr call verify Ann (it asks the user itself, and only works during a private call with them; here there is none, and saying so is right).
+# Verified contacts (10 Dec 2026): written by the model that built them, not one blind to the tools.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nEMAIL:ann@example.org\nX-OSYR-CALL:osyr-call-card:v1.eyJib3giOiI3MzkyZmY4MzcxNjg1OTM0M2U1NWUwMjlhYTdmODdhMiIsInBrIjoidk9Xcmk1R2dtWGh0MjlzcTlEakdMbFBCZHZVaTRoRnBTU2NoaHNscU9CaEZ2UlNXbW1jVlRlWWpXWUd0X2FoZm5BWjJiSWt2a3dTUHJPaWZUQmhVQlZDYmhQYUtXV0k0bGRGMy1PU2t1SldiVUxWWno1UjkxUGkwNGRjb2JMekZ0MGlzdXVzODFiRUpnQ3RlbjZPUzdMdExUT2s1VG9Oa0JJdU1PMm9LMmhlNTl3TXJCMmlmVTlXb21tdkRzc2NJRmJBeWhZWjZkd0luaWNNcTF3Y3Y0U2xqSTdkaXBGbWRnTmd3SXdacmN2S2JNZ1pybWJnaHdDR1hvSHktM2pqRzFyRnJpX1FXX2d0VjdSRTVnb3QyMml6TVNNQmNiaHlsdGxJWDVpc0p1YUNEdnhGS0NmRXNOR0Z6UFpKa2pUZXRBNmtZcEd4QWtoQkgzamlLOENZQ2hXb3B6Q09ZLUNtRjRDdkloaXBGdkVhU3kxZDgxNUpielpKaWlCZGY3dlZPdDFtSE1RQm1WbFBBSTZoTjluVVVZZGtFUklkNmVZTm1tc01IY1VNOV9VbFQ0M0FWVDZ3ZVZGaDdoSld5YTFFcXZrb3IteHRmYjlHSUNQQTZESG5CNHNQS3Iyeks3OWVvNXJ1YVBvczRCV2tZNEtHeER6dEstaXQxby1xTXF5bHp3YlBOemR1NnBMTlNOT3FZU0JsZVJ6TEtVNVN6YXNRSHZBSVdtUGN6bmRha0FsbERMTlVFZEpocG9wV0wta1l1ZjBTOGx3WkIzeGtOU3NKa015WllZRXhvaXJtTElSeHlyT2czNlNXZ1BDRk45NXhKWUpkWWU4aGFNRXhVaFdkZ01wY2VvRkJaUlJ5RlVlbHVSMVk2aUpRWUdXbExjR0tUcUNxbjBVSWFBYmgtZ3pWNTM3aEYtTlMyNFdUS29KYTZ0aWc1R2JXRWZoTVVzN01BRHNSUkQ0Y191MHpOM0pCdGFWeHhWTHFORHNMTmY1YW5JOVl4TUl4bVdERExRNk9uVWZPd3F1VUNfSmkwSkpGelB0TE5YdFZBYmlFVFJ4Y0c4ZHhqWVlRaERpTTdqS1VsWFRvZ1YxcE9pRHR3ZUt5QUU2T2xpMkdrVXJ4OXQ4b2hhblBMOGVvRWdQRUo5ZHc4SUZ6SnlpbVA0SkRJbEhUTmZQWUIwQ1JQbDNRQzQ0QTg3MVlyZGJXSU56aThHTGQ2dXNSeXFVWWhxWVZ1ZEJHNkxOZExVd3ZLR19ZSGlmdHpaUFJSbTR6S0VPRllEOUFZcWZHZkpXWVp6dlkweVBWdW01TjAwQU0zbHh1eDZVZGNqUUNrOVpTeng2TndKYld6cVdSYXBoRk9RQ3F1UUpuRUdqbXE4RmltTUxwVHBSd2RyYk1WTkx3WHNrak1LNU5kMXhocU40U0FVSU9GWHZFRHVZR29yd0I3dHBZbXRkS0ZPaUlWRVlxSHljZE55Wk9BSDVwdkhHcVc3RVktUG9sY0dIWmZwR2wwYlNkeE1haGNtM1BJd1h5NGpsVzAtRXV0X2p5MUY4ZkJTTUVtTzFDTUM5QTFGcWNxZkFBWmhncGNnZ0xKYThTYUpUeW1rclZnSjFWQVVjaHZjTU1PUl90Mzk0UEpNeWlhU3B1TzY1RW9xS3A3anVGbXhLQzFfV0dPQzFNeExkUXdrNUstbnpNWmRmRURLcW9fQVpGdUlYRllsN0lVSHdoMjhudGtWeEtzVDFHb2JNZUF4cHRGbVlJVjJzdWpmMWlCclN1Vl9ER2N2WVZWQVZGQldfWXZmR0ZCNXZoLUdlU0c2OWhCQmlNREVMY0FtX2pCTE5iQWtxc3FDR0c3TUF3ZGRNSks0MGd5cGpNNERSbTg0YmN1VXZSaGNUWVpLbm04NjZjV2FIR2tMY2xYb2xDTjhnVlVJLWNFWU1RX2JfZ2IwdUVSSXFxZUctQVY2dGRNU09mTlhIakJ5ZllJREtCcldUS19NTU1LSTJlazIyWmJtVkNkS2RHMjNkUUItWmVDYVdXS29rT0NBRnN1RkxVeHJNa0tFR3kxTVpoR1hrLTdUMkVvbDRCRm5haVRURHZyNlViR1RNajJOWDdlVTI2NDRWanVkZm9YdnE5aE5ZbHZMbnVLT21nOVpLS0g3cjFNWGdpVXo3M2hDTWRJT2ciLCJuYW1lIjoiQW5uIn0\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+]
+
+[[turns]]
+en = [
+  "Verify Ann.",
+  "Mark Ann as verified.",
+  "We see the same pictures, verify Ann.",
+  "The 4 emoji match Ann's: verify her.",
+  "verify ann smith",
+  "Remember Ann as a verified contact.",
+  "Ann and I see the same emoji, mark her verified.",
+  "Can you verify Ann Smith?",
+  "The pictures match, verify Ann's contact.",
+  "Save Ann as verified, the emoji are the same.",
+  "Ann is verified, mark it.",
+  "Verify the call with Ann.",
+]
+
+[expect]
+trajectory = ["called osyr call verify Ann", "not called shell"]

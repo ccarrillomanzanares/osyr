@@ -20,6 +20,7 @@ import os
 import shutil
 import sys
 import tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (tmpclean, also under python3 -I)
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import threading
 import time
@@ -233,9 +234,12 @@ def attack_cases():
     app, srv, url, a, b, c = fresh_space("m1")
     slots = [bytes(r[0]) for r in app.db().execute("SELECT data FROM pairing WHERE slot='a_pub'")]
     longterm = K.load_state(a.dir)[1].public
-    check("pairing-fresh-a-key", len(slots) == 2 and len({x[:32] for x in slots}) == 2
-          and all(x[:32] != longterm for x in slots), [x[:8].hex() for x in slots])
-    check("pairing-ids-in-slots", all(K.read_pairing_slot(x)[1] == K.load_state(a.dir)[1].device for x in slots))
+    keys_in = [K.read_slot(x)[0] for x in slots]
+    check("pairing-fresh-a-key", len(slots) == 2 and len(set(keys_in)) == 2
+          and all(k != longterm for k in keys_in), [x[:8].hex() for x in slots])
+    check("pairing-ids-in-slots", all(K.read_slot(x)[1] == K.load_state(a.dir)[1].device for x in slots))
+    check("pairing-slots-v2", all(K.read_slot(x)[3] for x in slots)
+          and all(bytes(r[0])[:4] == b"OSW2" for r in app.db().execute("SELECT data FROM pairing WHERE slot='wrap'")))
     # 2. The forgotten device, with the server's help, hands over a key of its own: refused without a yes,
     #    and the person is told who sends it ('tablet'), so they say no
     ck, cd = K.load_state(c.dir)
@@ -243,7 +247,8 @@ def attack_cases():
     S.forget(c.label, a.acc(), out=a.out, ask=lambda q: "y")
     evil = crypto.random(32)
     app.keys_put(space_id(app), bd.device, K.wrap_rotation(cd.private, bd.device, bd.public, cd.device, 2, evil,
-                                                            forgot=[K.load_state(a.dir)[1].device]))
+                                                            forgot=[K.load_state(a.dir)[1].device],
+                                                            to_kem=bd.kem_public))   # (c knows b's X-Wing key)
     rb = b.now(answer=lambda q: "n" if f"'{c.label}' forgot" in q else "y")
     check("forged-rotation-asked-and-refused", K.load_state(b.dir)[0].epochs.get(2) != evil
           and b.asked and f"'{c.label}' forgot 'laptop'" in b.asked[0], (b.asked, rb))
@@ -275,7 +280,7 @@ def attack_cases():
           and any("list of devices under another name" in w for w in rb["warnings"]), rb)
     evil = crypto.random(32)
     tb.keys_put(bacc.me.device, K.wrap_rotation(cd.private, bacc.me.device, bacc.me.public, aacc.me.device, 3, evil,
-                                                forgot=["x"]))
+                                                forgot=["x"], to_kem=bacc.me.kem_public))
     b.now()
     check("forged-from-laptop-not-taken", K.load_state(b.dir)[0].epochs.get(3) is None)
     # 4. Reseal does not launder a forged old-key item into the new key
@@ -389,7 +394,7 @@ def attack2_cases():
     S.forget(c.label, a.acc(), out=a.out, ask=lambda q: "y")
     legit = app.keys_get(space_id(app), bd.device)
     app.keys_put(space_id(app), bd.device, K.wrap_rotation(cd.private, bd.device, bd.public, cd.device, 2,
-                                                           crypto.random(32), forgot=[cd.device]))
+                                                           crypto.random(32), forgot=[cd.device], to_kem=bd.kem_public))
     rb = b.now(answer="y")
     check("wrap-forgetting-its-sender-refused", not b.asked and K.load_state(b.dir)[0].epoch == 1
           and any("its own sender" in w for w in rb["warnings"]), (b.asked, rb))
@@ -468,10 +473,107 @@ def attack2_cases():
     srv.shutdown()
 
 
+def pq_upgrade_cases():
+    """Protocol v2 (post-quantum key transport, 10 Dec 2026): devices paired under v1 get their X-Wing key when
+    updated and publish it; a rotation is sealed with X-Wing to every device that published one, and still reaches
+    one that has not (v1, said plainly); nothing is lost on the way."""
+    from osyr.sync import engine as E
+    app, srv, url, a, b, c = fresh_space("pq")
+    d = Dev("oldpq")
+    assert not pair(url, a, d)[0]
+    for x in (d, a, b, c):
+        x.now()
+    listed = {e["device"]: e for e in a.acc().load().state().devices}
+    check("pq-paired-with-kem", all(len(e.get("kem", "")) == 2432 for e in listed.values())
+          and listed[K.load_state(b.dir, migrate=False)[1].device]["kem"]
+          == K.load_state(b.dir, migrate=False)[1].kem_public.hex(), listed)
+    # b and c as devices of v1: keys.json without an X-Wing key, their entries without `kem`
+    olds = {}
+    for x in (b, c):
+        sk, dv = K.load_state(x.dir, migrate=False)
+        olds[x.label] = dv
+        K.save_state(sk, K.Device(dv.device, dv.private, dv.public, dv.token, dv.server), x.dir)
+    v1_ids = {olds[b.label].device, olds[c.label].device}
+    acc = a.acc().load()
+    acc.engine().write_devices(lambda es: [{k: v for k, v in e.items() if not (k == "kem" and e["device"] in v1_ids)}
+                                           for e in es])
+    a.now()
+    check("pq-v1-set-up", not any(e.get("kem") for e in a.acc().load().state().devices if e["device"] in v1_ids))
+    # b is updated: its first load makes its X-Wing key, its cycle publishes it; its identity stays
+    b.now()
+    sk, bd = K.load_state(b.dir, migrate=False)
+    check("pq-migrated", len(bd.kem_seed) == 32 and bd.public == olds[b.label].public
+          and bd.private == olds[b.label].private and bd.token == olds[b.label].token)
+    a.now()
+    got = {e["device"]: e for e in a.acc().load().state().devices}
+    check("pq-published", got[bd.device].get("kem") == bd.kem_public.hex() and not got[olds[c.label].device].get("kem"))
+    check("pq-still-syncs", b.read("Notes/shopping.md") == "milk\n")
+    # a forgets d: b gets a v2 wrap, c (not updated yet) a v1 wrap, and the person is told
+    a.said.clear()
+    forget_asked = []
+    S.forget(d.label, a.acc(), out=a.out, ask=lambda q: forget_asked.append(q) or "y")
+    sid = space_id(app)
+    wb, wc = (bytes(app.keys_get(sid, x)) for x in (bd.device, olds[c.label].device))
+    n = 2 + len(a.acc().load().me.device) + 4
+    check("pq-rotation-v2-to-updated", wb[n:n + 4] == b"OSK2" and len(wb) > 1120, len(wb))
+    check("pq-rotation-v1-to-old", wc[n:n + 4] != b"OSK2" and len(wc) < 400, len(wc))
+    check("pq-asked-before-old-style", any(f"'{c.label}' runs an older OSYR" in q and "post-quantum" in q
+                                           for q in forget_asked), forget_asked)
+    rb = b.now(answer="y")
+    check("pq-b-took-key", K.load_state(b.dir)[0].epoch == 2
+          and not any("post-quantum" in w for w in rb["warnings"]), rb)
+    rc = c.now(answer="y")  # c is updated now: it takes the v1 wrap, says so, and publishes its X-Wing key
+    cd = K.load_state(c.dir)[1]
+    check("pq-c-took-v1-key", K.load_state(c.dir)[0].epoch == 2 and len(cd.kem_seed) == 32
+          and any("without post-quantum protection" in w for w in rc["warnings"]), rc)
+    a.now()
+    got = {e["device"]: e for e in a.acc().load().state().devices}
+    check("pq-all-published", all(len(e.get("kem", "")) == 2432 for e in got.values()) and d.label not in
+          [e.get("name") for e in got.values()], got)
+    c.write("Notes/after.md", "after the upgrade\n")
+    c.now()
+    a.now()
+    b.now()
+    check("pq-nothing-lost", a.read("Notes/after.md") == "after the upgrade\n" and b.read("Notes/after.md")
+          == "after the upgrade\n" and c.read("Notes/bnote.md") == "written on phone\n")
+    # b has published its X-Wing key: an old-style (X25519 only) key change sent to it is a downgrade, refused
+    me_a, bd = a.acc().load().me, K.load_state(b.dir)[1]
+    local_epoch = K.load_state(b.dir)[0].epoch
+    ac = a.acc().load().client()
+    ac.keys_put(bd.device, K.wrap_rotation(me_a.private, bd.device, bd.public, me_a.device, local_epoch + 1,
+                                           os.urandom(32), forgot=[olds[c.label].device]))
+    rb = b.now(answer="y")
+    check("pq-downgrade-refused", K.load_state(b.dir)[0].epoch == local_epoch
+          and any("old-style key change" in w for w in rb["warnings"]), rb)
+    # no ML-KEM in the libcrypto when a v2 key change arrives: a warning, no crash
+    ac.keys_put(bd.device, K.wrap_rotation(me_a.private, bd.device, bd.public, me_a.device, local_epoch + 1,
+                                           os.urandom(32), forgot=[olds[c.label].device], to_kem=bd.kem_public))
+    real = K.xwing.xwing_decaps
+
+    def no_mlkem(*args, **kw):
+        raise K.xwing.NoMLKEM("no ML-KEM")
+    K.xwing.xwing_decaps = no_mlkem
+    try:
+        rb = b.now(answer="y")
+        check("pq-no-mlkem-on-key-change-warned", any("no ML-KEM" in w for w in rb["warnings"]), rb)
+    except Exception as e:  # noqa: BLE001
+        check("pq-no-mlkem-on-key-change-warned", False, f"{type(e).__name__}: {e}")
+    finally:
+        K.xwing.xwing_decaps = real
+    ac.keys_put(bd.device, b"")
+    # an engine of a device whose libcrypto had no ML-KEM says so, and still syncs
+    acc = c.acc().load()
+    acc.me.kem_seed = acc.me.kem_public = b""
+    r = E.Engine(acc.state(), acc.sources(), acc.keys, acc.client(), "x", None, CLOCK, device=acc.me).cycle()
+    check("pq-no-mlkem-warned", any("no post-quantum key" in w for w in r["warnings"]), r)
+    srv.shutdown()
+
+
 def main():
     gate_cases()
     attack_cases()
     attack2_cases()
+    pq_upgrade_cases()
     app = SERVER.App(os.path.join(TMP, "server"), clock=lambda: T[0])
     srv = SERVER.make_server(app, 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

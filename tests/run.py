@@ -335,6 +335,8 @@ def native():
         report("notify-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/routine_cases.py"], capture_output=True, text=True)
         report("routine-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/schedule_cases.py"], capture_output=True, text=True)
+        report("schedule-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/screenrec_cases.py"], capture_output=True, text=True)
         report("screenrec-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bt_cases.py"], capture_output=True, text=True)
@@ -342,6 +344,9 @@ def native():
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_cases.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
         report("call-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callprivate_cases.py"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=300)
+        report("callprivate-cases", p.returncode == 0, cases_detail(p))
         # (against a real baresip when OSYR_TEST_BARESIP names a build; skipped, and passing, without one)
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_baresip_real.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=120)
@@ -358,6 +363,8 @@ def native():
         report("boxchat-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_crypto_cases.py"], capture_output=True, text=True)
         report("sync-crypto-cases", p.returncode == 0, cases_detail(p))
+        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_pq_cases.py"], capture_output=True, text=True)
+        report("sync-pq-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_server_cases.py"], capture_output=True, text=True)
         report("sync-server-cases", p.returncode == 0, cases_detail(p))
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_engine_cases.py"], capture_output=True, text=True)

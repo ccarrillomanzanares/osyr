@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="osyr-call-api" content="api/v1">
+<title>Private call</title>
+<!-- pin:start (written by scripts/call-page-pin.py: do not edit by hand) -->
+<script type="importmap">
+{
+ "imports": {},
+ "integrity": {
+  "./call.js": "sha384-kpUZDJoqhmri0V2iGx+7VI1fL4BZX6bbUcVinyOKj2bf8KKe7M+Uj9bQlCpSmZ74",
+  "./callcrypto.js": "sha384-5/K9seS25/ps47vCE5Ue9L7mFS9W/l6llO+hxybcb9NAd0ckn4c9H1Eyvw3dm5Fk",
+  "./transform-worker.js": "sha384-3Yg1MHXkUxlRhMsGRbm3gZlrHSK/yFsyn55E23LcsLYn9YTHIPQD4JZWHd5zLH1Z",
+  "./vendor/noble/curves/abstract/curve.js": "sha384-ODBjqSp7TMelg02mZvanGq1sBERWplsIpg71lXQGdGGmvz3xqxFHWZPKRlw0jX9u",
+  "./vendor/noble/curves/abstract/der.js": "sha384-nmgcSppyI4H5wlh6t5rbNbUQ9roHCzJTksBZXrW4ijru9ad9fx8E2pkwcjRtNiyQ",
+  "./vendor/noble/curves/abstract/edwards.js": "sha384-ntlenD0KsvLFm+EvTKqsDT89RTay6f7Q8BQER17UyLDmGqb92JaQP8WBDr5VDU2R",
+  "./vendor/noble/curves/abstract/fft.js": "sha384-BhhrVK9q8Q/ZSggdCXKcsDdWI95d1YMTRlhDT/+x3xiTKgWWWw2ird6lgr+1oJ1u",
+  "./vendor/noble/curves/abstract/frost.js": "sha384-qWP2ACEujluZp7HdFr6SGPfbuwmlqZeuV550c+54FOxsueELWboC5+OsRc1fzG0+",
+  "./vendor/noble/curves/abstract/hash-to-curve.js": "sha384-3jJUzXTuQ5UGhTEqaS82kE/lQkdp0S1r7P3RW+fittWKDwtFPZiNU2bZ3qKhoQuY",
+  "./vendor/noble/curves/abstract/modular.js": "sha384-xR7s2u9uY85mOtRdE4RBg4QC7mI1CUwjMWOLGFwxx+LGd9Xzg6T8c5/u/3K/x6fk",
+  "./vendor/noble/curves/abstract/montgomery.js": "sha384-cBnwpBObPSES2leJcehKiVNBp+F7UX4aNPUAKK+rDd8F0MRg5taMZM3yT9o5ovWa",
+  "./vendor/noble/curves/abstract/oprf.js": "sha384-Qc2LFhMB1FnlVGUTouGV//wO5vrtR5UDrzS9YLwu1kr+qz8bNEY4olWWbT59oZGg",
+  "./vendor/noble/curves/abstract/weierstrass.js": "sha384-pCjlvqp6VMeG030lPgjKLmTQ4pBxIl+aglFuoGPJhENspVUkER35biz1+vNiGXMN",
+  "./vendor/noble/curves/ed25519.js": "sha384-ceZeqgNUtiRZBuTCjItv48QXlEVm5xzWwazcmG3wRpyK+uMDQloVxEdPNFnY9Z0U",
+  "./vendor/noble/curves/misc.js": "sha384-TfIKNGns3eMlGC+noiaRPRk6Vq6Zo/B4o6UO64HbO+jKbXEzL/QWS6oK+44CeVlb",
+  "./vendor/noble/curves/nist.js": "sha384-u7poq3s8IBIykfOj2frks9kvNd6V1e1hahxahi4v+mudKRrxZrFJzcNS4Qz3jXJD",
+  "./vendor/noble/curves/utils.js": "sha384-BFUOjEF7uUm16A2m5WsoVqtI/s0aJM5eQ6OgbvhXmDJUlyqQerml7bsk4WYnvIPD",
+  "./vendor/noble/hashes/_blake.js": "sha384-rOU4Miz94772LfWtR0BKt7ADNRWghCLuiFZwl+YBOth14zJqyjySY5Qn0yc23/T4",
+  "./vendor/noble/hashes/_md.js": "sha384-+inj+kU2SrziXaCzySRcSf7kOiLEfScN7pI3vq97++FGKDRSw3MJ0t0l37dQWmKc",
+  "./vendor/noble/hashes/_u64.js": "sha384-SPLtaj6mblQ3NtLCy4eidRByUQWvhD8+J1MpyW8ejRRfwyGrzdElsKxcrcBmGjZY",
+  "./vendor/noble/hashes/blake1.js": "sha384-74s5tclrFKgkIZ+DY3LdkcqMy1HWHp0YEwxJ3GggTtZF4KTKIGLTt6VMJ82s5Tcq",
+  "./vendor/noble/hashes/blake2.js": "sha384-vzOUDPVzzcaFAU+ZPG/75JDyZtpwZEfLNQBDrAVOeMyzDulPPpDEVVWFcqFJlmSv",
+  "./vendor/noble/hashes/hkdf.js": "sha384-jvi4YHUUSwdPYskgQ3z8wI1rt6G25kI2I+MurVSQIbxdhsYPtW6gRQIBDdwx7kxs",
+  "./vendor/noble/hashes/hmac.js": "sha384-T+vGWnGryWubEFH8lQdk8LN00eOX+mpsmHwdXuC6L6KIIn46POY/2hauzVrdjZNH",
+  "./vendor/noble/hashes/legacy.js": "sha384-0jB24bW9lAVeQ6N+1J5hDmWtio1Pn5vx3+RMWQ8C6TUHpnILHsRDC0RdvP99O52Q",
+  "./vendor/noble/hashes/sha2.js": "sha384-YXgpTrphhgj/WMtfF9PcPZQOE57vqATkv4wTjdFflOBTMR5ro2T6S/MkCc9vVH5q",
+  "./vendor/noble/hashes/sha3.js": "sha384-IT/CA0UQxCI3fLDdZcqKlKmr/XVBDPGkB4SxGvCqwmzqdmr35J4qqRxH5WsqYYtB",
+  "./vendor/noble/hashes/utils.js": "sha384-YFMR8BWPimRHARZs0bAtgjKOWPQL0ND/lZk6QwHVzhzx71FWSqzQb1ToPgVtqapB",
+  "./vendor/noble/post-quantum/_crystals.js": "sha384-KN7YUMn91fXbAYLdoE0ZC9dVPXXwn/+/Rws7ILm+GLf/du4G4BhCRYmx+jzBRB1F",
+  "./vendor/noble/post-quantum/hybrid.js": "sha384-am0ucOK+1q95YFj6GN/79A93nXAkIqUIqct8QgBlk8xiuXXyHrTHonU3q+s8PTui",
+  "./vendor/noble/post-quantum/ml-dsa.js": "sha384-S8tQiwFGrJdCI06r/74wdGkXCh+2xDcWepH7A4ILXVQwg4Kfkb8uRgLXGNUParZd",
+  "./vendor/noble/post-quantum/ml-kem.js": "sha384-HiR52zaMplAsvGzdbaSvpR1RpRExKQRFI50FMZR8njUtfBikF60iFunrGsHGsPTR",
+  "./vendor/noble/post-quantum/utils.js": "sha384-z6MifzxPalF1DtQ/GyicoQX2tAylvFy19k+d+icYUppAIVCEofpMzqkDvLs+ZzY7"
+ }
+}
+</script>
+<meta name="osyr-i18n-integrity" content="sha384-FD5nlqzYpFW1HldXnDTn4eDiB6kDOSzz22XvQl/zIjUNRUtBiXGytEOyRi60dOrf">
+<link rel="stylesheet" href="call.css" integrity="sha384-ybsoUWl8d8F/g2A2iA1vp9d27NpGY9tx4pw3PXnsPBJUwgLion6SgRhEXbvDa2ek">
+<!-- pin:end -->
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <header>
+    <h1 id="t-title">Private call</h1>
+    <label class="lang"><span id="t-language">Language</span>
+      <select id="lang"></select>
+    </label>
+  </header>
+
+  <section id="view-start" hidden>
+    <p id="t-intro"></p>
+    <p id="t-hours" class="note" hidden></p>
+    <button id="btn-start" class="primary" type="button"></button>
+    <p id="t-mic" class="note"></p>
+  </section>
+
+  <section id="view-wait" hidden>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <section id="view-code" hidden>
+    <h2 id="t-code-title"></h2>
+    <ul id="code" class="code" aria-labelledby="t-code-title"></ul>
+    <p id="t-code-help"></p>
+    <button id="btn-differ" class="danger" type="button"></button>
+  </section>
+
+  <section id="view-call" hidden>
+    <p id="call-status" class="status" role="status"></p>
+    <div class="controls">
+      <button id="btn-mute" type="button" aria-pressed="false"></button>
+      <button id="btn-hangup" class="danger" type="button"></button>
+    </div>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+  <p id="warn" class="warn" role="status" hidden></p>
+  <p id="ended" class="status" role="status" hidden></p>
+
+  <audio id="remote" autoplay playsinline></audio>
+
+  <footer>
+    <p id="t-footer" class="note"></p>
+    <details><summary id="t-details"></summary>
+      <p id="frames" class="note"></p>
+    </details>
+  </footer>
+</main>
+<script type="module" src="call.js"></script>
+</body>
+</html>

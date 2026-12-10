@@ -1,0 +1,488 @@
+// osyr-call-rtc: the media side of an OSYR private call (docs/CALLS-PLAN.md 4.3.1, 5.4).
+//
+// WPE WebKit has no working Encoded Transform, so on the OSYR desktop the voice does not go through the call
+// page: this helper does WebRTC (libdatachannel: ICE, DTLS-SRTP), Opus, the frame sealing of plan 5.4 (OpenSSL
+// AES-256-GCM, padded to 128 bytes inside the AEAD: the same bytes as callcrypto.js) and a playout
+// buffer. It interoperates with the page in any browser. The handshake, the check code and the sealing of the signalling stay in OSYR's Python
+// (osyr/call/callcrypto.py, osyr/call/rtc.py): this program never sees the link secret, and gets only the two
+// media keys, on its standard input.
+//
+// Protocol: one JSON object per line. In (stdin):
+//   {"op":"keys","send":{"key":hex32,"salt":hex12},"recv":{...}}   first; nothing starts without it
+//   {"op":"start","role":"offer"|"answer","ice":["stun:host:port", ...]}
+//   {"op":"signal","m":M}        M = the page's signalling message: {"t":"sdp","d":{"type","sdp"}} or
+//                                {"t":"ice","c":{"candidate","sdpMid",...}}
+//   {"op":"mute","on":true|false}
+//   {"op":"stop"}                (end of input also stops)
+// Out (stdout):
+//   {"ev":"hello","version":".."}                {"ev":"signal","m":M}  (to seal and send to the other side)
+//   {"ev":"state","s":"connecting|connected|disconnected|failed|closed"}
+//   {"ev":"guard","ok":true}     the microphone is live: our frames are sealed and the other side's arrive
+//   {"ev":"stats",...}           every second once connected (counts only; rtp_ext = packets that came with an RTP
+//                                header extension, ext_ids = the RFC 8285 ids seen in them: a test maps them to the
+//                                URIs of the SDP to check that no audio-level extension arrives, which would tell
+//                                anyone on the path who talks when. The helper itself never offers or answers any.)
+//   {"ev":"error","why":"bad_input|no_keys|audio|ice_failed|no_frames|internal","detail":".."}
+//   {"ev":"ended","why":".."}    last line; the exit status is 0 for a normal stop, 1 after an error
+// Guard (plan 4.3.1, the same as the page): the microphone's sound is replaced by silence (still encoded and
+// sealed) until 5 frames have been sealed and sent and at least one frame of the other side has arrived; if
+// that has not happened 3 s after "connected", the call stops with no_frames. Nothing ever leaves unsealed:
+// a frame that cannot be sealed is not sent; a frame that does not open is dropped (silence).
+// Logs: libdatachannel's to stderr at warning level or above (--verbose for debug); never keys.
+
+#include "audio.hpp"
+#include "framecrypt.hpp"
+#include "playout.hpp"
+#include "rtp.hpp"
+
+#include <nlohmann/json.hpp>
+#include <opus.h>
+#include <openssl/crypto.h>
+#include <openssl/rand.h>
+#include <rtc/rtc.hpp>
+
+#include <poll.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <iostream>
+#include <mutex>
+#include <thread>
+
+using json = nlohmann::json;
+using namespace osyr;
+using Clock = std::chrono::steady_clock;
+
+#ifndef OSYR_RTC_VERSION
+#define OSYR_RTC_VERSION "dev"
+#endif
+
+static constexpr int GUARD_SENT = 5;
+static constexpr int GUARD_MS = 3000;
+static constexpr int BLOCK = Playout::BLOCK;
+static constexpr size_t MAX_LINE = 1u << 20;        // one stdin line
+static constexpr size_t MAX_SDP = 65536;            // a remote description
+static constexpr size_t MAX_PENDING_ICE = 64;       // candidates held until the remote description
+static constexpr size_t MAX_REMOTE_ICE = 256;       // remote candidates in all (more are ignored)
+
+// ---------- output ----------
+
+static std::mutex out_m;
+static void emit(const json &j) {
+    std::lock_guard<std::mutex> l(out_m);
+    std::string s = j.dump();
+    s.push_back('\n');
+    size_t o = 0;
+    while (o < s.size()) {
+        ssize_t w = ::write(1, s.data() + o, s.size() - o);
+        if (w <= 0) return;
+        o += (size_t)w;
+    }
+}
+
+static bool unhex(const std::string &h, size_t len, Bytes &out) {
+    if (h.size() != 2 * len) return false;
+    out.assign(len, 0);
+    for (size_t i = 0; i < 2 * len; i++) {
+        char c = h[i];
+        int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (v < 0) { wipe(out); return false; }
+        out[i / 2] = (uint8_t)(out[i / 2] << 4 | v);
+    }
+    return true;
+}
+
+static double now_ms() {
+    return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+}
+
+// ---------- the call ----------
+
+struct Call {
+    AudioOptions audio;
+    std::atomic<bool> running{true};
+    std::atomic<int> exit_code{0};
+    std::string end_why = "stopped";
+    std::mutex end_m;
+
+    std::unique_ptr<FrameSealer> sealer;
+    std::unique_ptr<FrameOpener> opener;
+    std::mutex open_m;  // opener (network threads)
+    Playout playout;
+
+    std::shared_ptr<rtc::PeerConnection> pc;
+    std::shared_ptr<rtc::Track> track;
+    std::mutex pc_m;
+    std::string role;
+    bool remote_set = false;
+    std::vector<rtc::Candidate> pending_ice;
+    size_t remote_ice = 0;
+    int opus_pt = 111;
+    uint32_t ssrc = 0;
+
+    std::atomic<bool> connected{false}, guard_ok{false}, muted{false};
+    Clock::time_point connected_at;
+    std::atomic<uint64_t> sent{0}, opened{0}, dropped{0}, seal_fail{0}, rtp_in{0}, rtp_ext{0};
+    std::atomic<uint64_t> ext_seen[4] = {{0}, {0}, {0}, {0}};
+    std::atomic<uint64_t> body_min{UINT64_MAX}, body_max{0};  // sealed size after the header (always 144)
+
+    std::thread mic_thread, speaker_thread;
+
+    void stop(const std::string &why, int code) {
+        std::lock_guard<std::mutex> l(end_m);
+        if (!running) return;
+        end_why = why;
+        exit_code = code;
+        running = false;
+    }
+    void error(const std::string &why, const std::string &detail = "") {
+        json e = {{"ev", "error"}, {"why", why}};
+        if (!detail.empty()) e["detail"] = detail;
+        emit(e);
+        stop(why, 1);
+    }
+
+    json ext_ids() const {
+        json v = json::array();
+        for (unsigned id = 1; id < 256; id++)
+            if (ext_seen[id / 64].load() & ((uint64_t)1 << (id % 64))) v.push_back(id);
+        return v;
+    }
+
+    // --- media ---
+    void on_rtp(const rtc::binary &pkt) {
+        auto *b = reinterpret_cast<const uint8_t *>(pkt.data());
+        RtpInfo r;
+        if (!rtp_payload(b, pkt.size(), opus_pt, r)) return;
+        rtp_in++;
+        if (b[0] & 0x10) {  // a header extension came: note its ids (they travel outside the payload encryption)
+            rtp_ext++;
+            rtp_ext_ids(b, pkt.size(), [this](unsigned id) { if (id < 256) ext_seen[id / 64] |= (uint64_t)1 << (id % 64); });
+        }
+        uint16_t seq = r.seq;
+        uint32_t ts = r.ts;
+        size_t h = r.off, end = r.end;
+        Bytes frame;
+        bool ok;
+        {
+            std::lock_guard<std::mutex> l(open_m);
+            if (!opener) return;
+            ok = opener->open(b + h, end - h, frame);
+        }
+        if (ok) { opened++; playout.push(seq, ts, std::move(frame), now_ms()); }
+        else dropped++;
+        check_guard();
+    }
+
+    void check_guard() {  // (network and microphone threads: said once)
+        if (!guard_ok && sent >= GUARD_SENT && opened + dropped >= 1 && !guard_ok.exchange(true))
+            emit({{"ev", "guard"}, {"ok", true}});
+    }
+
+    void mic_loop() {
+        std::unique_ptr<AudioIn> in;
+        try { in = open_audio_in(audio); } catch (const std::exception &e) { return error("audio", e.what()); }
+        int err = 0;
+        OpusEncoder *enc = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &err);
+        if (err != OPUS_OK) return error("internal", "opus encoder");
+        opus_encoder_ctl(enc, OPUS_SET_BITRATE(32000));
+        opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
+        opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(10));
+        opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5));
+        opus_encoder_ctl(enc, OPUS_SET_VBR(0));  // constant bitrate, no DTX (plan 7.3: no size leak)
+        opus_encoder_ctl(enc, OPUS_SET_DTX(0));
+        int16_t pcm[BLOCK], zero[BLOCK] = {0};
+        uint8_t opus[1500];
+        uint32_t ts;
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&ts), sizeof ts) != 1) { opus_encoder_destroy(enc); return error("internal", "random"); }
+        Bytes sealed;
+        while (running) {
+            if (!in->read(pcm, BLOCK)) { error("audio", "microphone read"); break; }
+            ts += BLOCK;
+            std::shared_ptr<rtc::Track> t;
+            { std::lock_guard<std::mutex> l(pc_m); t = track; }
+            if (!t || !t->isOpen()) continue;
+            const int16_t *src = (guard_ok && !muted) ? pcm : zero;
+            int n = opus_encode(enc, src, BLOCK, opus, sizeof opus);
+            if (n < 0) continue;
+            if (!sealer->seal(opus, (size_t)n, sealed)) { seal_fail++; continue; }  // never sent unsealed
+            try {
+                t->sendFrame(reinterpret_cast<const rtc::byte *>(sealed.data()), sealed.size(), rtc::FrameInfo(ts));
+                sent++;
+                uint64_t kid, ctr;
+                size_t hl;
+                if (parse_frame_header(sealed.data(), sealed.size(), kid, ctr, hl)) {
+                    uint64_t body = sealed.size() - hl;
+                    if (body < body_min) body_min = body;
+                    if (body > body_max) body_max = body;
+                }
+            } catch (const std::exception &) { /* closing */ }
+            check_guard();
+        }
+        opus_encoder_destroy(enc);
+    }
+
+    void speaker_loop() {
+        std::unique_ptr<AudioOut> out;
+        try { out = open_audio_out(audio); } catch (const std::exception &e) { return error("audio", e.what()); }
+        int16_t pcm[BLOCK];
+        while (running) {
+            playout.pull(pcm);
+            if (!out->write(pcm, BLOCK)) { error("audio", "loudspeaker write"); break; }
+        }
+    }
+
+    // --- WebRTC ---
+    void setup_track(std::shared_ptr<rtc::Track> t) {
+        auto cfg = std::make_shared<rtc::RtpPacketizationConfig>(ssrc, "osyr-call", (uint8_t)opus_pt,
+                                                                 rtc::OpusRtpPacketizer::DefaultClockRate);
+        auto pack = std::make_shared<rtc::OpusRtpPacketizer>(cfg);
+        pack->addToChain(std::make_shared<rtc::RtcpSrReporter>(cfg));
+        pack->addToChain(std::make_shared<rtc::RtcpReceivingSession>());
+        t->setMediaHandler(pack);
+        t->onMessage([this](rtc::binary b) {
+            if (!running) return;
+            try { on_rtp(b); } catch (const std::exception &) { dropped++; }  // (never out through libdatachannel)
+        }, nullptr);
+        std::lock_guard<std::mutex> l(pc_m);
+        track = t;
+    }
+
+    rtc::Description::Audio audio_desc(const std::string &mid, const std::string &fmtp) {
+        rtc::Description::Audio a(mid, rtc::Description::Direction::SendRecv);
+        a.addOpusCodec(opus_pt, fmtp);
+        a.addSSRC(ssrc, std::string("osyr-call"), std::string("osyr"), std::string("osyr-voice"));
+        return a;
+    }
+
+    void start(const json &j) {
+        if (!sealer || !opener) return error("no_keys");
+        if (pc) return error("bad_input", "started twice");
+        role = j.value("role", "");
+        if (role != "offer" && role != "answer") return error("bad_input", "role");
+        rtc::Configuration c;
+        if (j.contains("ice")) {
+            if (!j["ice"].is_array()) return error("bad_input", "ice");
+            for (auto &u : j["ice"]) {
+                if (!u.is_string()) return error("bad_input", "ice");
+                try { c.iceServers.emplace_back(u.get<std::string>()); } catch (const std::exception &) { return error("bad_input", "ice server"); }
+            }
+        }
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&ssrc), sizeof ssrc) != 1) return error("internal", "random");
+        pc = std::make_shared<rtc::PeerConnection>(c);
+        pc->onLocalDescription([](rtc::Description d) {
+            emit({{"ev", "signal"}, {"m", {{"t", "sdp"}, {"d", {{"type", d.typeString()}, {"sdp", std::string(d)}}}}}});
+        });
+        pc->onLocalCandidate([](rtc::Candidate cand) {
+            emit({{"ev", "signal"}, {"m", {{"t", "ice"}, {"c", {{"candidate", cand.candidate()}, {"sdpMid", cand.mid()}, {"sdpMLineIndex", 0}}}}}});
+        });
+        pc->onStateChange([this](rtc::PeerConnection::State s) {
+            const char *name = "connecting";
+            switch (s) {
+            case rtc::PeerConnection::State::New: name = "new"; break;
+            case rtc::PeerConnection::State::Connecting: name = "connecting"; break;
+            case rtc::PeerConnection::State::Connected: name = "connected"; break;
+            case rtc::PeerConnection::State::Disconnected: name = "disconnected"; break;
+            case rtc::PeerConnection::State::Failed: name = "failed"; break;
+            case rtc::PeerConnection::State::Closed: name = "closed"; break;
+            }
+            emit({{"ev", "state"}, {"s", name}});
+            if (s == rtc::PeerConnection::State::Connected && !connected) {
+                connected_at = Clock::now();
+                connected = true;
+            } else if (s == rtc::PeerConnection::State::Failed) error("ice_failed");
+        });
+        if (role == "offer") {
+            setup_track(pc->addTrack(audio_desc("0", "minptime=10;useinbandfec=1;cbr=1;usedtx=0")));
+            pc->setLocalDescription(rtc::Description::Type::Offer);
+        }
+        mic_thread = std::thread(&Call::mic_loop, this);
+        speaker_thread = std::thread(&Call::speaker_loop, this);
+    }
+
+    void on_signal(const json &m) {
+        if (!pc) return error("bad_input", "signal before start");
+        std::string t = m.value("t", "");
+        if (t == "sdp") {
+            const json &d = m.at("d");
+            const std::string &type = d.at("type").get_ref<const std::string &>(), &sdp = d.at("sdp").get_ref<const std::string &>();
+            if (sdp.size() > MAX_SDP) return error("bad_input", "sdp too long");
+            if (role == "answer" && type == "offer" && !remote_set) {
+                rtc::Description remote(sdp, type);
+                std::string mid, fmtp = "minptime=10;useinbandfec=1;cbr=1;usedtx=0";
+                int pt = -1;
+                for (int i = 0; i < remote.mediaCount() && pt < 0; i++) {
+                    auto v = remote.media(i);
+                    if (!std::holds_alternative<rtc::Description::Media *>(v)) continue;
+                    auto *media = std::get<rtc::Description::Media *>(v);
+                    if (media->type() != "audio") continue;
+                    for (int p : media->payloadTypes()) {
+                        auto *map = media->rtpMap(p);
+                        std::string f = map->format;
+                        for (auto &ch : f) ch = (char)tolower(ch);
+                        if (f == "opus" && map->clockRate == 48000) { pt = p; mid = media->mid(); break; }
+                    }
+                }
+                if (pt < 0) return error("bad_input", "the offer has no Opus audio");
+                opus_pt = pt;
+                setup_track(pc->addTrack(audio_desc(mid, fmtp)));  // our answer: Opus only, send and receive
+                pc->setRemoteDescription(remote);                   // answers by itself
+            } else if (role == "offer" && type == "answer" && !remote_set) {
+                pc->setRemoteDescription(rtc::Description(sdp, type));
+            } else return error("bad_input", "unexpected sdp");
+            remote_set = true;
+            for (auto &c : pending_ice) add_candidate(c);
+            pending_ice.clear();
+        } else if (t == "ice") {
+            const json &c = m.at("c");
+            std::string cand = c.value("candidate", ""), mid = c.value("sdpMid", "0");
+            if (cand.empty()) return;  // end of candidates
+            if (cand.size() > 1024 || mid.size() > 64) return;  // nothing real is that long: skip it
+            try {
+                rtc::Candidate rc(cand, mid);
+                if (remote_set) add_candidate(rc);
+                else if (pending_ice.size() < MAX_PENDING_ICE) pending_ice.push_back(rc);
+            } catch (const std::exception &) { /* a candidate we cannot use (e.g. mDNS): skip it */ }
+        } else return error("bad_input", "signal type");
+    }
+
+    void add_candidate(const rtc::Candidate &c) {
+        if (remote_ice >= MAX_REMOTE_ICE) return;
+        remote_ice++;
+        try { pc->addRemoteCandidate(c); } catch (const std::exception &) {}
+    }
+
+    void on_line(const std::string &line) {
+        json j;
+        try { j = json::parse(line); } catch (const std::exception &) { return error("bad_input", "not JSON"); }
+        if (!j.is_object()) return error("bad_input", "not an object");
+        std::string op = j.value("op", "");
+        try {
+            if (op == "keys") {
+                if (sealer) return error("bad_input", "keys twice");
+                Bytes sk, ss, rk, rs;
+                // (references, not copies: no stray copy of a key is left in freed memory)
+                auto field = [&](const char *k, const char *f) -> const std::string & { return j.at(k).at(f).get_ref<const std::string &>(); };
+                bool ok = unhex(field("send", "key"), 32, sk) && unhex(field("send", "salt"), 12, ss) &&
+                          unhex(field("recv", "key"), 32, rk) && unhex(field("recv", "salt"), 12, rs);
+                if (ok) {
+                    sealer = std::make_unique<FrameSealer>(sk, ss);
+                    opener = std::make_unique<FrameOpener>(rk, rs);
+                }
+                wipe(sk); wipe(ss); wipe(rk); wipe(rs);
+                // the JSON text held the keys too
+                for (auto &k : {"send", "recv"}) for (auto &f : {"key", "salt"}) {
+                    auto &s = j.at(k).at(f).get_ref<std::string &>();
+                    OPENSSL_cleanse(s.data(), s.size());
+                }
+                if (!ok) return error("bad_input", "keys");
+            } else if (op == "start") start(j);
+            else if (op == "signal") on_signal(j.at("m"));
+            else if (op == "mute") muted = j.value("on", true);
+            else if (op == "stop") stop("stopped", exit_code);
+            else error("bad_input", "op");
+        } catch (const std::exception &e) {
+            error("bad_input", op);
+        }
+    }
+
+    void tick() {  // every ~100 ms on the main thread
+        if (connected && !guard_ok && Clock::now() - connected_at > std::chrono::milliseconds(GUARD_MS))
+            return error("no_frames");
+        static Clock::time_point last;
+        if (connected && Clock::now() - last >= std::chrono::seconds(1)) {
+            last = Clock::now();
+            DropCounts d;
+            { std::lock_guard<std::mutex> l(open_m); if (opener) d = opener->dropped; }
+            PlayoutStats p = playout.stats();
+            emit({{"ev", "stats"}, {"sent", (uint64_t)sent}, {"opened", (uint64_t)opened}, {"dropped", (uint64_t)dropped},
+                  {"drops", {{"bad", d.bad}, {"replay", d.replay}, {"old", d.old}, {"epoch", d.epoch}}},
+                  {"seal_fail", (uint64_t)seal_fail}, {"rtp_in", (uint64_t)rtp_in}, {"rtp_ext", (uint64_t)rtp_ext}, {"ext_ids", ext_ids()},
+                  {"sealed_body", {sent ? (uint64_t)body_min : 0, (uint64_t)body_max}},
+                  {"playout", {{"played", p.played}, {"fec", p.fec}, {"plc", p.plc}, {"late", p.late}, {"trimmed", p.trimmed},
+                               {"underruns", p.underruns}, {"target_ms", p.target * 20}, {"depth", p.depth},
+                               {"jitter_ms", (int)(p.jitter_ms + 0.5)}}},
+                  {"guard", (bool)guard_ok}, {"muted", (bool)muted}});
+        }
+    }
+
+    void finish() {
+        running = false;
+        if (mic_thread.joinable()) mic_thread.join();
+        if (speaker_thread.joinable()) speaker_thread.join();
+        std::shared_ptr<rtc::PeerConnection> p;
+        { std::lock_guard<std::mutex> l(pc_m); track.reset(); p = pc; }
+        if (p) { p->onStateChange(nullptr); p->close(); }
+        pc.reset();
+        sealer.reset();
+        std::lock_guard<std::mutex> l(open_m);
+        opener.reset();
+    }
+};
+
+static void usage() {
+    std::cerr << "usage: osyr-call-rtc [--audio pulse|file] [--mic DEV] [--speaker DEV]\n"
+                 "                     [--in FILE.s16] [--tone HZ] [--out FILE.s16] [--verbose]\n"
+                 "Media side of an OSYR private call; driven over stdin/stdout JSON lines (see the source).\n";
+}
+
+int main(int argc, char **argv) {
+    Call call;
+    bool verbose = false;
+#ifdef OSYR_RTC_PULSE
+    call.audio.backend = "pulse";
+#else
+    call.audio.backend = "file";
+#endif
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        auto val = [&]() -> std::string { if (i + 1 >= argc) { usage(); std::exit(2); } return argv[++i]; };
+        if (a == "--audio") call.audio.backend = val();
+        else if (a == "--mic") call.audio.mic = val();
+        else if (a == "--speaker") call.audio.speaker = val();
+        else if (a == "--in") call.audio.in_file = val();
+        else if (a == "--out") call.audio.out_file = val();
+        else if (a == "--tone") call.audio.tone_hz = std::atof(val().c_str());
+        else if (a == "--verbose") verbose = true;
+        else if (a == "--version") { std::cout << OSYR_RTC_VERSION << "\n"; return 0; }
+        else { usage(); return 2; }
+    }
+    // libdatachannel's log goes to stderr (its default console writer would mix it into the JSON on stdout)
+    rtc::InitLogger(verbose ? rtc::LogLevel::Debug : rtc::LogLevel::Warning,
+                    [](rtc::LogLevel, std::string message) { std::cerr << message << std::endl; });
+    emit({{"ev", "hello"}, {"version", OSYR_RTC_VERSION}});
+
+    std::string buf;
+    buf.reserve(MAX_LINE + 65536);  // never reallocated: no stale copy of a line (the keys) is left behind
+    static char chunk[65536];
+    while (call.running) {
+        struct pollfd p = {0, POLLIN, 0};
+        int r = poll(&p, 1, 100);
+        if (r > 0) {
+            ssize_t n = ::read(0, chunk, sizeof chunk);
+            if (n <= 0) { call.stop("input closed", call.exit_code); break; }
+            if (buf.size() + (size_t)n > MAX_LINE + 65536) { call.error("bad_input", "line too long"); break; }
+            buf.append(chunk, (size_t)n);
+            OPENSSL_cleanse(chunk, (size_t)n);
+            if (buf.find('\n') == std::string::npos && buf.size() > MAX_LINE) { call.error("bad_input", "line too long"); break; }
+            size_t nl;
+            while (call.running && (nl = buf.find('\n')) != std::string::npos) {
+                std::string line = buf.substr(0, nl);
+                OPENSSL_cleanse(buf.data(), nl);
+                buf.erase(0, nl + 1);
+                if (!line.empty()) call.on_line(line);
+                OPENSSL_cleanse(line.data(), line.size());
+            }
+        }
+        if (call.running) call.tick();
+    }
+    OPENSSL_cleanse(buf.data(), buf.size());
+    call.finish();
+    emit({{"ev", "ended"}, {"why", call.end_why}});
+    // (Cleanup only starts the shutdown: wait for it, or a certificate still being made in its thread pool
+    // when a call ends at once crashes the exit)
+    rtc::Cleanup().wait_for(std::chrono::seconds(10));
+    return call.exit_code;
+}

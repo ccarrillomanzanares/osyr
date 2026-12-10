@@ -2008,6 +2008,17 @@ MINOR (a new command space, a key, a program pair). Design, measurements and ope
 - **Tests**: `tests/meeting_cases.py` (stand-ins for the recorder, whisper, ffmpeg and the model; the real Notes and
   Agenda; one real whisper run on a spoken fixture when the image is built here).
 
+## Schedule: run a command at set times (10 Dec 2026) - branch `schedule`
+
+- `osyr schedule add "<command>" --at HH:MM [--days daily|weekly|mon,tue] [--name N]`, `list`, `remove`, `run-now`, `logs`
+  (`osyr/schedule.py`). Gap found in pilot 2: no back-end for a command on a schedule, so the model used `crontab -e` and
+  hung. Each schedule is a user timer + service in `~/.config/systemd/user` (enabled, `Persistent=true`), output appended to a
+  log kept under 64 KB; adding, replacing and removing ask (7 languages); refused in the chat in a turn that read outside
+  content; `logs` output counts as outside content. At most 20.
+- The shell guard's `crontab -e` hint (and `no-editor`) name `osyr schedule add` first.
+- Tests: `tests/schedule_cases.py` (registered in tests/run.py). Bench: `schedule-list-*` and `schedule-remove-*` in seven
+  languages (fr, ca, de, it, pt measure only); `schedule-no-editor-*` passes with the user timer.
+
 ## v0.51.0 (10 Dec 2026): document search, routines, meeting notes, PDF forms, a slow laptop, seven languages
 
 The branches `langs`, `pdfforms`, `slowpc`, `routines`, `meetnotes` and `docsearch` merged, plus the wifi fix
@@ -2482,3 +2493,80 @@ picture (up to 4 s), with nothing held meanwhile.
   first laptop test of the next image closes the lid and checks `journalctl -t osyr-sleep-lock`.
 
 - **No editor for the assistant (10 Dec 2026, branch `editor`):** see `docs/SHELL-DESIGN.md`, "No keyboard, no editor". `/usr/lib/osyr/no-editor` (EDITOR/VISUAL/GIT_EDITOR/SYSTEMD_EDITOR in the assistant's commands), the guard's `wants_editor` with a hint per case, 25 new guard cases, family `schedule-no-editor` in seven languages. Not run on an image.
+
+## Private calls, milestone 1 (10 Dec 2026) — branch `calls` (merged for v0.54.0)
+
+Call anyone by a link, no account or phone number; plan and status in `docs/CALLS-PLAN.md` (sections 7.1, 7.2).
+Built and tested: the crypto core (`callcrypto.js` + Python reference, X-Wing = X25519 + ML-KEM-768, check code,
+AES-256-GCM voice frames; `tests/callcrypto_cases.py`), the call server (`scripts/call-server.py`, RAM only;
+`tests/call_server_cases.py`), and the guest page (`usr/share/osyr/call/`, 7 languages). `tests/call_page/run.js`
+calls browser to browser through the real server: same 4 emoji, voice both ways, nothing secret on the server.
+WPE cannot seal frames (stub transform), so OSYR's own side will be a small libdatachannel helper
+(`osyr-call-rtc`, ~3 MB). Next (milestone 2): that helper and `osyr call private`, ringing, TURN, the install on
+ccmai.org (owner's decision), the Android hand-off.
+
+## Private calls on the OSYR desktop: the media helper `osyr-call-rtc` (10 Dec 2026) — branch `calls-rtc`
+
+Milestone 2's first piece (`docs/CALLS-PLAN.md` 7.3). New packages `libdatachannel` (v0.23.2, git with its
+submodules, hash pinned) and `osyr-call-rtc` (C++, source in `package/osyr-call-rtc/src`), both in the defconfig.
+The helper does WebRTC voice, Opus (CBR), the padded AES-256-GCM frame sealing of the page (same bytes, checked
+against `tests/call_vectors.json` after the review's fixes) and a playout buffer; microphone and loudspeaker through pipewire-pulse
+(`--mic osyr-call-source --speaker osyr-call-sink` for the echo canceller). The handshake, the check code and the
+sealed signalling stay in Python (`osyr/call/rtc.py` on `callcrypto.py`): the helper gets only the two media keys,
+on its stdin. Same guard as the page: silence until frames really seal and arrive, stop after 3 s otherwise.
+Tested on the VPS (host build, `scripts/call-rtc-hostbuild.sh`): `tests/call_rtc_cases.py` (vectors, playout,
+helper to helper through the real call server: each side hears the other's tone, none dropped; a wrong key gives
+silence) and `tests/call_page/rtc.js` (Chromium page to helper, both directions: same emoji, voice both ways, the
+server reads no SDP or address). Both packages also built with Buildroot against the image's toolchain (separate
+output); that binary passes the same tests.
+Not yet tried on a laptop with a real microphone, not yet in an image. Next: `osyr call private` (P5) on top.
+
+## v0.54.0 integration (10 Dec 2026) — branch `v054`
+
+Branches `calls` (private calls: page, server, `osyr-call-rtc` with the packages `libdatachannel` and `osyr-call-rtc`,
+`osyr call private|link|card|listen`) and `schedule` (`osyr schedule`) merged on top of v0.53.0. Fixed while
+merging: the ring listener `osyr-calld-ring` now carries its own process name (`sandbox_cases` own-name-asked), and
+the schedule's per-run logs are recorded as never sent in `diag_cases` (they live outside the state folder
+osyr-diag reads). Docs for the release: changelog, README, ARCHITECTURE ("Private calls"), SECURITY 10c, help.md
+(no relay yet: mobile networks may fail), about page. Not yet in a built image.
+
+Verified contacts and the check code read aloud (CALLS-PLAN 5.6, 7.7; owner approved): OSYR-to-OSYR rings prove each
+card key inside the sealed signalling before any media; `osyr call verify|unverify <contact>`, `osyr call say-code
+on|off`, window `y/n`, warnings in 7 languages when a verified key changes; `tests/callprivate_cases.py` 213 checks.
+Branches `pqsync` and `mobile-handoff` merged for v0.54.0 (owner OK); calls now use the shared `osyr/sync/xwing.py`
+(the ML-KEM/X-Wing copy in `callcrypto.py` is gone): call vectors (`callcrypto_cases` 347), call, call-rtc,
+callprivate and the five sync suites pass.
+Review fixes (10 Dec 2026): sync rotation never downgrades (a device whose X-Wing key is published refuses
+X25519-only key changes; the sender asks the person before an old-style wrap); the v1 -> v2 keys.json migration runs
+under a lock; no ML-KEM is a warning, not a crash. Calls: rings deduplicated by their ciphertext, future timestamps
+dropped (2 min drift), the ring notice says "not yet proven" until the card key is; `verify` on the control socket
+needs the one-time token of the person's yes, and the shell guard blocks OSYR's control sockets; a signal before the
+card-key proof is "not secure". Tests in sync_pq, sync_e2e, callprivate and shellguard cases.
+
+## Post-quantum device sync, protocol v2 (10 Dec 2026) — branch `pqsync`, for the next release
+
+The owner's decision of 10 Dec 2026: the keys that travel through the sync server must stay secret from a
+server that stores them today and has a quantum computer later ("store now, open later").
+
+- **What changed:** every X25519 key agreement of `osyr sync` is now hybrid. The pairing wrap (which carries every
+  `K`) and the rotation wraps are sealed with `hkdf(X-Wing secret || X25519(sender, receiver))`: X-Wing
+  (ML-KEM-768 + X25519, draft-connolly-cfrg-xwing-kem-11) to the receiver's new X-Wing key gives the post-quantum
+  secrecy; the static X25519 term keeps the authentication exactly as before. Pairing slots, commit and check
+  digits now cover the X-Wing key (`OSP2` slots, commit v3, digits v3, `OSW2` wrap; `OSK2` rotation wraps).
+  Items were already AES-256-GCM: unchanged. The server is unchanged (no reinstall needed).
+- **Shared module:** `osyr/sync/xwing.py` (ML-KEM-768 through libcrypto by ctypes, X-Wing), taken from the private
+  calls' `osyr/call/callcrypto.py` (branch `calls`). That branch should drop its own ML-KEM and X-Wing section and
+  `from osyr.sync.xwing import XWING_PK, XWING_CT, mlkem_keygen, mlkem_encaps, mlkem_decaps, xwing_keygen,
+  xwing_encaps, xwing_decaps` (same names, same bytes; `xwing_encaps` there always passes the 64-byte eseed;
+  bad input is `BadInput`, both `BadData` and `ValueError`, so its `except ValueError` still works).
+- **Update of devices:** a v1 `keys.json` gets its X-Wing key at first load (saved at once; the X25519 identity,
+  token and keys stay); the next cycle publishes it (`kem`) in the `devices` item. Rotations to a device that has
+  not published one go v1, said plainly on both sides. v1 and v2 devices do not pair (`SYNC_PAIR_OLD`).
+- **Android:** CPython's `libcrypto_python.so` in the app is OpenSSL 3.5.9 with ML-KEM: no fallback needed; the
+  app must copy `xwing.py` and the new `crypto/keys/engine/cli` (SYNC-PROTOCOL.md, 4c).
+- **Tests:** `tests/sync_pq_cases.py` (new, 126: the draft's X-Wing vectors and NIST ML-KEM-768 vectors in
+  `tests/xwing_vectors.json`; the same bytes as the calls' module when `../osyr-calls` is there; pairing and
+  rotation v2 opened, every region tampered, swapped X-Wing key, forged wraps, downgrade to v1 refused in pairing,
+  v1 rotation taken with "pq": False; keys.json v1 -> v2), `tests/sync_e2e_cases.py` (+13: devices updated from v1
+  publish their key, a rotation goes v2 to the updated one and v1 to the old one, nothing lost, no ML-KEM warned),
+  and the earlier sync suites unchanged and passing.

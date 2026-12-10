@@ -104,7 +104,8 @@ def logs_cases():
     # A name built in code ('.log' on its own) cannot be seen above: it needs a look by a person
     known = {"usr/lib/osyr/osyr/files.py",   # the list of text file extensions
              "usr/lib/falken/apps/weather/weather_net.py",   # Weather and Maps: log + ".log" (weather, maps: both in NEVER_SENT_LOGS)
-             "usr/lib/osyr/osyr/appsdiag.py"}   # places_steps / news_steps: the log name given by the caller
+             "usr/lib/osyr/osyr/appsdiag.py",   # places_steps / news_steps: the log name given by the caller
+             "usr/lib/osyr/osyr/schedule.py"}   # ~/.local/share/osyr/schedule/<name>.log: a run's own output, outside the state folder osyr-diag reads; never sent
     for base, _, files in os.walk(OVERLAY):
         for f in files:
             path = os.path.join(base, f)

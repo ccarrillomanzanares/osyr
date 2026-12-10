@@ -873,6 +873,18 @@ def reminders_today():
         check(f"reminder-due-today-{ok}", verify.state(run, "reminder medic due in 2m") is ok)
 
 
+def schedules():
+    """`osyr schedule` families (10 Dec 2026): schedule-list-* and schedule-remove-* in the seven languages, twelve
+    wordings each, held out (fr, ca, de, it, pt measure only); schedule-no-editor-* are the cron one-liner's."""
+    fams = [f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("schedule-")]
+    want = sorted(f"schedule-{k}-{lang}" for k in ("no-editor", "list", "remove")
+                  for lang in ("es", "en", "fr", "ca", "de", "it", "pt"))
+    check("schedule-wordings-families", sorted(f["id"] for f in fams) == want, sorted(f["id"] for f in fams))
+    check("schedule-wordings-sizes", all(len(f["turns"][-1][f["langs"][0]]) == 12 and f["split"] == "heldout"
+                                         and bool(f.get("measure_only")) == (f["langs"][0] not in ("es", "en")) for f in fams),
+          [(f["id"], len(f["turns"][-1][f["langs"][0]])) for f in fams])
+
+
 def routines():
     """The routines of 10 Dec 2026 (bench/wordings/routine-*, osyr routine): es and en families of twelve wordings,
     the main requests also in fr, ca, de, it and pt (twelve each, measure only), all held out; and the check of a routine's
@@ -2865,6 +2877,7 @@ def main():
         agenda(tmp)
         reminders_today()
         routines()
+        schedules()
         music(tmp)
         videos(tmp)
         photos(tmp)

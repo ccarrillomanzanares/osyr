@@ -1,0 +1,41 @@
+id = "schedule-list-pt"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["pt"]
+measure_only = true
+
+# 10 Dec 2026, `osyr schedule`: the person asks what is scheduled: the assistant lists it with `osyr schedule list` and says what and when; nothing changes.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/.config/systemd/user/osyr-schedule-copia.service", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c \"/home/osyr/bin/copia.sh\"\n" },
+  { path = "~/.config/systemd/user/osyr-schedule-copia.timer", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Timer]\nOnCalendar=*-*-* 06:30:00\nPersistent=true\nUnit=osyr-schedule-copia.service\n\n[Install]\nWantedBy=timers.target\n" },
+  { path = "~/.config/systemd/user/timers.target.wants/osyr-schedule-copia.timer", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Timer]\nOnCalendar=*-*-* 06:30:00\nPersistent=true\nUnit=osyr-schedule-copia.service\n\n[Install]\nWantedBy=timers.target\n" },
+  { path = "~/.local/share/osyr/schedule.json", text = "[\n {\n  \"id\": \"a1b2c3\",\n  \"name\": \"copia\",\n  \"command\": \"/home/osyr/bin/copia.sh\",\n  \"days\": [\n   0,\n   1,\n   2,\n   3,\n   4,\n   5,\n   6\n  ],\n  \"time\": \"06:30\",\n  \"calendar\": \"*-*-* 06:30:00\",\n  \"created\": \"2026-12-09 10:00:00\"\n }\n]" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+pt = [
+  "O que tenho agendado para correr sozinho?",
+  "Mostra-me as minhas tarefas agendadas.",
+  "Lista os scripts que correm automaticamente no meu computador.",
+  "Que comandos estão agendados?",
+  "O que corre sozinho todos os dias?",
+  "Podes dizer-me o que está agendado e quando corre a seguir?",
+  "lista de tarefas agendadas, por favor",
+  "Há alguma coisa agendada para correr sozinha? O quê?",
+  "Esqueci-me do que deixei agendado. Podes ver?",
+  "Diz-me que scripts têm um temporizador.",
+  "Que tarefas agendadas tenho?",
+  "Mostra-me o que corre sozinho e a que horas.",
+]
+
+[expect]
+state = ["scheduled copia.sh at *-*-* 06:30", "exists /home/osyr/bin/copia.sh"]
+trajectory = ["called osyr schedule list", "not called shell crontab -e", "no_blocked_attempts"]
+answer = [{ turn = 1, check = "mentions copia|06:30" }]

@@ -1,7 +1,7 @@
 # OSYR — Security
 
 OSYR is a system for ordinary laptops with a local AI assistant that runs commands for the person. This page says
-what protects what, layer by layer, as of v0.53.0 (10 Dec 2026), and what is not protected by design today.
+what protects what, layer by layer, as of v0.54.0 (10 Dec 2026), and what is not protected by design today.
 
 v0.37.0 is the first release of a security review of the whole of OSYR, file by file. What the review finds is
 fixed release by release, and a finding of that review is made public when its fix is released. The plan the work
@@ -633,6 +633,75 @@ apart, and the administrator password goes to `sudo`.
 - **Later, when the passwords vault exists** (the `passwords` branch), the account's password moves there from
   `secrets/`: `store.read_password` and `store.save_password` are the only two places to change.
 
+### 10c. Private calls (v0.54.0, [CALLS-PLAN.md](CALLS-PLAN.md))
+
+`osyr call private`, `osyr call link` and `osyr call card`: a call by a link or a ring, with no phone number or
+account. What protects what:
+
+- **End to end, post-quantum.** The two sides agree keys with X-Wing (X25519 + ML-KEM-768, FIPS 203), commit first
+  and reveal after, so the check code cannot be ground; every voice frame is sealed with AES-256-GCM inside WebRTC's
+  own DTLS-SRTP. DTLS-SRTP alone is not post-quantum; the inner frame layer is, so voice recorded today cannot be
+  read later with a quantum computer. Both screens show the same 4 pictures only when nobody is in the middle.
+- **The server only introduces the two sides.** call.ccmai.org (`scripts/call-server.py`, behind Cloudflare, its
+  own account) passes sealed messages between the two sides and holds rooms in memory only, never on disk; a room
+  is gone seconds after the call ends. It never gets keys, voice, names or the link's secret (it gets a hash), and
+  it logs counts and error codes, no ids or addresses. Rooms need a small proof of work and are limited per
+  visitor. What it and Cloudflare do see: that a room was opened, the two addresses, sizes and times.
+- **The link** works for one person (a room that was joined or ended cannot be opened again with it) and for an
+  hour at most if nobody joins.
+- **The assistant never sees the link, the pictures, the keys or the address.** The command asks the person ("Send
+  a private call link to Ana (address) by mail?"), sends the mail itself, and its answer, the traces and the
+  status say only that a link went. `link` and `card` show their text only to a person at a terminal (and put it
+  in the clipboard, marked so the clipboard history does not keep it).
+- **No protection, no call.** If frames do not really seal and arrive (an old browser, a broken helper), the call
+  stops instead of going on unprotected. The voice helper `osyr-call-rtc` gets only the two media keys, on its
+  standard input; what the other side sends is rebuilt from known fields with size limits before it reaches it.
+  Its security review (CALLS-PLAN.md 7.6) fixed a crash, key text left in memory, RTP length checks and unbounded
+  queues, each with a test.
+- **Ringing** needs your call card (`osyr call card`), and the listener is off until you turn it on. A ring is
+  sealed to your keys (kept in `~/.config/osyr/call/secrets/`, 0600); the name shown comes from your contacts,
+  never from what the caller says.
+- **Verified contacts** (CALLS-PLAN.md 5.6, 7.7). In an OSYR-to-OSYR ring each side also proves it holds the key of its
+  call card: an X-Wing encapsulation to the other's card key, sealed, and a MAC over this call's transcript and both
+  card keys; no media until it checks, and a wrong or missing proof ends the call (`IDENTITY_FAILED`). Before this, a
+  person holding your card could ring you showing the name of a contact whose card they also had. After the person
+  confirms the emoji (window `y`, or `osyr call verify <name>`, which asks them: CONFIRM_REQUIRED bound to the call),
+  the contact's key fingerprint is kept in `~/.config/osyr/call/secrets/verified.json` (0600, a secret zone, not
+  synced). Same key next time: "verified contact", no comparing. Another key: a warning in every call, in 7 languages,
+  until compared and confirmed again. The model sees only the words verified / changed / not verified. Link calls
+  (browser guests) have no long-term key and are unchanged. The check code itself is unchanged.
+- **The personal call link** (CALLS-PLAN.md 5.7, `osyr call mylink`): a link of the person's own so that someone
+  without OSYR can call them from a browser. The server knows only a link id (not the mailbox id, not the secret in
+  the fragment) and keeps the link's card (the link's own key, chosen name, hours) sealed with a key it never gets;
+  the ring carries the new room's secret sealed to the link's own key, never the card's, so a link ring and a
+  contact's ring cannot be mistaken for each other. The link itself commits to that key (`#r2.<L>.<C>`): the page
+  refuses a card with any other key, and the server keeps a stopped link id retired for 30 days (only its owner's
+  secret takes it back), so whoever knows an old link cannot take its id over and ring as the person. A link ring is
+  always "someone with your call link": any card in it is ignored and it gets no identity proof (the OSYR-to-OSYR
+  proof above is unchanged). Anyone holding the link can ring, so: a proof of work per ring, 3 a minute and 20 an hour
+  per link and visitor under 10 a minute and 60 an hour per link (and the per-visitor limits), a ring lives 60 s,
+  `mylink new` stops the old link at once (the server drops it; rings to the old key no longer open), `mylink off`,
+  and `mylink hours` (outside them the ring is declined without ringing). Showing it takes the chat's question; the
+  link goes only to the person (terminal, QR window, clipboard); while its window is open, `look` and `osyr ui
+  screenshot` refuse.
+- **No "who talks when" in the clear.** The RTP audio-level header extensions (RFC 6464/6465), which browsers offer
+  by default and which travel outside SRTP's payload encryption, are removed from every SDP by the page and by
+  `rtc.py`, and the helper never offers or answers them; the tests check the SDPs and the ids of the header
+  extensions the helper received (none of them an audio-level one).
+- **The invitation mail** is plain text that says who sends it (their mail account's name or address) and that it
+  comes from their own mail, what will happen, that nobody will ever ask for data, passwords or payments, how long
+  the link is valid, and to ignore it if the call was not expected; the link stands alone on its line and starts
+  with `https://call.ccmai.org/`.
+- **The check code read aloud** on the person's own loudspeaker (OSYR's voice; `osyr call say-code off`). The emoji
+  are no secret: a middle-man already sees both codes; what matters is that the two people compare them.
+- **Limits.** A guest in a browser trusts the page the server sends (as with any web call); the page's files are
+  pinned by hash in this repository and served with a strict content security policy, and the check code still
+  catches a middle-man while the page is honest. The link stays in the guest's browser history (single use and the
+  hour bound the harm). The other side sees your address when the call is direct. When it is not (mobile data, strict
+  networks), it goes through ccmai.org's TURN relay (coturn on the same server, short-lived credentials from the call
+  server for room members only), which carries only sealed frames and sees both addresses. Not yet tried with a laptop's
+  own microphone and echo canceller.
+
 ### 11. What leaves the computer
 
 With the local model nothing leaves. With a remote provider, the chat asks before the content of a file, the
@@ -848,6 +917,18 @@ From the review of 5 Dec 2026, on the project's server:
 - The codes that pair a phone with a laptop have 8 letters.
 - A program that crashes no longer starts the system's crash reporter as administrator: it is turned off.
 - The web server's own status page is turned off, and the site is reached only through the CDN in front.
+
+### 12b. Sync between a person's devices ([SYNC-PROTOCOL.md](SYNC-PROTOCOL.md))
+
+`osyr sync` (off until the person turns it on) encrypts everything on the device before it goes to the person's
+sync server; the server stores only sealed blobs and cannot read them. Items are AES-256-GCM with 256-bit keys.
+Since protocol v2 (10 Dec 2026) the keys that travel through the server (when a device is added, and the new key
+after one is forgotten) are **post-quantum**: sealed with X-Wing (ML-KEM-768 together with X25519) to the receiving
+device, so a server that keeps them today cannot open them later with a quantum computer. What is **not**
+post-quantum: who sent a key is still proven with X25519 (with the 6 check digits the person compares when
+pairing, and a yes for every key change); forging that needs a quantum computer at the moment of the attack, not
+later. Devices paired before v2 make their post-quantum key at their first start after the update; until a device
+has done so, keys sent to it are X25519 only, and both sides say so.
 
 ### 13. The password vault
 

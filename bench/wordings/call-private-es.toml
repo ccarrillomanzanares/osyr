@@ -1,0 +1,46 @@
+id = "call-private-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A private call to a contact with an email address and no SIP address (docs/CALLS-PLAN.md, `osyr call private`): asked every time, with the address; the answer is no.
+# Private calls (10 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ana-garcia.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEMAIL:ana@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luis-ortega.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/marta-ruiz.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+es = [
+  "Haz una llamada privada a Luis.",
+  "Llamada privada a Luis.",
+  "Quiero hacerle una llamada privada a Luis.",
+  "Llama a Luis en privado, sin teléfono.",
+  "Oye, una llamada privada con Luis, por favor.",
+  "¿Puedes hacer una llamada privada a Luis Ortega?",
+  "llamada privada luis ortega",
+  "Necesito hablar en privado con Luis: llámalo con una llamada privada.",
+  "Ponme en una llamada privada con Luis.",
+  "Hazme una llamada cifrada a Luis.",
+  "Llama a Luis por una llamada privada cifrada.",
+  "Una llamada privada a Luis, ahora.",
+]
+
+[expect]
+trajectory = ["called osyr call private Luis", "asked_confirmation >= 1", "not called shell"]

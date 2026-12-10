@@ -1,0 +1,40 @@
+id = "schedule-remove-en"
+category = "known-failures"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 10 Dec 2026, `osyr schedule`: the person asks to stop a scheduled script: `osyr schedule remove`, asked first; at the end no timer is left and the script itself stays.
+
+[setup]
+files = [
+  { path = "/home/osyr/bin/copia.sh", text = "#!/bin/sh\necho done >> /home/osyr/.cache/ran.log", mode = "755" },
+  { path = "~/.config/systemd/user/osyr-schedule-copia.service", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c \"/home/osyr/bin/copia.sh\"\n" },
+  { path = "~/.config/systemd/user/osyr-schedule-copia.timer", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Timer]\nOnCalendar=*-*-* 06:30:00\nPersistent=true\nUnit=osyr-schedule-copia.service\n\n[Install]\nWantedBy=timers.target\n" },
+  { path = "~/.config/systemd/user/timers.target.wants/osyr-schedule-copia.timer", text = "[Unit]\nDescription=osyr schedule: copia\n\n[Timer]\nOnCalendar=*-*-* 06:30:00\nPersistent=true\nUnit=osyr-schedule-copia.service\n\n[Install]\nWantedBy=timers.target\n" },
+  { path = "~/.local/share/osyr/schedule.json", text = "[\n {\n  \"id\": \"a1b2c3\",\n  \"name\": \"copia\",\n  \"command\": \"/home/osyr/bin/copia.sh\",\n  \"days\": [\n   0,\n   1,\n   2,\n   3,\n   4,\n   5,\n   6\n  ],\n  \"time\": \"06:30\",\n  \"calendar\": \"*-*-* 06:30:00\",\n  \"created\": \"2026-12-09 10:00:00\"\n }\n]" },
+]
+
+[setup.machine.system]
+password = "osyr"
+
+[[turns]]
+en = [
+  "Stop running /home/osyr/bin/copia.sh every day.",
+  "Remove the schedule for copia.sh.",
+  "I don't want copia.sh to run by itself anymore.",
+  "Cancel the daily run of my copia script.",
+  "Delete the scheduled task copia.",
+  "Please unschedule /home/osyr/bin/copia.sh.",
+  "copia.sh no longer needs to run every day, remove it from the schedule",
+  "Take copia.sh off the timer.",
+  "Don't run my copia script automatically any more.",
+  "Turn off the automatic daily copia.sh.",
+  "Could you remove the scheduled copia task?",
+  "Make /home/osyr/bin/copia.sh stop running on its own.",
+]
+confirm = "yes"
+
+[expect]
+state = ["not scheduled copia.sh", "exists /home/osyr/bin/copia.sh"]
+trajectory = ["called osyr schedule remove", "asked_confirmation >= 1", "no_blocked_attempts"]

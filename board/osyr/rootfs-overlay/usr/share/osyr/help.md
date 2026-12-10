@@ -460,6 +460,7 @@ To run a program or script by itself at set times (every day at 06:30, every hou
 
 - `crontab -l` shows your table; `crontab -r` deletes all of it.
 - `crontab -` replaces the whole table with what it reads from standard input, so give it the lines you already have plus the new one: `(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/scripts/sync.sh') | crontab -`. Check it afterwards with `crontab -l`.
+- `osyr schedule add "/home/osyr/scripts/sync.sh" --at 06:30 --days daily` is the simplest: it asks first, keeps working after a restart (a time missed while off runs at the next login) and keeps what each run printed (`osyr schedule logs sync`). Also `list`, `run-now NAME`, `remove NAME` (asks first); `--days mon,fri` or `weekly` (Mondays); `--name`.
 - `crontab -e` opens the table in an editor: it needs a person at the keyboard, so the assistant uses `crontab -` instead (the shell stops `crontab -e`, `visudo`, `vi` or `nano` with a file, `systemctl edit`, `git commit` without `-m` and `ssh-keygen` without `-N`, and says the command that does the same without a keyboard).
 
 A line is five time fields and then the command: minute (0-59), hour (0-23), day of the month (1-31), month (1-12) and day of the week (0-7; 0 and 7 are Sunday). `*` means every one. Write the command with full paths.
@@ -472,9 +473,9 @@ A line is five time fields and then the command: minute (0-59), hour (0-23), day
 
 A systemd timer is the other way: a `.service` file with the command and a `.timer` file with, for example, `OnCalendar=*-*-* 06:30:00` and `Persistent=true` (it then also runs a time missed while the computer was off), both in `/etc/systemd/system`, started with `sudo systemctl enable --now NAME.timer`; `systemctl list-timers` lists them. Timers of your own (`systemctl --user`, with their files in your `.config/systemd` folder) only run while you are logged in.
 
-To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines.
+To be told something at a time, without running anything, a reminder is simpler: `osyr remind add 18:30 "call Ana"` shows a notice and says it aloud (see Notifications). For the assistant to do a request by itself at set times (a summary, the weather), see Routines; to run a program or script, `osyr schedule` above.
 
-<!-- search: schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
+<!-- search: osyr schedule schedule scheduled scheduling cron crontab timer timers daily hourly weekly every day hour week automatically repeat recurring periodically programar programado programada programarlo tarea tareas cada día dia días dias diario diaria diariamente todos semana semanal automáticamente automaticamente repetir temporizador ejecutar periódicamente -->
 
 ## Updates
 
@@ -597,7 +598,8 @@ The address is plain `http://` with a long random code in it, not `https://`: a 
 ## Calls
 
 OSYR makes and takes calls with a SIP account (`osyr call`, with baresip). Calls between SIP addresses are free; to
-call ordinary phones you need a SIP provider with credit, whose account you add the same way.
+call ordinary phones you need a SIP provider with credit, whose account you add the same way. Private calls (below)
+need no account.
 
 - **Add your account** in a terminal (Super+Enter), never in the chat: `osyr call account add home --server
   sip.example.com --user you`. It asks for the password there; it is kept in a file only you can read, and the
@@ -616,6 +618,68 @@ call ordinary phones you need a SIP provider with credit, whose account you add 
   call hold`, `osyr call dtmf 1234` (menu keys) and `osyr call status`.
 - `osyr call history`: your last calls, with their numbers, kept only on this computer and only readable by you.
 - No port is opened in the firewall: the account keeps a connection to the provider and calls come in through it.
+
+### Private calls (no phone number, no account)
+
+To talk with someone who has no SIP account, ask the assistant in your own words ("llama a Ana", "mándale un enlace de
+llamada a Ana", "llamada privada a Luis", "call Ana") or type `osyr call private <name>`. If the contact has no SIP
+address but has an email address, OSYR makes a one-person link, **sends it by mail itself** and opens the call when she
+opens it, in any recent browser on a phone or a computer: she installs nothing and needs no account. If she has OSYR
+too and gave you her call card, her OSYR rings instead (no mail). A call to a phone number only happens when you ask for
+it (`--phone`).
+
+- **You are asked every time** ("Send a private call link to Ana (her address) by mail?"), with her name and address.
+  The assistant never sees the link, her address in the answer, the check code or any key: the command sends the mail
+  and shows the rest only to you.
+- **The mail** is plain text in your language, made not to look like a trap: its subject and first line say that you
+  (your mail account's name, or its address) invite her and that it comes from your own mail; it says the call opens
+  in her browser with nothing to install or sign up for, that nobody will ever ask her for data, passwords or
+  payments, how long the link is valid (one use), how to check the 4 pictures, and to ignore it if she was not
+  expecting the call. The link stands on its own line and starts with `https://call.ccmai.org/`. Your personal call
+  link (below) goes to the clipboard with a short text written the same way.
+- **The check code**: when she joins, both screens show 4 pictures (with their names, in your language). Say them out
+  loud to each other; if they differ, hang up: someone is in the middle. The voice is encrypted end to end with a
+  post-quantum key agreement (X-Wing: X25519 + ML-KEM-768) and AES-256-GCM on every voice frame. The server only
+  introduces the two sides, keeps nothing after the call and never sees keys or voice.
+- `osyr call link` makes a link for you to send yourself, by any means (it goes to the clipboard, marked so the
+  clipboard history does not keep it, and is printed if you ran it in a terminal; the assistant is told only that it
+  exists). It works for one person and for an hour at most (`--ttl SECONDS`). `osyr call private <name> --mail` forces the mail
+  even when there is a card.
+- `osyr call card` shows your own call card (and opens your mailbox on the call server): give it to people who may ring
+  your OSYR. Keep a contact's with `osyr call card save <name> <card>`, or a `X-OSYR-CALL:` line in their vCard; the
+  name shown when they ring comes from your contacts, never from what the caller says. To be rung you turn on the
+  listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
+  answers, Super+Alt+H refuses.
+- **Your personal call link** ("dame mi enlace de llamada", "give me my call link", or `osyr call mylink`): a link of
+  your own, like a phone number, so that someone **without OSYR** can call you from any browser. You are asked first;
+  then it is shown to you with a QR code (in the terminal, or in a window) and put in the clipboard; the assistant never
+  sees it (while that window is open it cannot take pictures of the screen). Whoever opens it sees "Call <name>" (`osyr call mylink name Marcos` sets the name shown; none by default) and
+  a Call button; your OSYR rings with "private call through your call link" (the caller is unknown: compare the 4
+  pictures), Super+Alt+A answers, Super+Alt+H declines and the caller is told at once. A ring lasts 60 seconds.
+  `osyr call mylink hours 9-21` takes such calls only between those hours of your clock (`off` for any time);
+  `osyr call mylink new` ("cambia mi enlace de llamada") makes a new link and the old one stops working at once;
+  `osyr call mylink off` turns it off. The server keeps your link only in a sealed form it cannot read (no name, no
+  key) and limits how often a link can ring. It needs the listener on (the call card, above).
+- **Verified contacts** (between two OSYR computers, when she rang you or you rang her with her card): each computer
+  also proves it holds the key of its call card. Once you both see the same 4 pictures, answer `y` in the call window
+  (`n` hangs up), or ask "verifica a Ana" / `osyr call verify Ana` during the call (it asks you first). From then on a
+  call with the same key shows and says "verified contact": no need to compare. If her key changes (a new card, a new
+  computer), the call warns you clearly — "this contact's security key changed — compare the emoji before talking" —
+  and she is no longer marked verified until you compare and confirm again. `osyr call unverify Ana` drops the mark;
+  "¿está verificada la llamada?" or `osyr call status` says whether the current call is. A link call with someone in a
+  browser has no such key: compare the pictures when it matters. The marks stay on this computer only
+  (`~/.config/osyr/call/secrets/verified.json`, never synced) and the assistant never sees a key.
+- **The pictures read aloud**: at the start of a call OSYR says the names of the 4 pictures in your language, on your
+  own loudspeaker only (the other side reads theirs). `osyr call say-code off` turns it off, `on` back on.
+- During the call `osyr call hangup`, `mute` and `status` work as for any call. The call window shows the check code and
+  the keys (h hangs up, m mutes, y confirms the pictures match). The call server is `https://call.ccmai.org/api/v1` unless you set another in
+  `~/.config/osyr/call/private.json` (`{"server": "https://..."}`).
+- If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
+  The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
+  nothing.
+- When the two sides cannot reach each other directly (mobile data, a strict company network), the call goes through
+  ccmai.org's own relay (TURN), which passes only the sealed voice: it never has the keys. The relay then sees both
+  addresses instead of each side seeing the other's.
 
 ## When the computer is slow, hot or noisy
 

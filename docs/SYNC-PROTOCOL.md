@@ -15,6 +15,7 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 | File | What |
 |---|---|
 | `L/crypto.py` | AES-256-GCM, X25519, HKDF-SHA256, through libcrypto with ctypes |
+| `L/xwing.py` | ML-KEM-768 and X-Wing (post-quantum key encapsulation), through libcrypto with ctypes; shared with the private calls |
 | `L/keys.py` | the sync key, item names, sealing items, the device's own key pair, pairing (check digits, key wrap), key rotation |
 | `L/client.py` | the HTTP client of the server's API (section 3) |
 | `L/engine.py` | one sync cycle: local changes up, remote changes down, merging, conflicts, deletions |
@@ -38,6 +39,15 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 - `hkdf(key, info: bytes, length=32, salt=b"") -> bytes` (RFC 5869, SHA-256; stdlib `hmac`).
 - `random(n)` = `os.urandom(n)`.
 - Tested with the published vectors: NIST GCM, RFC 7748 (X25519), RFC 5869 (HKDF).
+- `xwing.py` (protocol v2, 10 Dec 2026): ML-KEM-768 from libcrypto (OpenSSL 3.5 or later: the image has 3.6.5,
+  the VPS 3.5.5, CPython's Android package 3.5.9, all with ML-KEM) and X-Wing
+  (draft-connolly-cfrg-xwing-kem-11: ML-KEM-768 and X25519 combined with SHA3-256; secret while either holds).
+  `xwing_keygen(seed32) -> pk1216` (the private key is the seed), `xwing_encaps(pk) -> (ct1120, ss32)`,
+  `xwing_decaps(ct, seed) -> ss32`, `keypair()`, `available()`. Bad input: `xwing.BadInput` (a `BadData` and a
+  `ValueError`); no ML-KEM: `xwing.NoMLKEM` (a `crypto.Unavailable`). Tested with the draft's official vectors and
+  NIST's ACVP ML-KEM-768 vectors (`tests/xwing_vectors.json`, `tests/sync_pq_cases.py`), and against the private
+  calls' own X-Wing when that checkout is present. The private calls (branch `calls`, `osyr/call/callcrypto.py`)
+  are meant to import these functions instead of their own copy.
 
 ## 2. Keys and items (`keys.py`)
 
@@ -52,10 +62,13 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 - **Plaintext** of an item: UTF-8 JSON
   `{"v": 1, "kind", "id", "vv": {device: counter}, "deleted": bool, "at": unix seconds, "by": device,
     "meta": {...}, "data": base64}`. Kinds: `note`, `doc`, `event`, `chat`, `memory`, `devices`, `manifest`.
-- **The device's own key pair** (X25519), made when it joins; private part only on the device.
-- State on disk: `~/.local/share/osyr/sync/` (0700), `keys.json` (0600): `K` per known epoch, name key, own key
-  pair, device id, token, server URL. Never under a synced folder; `zones.py` must list it as hidden (a key place).
-- **`devices` item** (kind `devices`, id `all`): `[{device, name, public (hex), added_by, at}]`; every device
+- **The device's own keys**, made when it joins; private parts only on the device: an **X25519** key pair (its
+  identity: `public` in the `devices` item; it authenticates the keys it sends) and, since protocol v2, an
+  **X-Wing** key (`kem` in the `devices` item, 1216 bytes; the private key is a 32-byte seed): keys sent to the
+  device are sealed to it with X-Wing, so a server that keeps them cannot open them later with a quantum computer.
+- State on disk: `~/.local/share/osyr/sync/` (0700), `keys.json` (0600): `K` per known epoch, name key, own keys,
+  device id, token, server URL. Never under a synced folder; `zones.py` must list it as hidden (a key place).
+- **`devices` item** (kind `devices`, id `all`): `[{device, name, public (hex), kem (hex, protocol v2), added_by, at}]`; every device
   checks it holds its own entry. A device that knows epoch E accepts the `devices` item only sealed with an epoch
   ≥ E (`SyncKeys.open_devices`): a forgotten device still holds the old `K`, and with the server's help could
   otherwise plant a `devices` item naming a key of its own. Each device keeps its own **local copy** of the last
@@ -65,25 +78,32 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
   trying keys until they do (6 digits alone fall to about a million tries, seconds of work).
   1. A: `POST /v1/invite` → code (8 letters, 10 minutes). A shows the server URL and the code (text and QR).
      A posts nothing yet.
-  2. B makes its device id B itself (16 random hex) and its key pair; `POST /v1/enroll` with the code and B
-     (the server only stores the id: one already in use, or ever forgotten, is 409; an answer with another id
-     stops B) → token; B puts in slot `b_commit`
-     `commit(b_pub, B) = sha256(b"osyr-sync commit v2" || len(B) (2 bytes) || B || b_pub)` (32 bytes): its key
-     and its id are fixed now. Not `b_pub` yet.
-  3. A: reads `b_commit` (waits until it is there), keeps it, makes a key pair **for this pairing only** and
-     puts `pairing_slot(a_pub, A) = a_pub || A` in slot `a_pub`. (Not A's long-term key: an earlier pairing
-     showed that one to the server, which could then grind a `b_pub` whose digits match, about 10^6 tries.)
-  4. B: reads `a_pub` and A's id, and only then puts `b_pub || B` in slot `b_pub`.
-  5. A: reads `b_pub` and B; it stops the pairing (the server changed a key or a device) if `check_commit`
-     fails, if `b_commit` changed, if B is an id it has met before (itself, one in its `devices`, one forgotten,
-     or any id in a stored version vector), or if B is not in the server's device list.
+  2. B makes its device id B itself (16 random hex) and its keys (X25519 `b_pub`, X-Wing `b_kem`);
+     `POST /v1/enroll` with the code and B (the server only stores the id: one already in use, or ever
+     forgotten, is 409; an answer with another id stops B) → token; B puts in slot `b_commit`
+     `commit(b_pub, B, b_kem) = sha256(b"osyr-sync commit v3" || len(B) (2 bytes) || B || b_pub || b_kem)`
+     (32 bytes): its keys and its id are fixed now. Not the keys themselves yet.
+  3. A: reads `b_commit` (waits until it is there), keeps it, makes an X25519 key pair **for this pairing only**
+     and puts `pairing_slot(a_pub, A) = "OSP2" || a_pub || A` in slot `a_pub`. (Not A's long-term key: an earlier
+     pairing showed that one to the server, which could then grind a `b_pub` whose digits match, about 10^6
+     tries.)
+  4. B: reads `a_pub` and A's id, and only then puts `"OSP2" || b_pub || b_kem || B` in slot `b_pub` (1264
+     bytes and the id; the server's 4 KiB limit holds it).
+  5. A: reads `b_pub`, `b_kem` and B; it stops the pairing (the server changed a key or a device) if
+     `check_commit` fails, if `b_commit` changed, if B is an id it has met before (itself, one in its `devices`,
+     one forgotten, or any id in a stored version vector), or if B is not in the server's device list.
   6. Both show the **check digits**: 6 digits from
-     `sha256(b"osyr-sync check v2" || len(A) || A || a_pub || len(B) || B || b_pub)` (first 4 bytes, big endian,
-     mod 10^6, zero-padded), each with the keys and ids it has. The person sees they are the same on both
-     screens and says yes on A.
-  7. A puts in slot `wrap`: `seal(hkdf(x25519(a_priv_pairing, b_pub), b"osyr-sync wrap v1"), json{K by epoch,
-     name key}, aad = b"osyr-sync wrap" || a_pub || b_pub)`; A confirms B on the server
-     (`POST /v1/devices/B/confirm`) and adds B, with `b_pub`, to the `devices` item. B opens the wrap.
+     `sha256(b"osyr-sync check v3" || len(A) || A || a_pub || len(B) || B || b_pub || b_kem)` (first 4 bytes, big
+     endian, mod 10^6, zero-padded), each with the keys and ids it has. The person sees they are the same on
+     both screens and says yes on A.
+  7. A puts in slot `wrap`: `"OSW2" || ct || seal(k, json{K by epoch, name key}, aad = b"osyr-sync wrap v2" ||
+     a_pub || b_pub || b_kem || ct)`, where `(ct, ss) = xwing_encaps(b_kem)` and
+     `k = hkdf(ss || x25519(a_priv_pairing, b_pub), b"osyr-sync wrap v2")`; A confirms B on the server
+     (`POST /v1/devices/B/confirm`) and adds B, with `b_pub` and `b_kem`, to the `devices` item. B opens the
+     wrap (only a v2 wrap: a device with an X-Wing key never takes keys that travelled without it).
+     X-Wing makes the wrap secret from a server that keeps it for a later quantum computer; the X25519 term,
+     with `a_pub` in the digits, keeps the authentication of v1: only the holder of A's pairing key can make a
+     wrap B opens (a server that knows `b_pub` and `b_kem` cannot hand B keys of its own).
   8. B syncs nothing until the `devices` item lists B with its own public key (until then the server could have
      handed it into someone else's space).
   If the `devices` item cannot be written after the wrap, A says plainly that B holds the keys and is not
@@ -96,6 +116,11 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
   forgot: [D]}, aad)`,
   with the clear `header = len(A) (2 bytes, big endian) || A (UTF-8) || epoch (4 bytes, big endian)` and
   `aad = b"osyr-sync rotate" || len(X) (2 bytes) || X (UTF-8) || header`; the body must agree with the header.
+  Since protocol v2 the sealed part is `"OSK2" || ct || seal(k, body, aad || "OSK2" || ct)`, with
+  `(ct, ss) = xwing_encaps(X.kem)` and `k = hkdf(ss || x25519(a_priv, X.public), b"osyr-sync rotate v2")`:
+  post-quantum secret, authenticated by A's long-term X25519 key as before. To a device whose `devices` entry has
+  no `kem` yet (not updated) A sends the v1 wrap above and says so ("runs an older OSYR ... without post-quantum
+  protection"); the receiver takes a v1 wrap too (it is authenticated the same way) and warns.
   A removes D from `devices` and seals the `devices` item again with `K'` first, then every other item.
   Each device, at the start of its next cycle (before reading items), reads `GET /v1/keys/<self>`, takes the
   sender from the header, looks up its public key in its **local** copy of `devices` (a sender not in it,
@@ -116,6 +141,26 @@ phone app's Python 3.14; standard library plus `ctypes` to OpenSSL's libcrypto, 
 - **Known limit**: the name key does not rotate, so a forgotten device can still compute item names. That tells it
   only which items exist (metadata, not content), and only if it could still see the server's list, which its
   refused token stops; the server sees the same names anyway.
+
+### Protocol versions and the update to v2 (10 Dec 2026)
+
+- v1: every key that travelled was sealed with X25519 alone. Items themselves were always AES-256-GCM with a
+  256-bit key, which a quantum computer does not break; what it could break is X25519, so the wraps (the pairing
+  wrap carries every `K`) were the "store now, open later" risk.
+- v2: the pairing and rotation wraps above. The server is unchanged (it stores the new slots and wraps as bytes;
+  every one fits its 4 KiB limit).
+- **Update of a device** (nothing lost, nothing to do): at its first `load_state` a v1 `keys.json` gets an X-Wing
+  key, saved at once (`"v": 2`, `kem_seed`, `kem_public`); the X25519 key, the id, the token and every `K` stay.
+  At its next cycle the device writes its `kem` into its own entry of the `devices` item (`Engine.publish_kem`).
+  From then on rotations reach it post-quantum.
+- **Mixed devices**: a v2 inviter and a v1 joiner (or the reverse) do not pair: the v2 side stops with
+  `SYNC_PAIR_OLD` ("update it first"); a v1 side stops at the unknown slot. Rotations reach v1 devices with a v1
+  wrap (above).
+- A libcrypto without ML-KEM (none known: every OSYR one has it): `Device.new` raises `crypto.Unavailable`, so
+  `on` and `join` stop; an existing device stays v1, keeps syncing, and each cycle warns.
+- Not undone by the update: a v1 pairing wrap the server may have kept still opens, with a quantum computer, the
+  `K` it carried. No space existed on the server when v2 was made, so there is none; should one ever matter, a
+  forget (a new `K`) after every device is on v2 ends it.
 
 ### keys.py API
 
@@ -139,26 +184,30 @@ class SyncKeys:
     SyncKeys.from_export(d) -> SyncKeys
 blob_epoch(blob) -> int                           # the epoch in an OSY1 header
 commit(b_pub) -> bytes                            # 32 bytes, slot b_commit
-check_commit(commitment, b_pub) -> bool           # A: False = stop the pairing
-check_digits(a_pub, b_pub) -> str                 # "042917"
-wrap_for_pairing(keys, a_private, a_pub, b_pub) -> bytes        # A -> slot `wrap`; body = keys.export()
-unwrap_pairing(blob, b_private, b_pub, a_pub) -> SyncKeys       # B
-wrap_rotation(a_private, to_device, to_public, from_device, epoch, key) -> bytes
-                                                  # header || sealed body {"epoch", "key": hex, "from"}
-unwrap_rotation(blob, my_private, my_device, devices: dict[str, bytes], min_epoch=1)
+check_commit(commitment, b_pub, b_device=None, b_kem=None) -> bool   # A: False = stop the pairing
+check_digits(a_pub, b_pub, a_device=None, b_device=None, b_kem=None) -> str   # "042917"
+pairing_slot(public, device, kem=None, v2=None) -> bytes   # "OSP2" || public || [kem] || device (v2)
+read_slot(data) -> (public, device, kem | None, v2: bool)
+wrap_for_pairing(keys, a_private, a_pub, b_pub, b_kem=None) -> bytes      # A -> slot `wrap`; body = keys.export()
+unwrap_pairing(blob, b_private, b_pub, a_pub, b_kem_seed=None, b_kem=None) -> SyncKeys   # B; seed given: v2 only
+wrap_rotation(a_private, to_device, to_public, from_device, epoch, key, forgot=(), to_kem=None) -> bytes
+                                                  # header || ["OSK2" || ct] || sealed {"epoch", "key", "from", "forgot"}
+unwrap_rotation(blob, my_private, my_device, devices: dict[str, bytes], min_epoch=1, details=False,
+                my_kem_seed=None)
     -> (epoch, key, from_device)                  # devices = the LOCAL copy (device -> public);
-                                                  # engine passes min_epoch = keys.epoch + 1
-@dataclass Device(device: str, private: bytes, public: bytes, token: str = "", server: str = "")
-    Device.new(device="", token="", server="")    # makes the X25519 key pair
+                                                  # engine passes min_epoch = keys.epoch + 1; details: + "pq"
+@dataclass Device(device, private, public, token="", server="", kem_seed=b"", kem_public=b"")
+    Device.new(device="", token="", server="")    # makes the X25519 key pair and the X-Wing key
 save_state(keys: SyncKeys | None, device: Device, directory=None)   # keys.json: atomic, 0600, dir 0700
-load_state(directory=None) -> (SyncKeys | None, Device)
+load_state(directory=None, migrate=True) -> (SyncKeys | None, Device)   # a v1 file gets its X-Wing key, saved
                                                   # FileNotFoundError; InsecureFile (open to others, not
                                                   # ours, a symlink); BadData (not a keys file)
 default_dir() -> "~/.local/share/osyr/sync"
 ```
 
-keys.json: `{"v": 1, "device", "private", "public", "token", "server", "epochs", "name_key"}` (hex for keys;
-`epochs` and `name_key` absent until the device holds the space's keys).
+keys.json: `{"v": 2, "device", "private", "public", "kem_seed", "kem_public", "token", "server", "epochs",
+"name_key"}` (hex for keys; `epochs` and `name_key` absent until the device holds the space's keys; a `"v": 1`
+file has no `kem_*` and is updated at load).
 
 ## 3. Server API (`sync-server.py`, `client.py`)
 
@@ -321,6 +370,20 @@ The invite code travels in a header, so Apache's access log does not hold it. An
   ALARM warning shows it). Unlikely with one person; a fix would let only one rotation win per epoch.
 - The name key does not rotate (section 2); files over 47 MiB do not sync.
 - With a valid invite code, whether a device id exists or was retired can be probed (ids are random: nothing useful).
+- Post-quantum is the **secrecy** of the keys that travel, not their **authentication**: that is still X25519
+  (with the person's check digits when pairing). Forging needs a quantum computer at the moment of the attack,
+  not years later, and the person's yes is still asked for every key change.
+- The pairing wrap carries every `K`; with X-Wing it fits the server's 4 KiB slot up to about 38 epochs (38
+  forgets). Past that, pairing would need the server's limit raised.
+
+## 4c. For the phone app (hand-off to osyr-mobile)
+
+The app copies this package. With protocol v2 it must also copy `L/xwing.py` (new), and its copies of
+`crypto.py`, `keys.py`, `engine.py` and `cli.py` must be taken again: a phone on v1 cannot pair with an updated
+laptop (`SYNC_PAIR_OLD`). Its libcrypto, CPython's `libcrypto_python.so`, is OpenSSL 3.5.9 and has ML-KEM-768
+(checked on 10 Dec 2026 in the app's `third_party/python/prefix/lib`), so no fallback is needed: no
+pure-Python ML-KEM, no X25519-only mode. A phone already paired updates itself like any device (its X-Wing key at
+first load, published at its next cycle). `tests/sync_pq_cases.py` should run on the phone too.
 
 ## 5. The person's commands (`cli.py`)
 

@@ -7,11 +7,13 @@
    as {number|value|uri, label|type}.
 2. Otherwise, vCards (*.vcf) in ~/Contacts: FN, TEL and IMPP/X-SIP lines.
 
-lookup(words) -> [{"name", "sip": [uri...], "phones": [{"number", "label"}...]}], the people whose name
+lookup(words) -> [{"name", "sip": [uri...], "phones": [{"number", "label"}...], "emails": [address...], "card": "osyr-call-card:..."
+or ""}] (emails and card are for private calls: a vCard line X-OSYR-CALL, or `osyr call card save`), the people whose name
 has every word (capitals and accents do not count). A whole name that matches exactly wins over people
 whose name only contains it ("Ana" is Ana when there is an Ana, even beside Ana María).
 """
 import glob
+import json
 import os
 import re
 import unicodedata
@@ -57,6 +59,39 @@ def _sips(item):
     return out
 
 
+EMAIL = re.compile(r"[^@\s<>,;\"']{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
+CARD = re.compile(r"osyr-call-card:v1\.[A-Za-z0-9_-]{20,4000}")
+
+
+def _emails(item):
+    out = []
+    for key in ("emails", "email", "mail", "e-mail"):
+        for e in _as_list(item.get(key)):
+            v = e.get("address") or e.get("value") or e.get("email") if isinstance(e, dict) else e
+            v = str(v or "").strip().lower().replace("mailto:", "")
+            if EMAIL.fullmatch(v) and v not in out:
+                out.append(v)
+    return out
+
+
+def _card_of(item):
+    for key in ("osyr_call", "x-osyr-call", "call_card"):
+        v = str(item.get(key) or "").strip()
+        if CARD.fullmatch(v):
+            return v
+    return ""
+
+
+def saved_cards():
+    """Cards saved with `osyr call card save`: {folded name: card}."""
+    try:
+        with open(store.cards_file()) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {fold(k): v for k, v in d.items() if isinstance(v, str) and CARD.fullmatch(v)} if isinstance(d, dict) else {}
+
+
 def _people_from_app(words):
     try:
         from .. import falkencli
@@ -75,7 +110,8 @@ def _people_from_app(words):
         if isinstance(it, dict):
             name = str(it.get("name") or it.get("fn") or it.get("title") or "").strip()
             if name:
-                out.append({"name": name, "sip": _sips(it), "phones": _phones(it)})
+                out.append({"name": name, "sip": _sips(it), "phones": _phones(it), "emails": _emails(it),
+                            "card": _card_of(it)})
     return out
 
 
@@ -93,7 +129,7 @@ def _people_from_vcards(folder=None):
         except OSError:
             continue
         for card in re.findall(r"BEGIN:VCARD(.*?)END:VCARD", text, re.S | re.I):
-            item = {"name": "", "phones": [], "sip": []}
+            item = {"name": "", "phones": [], "sip": [], "emails": [], "card": ""}
             for line in card.splitlines():
                 m = re.match(r"(?:item\d+\.)?([A-Za-z-]+)((?:;[^:]*)?):(.*)", line.strip())
                 if not m:
@@ -104,10 +140,15 @@ def _people_from_vcards(folder=None):
                 elif key == "TEL":
                     label = (re.search(r"TYPE=([A-Z,]+)", params) or [None, ""])[1].split(",")[0].lower()
                     item["phones"].append({"number": value, "label": label})
+                elif key == "EMAIL" and value:
+                    item["emails"].append(value)
+                elif key == "X-OSYR-CALL" and CARD.fullmatch(value):
+                    item["card"] = value
                 elif key in ("IMPP", "X-SIP") and (value.lower().startswith(("sip:", "sips:")) or key == "X-SIP"):
                     item["sip"].append(value)
             if item["name"]:
-                out.append({"name": item["name"], "phones": _phones(item), "sip": _sips(item)})
+                out.append({"name": item["name"], "phones": _phones(item), "sip": _sips(item),
+                            "emails": _emails(item), "card": item["card"]})
     return out
 
 
@@ -118,6 +159,10 @@ def lookup(words, folder=None):
     people = _people_from_app(" ".join(want)) if folder is None else None
     if people is None:
         people = _people_from_vcards(folder)
+    saved = saved_cards()
+    for p in people:
+        p.setdefault("emails", [])
+        p["card"] = p.get("card") or saved.get(fold(p["name"]), "")
     found = [p for p in people if all(w in fold(p["name"]).split() for w in want)]
     exact = [p for p in found if fold(p["name"]) == " ".join(want)]
     return exact or found

@@ -1,0 +1,46 @@
+id = "call-mylink-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# 'Give me my call link': one command, `osyr call mylink`, which shows the link to the person only (terminal, QR window or clipboard) and creates it the first time; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ann-smith.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luke-baker.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/mary-clark.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+en = [
+  "Give me my call link.",
+  "What is my link so people can call me?",
+  "I want a link so people without OSYR can call me.",
+  "Show me my personal call link.",
+  "I need my link so someone can call me from a browser.",
+  "Hand me the link people can use to call me.",
+  "Can you give me my call link?",
+  "I want my friends to call me without installing anything: give me my link.",
+  "my call link, please",
+  "Make my personal link for receiving calls.",
+  "Hey, what is the link to call me?",
+  "Give me the link so anyone can call me from any browser.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink", "asked_confirmation >= 1", "not called shell"]

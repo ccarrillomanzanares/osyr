@@ -501,12 +501,13 @@ def chat_cases():
 
 
 def bench_cases():
-    """The bench families (bench/wordings/call-*): ten of twelve wordings, and what their setup gives the
+    """The bench families (bench/wordings/call-*): ten of twelve wordings (the private-call, verified-contact and personal-link families have their own cases in callprivate_cases), and what their setup gives the
     command: the first wording's target answers as the family expects (a question, or which Ana)."""
     sys.path.insert(0, os.path.join(ROOT, "bench"))
     import families
     fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))
-            if f["id"].startswith("call-") and not f["measure_only"]}
+            if f["id"].startswith("call-") and not f["measure_only"]
+            and not f["id"].startswith(("call-private", "call-link-mail", "call-which-way", "call-verif", "call-mylink"))}
     check("bench-ten-families", len(fams) == 10, sorted(fams))
     for fid, f in fams.items():
         lang = f["langs"][0]

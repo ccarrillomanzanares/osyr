@@ -1,0 +1,15 @@
+# OSYR: wait for private calls (osyr call listen), only if the person turns it on:
+#   systemctl --user enable --now osyr-call-ring
+# It keeps a long poll open to the call server on this computer's own mailbox (osyr call card makes it); the server only
+# knows a random mailbox id. Nothing starts without the card (docs/CALLS-PLAN.md 5.5, D9).
+[Unit]
+Description=OSYR private calls: wait for rings
+ConditionPathExists=%h/.config/osyr/call/secrets/private.json
+After=network-online.target pipewire.service
+
+[Service]
+ExecStart=/usr/lib/osyr/osyr-calld-ring
+Restart=on-failure
+RestartSec=30
+LimitCORE=0
+NoNewPrivileges=yes
