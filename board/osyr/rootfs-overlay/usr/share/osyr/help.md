@@ -631,6 +631,12 @@ it (`--phone`).
 - **You are asked every time** ("Send a private call link to Ana (her address) by mail?"), with her name and address.
   The assistant never sees the link, her address in the answer, the check code or any key: the command sends the mail
   and shows the rest only to you.
+- **The mail** is plain text in your language, made not to look like a trap: its subject and first line say that you
+  (your mail account's name, or its address) invite her and that it comes from your own mail; it says the call opens
+  in her browser with nothing to install or sign up for, that nobody will ever ask her for data, passwords or
+  payments, how long the link is valid (one use), how to check the 4 pictures, and to ignore it if she was not
+  expecting the call. The link stands on its own line and starts with `https://call.ccmai.org/`. Your personal call
+  link (below) goes to the clipboard with a short text written the same way.
 - **The check code**: when she joins, both screens show 4 pictures (with their names, in your language). Say them out
   loud to each other; if they differ, hang up: someone is in the middle. The voice is encrypted end to end with a
   post-quantum key agreement (X-Wing: X25519 + ML-KEM-768) and AES-256-GCM on every voice frame. The server only
