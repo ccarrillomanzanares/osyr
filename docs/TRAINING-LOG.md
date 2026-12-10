@@ -1234,3 +1234,15 @@ into pieces. Results on the VPS: `~/lambda-run/laptop-20261210/` (`summary.txt`)
 - No OSYR unit failed since boot. Other warnings: pipewire and wireplumber without RTKit and UPower, bluetoothd
   "Failed to set default system config", `tpm_crb` busy, `hp_bioscfg` error 0x3, the bench tunnel failing while
   the wifi was down.
+- **Fixed on branch `laptopfix-1210`** (not in an image yet): the wait for the remote provider at start, the
+  fallback that only restores, the warm-up skipped when too slow, `-b 512`, the saved state carried on an update,
+  the no-battery hint, `rtl8723befw_36.bin`, the bench's label folders. See MILESTONE-0, "What the owner's laptop
+  showed on 10 Dec 2026".
+- **Later the same day (13:52-13:57, v0.50, the 35B in the fixed form): "update the system".** The first answer took
+  about 4 min: after the switch from the local model, the 35B read the whole 4,870-token prompt cold (its warm-up,
+  222 s). Then it ran the shell with `osyr box update`, blocked (USE_OSYR_TOOL): the wrong command (the box's
+  programs, not OSYR), and through the wrong tool. Updating OSYR needs the administrator password: only the person
+  can, with `/update` in the chat (or `sudo osyr update apply`). No family covered it. A real failure, so families
+  (the rule): `bench/wordings/update-system-<lang>.toml`, es and en and measure-only fr, ca, de, it, pt; the shell's
+  block of `osyr ... update`, the result of `box update` and the root hints of `osyr update` now say `/update`
+  (hints only: the fixed prompt does not grow). Not measured with a model yet.

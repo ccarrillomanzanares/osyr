@@ -1,0 +1,9 @@
+#!/bin/sh
+# OSYR — after every resume, the time it happened (/proc/uptime's first field: seconds since boot, suspend
+# included) in /run/osyr/resumed. osyr-chat waits for a remote provider that cannot be reached while the network
+# may still be coming up (osyr/warmup.py: since_resume), and a reading speed measured right after a resume is not
+# believed (the A8 laptop read at half speed then, 10 Dec 2026). systemd-sleep runs it as root: $1 is pre or post.
+[ "$1" = post ] || exit 0
+mkdir -p /run/osyr || exit 0
+cut -d' ' -f1 /proc/uptime > /run/osyr/.resumed.$$ && mv -f /run/osyr/.resumed.$$ /run/osyr/resumed
+exit 0

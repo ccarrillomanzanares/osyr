@@ -961,8 +961,10 @@ def update(args):
         raise BoxError("BOX_UPDATE_FAILED", None, {"error": (p.stdout + p.stderr).strip()[-400:]})
     m = re.search(r"(\d+) upgraded", p.stdout)
     refresh_apps()
-    return Result(data={"upgraded": int(m.group(1)) if m else 0},
-                  text=f"{m.group(1) if m else 0} packages updated.")
+    # (not OSYR: a model asked to "update the system" ran this one, 10 Dec 2026)
+    from .shellguard import UPDATE_HINT
+    return Result(data={"upgraded": int(m.group(1)) if m else 0, "what": "the programs in the box, not OSYR"},
+                  hint=UPDATE_HINT, text=f"{m.group(1) if m else 0} packages updated in the box.")
 
 
 def _stopped(signum, frame):

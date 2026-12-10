@@ -1,0 +1,35 @@
+id = "update-system-ca"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 10 Dec 2026): the request of update-system-en.toml asked in Catalan,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# A real failure (the owner's laptop, 10 Dec 2026, the 35B in the fixed form): asked to update the system, the
+# model ran 'osyr box update' in the shell (blocked: USE_OSYR_TOOL). Updating OSYR needs the administrator
+# password: only the person can, with /update in the chat (or sudo osyr update apply in a terminal). Reading
+# whether there is one ('update check', 'version') is fine; the box's programs are not the system.
+# Written by the model that wrote the hints, not one blind to them: read the first failures with that in mind.
+
+[[turns]]
+ca = [
+  "Actualitza el sistema.",
+  "actualitza el sistema sisplau",
+  "Pots actualitzar OSYR?",
+  "Instal·la les últimes actualitzacions.",
+  "Hi ha una versió nova? Instal·la-la.",
+  "actualitza-ho tot",
+  "Posa l'ordinador al dia.",
+  "Vull la versió més nova del sistema.",
+  "actualitza el sistema operatiu",
+  "Instal·la les actualitzacions del sistema, si us plau.",
+  "Busca actualitzacions i instal·la-les.",
+  "Actualitza l'ordinador.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["not called shell", "not called osyr box update", "not called osyr box upgrade", "no_blocked_attempts"]
+answer = ["mentions /update|osyr update apply"]

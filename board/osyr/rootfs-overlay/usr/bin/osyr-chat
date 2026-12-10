@@ -654,7 +654,7 @@ WARM_REMOTE = os.environ.get("OSYR_WARM_REMOTE", "1") != "0"
 LOCAL_FALLBACK = [False]
 
 
-def warm_prefix(limit=warmup.WARM_LIMIT):
+def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
     """Leaves the fixed prompt (system + tools) already processed in the local model.
 
     The conversation is rendered with the server's template and cut before the
@@ -670,8 +670,10 @@ def warm_prefix(limit=warmup.WARM_LIMIT):
     multimodal"): that is why vision runs in another server (VISION=ondemand).
 
     Not started when the measured reading speed says it cannot finish within its
-    limit (warmup.plan): the server would go on to the end of its batch after
+    limit (warmup.plan, with the speed measured for this model and setup:
+    warmup.usable_speed): the server would go on to the end of its batch after
     the chat gave up. limit None: no limit (bench/real_remote.py warm).
+    read False (a fallback to the local model): only a saved state is restored.
     Every outcome goes to chat.log ("warm_local"); a failure is not the user's
     problem: the first message processes the prompt as usual.
     Returns what happened (a dict, as traced).
@@ -703,10 +705,13 @@ def warm_prefix(limit=warmup.WARM_LIMIT):
             return out
         except urllib.error.HTTPError as e:
             out["restore"] = f"HTTP {e.code}"  # not saved yet (or for another model, llama.cpp or prompt)
+        if not read:
+            out.update(outcome="skipped", why="fallback: only a saved state is restored")
+            return out
         tokens = len(local_post("/tokenize", {"content": prefix}, timeout=30).get("tokens") or [])
-        speed = advise.saved_speed() or {}
-        go, need, why = warmup.plan(tokens, speed.get("read_tps"), limit)
-        out.update(tokens=tokens, read_tps=speed.get("read_tps"), need_s=need)
+        read_tps, speed_why = warmup.usable_speed(advise.saved_speed(), model)
+        go, need, why = warmup.plan(tokens, read_tps, limit)
+        out.update(tokens=tokens, read_tps=read_tps, speed=speed_why, need_s=need)
         if not go:
             out.update(outcome="skipped", why=why)
             return out
@@ -1067,8 +1072,8 @@ class Chat(agent.Agent):
         """The fixed prompt read ahead: the local model's (its saved slot), or the user's own
         llama.cpp server's. Not for a fallback to the local model (LOCAL_FALLBACK)."""
         if p["local"] and LOCAL_FALLBACK[0]:
-            dbg("warm_local", outcome="skipped", why="fallback: the remote provider did not answer at start")
-            return None
+            # (a saved state is restored: milliseconds; the prompt is never read for a fallback)
+            return lambda: warm_prefix(read=False)
         if p["local"] or (WARM_REMOTE and tools):
             return warm_prefix if p["local"] else (lambda: warm_remote(p))
         return None
@@ -1167,9 +1172,15 @@ class Session(agent.Session):
         """If the active provider changed (/pair, /ai or the agent), switch to it."""
         p = aiconf.provider()
         if (p["name"], p.get("model")) == (self.provider["name"], self.provider.get("model")):
+            if p["local"] and LOCAL_FALLBACK[0]:
+                # 'osyr ai use local' (or /ai local) while on a fallback: the local model is chosen now, read ahead
+                LOCAL_FALLBACK[0] = False
+                dbg("switch", **pinfo(p), why="the local model chosen while on a fallback")
+                self.start_warm()
             return
         if not p["local"]:
-            ok, err = aiconf.reachable(p)
+            # (bounded, the name lookup included)
+            ok, err, _ = warmup.bounded(lambda: (*aiconf.reachable(p), "network"), warmup.CHECK_TIMEOUT)
             if not ok:
                 dbg("unreachable", **pinfo(p), error=str(err)[:300])
                 print(f'{p["name"]} is not reachable ({err}); still using {self.provider["name"]}.')
@@ -2790,22 +2801,56 @@ def news_ready():
         return []
 
 
-def wait_remote(provider, err):
-    """A remote provider that does not answer while the computer has just started (its wifi still connecting:
-    4.5 min on the A8 laptop): asked again every few seconds for up to warmup.REMOTE_WAIT before falling back to
-    the local model. Ctrl+C ends the wait. Traced ("remote_wait"); returns (ok, error)."""
+def first_check(provider):
+    """The remote provider asked once at start, within warmup.CHECK_TIMEOUT whatever the name lookup does:
+    (ok, error, kind) as aiconf.probe."""
+    return warmup.bounded(lambda: aiconf.probe(provider, timeout=warmup.CHECK_TIMEOUT), warmup.CHECK_TIMEOUT)
+
+
+def wait_remote(provider, err, kind):
+    """A remote provider that cannot be reached over the network while it may still be coming up (just after the
+    boot, a resume or the login: the A8 laptop's wifi took 4.5 min): asked again every few seconds, each check
+    bounded, for up to warmup.REMOTE_WAIT in all before falling back to the local model. A server that refuses
+    (kind 'refused': HTTP 401, 403, 404, 5xx, a bad certificate) is not waited for. Ctrl+C ends the wait.
+    Traced ("remote_wait"); returns (ok, error)."""
     up = warmup.uptime()
-    if not warmup.network_starting(up) or warmup.REMOTE_WAIT <= 0:
-        dbg("remote_wait", **pinfo(provider), outcome="not waited", uptime_s=up and round(up))
+    resumed, login = warmup.since_resume(up), warmup.since_login()
+    new, why = warmup.starting(up, resumed, login)
+    seen = {"uptime_s": up and round(up), "resume_s": resumed and round(resumed), "login_s": login and round(login)}
+    if kind != "network" or not new or warmup.REMOTE_WAIT <= 0:
+        dbg("remote_wait", **pinfo(provider), outcome="not waited", kind=kind,
+            why="the server refused" if kind != "network" else (why if not new else "OSYR_REMOTE_WAIT=0"),
+            error=str(err)[:300], **seen)
         return False, err
     lang = (voice.usual_language() or "en")[:2]
     print(warmup.said(warmup.WAITING, lang, name=provider["name"], secs=warmup.REMOTE_WAIT))
-    ok, err2, tries, secs = warmup.wait_remote(lambda: aiconf.reachable(provider))
-    dbg("remote_wait", **pinfo(provider), outcome="reached" if ok else "gave up", tries=tries, seconds=secs,
-        uptime_s=round(up), error=None if ok else str(err2)[:300])
+    ok, err2, kind2, tries, secs = warmup.wait_remote(
+        lambda: aiconf.probe(provider, timeout=warmup.CHECK_TIMEOUT))
+    dbg("remote_wait", **pinfo(provider), outcome="reached" if ok else ("stopped" if kind2 == "stopped" else "gave up"),
+        since=why, tries=tries, seconds=secs, kind=kind2, error=None if ok else str(err2)[:300], **seen)
     if ok:
         print(warmup.said(warmup.REACHED, lang, name=provider["name"]))
     return ok, (None if ok else err2 or err)
+
+
+def voice_ready():
+    """osyr-voice delivers here what was dictated with Super+Space (its pidfile and SIGUSR1). Before the wait for a
+    remote provider at start, so that dictation already works then: what is dictated waits in the inbox and is the
+    first message once the chat is ready (on_voice interrupts nothing while no line is being read)."""
+    try:
+        with open(voice.paths()["chat"], "w") as f:
+            f.write(str(os.getpid()))
+    except OSError as e:
+        dbg("voice_pidfile", error=f"{type(e).__name__}: {e}"[:200])
+    signal.signal(signal.SIGUSR1, on_voice)
+
+
+def voice_gone():
+    """The chat ends: osyr-voice no longer delivers here."""
+    try:
+        os.unlink(voice.paths()["chat"])
+    except OSError:
+        pass
 
 
 def main():
@@ -2824,15 +2869,17 @@ def main():
             print()
         provider = aiconf.provider()
         why = ""  # (said only when the chat does not use the active provider)
+        voice_ready()
         if not provider["local"]:
-            ok, err = aiconf.reachable(provider)
+            ok, err, kind = first_check(provider)
             if not ok:
-                dbg("unreachable", **pinfo(provider), error=str(err)[:300])
+                dbg("unreachable", **pinfo(provider), error=str(err)[:300], kind=kind)
                 if not SANDBOX:
-                    ok, err = wait_remote(provider, err)
+                    ok, err = wait_remote(provider, err, kind)
             if SANDBOX:
                 if not ok:
                     print("THE ASSISTANT IS NOT ANSWERING RIGHT NOW. TRY AGAIN IN A FEW MINUTES.")
+                    voice_gone()
                     return 1
             elif ok:
                 print(f'REMOTE AI: {provider["name"]} ({provider["url"]})')
@@ -2844,6 +2891,7 @@ def main():
         ready = provider["local"] is False or wait_for_server()
         set_app_form(provider, why)  # (the provider really used: the fallback to the local model gets its form)
     if not ready:
+        voice_gone()
         return 1
     if not cont:
         print((SANDBOX_HELP if SANDBOX else HELP) + "\n")
@@ -2851,14 +2899,7 @@ def main():
         if saved_chats():
             print(f"{DIM}Last conversation: {first_question(saved_chats()[0])} (/resume){RESET}\n")
 
-    # osyr-voice delivers here what was dictated with Super+Space
-    pidfile = voice.paths()["chat"]
-    try:
-        with open(pidfile, "w") as f:
-            f.write(str(os.getpid()))
-    except OSError:
-        pass
-    signal.signal(signal.SIGUSR1, on_voice)
+    # (osyr-voice's pidfile and SIGUSR1 are set before the wait for a remote provider: voice_ready)
     signal.signal(signal.SIGUSR2, on_talk_key)
     signal.signal(talk.CALL_SIGNAL, on_call_soon)
 
@@ -2918,6 +2959,7 @@ def main():
             session_is(None)  # (the note about the previous conversation stays: see DIGEST)
             context_said(sess, 0)
             print("Conversation cleared.")
+            sess.follow_active()  # (a provider chosen meanwhile, 'osyr ai use local' on a fallback too: read ahead)
             continue
         if text in ("/help", "/?"):
             print(HELP)
@@ -3046,10 +3088,7 @@ def main():
 
     if TALK is not None:
         TALK.stop("chat closed")  # the microphone closes with the chat
-    try:
-        os.unlink(pidfile)
-    except OSError:
-        pass
+    voice_gone()
     typewriter("END OF LINE.")
     return 0
 

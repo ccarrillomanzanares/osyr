@@ -2037,7 +2037,7 @@ start, a new firmware file and a new bench option), batched with the next change
   08:39; the chat fell back to the local 4B at once and started reading its 4,758-token fixed prompt ahead with a
   300 s limit, which at 1.4-3.5 tokens/s needs 23-57 min. The chat gave up at 300 s; llama-server went on to the end
   of its 2,048-token batch (~10 min of four cores) and nothing was saved. Now (`osyr/warmup.py`, `osyr-chat`):
-  - At start, a remote provider that does not answer while the computer has just started (under 10 min since boot)
+  - At start, a remote provider that cannot be reached while the computer has just started (see the review below)
     is asked again every 5 s for up to 2 min (`OSYR_REMOTE_WAIT`), with a line in the person's language (seven) that
     says so; Ctrl+C falls back at once. Traced as `remote_wait` in chat.log (reached, gave up, not waited).
   - A fallback to the local model never reads the fixed prompt ahead (`LOCAL_FALLBACK`; traced as `warm_local`
@@ -2080,5 +2080,33 @@ start, a new firmware file and a new bench option), batched with the next change
   (`runs/LABEL/VARIANT-run0`): a new label took the results of 1 Dec silently. `bench/real.py --first-minutes`
   (default 15) for the first conversation of a call, which reads the fixed prompt fresh (the 35B needed 5 min for
   4.9k tokens).
-- **Tests**: `tests/laptopfix_cases.py` (the decisions, the chat with a pretend llama-server, the update's carry,
-  the battery, the firmware line); `tests/bench_cases.py` `real_labels`; `tests/slow_llama.py` answers `/tokenize`.
+- **After an independent review (same day)**:
+  - A fallback still restores a saved state (milliseconds); it only never reads the prompt (`warm_prefix(read=False)`).
+  - The wait is only for network errors (`ai.probe`: no route, no name, no answer); a server that refuses (HTTP 401,
+    403, 404, 5xx, a bad certificate, not an API answer) falls back at once with its message. Each check is
+    bounded with the name lookup included (`warmup.bounded`, a thread with a limit), the first one at start and
+    `follow_active`'s too, so the whole wait never passes `OSYR_REMOTE_WAIT`.
+  - The window is 10 min since the boot, the last resume or the login: a new sleep hook,
+    `/usr/lib/systemd/system-sleep/osyr-resumed`, writes `/run/osyr/resumed` (the uptime at each resume), and the
+    login is logind's own record (`/run/systemd/sessions/$XDG_SESSION_ID`, `MONOTONIC=`).
+  - Super+Space dictation works during the wait: the voice pidfile and its signal are set before it (`voice_ready`;
+    what is dictated waits in the inbox and is the first message), and removed on every exit.
+  - `osyr ai use local` (or `/ai local`) while on a fallback ends it: the local model is read ahead at the next
+    message or `/new` (which now follows a provider chosen meanwhile).
+  - The measured speed counts only for the same model, graphics card setting and threads (`ai-speed.json` now keeps
+    `setup` and `after_resume_s`), not older than 14 days and not measured in the 10 min after a resume. An older
+    file without `setup` is not believed (the read-ahead then goes, within its limit, as before).
+  - The update's copy: room checked first (the file and 512 MB), written under a temporary name and renamed,
+    removed on any error; root never follows a link in the service's folder (the folder opened part by part with
+    `O_NOFOLLOW`, the file too and checked with `fstat`), and refuses a destination folder that is a link (also when
+    going back to an older slot).
+  - A bad `OSYR_REMOTE_WAIT` is the default (it broke the import, and `osyr update image` imports the module);
+    `BATCH` outside 32-8192 is 512, said in the journal.
+- **"Update the system"** (the laptop, 13:52, the 35B ran `osyr box update` in the shell): families
+  `update-system-<lang>` in seven languages (`known-failures`), and the shell's block of `osyr ... update`, `box
+  update`'s result and `osyr update`'s root hints say `/update` (`shellguard.UPDATE_HINT`). No prompt growth. See
+  TRAINING-LOG, 10 Dec.
+- **Tests**: `tests/laptopfix_cases.py` (91 cases: the decisions, the chat with a pretend llama-server, refusals
+  against a real HTTP server, the update's carry with a real cut copy (the process's file-size limit), links and no
+  room, the battery, the firmware line, `BATCH`); `tests/bench_cases.py` `real_labels`; `tests/slow_llama.py`
+  answers `/tokenize`.

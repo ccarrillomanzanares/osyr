@@ -120,8 +120,13 @@ def measure(timeout=300):
     read, write = t.get("prompt_per_second"), t.get("predicted_per_second")
     if not read or not write:
         return None, "no timings in the answer"
+    # what it holds for (osyr-chat's read-ahead takes it only for the same model and setup, and not when it was
+    # measured right after a resume: warmup.usable_speed)
+    from . import warmup
+    up = warmup.uptime()
     speed = {"read_tps": round(read, 1), "write_tps": round(write, 1),
-             "model": ai.local_model_name(p) or "", "when": int(time.time())}
+             "model": ai.local_model_name(p) or "", "when": int(time.time()),
+             "setup": warmup.llama_setup(), "after_resume_s": warmup.since_resume(up)}
     save_speed(speed)
     return speed, None
 

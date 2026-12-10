@@ -163,7 +163,7 @@ def installed_commit():
 
 def need_root(action):
     if os.geteuid() != 0 and "OSYR_UPDATE_ROOT" not in os.environ:
-        return fail("NEEDS_ROOT", f"Run: sudo osyr update code {action}",
+        return fail("NEEDS_ROOT", f"Run: sudo osyr update code {action} (in the OSYR chat the user types /update)",
                     text="Updating OSYR code needs administrator rights.")
     return None
 

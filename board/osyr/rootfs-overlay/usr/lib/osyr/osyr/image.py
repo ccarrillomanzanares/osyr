@@ -67,7 +67,7 @@ class ImageError(Exception):
 
 def need_root(action):
     if os.geteuid() != 0:
-        return fail("NEEDS_ROOT", f"Run: sudo osyr update image {action}",
+        return fail("NEEDS_ROOT", f"Run: sudo osyr update image {action} (in the OSYR chat the user types /update)",
                     text="Updating the OSYR system needs administrator rights.")
     return None
 
@@ -940,26 +940,108 @@ def merge_osyr_conf(src, dst, base):
     return kept
 
 
+SLOT_ROOM_MARGIN = 512 * 1024 * 1024  # free space left on the new system after the copy, at least
+
+
+def open_newest_slot(src):
+    """The newest saved state under src, opened for reading: (fd, name, size) or None. The folder belongs to the
+    model's service user (DynamicUser), which could put links there: the folder is opened without following one
+    (every part of the path), each file too (O_NOFOLLOW), and only a regular file is taken (fstat on the fd)."""
+    fd = os.open(src, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in warmup.SLOTS_DIR.split("/"):
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        best = None
+        for name in os.listdir(fd):
+            if not (name.startswith("prefix-") and name.endswith(".bin")):
+                continue
+            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISREG(st.st_mode) and (best is None or st.st_mtime > best[1]):
+                best = (name, st.st_mtime)
+        if best is None:
+            return None
+        f = os.open(best[0], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        st = os.fstat(f)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(f)
+            return None
+        return f, best[0], st.st_size
+    finally:
+        os.close(fd)
+
+
+def slot_folder(dst):
+    """The saved states' folder in the system at dst, made if missing, refused if any part of it is a link or not a
+    folder (an older slot, when going back, was the service's to change). Returns its path."""
+    path = dst
+    for i, part in enumerate(warmup.SLOTS_DIR.split("/")):
+        path = os.path.join(path, part)
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            os.mkdir(path, 0o700 if part == "private" else 0o755)
+            st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode):
+            raise OSError(f"{os.path.join(*warmup.SLOTS_DIR.split('/')[:i + 1])} is not a folder (a link?)")
+        if part == "private" and st.st_mode & 0o777 != 0o700:
+            os.chmod(path, 0o700)
+    return path
+
+
 def carry_llama_slot(src, dst):
     """The local model's fixed prompt already read (osyr-chat's warm_prefix; minutes on a slow laptop, 24 on the
     A8 one) goes to the new system too: only the newest file (198 MB for 4,441 tokens of the 4B; three are kept).
-    Its name says which model, llama.cpp and prompt it is for (osyr/warmup.py), so a new version that changed any of them never restores
-    it and osyr-llama prunes it later. The folders are root's 0700 as systemd makes them (DynamicUser: it gives
-    them to the service's user when it starts). A failure is told and the update goes on (it is only a cache)."""
-    newest = warmup.newest_slot(src)
-    if newest is None:
-        return None
+    Its name says which model, llama.cpp and prompt it is for (osyr/warmup.py), so a new version that changed any
+    of them never restores it and osyr-llama prunes it later. var/cache/private is root's 0700 as systemd makes it
+    (DynamicUser: systemd gives the rest to the service's user when it starts). Only with room to spare (the
+    file and SLOT_ROOM_MARGIN); written under a temporary name and renamed, removed on any error. Root copies from
+    a folder the service could change: nothing there is followed (open_newest_slot, slot_folder). A failure is
+    told and the update goes on (it is only a cache). Returns the file's name, or None."""
     try:
-        folder = os.path.join(dst, warmup.SLOTS_DIR)
-        private = os.path.dirname(os.path.dirname(folder))  # var/cache/private
-        os.makedirs(private, mode=0o700, exist_ok=True)
-        os.chmod(private, 0o700)
-        os.makedirs(folder, exist_ok=True)
-        shutil.copy2(newest, os.path.join(folder, os.path.basename(newest)))
-        return os.path.basename(newest)
+        got = open_newest_slot(src)
+    except FileNotFoundError:
+        return None
     except OSError as e:
         print(f"The local model's saved prompt was not carried over ({e}); it is read again when needed.", flush=True)
         return None
+    if got is None:
+        return None
+    fd, name, size = got
+    tmp = None
+    try:
+        folder = slot_folder(dst)
+        free = shutil.disk_usage(folder).free
+        if free < size + SLOT_ROOM_MARGIN:
+            raise OSError(f"not enough room on the new system: {free // 2**20} MB free, "
+                          f"{(size + SLOT_ROOM_MARGIN) // 2**20} MB needed")
+        tmp = os.path.join(folder, f".{name}.osyr-tmp")
+        out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            while True:
+                block = os.read(fd, BLOCK)
+                if not block:
+                    break
+                view = memoryview(block)
+                while view:
+                    view = view[os.write(out, view):]
+            os.fsync(out)
+        finally:
+            os.close(out)
+        os.replace(tmp, os.path.join(folder, name))
+        tmp = None
+        return name
+    except OSError as e:
+        print(f"The local model's saved prompt was not carried over ({e}); it is read again when needed.", flush=True)
+        return None
+    finally:
+        os.close(fd)
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def migrate(src, dst, target_slot, base, fresh=True):
