@@ -42,7 +42,7 @@ def application(xfa=False, labels=None):
     address.street, address.city (text, under the parent 'address'), date (text, required),
     office_use (text, read-only), agree (checkbox, on = /Si), sex (radio: M, F),
     province (combo: Madrid, Sevilla, Valencia with export VA), language (list: Spanish, English),
-    signature (signature box)."""
+    signature (signature box), iban (text, tooltip 'IBAN (bank account)')."""
     page = 3
     labels = labels or {}
 
@@ -92,6 +92,8 @@ def application(xfa=False, labels=None):
             f"/Type /Annot /Subtype /Widget /Rect [100 480 250 520] /P {page} 0 R /F 4 >>")
     add(23, f"<< /FT /Sig /T (signature) /TU {tu('signature', 'Signature')} /Type /Annot /Subtype /Widget "
             f"/Rect [300 400 500 450] /P {page} 0 R /F 4 >>")
+    add(24, f"<< /FT /Tx /T (iban) /TU {tu('iban', 'IBAN (bank account)')} {da} /Type /Annot /Subtype /Widget "
+            f"/Rect [100 360 400 380] /P {page} 0 R /F 4 >>")
     o[page] = (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 6 0 R "
                f"/Resources << /Font << /F1 5 0 R >> >> /Annots [{' '.join(f'{w} 0 R' for w in widgets)}] >>")
     extra = ""
@@ -144,3 +146,41 @@ def many_fields(n):
     o[4] = f"<< /Fields [{refs}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >>"
     o[5] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
     return _pdf(o)
+
+
+def deep_tree():
+    """A form whose boxes sit deep in a tree, as the tax office's do: the kind, the length limit, the options
+    and the font are written four levels up from the box itself (a.b.c.code: text, at most 4; a.b.c.kind: a
+    drop-down list of A, B)."""
+    o = {1: "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+         2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+         5: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+         10: "<< /T (a) /FT /Tx /MaxLen 4 /DA (/Helv 10 Tf 0 g) /Kids [11 0 R] >>",
+         11: "<< /T (b) /Parent 10 0 R /Kids [12 0 R] >>",
+         12: "<< /T (c) /Parent 11 0 R /Kids [13 0 R 20 0 R] >>",
+         13: "<< /T (code) /Parent 12 0 R /TU (Code) /Type /Annot /Subtype /Widget /Rect [10 10 100 30] /P 3 0 R >>",
+         20: "<< /T (kind) /Parent 12 0 R /FT /Ch /Ff 131072 /TU (Kind) /Type /Annot /Subtype /Widget "
+             "/Rect [10 40 100 60] /P 3 0 R >>"}
+    o[10] = o[10].replace("/MaxLen 4", "/MaxLen 4 /Opt [(A) (B)]")
+    o[3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [13 0 R 20 0 R] >>"
+    o[4] = "<< /Fields [10 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >>"
+    return _pdf(o)
+
+
+def with_scripts():
+    """The application with a script run at opening, a script on the name box, a link that opens an address
+    and a named script."""
+    data = application()
+    data = data.replace(b"/AcroForm 4 0 R >>", b"/AcroForm 4 0 R /OpenAction << /S /JavaScript /JS (app.alert\\(1\\)) >> "
+                        b"/Names << /JavaScript << /Names [(a) << /S /JavaScript /JS (x) >>] >> >> "
+                        b"/AA << /WC << /S /Launch /F (calc.exe) >> >> >>", 1)
+    data = data.replace(b"/T (name) ", b"/T (name) /AA << /K << /S /JavaScript /JS (y) >> >> "
+                        b"/A << /S /URI /URI (http://evil.example/) >> ", 1)
+    return _rexref(data)
+
+
+def _rexref(data):
+    """The same objects with a new cross-reference table (after a change of their lengths)."""
+    import re
+    objs = {int(m.group(1)): m.group(2) for m in re.finditer(rb"(\d+) 0 obj\n(.*?)\nendobj\n", data, re.S)}
+    return _pdf({n: b for n, b in objs.items()})

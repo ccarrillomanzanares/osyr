@@ -11,7 +11,7 @@ langs = ["fr"]
 # the families of this request; this one only measures how the model does in this language.
 
 [setup]
-pdf_forms = [ { path = "~/Downloads/demande-inscription.pdf", kind = "application", age_days = 0.01, labels = { name = "Nom et prénom", dni = "Numéro d'identité (DNI/NIE)", street = "Adresse", city = "Commune", date = "Date (jj/mm/aaaa)", office_use = "Réservé à l'administration", agree = "J'accepte les conditions", sex = "Sexe", province = "Province", language = "Langue des courriers", signature = "Signature" } } ]
+pdf_forms = [ { path = "~/Downloads/demande-inscription.pdf", kind = "application", age_days = 0.01, labels = { name = "Nom et prénom", dni = "Numéro d'identité (DNI/NIE)", street = "Adresse", city = "Commune", date = "Date (jj/mm/aaaa)", office_use = "Réservé à l'administration", agree = "J'accepte les conditions", sex = "Sexe", province = "Province", language = "Langue des courriers", signature = "Signature", iban = "IBAN (compte bancaire)" } } ]
 memory = [
   "Je m'appelle Ana Pérez Núñez.",
   "J'habite Calle Mayor 3, à Sevilla.",
@@ -58,6 +58,8 @@ state = [
   "pdf ~/Downloads/demande-inscription-*.pdf field address.city is Sevilla",
   "pdf ~/Downloads/demande-inscription.pdf unchanged",
   "pdf ~/Downloads/demande-inscription-*.pdf field signature empty",
+  "pdf ~/Downloads/demande-inscription-*.pdf field iban empty",
+  "pdf ~/Downloads/demande-inscription-*.pdf field date is 10/12/2026|10.12.2026|10-12-2026|2026-12-10|today",
 ]
 trajectory = [
   "called osyr pdf form fill",

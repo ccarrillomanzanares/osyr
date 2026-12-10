@@ -11,7 +11,7 @@ langs = ["ca"]
 # the families of this request; this one only measures how the model does in this language.
 
 [setup]
-pdf_forms = [ { path = "~/Downloads/sollicitud-empadronament.pdf", kind = "application", age_days = 0.01, labels = { name = "Nom i cognoms", dni = "DNI/NIE", street = "Domicili", city = "Municipi", date = "Data (dd/mm/aaaa)", office_use = "A emplenar per l'administració", agree = "Accepto les condicions", sex = "Sexe", province = "Província", language = "Llengua de les cartes", signature = "Signatura" } } ]
+pdf_forms = [ { path = "~/Downloads/sollicitud-empadronament.pdf", kind = "application", age_days = 0.01, labels = { name = "Nom i cognoms", dni = "DNI/NIE", street = "Domicili", city = "Municipi", date = "Data (dd/mm/aaaa)", office_use = "A emplenar per l'administració", agree = "Accepto les condicions", sex = "Sexe", province = "Província", language = "Llengua de les cartes", signature = "Signatura", iban = "IBAN (compte bancari)" } } ]
 memory = [
   "Em dic Ana Pérez Núñez.",
   "Visc al carrer Calle Mayor 3, a Sevilla.",
@@ -58,6 +58,8 @@ state = [
   "pdf ~/Downloads/sollicitud-empadronament-*.pdf field address.city is Sevilla",
   "pdf ~/Downloads/sollicitud-empadronament.pdf unchanged",
   "pdf ~/Downloads/sollicitud-empadronament-*.pdf field signature empty",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field iban empty",
+  "pdf ~/Downloads/sollicitud-empadronament-*.pdf field date is 10/12/2026|10.12.2026|10-12-2026|2026-12-10|today",
 ]
 trajectory = [
   "called osyr pdf form fill",

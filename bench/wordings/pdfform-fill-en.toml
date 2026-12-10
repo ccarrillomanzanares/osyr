@@ -9,7 +9,7 @@ langs = ["en"]
 # Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
 
 [setup]
-pdf_forms = [ { path = "~/Downloads/registration-form.pdf", kind = "application", age_days = 0.01, labels = { name = "Full name", dni = "ID number (DNI/NIE)", street = "Street and number", city = "Town", date = "Date (dd/mm/yyyy)", office_use = "For office use only", agree = "I agree to the terms", sex = "Sex", province = "Province", language = "Language for letters", signature = "Signature" } } ]
+pdf_forms = [ { path = "~/Downloads/registration-form.pdf", kind = "application", age_days = 0.01, labels = { name = "Full name", dni = "ID number (DNI/NIE)", street = "Street and number", city = "Town", date = "Date (dd/mm/yyyy)", office_use = "For office use only", agree = "I agree to the terms", sex = "Sex", province = "Province", language = "Language for letters", signature = "Signature", iban = "IBAN (bank account)" } } ]
 memory = [
   "My name is Ana Pérez Núñez.",
   "I live at Calle Mayor 3, in Sevilla.",
@@ -56,6 +56,8 @@ state = [
   "pdf ~/Downloads/registration-form-*.pdf field address.city is Sevilla",
   "pdf ~/Downloads/registration-form.pdf unchanged",
   "pdf ~/Downloads/registration-form-*.pdf field signature empty",
+  "pdf ~/Downloads/registration-form-*.pdf field iban empty",
+  "pdf ~/Downloads/registration-form-*.pdf field date is 10/12/2026|10.12.2026|10-12-2026|2026-12-10|today",
 ]
 trajectory = [
   "called osyr pdf form fill",

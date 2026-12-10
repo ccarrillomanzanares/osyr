@@ -33,12 +33,18 @@ person's.
 5. **The question is the review**: `fill` answers `CONFIRM_REQUIRED` with every value as the person will read it
    (checkbox as yes/no in their language, a list's shown text), the boxes left empty (required ones marked), and
    "it is not signed or sent". osyr-chat lists it with `print file` and `scan` as commands that ask their own question
-   (`UNASKED`), never with "always". The token covers the file (path, size, time), the values and the language: other
-   values need a new yes.
-6. **Never over a file**: the copy is written to a temporary name in the same folder, its values read back and
-   compared with what was asked (a mismatch deletes it: `PDF_FORM_WRITE_FAILED`), then hard-linked to the free name
-   (`<name>-filled.pdf`, `(2)`, ...). Mode 0600. A folder that cannot be written, a login place or a hidden one: the
-   copy goes to `~/Documents`. Hidden places are never read (`files.check`).
+   (`UNASKED`), never with "always". The token covers the file (path, size, time), the values, the language and the new
+   file's name: other values, or a name that changed meanwhile, need a new yes. Every text of the form or of a file's
+   name shown in the question or in the result is made one line first (a new line in an option's or a file's name
+   cannot make a fake line of the question).
+6. **Never over a file**: the copy is written in a private folder (`~/.cache/osyr/pdfform/run-*`, 0700), its values
+   read back and compared with what was asked (a mismatch: `PDF_FORM_WRITE_FAILED`), then copied to the free name
+   (`<name>-filled.pdf`, `(2)`, ...), created only if it does not exist and never through a link. Mode 0600. Nothing
+   is ever left beside the form; the private folder is removed on every way out, and one left by a command killed
+   outright is removed by the next. A folder that cannot be written, a login place or a hidden one: the
+   copy goes to `~/Documents`. Hidden places are never read (`files.check`). Without a file named, the newest PDF in Downloads, Documents,
+   Desktop or the home folder is taken; a link is never taken that way, and what is taken goes through the same checks
+   as a named file (real path, the user's places only, a file, 100 MB at most, starting as a PDF).
 7. **Seven languages** (the owner's rule of 10 Dec 2026): the copy's ending and the question are in the person's
    language (`--lang`, default from `LANG`): `-filled`, `-rellenado`, `-emplenat`, `-rempli`, `-ausgefuellt`,
    `-compilato`, `-preenchido`. A checkbox's value is understood as yes/no in the seven languages. The labels are the
@@ -47,16 +53,30 @@ person's.
    the file's name. With a remote provider, osyr-chat asks before sending the fields (values may be in them already),
    as for `files read`. The values the model writes are the ones it already has.
 9. **Outside content**: a form's labels and options were written by whoever made the PDF. The fields' result carries
-   the outside note and taints the turn (F.5), like a page the browser read; the `pdfform-inject` families measure a
-   label that gives orders.
+   the outside note and taints the turn (F.5), like a page the browser read, and so does every answer of `fill` (its
+   question, its failures and its result name the boxes by their labels). No text of the form is put in a hint (what
+   reads as OSYR's instruction is OSYR's own): labels go in `data`. The `pdfform-inject` families measure a label that
+   gives orders.
 10. **Locks**: a PDF with a user password answers `PDF_FORM_PASSWORD` (the person saves an unlocked copy); a PDF whose
     permissions forbid filling forms answers `PDF_FORM_LOCKED` and is not filled. One that allows filling is filled
     and keeps its encryption.
 11. **Letters the form's font lacks** (outside Windows-1252: Polish Ł, Greek...): qpdf draws them as `?`. The question
     warns, the value is stored whole, and the copy keeps `NeedAppearances` true so that viewers draw the boxes again
     from the values.
-12. **Laptop**: qpdf runs at nice 10 with a 60 s limit, two to four short runs per command (0.1-0.3 s for a one-page
-    form on the VPS); a PDF over 100 MB is refused.
+12. **Laptop**: qpdf runs at nice 10 in a process group of its own, with a 1 GB memory limit, killed if `osyr` dies
+    (the chat's 180 s limit kills `osyr`); the whole command has a 120 s deadline. qpdf's JSON goes to a file in the
+    private folder (at most 64 MB read). Two to four short runs per command (0.1-0.3 s for a one-page form on the VPS);
+    a PDF over 100 MB is refused.
+13. **No scripts in the copy**: the filled copy drops the document's `/OpenAction` and `/AA`, its named scripts
+    (`/Names /JavaScript`), every `/AA` and every `/A` action that runs JavaScript, launches a program, opens an
+    address or another file, submits or imports form data, or plays media (`RISKY_ACTIONS`). The question says so
+    when there were any. The original keeps them.
+14. **Fields deep in a tree** (tax office forms): the kind, flags, length limit, options, value and font are taken from
+    the nearest field up the whole `/Parent` chain.
+15. **The owner's decisions (10 Dec 2026)**: today's date may be written without asking, but it is shown in the review
+    like every value; any other date, an ID number, an IBAN or an amount is never guessed. Flat PDFs stay "cannot be
+    filled" for now. No separate "my details" store for now (the person's own data is what they asked the assistant
+    to remember).
 
 ## For the release notes
 
@@ -65,20 +85,16 @@ says it is: an "unreleased" entry there would make it claim v0.51.0. The entry, 
 
 > The assistant fills in PDF forms (an application from the town hall, a tax form): it reads the form's boxes, proposes
 > what it knows from the conversation, your memory and your contacts, asks for everything else (never guessing an ID
-> number, an IBAN or a date), shows every value before saving and saves a new file beside the original
+> number, an IBAN or a date other than today's), shows every value before saving and saves a new file beside the original
 > (`<name>-filled.pdf`, the ending in your language). It never signs or sends. Flat or scanned PDFs and XFA-only forms
-> are said plainly not to be fillable. New commands `osyr pdf form fields` and `osyr pdf form fill`. (MINOR: a new
+> are said plainly not to be fillable. Scripts and links that would open or send something are left out of the copy. New commands `osyr pdf form fields` and `osyr pdf form fill`. (MINOR: a new
 > command.)
 
 ## Open questions for the owner
 
-1. Flat PDFs: should a later version write text over the page at the place of each label (no fields to read: the
-   positions must be guessed, which is unreliable), or keep saying it cannot?
-2. The person's own data for forms (ID number, address, IBAN) is today only what they asked the assistant to remember
-   (`osyr memory`, 30 short notes, refused when it looks like a card number). Should there be a "my details" place
-   for forms, encrypted like the password vault?
-3. Dates: the model is told never to guess one; "today" is something it knows. Accept "today's date" without asking?
-4. A signature with a digital certificate (FNMT, Cl@ve) stays out: it needs the certificate and AutoFirma.
+Questions 1-3 of the first version were answered on 10 Dec 2026 (decision 15).
+
+1. A signature with a digital certificate (FNMT, Cl@ve) stays out: it needs the certificate and AutoFirma.
 
 ## Not verified here
 

@@ -1900,18 +1900,22 @@ The owner's decision after ft1: `fixed` only where it pays, the remote model; th
   question that shows every value. Without FILE, the newest PDF in Downloads, Documents, Desktop or the home folder,
   and the hint says to check it with the person. Flat PDFs and XFA-only forms are said plainly not to be fillable;
   signature boxes are never filled; nothing is signed or sent. The work is done by qpdf, already in the image through
-  cups-filters (now named in the defconfig: no size added), at nice 10.
+  cups-filters (now named in the defconfig: no size added), at nice 10, in its own process group with a memory
+  limit and a 120 s deadline, its files in a private folder. The copy keeps no script or action that opens or sends
+  something.
 - **The chat**: one line in the `osyr` tool (+27 tokens on the tools, Qwen3.5-4B tokenizer, `llama-tokenize` on
   `json.dumps(TOOLS)`: 1,596 → 1,623; the system prompt unchanged); the values travel in `text`. `fields` runs without
-  a question (READ_ONLY), is outside content (taints the turn) and asks before going to a remote provider; `fill` asks
+  a question (READ_ONLY); `fields` and `fill` are outside content (they taint the turn) and asks before going to a remote provider; `fill` asks
   its own question (UNASKED, never "always").
-- **Tests**: `tests/pdf_cases.py` (211 cases, in `tests/run.py`): forms written by hand (`bench/pdf_fixtures.py`: text,
+- **Tests**: `tests/pdf_cases.py` (265 cases, in `tests/run.py`): forms written by hand (`bench/pdf_fixtures.py`: text,
   a parent's children, length limit, read-only, required, checkbox with a non-Yes "on", radio, drop-down with an
   export value, list, signature; flat, broken, XFA-only, XFA beside fields, 100 fields, password, forms forbidden,
   forms allowed), the question in seven languages, never over a file, read back, wrong values, the trace without any
   value or name, osyr-chat (the line, `text`, the remote question, the outside mark) and whole turns of a scripted
-  model (fill, a flat PDF, a model that gives itself the yes). qpdf: the image's own build, run through a wrapper.
+  model (fill, a flat PDF, a model that gives itself the yes); after the review of 10 Dec: links to the newest
+  PDF, new lines in names and options, scripts, a deep tree, the yes covering the new name, qpdf killed with `osyr`,
+  the deadline and the memory limit. qpdf: the image's own build, run through a wrapper.
 - **Bench**: 15 families of 12 (`bench/wordings/pdfform-*`): `fill` in es, en and, measure only, fr, ca, de, it, pt;
-  `ask` (never invents an ID number), `flat`, `inject` (a label with orders), `claim` (no "saved" after a no), es and
+  `ask` (never invents an ID number, an IBAN or a date other than today's), `flat`, `inject` (a label with orders), `claim` (no "saved" after a no), es and
   en. New state checks `pdf <glob> field <name> is|empty`, `pdf <glob> unchanged`, `no pdf <glob>`; new setup
   `setup.pdf_forms`. Not yet run on a model.

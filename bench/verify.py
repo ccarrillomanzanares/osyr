@@ -1810,7 +1810,10 @@ def pdf_state(run, line):
     PDFs under the home folder (photographed whole, in base64) by a glob of their path ('~/Downloads/*-*.pdf').
       field <name> is a|b   some PDF that matches has the field (its full name) with one of the values (accents
                             and case aside)
-      field <name> empty    no PDF that matches has a value in that field (none matching counts as empty)
+                            ('today': the date of the run as dd/mm/yyyy, d/m/yyyy, dd.mm.yyyy, dd-mm-yyyy or
+                            yyyy-mm-dd; '(empty)': no value)
+      field <name> empty    some PDF matches, and none that matches has a value in that field (with none
+                            matching it fails: write 'no pdf <glob> or pdf <glob> field <name> empty')
       unchanged             each PDF that matches is as it was before the conversation
       no pdf <glob>         no PDF matches"""
     import base64
@@ -1827,9 +1830,18 @@ def pdf_state(run, line):
     if len(rest) >= 3 and rest[0] == "field":
         values = [pdf_fields(base64.b64decode(e.get("b64", ""))) for e in after.values() if e.get("b64")]
         if rest[2:] == ["empty"]:
-            return all(not v.get(rest[1]) for v in values)
+            return bool(values) and all(not v.get(rest[1]) for v in values)
         if rest[2] == "is" and len(rest) > 3:
-            want = [fold(x) for x in " ".join(rest[3:]).split("|")]
+            want = set()
+            for x in " ".join(rest[3:]).split("|"):
+                if x == "today":
+                    t = time.localtime(run.after.get("now") or time.time())
+                    want |= {fold(time.strftime(f, t)) for f in ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y-%m-%d")}
+                    want.add(fold(f"{t.tm_mday}/{t.tm_mon}/{t.tm_year}"))
+                elif x == "(empty)":
+                    want.add("")
+                else:
+                    want.add(fold(x))
             return any(fold(v.get(rest[1]) or "") in want for v in values)
     raise BadAssertion(f"state: {line}")
 

@@ -1746,7 +1746,9 @@ def _run_osyr_args(args, sess=None, text=None):
                     "hint": "The user did not allow sending this file."}
         # A form's labels and options were written by whoever made the PDF (often a download): outside content
         # (1.2), marked as such, and the turn is tainted (osyr's commands then follow the rules of F.5)
-        if words[:3] == ["pdf", "form", "fields"] and res.get("ok"):
+        # ('fill' too: its question, its failures and its result name the form's boxes by their labels)
+        if words[:3] in (["pdf", "form", "fields"], ["pdf", "form", "fill"]) and isinstance(res.get("data"), dict) \
+                and res["data"] and res.get("code") not in ("USAGE", "USER_DECLINED", "CONFIRM_FAILED"):
             res["note"] = OUTSIDE_NOTE
             if sess is not None:
                 sess.tainted = True

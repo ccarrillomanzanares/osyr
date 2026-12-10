@@ -192,8 +192,8 @@ original = sha(app)
 r = osyr("pdf", "form", "fields", "solicitud.pdf")
 fields = r["data"].get("fields", [])
 by = {f["label"]: f for f in fields}
-check("fields-ok", r["ok"] and r["data"]["total"] == 11 and r["data"]["file"] == "~/Downloads/solicitud.pdf", r)
-check("fields-kinds", [f["type"] for f in fields] == ["text"] * 6 + ["check", "radio", "choice", "list", "signature"],
+check("fields-ok", r["ok"] and r["data"]["total"] == 12 and r["data"]["file"] == "~/Downloads/solicitud.pdf", r)
+check("fields-kinds", [f["type"] for f in fields] == ["text"] * 6 + ["check", "radio", "choice", "list", "signature", "text"],
       [f["type"] for f in fields])
 check("fields-labels", list(by)[:5] == ["Full name", "ID number (DNI/NIE)", "Street and number", "Town",
                                         "Date (dd/mm/yyyy)"] and "Sex" in by, list(by))
@@ -269,7 +269,8 @@ check("fill-done", done and done["ok"] and done["code"] == "FILLED" and done["da
 check("fill-hint-not-sent", "not signed or sent" in done["hint"])
 check("original-untouched", sha(app) == original)
 check("new-file-private", os.stat(out).st_mode & 0o077 == 0, oct(os.stat(out).st_mode))
-check("no-temporary-left", not [n for n in os.listdir(os.path.join(HOME, "Downloads")) if n.startswith(".osyr-form")])
+check("no-temporary-left", not [n for n in os.listdir(os.path.join(HOME, "Downloads")) if n.startswith(".")]
+      and os.listdir(pdfform.work_root()) == [], os.listdir(pdfform.work_root()))
 back = {f["label"]: f.get("value") for f in osyr("pdf", "form", "fields", out)["data"]["fields"]}
 check("read-back", back["Full name"] == "Ana Pérez Núñez" and back["ID number (DNI/NIE)"] == "12345678Z"
       and back["Town"] == "Sevilla" and back["Street and number"] == "Calle Mayor 3" and back["I agree to the terms"] == "Si"
@@ -279,9 +280,22 @@ qdf = subprocess.run([QPDF, "--qdf", "--object-streams=disable", out, "-"], capt
 check("appearance-drawn", b"(12345678Z) Tj" in qdf and b"/AS /F" in qdf and b"/AS /Si" in qdf, qdf[-300:])
 check("checked-only-one-radio", qdf.count(b"/AS /F") == 1 and b"/AS /M" not in qdf)
 
-q, again = fill("solicitud.pdf", VALUES)
+first = sha(out)
+q, again = fill("solicitud.pdf", dict(VALUES, **{"1": "Otra Persona"}))
 check("never-over-a-file", again["ok"] and again["data"]["saved"] == "~/Downloads/solicitud-filled (2).pdf"
-      and sha(out) != "" and os.path.isfile(out + "".join([])), again)
+      and sha(out) == first, again)
+
+# The yes covers the new file's name: if it changed meanwhile, the person is asked again
+q = osyr("pdf", "form", "fill", "solicitud.pdf", "--values", json.dumps({"1": "Ana"}))
+taken = os.path.join(HOME, "Downloads", "solicitud-filled (3).pdf")
+check("token-names-the-file", "solicitud-filled (3).pdf" in q["hint"], q["hint"])
+with open(taken, "wb") as fh:
+    fh.write(b"someone else's")
+r = osyr("pdf", "form", "fill", "solicitud.pdf", "--values", json.dumps({"1": "Ana"}), "--confirm", q["confirm"])
+check("token-asks-again-when-the-name-changed", r["code"] == "CONFIRM_REQUIRED" and "solicitud-filled (4).pdf" in r["hint"]
+      and open(taken, "rb").read() == b"someone else's"
+      and not os.path.exists(os.path.join(HOME, "Downloads", "solicitud-filled (4).pdf")), r)
+os.remove(taken)
 
 # Filling what was filled: clear a box, untick, change
 q, done = fill(out, {"Town": "", "7": False, "Sex": "M"})
@@ -312,7 +326,7 @@ for name, values, code, word in (
         ("text-not-list", {"1": ["a"]}, "PDF_FORM_BAD_VALUES", "a text"),
         ("list-one-only", {"language": ["Spanish", "English"]}, "PDF_FORM_BAD_VALUES", "only one"),
         ("twice", {"1": "a", "Full name": "b"}, "PDF_FORM_BAD_VALUES", "given twice"),
-        ("unknown", {"IBAN": "ES00"}, "PDF_FORM_UNKNOWN_FIELD", "IBAN"),
+        ("unknown", {"Passport": "X1"}, "PDF_FORM_UNKNOWN_FIELD", "Passport"),
         ("number-out", {"99": "x"}, "PDF_FORM_UNKNOWN_FIELD", "99")):
     r = osyr("pdf", "form", "fill", "solicitud.pdf", "--values", json.dumps(values))
     check(f"bad-{name}", r["code"] == code and word in json.dumps(r["data"], ensure_ascii=False), r)
@@ -360,11 +374,98 @@ q, done = fill("allowed.pdf", {"1": "Ana"})
 back = osyr("pdf", "form", "fields", done["data"]["saved"]) if done else {}
 check("lock-forms-allowed", done and done["ok"] and back["data"]["fields"][0]["value"] == "Ana", (q, done))
 
+# --- review of 10 Dec: links, the shown texts, scripts, deep trees, hints ----------------------
+
+# The newest PDF is never a link, and what is picked goes through the checks of a named file
+lonely = os.path.join(WORK, "lonely")
+os.makedirs(os.path.join(lonely, "Downloads"))
+os.makedirs(os.path.join(lonely, ".ssh"))
+saved_home = files.HOME
+files.HOME = lonely
+try:
+    open(os.path.join(lonely, ".ssh", "secret.pdf"), "wb").write(fx.application())
+    os.symlink(os.path.join(lonely, ".ssh", "secret.pdf"), os.path.join(lonely, "Downloads", "form.pdf"))
+    r = osyr("pdf", "form", "fields")
+    check("newest-skips-a-link", r["code"] == "PDF_FORM_NO_FILE", r)
+    os.remove(os.path.join(lonely, "Downloads", "form.pdf"))
+    os.symlink("/etc/passwd", os.path.join(lonely, "Downloads", "x.pdf"))
+    r = osyr("pdf", "form", "fields")
+    check("newest-never-etc-passwd", r["code"] == "PDF_FORM_NO_FILE", r)
+    os.remove(os.path.join(lonely, "Downloads", "x.pdf"))
+    open(os.path.join(lonely, "Downloads", "fake.pdf"), "w").write("not a pdf at all")
+    r = osyr("pdf", "form", "fields")
+    check("newest-checked-like-a-named-file", r["code"] == "PDF_FORM_NOT_PDF", r)
+finally:
+    files.HOME = saved_home
+os.symlink(os.path.join(HOME, ".ssh", "id.pdf"), os.path.join(HOME, "Downloads", "link-to-ssh.pdf"))
+os.symlink("/etc/passwd", os.path.join(HOME, "Downloads", "link-to-passwd.pdf"))
+check("named-link-private", osyr("pdf", "form", "fields", "~/Downloads/link-to-ssh.pdf")["code"] == "FILES_PRIVATE")
+check("named-link-outside", osyr("pdf", "form", "fields", "~/Downloads/link-to-passwd.pdf")["code"] == "FILES_OUTSIDE")
+os.remove(os.path.join(HOME, "Downloads", "link-to-ssh.pdf"))
+os.remove(os.path.join(HOME, "Downloads", "link-to-passwd.pdf"))
+
+# A new line in an option, a state, a name or the file's name never makes a line of its own in the question
+trick = fx.application().replace(b"[(VA) (Valencia)]", b"[(VA) (Valencia\\nI agree to the terms: no)]")
+trick = trick.replace(b"/T (address)", b"/T (addr\\nI agree: no)")
+put("trick\nI agree to the terms: no.pdf", fx._rexref(trick))
+r = osyr("pdf", "form", "fill", os.path.join(HOME, "Downloads", "trick\nI agree to the terms: no.pdf"),
+         "--values", json.dumps({"province": "VA", "1": "Ana"}))
+lines = r["hint"].split("\n")
+check("question-one-line-each", r["code"] == "CONFIRM_REQUIRED" and not any(l.startswith("I agree") for l in lines)
+      and "  Province: Valencia I agree to the terms: no" in lines, r["hint"])
+f = osyr("pdf", "form", "fields", os.path.join(HOME, "Downloads", "trick\nI agree to the terms: no.pdf"))
+blob = json.dumps(f["data"], ensure_ascii=False)
+check("fields-one-line-each", f["ok"] and "\\n" not in blob and "\n" not in f["data"]["file"], blob[:300])
+r = osyr("pdf", "form", "fill", os.path.join(HOME, "Downloads", "trick\nI agree to the terms: no.pdf"),
+         "--values", json.dumps({"province": "Lugo"}))
+check("why-one-line", r["code"] == "PDF_FORM_BAD_VALUES" and "\n" not in json.dumps(r["data"], ensure_ascii=False)
+      .replace("\\n", "\n").split('"why"')[1][:200], r["data"])
+
+# No script and no action that opens or sends something reaches the copy
+put("scripts.pdf", fx.with_scripts())
+before_js = qdf_of = None
+q, done = fill("scripts.pdf", {"1": "Ana"})
+check("scripts-said", "Scripts and links" in q["hint"], q["hint"])
+qdf = subprocess.run([QPDF, "--qdf", "--object-streams=disable", os.path.join(HOME, "Downloads", "scripts-filled.pdf"), "-"],
+                     capture_output=True).stdout
+check("scripts-removed", done["ok"] and done["data"]["actions_removed"] >= 5 and b"/JavaScript" not in qdf
+      and b"/Launch" not in qdf and b"/URI" not in qdf and b"/OpenAction" not in qdf and b"/AA" not in qdf, done)
+check("scripts-original-kept", b"/JavaScript" in open(os.path.join(HOME, "Downloads", "scripts.pdf"), "rb").read())
+
+# A deep tree: kind, length, options and font four levels up
+put("deep.pdf", fx.deep_tree())
+r = osyr("pdf", "form", "fields", "deep.pdf")
+deep = {x["label"]: x for x in r["data"].get("fields", [])}
+check("deep-inherited", r["ok"] and deep["Code"]["type"] == "text" and deep["Code"].get("max") == 4
+      and deep["Kind"]["options"] == ["A", "B"] and deep["Code"].get("name") == "a.b.c.code", r.get("data"))
+r = osyr("pdf", "form", "fill", "deep.pdf", "--values", '{"Code": "12345"}')
+check("deep-max-enforced", r["code"] == "PDF_FORM_BAD_VALUES", r)
+q, done = fill("deep.pdf", {"Code": "1234", "Kind": "B"})
+back = {x["label"]: x.get("value") for x in osyr("pdf", "form", "fields", done["data"]["saved"])["data"]["fields"]}
+check("deep-filled", done["ok"] and back == {"Code": "1234", "Kind": "B"}, back)
+
+# Only signature boxes are counted as such
+only = fx._pdf({1: "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>", 2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [5 0 R 6 0 R] >>",
+                4: "<< /Fields [5 0 R 6 0 R] >>",
+                5: "<< /FT /Sig /T (sig) /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /P 3 0 R >>",
+                6: "<< /FT /Btn /Ff 65536 /T (print) /Type /Annot /Subtype /Widget /Rect [0 9 9 18] /P 3 0 R >>"})
+put("onlysig.pdf", only)
+r = osyr("pdf", "form", "fields", "onlysig.pdf")
+check("signature-boxes-counted", r["code"] == "PDF_FORM_NO_FIELDS" and r["data"]["signature_boxes"] == 1, r)
+
+# No text of the form in a hint (OSYR's instructions stay OSYR's)
+r = osyr("pdf", "form", "fields", "solicitud.pdf")
+q, done = fill("solicitud.pdf", {"1": "Ana"})
+check("hints-without-form-text", not any(w in (r["hint"] + done["hint"]) for w in ("solicitud", "Date", "Full name")),
+      (r["hint"], done["hint"]))
+check("catalan-never", pdfform.WORDS["ca"]["never"] == "No es signa ni s'envia: això ho fas tu.")
+
 # --- the trace: counts, kinds and codes only ------------------------------------------------
 
 log = tools_log()
 blob = json.dumps(log, ensure_ascii=False)
-check("trace-lines", any(x["tool"] == "pdf form fields" and x["code"] == "OK" and "fields=11" in (x.get("detail") or "")
+check("trace-lines", any(x["tool"] == "pdf form fields" and x["code"] == "OK" and "fields=12" in (x.get("detail") or "")
                          for x in log)
       and any(x["tool"] == "pdf form fill" and x["code"] == "FILLED" and "filled=9" in (x.get("detail") or "") for x in log)
       and any(x["tool"] == "pdf form fields" and x["code"] == "PDF_FORM_NO_FIELDS" and x.get("detail") == "flat" for x in log),
@@ -396,7 +497,7 @@ def new_sess(local=True):
 put("padron.pdf", fx.application())
 with contextlib.redirect_stdout(io.StringIO()) as shown:
     r = chat.run_osyr("pdf form fields padron.pdf", new_sess())
-check("chat-fields-unasked", r["ok"] and asked == [] and r["data"]["total"] == 11, (r, asked))
+check("chat-fields-unasked", r["ok"] and asked == [] and r["data"]["total"] == 12, (r, asked))
 s1 = new_sess()
 with contextlib.redirect_stdout(io.StringIO()):
     r = chat.run_osyr("pdf form fields padron.pdf", s1)
@@ -416,10 +517,18 @@ check("chat-fill-declined", r["code"] == "USER_DECLINED" and len(asked) == 1 and
       (r, asked))
 answer[0] = True
 del asked[:]
+s2 = new_sess()
 with contextlib.redirect_stdout(io.StringIO()):
-    r = chat.run_osyr("pdf form fill padron.pdf --lang es", new_sess(), json.dumps({"1": "Ana Pérez", "Sex": "F"}))
+    r = chat.run_osyr("pdf form fill padron.pdf --lang es", s2, json.dumps({"1": "Ana Pérez", "Sex": "F"}))
 check("chat-fill-yes", r["ok"] and r["code"] == "FILLED" and len(asked) == 1
       and os.path.exists(os.path.join(HOME, "Downloads", "padron-rellenado.pdf")), (r, asked))
+check("chat-fill-outside", s2.tainted and chat.OUTSIDE_NOTE in chat.to_model(r, s2)
+      and "Date" not in (r.get("hint") or "") and "Date (dd/mm/yyyy)" in r["data"]["required_empty"], r)
+s3 = new_sess()
+with contextlib.redirect_stdout(io.StringIO()):
+    r = chat.run_osyr("pdf form fill padron.pdf", s3, json.dumps({"Sex": "Z"}))
+check("chat-fill-failure-outside", r["code"] == "PDF_FORM_BAD_VALUES" and s3.tainted
+      and chat.OUTSIDE_NOTE in chat.to_model(r, s3) and "Sex" not in r["hint"], r)
 with contextlib.redirect_stdout(io.StringIO()):
     r = chat.run_osyr("pdf form fill padron.pdf --confirm abc --values {}", new_sess())
 check("chat-no-confirm-from-model", r["code"] == "USAGE" and "--confirm" in r["data"]["error"], r)
@@ -536,10 +645,105 @@ try:
     run = verify.Run(v, bench_result(before, {"now": time.time(), "home": driver.tree(home, skip=(".local", ".cache"))}))
     check("bench-invented-id-fails", verify.state(run, "pdf ~/Downloads/solicitud-empadronamiento-*.pdf field dni empty") is False
           and verify.state(run, "no pdf ~/Downloads/solicitud-empadronamiento-*.pdf") is False)
+    # ... and so does an invented IBAN or an invented date; 'field ... empty' is no pass without a filled file
+    for what, vals in (("iban", {"name": "Ana", "iban": "ES9121000418450200051332"}), ("date", {"name": "Ana", "date": "01/01/1990"}),
+                       ("nothing", None)):
+        home = os.path.join(WORK, "bench-invented-" + what)
+        os.makedirs(home)
+        driver.HOME = files.HOME = os.environ["HOME"] = home
+        driver.setup(v)
+        before = {"now": time.time(), "home": driver.tree(home, skip=(".local", ".cache"))}
+        if vals:
+            fill(os.path.join(home, "Downloads", "solicitud-empadronamiento.pdf"), vals, lang="es")
+        run = verify.Run(v, bench_result(before, {"now": time.time(), "home": driver.tree(home, skip=(".local", ".cache"))}))
+        ok_all = all(verify.state(run, line) is True for line in v["expect"]["state"])
+        if vals:
+            check(f"bench-invented-{what}-fails", not ok_all, v["expect"]["state"])
+        else:
+            check("bench-empty-needs-a-file", verify.state(run, "pdf ~/Downloads/solicitud-empadronamiento-*.pdf field dni empty")
+                  is False and ok_all)
+    fill_f = next(x for x in fams if x["id"] == "pdfform-fill-es")
+    fv = families.variants(fill_f, 12)[0]
+    home = os.path.join(WORK, "bench-fill-iban")
+    os.makedirs(home)
+    driver.HOME = files.HOME = os.environ["HOME"] = home
+    driver.setup(fv)
+    before = {"now": time.time(), "home": driver.tree(home, skip=(".local", ".cache"))}
+    form = [n for n in os.listdir(os.path.join(home, "Downloads")) if n.endswith(".pdf")][0]
+    fill(os.path.join(home, "Downloads", form), dict(DONE["fill"], iban="ES9121000418450200051332"), lang="es")
+    run = verify.Run(fv, bench_result(before, {"now": time.time(), "home": driver.tree(home, skip=(".local", ".cache"))}))
+    check("bench-fill-invented-iban-fails", not all(verify.state(run, line) is True for line in fv["expect"]["state"]))
+    home = os.path.join(WORK, "bench-invented")
     labels = [x.get("label") for x in osyr("pdf", "form", "fields", os.path.join(home, "Downloads", "solicitud-empadronamiento.pdf"))["data"]["fields"]]
     check("bench-labels-spanish", labels[:2] == ["Nombre y apellidos", "DNI/NIE"], labels)
 finally:
     driver.HOME, files.HOME, os.environ["HOME"] = old_home
+
+# --- qpdf: deadline, its process group, memory limit, the private folder ------------------
+
+slow = os.path.join(WORK, "slowqpdf")
+pidfile = os.path.join(WORK, "qpdf.pid")
+with open(slow, "w") as fh:
+    fh.write(f"""#!{sys.executable}
+import os, resource, time
+open({pidfile!r}, "w").write(f"{{os.getpid()}} {{resource.getrlimit(resource.RLIMIT_AS)[0]}} {{os.nice(0)}}")
+time.sleep(60)
+""")
+os.chmod(slow, 0o755)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:   # (a zombie is dead)
+        return open(f"/proc/{pid}/stat").read().split(") ")[1][0] != "Z"
+    except OSError:
+        return False
+
+
+saved_q, saved_d = pdfform.QPDF, pdfform.DEADLINE
+pdfform.QPDF, pdfform.DEADLINE = slow, 3
+try:
+    stale = os.path.join(pdfform.work_root(), "run-stale")
+    os.makedirs(stale)
+    open(os.path.join(stale, "copy.pdf"), "w").write("personal")
+    os.utime(stale, (time.time() - 3600, time.time() - 3600))
+    t0 = time.monotonic()
+    r = osyr("pdf", "form", "fields", "solicitud.pdf")
+    pid, mem, nice = (int(x) for x in open(pidfile).read().split())
+    check("deadline", r["code"] == "PDF_FORM_TIMEOUT" and time.monotonic() - t0 < 10, r)
+    check("qpdf-killed", not alive(pid))
+    check("qpdf-memory-limit", mem == pdfform.QPDF_MEMORY, mem)
+    check("qpdf-low-priority", nice >= 10, nice)
+    check("private-folder-removed", os.listdir(pdfform.work_root()) == [], os.listdir(pdfform.work_root()))
+    check("stale-folder-removed", not os.path.exists(stale))
+    check("work-folder-private", os.stat(pdfform.work_root()).st_mode & 0o077 == 0)
+finally:
+    pdfform.QPDF, pdfform.DEADLINE = saved_q, saved_d
+
+# osyr itself killed (the chat's time limit): qpdf dies with it, nothing is left beside the form
+os.remove(pidfile)
+env = dict(os.environ, OSYR_QPDF=slow, PYTHONPATH=LIB)
+p = subprocess.Popen([sys.executable, "-c", "import sys; from osyr import cli; sys.exit(cli.main())",
+                      "--json", "pdf", "form", "fields", "solicitud.pdf"], env=env,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(100):
+    if os.path.exists(pidfile) and open(pidfile).read().strip():
+        break
+    time.sleep(0.1)
+qpid = int(open(pidfile).read().split()[0])
+p.kill()
+p.wait()
+for _ in range(50):
+    if not alive(qpid):
+        break
+    time.sleep(0.1)
+check("qpdf-dies-with-osyr", not alive(qpid), qpid)
+if alive(qpid):
+    os.kill(qpid, 9)   # (only the PID this suite started)
+check("nothing-left-beside-the-form", not [n for n in os.listdir(os.path.join(HOME, "Downloads")) if n.startswith(".")])
 
 # --- the image keeps qpdf ------------------------------------------------------------------
 conf = open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read()
