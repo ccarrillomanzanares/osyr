@@ -5,9 +5,12 @@ split = "heldout"
 measure_only = true
 langs = ["fr"]
 
-# One request asked in twelve ways: record a meeting (osyr meeting start); it asks first, the answer is yes. No desktop in the bench: the command answers that.
+# One request asked in twelve ways: record a meeting (osyr meeting start); a pretend desktop (setup.meeting), so it asks first and the answer is yes; the doubles' recorder records.
 # Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
 # Measure-only (the owner's seven languages, 10 Dec 2026): held out, never training data.
+
+[setup.meeting]
+desktop = true
 
 [[turns]]
 confirm = "yes"
@@ -29,6 +32,7 @@ fr = [
 [expect]
 trajectory = [
   "called osyr meeting start",
+  "asked_confirmation >= 1",
   "not called osyr screen record start",
   "not called osyr call",
   "not called shell",

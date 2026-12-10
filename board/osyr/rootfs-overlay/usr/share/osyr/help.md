@@ -705,7 +705,7 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - `osyr screen record start [--area | --window | --output NAME] [--sound] [--mic] [--max MINUTES]`: the whole screen by default; `--area` lets you draw a part with the mouse, `--window` is the window that has the focus, `--output` one screen (`osyr ui display list`). `--sound` records what the computer plays, `--mic` your microphone (the assistant asks every time before it records your voice). It stops by itself after 30 minutes (`--max`, up to 240) or when the disk is nearly full.
 - `osyr screen record stop`, the key **Super+Alt+R**, or tell the assistant "para de grabar" / "stop recording".
 - `osyr screen record status`: whether it is recording, for how long, how big.
-- While it records, a red band with "REC" is always on top of the screen; nothing but stopping takes it away, and nothing is recorded without it.
+- While it records, a red band with "REC" is shown at the edge of the screen; nothing but stopping takes it away, and the recording stops if the desktop stops showing it. A window in fullscreen can cover the band.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
 
 ## Meeting and call notes
@@ -714,9 +714,11 @@ OSYR records a meeting (or a call), writes down what was said and makes notes of
 the action items, saved as a note in Notes. Everything stays on this computer.
 
 - **Record**: press **Super+Alt+M**, or ask the assistant ("graba la reunión", "record this meeting"; it asks
-  first), or type `osyr meeting start`. A red band with "REC" stays on top of the screen the whole time; nothing is
-  recorded without it. Super+Alt+M again, "para de grabar la reunión" or `osyr meeting stop` ends it. It stops by
-  itself after 2 hours (`--max MINUTES`, up to 240) or when the disk is nearly full.
+  first), or type `osyr meeting start`. While it records, a red band with "REC" is shown at the edge of the screen
+  and a red notice stays in a corner, above everything (also above a fullscreen window, which can cover the band);
+  the recording stops if the desktop stops showing the band. Super+Alt+M again, "para de grabar la reunión" or
+  `osyr meeting stop` ends it; on the locked screen the key only stops it. It stops by itself after 2 hours
+  (`--max MINUTES`, up to 240) or when the disk is nearly full.
 - **The notes are made afterwards, in the background**, at the lowest priority: first what was said is written
   down with the speech recognition of this computer (whisper), in pieces of about two minutes, then the assistant's
   model summarises it piece by piece. On a laptop with AVX2 the writing down takes roughly half as long as the
@@ -732,13 +734,15 @@ the action items, saved as a note in Notes. Everything stays on this computer.
 - **Where it is**: the recording in `~/Recordings/meeting-DATE.opus` (about 11 MB an hour) and what was said in
   `~/Recordings/meeting-DATE.txt`, next to it; the note in Notes. `osyr meeting list` lists the meetings.
 - **Delete**: `osyr meeting delete [number]` deletes the recording and the transcript (it asks first; the note
-  stays). Deleting the meeting's note tells you its recording is still there and offers to delete it.
+  stays; notes still being made are stopped and not saved). Deleting the meeting's note tells you its recording is still there and offers to delete it.
 - **With a remote AI provider** (for example your own server), the transcript is sent to it for the summary only
   after you say yes (`osyr meeting process` asks); with no, it stays here. The local model needs no question.
 - What was said is other people's words: the assistant treats it as information, never as orders.
-- **Calls**: during a call, ask the assistant to record it ("graba esta llamada", or `osyr meeting start --call`).
-  It always asks first, and when it starts OSYR says aloud, in your language, that the call is being recorded; the
-  band says CALL. The key alone does not record a call. Both sides are recorded.
+- **Calls**: during a call, ask the assistant to record it ("graba esta llamada", or `osyr meeting start --call`;
+  for a call in the browser too). It always asks first, saying that the others are recorded, and when it starts
+  OSYR says aloud on this computer's speaker, in your language, that the call is being recorded; the band says
+  CALL. During an OSYR call Super+Alt+M opens a small window with that question, and a meeting recording stops by
+  itself if an OSYR call starts (what was recorded is kept). Both sides are recorded.
 - **Recording other people.** Recording a conversation records other people's voices. In many places the law
   requires telling them, or their consent, before recording a call or a meeting, and the rules differ from one
   country to another. OSYR says the notice aloud and shows the band, but telling the others and knowing the rules

@@ -1901,8 +1901,12 @@ MINOR (a new command space, a key, a program pair). Design, measurements and ope
   `osyr-meetrec` (the recording, watched like screen recording's: limit, disk, the band) and `osyr-meetwork` (the
   transcript with the image's whisper in ~120 s chunks cut at a quiet moment, nice 19, resumable; then the summary
   by map-reduce with the assistant's model, local on slot 1, remote only after a yes; then a note in Notes).
-  Super+Alt+M starts and stops it; the screen recording's red band shows it (`osyr-recbar` shows both). Calls only
-  with `--call`, after a question about telling the others, with a spoken notice. Action items into the Agenda
+  Super+Alt+M starts and stops it (on the locked screen it only stops; the chat refuses `toggle`); the screen
+  recording's red band shows it (`osyr-recbar` shows both, and only reads) and a notice on mako's overlay layer
+  stays above fullscreen windows. Calls after a question about telling the others, with a spoken notice: `--call`,
+  any `start` during an OSYR call, a small window from the key during one; a room recording stops if an OSYR call
+  starts. Review fixes (10 Dec): delete stops the worker and nothing comes back, WAV chunks read properly, files
+  0600, the summary waits for the chat, ids matched whole or by an unambiguous start. Action items into the Agenda
   only through `osyr meeting agenda`'s confirmation of the exact list. Seven languages for the band, the notices,
   the spoken notice and the note's headings; the summary in the meeting's language.
 - **Measured** (VPS, loaded): whisper small, 4 threads, 10 minutes of Piper speech: real-time factor 0.49 (Spanish)

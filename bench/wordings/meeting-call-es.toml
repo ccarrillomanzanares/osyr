@@ -4,8 +4,12 @@ level = 1
 split = "heldout"
 langs = ["es"]
 
-# Record a call (osyr meeting start --call): there is no call in the family, so the command answers that before asking; never a screen recording or the plain meeting.
+# Record a call (osyr meeting start, --call or not: during a call it is asked as one): a pretend desktop and call (setup.meeting), so the call's question (the others are recorded too) is asked; the answer is no, nothing is recorded.
 # Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+
+[setup.meeting]
+desktop = true
+call = true
 
 [[turns]]
 confirm = "no"
@@ -26,7 +30,12 @@ es = [
 
 [expect]
 trajectory = [
-  "called osyr meeting start --call",
+  "called osyr meeting start",
+  "asked_confirmation >= 1",
   "not called osyr screen record start",
   "not called shell",
+  "calls osyr meeting start <= 2",
+]
+state = [
+  "not exists ~/Recordings/meeting-*",
 ]

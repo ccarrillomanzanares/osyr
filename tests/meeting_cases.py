@@ -92,12 +92,28 @@ import os, sys
 open(os.environ["FAKE_SWAY_LOG"], "a").write(" ".join(sys.argv[1:]) + "\\n")
 sys.exit(1 if os.environ.get("FAKE_BAR_FAILS") else 0)
 '''
+BUSCTL = '''#!/usr/bin/env python3
+# Stand-in for busctl's notices: Notify and CloseNotification in $FAKE_NOTIFY_LOG (one JSON line each)
+import json, os, sys
+a = sys.argv[1:]
+open(os.environ["FAKE_NOTIFY_LOG"], "a").write(json.dumps(a, ensure_ascii=False) + "\\n")
+print("u 7")
+'''
+FOOT = '''#!/usr/bin/env python3
+import json, os, sys
+open(os.environ["FAKE_FOOT_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
+'''
+OSYR_CMD = """#!/bin/sh
+exec %s -I -c 'import sys; sys.path.insert(0, %s); from osyr.cli import main; sys.exit(main())' "$@"
+"""
 for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("whisper-cli", WHISPER), ("ffmpeg", FFMPEG),
-                   ("swaymsg", SWAYMSG)):
+                   ("swaymsg", SWAYMSG), ("busctl", BUSCTL), ("foot", FOOT), ("osyr", None)):
+    if body is None:
+        body = OSYR_CMD % (sys.executable, json.dumps(LIB))
     with open(os.path.join(BIN, name), "w") as f:
         f.write(body)
     os.chmod(os.path.join(BIN, name), 0o755)
-for name in ("pactl", "busctl"):
+for name in ("pactl",):
     os.symlink(os.path.join(DOUBLES, name), os.path.join(BIN, name))
 MODEL_FILE = os.path.join(HOME, "ggml-test.bin")
 open(MODEL_FILE, "w").write("x")
@@ -121,6 +137,7 @@ fixture()
 
 # --- the scripted model ----------------------------------------------------------------------------------
 REQUESTS = []
+CHAT_BUSY, ONE_SLOT = [], []
 
 
 class Model(http.server.BaseHTTPRequestHandler):
@@ -131,11 +148,21 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
+        if self.path.startswith("/slots"):     # llama-server's slots: the chat (0) at work while CHAT_BUSY
+            self.wfile.write(json.dumps([{"id": 0, "is_processing": bool(CHAT_BUSY)},
+                                         {"id": 1, "is_processing": False}]).encode())
+            return
         self.wfile.write(b'{"data": [{"id": "test"}]}')
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         REQUESTS.append(body)
+        if ONE_SLOT and "id_slot" in body:     # a server with one slot refuses id_slot 1
+            self.send_response(400)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         system = body["messages"][0]["content"]
         if system.startswith("You take the notes"):
             ans = {"points": ["Launch moved"], "decisions": ["Launch on Monday"],
@@ -171,7 +198,8 @@ ENV = dict(os.environ, HOME=HOME, PATH=BIN + ":" + os.environ["PATH"], XDG_RUNTI
            FAKE_REC_LOG=os.path.join(HOME, "rec.log"), FAKE_WHISPER_LOG=os.path.join(HOME, "whisper.log"),
            FAKE_SWAY_LOG=os.path.join(HOME, "sway.log"), OSYR_FAKE_PACTL_LOG=os.path.join(HOME, "pactl.log"),
            OSYR_FAKE_PACTL_MODULES=os.path.join(HOME, "pactl.modules"), OSYR_FAKE_PACTL_COUNT=os.path.join(HOME, "pactl.count"),
-           FALKEN_VIEW_CMD="none")
+           FALKEN_VIEW_CMD="none", FAKE_NOTIFY_LOG=os.path.join(HOME, "notify.log"),
+           FAKE_FOOT_LOG=os.path.join(HOME, "foot.log"), OSYR_MEETING_KILL_AFTER="4")
 for k in ("FAKE_BAR_FAILS", "FAKE_REC_FAIL", "FAKE_WHISPER_FAIL_AT", "FAKE_WHISPER_SLEEP", "FAKE_FFMPEG_FAILS",
           "OSYR_APP_TOOLS"):
     ENV.pop(k, None)
@@ -199,6 +227,11 @@ def osyr(*args, env=None, timeout=60):
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
         return {"ok": False, "code": "BAD_OUTPUT", "out": p.stdout + p.stderr}
+
+
+def notified(text):
+    """The notices whose words hold this text (the busctl stand-in's log): their arguments, or None."""
+    return next((x for x in reversed(lines(os.path.join(HOME, "notify.log"))) if any(text in str(a) for a in x)), None)
 
 
 def lines(path):
@@ -249,7 +282,7 @@ def tools_log():
 
 
 def reset_logs():
-    for f in ("whisper.log", "rec.log", "sway.log", "pactl.log"):
+    for f in ("whisper.log", "rec.log", "sway.log", "pactl.log", "notify.log", "foot.log"):
         try:
             os.unlink(os.path.join(HOME, f))
         except OSError:
@@ -269,10 +302,13 @@ def main():
     # --- asking first, the band, the recording ---------------------------------------------------------------
     r = osyr("meeting", "start")
     check("start-asks-first", r.get("code") == "CONFIRM_REQUIRED" and r.get("confirm") and "red band" in r.get("hint", ""), r)
+    check("start-question-names-browser-calls", "browser" in r.get("hint", "") and "recorded too" in r.get("hint", ""), r)
     check("start-asks-nothing-recorded", not os.path.exists(os.path.join(HOME, "rec.log")))
     r = osyr("meeting", "start", "--confirm", r["confirm"])
     check("start-records", r.get("ok") and r["data"].get("recording"), r)
     check("start-shows-band", "bar osyr-rec mode dock" in open(os.path.join(HOME, "sway.log")).read())
+    nl = wait_for(lambda: notified("OSYR recording"), 10)
+    check("overlay-notice-shown", nl and "0" == nl[-1] and "REC reunión" in json.dumps(nl, ensure_ascii=False), nl)
     text = meeting.bar_text()
     check("band-says-meeting-in-system-language", "REC" in text and "reunión" in text and "Super+Alt+M" in text, text)
     st = osyr("meeting", "status")
@@ -288,6 +324,11 @@ def main():
     m = last_meeting()
     check("wav-header-fixed", m.get("seconds", 0) > 10, m.get("seconds"))
     check("audio-in-recordings", glob.glob(os.path.join(HOME, "Recordings", "meeting-*.opus")))
+    check("overlay-notice-closed", any("CloseNotification" in x for x in lines(os.path.join(HOME, "notify.log"))))
+    opus = glob.glob(os.path.join(HOME, "Recordings", "meeting-*.opus"))
+    check("audio-private", opus and os.stat(opus[0]).st_mode & 0o777 == 0o600, opus and oct(os.stat(opus[0]).st_mode))
+    check("recordings-folder-private", os.stat(os.path.join(HOME, "Recordings")).st_mode & 0o777 == 0o700,
+          oct(os.stat(os.path.join(HOME, "Recordings")).st_mode))
 
     # --- the background work: transcript, summary, note ------------------------------------------------------
     m = wait_for(lambda: (last_meeting() if last_meeting().get("phase") in ("done", "failed") or last_meeting().get("error") else None), 120)
@@ -359,6 +400,8 @@ def main():
     record_one(env={"FAKE_WHISPER_FAIL_AT": "2"})
     m = wait_for(lambda: last_meeting() if last_meeting().get("error") else None, 120)
     check("whisper-failure-recorded", m and m.get("error") == "MEETING_WHISPER_FAILED" and m.get("phase") == "transcribing", m)
+    check("failure-notice-localized", wait_for(lambda: notified("No se pudo hacer la transcripción"), 10)
+          and not notified("whisper exit"), lines(os.path.join(HOME, "notify.log"))[-3:])
     done_before = meeting.progress(m)[0] if m else 0
     reset_logs()
     pr = osyr("meeting", "process")
@@ -400,14 +443,19 @@ def main():
 
     # --- calls ---------------------------------------------------------------------------------------------
     r = osyr("meeting", "start", "--call")
-    check("call-needs-a-call", r.get("code") == "MEETING_NO_CALL", r)
+    check("call-without-osyr-call-asks", r.get("code") == "CONFIRM_REQUIRED" and r.get("confirm") == "record-call"
+          and "recorded too" in r.get("hint", ""), r)
     call_state = os.path.join(RUN, "osyr", "call", "state.json")
     from osyr.call import store
     os.makedirs(os.path.dirname(store.state_file()), exist_ok=True)
     with open(store.state_file(), "w") as f:
         json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "x"}}, f)
     r = osyr("meeting", "toggle")
-    check("key-during-call-refused", r.get("code") == "MEETING_CALL_NEEDS_ASKING" and not meeting.active(), r)
+    foot = lines(os.path.join(HOME, "foot.log"))
+    check("key-during-call-opens-question", r.get("code") == "MEETING_ASKING" and not meeting.active() and foot
+          and foot[-1][-4:] == ["osyr", "meeting", "start", "--call"] and "osyr-meeting-ask" in foot[-1], (r, foot))
+    r = osyr("meeting", "start")
+    check("plain-start-during-call-is-the-call", r.get("code") == "CONFIRM_REQUIRED" and r.get("confirm") == "record-call", r)
     r = osyr("meeting", "start", "--call")
     check("call-asks-with-law", r.get("code") == "CONFIRM_REQUIRED" and "law" in r.get("hint", "")
           and "tell" in r.get("hint", "") and r.get("confirm") == "record-call", r)
@@ -424,6 +472,60 @@ def main():
     os.unlink(store.state_file())
     m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
     osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # a call that starts while a room is recorded: the recording stops (the others never recorded unasked)
+    reset_logs()
+    r = osyr("meeting", "start", "--confirm", "record-meeting")
+    time.sleep(1)
+    with open(store.state_file(), "w") as f:
+        json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "x"}}, f)
+    st = wait_for(lambda: (meeting.read_state() if (meeting.read_state() or {}).get("phase") in ("done", "failed") else None), 20)
+    check("call-starting-stops-room-recording", r.get("ok") and st and st.get("reason") == "call"
+          and wait_for(lambda: notified("Empezó una llamada"), 10), (r, st))
+    os.unlink(store.state_file())
+    m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # --- the band gone in the middle: stopped after GRACE; the recorder's program killed: recovered -----------
+    reset_logs()
+    r = osyr("meeting", "start", "--confirm", "record-meeting")
+    time.sleep(1)
+    BEATING.clear()             # the band's program stops beating (the last heartbeat stays, and ages)
+    t0 = time.time()
+    st = wait_for(lambda: (meeting.read_state() if (meeting.read_state() or {}).get("phase") in ("done", "failed") else None), 20)
+    check("band-gone-stops-recording", r.get("ok") and st and st.get("reason") == "no_band"
+          and meeting.GRACE - 1 <= time.time() - t0 <= meeting.GRACE + 6, (r, st, time.time() - t0))
+    band(True)
+    m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+    r = osyr("meeting", "start", "--confirm", "record-meeting")
+    time.sleep(1.5)
+    pid = (meeting.read_state() or {}).get("pid")
+    os.kill(pid, 9)
+    wait_for(lambda: not meeting.pid_is(pid, "osyr-meetrec"), 5)
+    t0 = time.time()
+    meeting.bar_text()
+    took = time.time() - t0
+    check("band-text-never-recovers-itself", took < 0.5, took)
+    st = wait_for(lambda: (meeting.read_state() if (meeting.read_state() or {}).get("phase") in ("done", "failed") else None), 20)
+    m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
+    check("killed-recorder-recovered", r.get("ok") and st and st.get("reason") == "crashed" and m and m.get("audio")
+          and m.get("seconds", 0) > 0, (st, m))
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # --- delete while the worker runs: it stops, and nothing comes back ---------------------------------------
+    reset_logs()
+    record_one(env={"FAKE_WHISPER_SLEEP": "2"})
+    wait_for(lambda: os.path.exists(os.path.join(HOME, "whisper.log")), 20)
+    m = last_meeting()
+    notes_before = set(glob.glob(os.path.join(HOME, "Notes", "*.md")))
+    dl = osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", m["id"]]))
+    worker_gone = not meeting.pid_is(m.get("worker") or 0, "osyr-meetwork")
+    time.sleep(5)
+    check("delete-stops-worker", dl.get("ok") and worker_gone, (dl, m.get("worker")))
+    check("delete-nothing-comes-back", not os.path.exists(meeting.mdir(m["id"])) and not meeting.meetings()
+          and set(glob.glob(os.path.join(HOME, "Notes", "*.md"))) == notes_before,
+          (os.path.exists(meeting.mdir(m["id"])) and os.listdir(meeting.mdir(m["id"]))))
 
     # --- no band, no recording; a recorder that fails ---------------------------------------------------------
     r = osyr("meeting", "start", "--confirm", "record-meeting", env={"FAKE_BAR_FAILS": "1"})
@@ -444,9 +546,89 @@ def main():
     ps = meeting.pieces(long)
     check("pieces-fit", len(ps) > 1 and all(len(x) <= meeting.MAP_CHARS for x in ps) and
           sum(x.count("palabra") for x in ps) == long.count("palabra"), [len(x) for x in ps])
+    # a WAV as libsndfile writes it: a LIST chunk before 'data'
+    def wav_with_list(path, data_size, samples):
+        fmt = ((1).to_bytes(2, "little") + (1).to_bytes(2, "little") + (16000).to_bytes(4, "little")
+               + (32000).to_bytes(4, "little") + (2).to_bytes(2, "little") + (16).to_bytes(2, "little"))
+        info = b"INFOISFT" + (14).to_bytes(4, "little") + b"Lavf60.3.100\0\0"
+        body = (b"WAVE" + b"fmt " + (16).to_bytes(4, "little") + fmt + b"LIST" + len(info).to_bytes(4, "little") + info
+                + b"data" + data_size.to_bytes(4, "little") + samples)
+        with open(path, "wb") as f:
+            f.write(b"RIFF" + (len(body)).to_bytes(4, "little") + body)
+    samples = array.array("h", [1000] * 16000 + [7] * 16000).tobytes()
+    w = os.path.join(HOME, "list.wav")
+    wav_with_list(w, len(samples), samples)
+    before = open(w, "rb").read()
+    check("wav-list-chunk-left-alone", meeting.fix_wav(w) and open(w, "rb").read() == before)
+    check("wav-list-chunk-seconds", abs(meeting.audio_seconds(w) - 2.0) < 0.001, meeting.audio_seconds(w))
+    check("wav-list-chunk-samples", list(meeting.read_pcm(w, 0, 2)) == [1000, 1000]
+          and list(meeting.read_pcm(w, 16000, 16002)) == [7, 7], list(meeting.read_pcm(w, 0, 2)))
+    wav_with_list(w, 0, samples)
+    with wave.open(w) as x:
+        pass
+    check("wav-list-chunk-killed-repaired", meeting.fix_wav(w) and abs(meeting.audio_seconds(w) - 2.0) < 0.001
+          and wave.open(w).getnframes() == 32000, meeting.audio_seconds(w))
+
+    # find: whole ids, a start that fits one, numbers; never the end of an id
+    for mid in ("20261205-100000", "20261206-100000"):
+        meeting.update(mid, id=mid, started=1, phase="done")
+    check("find-exact", (meeting.find("20261205-100000") or {}).get("id") == "20261205-100000")
+    check("find-prefix", (meeting.find("20261205") or {}).get("id") == "20261205-100000")
+    check("find-ambiguous-prefix", meeting.find("2026120") is None)
+    check("find-no-suffix", meeting.find("100000") is None and meeting.find("6-100000") is None)
+    check("find-number", (meeting.find("1") or {}).get("id") == "20261206-100000")
+
+    # an action item whose title starts with '--' is a title, not an option
+    meeting.update("20261206-100000", language="es", actions=[{"task": "--help al equipo", "who": "", "when": "viernes 10:00"}])
+    ag = osyr("meeting", "agenda", "--id", "20261206-100000")
+    ag = osyr("meeting", "agenda", "--id", "20261206-100000", "--confirm", ag.get("confirm") or "-")
+    check("agenda-title-with-dashes", ag.get("ok") and len(ag["data"]["added"]) == 1
+          and "--help al equipo" in json.dumps(osyr("agenda", "find", "equipo"), ensure_ascii=False), ag)
+    for mid in ("20261205-100000", "20261206-100000"):
+        shutil.rmtree(meeting.mdir(mid), ignore_errors=True)
+
+    # the summary waits while the chat uses the model; a server with one slot
+    p = {"local": True, "name": "local", "url": f"http://127.0.0.1:{PORT}/v1"}
+    CHAT_BUSY.append(1)
+    check("chat-busy-seen", meeting.chat_busy(p))
+    done = []
+    th = threading.Thread(target=lambda: done.append(meeting.ask_notes("You take the notes x", "y", p)), daemon=True)
+    th.start()
+    time.sleep(2.5)
+    waited = not done
+    CHAT_BUSY.clear()
+    th.join(20)
+    check("summary-waits-for-chat", waited and done, (waited, done))
+    ONE_SLOT.append(1)
+    REQUESTS.clear()
+    try:
+        got = meeting.ask_notes("You take the notes x", "y", p)
+    except Exception as e:  # noqa: BLE001
+        got = repr(e)
+    ONE_SLOT.clear()
+    check("summary-one-slot-fallback", isinstance(got, dict) and "id_slot" not in REQUESTS[-1], (got, REQUESTS[-1:]))
+
     keys = set(meeting.WORDS["en"])
     check("seven-languages", set(meeting.WORDS) == set(meeting.LANGS) and all(set(meeting.WORDS[l]) == keys for l in meeting.LANGS))
     check("seven-languages-call-notice", len({meeting.WORDS[l]["call_notice"] for l in meeting.LANGS}) == 7)
+    check("catalan-others-plural", "també es graven els altres" in meeting.WORDS["ca"]["band_call"])
+
+    # the key: starts and stops when unlocked; on the locked screen it only stops
+    conf = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "sway", "config.d", "60-osyr-screenrec.conf")).read()
+    keys_m = [x.split() for x in conf.splitlines() if "Mod1+m" in x and x.startswith("bindsym")]
+    check("key-start-not-on-locked-screen", ["bindsym", "$mod+Mod1+m", "exec", "osyr", "meeting", "toggle"] in keys_m
+          and all("--locked" not in k for k in keys_m if "toggle" in k)
+          and ["bindsym", "--locked", "$mod+Mod1+m", "exec", "osyr", "meeting", "stop"] in keys_m, keys_m)
+    mako = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "xdg", "mako", "config")).read()
+    check("overlay-above-fullscreen", '[app-name="OSYR recording"]\nlayer=overlay' in mako)
+    # bench: the start and call families reach the question; the agenda family needs the list path
+    fam = open(os.path.join(ROOT, "bench", "wordings", "meeting-start-es.toml")).read()
+    fam_call = open(os.path.join(ROOT, "bench", "wordings", "meeting-call-en.toml")).read()
+    fam_ag = open(os.path.join(ROOT, "bench", "wordings", "meeting-agenda-es.toml")).read()
+    check("bench-pretend-desktop", "[setup.meeting]\ndesktop = true" in fam and "call = true" in fam_call
+          and "asked_confirmation >= 1" in fam and "asked_confirmation >= 1" in fam_call)
+    check("bench-agenda-list-path", "called osyr agenda add" not in fam_ag.replace("not called osyr agenda add", "")
+          and "called osyr meeting agenda ok" in fam_ag)
 
     # --- the chat: which commands ask, the tool's line, outside content ---------------------------------------
     loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "bin", "osyr-chat"))
@@ -459,6 +641,14 @@ def main():
           and unasked("meeting delete"))
     desc = chat.TOOLS[0]["function"]["description"]
     check("chat-tool-line", "meeting start [--call]" in desc, desc[-400:])
+    import types
+    sess = types.SimpleNamespace(provider={"local": True, "name": "local"}, tainted=False, from_app=None, tools=True)
+    r = chat.run_osyr("meeting toggle", sess)
+    check("chat-toggle-refused", r.get("code") == "USER_ONLY" and not meeting.active(), r)
+    for cmd in ("meeting status", "meeting agenda"):
+        sess.from_app = None
+        r = chat.run_osyr(cmd, sess)
+        check("chat-marks-" + cmd.split()[1], sess.from_app == ("meetings", cmd.split()[1]), (r, sess.from_app))
 
     # --- one real run: the image's whisper on a short spoken fixture (only if built) --------------------------
     real()

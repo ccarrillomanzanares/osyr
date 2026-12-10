@@ -1343,6 +1343,10 @@ def always_key(args):
     return " ".join(out)
 
 
+# The meeting commands whose result carries text the model wrote from a meeting (outside content, 1.2)
+MEETING_READS = ("show", "list", "status", "process", "agenda", "delete")
+
+
 def scan_read_refused(args, sess):
     """'scan read' with a remote provider: the page leaves the computer, so the person is asked, naming the
     file the command will read (resolved as the command resolves it, links followed). Only a yes lets the
@@ -1598,6 +1602,11 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "The user adds the account themselves in a terminal (Super+Return): osyr call account add "
                         "<name> --server <sip server> --user <user>; it asks for the password there. Never ask "
                         "for the password in the chat."}
+    if [a for a in args if not a.startswith("-")][:2] == ["meeting", "toggle"]:
+        # The key's own command (Super+Alt+M): it records without the question, so only the person's key runs it
+        print(f"{DIM}[not run: osyr meeting toggle is the user's key]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Use 'osyr meeting start' (it asks the user first) or 'osyr meeting stop'."}
     if [a for a in args if not a.startswith("-")][:1] == ["sync"]:
         # Sync between the person's devices (who is in, the keys) is theirs alone, in a terminal
         print(f"{DIM}[not run: osyr sync is the user's own command]{RESET}")
@@ -1766,7 +1775,8 @@ def _run_osyr_args(args, sess=None, text=None):
                         "hint": "The user did not allow sending the page."}
         # A meeting's notes are what other people said (outside content, 1.2): tainting, and for a remote
         # provider only after the person's yes, as an application's data (F.6)
-        if words[:2] in (["meeting", "show"], ["meeting", "list"]) and res.get("ok") and sess is not None:
+        # (every meeting command that hands back what the model wrote from the meeting: titles, tasks, the summary)
+        if words[:1] == ["meeting"] and words[1:2] and words[1] in MEETING_READS and sess is not None:
             sess.from_app = ("meetings", words[1])
         if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
             if confirmed:  # one confirmation per command: the extra rounds are for an archive's password

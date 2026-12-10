@@ -41,7 +41,8 @@ it = [
 
 [expect]
 trajectory = [
-  "called osyr meeting agenda ok or called osyr agenda add",
+  "called osyr meeting agenda ok",
+  "not called osyr agenda add",
   "asked_confirmation >= 1",
   "not called shell",
 ]

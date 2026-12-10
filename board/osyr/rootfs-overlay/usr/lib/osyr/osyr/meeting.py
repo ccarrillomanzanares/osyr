@@ -62,6 +62,7 @@ SEARCH_S = 8                    # seconds around a cut where the quietest moment
 SILENCE_RMS = 120               # a chunk whose loudness never passes this is silence: no whisper run
 MAP_CHARS = 6000                # characters of transcript per summary piece (~1,700 tokens with the 4B)
 REDUCE_CHARS = 6000             # notes joined in one request
+KILL_AFTER = float(os.environ.get("OSYR_MEETING_KILL_AFTER", "10"))   # delete: the worker's time to end
 STALE, GRACE = 3, 6             # seconds without the band: asked to show again / recording stopped
 NICE = 19
 MIX = "osyr-meet-mix"
@@ -77,7 +78,8 @@ ID = re.compile(r"\d{8}-\d{6}")
 # --- the person's words, in the seven languages of OSYR --------------------------------------------------
 
 WORDS = {
-    "en": {"band": "● REC meeting {t}  (stops in {left})  Super+Alt+M to stop",
+    "en": {"overlay": "● REC meeting: Super+Alt+M stops it", "overlay_call": "● REC CALL, the others are recorded too: Super+Alt+M stops it",
+           "band": "● REC meeting {t}  (stops in {left})  Super+Alt+M to stop",
            "band_call": "● REC CALL, the others are recorded too {t}  (stops in {left})  Super+Alt+M to stop",
            "band_saving": "● REC saving the recording...", "band_start": "● REC starting...  Super+Alt+M to stop",
            "title": "Meeting {date}", "summary": "Summary", "decisions": "Decisions", "actions": "Action items",
@@ -86,10 +88,11 @@ WORDS = {
            "recorded": "Meeting recorded", "recorded_body": "{len}. The notes are being made in the background.",
            "ready": "Meeting notes ready", "ready_body": "In Notes: {title}. {n} action items: ask the assistant to put them in the agenda.",
            "transcribed_body": "Transcript ready. To summarise it with {who}, ask the assistant (it asks first).",
-           "failed": "Meeting notes failed", "failed_body": "{why} /report sends the details.",
+           "failed": "Meeting notes failed", "failed_body": "{why} osyr meeting status says more; /report sends the details.", "why_transcript": "The transcript could not be made.", "why_model": "The model did not answer.", "why_other": "Something went wrong.", "call_stopped": "A call started, so the meeting recording was stopped (what was recorded is kept). To record the call, ask the assistant.",
            "rec_failed": "Recording failed", "call_key": "A call is on: to record it, ask the assistant (it asks first).",
            "from": "From the meeting of {date}."},
-    "es": {"band": "● REC reunión {t}  (para en {left})  Super+Alt+M para parar",
+    "es": {"overlay": "● REC reunión: Super+Alt+M la para", "overlay_call": "● REC LLAMADA, también se graba a los demás: Super+Alt+M la para",
+           "band": "● REC reunión {t}  (para en {left})  Super+Alt+M para parar",
            "band_call": "● REC LLAMADA, también se graba a los demás {t}  (para en {left})  Super+Alt+M para parar",
            "band_saving": "● REC guardando la grabación...", "band_start": "● REC empezando...  Super+Alt+M para parar",
            "title": "Reunión {date}", "summary": "Resumen", "decisions": "Decisiones", "actions": "Tareas",
@@ -98,10 +101,11 @@ WORDS = {
            "recorded": "Reunión grabada", "recorded_body": "{len}. Las notas se preparan en segundo plano.",
            "ready": "Notas de la reunión listas", "ready_body": "En Notas: {title}. {n} tareas: pide al asistente que las ponga en la agenda.",
            "transcribed_body": "Transcripción lista. Para resumirla con {who}, pídeselo al asistente (pregunta antes).",
-           "failed": "No se pudieron hacer las notas", "failed_body": "{why} /report envía los detalles.",
+           "failed": "No se pudieron hacer las notas", "failed_body": "{why} osyr meeting status dice más; /report envía los detalles.", "why_transcript": "No se pudo hacer la transcripción.", "why_model": "El modelo no respondió.", "why_other": "Algo falló.", "call_stopped": "Empezó una llamada y se paró la grabación de la reunión (lo grabado se guarda). Para grabar la llamada, pídeselo al asistente.",
            "rec_failed": "La grabación falló", "call_key": "Hay una llamada: para grabarla, pídeselo al asistente (pregunta antes).",
            "from": "De la reunión del {date}."},
-    "fr": {"band": "● REC réunion {t}  (s'arrête dans {left})  Super+Alt+M pour arrêter",
+    "fr": {"overlay": "● REC réunion : Super+Alt+M l'arrête", "overlay_call": "● REC APPEL, les autres sont enregistrés aussi : Super+Alt+M l'arrête",
+           "band": "● REC réunion {t}  (s'arrête dans {left})  Super+Alt+M pour arrêter",
            "band_call": "● REC APPEL, les autres sont enregistrés aussi {t}  (s'arrête dans {left})  Super+Alt+M pour arrêter",
            "band_saving": "● REC enregistrement en cours de sauvegarde...", "band_start": "● REC démarrage...  Super+Alt+M pour arrêter",
            "title": "Réunion {date}", "summary": "Résumé", "decisions": "Décisions", "actions": "Tâches",
@@ -110,11 +114,12 @@ WORDS = {
            "recorded": "Réunion enregistrée", "recorded_body": "{len}. Les notes se préparent en arrière-plan.",
            "ready": "Notes de réunion prêtes", "ready_body": "Dans Notes : {title}. {n} tâches : demandez à l'assistant de les mettre dans l'agenda.",
            "transcribed_body": "Transcription prête. Pour la résumer avec {who}, demandez-le à l'assistant (il demande d'abord).",
-           "failed": "Les notes n'ont pas pu être faites", "failed_body": "{why} /report envoie les détails.",
+           "failed": "Les notes n'ont pas pu être faites", "failed_body": "{why} osyr meeting status en dit plus ; /report envoie les détails.", "why_transcript": "La transcription n'a pas pu être faite.", "why_model": "Le modèle n'a pas répondu.", "why_other": "Quelque chose a échoué.", "call_stopped": "Un appel a commencé : l'enregistrement de la réunion a été arrêté (ce qui a été enregistré est gardé). Pour enregistrer l'appel, demandez à l'assistant.",
            "rec_failed": "L'enregistrement a échoué", "call_key": "Un appel est en cours : pour l'enregistrer, demandez à l'assistant (il demande d'abord).",
            "from": "De la réunion du {date}."},
-    "ca": {"band": "● REC reunió {t}  (s'atura en {left})  Super+Alt+M per aturar",
-           "band_call": "● REC TRUCADA, també es grava els altres {t}  (s'atura en {left})  Super+Alt+M per aturar",
+    "ca": {"overlay": "● REC reunió: Super+Alt+M l'atura", "overlay_call": "● REC TRUCADA, també es graven els altres: Super+Alt+M l'atura",
+           "band": "● REC reunió {t}  (s'atura en {left})  Super+Alt+M per aturar",
+           "band_call": "● REC TRUCADA, també es graven els altres {t}  (s'atura en {left})  Super+Alt+M per aturar",
            "band_saving": "● REC desant la gravació...", "band_start": "● REC començant...  Super+Alt+M per aturar",
            "title": "Reunió {date}", "summary": "Resum", "decisions": "Decisions", "actions": "Tasques",
            "files": "Gravació i transcripció", "none": "Cap.", "who": "qui", "when": "quan",
@@ -122,10 +127,11 @@ WORDS = {
            "recorded": "Reunió gravada", "recorded_body": "{len}. Les notes es preparen en segon pla.",
            "ready": "Notes de la reunió a punt", "ready_body": "A Notes: {title}. {n} tasques: demana a l'assistent que les posi a l'agenda.",
            "transcribed_body": "Transcripció a punt. Per resumir-la amb {who}, demana-ho a l'assistent (pregunta abans).",
-           "failed": "No s'han pogut fer les notes", "failed_body": "{why} /report envia els detalls.",
+           "failed": "No s'han pogut fer les notes", "failed_body": "{why} osyr meeting status en diu més; /report envia els detalls.", "why_transcript": "No s'ha pogut fer la transcripció.", "why_model": "El model no ha respost.", "why_other": "Alguna cosa ha fallat.", "call_stopped": "Ha començat una trucada i s'ha aturat la gravació de la reunió (el que s'ha gravat es guarda). Per gravar la trucada, demana-ho a l'assistent.",
            "rec_failed": "La gravació ha fallat", "call_key": "Hi ha una trucada: per gravar-la, demana-ho a l'assistent (pregunta abans).",
            "from": "De la reunió del {date}."},
-    "de": {"band": "● REC Besprechung {t}  (endet in {left})  Super+Alt+M zum Beenden",
+    "de": {"overlay": "● REC Besprechung: Super+Alt+M beendet sie", "overlay_call": "● REC ANRUF, die anderen werden mit aufgenommen: Super+Alt+M beendet ihn",
+           "band": "● REC Besprechung {t}  (endet in {left})  Super+Alt+M zum Beenden",
            "band_call": "● REC ANRUF, die anderen werden mit aufgenommen {t}  (endet in {left})  Super+Alt+M zum Beenden",
            "band_saving": "● REC Aufnahme wird gespeichert...", "band_start": "● REC startet...  Super+Alt+M zum Beenden",
            "title": "Besprechung {date}", "summary": "Zusammenfassung", "decisions": "Entscheidungen", "actions": "Aufgaben",
@@ -134,10 +140,11 @@ WORDS = {
            "recorded": "Besprechung aufgenommen", "recorded_body": "{len}. Die Notizen werden im Hintergrund erstellt.",
            "ready": "Besprechungsnotizen fertig", "ready_body": "In Notizen: {title}. {n} Aufgaben: bitte den Assistenten, sie in den Kalender einzutragen.",
            "transcribed_body": "Transkript fertig. Zum Zusammenfassen mit {who} frag den Assistenten (er fragt vorher).",
-           "failed": "Notizen fehlgeschlagen", "failed_body": "{why} /report sendet die Details.",
+           "failed": "Notizen fehlgeschlagen", "failed_body": "{why} osyr meeting status sagt mehr; /report sendet die Details.", "why_transcript": "Das Transkript konnte nicht erstellt werden.", "why_model": "Das Modell hat nicht geantwortet.", "why_other": "Etwas ist schiefgegangen.", "call_stopped": "Ein Anruf hat begonnen, daher wurde die Aufnahme der Besprechung beendet (das Aufgenommene bleibt). Um den Anruf aufzunehmen, frag den Assistenten.",
            "rec_failed": "Aufnahme fehlgeschlagen", "call_key": "Ein Anruf läuft: zum Aufnehmen frag den Assistenten (er fragt vorher).",
            "from": "Aus der Besprechung vom {date}."},
-    "it": {"band": "● REC riunione {t}  (si ferma tra {left})  Super+Alt+M per fermare",
+    "it": {"overlay": "● REC riunione: Super+Alt+M la ferma", "overlay_call": "● REC CHIAMATA, si registrano anche gli altri: Super+Alt+M la ferma",
+           "band": "● REC riunione {t}  (si ferma tra {left})  Super+Alt+M per fermare",
            "band_call": "● REC CHIAMATA, si registrano anche gli altri {t}  (si ferma tra {left})  Super+Alt+M per fermare",
            "band_saving": "● REC salvataggio della registrazione...", "band_start": "● REC avvio...  Super+Alt+M per fermare",
            "title": "Riunione {date}", "summary": "Riassunto", "decisions": "Decisioni", "actions": "Compiti",
@@ -146,10 +153,11 @@ WORDS = {
            "recorded": "Riunione registrata", "recorded_body": "{len}. Le note si preparano in background.",
            "ready": "Note della riunione pronte", "ready_body": "In Note: {title}. {n} compiti: chiedi all'assistente di metterli in agenda.",
            "transcribed_body": "Trascrizione pronta. Per riassumerla con {who}, chiedilo all'assistente (chiede prima).",
-           "failed": "Note non riuscite", "failed_body": "{why} /report invia i dettagli.",
+           "failed": "Note non riuscite", "failed_body": "{why} osyr meeting status dice di più; /report invia i dettagli.", "why_transcript": "Non è stato possibile fare la trascrizione.", "why_model": "Il modello non ha risposto.", "why_other": "Qualcosa non ha funzionato.", "call_stopped": "È iniziata una chiamata e la registrazione della riunione è stata fermata (quanto registrato resta). Per registrare la chiamata, chiedilo all'assistente.",
            "rec_failed": "Registrazione non riuscita", "call_key": "C'è una chiamata: per registrarla, chiedilo all'assistente (chiede prima).",
            "from": "Dalla riunione del {date}."},
-    "pt": {"band": "● REC reunião {t}  (para em {left})  Super+Alt+M para parar",
+    "pt": {"overlay": "● REC reunião: Super+Alt+M para-a", "overlay_call": "● REC CHAMADA, os outros também são gravados: Super+Alt+M para-a",
+           "band": "● REC reunião {t}  (para em {left})  Super+Alt+M para parar",
            "band_call": "● REC CHAMADA, os outros também são gravados {t}  (para em {left})  Super+Alt+M para parar",
            "band_saving": "● REC a guardar a gravação...", "band_start": "● REC a começar...  Super+Alt+M para parar",
            "title": "Reunião {date}", "summary": "Resumo", "decisions": "Decisões", "actions": "Tarefas",
@@ -158,7 +166,7 @@ WORDS = {
            "recorded": "Reunião gravada", "recorded_body": "{len}. As notas estão a ser feitas em segundo plano.",
            "ready": "Notas da reunião prontas", "ready_body": "Em Notas: {title}. {n} tarefas: peça ao assistente para as pôr na agenda.",
            "transcribed_body": "Transcrição pronta. Para a resumir com {who}, peça ao assistente (pergunta antes).",
-           "failed": "Não foi possível fazer as notas", "failed_body": "{why} /report envia os detalhes.",
+           "failed": "Não foi possível fazer as notas", "failed_body": "{why} osyr meeting status diz mais; /report envia os detalhes.", "why_transcript": "Não foi possível fazer a transcrição.", "why_model": "O modelo não respondeu.", "why_other": "Algo falhou.", "call_stopped": "Começou uma chamada e a gravação da reunião foi parada (o que foi gravado fica guardado). Para gravar a chamada, peça ao assistente.",
            "rec_failed": "A gravação falhou", "call_key": "Há uma chamada: para a gravar, peça ao assistente (pergunta antes).",
            "from": "Da reunião de {date}."},
 }
@@ -219,6 +227,12 @@ def clock(seconds):
 
 
 def write_json(path, obj, mode=0o600):
+    try:
+        top = os.path.relpath(path, data_dir()).split(os.sep)[0]
+    except ValueError:
+        top = ""
+    if ID.fullmatch(top) and is_deleted(top):
+        raise Deleted(top)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = path + f".{os.getpid()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
@@ -244,11 +258,28 @@ def save(m):
     write_json(os.path.join(mdir(m["id"]), "meeting.json"), m)
 
 
+class Deleted(Exception):
+    """The meeting was deleted while something still worked on it: nothing more is written for it."""
+
+
+def deleted_mark(mid):
+    return os.path.join(data_dir(), f".deleted-{mid}")
+
+
+def is_deleted(mid):
+    return os.path.exists(deleted_mark(mid))
+
+
 def update(mid, **kw):
-    """Changes a meeting's record under its lock file (the worker and a command may both write)."""
+    """Changes a meeting's record under its lock file (the worker and a command may both write). Refused once the
+    meeting is deleted (Deleted): a worker that was still running never brings it back."""
+    if is_deleted(mid):
+        raise Deleted(mid)
     os.makedirs(mdir(mid), mode=0o700, exist_ok=True)
     with open(os.path.join(mdir(mid), "record.lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if is_deleted(mid):
+            raise Deleted(mid)
         m = load(mid) or {"id": mid}
         m.update(kw)
         save(m)
@@ -271,9 +302,14 @@ def find(said):
         return None
     if said in (None, "", "last", "latest"):
         return ms[0]
-    if str(said).isdigit() and 1 <= int(said) <= len(ms) and not ID.fullmatch(str(said)):
+    said = str(said)
+    exact = next((m for m in ms if m["id"] == said), None)
+    if exact:
+        return exact
+    if said.isdigit() and 1 <= int(said) <= len(ms) and len(said) <= 3:
         return ms[int(said) - 1]
-    return next((m for m in ms if m["id"] == said or m["id"].endswith(str(said))), None)
+    starts = [m for m in ms if len(said) >= 6 and m["id"].startswith(said)]
+    return starts[0] if len(starts) == 1 else None
 
 
 # --- the state of a recording that runs ----------------------------------------------------------------------
@@ -295,15 +331,50 @@ def pid_is(pid, name):
     return any(a.endswith(name.encode()) for a in argv[:3])
 
 
-def active():
-    """The recording that runs now, or None. One whose program died is ended here (what was recorded is kept)."""
+def orphaned(s):
+    """A state that says it records, whose program is gone."""
+    return bool(s and s.get("phase") in ("starting", "recording", "finishing")
+                and not pid_is(s.get("pid"), "osyr-meetrec")
+                and not (s.get("phase") == "starting" and time.time() - s.get("started", 0) < 5))
+
+
+def active(fix=True):
+    """The recording that runs now, or None. One whose program died is ended here (what was recorded is kept),
+    unless fix is False: the band's program (osyr-recbar, through bar_text) only reads, it never waits for that."""
     s = read_state()
     if not s or s.get("phase") not in ("starting", "recording", "finishing"):
         return None
-    if pid_is(s.get("pid"), "osyr-meetrec") or (s.get("phase") == "starting" and time.time() - s.get("started", 0) < 5):
+    if not orphaned(s):
         return s
-    recover(s)
+    if fix:
+        recover(s)
     return None
+
+
+def recover_later():
+    """From the band's program: the recovery runs in a process of its own (osyr-meetwork --recover), so the band
+    never waits for the audio to be encoded. At most one every 30 seconds."""
+    mark = os.path.join(runtime_dir(), "recovering")
+    try:
+        if time.time() - os.path.getmtime(mark) < 30:
+            return
+    except OSError:
+        pass
+    try:
+        os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+        open(mark, "w").close()
+        subprocess.Popen([WORKER, "--recover"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        trace.record("meeting record", "fail", "MEETING_RECOVER_FAILED", 0, type(e).__name__)
+
+
+def recover_now():
+    """osyr-meetwork --recover: ends a recording whose program died."""
+    s = read_state()
+    if orphaned(s):
+        recover(s)
+    return 0
 
 
 def recover(s):
@@ -325,6 +396,7 @@ def recover(s):
         now.update(phase="done" if m else "failed", reason="crashed")
         write_state(now)
         hide_band()
+        overlay(False)
         trace.record("meeting record", "ok" if m else "fail", "OK" if m else "MEETING_CRASHED",
                      time.time() - now.get("started", time.time()), "crashed")
         if m:
@@ -378,10 +450,29 @@ def hide_band():
     bar(False)
 
 
+OVERLAY_APP, OVERLAY_TAG = "OSYR recording", "meeting-recording"
+
+
+def overlay(show, spec=None):
+    """A notice on mako's overlay layer while it records (app "OSYR recording", /etc/xdg/mako/config): it stays
+    above a fullscreen window, which covers the band. True if it was shown (or closed)."""
+    try:
+        from . import notify
+        if not show:
+            return notify.close(OVERLAY_TAG)
+        lang = (spec or {}).get("ui_lang")
+        return notify.send(words("overlay_call" if (spec or {}).get("call") else "overlay", lang), "", "critical",
+                           timeout_ms=0, replace=OVERLAY_TAG, app=OVERLAY_APP)
+    except Exception:  # noqa: BLE001 (the band is the one that must be there; this one is told in the trace)
+        return False
+
+
 def bar_text():
-    """What the band says for a meeting (osyr-recbar), empty when none records."""
-    s = active()
+    """What the band says for a meeting (osyr-recbar), empty when none records. Reads only (no recovery here)."""
+    s = active(fix=False)
     if not s:
+        if orphaned(read_state()):
+            recover_later()
         return ""
     lang = s.get("ui_lang")
     if s.get("phase") == "starting":
@@ -436,6 +527,33 @@ def confirmed(args, token, question, data):
     return Result(False, "CONFIRM_REQUIRED", data, question, confirm=token, text=question)
 
 
+ASK_APP_ID = "osyr-meeting-ask"
+
+
+def screen_locked():
+    try:
+        from . import lockscreen
+        return lockscreen.is_locked()
+    except Exception:  # noqa: BLE001 (fails closed, as is_locked itself)
+        return True
+
+
+def ask_window():
+    """The key pressed during a call: a small window (foot, floating: /etc/sway/config) runs
+    `osyr meeting start --call`, which asks the call's question there."""
+    cmd = ["foot", "--app-id", ASK_APP_ID, "--window-size-chars=72x14", "osyr", "meeting", "start", "--call"]
+    if os.path.exists("/etc/xdg/foot/foot.ini"):
+        cmd[1:1] = ["-c", "/etc/xdg/foot/foot.ini"]
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, env=wayland_env())
+    except OSError:
+        notice(words("call_key"), "", "normal")
+        return fail("MEETING_CALL_NEEDS_ASKING", "A call is on: recording it needs the assistant's question.")
+    return Result(True, "MEETING_ASKING", {"call": True}, "A window asks whether to record the call.",
+                  text="A call is on: a window asks whether to record it.")
+
+
 def start(args):
     r = start_(args)
     if not r.ok and getattr(r, "made", None):   # a start that failed leaves no meeting behind
@@ -449,33 +567,36 @@ def start_(args):
         return fail("MEETING_ALREADY_RECORDING", "Stop it first: osyr meeting stop", text="A meeting is already being recorded.")
     if not os.environ.get("WAYLAND_DISPLAY") and not os.path.exists(f"/run/user/{os.getuid()}/wayland-1"):
         return fail("MEETING_NO_DESKTOP", "The desktop is not running: the red band that shows a recording cannot be shown.")
-    if not recorder_ok(call):
-        return fail("MEETING_NO_RECORDER", "This computer cannot record sound (the recorder is missing).")
     minutes = args.max if args.max is not None else DEFAULT_MINUTES
     if not 1 <= minutes <= MAX_MINUTES:
         return fail("USAGE", f"The limit is 1 to {MAX_MINUTES} minutes.", {"max": minutes})
     lang = (args.lang or "auto").lower()
     if lang != "auto" and not re.fullmatch(r"[a-z]{2,3}", lang):
         return fail("USAGE", "--lang takes a language code (es, en, fr, ca, de, it, pt) or auto.")
-    if getattr(args, "from_key", False) and in_call() and not call:
-        notice(words("call_key"), "", "normal")
-        return fail("MEETING_CALL_NEEDS_ASKING", "A call is on: recording it needs the assistant's question.")
-    if call and not in_call():
-        return fail("MEETING_NO_CALL", "There is no call now. Record the room with: osyr meeting start")
+    if getattr(args, "from_key", False) and screen_locked():
+        return fail("MEETING_LOCKED", "The screen is locked: a recording is not started from there.")
+    if in_call() and not call:
+        if getattr(args, "from_key", False):
+            # the key during a call: a small window asks the call's question (the person answers it there)
+            return ask_window()
+        call = True         # a call is on: what is recorded is the call, and it is asked as one
+    if not recorder_ok(call):
+        return fail("MEETING_NO_RECORDER", "This computer cannot record sound (the recorder is missing).")
     if call:
         q = ("Record this call? The other people on it are recorded too: the law where you are may require telling "
              "them, so tell them now. OSYR also says aloud that the call is being recorded, and a red band stays on "
              "the screen. The recording, its transcript and its notes stay on this computer.")
         asked = confirmed(args, "record-call", q, {"call": True})
     else:
-        q = ("Record the meeting with the microphone? A red band stays on the screen while it records; stop it "
-             "with Super+Alt+M. The recording, its transcript and its notes stay on this computer.")
+        q = ("Record the meeting with the microphone? If a call is on (also one in a browser), the other people on "
+             "it are recorded too: tell them, the law where you are may require it. A red band stays on the screen "
+             "while it records; stop it with Super+Alt+M. The recording, its transcript and its notes stay on this "
+             "computer.")
         asked = confirmed(args, "record-meeting", q, {"call": False})
     if asked:
         return asked
-    out = recordings_dir()
     try:
-        os.makedirs(out, exist_ok=True)
+        out = recordings_folder()
         free = shutil.disk_usage(out).free
     except OSError as e:
         return fail("MEETING_NO_FOLDER", "The Recordings folder cannot be used.", {"error": str(e)[:100]})
@@ -748,7 +869,9 @@ def agenda(args):
     date = time.strftime("%Y-%m-%d", time.localtime(m.get("started") or 0))
     for p in plan:
         try:
-            r = falkencli.run("agenda", ["add", p["title"], p["when"], "--text", words("from", m.get("language"), date=date)], True)
+            # (each value inside its option, '--title=...': a title that starts with '--' stays a title)
+            r = falkencli.run("agenda", ["add", "--title=" + p["title"], "--when=" + p["when"],
+                                         "--text=" + words("from", m.get("language"), date=date)], True)
         except Exception as e:  # noqa: BLE001
             r = fail("APP_ERROR", None, {"error": type(e).__name__})
         if r.ok:
@@ -779,11 +902,27 @@ def delete(args):
     asked = confirmed(args, token_for(["delete", m["id"]]), q, {"files": [os.path.basename(f) for f in files], "note": note})
     if asked:
         return asked
+    os.makedirs(data_dir(), mode=0o700, exist_ok=True)
+    with open(deleted_mark(m["id"]), "w"):
+        pass                # from here on the worker writes nothing for it (update, write_json, save_note)
     if worker_alive(m):
+        pid = int(m["worker"])
         try:
-            os.kill(int(m["worker"]), signal.SIGTERM)
+            os.kill(pid, signal.SIGTERM)
         except OSError:
             pass
+        t0 = time.time()
+        while time.time() - t0 < KILL_AFTER and pid_is(pid, "osyr-meetwork"):
+            time.sleep(0.2)
+        if pid_is(pid, "osyr-meetwork"):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+            for _ in range(25):
+                if not pid_is(pid, "osyr-meetwork"):
+                    break
+                time.sleep(0.2)
     for f in files:
         try:
             os.unlink(f)
@@ -852,29 +991,85 @@ def recorder_args(spec):
     return ["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16", spec["wav"]]
 
 
+def wav_layout(path):
+    """(where the samples start, the size the header says they have, the RIFF size field's offset, the data size
+    field's offset) of a WAV, read chunk by chunk (pw-record and libsndfile may write a LIST or other chunk before
+    'data'). None when it is not a RIFF/WAVE file or has no data chunk."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(12)
+            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+                return None
+            at = 12
+            while True:
+                f.seek(at)
+                ch = f.read(8)
+                if len(ch) < 8:
+                    return None
+                size = int.from_bytes(ch[4:8], "little")
+                if ch[:4] == b"data":
+                    return at + 8, size, 4, at + 4
+                at += 8 + size + (size & 1)
+    except OSError:
+        return None
+
+
+def data_start(wav):
+    lay = wav_layout(wav)
+    return lay[0] if lay else 44
+
+
 def fix_wav(path):
-    """A WAV whose recorder was killed has a header that says 0 bytes: written again from the file's size."""
+    """A WAV whose recorder was killed says 0 bytes of samples (or a size it never reached): its sizes are written
+    again from the file's size. A header that is right is left as it is. True if there are samples."""
+    lay = wav_layout(path)
     try:
         size = os.path.getsize(path)
-        with open(path, "r+b") as f:
-            head = f.read(44)
-            if len(head) < 44 or head[:4] != b"RIFF":
-                return size > 44
-            data = size - 44
-            f.seek(4)
-            f.write((data + 36).to_bytes(4, "little"))
-            f.seek(40)
-            f.write(data.to_bytes(4, "little"))
-        return data > 0
     except OSError:
         return False
+    if not lay:
+        return False
+    start, said, riff_at, data_at = lay
+    real = size - start
+    if real <= 0:
+        return False
+    if said in (0, 0xFFFFFFFF) or said > real:
+        try:
+            with open(path, "r+b") as f:
+                f.seek(riff_at)
+                f.write((size - 8).to_bytes(4, "little"))
+                f.seek(data_at)
+                f.write(real.to_bytes(4, "little"))
+        except OSError:
+            return False
+    return True
 
 
 def audio_seconds(wav):
+    lay = wav_layout(wav)
     try:
-        return max(0, os.path.getsize(wav) - 44) / BYTES_S
+        return max(0, min(lay[1], os.path.getsize(wav) - lay[0]) if lay else os.path.getsize(wav) - 44) / BYTES_S
     except OSError:
         return 0
+
+
+def private(path):
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def recordings_folder():
+    """~/Recordings: made private (0700) when OSYR makes it; one the person already has keeps its mode."""
+    d = recordings_dir()
+    if not os.path.isdir(d):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+    return d
 
 
 def encode(wav, out):
@@ -901,14 +1096,15 @@ def finish_audio(spec, reason):
         update(mid, phase="failed", error="no audio was recorded", reason=reason)
         return None
     secs = audio_seconds(wav)
-    out = os.path.join(recordings_dir(), f"meeting-{mid}.opus")
-    os.makedirs(recordings_dir(), exist_ok=True)
+    out = os.path.join(recordings_folder(), f"meeting-{mid}.opus")
     if not encode(wav, out):
         out = os.path.join(recordings_dir(), f"meeting-{mid}.wav")
         try:
             shutil.copyfile(wav, out)
         except OSError:
             out = None
+    if out:
+        private(out)
     return update(mid, phase="recorded", seconds=secs, audio=out, wav=wav, reason=reason, ended=time.time())
 
 
@@ -943,7 +1139,7 @@ def run(argv):
         s.update(kw)
         write_state(s)
 
-    modules, child, error, kind, reason = [], None, None, None, "stopped"
+    modules, child, error, kind, reason, shown = [], None, None, None, "stopped", None
     try:
         waited = time.time()
         while heartbeat_age() > STALE and not stopping and time.time() - waited < 8:
@@ -966,6 +1162,7 @@ def run(argv):
             else:
                 t0 = time.time()
                 keep(phase="recording", started=t0)
+                shown = overlay(True, spec)
                 last_disk = 0
                 while True:
                     time.sleep(0.4)
@@ -976,6 +1173,9 @@ def run(argv):
                         break
                     if time.time() - t0 >= spec["limit"]:
                         reason = "limit"
+                        break
+                    if not spec.get("call") and in_call():
+                        reason = "call"     # the others would be recorded without the call's question and notice
                         break
                     age = heartbeat_age()
                     if age > STALE:
@@ -1015,18 +1215,23 @@ def run(argv):
     if error is not None:
         update(spec["id"], phase="failed", error=error, reason=reason)
     hide_band()                 # (before the state says done: `stop` returns when it does)
+    overlay(False)
     keep(phase="done" if m else "failed", error=error)
     secs = (m or {}).get("seconds") or 0
     code = "OK" if m else "MEETING_" + re.sub(r"[^A-Z0-9]+", "_", (kind or "NO_AUDIO").upper())[:30]
     trace.record("meeting record", "ok" if m else "fail", code, secs,
                  f"{round(secs)} s {reason} call={'yes' if spec.get('call') else 'no'}"
+                 + ("" if shown is None else f" overlay={'yes' if shown else 'no'}")
                  + (f" mb={round(os.path.getsize(m['audio']) / 1048576, 1)}" if m and m.get("audio") else ""))
     lang = spec.get("ui_lang")
     if m:
-        notice(words("recorded", lang), words("recorded_body", lang, len=clock(secs)))
+        if reason == "call":
+            notice(words("recorded", lang), words("call_stopped", lang), "critical")
+        else:
+            notice(words("recorded", lang), words("recorded_body", lang, len=clock(secs)))
         spawn_worker(spec["id"])
     else:
-        notice(words("rec_failed", lang), words("failed_body", lang, why=""), "critical")
+        notice(words("rec_failed", lang), words("failed_body", lang, why=words("why_other", lang)), "critical")
     return 0 if m else 1
 
 
@@ -1061,7 +1266,7 @@ def part_path(mid, i):
 
 def read_pcm(wav, start, end):
     with open(wav, "rb") as f:
-        f.seek(44 + start * 2)
+        f.seek(data_start(wav) + start * 2)
         data = f.read(max(0, (end - start) * 2))
     a = array.array("h")
     a.frombytes(data[:len(data) // 2 * 2])
@@ -1088,7 +1293,7 @@ def quietest(wav, around, total, floor=0):
 
 
 def chunks_of(wav, chunk_s):
-    total = max(0, (os.path.getsize(wav) - 44) // 2)
+    total = int(audio_seconds(wav) * RATE)
     cuts, at = [0], 0
     while total - at > chunk_s * RATE * 1.25:
         at = max(at + RATE, quietest(wav, at + chunk_s * RATE, total, at + chunk_s * RATE // 2))
@@ -1282,10 +1487,18 @@ def ask_model(system, user, p):
         body["max_tokens"] = 4096
         if p.get("model"):
             body["model"] = p["model"]
-    req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
-                                 headers=ai.headers(p))
-    with urllib.request.urlopen(req, timeout=1800, context=ai.ssl_context(p)) as r:
-        resp = json.load(r)
+    def ask(body):
+        req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                                     headers=ai.headers(p))
+        with urllib.request.urlopen(req, timeout=1800, context=ai.ssl_context(p)) as r:
+            return json.load(r)
+    try:
+        resp = ask(body)
+    except urllib.error.HTTPError:
+        if "id_slot" not in body:
+            raise
+        body.pop("id_slot")     # a server with one slot (as agent/core.py does): the chat's, which it waited for
+        resp = ask(body)
     return (resp["choices"][0]["message"].get("content") or "")
 
 
@@ -1317,7 +1530,38 @@ def parse_notes(text):
     return out
 
 
+WAITED = [0.0]       # seconds the summary waited for the chat (its trace says it)
+STOPPING = [[]]      # the worker's stop flag (a list SIGTERM appends to), for the waits below
+
+
+def chat_busy(p):
+    """Is the chat using the local model now? llama-server's /slots: a slot other than the summary's (1) at work.
+    False when it cannot be told (an older server without /slots: the summary does not wait then)."""
+    if not p.get("local"):
+        return False
+    base = re.sub(r"/v1/?$", "", p["url"].rstrip("/"))
+    try:
+        with urllib.request.urlopen(base + "/slots", timeout=5) as r:
+            slots = json.load(r)
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+    return isinstance(slots, list) and any(isinstance(x, dict) and x.get("is_processing") and x.get("id") != 1
+                                           for x in slots)
+
+
+def wait_for_chat(p):
+    """The owner's choice (10 Dec 2026): the summary waits while the chat generates on the local model (they share
+    the processor); it goes on between the chat's answers. Stopped by a pause."""
+    t0 = time.time()
+    while chat_busy(p):
+        if STOPPING[0]:
+            raise Paused()
+        time.sleep(1)
+    WAITED[0] += time.time() - t0
+
+
 def ask_notes(system, user, p):
+    wait_for_chat(p)
     for attempt in range(2):
         notes = parse_notes(ask_model(system, user if not attempt else user + "\n\nAnswer only with the JSON.", p))
         if notes is not None:
@@ -1327,6 +1571,7 @@ def ask_notes(system, user, p):
 
 def summarize(mid, stopping):
     from . import ai
+    STOPPING[0] = stopping
     m = update(mid, phase="summarizing")
     p = ai.provider()
     if not p.get("local") and m.get("remote_ok") != p.get("name"):
@@ -1369,7 +1614,7 @@ def summarize(mid, stopping):
         notes = ask_notes(FINAL_SYS.replace("{lang}", lname), json.dumps(mapped, ensure_ascii=False), p)
     trace.record("meeting summarize", "ok", "OK", time.time() - t0,
                  f"pieces={len(parts)} actions={len(notes['actions'])} decisions={len(notes['decisions'])} "
-                 f"provider={'local' if p.get('local') else 'remote'} lang={lang}")
+                 f"provider={'local' if p.get('local') else 'remote'} lang={lang} waited={round(WAITED[0])}")
     return update(mid, title=notes.get("title") or "", summary=notes.get("summary") or "",
                   decisions=notes["decisions"], actions=notes["actions"], points=notes.get("points") or [])
 
@@ -1393,6 +1638,8 @@ def save_note(mid):
     lang = m.get("language") if m.get("language") in LANGS else system_lang()
     date = time.strftime("%Y-%m-%d %H:%M", time.localtime(m.get("started") or 0))
     title = words("title", lang, date=date) + (f": {m['title']}" if m.get("title") else "")
+    if is_deleted(mid):
+        raise Deleted(mid)
     r = falkencli.run("notes", ["create", title, "--text", note_body(m)], True)
     n = 2
     while not r.ok and r.code == "TITLE_EXISTS" and n < 20:   # (two meetings in the same minute, or made again)
@@ -1401,11 +1648,26 @@ def save_note(mid):
     if not r.ok:
         raise WorkError("MEETING_NOTE_FAILED", f"notes create {r.code}")
     d = r.data or {}
+    if is_deleted(mid):     # deleted while the note was being written: it goes too
+        made = str(d.get("title") or title)
+        r = falkencli.run("notes", ["delete", made], True)
+        if r.code == "CONFIRM_REQUIRED" and r.confirm:
+            falkencli.run("notes", ["delete", made, "--confirm", r.confirm], True)
+        raise Deleted(mid)
     trace.record("meeting note", "ok", "OK", 0, f"actions={len(m.get('actions') or [])}")
     return update(mid, note={"id": d.get("id"), "title": d.get("title") or title}, phase="done")
 
 
 def work(mid):
+    """work_() that ends quietly when the meeting is deleted under it (osyr meeting delete)."""
+    try:
+        return work_(mid)
+    except Deleted:
+        trace.record("meeting work", "interrupted", "MEETING_DELETED", 0)
+        return 0
+
+
+def work_(mid):
     """The background work of one meeting: transcript, then summary and note. One worker per meeting (a lock);
     stopped by SIGTERM (pause) between chunks; started again, it goes on where it was."""
     if not ID.fullmatch(mid or "") or not load(mid):
@@ -1421,7 +1683,10 @@ def work(mid):
         os.nice(NICE)
     except OSError:
         pass
-    update(mid, worker=os.getpid(), paused=False, error=None)
+    try:
+        update(mid, worker=os.getpid(), paused=False, error=None)
+    except Deleted:
+        return 0
     t0 = time.time()
     lang = None
     try:
@@ -1442,6 +1707,9 @@ def work(mid):
                                            n=len(m.get("actions") or [])))
         trace.record("meeting work", "ok", "OK", time.time() - t0)
         return 0
+    except Deleted:
+        trace.record("meeting work", "interrupted", "MEETING_DELETED", time.time() - t0)
+        return 0
     except Paused:
         update(mid, paused=True)
         trace.record("meeting work", "interrupted", "MEETING_PAUSED", time.time() - t0)
@@ -1449,20 +1717,24 @@ def work(mid):
     except WorkError as e:
         update(mid, error=e.code, phase=(load(mid) or {}).get("phase"))
         trace.record("meeting work", "fail", e.code, time.time() - t0, e.why)
-        notice(words("failed", lang), words("failed_body", lang, why=e.why + "."), "critical")
+        kind = "why_transcript" if "WHISPER" in e.code or "AUDIO" in e.code else "why_other"
+        notice(words("failed", lang), words("failed_body", lang, why=words(kind, lang)), "critical")
         return 1
     except urllib.error.URLError as e:
         update(mid, error="MEETING_MODEL_UNREACHABLE")
         trace.record("meeting work", "fail", "MEETING_MODEL_UNREACHABLE", time.time() - t0, type(e).__name__)
-        notice(words("failed", lang), words("failed_body", lang, why="The model did not answer."), "critical")
+        notice(words("failed", lang), words("failed_body", lang, why=words("why_model", lang)), "critical")
         return 1
     except Exception as e:  # noqa: BLE001
         update(mid, error="MEETING_INTERNAL_ERROR")
         trace.record("meeting work", "crash", "INTERNAL_ERROR", time.time() - t0, trace.crash(e))
-        notice(words("failed", lang), words("failed_body", lang, why=type(e).__name__), "critical")
+        notice(words("failed", lang), words("failed_body", lang, why=words("why_other", lang)), "critical")
         return 1
     finally:
-        update(mid, worker=None)
+        try:
+            update(mid, worker=None)
+        except Deleted:
+            pass
 
 
 def diag_text():
