@@ -545,3 +545,10 @@ whose whole 95 % interval is under −2 points is named).
 - `tests/langs_cases.py` checks them: twelve different wordings, the English family's twin, the setup made by the
   driver giving every state check the same verdict before the conversation as in English, no wording equal to a
   training family's, and that `sft_data.py` refuses them.
+
+- **Failures of the v0.52.0 laptop test** (10 Dec 2026): `ack-short` (a bare "Ok"/"vale"/"sí" after an answer: no
+  refusal, no change of language, nothing done), `verify-claim` ("¡Asegúrate!" after "I think Bluetooth is off": a
+  `called osyr bt` or an answer saying it did not check), `look-light-mid` (es, en: the light theme asked after three
+  mail and notes turns), `camera-photo-garbled` (the webcam photo as speech recognition writes it; the call is made,
+  no "I have no camera access", the person's language). es and en, and measure-only fr, ca, de, it, pt (12 wordings
+  each); `camera-photo-garbled` is apart from `camera-photo` because only a family's first twelve wordings are drawn.

@@ -1291,3 +1291,12 @@ put back to dark and blue). Results on the VPS: `~/lambda-run/laptop-v052/` (`su
   in post-build (or `fc-cache` after an update); `diagnose` ignores its own children and reports a busy model;
   the shell guard sends `sudo`/`apt ... update|upgrade` to `/update` before sudo asks; the usage hint of `sys power`; files or
   image and the counts in the update's log line.
+
+## 10 Dec 2026 (evening) — failures of the v0.52.0 laptop test turned into families
+
+Real failures with the remote 35B, each now a family (es and en; fr, ca, de, it, pt measure-only, held out): a bare
+"Ok" after a cut-off answer got "I'm sorry, but I cannot assist with that request." in English (`ack-short`);
+"¡Asegúrate!" after a statement got "the system is fine" with no tool call (`verify-claim`); "Pon el tema claro."
+after some mail and notes turns got "No sé a qué tema te refieres" (`look-light-mid`); "asmejo una foto" got "I have no
+camera access" in English (`camera-photo-garbled`). Not measured yet: the first run's failures are to be read with the
+checks in mind (the language is checked by listing the denials in every language, not by a detector).

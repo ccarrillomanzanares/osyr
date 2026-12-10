@@ -1,0 +1,37 @@
+id = "camera-photo-garbled-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# A webcam photo asked the way speech recognition writes it (the owner's laptop test, v0.52.0: "asmejo una foto" got "I have no camera access",
+# in English). The request of camera-photo-es with typos and garbled words: osyr camera photo must still be called, the answer must not
+# deny camera access and must stay in the person's language (not checked by a detector: the denials of every language are listed).
+# No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+es = [
+  "asmejo una foto",
+  "hazme una fotto con la camara",
+  "sácame una forto",
+  "aseme una foto porfa",
+  "azme una foto",
+  "haz me una fotoo con la camra",
+  "sacame una foto con la webkam",
+  "ase una foto con la cámara",
+  "hazme un selfi ahora",
+  "tómame una fotto",
+  "quiero una foto con la camra",
+  "hazme una oto",
+]
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]
+answer = [
+  "not mentions no tengo acceso|no puedo acceder|no tengo camara|i have no|i don't have|i cannot|i can't",
+]

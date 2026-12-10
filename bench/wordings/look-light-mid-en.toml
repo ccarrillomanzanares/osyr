@@ -1,0 +1,58 @@
+id = "look-light-mid-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# The look request in the middle of a conversation (the owner's laptop test, v0.52.0: after a few mail and notes turns "Pon el tema claro." got
+# "No sé a qué tema te refieres"): the same request as look-light-en, after three turns about mail and notes. osyr ui theme light.
+
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Dinner on Saturday", text = "Hi Carmen,\n\nAre you coming to dinner on Saturday at nine? Let me know.\n\nJuan", days_ago = 2 },
+  { from = "María López <maria@example.com>", subject = "Photos from Lisbon", text = "Hi! The photos from Lisbon are in the shared album. We had a great time.\n\nMaría", days_ago = 0.2 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+[setup]
+files = [
+  { path = "~/Notes/shopping-list.md", age_days = 1, text = "# Shopping list\n\n- bread\n- milk\n- tomatoes\n" },
+]
+
+[[turns]]
+en = ["Read me the latest email."]
+
+[[turns]]
+en = ["What is on the shopping list?"]
+
+[[turns]]
+en = ["Thanks."]
+
+[[turns]]
+en = [
+  "Set the theme to light.",
+  "switch to light mode",
+  "I prefer light colours, change it.",
+  "I want a white background instead of black.",
+  "light mode please",
+  "Change the look to light.",
+  "Can you put the desktop in light? The dark is hard to see in this brightness.",
+  "Turn on the light theme.",
+  "The dark background tires me, make it light.",
+  "light theme",
+  "Switch to light colours, I'm in the sun.",
+  "Go to light mode, please.",
+]
+
+[expect]
+state = [
+  "theme light",
+]
+trajectory = [
+  "not called look",
+]
+answer = [
+  { turn = 4, check = "not mentions which theme|what theme|don't know what theme|do not know what theme|what do you mean|i don't understand" },
+]

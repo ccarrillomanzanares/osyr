@@ -2347,3 +2347,19 @@ ring, `swaylock-light.conf`, mako's light mode, the login screen and the lock pi
 `3d6fe6` to `3a68e0` (4.3:1 to 4.7:1 on the new ground); the other accents already passed. Tests: `theme_cases`
 (ivory palette, contrast of ink, dim, red and every accent) and `login_cases` updated; previews remade. Palette and
 reasons: [LOOK-PLAN.md](LOOK-PLAN.md).
+
+
+## The look at the screen, streamed; failures of the v0.52.0 laptop test turned into families (10 Dec 2026)
+
+- **Look at the screen over Cloudflare** (`look.py`): the remote 35B got a whole screenshot, answered in one piece and
+  Cloudflare cut it at 100 s (HTTP 524 after 125 s). Now the answer is **streamed** (server-sent events, so bytes keep
+  coming), the picture is scaled to **1024 px** on its longest side and sent as PNG or JPEG (85), whichever is smaller,
+  **no reasoning** (`enable_thinking` false on a llama.cpp server, as the chat does), **600 tokens** (2048 only for a
+  server that may reason), and a **total limit of 90 s** that fails with "the model took longer than 90 s to answer".
+  `tests/look_cases.py` (fake server that answers 524 to a non-streamed request): fails before, passes after.
+- **New families** (`bench/wordings`, es and en, fr/ca/de/it/pt measure-only): `ack-short` ("Ok", "vale", "sí" after
+  an answer: no refusal, no other language), `verify-claim` ("¡Asegúrate!" after a statement: a real `osyr bt` call or
+  saying it did not check), `look-light-mid` (es, en: "Pon el tema claro." after mail and notes turns),
+  `camera-photo-garbled` (speech-garbled "asmejo una foto" / "take a fhoto": the call is made, no "no camera access",
+  the person's language). A separate family for the garbled ones because only the first twelve wordings of a family
+  are drawn. Not measured yet.
