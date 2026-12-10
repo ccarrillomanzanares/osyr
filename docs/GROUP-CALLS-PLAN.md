@@ -1,0 +1,287 @@
+# Private group calls — plan (10 Dec 2026)
+
+Status: **plan only, nothing built.** Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
+"in the same way" as the 1:1 private calls of `docs/CALLS-PLAN.md` (read it first: this plan only says what changes).
+Same promises: a link, no account, no phone number, post-quantum end-to-end encryption, a server that only introduces
+and forgets, a check code people compare by voice. Decisions for the owner are in section 11; until then the
+recommendations (marked **rec.**) are what the pieces assume.
+
+## 1. Goals and non-goals
+
+- "Call Ana, Luis and Marta" or "make a group call link": OSYR makes **one group link**, sends it (mail) and/or
+  **rings** the OSYR devices of contacts whose call card it holds. Anyone with the link and a recent browser joins
+  after the host lets them in.
+- Voice of every member is sealed **end to end** with keys only the members hold (AES-256-GCM, SFrame layout as in
+  1:1), the keys come from **X-Wing** (X25519 + ML-KEM-768) exchanges, and neither the call server nor a relay or
+  forwarding server can read them.
+- One **group check code** (4 emoji, read aloud by one person, checked by all) that catches a middle-man on any pair.
+- Verified contacts (CALLS-PLAN 5.6) are reused: members known by card are marked "verified contact".
+- Host controls: admit, remove, lock. Joining or leaving changes the keys.
+
+Non-goals for now: video (later, same frame layout), screen sharing, recording, groups larger than 16, dial-in by
+phone, persistent "rooms" that live for days.
+
+## 2. What the server, relay and forwarder see
+
+| Who | Sees | Does not see |
+|---|---|---|
+| Call server (call.ccmai.org) | a group room id, number of member slots, join/leave/knock times, IPs of everyone, sizes of sealed messages | link secret, keys, names, SDP (sealed in mesh), voice |
+| Relay (coturn, turn.ccmai.org) | IPs and timing of the members it relays | voice, keys |
+| Forwarder (SFU, if used, section 4) | IPs of all members, which slot sends which stream, packet sizes and times | voice (sealed inside), keys, names |
+| Other members | in a full mesh **each other's IP addresses** (direct path); names they give themselves | — |
+| Cloudflare | as in 1:1 (proxies the page and the signalling) | as in 1:1 |
+
+**Who talks when must stay hidden** from server, relay and forwarder. Kept as in 1:1: Opus **CBR, no DTX**, every
+frame padded inside the AEAD to one size, mute sends sealed silence (never `replaceTrack(null)`, which stops packets).
+New for groups (and a check for 1:1 too):
+
+- **The RTP audio-level header extension** (`urn:ietf:params:rtp-hdrext:ssrc-audio-level`, RFC 6464) carries the
+  speaker's loudness **in clear**: SRTP does not encrypt header extensions unless "cryptex" (RFC 9335) is negotiated.
+  Chrome offers it by default and the page does not strip it today (grep of `call.js`: no `extmap` handling), so a
+  browser-to-browser 1:1 call through TURN may already leak voice activity to the relay. Every SFU uses it to pick
+  the active speaker. **Rule: the page and the helper remove every `a=extmap` for audio from offers and answers,
+  and the SFU never needs it.** Fix it in 1:1 first (piece G0, section 9).
+- Speaker detection ("who is talking" highlight) is done **after opening** the frames, on each device.
+- In a mesh, a stranger who joins by link learns every member's IP. With an SFU or relay-only mode (D10 of the
+  1:1 plan) members see only the forwarder's or relay's address. This is one reason for the SFU in section 4.
+
+## 3. Bandwidth, measured from the 1:1 format
+
+Per voice stream on the wire (1:1 today: Opus 32 kbit/s CBR, 80-byte frames padded to 128 → 144 bytes sealed):
+144 + SFrame header ~4 + RTP 12 + SRTP tag 10 + UDP 8 + IPv4 20 = **~198 bytes every 20 ms ≈ 79 kbit/s** (IPv6
+~87, through TURN +4 bytes). So the "40 kbit/s" rule of thumb is half the truth: padding and headers double it.
+
+**Group voice profile (rec.)**: Opus **24 kbit/s CBR** (60-byte frames, fine for speech), padded to **64** →
+80 bytes sealed → ~134 bytes on the wire ≈ **54 kbit/s** per stream. Since frames are CBR the padding unit can match
+the frame size: same privacy, a third less traffic. New test vectors for the profile (`pad=64`).
+
+Upload per member (download is the same in a mesh):
+
+| Members | Mesh, 1:1 profile (79) | Mesh, group profile (54) | SFU (any size), group profile: up / down |
+|---|---|---|---|
+| 3 | 158 kbit/s | 108 | 54 / 108 |
+| 4 | 237 | 162 | 54 / 162 |
+| 5 | 316 | 216 | 54 / 216 |
+| 6 | 395 | 270 | 54 / 270 |
+| 8 | 553 | 378 | 54 / 378 |
+| 12 | 869 | 594 | 54 / 594 |
+
+Phones on mobile data: 4G upload is usually 2-10 Mbit/s but drops to 200-500 kbit/s indoors or at a cell edge, and
+uplink loss hurts every listener. A browser in a mesh also **encodes Opus once per peer connection** (N-1 encoders)
+and keeps N-1 DTLS/ICE sessions: battery and CPU on phones. Downloads in an SFU can be cut later by forwarding only
+the 3 loudest — but loudness is hidden by design, so **no last-N forwarding**: everyone receives everyone.
+
+## 4. Topology
+
+### 4.1 Options
+
+| Option | For | Against |
+|---|---|---|
+| **Full mesh** (every pair a WebRTC connection, as N-1 1:1 calls) | no new server; same media path as 1:1; nothing on our VPS sees voice packets (unless TURN) | upload and encoders grow with N; every member sees every IP; N(N-1)/2 ICE paths, each may fail on CGNAT |
+| **Own small SFU** forwarding sealed frames (rec. above the crossover) | one upload per member; members see only the SFU's IP; one ICE path per member (to a public server: almost always works, no TURN needed) | a new network service on the VPS (UDP ports); it sees who is in the call and their IPs |
+| LiveKit (Go, pion) self-hosted | mature, E2EE mode forwards encrypted frames | big (signalling, JWT accounts, optional Redis), its own client SDK and key provider: our page, helper and crypto would have to fit its model; audio-level and speaker features to turn off |
+| mediasoup | fast C++ workers | Node.js controller (no Node on the VPS), an app to write anyway |
+| Janus (videoroom) | C, proven | plugin config surface; `audiobridge` mixes (impossible with E2EE); hardening a large C server |
+| MCU / mixing server | one stream down | **impossible with E2EE** (must decode voice) |
+
+### 4.2 Which SFU (rec.: own, Go on pion)
+
+What it must do is small because it never touches frames: per member one `PeerConnection` to the SFU; it receives
+one audio track and sends N-1. To avoid renegotiation every time someone joins, each member's connection is made
+with **fixed slots** (one send + `max-1` receive transceivers, inactive until filled). RTCP: receiver reports
+terminated per leg, NACK not needed for audio (Opus FEC). No simulcast, no speaker detection, no recording, no
+transcoding, no audio-level extension. ~600-900 lines.
+
+- **Go + pion/webrtc (rec.)**: pion is what LiveKit is built on; memory-safe parsing of hostile network input on
+  a server that runs next to the rest of ccmai.org; one static binary; own account `osyr-sfu`, RAM only, like
+  `osyr-call`. Go is not on the VPS today (`apt install golang-go` or build elsewhere and copy the binary).
+- C++ on libdatachannel (alternative): reuses the tested RTP parser and the team's code of `osyr-call-rtc`, no new
+  language; but a hand-made forwarder in C++ facing the internet needs another hostile-input review.
+- The SFU is controlled by the call server over a local socket (create room, add member with its SDP, remove
+  member), so there is still one public signalling API.
+
+Cost on our VPS (16 vCPU, shared with the 35B model on 4 threads): forwarding SRTP is AES-GCM/HMAC per packet with
+AES-NI: well under 1 % of a core per 8-member call (8 × 50 pps in, 56 × 50 pps out). Bandwidth: an 8-member call is
+~0.4 Mbit/s in and ~3 Mbit/s out; 20 such calls at once ~60 Mbit/s, ~1.4 GB per hour. Contabo's plan includes a
+monthly traffic allowance (check the exact figure in the panel); voice is small against it. Ports: like coturn, a
+UDP range (e.g. 49210-49260, or one UDP port with ICE-lite muxing, which pion supports) opened in the Contabo
+firewall, origin IP already exposed by `turn.ccmai.org`.
+
+### 4.3 Crossover (rec.)
+
+**Mesh up to 4 members, SFU from 5 to 8 (later 16).** At 4 a mesh costs ~160 kbit/s up per phone with the group
+profile and 3 connections: fine on most mobile data. At 5-6 it reaches 220-270 kbit/s with 4-5 encoders on a phone,
+and every extra pair is another ICE path that can fail. Rule in the client: the host's room says its topology at
+creation (`mesh` if max ≤ 4, else `sfu`); no switching mid-call in the first version (switching = new epoch with all
+members reconnecting to the SFU, a later improvement). Until the SFU exists, groups are capped at 4.
+
+Video later: a VP8 stream at ~500 kbit/s makes a mesh of 4 already ~1.5 Mbit/s up: video groups go through the SFU
+from 3 members.
+
+## 5. Group keys (post-quantum)
+
+### 5.1 Options
+
+| Option | For | Against |
+|---|---|---|
+| **MLS** (RFC 9420) with a post-quantum suite | standard; TreeKEM scales to thousands; post-compromise security built in; `epoch_authenticator` could feed a group code | PQ suites are still a draft: `draft-ietf-mls-pq-ciphersuites` (-06, July 2026; ML-KEM-768 + X25519 and ML-KEM-1024 + P-384 hybrids; the X-Wing suite was only in the earlier individual draft `draft-mahy-mls-pq-00`); member authentication uses signatures (Ed25519, not PQ; ML-DSA suites even less settled); no MLS lib in C/Python/JS we could vendor like noble: OpenMLS or mls-rs (Rust) → WASM in the page (~1-2 MB to pin), Rust toolchain in Buildroot for the helper, JNI on Android; needs an ordered delivery service for commits; link psk and commit-then-reveal check code would have to be bolted on. Whether OpenMLS ships a hybrid PQ suite in a release, and its audit, were not confirmed today |
+| **Sender keys over pairwise X-Wing channels** (rec.) | reuses the audited-by-us 1:1 handshake (`callcrypto.js` / `.py`, same vectors) per pair; each member picks its own frame key and sends it sealed to each other member; SFrame's key id was designed for exactly this (RFC 9605 §4.4 "sender keys"); tiny new code; same in page, helper and Android | O(N²) handshakes (28 for 8, ~2.4 KB each: nothing); post-compromise only by re-handshaking pairs |
+| Group leader distributes one group key over its pairwise channels | simplest | the leader is a single point of trust and failure; members not paired with each other: a middle-man on one leader pair sees everything; one key for all senders = nonce coordination |
+
+**Rec.: sender keys over pairwise X-Wing channels, with the host ordering epochs** (the leader only orders who is
+in, it never holds anyone else's key). Re-check MLS when the PQ suite is an RFC and a small audited library exists
+for the browser and C, or if groups above 16 are wanted.
+
+### 5.2 The scheme
+
+1. **Link** `https://call.ccmai.org/#g1.<s>` (32 random bytes). As 1:1: `room`, `join`, `psk` by HKDF with labels
+   `"osyr-group room v1"` etc. (`g1` so a 1:1 page never mistakes it).
+2. **Slots.** The server gives each admitted member a slot number (0 = host, 1..max-1) and a cap. Slot numbers are
+   not reused within a room.
+3. **Pairwise channels.** Every pair (i, j), lower slot as caller (side a), runs the 1:1 handshake unchanged
+   (commit, hello, reveal, key confirmation; `psk` from the link; transcript `th_ij` with the room and both slots
+   in the capabilities string) through the group mailbox (section 7). Result: `k_sig_ij` for sealed messages, and the
+   two SAS inputs `(pk_i, n_j)` of that pair. OSYR devices with cards add the identity proof of 1:1 §5.6 on the pair.
+   The pair's media keys `k_ab/k_ba` are not used (frames use sender keys).
+4. **Epochs.** The host sends `{"t":"epoch", e, roster:[slots]}` over each pairwise channel. On a new epoch each
+   member makes a fresh random **sender key** `K_i,e` (32 bytes) and sends it sealed with `k_sig_ij` to every member
+   of the roster only. Frames: `key = HKDF(K_i,e, "osyr-group frame key v1")`, `salt = HKDF(K_i,e, "... salt v1")`,
+   SFrame KID = `slot (8 bits) || epoch (16 bits) || ratchet step`, counter per sender epoch, padded as in §3, same
+   ratchet every 2^20 frames. A receiver picks the key from the KID (no SSRC mapping needed: works the same in mesh and
+   SFU).
+5. **One sealer per sender.** A member's frames for all its peer connections go through **one** `FrameSealer` (one
+   counter): in the page one worker holds it for every outgoing transform (mesh: N-1 transforms sharing it); the
+   helper encodes once and sends the same sealed frame to every connection.
+6. **Join = new epoch.** The newcomer does handshakes with every member, then the host announces e+1 and everyone
+   rotates. A late joiner cannot open frames sent before it joined (even recorded by the SFU or relay).
+7. **Leave or removal = new epoch** without that member: its pairwise channels are closed and it never receives the
+   new sender keys (**forward secrecy against the leaver**). Old sender keys are kept 2 s for frames in flight, then
+   wiped.
+8. **Host leaves**: the remaining member with the lowest slot becomes host (all compute the same) and announces the
+   next epoch. Two announcements for the same epoch: the lower slot wins.
+9. **Post-compromise**: a member whose device was read during the call can read later sender keys sent over its own
+   pairs (it is still a member). After it is removed, the new sender keys go only over other pairs, whose secrets it
+   does not hold, unless it also stole another member's pairwise keys; for that, **pairs re-handshake every 30 min and
+   on every removal** (new X-Wing per pair). That is the honest limit; MLS would give the same in log time, not more.
+10. **Capacity rule**: a member ends the call ("not private") if a frame-sealed check fails as in 1:1's guard, or if it
+    receives a sender key from a slot not in the current roster.
+
+## 6. Verification in a group
+
+Pairwise emoji do not scale (28 codes for 8 people). Instead **one group code per epoch** that every member's
+screen shows and one person reads aloud.
+
+- **Inputs**: each member i computes `V_i` = the list, for each of its pairs, of `(slot_a, slot_b, pk_a, n_b)` as
+  **it saw them** (the non-grindable SAS inputs of 1:1 §5.3 step 6), plus the roster and epoch.
+- **Commit, then reveal, at group level**: after its pairs are confirmed, each member sends
+  `C_i = SHA-256("osyr-group commit v1" || r_i || V_i)` (r_i 32 random bytes) to everyone, and only after holding
+  every roster member's commit, reveals `(r_i, V_i)`.
+- **Checks**: each member compares every other member's `V_j` entry for their common pair with its own: a mismatch
+  stops the call ("not secure"). A middle-man in pair (A, B) makes A's own view differ from B's own view; it can
+  forge what A is told about B's view, but then A's and B's codes differ.
+- **Code** = `SHA-256("osyr-group sas v1" || room || e || sorted (slot, r, V))`, first 24 bits → 4 emoji (same list
+  and names as 1:1). Each member computes it with its own V and the others as revealed. Every r is fixed (committed)
+  before anyone's r is revealed, so a middle-man gets one 1-in-16.7-million try per epoch, as in 1:1.
+- **Reading it**: the screen says "one person reads the 4 emoji; everyone checks". The host's screen has the button
+  "read code now" which, with the 1:1 say-code setting, speaks it locally.
+- **New epoch = new code.** On a join, the new code is shown with a short sound and "new person: check the code
+  again". On a leave the code also changes but a check is optional (no new pair exists). The newcomer must hear it.
+- **Verified contacts**: in the roster each member shows "verified contact" (card proof on that pair and its key
+  in `verified.json`), "contact" or "guest (says they are X)". If every pair of an epoch is between verified
+  contacts, the screen says so and the code check is optional, like 1:1. A guest's name is always its own words,
+  shown as such, never as a contact's name.
+
+## 7. Links, invites and the server
+
+### 7.1 Group room API (new ops in `call-server.py`, same rules: one URL, RAM only, no ids in logs)
+
+| op | body | result |
+|---|---|---|
+| `group.create` | `room, join_hash, max (2..8, later 16), topology, ttl, challenge, pow` | `ok + cap (slot 0)` / `exists` / `limit` |
+| `group.knock` | `room, join, challenge, pow` | `ok + knock id + cap` (waits in a lobby) / `gone` / `full` / `locked` |
+| `group.admit` / `group.deny` | `room, cap (host), knock` | `ok + slot` |
+| `group.remove` | `room, cap (host), slot` | `ok` (its cap dies at once) |
+| `group.lock` / `group.unlock` | `room, cap (host)` | no more knocks |
+| `group.send` | `room, slot, cap, to (slot or "*"), seq, blob` (≤ 8 KB) | `ok` |
+| `group.recv` | `room, slot, cap, after` | messages addressed to this slot or `*` (long poll, one per slot) |
+| `group.leave` / `group.end` | `room, slot, cap` / host cap | `ok`; room forgotten 10 s after the end or the last leave |
+| `group.invite` | `room, cap (host), invite_hash` | a pre-admitted ticket for a rung contact (§7.3) |
+
+Host rights are server-enforced (caps), and also end to end: the epoch and removal messages travel sealed over the
+pairwise channels, so a server that "removes" someone cannot add anyone (no pairwise handshake without the link psk)
+and a server that keeps a removed member connected gains nothing (no new sender keys reach it).
+
+### 7.2 The group link
+
+- **Multi-use until the call ends** (unlike the 1:1 link): everyone invited uses the same link. Unjoined, it dies
+  at `ttl` (1 h as 1:1); once the call runs, at the end of the call (4 h max). After the end the room id is marked as
+  in 1:1, so the link never opens a room again.
+- **Every knock is admitted by the host** (rec.): the lobby shows "someone wants to join (says: Luis)". Option for the
+  host: "admit everyone with the link" (off by default). Lock when everyone is in.
+- Because the link lives longer and reaches more inboxes, the history and mail-provider risks of CALLS-PLAN §2 are
+  larger; the host's admit step and the group code are the guards. Mail text advises a private window on shared
+  computers.
+- Limits: max members (D-G1), lobby ≤ 4 pending, knocks per visitor per hour, proof of work on knock, messages and
+  bytes per room scaled by members (handshake traffic is ~N² × 3 KB), rooms per visitor per hour shared with 1:1.
+- **Personal call link** (being built for 1:1): not for groups in the first version; a group always gets a fresh link.
+
+### 7.3 Ringing several OSYR users
+
+The host rings each contact's box as in 1:1 §5.5 with a ring blob carrying `{g: s, ticket, card}`: `s` is the group
+link secret and `ticket` a per-invitee random token whose hash the host registered with `group.invite`, so a rung
+device that answers is admitted without waiting in the lobby. A rung device shows "group call from Ana (from your
+contacts) with N others"; missed/refused as in 1:1. Ringing goes out only after the person's yes for the whole list
+("ring Luis, Marta?"), like the 1:1 confirmation; the model never sees the link or tickets.
+
+## 8. Clients
+
+| Client | What changes |
+|---|---|
+| **Page** (browser guests, Android WebView) | `g1` links; group state machine over `group.*`; N-1 pairwise handshakes in parallel (reusing `Caller`/`Guest` of `callcrypto.js`); `GroupSealer`/`GroupOpener` keyed by KID; mesh: N-1 `RTCPeerConnection`s with one shared sealer in one worker; SFU: one connection, fixed receive slots; strip audio `extmap`s; roster UI (badges, lobby, admit/remove/lock for the host, who-is-talking from opened frames); group code; 7 languages. Encoded Transform constraints as 1:1: `RTCRtpScriptTransform` or `createEncodedStreams`, refuse with neither, P4 guard per connection (no frames sealed and opened within 3 s → stop). With `createEncodedStreams` the streams of every connection must be transferred to the one worker |
+| **OSYR helper** `osyr-call-rtc` | protocol v2: `sender_key {slot, epoch, key}` messages replace the single `keys`; many connections (mesh) or one with N-1 receive tracks (SFU); **one Opus encode**, the sealed frame sent to all; one playout buffer per remote slot and a mixer (sum, soft clip) to the speaker; limits per slot (the 1:1 hostile-input limits × slots) |
+| **OSYR Python** | `rtc.GroupPeer` over `callcrypto.py` (pairwise handshakes, epochs, group code, sealed control); `osyr call group <contacts...>`, `osyr call group-link`, `admit/remove/lock` commands for a person at the terminal (the model may ask, the person confirms); traces with codes only (`GROUP_ENDED`, `REMOVED`, `NOT_SECURE`, `FULL`, `LOCKED`) |
+| **Android** | gets the new page as assets (unchanged rule: never loaded from the net); group ring notification; mobile-data warning above 4 members in a mesh; nothing else new. A short hand-off section added to CALLS-ANDROID.md when the page is done |
+
+## 9. Milestones (agent days; tests in each)
+
+| # | Piece | Estimate | Tests |
+|---|---|---|---|
+| G0 | 1:1 fix: strip audio `extmap` (page and helper), test that no RTP header extension leaves | 0.25 d | page test reads the SDP and captured RTP; helper test |
+| G1 | Group crypto: KID layout, `GroupSealer/Opener`, group profile padding 64, epochs, group code with commit/reveal; JS and Python, `tests/group_vectors.json` | 0.5-1 d | same bytes JS/Python; forged KID, wrong roster, replay; middle-man in one pair → codes differ |
+| G2 | Server `group.*` ops and limits | 0.5 d | admit/deny/remove/lock caps, lobby limits, full, multi-use link dies at end, nothing on disk, no ids in log |
+| G3 | Page, mesh ≤ 4 | 1-1.5 d | **headless Chromium with N pages** (2, 3, 4), each a distinct tone (300-600 Hz): every page hears every other (FFT), same code on all; late joiner cannot open frames captured before it joined; removed page gets only undecryptable frames (all dropped, silence) while the others still hear each other; every frame one size; server reads no SDP |
+| G4 | Independent Opus review + fixes | 0.5 d | the review's tests |
+| G5 | Helper v2 + `GroupPeer` + `osyr call group` + ringing several | 1-1.5 d | helper ↔ 3 pages and 2 helpers ↔ 2 pages through the real server; mixer hears all; ring with ticket admits without lobby |
+| G6 | SFU (Go/pion) + SFU mode in page and helper, 5-8 members | 1.5-2 d | 8 pages through a local SFU; the SFU's own capture shows only sealed frames and no extension; load test: 30 synthetic groups of 8, CPU and bandwidth measured |
+| G7 | Install SFU on the VPS (owner's yes), ports, unit like osyr-call | 0.25 d | from a Docker container and a phone on mobile data |
+| G8 | Words: help.md, Falken instructions, bench families es+en (`call-group`, `call-group-link`) and measure-only fr/ca/de/it/pt; Android hand-off note | 0.5 d | bench run |
+
+Mesh group calls in the browser (G0-G4): about **2-3 agent days**. Everything up to 8 people through the SFU, on
+OSYR and Android: about **6-8 agent days**. Real waits: the owner's decisions, the VPS ports, a phone test.
+
+## 10. Risks
+
+- **Group code fatigue**: people will not re-check the code on every join. Mitigation: verified contacts skip it;
+  the newcomer is told to listen; a changed code during a call is always announced.
+- **N² handshakes at join time** in the page with pure-JS X-Wing: ~5-10 ms each on a phone, fine to 16.
+- **Mesh ICE failures** grow with pairs; TURN (turn.ccmai.org) as in 1:1; above 4 the SFU removes the issue.
+- **SFU = new internet-facing UDP service** on the VPS: memory-safe language, own account, RAM only, limits per
+  room and visitor, independent review before opening ports.
+- **Browser trust** (CALLS-PLAN §2) applies to every browser guest; one dishonest page breaks the group. OSYR and
+  Android carry their page.
+- **Own protocol**: not a standard. Kept small, built from the 1:1 handshake already reviewed, with vectors and an
+  independent review (G4); MLS re-checked when its PQ suite is final.
+
+## 11. Decisions for the owner (recommendation first)
+
+- **G-D1 Largest group:** (a) 8; (b) 4 (mesh only, no SFU); (c) 16.
+- **G-D2 Forwarding server (SFU) on the VPS for 5+ people:** (a) yes, our own small one, with a UDP port range opened
+  in Contabo; (b) no, groups stay at 4 in a mesh; (c) a ready-made one (LiveKit).
+- **G-D3 Who lets people in:** (a) the host admits each one (rung contacts come in directly); (b) anyone with the link.
+- **G-D4 Hide members' IPs from each other:** (a) yes for link guests (relay or SFU), direct between contacts;
+  (b) always direct in a mesh.
+- **G-D5 Voice quality for groups:** (a) 24 kbit/s (a third less data, still clear speech); (b) 32 kbit/s as 1:1.
+- **G-D6 Fix the 1:1 loudness leak (G0) now:** (a) yes, in the next release; (b) with the group work.
+
+Sources checked on 10 Dec 2026: the IETF datatracker pages of `draft-ietf-mls-pq-ciphersuites` (-03 to -06) and
+`draft-mahy-mls-pq-00`. Not checked: OpenMLS's current PQ suite support and audit status, Contabo's traffic figure.
