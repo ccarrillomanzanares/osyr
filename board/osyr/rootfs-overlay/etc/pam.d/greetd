@@ -2,7 +2,14 @@
 # /etc/pam.d/login (the console), so both logins check the same password the same way (pam_unix,
 # with its delay after a wrong one) and open the same session (pam_systemd: logind, XDG_RUNTIME_DIR,
 # the seat for sway; LANG from /etc/locale.conf).
-auth		required	pam_unix.so
+# The lock after 10 wrong passwords (/etc/security/faillock.conf): locked, osyr-login-locked says so in the
+# person's language and the login stops; a wrong password is counted; a right one clears the count.
+auth		[success=1 default=ignore]	pam_faillock.so preauth
+auth		[default=die]	pam_exec.so quiet stdout /usr/lib/osyr/osyr-login-locked
+auth		[success=1 default=bad]	pam_unix.so
+auth		[default=die]	pam_faillock.so authfail
+auth		required	pam_faillock.so authsucc
+account		required	pam_faillock.so
 account		required	pam_unix.so
 password	required	pam_unix.so
 session		required	pam_limits.so

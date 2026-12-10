@@ -2229,3 +2229,21 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
   (`docs/look/login-qemu-fallback.png`). A first run found that greetd's credentials
   step fails when the screen's PAM service denies everything (`pam_setcred: CRED_ERR`): the text login came back as
   designed, and `greetd-greeter` now allows that one account only. Not yet on hardware (the AMD A8 race).
+- **Independent security review, fixed the same day**:
+  - the firmware's simple framebuffer (simpledrm, an early seat card on EFI) no longer ends the GPU wait: the screen
+    waits for a real driver's card (up to 45 s, then uses what there is), `udevadm settle` before it starts, and a
+    shown screen whose card changes under it starts once more, drawing with the CPU;
+  - a watchdog: the screen touches its ready file every 5 s; older than 60 s with no login accepted → greetd stopped,
+    text login (`screen-stopped`);
+  - `pam_faillock` in both logins (10 wrong in 15 min → 5 min lock, root never; there was none before, the docs
+    were wrong), the lock said in 7 languages on the screen and the console (`osyr-login-locked`);
+  - greetd writes no utmp/wtmp: screen logins are not in `who`/`last` (SECURITY.md says so; the journal has them);
+  - the screen's own seccomp filter (Unix and netlink sockets only, no io_uring), `DevicePolicy=closed` on its slice,
+    leftovers ended by logind (`KillOnlyUsers=osyr-greeter`);
+  - the login user's home (from `install.conf`) closed to 700 by `osyr-getty`, not only `/home/osyr`;
+  - help: Ctrl+Alt+F2, and `osyr.login=text` through GRUB (hold Shift, `e`, add it to the `linux` line, Ctrl+X).
+  - checked in QEMU (same patched v0.52.0 image): the socket filter on every process of the screen's user
+    (`Seccomp: 2`, `NoNewPrivs: 1`), `DevicePolicy=closed`, the screen shown as before; with `deny = 2` for the test,
+    the third try showed the lock in Spanish (`docs/look/login-qemu-locked.png`) and the journal said so; after the
+    login nothing of `osyr-greeter` was left; Ctrl+Alt+F2 gave a text login; the screen frozen (SIGSTOP) → after
+    63 s the text login with `screen-stopped` above it. Not checked: the simpledrm → amdgpu swap (needs the A8).

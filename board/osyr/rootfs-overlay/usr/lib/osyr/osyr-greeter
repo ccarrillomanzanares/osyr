@@ -11,9 +11,12 @@ greetd runs it as the user osyr-greeter, with $GREETD_SOCK, when osyr-getty asks
                             the OSYR version and the network; messages in the person's language.
   osyr-greeter --preview THEME ACCENT LANG   the screen without greetd (scripts/login-preview.sh)
 Any exit without a session makes greetd stop, and osyr-getty gives the text login: there is always a way in.
+The screen touches its ready file every HEARTBEAT seconds (osyr-getty's watchdog) and writes the session file when a
+login is accepted. The launcher first sets a socket filter on itself (osyr/login.py restrict_sockets).
 Every step goes to the system journal (syslog, tag osyr-greeter); never the password.
 """
 import os
+import re
 import sys
 import time
 
@@ -56,14 +59,41 @@ def foot_command(look):
     return cmd + [os.path.abspath(__file__), "--screen"]
 
 
+def cards(dri="/dev/dri"):
+    try:
+        return sorted(n for n in os.listdir(dri) if n.startswith("card"))
+    except OSError:
+        return []
+
+
+DEVICE_LOST = re.compile(r"(?i)(no such device|ENODEV|device (was )?(removed|lost|gone)|could not take device|"
+                         r"drm.*(failed|error)|failed to (commit|page.?flip|open))")
+
+
+def device_lost(before, after, tail):
+    """Did cage end because the graphics card went away (the firmware's simple framebuffer replaced by the real
+    driver, as on the AMD A8 laptop)?"""
+    return before != after or bool(DEVICE_LOST.search(tail or ""))
+
+
 def launch():
     import subprocess
+    try:
+        login.restrict_sockets()
+    except (OSError, AttributeError) as e:      # a hardening: the screen still starts, the failure is in the journal
+        log(f"socket filter not applied: {e}", err=True)
     look, why = login.screen_look()
     if why != "ok":
         log(f"look: defaults ({why})")
     os.makedirs(os.path.join(RUN, "cache"), exist_ok=True)
     env = dict(os.environ, HOME=RUN, XDG_CACHE_HOME=os.path.join(RUN, "cache"), XDG_CONFIG_HOME=os.path.join(RUN, "cfg"),
-               WLR_NO_HARDWARE_CURSORS="1", OSYR_GREETER_READY=os.path.join(RUN, "ready"))
+               WLR_NO_HARDWARE_CURSORS="1", OSYR_GREETER_READY=os.path.join(RUN, "ready"),
+               OSYR_GREETER_SESSION=os.path.join(RUN, "session"))
+    for marker in ("OSYR_GREETER_READY", "OSYR_GREETER_SESSION"):   # a new round: osyr-getty waits for it to show
+        try:
+            os.unlink(env[marker])
+        except FileNotFoundError:
+            pass
     kb = look["keyboard"]
     if kb and os.path.exists(os.path.join(XKB_SYMBOLS, kb)):
         env["XKB_DEFAULT_LAYOUT"] = kb
@@ -83,6 +113,7 @@ def launch():
         log(f"foot refused the look's options: {check.stderr.strip()[:200]}", err=True)
         foot = ["foot", "-c", FOOT_INI] + foot[-2:]
     for attempt in (1, 2):
+        before = cards()
         log(f"start: theme={look['theme']} accent={look['accent']} lang={look['lang']} keyboard={kb or '-'} "
             f"gpu={gpu} renderer={env.get('WLR_RENDERER', 'auto')} try={attempt}")
         t0 = time.monotonic()
@@ -98,7 +129,15 @@ def launch():
             log(f"cage ended (0) after {secs:.0f} s")
             return 0
         log(f"cage failed (exit {rc}) after {secs:.0f} s: {tail}", err=True)
-        if env.get("WLR_RENDERER") == "pixman" or os.path.exists(env["OSYR_GREETER_READY"]):
+        if attempt == 2:
+            break
+        if os.path.exists(env["OSYR_GREETER_READY"]):     # it had shown: again only if the card went away under it
+            if not device_lost(before, cards(), tail):
+                break
+            log(f"the graphics card changed under the screen ({' '.join(before) or '-'} -> {' '.join(cards()) or '-'}): "
+                "starting it again, drawing with the CPU")
+            os.unlink(env["OSYR_GREETER_READY"])
+        elif env.get("WLR_RENDERER") == "pixman":
             break
         env["WLR_RENDERER"] = "pixman"
     return rc or 1
@@ -314,9 +353,16 @@ class Screen:
             outcome, detail = "error", f"greetd: {e}"
         self.password = ""
         if outcome == "ok":
+            mark(os.environ.get("OSYR_GREETER_SESSION"))   # osyr-getty stops watching the screen's heartbeat
             log(f"login accepted after {self.failures} wrong tries; starting the session")
             self.say(self.w["starting"])
             return True
+        if outcome == "wrong" and self.w["locked"] in notes:
+            # pam_faillock's lock (/etc/security/faillock.conf), said by osyr-login-locked in this language
+            log("login refused: the account is locked for a few minutes (too many wrong passwords)")
+            self.draw_field()
+            self.say(self.w["locked"], "error")
+            return False
         if outcome == "wrong":
             self.failures += 1
             log(f"wrong password (try {self.failures}, {time.monotonic() - t0:.1f} s)")
@@ -360,6 +406,20 @@ def read_key(fd, timeout):
     return b.decode("utf-8", "replace")
 
 
+def mark(path):
+    """Writes (or touches) a marker file; a failure goes to the journal, never stops the screen."""
+    if not path:
+        return
+    try:
+        with open(path, "w") as f:
+            f.write(f"{os.getpid()}\n")
+    except OSError as e:
+        log(f"{os.path.basename(path)} file: {type(e).__name__}", err=True)
+
+
+HEARTBEAT = 5    # seconds between touches of the ready file; osyr-getty gives the text login when it goes stale
+
+
 def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
     import termios
     import tty
@@ -372,12 +432,8 @@ def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
     tty.setraw(fd)
     try:
         s.draw_all()
-        if ready:
-            try:
-                with open(ready, "w") as f:
-                    f.write(f"{os.getpid()}\n")
-            except OSError as e:
-                log(f"ready file: {type(e).__name__}", err=True)
+        mark(ready)
+        beat = time.monotonic()
         log(f"shown: theme={look['theme']} accent={look['accent']} lang={look['lang']}")
         last = 0
         while True:
@@ -392,6 +448,12 @@ def screen(look, user, ipc_factory, cmd, ready=None, preset=("", "")):
                 s.draw_field()
                 s.draw_message()
                 s.place_cursor()
+            if ready and time.monotonic() - beat >= HEARTBEAT:
+                beat = time.monotonic()
+                try:
+                    os.utime(ready)
+                except OSError as e:
+                    log(f"heartbeat: {type(e).__name__}", err=True)
             if now != last:
                 last = now
                 s.draw_footer()

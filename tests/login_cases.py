@@ -85,7 +85,7 @@ def fallback_args(d):
 
 
 def getty_env(case, installed=None, encrypted=None, flag=False, greetd="ready-then-exit", gpu=True, cmdline="quiet",
-              missing=()):
+              missing=(), drivers=None):
     d = os.path.join(TMP, "getty", case)
     os.makedirs(d, exist_ok=True)
     info = os.path.join(d, "install.conf")
@@ -98,6 +98,9 @@ def getty_env(case, installed=None, encrypted=None, flag=False, greetd="ready-th
         "ready-then-exit": f"mkdir -p {d}/greeter; echo 1 > {ready}; sleep 1; exit 1",
         "exit-at-once": "exit 1",
         "never-ready": "exec sleep 30",
+        "ready-then-hang": f"mkdir -p {d}/greeter; echo 1 > {ready}; exec sleep 30",
+        "session-then-exit": f"mkdir -p {d}/greeter; echo 1 > {ready}; echo 1 > {d}/greeter/session; "
+                             f"touch -d '-300 seconds' {ready}; sleep 6; exit 1",
     }
     gd = write(os.path.join(d, "greetd"), f'#!/bin/sh\necho "$@" > {d}/greetd.args\n{behaviours[greetd]}\n', 0o755)
     exe = write(os.path.join(d, "exe"), "#!/bin/sh\n", 0o755)
@@ -106,12 +109,25 @@ def getty_env(case, installed=None, encrypted=None, flag=False, greetd="ready-th
     os.makedirs(dri, exist_ok=True)
     if gpu:
         write(os.path.join(dri, "card0"), "")
+    drm = os.path.join(d, "sys-drm")
+    for card, drv in (drivers or {}).items():
+        write(os.path.join(dri, card), "")
+        os.makedirs(os.path.join(drm, card, "device"), exist_ok=True)
+        os.makedirs(os.path.join(d, "drivers", drv), exist_ok=True)
+        link = os.path.join(drm, card, "device", "driver")
+        if not os.path.islink(link):
+            os.symlink(os.path.join(d, "drivers", drv), link)
+    home = os.path.join(d, "home-osyr")
+    os.makedirs(home, exist_ok=True)
+    os.chmod(home, 0o755)
     env = dict(os.environ, OSYR_INSTALL_INFO=info, OSYR_FSTAB=fstab, OSYR_LOGIN_FLAG=os.path.join(d, "flag"),
                OSYR_AGETTY=agetty, OSYR_GREETD=gd, OSYR_GREETD_CONF=conf, OSYR_GREETER=exe, OSYR_CAGE=exe,
                OSYR_FOOT=exe, OSYR_GREETER_FAILED=os.path.join(d, "greeter-failed"), OSYR_GREETER_READY=ready,
                OSYR_LOGIN_USER_FILE=os.path.join(d, "login-user"), OSYR_CMDLINE=write(os.path.join(d, "cmdline"), cmdline),
                OSYR_DRI=dri, OSYR_GPU_WAIT="1", OSYR_GREETER_TIMEOUT="3", OSYR_GREETER_USER="root",
-               OSYR_LOGIN_LOG=os.path.join(d, "log"), OSYR_LOGIN_ISSUE=os.path.join(d, "login-issue"), OSYR_TEST="1")
+               OSYR_LOGIN_LOG=os.path.join(d, "log"), OSYR_LOGIN_ISSUE=os.path.join(d, "login-issue"), OSYR_TEST="1",
+               OSYR_GREETER_SESSION=os.path.join(d, "greeter", "session"), OSYR_DRM_SYS=drm, OSYR_LOGIN_HOME=home,
+               OSYR_GREETER_STALE="2")
     for m in missing:
         env[m] = os.path.join(d, "nothing-here")
     if flag:
@@ -177,7 +193,7 @@ def fallbacks():
     getty(env, "tty1", "linux")
     check("greetd-started-with-config", read(f"{d}/greetd.args") == f"--config {d}/osyr.toml", read(f"{d}/greetd.args"))
     check("ended-falls-back-to-agetty", read(f"{d}/agetty.args") == fallback_args(d), read(f"{d}/agetty.args"))
-    check("ended-message-for-agetty", read(f"{d}/login-issue") == "OSYR: the login screen could not start (greetd-ended-1); log in here.",
+    check("ended-message-for-agetty", read(f"{d}/login-issue") == "OSYR: the login screen is not available (greetd-ended-1); log in here.",
           read(f"{d}/login-issue"))
     check("ended-reason-kept", (read(f"{d}/greeter-failed") or "").startswith("greetd-ended-1 "), read(f"{d}/greeter-failed"))
     check("ended-user-file", read(f"{d}/login-user") == "osyr", read(f"{d}/login-user"))
@@ -231,6 +247,133 @@ def fallbacks():
 
 
 # --- The mirror ------------------------------------------------------------------------------------------------
+
+def watchdog():
+    # simpledrm only (EFI firmware's framebuffer), no real driver within the wait: used after the wait, said so
+    d, env = getty_env("g-simpledrm", True, False, gpu=False, drivers={"card0": "simple-framebuffer"})
+    getty(env, "tty1", "linux")
+    log = read(f"{d}/log") or ""
+    check("simpledrm-waited-then-used", "waiting for the graphics card" in log and "simple framebuffer" in log
+          and read(f"{d}/greetd.args") is not None, log)
+    # simpledrm and the real driver's card: no wait
+    d, env = getty_env("g-real", True, False, gpu=False, drivers={"card0": "simple-framebuffer", "card1": "amdgpu"})
+    getty(env, "tty1", "linux")
+    log = read(f"{d}/log") or ""
+    check("real-card-no-wait", "waiting for the graphics card" not in log and read(f"{d}/greetd.args") is not None, log)
+    # the home closed to other users before the screen starts
+    d, env = getty_env("g-home", True, False)
+    getty(env, "tty1", "linux")
+    check("home-closed-700", stat.S_IMODE(os.stat(f"{d}/home-osyr").st_mode) == 0o700
+          and "closed to other users" in (read(f"{d}/log") or ""), oct(os.stat(f"{d}/home-osyr").st_mode))
+    # shown, then the screen stops answering (its heartbeat stale): greetd stopped, the text login with the reason
+    d, env = getty_env("g-hang", True, False, greetd="ready-then-hang")
+    t0 = time.monotonic()
+    getty(env, "tty1", "linux")
+    secs = time.monotonic() - t0
+    check("stale-heartbeat-text-login", read(f"{d}/agetty.args") == fallback_args(d)
+          and (read(f"{d}/greeter-failed") or "").startswith("screen-stopped"), read(f"{d}/greeter-failed"))
+    check("stale-heartbeat-bounded", secs < 20, f"{secs:.1f}s")
+    check("stale-heartbeat-traced", "stopped answering" in (read(f"{d}/log") or ""), read(f"{d}/log"))
+    # a login accepted (session marker): an old heartbeat is not a stuck screen
+    d, env = getty_env("g-session", True, False, greetd="session-then-exit")
+    getty(env, "tty1", "linux")
+    check("session-not-stale", (read(f"{d}/greeter-failed") or "").startswith("greetd-ended-1")
+          and "stopped answering" not in (read(f"{d}/log") or ""), (read(f"{d}/greeter-failed"), read(f"{d}/log")))
+
+
+def bpf_verdict(program, nr, args=(), arch=login.ARCH_X86_64):
+    """The verdict of a classic BPF program for one call (a small interpreter, as tests/seccomp_cases.py)."""
+    data = struct.pack("<IIQ6Q", nr, arch, 0, *(list(args) + [0] * 6)[:6])
+    insns = [struct.unpack_from("<HBBI", program, i) for i in range(0, len(program), 8)]
+    a, pc = 0, 0
+    while True:
+        code, jt, jf, k = insns[pc]
+        pc += 1
+        if code == 0x20:
+            a = struct.unpack_from("<I", data, k)[0]
+        elif code == 0x15:
+            pc += jt if a == k else jf
+        elif code == 0x35:
+            pc += jt if a >= k else jf
+        elif code == 0x06:
+            return k
+        else:
+            raise ValueError(code)
+
+
+def hardening():
+    prog = login.socket_filter()
+    ok, eaf, nosys = login.SECCOMP_ALLOW, login.SECCOMP_ERRNO | 97, login.SECCOMP_ERRNO | 38
+    check("filter-unix", bpf_verdict(prog, 41, (1, 1, 0)) == ok)
+    check("filter-netlink", bpf_verdict(prog, 41, (16, 3, 16)) == ok)
+    check("filter-inet-refused", bpf_verdict(prog, 41, (2, 1, 0)) == eaf and bpf_verdict(prog, 41, (10, 2, 0)) == eaf)
+    check("filter-packet-refused", bpf_verdict(prog, 41, (17, 3, 0)) == eaf)
+    check("filter-high-bits-ignored", bpf_verdict(prog, 41, (1 | (1 << 32), 1, 0)) == ok)
+    check("filter-io-uring-refused", bpf_verdict(prog, 425) == nosys)
+    check("filter-x32-refused", bpf_verdict(prog, 0x40000000 + 41, (2,)) == nosys)
+    check("filter-other-arch-refused", bpf_verdict(prog, 41, (2,), arch=0x40000003) == nosys)
+    check("filter-others-allowed", all(bpf_verdict(prog, n) == ok for n in (0, 1, 2, 42, 53, 59, 257)))
+    # applied for real in a child: Unix and netlink sockets open, IP ones do not, and the children inherit it
+    code = ("import socket,subprocess,sys; sys.path.insert(0, sys.argv[1]); from osyr import login; login.restrict_sockets()\n"
+            "out=[]\n"
+            "for fam,typ in ((socket.AF_UNIX,socket.SOCK_STREAM),(socket.AF_NETLINK,socket.SOCK_RAW),"
+            "(socket.AF_INET,socket.SOCK_STREAM),(socket.AF_INET6,socket.SOCK_DGRAM)):\n"
+            "    try: socket.socket(fam,typ).close(); out.append('ok')\n"
+            "    except OSError as e: out.append(str(e.errno))\n"
+            "c=subprocess.run([sys.executable,'-c','import socket\\ntry: socket.socket(socket.AF_INET)\\nexcept OSError as e: print(e.errno)'],"
+            "capture_output=True,text=True).stdout.strip()\n"
+            "print(' '.join(out), c)")
+    p = subprocess.run([sys.executable, "-I", "-c", code, LIB], capture_output=True, text=True, timeout=60)
+    check("filter-live", p.stdout.strip() == "ok ok 97 97 97", (p.stdout, p.stderr[-300:]))
+
+    # the lock after wrong passwords: the same in both stacks, with the person's language
+    def body(text):
+        return [ln.split() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+    for name in ("login", "greetd"):
+        b = body(overlay(f"etc/pam.d/{name}"))
+        auth = [ln for ln in b if ln[0] == "auth"]
+        check(f"faillock-{name}", [ln[-1] if ln[-1].startswith("/") else " ".join(ln[next(i for i, w in enumerate(ln) if w.endswith(".so")):])
+                                  for ln in auth] == [
+            "pam_faillock.so preauth", "/usr/lib/osyr/osyr-login-locked", "pam_unix.so", "pam_faillock.so authfail",
+            "pam_faillock.so authsucc"] and auth[0][1] == "[success=1" and auth[1][1] == "[default=die]"
+            and ["account", "required", "pam_faillock.so"] in b, auth)
+    conf = dict(ln.split(" = ") for ln in overlay("etc/security/faillock.conf").splitlines() if " = " in ln)
+    check("faillock-settings", conf.get("deny") == "10" and conf.get("unlock_time") == "300"
+          and "even_deny_root" not in overlay("etc/security/faillock.conf").replace("even_deny_root is off", ""), conf)
+    check("locked-words-all", all(login.WORDS[lang].get("locked", "").count("5") == 1 for lang in login.LANGS))
+    helper = os.path.join(LIB, "osyr-login-locked")
+    p = subprocess.run([helper], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, OSYR_LOGIN_MIRROR=os.path.join(TMP, "no-mirror")))
+    check("locked-helper", p.returncode == 1 and p.stdout.strip() in [login.WORDS[x]["locked"] for x in login.LANGS],
+          (p.returncode, p.stdout, p.stderr[-200:]))
+    g = FakeGreetd(script=lambda r: (
+        {"type": "auth_message", "auth_message_type": "info", "auth_message": login.WORDS["de"]["locked"]}
+        if r["type"] == "create_session" else
+        {"type": "error", "error_type": "auth_error", "description": "pam_authenticate: AUTH_ERR"}
+        if r["type"] == "post_auth_message_response" else {"type": "success"}))
+    s = new_screen(g, "de")
+    s.key("x")
+    check("locked-shown-alone", s.submit() is False and s.message == login.WORDS["de"]["locked"] and s.failures == 0,
+          (s.message, s.failures))
+
+    # the card went away under a shown screen: started again; anything else after it showed: not
+    check("device-lost-cards", greeter.device_lost(["card0"], ["card1"], ""))
+    check("device-lost-log", greeter.device_lost(["card0"], ["card0"], "[backend/drm] drmModeAtomicCommit failed"))
+    check("device-not-lost", not greeter.device_lost(["card1"], ["card1"], "foot: exited with 1"))
+    # the screen's heartbeat and the session marker
+    mk = os.path.join(TMP, "marker")
+    greeter.mark(mk)
+    check("marker-written", read(mk) == str(os.getpid()))
+    check("heartbeat-short", 0 < greeter.HEARTBEAT <= 10 and greeter.HEARTBEAT * 6 <= 60)
+
+    # the screen's user: devices, leftovers
+    sl = overlay("etc/systemd/system/user-970.slice.d/osyr-greeter.conf")
+    check("slice-devices", "DevicePolicy=closed" in sl and "DeviceAllow=char-drm rw" in sl and "IPAddressDeny=any" in sl)
+    lg = overlay("etc/systemd/logind.conf.d/osyr-greeter.conf")
+    check("leftovers-ended", "KillUserProcesses=yes" in lg and "KillOnlyUsers=osyr-greeter" in lg)
+    vm = open(os.path.join(ROOT, "tests", "vm-checks.sh")).read()
+    check("vm-no-home-permission-denied", '*"Permission denied"*' in vm)
+
 
 def mirror():
     t = login.mirror_text("light", "orange", "ca", "latam")
@@ -750,6 +893,8 @@ def files():
 
 decisions()
 fallbacks()
+watchdog()
+hardening()
 mirror()
 ipc()
 screen()

@@ -215,37 +215,44 @@ WORDS = {
            "wrong": "Wrong password. Try again.", "caps": "Caps Lock is on.", "checking": "Checking…",
            "wait": "Too many tries: wait {n} s.", "starting": "Starting your desktop…",
            "empty": "Type your password first.", "failed": "Could not log in: {why}", "nonet": "Offline",
-           "cable": "Cable"},
+           "cable": "Cable",
+           "locked": "Too many wrong passwords: this account waits 5 minutes. Try again then."},
     "es": {"password": "Contraseña", "hint": "Escribe tu contraseña y pulsa Intro.",
            "wrong": "Contraseña incorrecta. Inténtalo de nuevo.", "caps": "Bloq Mayús está activado.",
            "checking": "Comprobando…", "wait": "Demasiados intentos: espera {n} s.",
            "starting": "Abriendo tu escritorio…", "empty": "Escribe primero tu contraseña.",
-           "failed": "No se pudo entrar: {why}", "nonet": "Sin red", "cable": "Cable"},
+           "failed": "No se pudo entrar: {why}", "nonet": "Sin red", "cable": "Cable",
+           "locked": "Demasiadas contraseñas incorrectas: esta cuenta espera 5 minutos. Vuelve a intentarlo después."},
     "fr": {"password": "Mot de passe", "hint": "Tapez votre mot de passe et appuyez sur Entrée.",
            "wrong": "Mot de passe incorrect. Réessayez.", "caps": "Verr. Maj est activé.",
            "checking": "Vérification…", "wait": "Trop d'essais : attendez {n} s.",
            "starting": "Ouverture de votre bureau…", "empty": "Tapez d'abord votre mot de passe.",
-           "failed": "Connexion impossible : {why}", "nonet": "Hors ligne", "cable": "Câble"},
+           "failed": "Connexion impossible : {why}", "nonet": "Hors ligne", "cable": "Câble",
+           "locked": "Trop de mots de passe incorrects : ce compte attend 5 minutes. Réessayez ensuite."},
     "ca": {"password": "Contrasenya", "hint": "Escriu la contrasenya i prem Retorn.",
            "wrong": "Contrasenya incorrecta. Torna-ho a provar.", "caps": "Bloq Maj està activat.",
            "checking": "Comprovant…", "wait": "Massa intents: espera {n} s.",
            "starting": "Obrint el teu escriptori…", "empty": "Escriu primer la contrasenya.",
-           "failed": "No s'ha pogut entrar: {why}", "nonet": "Sense xarxa", "cable": "Cable"},
+           "failed": "No s'ha pogut entrar: {why}", "nonet": "Sense xarxa", "cable": "Cable",
+           "locked": "Massa contrasenyes incorrectes: aquest compte espera 5 minuts. Torna-ho a provar després."},
     "de": {"password": "Passwort", "hint": "Passwort eingeben und Enter drücken.",
            "wrong": "Falsches Passwort. Bitte erneut versuchen.", "caps": "Feststelltaste ist aktiv.",
            "checking": "Wird geprüft…", "wait": "Zu viele Versuche: {n} s warten.",
            "starting": "Dein Desktop wird gestartet…", "empty": "Zuerst das Passwort eingeben.",
-           "failed": "Anmeldung nicht möglich: {why}", "nonet": "Offline", "cable": "Kabel"},
+           "failed": "Anmeldung nicht möglich: {why}", "nonet": "Offline", "cable": "Kabel",
+           "locked": "Zu viele falsche Passwörter: dieses Konto wartet 5 Minuten. Danach erneut versuchen."},
     "it": {"password": "Password", "hint": "Scrivi la password e premi Invio.",
            "wrong": "Password errata. Riprova.", "caps": "Il Blocco maiuscole è attivo.",
            "checking": "Verifica…", "wait": "Troppi tentativi: attendi {n} s.",
            "starting": "Avvio del desktop…", "empty": "Scrivi prima la password.",
-           "failed": "Accesso non riuscito: {why}", "nonet": "Offline", "cable": "Cavo"},
+           "failed": "Accesso non riuscito: {why}", "nonet": "Offline", "cable": "Cavo",
+           "locked": "Troppe password errate: questo account attende 5 minuti. Riprova dopo."},
     "pt": {"password": "Palavra-passe", "hint": "Escreve a tua palavra-passe e prime Enter.",
            "wrong": "Palavra-passe errada. Tenta de novo.", "caps": "O Caps Lock está ativo.",
            "checking": "A verificar…", "wait": "Demasiadas tentativas: espera {n} s.",
            "starting": "A abrir o teu ambiente de trabalho…", "empty": "Escreve primeiro a palavra-passe.",
-           "failed": "Não foi possível entrar: {why}", "nonet": "Sem rede", "cable": "Cabo"},
+           "failed": "Não foi possível entrar: {why}", "nonet": "Sem rede", "cable": "Cabo",
+           "locked": "Demasiadas palavras-passe erradas: esta conta espera 5 minutos. Tenta de novo depois."},
 }
 
 
@@ -357,6 +364,59 @@ def login(ipc, user, password, cmd, notes=None):
         cancel()
         return "error", str(ans.get("description") or "start_session")[:160]
     return "ok", None
+
+
+# --- The screen's sockets ------------------------------------------------------------------------------------------
+# The screen and everything it starts (cage, foot) need Unix sockets (greetd, Wayland, logind, the journal) and netlink
+# (udev for the keyboard and the card, nl80211 for the network's name), nothing else: a system-call filter (seccomp)
+# makes any other socket fail with EAFNOSUPPORT, on top of the slice's IPAddressDeny=any. io_uring (a way around it)
+# is refused; another architecture's calls too. Set once, before anything starts; children inherit it.
+
+ARCH_X86_64, SECCOMP_ALLOW, SECCOMP_ERRNO = 0xC000003E, 0x7FFF0000, 0x00050000
+SYS_SOCKET, SYS_IO_URING_SETUP = 41, 425
+AF_UNIX, AF_NETLINK = 1, 16
+ENOSYS, EAFNOSUPPORT = 38, 97
+_LD, _JEQ, _JGE, _RET = 0x20, 0x15, 0x35, 0x06
+
+
+def socket_filter():
+    """The classic BPF program (x86_64) described above, as bytes for PR_SET_SECCOMP."""
+    prog = [
+        (_LD, 0, 0, 4),                                   # 0 architecture
+        (_JEQ, 1, 0, ARCH_X86_64),                        # 1
+        (_RET, 0, 0, SECCOMP_ERRNO | ENOSYS),             # 2 another architecture
+        (_LD, 0, 0, 0),                                   # 3 call number
+        (_JGE, 0, 1, 0x40000000),                         # 4 x32 calls
+        (_RET, 0, 0, SECCOMP_ERRNO | ENOSYS),             # 5
+        (_JEQ, 0, 1, SYS_IO_URING_SETUP),                 # 6
+        (_RET, 0, 0, SECCOMP_ERRNO | ENOSYS),             # 7
+        (_JEQ, 0, 4, SYS_SOCKET),                         # 8 not socket(): allowed
+        (_LD, 0, 0, 16),                                  # 9 socket's family (first argument, low half)
+        (_JEQ, 2, 0, AF_UNIX),                            # 10
+        (_JEQ, 1, 0, AF_NETLINK),                         # 11
+        (_RET, 0, 0, SECCOMP_ERRNO | EAFNOSUPPORT),       # 12
+        (_RET, 0, 0, SECCOMP_ALLOW),                      # 13
+    ]
+    return b"".join(struct.pack("<HBBI", *i) for i in prog)
+
+
+def restrict_sockets():
+    """Applies socket_filter() to this process and its future children. Raises OSError when the kernel refuses."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    prog = socket_filter()
+    buf = ctypes.create_string_buffer(prog, len(prog))
+
+    class Fprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+    fprog = Fprog(len(prog) // 8, ctypes.addressof(buf))
+    PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 38, 22, 2
+    if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, "no_new_privs: " + os.strerror(e))
+    if libc.prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(fprog), 0, 0) != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, "seccomp: " + os.strerror(e))
 
 
 # --- The network's name (the screen's bottom line) -----------------------------------------------------

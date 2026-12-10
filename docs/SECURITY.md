@@ -376,23 +376,42 @@ asterisk per character, the clock, the version and the network's name). Who deci
   same `pam_unix` check and its delay after a wrong password, the same session (`pam_systemd`, `pam_env`). The
   screen adds its own wait after the third wrong password (5 s, then 10, up to 30). The password never goes to a
   log: the screen logs "wrong password (try n)", never what was typed (tested).
+- **Guessing is limited in both logins** (10 Dec 2026; before it there was no lock at all): `pam_faillock` in
+  `/etc/pam.d/login` and `/etc/pam.d/greetd` alike (`/etc/security/faillock.conf`): 10 wrong passwords within 15
+  minutes lock the account for 5 minutes; root is never locked; the count lives in `/run/faillock` (a restart clears
+  it; `faillock --user NAME --reset` unlocks at once). A locked account is told so in the person's language, on the
+  screen and on the console (`osyr-login-locked`, run by `pam_exec`, reads only the system's mirror). The lock screen
+  (`swaylock`) and `sudo` have their own PAM services and are unchanged.
+- **Not in `who` or `last`.** greetd 0.10.3 writes no utmp/wtmp record (its source has none), so a login through the
+  screen does not appear in `who`, `w` or `last`; the console's text login (util-linux `login`) still writes them.
+  The journal has every login (greetd's `pam_unix` lines, `osyr-greeter`'s "login accepted").
 - **The screen runs as its own account, `osyr-greeter`** (uid 970): no password and no shell (nothing logs in as it; its PAM
   service `greetd-greeter` accepts that one account only, for greetd's credentials step, and no other), no home, in no
   group. Its slice
   (`user-970.slice.d`) denies every IP address (`IPAddressDeny=any`): the network's name comes from the kernel by
-  netlink, which is not IP. greetd's socket belongs to that account only.
+  netlink, which is not IP. On top, the screen starts with a system-call filter it sets on itself, inherited by cage
+  and foot (`osyr/login.py restrict_sockets`, seccomp with no_new_privs): only Unix and netlink sockets open, any
+  other family fails, and io_uring is refused (tested live). The slice also closes devices (`DevicePolicy=closed`):
+  the standard pseudo-devices, terminals, the graphics card's nodes and input only. When a login is accepted,
+  logind ends whatever of that account is left (`logind.conf.d/osyr-greeter.conf`: `KillUserProcesses=yes` for
+  `KillOnlyUsers=osyr-greeter` only). greetd's socket belongs to that account only.
 - **It never reads the person's home.** What it needs of the person (look, accent, language, keyboard) is copied by
   the person's own session into `/var/lib/osyr/login-look.conf` through `osyr-settings-root login-look`, four words
   of fixed lists, written whole by root (0644); the screen reads it without following a link, only if it is a
   regular file owned by root and not writable by others, at most 4 KB, and takes only known values (anything else:
-  the default look in English). And the person's home is now `0700` (`permissions.txt`, and `tmpfiles.d` at every
-  start for installed disks and updated computers): before, it was `0755`, readable by every account of the system.
+  the default look in English). And the person's home is now `0700` (`permissions.txt`, `tmpfiles.d` at every start
+  for `/home/osyr`, and `osyr-getty` before the screen starts for the login user named in `install.conf`, whatever
+  its name): before, it was `0755`, readable by every account of the system.
 - **No new setuid program**, no new service listening. greetd and cage are the only new programs (Buildroot's cage;
   greetd 0.10.3 packaged in `package/greetd`).
 - **There is always a way in.** Anything that goes wrong (a piece missing, no graphics card after 45 s, the screen
-  not shown within 3 minutes, greetd or the screen ending) brings the console's text login, and the rest of that
-  start uses it (`/run/osyr/greeter-failed`). `osyr.login=text` on the kernel's line asks for it; the recovery entry
-  of the boot menu does not use tty1's login at all. Ctrl+Alt+F2 gives another text console, as before.
+  not shown within 3 minutes, greetd or the screen ending, the screen frozen: its heartbeat, the ready file touched
+  every 5 s, older than 60 s with no login accepted) brings the console's text login with the reason above it, and
+  the rest of that start uses it (`/run/osyr/greeter-failed`). The firmware's simple framebuffer (simpledrm, on EFI)
+  does not count as the card: the real driver replaces it seconds later, and a screen drawn on it would die; if
+  the card still changes under a shown screen, it starts once more, drawing with the CPU. `osyr.login=text` on the
+  kernel's line asks for the text login (hold Shift at start, `e` on "OSYR", add it to the `linux` line, Ctrl+X); the
+  recovery entry of the boot menu does not use tty1's login at all. Ctrl+Alt+F2 gives another text console.
 
 ### 8. The screen lock
 

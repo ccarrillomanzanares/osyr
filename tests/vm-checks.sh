@@ -183,10 +183,20 @@ r=$(OSYR_INSTALL_INFO="$lt/install.conf" OSYR_GREETER_FAILED="$lt/none" /usr/lib
 [ "$(/usr/lib/osyr/osyr-getty --decide-screen)" = "text autologin" ] && pass login-screen-not-on-stick || \
     fail login-screen-not-on-stick "$(/usr/lib/osyr/osyr-getty --decide-screen)"
 rm -rf "$lt"
-[ "$(stat -c %a /home/osyr)" = 700 ] && ! S -u osyr-greeter ls /home/osyr >/dev/null 2>&1 \
-    && pass login-screen-no-home || fail login-screen-no-home "$(stat -c %a /home/osyr)"
+lh=$(S -u osyr-greeter ls /home/osyr 2>&1 >/dev/null)
+[ "$(stat -c %a /home/osyr)" = 700 ] && case $lh in *"Permission denied"*) true ;; *) false ;; esac \
+    && pass login-screen-no-home || fail login-screen-no-home "$(stat -c %a /home/osyr): $lh"
 systemctl show user-970.slice -p IPAddressDeny --value | grep -q . && pass login-screen-no-ip || \
     fail login-screen-no-ip "$(systemctl show user-970.slice -p IPAddressDeny 2>&1)"
+[ "$(systemctl show user-970.slice -p DevicePolicy --value)" = closed ] && pass login-screen-devices || \
+    fail login-screen-devices "$(systemctl show user-970.slice -p DevicePolicy -p DeviceAllow 2>&1)"
+fl=$(S python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import login; print(len(login.socket_filter()))' 2>&1)
+[ "$fl" = 112 ] && pass login-screen-socket-filter || fail login-screen-socket-filter "$fl"
+grep -q '^deny = 10' /etc/security/faillock.conf && grep -q 'pam_faillock.so preauth' /etc/pam.d/login \
+    && grep -q 'pam_faillock.so preauth' /etc/pam.d/greetd && [ -x /usr/lib/osyr/osyr-login-locked ] \
+    && pass login-faillock || fail login-faillock "$(grep -c faillock /etc/pam.d/login /etc/pam.d/greetd 2>&1)"
+[ "$(systemd-analyze cat-config systemd/logind.conf 2>/dev/null | sed -n 's/^KillOnlyUsers=//p' | tail -n 1)" = osyr-greeter ] \
+    && pass login-screen-leftovers-ended || fail login-screen-leftovers-ended "KillOnlyUsers not osyr-greeter"
 [ "$(grep -v '^#' /etc/pam.d/greetd | grep .)" = "$(grep -v '^#' /etc/pam.d/login | grep .)" ] \
     && pass login-screen-same-pam || fail login-screen-same-pam "differs"
 for i in $(seq 30); do [ -s /var/lib/osyr/login-look.conf ] && break; sleep 1; done
