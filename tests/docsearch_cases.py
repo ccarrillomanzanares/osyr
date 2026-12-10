@@ -713,11 +713,50 @@ def unit_cases():
     check("server-on-socket", '--host "${EMBED_SOCKET:-/run/osyr-embed/embed.sock}"' in launcher and "8087" not in launcher)
 
 
+def no_fts5_cases():
+    """A build whose SQLite has no FTS5 (v0.51.0 and v0.52.0 on the laptop, 10 Dec 2026): search, index status and
+    a foreground run say plainly that document search is not available in this build (never "update OSYR" nor
+    "indexing starts by itself"), in the person's language; the timer's background run ends cleanly (exit 0, no
+    failed unit every 15 minutes), stops the timer and leaves a trace."""
+    real_has, real_stop, real_lang = docsearch.has_fts5, docsearch.stop_timer, os.environ.get("LANG")
+    stopped = []
+    docsearch.has_fts5 = lambda: False
+    docsearch.stop_timer = lambda: stopped.append(1) or True
+    try:
+        os.environ["LANG"] = "en_US.UTF-8"
+        for name, r in (("search", search("insurance")), ("status", docsearch.status(Args())), ("run", run())):
+            said = (r.text or "") + " " + (r.hint or "")
+            check(f"no-fts5-{name}-code", r.code == "INDEX_UNAVAILABLE", r.code)
+            check(f"no-fts5-{name}-not-available", "not available in this OSYR build" in said, said)
+            check(f"no-fts5-{name}-no-update", "update OSYR (" not in said and "newer OSYR" not in said
+                  and "starts by itself" not in said, said)
+        check("no-fts5-search-fails", not search("insurance").ok)
+        r = run(background=True)
+        check("no-fts5-background-ok", r.ok and r.code == "INDEX_UNAVAILABLE" and stopped == [1], (r.ok, r.code, stopped))
+        check("no-fts5-background-trace", "no fts5 timer stopped" in (getattr(r, "trace", "") or ""), getattr(r, "trace", None))
+        os.environ["LANG"] = "es_ES.UTF-8"
+        check("no-fts5-es", "no está disponible en esta compilación de OSYR" in (search("seguro").text or ""))
+        check("no-fts5-seven-languages", set(docsearch.NOT_AVAILABLE) == {"es", "en", "fr", "ca", "de", "it", "pt"})
+        env = dict(os.environ, LANG="en_US.UTF-8", PYTHONPATH=LIB)
+        code = ("import sys; from osyr import docsearch, cli; docsearch.has_fts5 = lambda: False; "
+                "docsearch.stop_timer = lambda: True; sys.argv = ['osyr', 'files', 'index', 'run', '--background']; "
+                "sys.exit(cli.main())")
+        p = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+        check("no-fts5-unit-exit-0", p.returncode == 0, (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+    finally:
+        docsearch.has_fts5, docsearch.stop_timer = real_has, real_stop
+        if real_lang is None:
+            os.environ.pop("LANG", None)
+        else:
+            os.environ["LANG"] = real_lang
+
+
 def main():
     corpus = docsearch_corpus.make(HOME, 120, seed=3)
+    no_fts5_cases()
     if not docsearch.has_fts5():
-        print("SKIP: this computer's SQLite has no FTS5")
-        return 0
+        print(f"SKIP: this computer's SQLite has no FTS5 (no-FTS5 cases: {TOTAL - len(FAILED)}/{TOTAL} pass)")
+        return 1 if FAILED else 0
     extraction_cases()
     index_cases(corpus)
     search_cases(corpus)

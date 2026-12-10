@@ -172,7 +172,18 @@ make qemu         # or 'make qemu-uefi'; QEMU_DISPLAY=vnc=:1 on a headless serve
 make test         # native (image binaries on the host), vm (QEMU) and install (disk installer)
 ```
 
-A build tree made before v0.51.0 needs `make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD sqlite-dirclean` once (document search needs SQLite with FTS5, set in `external.mk`).
+A build tree made before v0.51.0 needs SQLite rebuilt with FTS5 (document search; set in `external.mk`), and `sqlite-dirclean` alone is not enough: with per-package directories every package that depends on sqlite keeps the old library in its own `build/output/per-package/<package>/target`, and the final target takes it from the last of them in alphabetical order (v0.51.0 and v0.52.0 shipped without FTS5 so; `post-build.sh` now stops such a build with "has no full-text search (FTS5)"). The clean way is `make sqlite-dirclean` plus `<package>-dirclean` for each package that holds a copy (hours: wpewebkit is one of them), or a full rebuild. The quick way, the same library put in every per-package target:
+
+```sh
+B="make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD"
+$B sqlite-dirclean sqlite
+NEW=$(find build/output/per-package/sqlite/target/usr/lib -maxdepth 1 -name 'libsqlite3.so.*' -type f)
+find build/output/per-package -path '*/target/usr/lib/libsqlite3.so.*' -type f ! -path '*/per-package/sqlite/*' \
+     -exec cp --remove-destination "$NEW" {} \;
+make          # target-finalize copies the per-package targets again; post-build checks for FTS5
+```
+
+(`--remove-destination` breaks the hard links between per-package folders instead of writing through them. The library is the same version with one more module, so the packages built against the old one need no rebuild.)
 A build tree made before v0.52.0 needs `make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD linux-firmware-rebuild` once (the RTL8723BE's `rtl8723befw_36.bin`, added in `external.mk`); the new Inter font package (`package/inter-font`) is built by itself, since the changed defconfig is applied again.
 
 The image is written to `build/output/images/osyr.img`. Write it to a USB stick with `dd`, balenaEtcher or Rufus.
