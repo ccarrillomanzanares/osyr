@@ -224,6 +224,30 @@ export async function run(V) {
     check('frame two epochs ahead dropped', (await o.open(H(far.frame))) === null && o.dropped.epoch === 1);
   }
 
+  // --- frames: padding (no size leak)
+  check('FRAME_PAD same as Python', cc.FRAME_PAD === F.pad);
+  for (const p of F.pads) check(`pad ${p.len} -> ${p.padded}`, cc.padFrame(new Uint8Array(p.len)).length === p.padded);
+  {
+    const key = cc.randomBytes(32), salt = cc.randomBytes(12);
+    const s = await cc.FrameSealer.create(key, salt, { startCounter: 1000 });
+    const sizes = new Set();
+    for (let n = 0; n <= 126; n++) sizes.add((await s.seal(cc.randomBytes(n))).length);
+    check('wire size constant for every voice frame of 0..126 bytes', sizes.size === 1 && [...sizes][0] === 3 + 128 + 16);
+    // a frame that opens but whose padding is not canonical is dropped
+    const raw = await crypto.subtle.importKey('raw', key, { name: 'AES-GCM' }, false, ['encrypt']);
+    const o = await cc.FrameOpener.create(key, salt);
+    const bad = [];
+    const p1 = cc.padFrame(new Uint8Array([1, 2, 3])); p1[100] = 1; bad.push(['nonzero padding', p1]);
+    const p2 = cc.padFrame(new Uint8Array([1, 2, 3])); p2[1] = 200; bad.push(['length past the end', p2]);
+    bad.push(['padding not minimal', cc.concat(new Uint8Array([0, 3, 1, 2, 3]), new Uint8Array(251))]);
+    bad.push(['not a multiple of the pad', new Uint8Array([0, 3, 1, 2, 3])]);
+    for (const [name, pt] of bad) {
+      const h = cc.frameHeader(0, 0);
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: salt, additionalData: h, tagLength: 128 }, raw, pt));
+      check('frame with ' + name + ' dropped', (await o.open(cc.concat(h, ct))) === null);
+    }
+  }
+
   // --- frames: round trip, tamper, replay, window, nonces
   {
     const key = cc.randomBytes(32), salt = cc.randomBytes(12);

@@ -2,6 +2,8 @@
 """Make tests/call_vectors.json: the shared vectors of the private-call crypto (docs/CALLS-PLAN.md P1).
 
 Usage: tests/call_vectors_make.py <xwing-test-vectors.json> <acvp-keyGen.json> <acvp-encapDecap.json>
+       tests/call_vectors_make.py --frames-only     remake only "frames" in the existing file (the rest, made
+                                                    from the pinned inputs, stays byte for byte)
 
 - X-Wing: the official vectors of draft-connolly-cfrg-xwing-kem-11 (spec/test-vectors.json of
   github.com/dconnolly/draft-connolly-cfrg-xwing-kem at tag draft-connolly-cfrg-xwing-kem-11).
@@ -75,17 +77,31 @@ def frame_cases():
     key, salt = det("frame key", 32), det("frame salt", 12)
     out = []
     R = cc.FRAME_RATCHET
-    for ctr in (0, 1, 7, 8, 255, 256, 65536, R - 1, R, R + 5, 3 * R + 1, 9 * R + 3):
-        pt = det(f"frame pt {ctr}", ctr % 61 + 3)
+    sizes = {65600: 0, 65601: 126, 65602: 127, 65603: 200, 65604: 254, 65605: 1000}    # padding edges
+    for ctr in (0, 1, 7, 8, 255, 256, 65536, *sizes, R - 1, R, R + 5, 3 * R + 1, 9 * R + 3):
+        pt = det(f"frame pt {ctr}", sizes.get(ctr, ctr % 61 + 3))
         out.append({"ctr": ctr, "pt": pt.hex(), "frame": cc.FrameSealer(key, salt, ctr).seal(pt).hex()})
     headers = [{"kid": k, "ctr": c, "header": cc.frame_header(k, c).hex()}
                for k, c in ((0, 0), (0, 7), (0, 8), (1, R), (7, 7 * R + 1), (8, 8 * R), (255, 255 * R),
                             (256, 256 * R + 300), (2 ** 28 - 1, 2 ** 48 - 1))]
-    return {"key": key.hex(), "salt": salt.hex(), "frames": out, "headers": headers,
+    pads = [{"len": n, "padded": len(cc.pad_frame(bytes(n)))} for n in (0, 1, 80, 126, 127, 254, 255, 1000)]
+    return {"key": key.hex(), "salt": salt.hex(), "pad": cc.FRAME_PAD, "pads": pads, "frames": out, "headers": headers,
             "ratchet": [cc._key_at(key, e).hex() for e in range(4)]}
 
 
+def write(out):
+    path = os.path.join(ROOT, "tests", "call_vectors.json")
+    with open(path, "w") as f:
+        json.dump(out, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    print(path)
+
+
 def main():
+    if sys.argv[1:] == ["--frames-only"]:
+        out = json.load(open(os.path.join(ROOT, "tests", "call_vectors.json")))
+        out["frames"] = frame_cases()
+        return write(out)
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     xw = load(sys.argv[1], "xwing")
@@ -116,11 +132,7 @@ def main():
                       handshake_case("case 2", "", "codec=opus", {"bye": True})],
         "frames": frame_cases(),
     }
-    path = os.path.join(ROOT, "tests", "call_vectors.json")
-    with open(path, "w") as f:
-        json.dump(out, f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    print(path)
+    write(out)
 
 
 if __name__ == "__main__":

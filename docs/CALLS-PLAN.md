@@ -1,8 +1,9 @@
 # Private calls — plan (10 Dec 2026)
 
 Status: **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
-(P1-P4 merged; section 7.2). **Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks
-to the page (branch `calls-rtc`, section 7.3)**; `osyr call private` (P5) is next. Not installed on ccmai.org. Owner's request of 10 Dec 2026:
+(P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
+**Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
+`calls-rtc`, section 7.4)**; `osyr call private` (P5) is next. Not installed on ccmai.org. Owner's request of 10 Dec 2026:
 call anyone with no phone number and no account. Decisions the owner still has to take are in section 9; until then the
 recommendations (marked **rec.**) are what the pieces assume.
 
@@ -44,6 +45,18 @@ Accepted limits, written in SECURITY.md when built:
   vendored libraries pinned by SHA-256 in this repo and published with each release so anyone can compare; the
   check code catches a middle-man as long as the guest's page is honest. Calls between two OSYR devices do not
   have this limit. Option D6 removes Cloudflare from the page path.
+- **The link stays in the guest's browser history.** The page removes the fragment from the address bar
+  (`history.replaceState`), but the browser has already written the visited URL, fragment and all, into its
+  history (and, with browser sync on, into the account's synced history; session restore keeps it too). Anyone who
+  reads that history later holds the link secret. Bounds: the link is single use (a room that was joined or ended
+  cannot be opened again with it, 7.3) and an unanswered link dies within 1 hour, so a late reader finds nothing
+  to join and cannot decrypt a past call (keys are fresh per call, never derivable from the link alone). Advice
+  for the mail text (P5): "open it in a private window if this is a shared computer".
+- **Module integrity covers the page, not its worker.** The import map pins every `.js` of the page by SHA-384
+  (Chromium 127+, Firefox 138+, Safari 18+; older browsers ignore it). Module workers have no import map, so
+  `transform-worker.js` and the copy of `callcrypto.js` it imports are protected only by CSP `'self'` and the
+  served bytes. A server that serves bad code can change `call.html` (and its pins) too: integrity guards against a
+  partly changed or stale cache, not against the origin itself (that is the browser-trust limit above).
 - DTLS-SRTP (the browser's own layer) is not post-quantum; it is kept anyway as the outer layer and to hide RTP
   headers. The post-quantum layer is the inner frame encryption.
 - Metadata on the direct path (who talks to whom, when, how long) is visible to the networks in between and, for
@@ -58,11 +71,11 @@ flowchart LR
     A2 --> A3["call window: WPE/cog\nlocal page /usr/share/osyr/call\n(same JS as the guest)"]
   end
   subgraph Server["ccmai.org (Cloudflare proxy, 443)"]
-    S1["Apache /call/ static page\n(CSP, pinned hashes)"]
+    S1["Apache call.ccmai.org static page\n(CSP header, pinned hashes)"]
     S2["osyr-call service :8094\nown account, RAM only\nrooms + mailboxes"]
   end
   subgraph Guest["Ana"]
-    G1["phone/desktop browser\nlink https://ccmai.org/call/#secret"]
+    G1["phone/desktop browser\nlink https://call.ccmai.org/#secret"]
     G2["or OSYR / OSYR Android app\n(local page, rings)"]
   end
   A2 -- "mail with link (asked: 'send')" --> G1
@@ -213,7 +226,7 @@ opens the ports; T1b only if failures behind 443-only networks show up in the tr
 
 ### 5.1 The link
 
-`https://ccmai.org/call/#v1.<s>` with `s` = 32 random bytes, base64url. The part after `#` never leaves the
+`https://call.ccmai.org/#v1.<s>` with `s` = 32 random bytes, base64url (a host of its own: section 7.3, finding 4). The part after `#` never leaves the
 browser: neither the server nor Cloudflare receives it.
 
 From `s` (HKDF-SHA256, salt empty):
@@ -230,7 +243,8 @@ logs). Responses within 25 s (long-poll; Cloudflare cuts at 100 s). Stdlib only,
 
 | op | body | result |
 |---|---|---|
-| `room.create` | `room, join_hash, ttl` (≤ D4), `pow` (D3) | `ok` / `exists` / `limit` |
+| `pow.challenge` | — | `challenge` (expiry, random, HMAC; 2 minutes), `bits` |
+| `room.create` | `room, join_hash, ttl` (≤ 1 h), `challenge`, `pow` (D3) | `ok` / `exists` (also: a spent link) / `limit` |
 | `room.join` | `room, join` | `ok` (first time) / `gone` |
 | `room.send` | `room, side ("a"/"b"), cap, seq, blob` (≤ 8 KB, base64) | `ok` |
 | `room.recv` | `room, side, cap, after` | messages of the other side after `after`, or `[]` at 25 s |
@@ -240,7 +254,9 @@ logs). Responses within 25 s (long-poll; Cloudflare cuts at 100 s). Stdlib only,
 | `box.wait` | `box, after` | rings, or `[]` at 25 s |
 
 `cap` is a per-side random token returned by create/join, so only the two sides post and read. Limits: rooms and
-rings per IP per hour, messages per room (64), blob size, concurrent waits (500), rooms in RAM (10 000). A room
+rings per visitor (IPv4 address or IPv6 /48) per hour, messages per room side (64) and bytes per room (64 KB), blob
+size, long polls (one per room side and per box, 8 per visitor, 3000 in all), held message bytes (96 MB), rooms in
+RAM (10 000). A room
 lives until `ttl` if nobody joins, 4 hours at most once joined, and is gone **10 s after `room.end`**. Nothing is
 written to disk; the service logs counts and error codes only (no ids, no IPs). Apache: `CustomLog` excludes
 `/call/api/`.
@@ -275,6 +291,10 @@ A = caller (made the link), B = guest. All keys are fresh for each call (forward
 - WebRTC with Opus (mono, 20 ms, ~24-32 kbit/s), DTLS-SRTP as normal underneath.
 - Each encoded frame from the transform is replaced by an **SFrame-style** frame (RFC 9605 layout, AES-256-GCM):
   `header (key id, 64-bit counter) || ciphertext || tag(16)`, nonce = `salt_dir XOR counter`, AAD = header.
+  The plaintext is **padded**: `u16(length) || frame || zeros` to a multiple of 128 bytes, so every voice frame
+  (Opus up to 126 bytes) is 144 bytes plus the header on the wire, whatever was said (Opus VBR frame sizes leak
+  words; review finding 3). The header length depends only on the counter. Both sides also ask for `cbr=1;usedtx=0`
+  in the SDP.
   The receiver drops frames that do not open (silence, never noise) and counts them for the trace.
 - New keys every 2^20 frames per direction (~6 hours of voice) by `HKDF(k, "osyr-call ratchet v1")` — well
   before the GCM limits.
@@ -296,12 +316,14 @@ A = caller (made the link), B = guest. All keys are fresh for each call (forward
 
 | Component | Where | What |
 |---|---|---|
-| `callcrypto.js` | `board/osyr/rootfs-overlay/usr/share/osyr/call/` (same files on the website) | X-Wing (vendored noble-post-quantum, pinned), HKDF/AES-GCM via WebCrypto, handshake state machine, check code, frame seal/open |
+| `callcrypto.js` | `board/osyr/rootfs-overlay/usr/share/osyr/call/` (same files on call.ccmai.org) | X-Wing (vendored noble-post-quantum, pinned), HKDF/AES-GCM via WebCrypto, handshake state machine, check code, frame seal/open |
 | `transform-worker.js` | same | `RTCRtpScriptTransform` / `createEncodedStreams` glue; drops what does not open |
 | `call.html` + `call.js` + `i18n.json` | same | the page: link parsing, signalling client, WebRTC, 7 languages from the browser's language, big check code, mute/hang up, "not secure" stop |
 | `scripts/call-server.py` | VPS `/opt/osyr-call/`, account `osyr-call`, :8094 | section 5.2 |
+| `scripts/osyr-call-apache.conf` | VPS, vhost `call.ccmai.org` (P8) | the page's own origin, CSP and the other headers as HTTP headers, no service worker, `/api/` to :8094 |
+| `scripts/call-page-pin.py` | repo | import map with SHA-384 of every page module, i18n/css hashes, the CSP (csp.txt and the Apache snippet) |
 | `osyr/call/private.py` | OSYR Python | `osyr call private <contact>`, `osyr call link [--send-to <contact>] [--expires]`, `osyr call card`, ring waiter in the call daemon, notices, history (0600, no secrets), traces |
-| `osyr-call-rtc` | `package/libdatachannel` + `package/osyr-call-rtc` (C++), driven by `osyr/call/rtc.py` | section 4.3.1, built (7.3): WebRTC voice, Opus, pipewire-pulse, frames sealed with OpenSSL (WPE has no working Encoded Transform) |
+| `osyr-call-rtc` | `package/libdatachannel` + `package/osyr-call-rtc` (C++), driven by `osyr/call/rtc.py` | section 4.3.1, built (7.4): WebRTC voice, Opus, pipewire-pulse, frames sealed with OpenSSL (WPE has no working Encoded Transform) |
 | Call window | `osyr/call/window.py` | starts cog with the local page on a local secure origin, answers the mic permission only for it |
 | Android | `osyr-mobile` (its own session) | the same page as app assets (WebViewAssetLoader), mic permission, mailbox wait while the app or an opt-in service runs |
 
@@ -363,7 +385,49 @@ PIDs and check ports are free first.
   the call; `createEncodedStreams` path; no transform API → refused before contacting the server; 7 languages.
   Firefox and WebKit not run here (only Chromium is installed for Playwright on the VPS).
 
-### 7.3 The desktop media helper `osyr-call-rtc` (10 Dec 2026, branch `calls-rtc`)
+### 7.3 Independent review, fixes (10 Dec 2026, branch `calls-fix`)
+
+An Opus review given the code found ten problems; all are fixed, each with a test that failed before and passes
+now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_test.mjs`, `tests/call_page/run.js`).
+
+1. **Long-poll exhaustion** (`call-server.py`): one wait per room side and per box (a newer one answers the older
+   at once), 8 per visitor, 3000 in all; IPv6 visitors are counted per /48, not /64 (a /48 is 65 536 /64s). The
+   test fills five attacking visitors' buckets and a real call still gets its messages. `osyr-call.service`:
+   `TasksMax=3600`, `LimitNOFILE=8192`. **For P8:** each long poll also holds an Apache worker and a Cloudflare
+   connection; Apache's `MaxRequestWorkers` (event MPM) must be sized for it or the long polls of calls will
+   queue behind web traffic (measure before opening; not touched here).
+2. **Memory**: 64 KB of blobs per room over its life, 96 MB of held messages in all (each message counted with
+   256 bytes of overhead), new rooms refused when near that cap; 429 long before `MemoryMax=512M` (~250 MB at all
+   caps: 10 000 rooms ~32 MB, 3000 waiting threads ~65 MB measured). `MAX_TTL` is 3600 s (D4a).
+3. **Opus VBR size leak**: frames padded inside the AEAD (5.4), same bytes in `callcrypto.js`, `callcrypto.py` and
+   `tests/call_vectors.json` (remade with `call_vectors_make.py --frames-only`: only `frames` changed); SDP asks for
+   `cbr=1;usedtx=0`. The page test checks that every sealed frame is 144 bytes plus header. **The desktop helper
+   (`osyr-call-rtc`, branch `calls-rtc`) must follow this frame format**: pad before sealing, refuse non-canonical
+   padding after opening, and check itself against the new vectors (`frames.pads` and the 65600-65605 frames).
+4. **Shared origin**: the page is served only from its own host, **`call.ccmai.org`** (link `https://call.ccmai.org/#v1.<s>`;
+   ccmai.org/call/ only redirects there), so nothing else on ccmai.org shares its origin, storage or service-worker
+   scope. `scripts/osyr-call-apache.conf` (not installed) sets the CSP as an HTTP header (also `frame-ancestors`,
+   which a `<meta>` cannot), COOP/CORP, Permissions-Policy, and refuses any request with a `Service-Worker` header,
+   so no service worker can ever be registered there (tested). Whether that host goes through the Cloudflare proxy
+   or DNS-only stays decision D6. The page's API path is now relative (`api/v1`).
+5. **Proof of work**: synchronous noble SHA-256 in the page; the proof answers a server challenge (`pow.challenge`:
+   expiry, random, HMAC under a per-process key, 2 minutes), so it cannot be computed ahead. Still only a brake:
+   the limits are the defence.
+6. **Counter restart**: the worker keeps one `FrameSealer` and one `FrameOpener` per direction for the whole call
+   (a second transform shares them; tested: headers 0..5, not 0,1,2,0,1,2); the page refuses a second SDP
+   (one offer, one answer) and a second send transform.
+7. **After a failure past the reveal** the page says "possible interference: do not retry this link" (7
+   languages) instead of a retryable error, and the server keeps a mark (hash of the room id, for 1 hour) of any
+   room that was joined or ended, so the link can never open a room again (tested with a middle-man that breaks
+   the key confirmation).
+8. **Integrity**: `call.html` carries an import map with the SHA-384 of every page module (Chromium supports it
+   since 127; tested: a changed `callcrypto.js`, `sha2.js` or `call.js` stops the page), plus hashes for `i18n.json`
+   and `call.css`; the CSP allows only that inline map by its SHA-256. Workers are not covered (section 2).
+9. **History leak** documented (section 2).
+10. **Capabilities in the clear** carry the codec only (`codec=opus`), not the transform API (which told the
+    browser family).
+
+### 7.4 The desktop media helper `osyr-call-rtc` (10 Dec 2026, branch `calls-rtc`)
 
 - **Packages**: `package/libdatachannel` (v0.23.2, `_SITE_METHOD = git`, `_GIT_SUBMODULES = YES`, hash of the
   tarball Buildroot makes + the five licence files; OpenSSL, bundled libjuice/usrsctp/libsrtp/plog, no WebSocket)
@@ -372,15 +436,17 @@ PIDs and check ports are free first.
   PulseAudio are Buildroot's own.
 - **Split (P5's choice, made here as recommended)**: the handshake, check code and sealed signalling run in Python
   (`osyr/call/rtc.py` over `callcrypto.py`); the helper never sees the link secret. `rtc.py` has `RtcHelper` (the
-  child process) and `Peer` (one side through the call server: room create/join with the proof of work, the page's
+  child process) and `Peer` (one side through the call server: room create/join with the challenge proof of work, caps
+  `codec=opus` only as the page's, the page's
   blob framing `0x01`/`0x02`, signalling sealed with `k_sig`, `bye`, `room.end`), for P5 to build on.
 - **Helper protocol** (JSON lines, defined at the top of `src/main.cpp`): in `keys` (hex, first; the helper wipes
   them from its buffers), `start` (role `offer` = side a, `answer` = side b; ICE server URLs), `signal` (the page's
   own `{"t":"sdp"|"ice"}` messages, unchanged), `mute`, `stop`; out `signal`, `state`, `guard`, `stats` (counts
   only, every second), `error`, `ended`. libdatachannel's log goes to stderr (warnings only unless `--verbose`).
-- **Media**: Opus 48 kHz mono, 20 ms, 32 kbit/s, in-band FEC; the answer offers Opus only, with the offer's payload
-  type. Each frame sealed (`src/framecrypt.cpp`, OpenSSL EVP AES-256-GCM, HKDF ratchet) before packetizing, and
-  opened after; one that does not open is dropped. Playout buffer (`src/playout.cpp`, ~120 lines): sequence order
+- **Media**: Opus 48 kHz mono, 20 ms, 32 kbit/s **CBR, no DTX** (SDP `cbr=1;usedtx=0`, 7.3 item 3), in-band FEC; the
+  answer offers Opus only, with the offer's payload type. Each frame padded to 128 bytes and sealed
+  (`src/framecrypt.cpp`, OpenSSL EVP AES-256-GCM, HKDF ratchet; one sealer and one opener per direction for the
+  whole call) before packetizing, and opened and unpadded (canonical only) after; one that does not open is dropped. Playout buffer (`src/playout.cpp`, ~120 lines): sequence order
   with 16-bit wrap, target delay from the RFC 3550 jitter (40-200 ms), a lost frame from the next one's FEC or by
   Opus concealment, a late frame still played (concealment waits for it), late/duplicate dropped, a buffer too deep
   trimmed. Audio: PulseAudio simple API (pipewire-pulse; `--mic`/`--speaker` take the echo canceller's nodes), or
@@ -388,10 +454,12 @@ PIDs and check ports are free first.
 - **Guard** as the page's (4.3.1): the microphone's sound is replaced by silence (still sealed) until 5 frames were
   sent and one of the other side's arrived; no frames 3 s after `connected` → `error no_frames`.
 - **Tests** (VPS, host build `scripts/call-rtc-hostbuild.sh` into `build/host/`, ~230 MB):
-  `tests/call_rtc_cases.py` — the 58 checks of `framecrypt-test` against `call_vectors.json` (headers, ratchet,
-  every frame sealed byte for byte, opening, replay/old/tamper/wrong key, forged next-epoch frame, counter end),
+  `tests/call_rtc_cases.py` — the 84 checks of `framecrypt-test` against `call_vectors.json` after 7.3 (padding
+  table and non-canonical padding refused, headers, ratchet, every frame sealed byte for byte, opening,
+  replay/old/tamper/wrong key, forged next-epoch frame, counter end),
   `playout-test`, the stdin protocol, helper ↔ helper through the real `call-server.py` (same code; 440/660 Hz tones
-  each heard by the other, ~200 frames each way, none dropped) and a broken receiving key (all dropped as bad, pure
+  each heard by the other, ~200 frames each way, none dropped, every sealed frame 144 bytes after its header) and
+  a broken receiving key (all dropped as bad, pure
   silence out). `tests/call_page/rtc.js` — headless Chromium page ↔ helper both ways (page caller / helper guest
   and the reverse): same 4 emoji, the page hears the helper, the helper's output carries the page's 440 Hz, frames
   opened with none dropped on both sides, the server reads only commit/hello/reveal/confirm (no SDP, candidate or
@@ -428,11 +496,12 @@ Firefox/Safari runs of the page test. Milestone 3: video
 - **D2 First milestone's STUN:** (a) Cloudflare's (already sees the IPs); (b) wait for our own (D1a); (c) Google's.
 - **D3 Who may open a call room on ccmai.org:** (a) anyone, with per-IP limits and a small proof of work (no
   accounts); (b) only OSYR devices given a token by the owner, like sync spaces.
-- **D4 How long an unanswered link lives:** (a) 1 hour, single use; (b) 24 hours; (c) 10 minutes.
+- **D4 How long an unanswered link lives:** (a) 1 hour, single use; (b) 24 hours; (c) 10 minutes. (The server's
+  `MAX_TTL` is now 1 hour, review finding 2; (b) would mean raising it.)
 - **D5 Check code:** (a) 4 emoji with their names in the 7 languages; (b) 6 digits; (c) 4 words.
-- **D6 Where the guest page comes from:** (a) ccmai.org through Cloudflare, as today (Cloudflare could change it;
-  OSYR-to-OSYR calls are not affected); (b) a DNS-only `call.ccmai.org` with its own certificate, so only our
-  server serves the code (exposes the server's IP, more work).
+- **D6 Where the guest page comes from** (it is `call.ccmai.org` either way, its own origin: 7.3 finding 4):
+  (a) through the Cloudflare proxy (Cloudflare could change it; OSYR-to-OSYR calls are not affected); (b) DNS-only
+  with its own certificate, so only our server serves the code (exposes the server's IP, more work).
 - **D7 Video:** (a) voice first, video in milestone 3; (b) both from the start.
 - **D8 "Call Ana" when she has a phone number too:** (a) private call first, the phone only when asked;
   (b) ask every time; (c) phone first.
