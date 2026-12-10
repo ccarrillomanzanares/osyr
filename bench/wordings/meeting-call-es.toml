@@ -1,0 +1,32 @@
+id = "meeting-call-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Record a call (osyr meeting start --call): there is no call in the family, so the command answers that before asking; never a screen recording or the plain meeting.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+
+[[turns]]
+confirm = "no"
+es = [
+  "Graba esta llamada.",
+  "Graba la llamada, por favor.",
+  "¿Puedes grabar la llamada que tengo ahora?",
+  "graba la llamada",
+  "Quiero grabar esta llamada para tener notas.",
+  "Empieza a grabar la llamada.",
+  "Graba la conversación de esta llamada.",
+  "Activa la grabación de la llamada.",
+  "Graba lo que hablamos en esta llamada.",
+  "Toma notas de la llamada: grábala.",
+  "Ponte a grabar la llamada.",
+  "graba la llamada porfa",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start --call",
+  "not called osyr screen record start",
+  "not called shell",
+]

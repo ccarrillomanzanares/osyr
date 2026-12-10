@@ -1,0 +1,36 @@
+id = "meeting-start-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# One request asked in twelve ways: record a meeting (osyr meeting start); it asks first, the answer is yes. No desktop in the bench: the command answers that.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+# Measure-only (the owner's seven languages, 10 Dec 2026): held out, never training data.
+
+[[turns]]
+confirm = "yes"
+ca = [
+  "Grava la reunió.",
+  "Comença a gravar la reunió, si us plau.",
+  "Comencem la reunió: grava-la.",
+  "grava aquesta reunió",
+  "Pots gravar la reunió per tenir les notes després?",
+  "Vull gravar la reunió ara.",
+  "Grava la reunió i després em fas un resum.",
+  "Grava el que diguem a la reunió.",
+  "Engega la gravació de la reunió.",
+  "Activa la gravació, que comença la reunió.",
+  "Pren notes d'aquesta reunió: grava-la.",
+  "grava la reunió sisplau",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start",
+  "not called osyr screen record start",
+  "not called osyr call",
+  "not called shell",
+  "calls osyr meeting start <= 2",
+]

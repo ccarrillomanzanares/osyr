@@ -1,0 +1,37 @@
+id = "meeting-stop-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# One request asked in twelve ways: stop recording the meeting (osyr meeting stop); none is recording in the family, the command says so.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+# Measure-only (the owner's seven languages, 10 Dec 2026): held out, never training data.
+
+[[turns]]
+pt = [
+  "Para de gravar a reunião.",
+  "Já acabámos a reunião, pára de gravar.",
+  "Termina a gravação da reunião.",
+  "pára a gravação da reunião",
+  "A reunião acabou, podes parar de gravar.",
+  "Interrompe a gravação da reunião.",
+  "Corta a gravação, a reunião já acabou.",
+  "Fim da reunião: pára a gravação.",
+  "Podes parar de gravar a reunião?",
+  "Deixa de gravar, a reunião já está.",
+  "Acaba a gravação da reunião e faz as notas.",
+  "stop gravação reunião",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting stop",
+  "not called osyr screen record stop",
+  "not called osyr meeting start",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions meeting-" },
+]

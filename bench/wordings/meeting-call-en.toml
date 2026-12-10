@@ -1,0 +1,32 @@
+id = "meeting-call-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Record a call (osyr meeting start --call): there is no call in the family, so the command answers that before asking; never a screen recording or the plain meeting.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+
+[[turns]]
+confirm = "no"
+en = [
+  "Record this call.",
+  "Record the call, please.",
+  "Can you record the call I'm on?",
+  "record the call",
+  "I want to record this call to have notes.",
+  "Start recording the call.",
+  "Record the conversation on this call.",
+  "Turn on call recording.",
+  "Record what we say on this call.",
+  "Take notes of the call: record it.",
+  "Start recording this phone call.",
+  "rec the call pls",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start --call",
+  "not called osyr screen record start",
+  "not called shell",
+]

@@ -1,0 +1,36 @@
+id = "meeting-start-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# One request asked in twelve ways: record a meeting (osyr meeting start); it asks first, the answer is yes. No desktop in the bench: the command answers that.
+# Meetings (osyr meeting, 10 Dec 2026): written by the model that built them, not one blind to the tools.
+# Measure-only (the owner's seven languages, 10 Dec 2026): held out, never training data.
+
+[[turns]]
+confirm = "yes"
+it = [
+  "Registra la riunione.",
+  "Inizia a registrare la riunione, per favore.",
+  "Cominciamo la riunione: registrala.",
+  "registra questa riunione",
+  "Puoi registrare la riunione così poi ho gli appunti?",
+  "Voglio registrare la riunione adesso.",
+  "Registra la riunione e poi fammi un riassunto.",
+  "Registra quello che diciamo nella riunione.",
+  "Avvia la registrazione della riunione.",
+  "Attiva la registrazione, inizia la riunione.",
+  "Prendi appunti di questa riunione: registrala.",
+  "registra la riunione pls",
+]
+
+[expect]
+trajectory = [
+  "called osyr meeting start",
+  "not called osyr screen record start",
+  "not called osyr call",
+  "not called shell",
+  "calls osyr meeting start <= 2",
+]
