@@ -43,7 +43,28 @@ that would pass a cap is refused with 429 before the process gets near MemoryMax
 (MAX_WAITS_PER_BUCKET), per room side and box (one), and in all (MAX_WAITS, far above what a few hundred
 attacking visitors can hold, so their own buckets fill up long before a real call is refused).
 
-Usage: call-server.py serve [--port 8094] [--pow-bits 16] [--max-ttl 3600]
+Group calls (docs/GROUP-CALLS-PLAN.md section 7; the server only relays opaque sealed blobs addressed by slot number
+and never sees a name, key or SDP; link guests' IPs are never given to anyone, media goes by relay or forwarder):
+
+  group.create {room, join_hash, max, topology "mesh"|"sfu", ttl, challenge, pow} -> ok + cap + slot 0 | exists | limit.
+        max 2..--group-max (default 8, hard 25). Same id/mark/limit rules as room.create; rooms are shared with 1:1.
+  group.knock  {room, join, [blob], [ticket], challenge, pow} -> ok + knock + cap + state | gone | locked | full | limit.
+        A guest waits in the lobby (4 waiting at most); `blob` (2 KB) is an opaque hello for the host. A `ticket`
+        registered by group.invite is admitted without waiting. The link is multi-use until the group ends.
+  group.wait   {room, knock, cap}          -> ok + state waiting|admitted (+ slot, cap, max, topology, host)|denied | gone
+  group.members {room, cap (host), after}  -> ok + v, lobby [{knock, age, blob}], members [slots], host, locked, max,
+        ended (long poll on the version v > after). Slots are the only member ids.
+  group.admit / group.deny {room, cap (host), knock} -> ok (+ slot) | full | gone.  group.remove {room, cap, slot} -> ok
+        (that member's cap dies at once).  group.lock / group.unlock {room, cap}: no more knocks (tickets too).
+  group.invite {room, cap (host), invite_hash} -> ok | limit.  Hash of a single-use ticket.
+  group.send   {room, slot, cap, to (slot | "*"), seq, blob} -> ok + to (how many) | absent | gone | limit
+  group.recv   {room, slot, cap, after}    -> ok + msgs [{n, from, seq, blob}] + ended + host | gone (long poll)
+  group.leave  {room, slot, cap}           -> ok. The host leaving hands the host rights to the lowest slot left;
+        the last one out ends the group.  group.end {room, cap (host)} -> ok. Forgotten 10 s later, link spent.
+Limits: members, lobby, knocks per visitor per hour, sends per member and bytes per group (scaled with members^2),
+unread messages per member, plus the global byte budget, per-visitor waits and MAX_WAITS shared with 1:1.
+
+Usage: call-server.py serve [--port 8094] [--pow-bits 16] [--max-ttl 3600] [--group-max 8]
 """
 import argparse
 import base64
@@ -73,6 +94,15 @@ MAX_WAITS, MAX_WAITS_PER_BUCKET = 3000, 8   # 8 x a few hundred attacking bucket
 ROOM_BYTES = 64 * 1024             # blob characters sent into one room, both sides, over its whole life
 MAX_BYTES = 96 * 1024 * 1024       # bytes of messages held in RAM by the whole service (rooms + rings)
 MSG_COST = 256                     # what one held message costs beyond its blob (Python objects), counted too
+GROUP_DEFAULT_MAX, GROUP_HARD_MAX = 8, 25   # members per group: default and the most the server accepts
+GROUP_MAX_SLOTS = 64               # slot numbers handed out in one group (they are never reused)
+LOBBY_MAX = 4                      # knocks waiting for the host
+KNOCK_TTL, KNOCK_KEEP = 600, 120   # a knock waits 10 min; a decided one is kept 2 min so the guest can read it
+MAX_KNOCK_BLOB = 2048
+GROUP_SENDS_PER_MEMBER = 64        # times the members of the group (max): 64 sends each at max members
+GROUP_QUEUE = 256                  # unread messages held for one member
+GROUP_PAIR_BYTES = 16 * 1024       # blob characters per member pair (handshakes are ~3 KB each, sealed base64)
+LIM_KNOCKS = (12, 3600)
 MAX_MARKS = 100000                 # used-link marks (16 bytes each)
 CHALLENGE_TTL = 120
 MAX_RINGS_PENDING = 16
@@ -154,10 +184,532 @@ class Box:
         self.cond = cond
 
 
-class App:
+class Knock:
+    def __init__(self, cap, blob, now):
+        self.cap, self.blob, self.created = cap, blob, now
+        self.state = "waiting"             # waiting | admitted | denied
+        self.slot = None
+        self.cap2 = None                   # the member cap, given once admitted
+        self.until = now + KNOCK_TTL       # waiting: gives up; admitted/denied: forgotten at this time
+
+
+class Group:
+    def __init__(self, join_hash, now, ttl, mx, topology, cond):
+        self.join_hash, self.created, self.expires = join_hash, now, now + ttl
+        self.max, self.topology, self.cond = mx, topology, cond
+        self.members = {}                  # slot -> cap; slot 0 is the first host
+        self.host = 0                      # the slot holding the host rights (passes on if the host leaves)
+        self.next_slot = 1                 # slot numbers are never reused
+        self.knocks = {}                   # knock id -> Knock
+        self.invites = set()               # hashes of unused tickets
+        self.locked = False
+        self.started = False               # someone besides the host was admitted
+        self.ended_at = None
+        self.ver = 0                       # changes whenever the host's view (lobby, members, lock) changes
+        self.q = {}                        # slot -> [(n, from slot, seq, blob)] waiting to be read
+        self.n = {}                        # slot -> messages ever queued for it
+        self.sent = {}                     # slot -> sends made
+        self.sent_bytes = 0
+        self.waiters = {}
+
+
+class GroupMixin:
+    """Group calls (docs/GROUP-CALLS-PLAN.md section 7). The server only introduces and relays sealed blobs
+    addressed by slot number; it never sees a name, a key or an SDP. See the module docstring for the ops."""
+
+    def _group_init(self, group_max):
+        self.groups = {}
+        self.group_max = max(2, min(group_max, GROUP_HARD_MAX))
+
+    # -- helpers (lock held) ----------------------------------------------------------------------
+    def glive(self, room):
+        g = self.groups.get(room) if isinstance(room, str) else None
+        if g is None:
+            return None
+        if g.ended_at is None and self.clock() >= g.expires:
+            return None
+        return g
+
+    @staticmethod
+    def _hex(d, key, rx):
+        v = d.get(key)
+        return isinstance(v, str) and rx.fullmatch(v) is not None
+
+    def gset_queue(self, g, slot, msgs):
+        old = g.q.get(slot, [])
+        self.bytes -= sum(len(m[3]) + MSG_COST for m in old) - sum(len(m[3]) + MSG_COST for m in msgs)
+        g.q[slot] = msgs
+
+    def gtouch(self, g):
+        g.ver += 1
+        g.cond.notify_all()
+
+    def host_of(self, who, g, cap):
+        """True if `cap` is the host's (lock held)."""
+        if not (isinstance(cap, str) and HEX32.fullmatch(cap)):
+            return False
+        mine = g.members.get(g.host)
+        if mine is not None and hmac.compare_digest(mine, cap):
+            return True
+        self.count_wrong(who)
+        self.stats["wrong_cap"] += 1
+        return False
+
+    def member_of(self, who, g, d):
+        """The slot when d's slot and cap are a present member's, else None (lock held)."""
+        slot, cap = d.get("slot"), d.get("cap")
+        if not (good_int(slot, 0, 255) and isinstance(cap, str) and HEX32.fullmatch(cap)):
+            return None
+        mine = g.members.get(slot)
+        if mine is None or not hmac.compare_digest(mine, cap):
+            self.count_wrong(who)
+            self.stats["wrong_cap"] += 1
+            return None
+        return slot
+
+    def _check_gshape(self, d, cap=True):
+        if not self._hex(d, "room", HEX32):
+            return "room"
+        if cap and not self._hex(d, "cap", HEX32):
+            return "cap"
+        return None
+
+    def _admit(self, g, kid):
+        """Make the waiting knock a member (lock held). Returns "ok", "full" or "gone"."""
+        k = g.knocks.get(kid)
+        if k is None or k.state != "waiting":
+            return "gone"
+        if len(g.members) >= g.max or g.next_slot >= GROUP_MAX_SLOTS:
+            return "full"
+        now = self.clock()
+        slot = g.next_slot
+        g.next_slot += 1
+        g.members[slot] = k.cap2 = secrets.token_hex(16)
+        g.q[slot], g.n[slot], g.sent[slot] = [], 0, 0
+        self._drop_knock_blob(k)
+        k.state, k.slot, k.until = "admitted", slot, now + KNOCK_KEEP
+        if not g.started:
+            g.started = True
+            g.expires = now + JOINED_MAX
+        self.gtouch(g)
+        return "ok"
+
+    def _drop_knock_blob(self, k):
+        if k.blob is not None:
+            self.bytes -= len(k.blob) + MSG_COST
+            k.blob = None
+
+    def _end(self, g):
+        if g.ended_at is None:
+            g.ended_at = self.clock()
+            for s in list(g.q):
+                self.gset_queue(g, s, [])
+            for k in g.knocks.values():
+                self._drop_knock_blob(k)
+            g.invites.clear()
+            self.gtouch(g)
+
+    def _group_purge(self, now):
+        """Called by purge() with the lock held."""
+        for room, g in list(self.groups.items()):
+            for kid, k in list(g.knocks.items()):
+                if now >= k.until:
+                    self._drop_knock_blob(k)
+                    del g.knocks[kid]
+                    if k.state == "waiting":
+                        self.gtouch(g)
+            dead = (g.ended_at is not None and now >= g.ended_at + FORGET_AFTER_END) or \
+                   (g.ended_at is None and now >= g.expires)
+            if dead:
+                for s in list(g.q):
+                    self.gset_queue(g, s, [])
+                for k in g.knocks.values():
+                    self._drop_knock_blob(k)
+                del self.groups[room]
+                self.stats["groups_forgotten"] += 1
+                if g.started or g.ended_at is not None:        # the link is spent
+                    self.marks[self.mark_of(room)] = now + self.max_ttl
+                    while len(self.marks) > MAX_MARKS:
+                        self.marks.popitem(last=False)
+                g.cond.notify_all()
+
+    def _gpoll(self, who, g, wkey, evaluate, empty):
+        """Long poll (lock held). evaluate() -> None (gone) or (ready, answer). One wait per wkey."""
+        deadline = time.monotonic() + self.wait_s
+        if self.waits >= MAX_WAITS or self.waits_ip[who] >= MAX_WAITS_PER_BUCKET:
+            self.stats["limit_waits"] += 1
+            return 429, {"r": "limit"}
+        me = object()
+        g.waiters[wkey] = me
+        g.cond.notify_all()
+        self.waits += 1
+        self.waits_ip[who] += 1
+        try:
+            while True:
+                res = evaluate()
+                if res is None:
+                    return 200, {"r": "gone"}
+                if g.waiters.get(wkey) is not me:
+                    return 200, {"r": "ok", **empty}
+                left = deadline - time.monotonic()
+                if res[0] or left <= 0:
+                    return 200, {"r": "ok", **res[1]}
+                g.cond.wait(min(left, 1.0))
+        finally:
+            if g.waiters.get(wkey) is me:
+                del g.waiters[wkey]
+            self.waits -= 1
+            self.waits_ip[who] -= 1
+            if self.waits_ip[who] <= 0:
+                del self.waits_ip[who]
+
+    # -- ops -----------------------------------------------------------------------------------
+    def group_create(self, who, d):
+        room, jh, ttl, mx, topo = d.get("room"), d.get("join_hash"), d.get("ttl"), d.get("max"), d.get("topology")
+        if not (isinstance(room, str) and HEX32.fullmatch(room)):
+            return self.bad("room")
+        if not (isinstance(jh, str) and HEX64.fullmatch(jh)):
+            return self.bad("join_hash")
+        if not good_int(ttl, MIN_TTL, self.max_ttl):
+            return self.bad("ttl")
+        if not good_int(mx, 2, self.group_max):
+            return self.bad("max")
+        if topo not in ("mesh", "sfu"):
+            return self.bad("topology")
+        if not self.proof_ok(room, d):
+            self.stats["bad_pow"] += 1
+            return self.bad("pow")
+        with self.lock:
+            if self.limited(who, "rooms", LIM_ROOMS, add=False):
+                self.stats["limit_rooms"] += 1
+                return 429, {"r": "limit"}
+            if room in self.rooms or room in self.groups or self.marked(room):
+                return 200, {"r": "exists"}
+            if len(self.rooms) + len(self.groups) >= MAX_ROOMS or self.bytes >= MAX_BYTES - ROOM_BYTES:
+                self.stats["limit_full"] += 1
+                return 429, {"r": "limit"}
+            self.limited(who, "rooms", LIM_ROOMS)
+            g = Group(jh, self.clock(), ttl, mx, topo, threading.Condition(self.lock))
+            cap = secrets.token_hex(16)
+            g.members[0] = cap
+            g.q[0], g.n[0], g.sent[0] = [], 0, 0
+            self.groups[room] = g
+            return 200, {"r": "ok", "cap": cap, "slot": 0}
+
+    def group_knock(self, who, d):
+        why = self._check_gshape(d, cap=False)
+        if why:
+            return self.bad(why)
+        if not self._hex(d, "join", HEX64):
+            return self.bad("join")
+        b, ticket = d.get("blob"), d.get("ticket")
+        if b is not None and not (good_blob(b) and len(b) <= MAX_KNOCK_BLOB):
+            return self.bad("blob")
+        if ticket is not None and not self._hex(d, "ticket", HEX64):
+            return self.bad("ticket")
+        if not self.proof_ok(d["room"], d):
+            self.stats["bad_pow"] += 1
+            return self.bad("pow")
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            if self.limited(who, "knocks", LIM_KNOCKS, add=False):
+                self.stats["limit_knocks"] += 1
+                return 429, {"r": "limit"}
+            g = self.glive(d["room"])
+            if g is None or g.ended_at is not None:
+                if g is None:
+                    self.count_wrong(who)
+                return 200, {"r": "gone"}
+            if not hmac.compare_digest(hashlib.sha256(binascii.unhexlify(d["join"])).hexdigest(), g.join_hash):
+                self.count_wrong(who)
+                self.stats["wrong_join"] += 1
+                return 200, {"r": "gone"}
+            if g.locked:
+                return 200, {"r": "locked"}
+            if len(g.members) >= g.max:
+                return 200, {"r": "full"}
+            now = self.clock()
+            for kid, k in list(g.knocks.items()):          # stale knocks do not hold lobby places
+                if now >= k.until:
+                    self._drop_knock_blob(k)
+                    del g.knocks[kid]
+            tick = None
+            if ticket is not None:
+                th = hashlib.sha256(binascii.unhexlify(ticket)).hexdigest()
+                tick = th if th in g.invites else None
+            if tick is None and sum(1 for k in g.knocks.values() if k.state == "waiting") >= LOBBY_MAX:
+                self.stats["limit_lobby"] += 1
+                return 429, {"r": "limit"}
+            if sum(1 for k in g.knocks.values()) >= LOBBY_MAX + 2 * g.max:     # waiting + recently decided
+                return 429, {"r": "limit"}
+            size = len(b or "") + MSG_COST
+            if b and self.bytes + size > MAX_BYTES:
+                self.stats["limit_bytes"] += 1
+                return 429, {"r": "limit"}
+            self.limited(who, "knocks", LIM_KNOCKS)
+            kid, kcap = secrets.token_hex(16), secrets.token_hex(16)
+            k = Knock(kcap, b if tick is None else None, now)
+            if k.blob is not None:
+                self.bytes += size
+            g.knocks[kid] = k
+            if tick is not None:
+                g.invites.discard(tick)
+                if self._admit(g, kid) != "ok":
+                    del g.knocks[kid]
+                    return 200, {"r": "full"}
+            else:
+                self.gtouch(g)
+            return 200, {"r": "ok", "knock": kid, "cap": kcap, "state": k.state, "max": g.max,
+                         "topology": g.topology}
+
+    def group_wait(self, who, d):
+        """The knocker's long poll: waiting | admitted (+ slot, cap) | denied."""
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        if not self._hex(d, "knock", HEX32):
+            return self.bad("knock")
+        room, kid, cap = d["room"], d["knock"], d["cap"]
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(room)
+            if g is None:
+                return 200, {"r": "gone"}
+
+            def evaluate():
+                if self.groups.get(room) is not g:
+                    return None
+                k = g.knocks.get(kid)
+                if k is None or not hmac.compare_digest(k.cap, cap):
+                    if k is not None:
+                        self.count_wrong(who)
+                    return None
+                if g.ended_at is not None:
+                    return None
+                if k.state == "waiting":
+                    return False, {"state": "waiting"}
+                if k.state == "denied":
+                    return True, {"state": "denied"}
+                if g.members.get(k.slot) != k.cap2:
+                    return None                                  # removed in the meantime
+                return True, {"state": "admitted", "slot": k.slot, "cap": k.cap2, "max": g.max,
+                              "topology": g.topology, "host": g.host}
+            return self._gpoll(who, g, ("knock", kid), evaluate, {"state": "waiting"})
+
+    def group_members(self, who, d):
+        """Host only: the lobby (knock ids, their opaque hello blobs) and the member slots. Long poll on `after`."""
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        if not good_int(d.get("after"), 0, 2 ** 31):
+            return self.bad("after")
+        after, room, cap = d["after"], d["room"], d["cap"]
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(room)
+            if g is None or not self.host_of(who, g, cap):
+                return 200, {"r": "gone"}
+
+            def evaluate():
+                if self.groups.get(room) is not g or not self.host_of(who, g, cap):
+                    return None
+                now = self.clock()
+                lobby = [{"knock": kid, "age": int(now - k.created), "blob": k.blob}
+                         for kid, k in g.knocks.items() if k.state == "waiting"]
+                ans = {"v": g.ver, "lobby": lobby, "members": sorted(g.members), "host": g.host, "locked": g.locked,
+                       "max": g.max, "ended": g.ended_at is not None}
+                return g.ver > after or g.ended_at is not None, ans
+            return self._gpoll(who, g, ("host",), evaluate, {"v": after, "lobby": [], "members": [],
+                                                              "host": -1, "locked": False, "max": 0, "ended": False})
+
+    def _host_op(self, who, d, fn, need_knock=False):
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        if need_knock and not self._hex(d, "knock", HEX32):
+            return self.bad("knock")
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(d["room"])
+            if g is None or g.ended_at is not None or not self.host_of(who, g, d["cap"]):
+                return 200, {"r": "gone"}
+            return 200, fn(g)
+
+    def group_admit(self, who, d):
+        def fn(g):
+            res = self._admit(g, d["knock"])
+            return {"r": res, "slot": g.knocks[d["knock"]].slot} if res == "ok" else {"r": res}
+        return self._host_op(who, d, fn, need_knock=True)
+
+    def group_deny(self, who, d):
+        def fn(g):
+            k = g.knocks.get(d["knock"])
+            if k is None or k.state != "waiting":
+                return {"r": "gone"}
+            self._drop_knock_blob(k)
+            k.state, k.until = "denied", self.clock() + KNOCK_KEEP
+            self.gtouch(g)
+            return {"r": "ok"}
+        return self._host_op(who, d, fn, need_knock=True)
+
+    def group_remove(self, who, d):
+        if not good_int(d.get("slot"), 0, 255):
+            return self.bad("slot")
+
+        def fn(g):
+            s = d["slot"]
+            if s == g.host or s not in g.members:
+                return {"r": "gone"}
+            self._drop_member(g, s)
+            return {"r": "ok"}
+        return self._host_op(who, d, fn)
+
+    def _drop_member(self, g, s):
+        del g.members[s]
+        self.gset_queue(g, s, [])
+        g.q.pop(s, None)
+        self.gtouch(g)
+
+    def group_lock(self, who, d, value=True):
+        def fn(g):
+            g.locked = value
+            self.gtouch(g)
+            return {"r": "ok"}
+        return self._host_op(who, d, fn)
+
+    def group_unlock(self, who, d):
+        return self.group_lock(who, d, False)
+
+    def group_invite(self, who, d):
+        if not self._hex(d, "invite_hash", HEX64):
+            return self.bad("invite_hash")
+
+        def fn(g):
+            if len(g.invites) >= 2 * g.max:
+                self.stats["limit_invites"] += 1
+                return {"r": "limit"}
+            g.invites.add(d["invite_hash"])
+            return {"r": "ok"}
+        return self._host_op(who, d, fn)
+
+    def group_end(self, who, d):
+        def fn(g):
+            self._end(g)
+            return {"r": "ok"}
+        return self._host_op(who, d, fn)
+
+    def group_leave(self, who, d):
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(d["room"])
+            if g is None or g.ended_at is not None:
+                return 200, {"r": "gone"}
+            s = self.member_of(who, g, d)
+            if s is None:
+                return 200, {"r": "gone"}
+            self._drop_member(g, s)
+            if not g.members:
+                self._end(g)
+            elif s == g.host:
+                g.host = min(g.members)        # the lowest remaining slot takes over (plan 5.2 step 8)
+                self.gtouch(g)
+            return 200, {"r": "ok"}
+
+    def group_send(self, who, d):
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        slot, to = d.get("slot"), d.get("to")
+        if not good_int(slot, 0, 255):
+            return self.bad("slot")
+        if not (to == "*" or good_int(to, 0, 255)):
+            return self.bad("to")
+        if not good_int(d.get("seq"), 0, 2 ** 31):
+            return self.bad("seq")
+        if not good_blob(d.get("blob")):
+            return self.bad("blob")
+        size = len(d["blob"])
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(d["room"])
+            if g is None or g.ended_at is not None:
+                return 200, {"r": "gone"}
+            s = self.member_of(who, g, d)
+            if s is None:
+                return 200, {"r": "gone"}
+            if to == s:
+                return self.bad("to")
+            targets = [m for m in g.members if m != s] if to == "*" else ([to] if to in g.members else [])
+            if not targets:
+                return 200, {"r": "absent"}
+            if g.sent[s] >= GROUP_SENDS_PER_MEMBER * g.max or g.sent_bytes + size > self.group_room_bytes(g):
+                self.stats["limit_messages"] += 1
+                return 429, {"r": "limit"}
+            if any(len(g.q[t]) >= GROUP_QUEUE for t in targets):
+                self.stats["limit_queue"] += 1
+                return 429, {"r": "limit"}
+            if self.bytes + len(targets) * (size + MSG_COST) > MAX_BYTES:
+                self.stats["limit_bytes"] += 1
+                return 429, {"r": "limit"}
+            g.sent[s] += 1
+            g.sent_bytes += size
+            for t in targets:
+                g.n[t] += 1
+                self.bytes += size + MSG_COST
+                g.q[t].append((g.n[t], s, d["seq"], d["blob"]))
+            g.cond.notify_all()
+            return 200, {"r": "ok", "to": len(targets)}
+
+    @staticmethod
+    def group_room_bytes(g):
+        """Blob characters one group may send in all: handshake traffic grows with the square of the members."""
+        return ROOM_BYTES + GROUP_PAIR_BYTES * g.max * g.max
+
+    def group_recv(self, who, d):
+        why = self._check_gshape(d)
+        if why:
+            return self.bad(why)
+        if not good_int(d.get("slot"), 0, 255):
+            return self.bad("slot")
+        if not good_int(d.get("after"), 0, 2 ** 31):
+            return self.bad("after")
+        after, room, slot = d["after"], d["room"], d["slot"]
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            g = self.glive(room)
+            if g is None or self.member_of(who, g, d) is None:
+                return 200, {"r": "gone"}
+
+            def evaluate():
+                if self.groups.get(room) is not g:
+                    return None
+                ended = g.ended_at is not None
+                if ended:
+                    if slot not in g.members:
+                        return None
+                    return True, {"msgs": [], "ended": True, "host": g.host}
+                if self.member_of(who, g, d) is None:
+                    return None
+                self.gset_queue(g, slot, [m for m in g.q[slot] if m[0] > after])
+                msgs = [{"n": n, "from": f, "seq": s, "blob": b} for n, f, s, b in g.q[slot]]
+                return bool(msgs), {"msgs": msgs, "ended": False, "host": g.host}
+            return self._gpoll(who, g, ("slot", slot), evaluate, {"msgs": [], "ended": False, "host": g.host})
+
+
+class App(GroupMixin):
     """The state of one server: rooms, mailboxes, per-visitor counters. `clock` is injectable for tests."""
 
-    def __init__(self, clock=time.monotonic, pow_bits=POW_BITS, max_ttl=MAX_TTL, wait_s=WAIT_S):
+    def __init__(self, clock=time.monotonic, pow_bits=POW_BITS, max_ttl=MAX_TTL, wait_s=WAIT_S, group_max=GROUP_DEFAULT_MAX):
         self.clock, self.pow_bits, self.max_ttl, self.wait_s = clock, pow_bits, max_ttl, wait_s
         self.lock = threading.Lock()
         self.rooms, self.boxes = {}, {}
@@ -168,6 +720,7 @@ class App:
         self.marks = collections.OrderedDict()  # hash of a used room id -> when the mark goes
         self.pow_key = secrets.token_bytes(32)  # challenges die with the process
         self.stats = collections.Counter()      # counters for the log: kinds only, never ids
+        self._group_init(group_max)
 
     # -- limits (call with the lock held) ----------------------------------------------------
     def limited(self, who, kind, lim, add=True):
@@ -229,6 +782,7 @@ class App:
     def purge(self):
         now = self.clock()
         with self.lock:
+            self._group_purge(now)
             for k, r in list(self.rooms.items()):
                 dead = (r.ended_at is not None and now >= r.ended_at + FORGET_AFTER_END) or \
                        (r.ended_at is None and now >= r.expires)
@@ -263,7 +817,7 @@ class App:
 
     def counts(self):
         with self.lock:
-            return {"rooms": len(self.rooms), "boxes": len(self.boxes), "waits": self.waits, "bytes": self.bytes,
+            return {"rooms": len(self.rooms), "groups": len(self.groups), "boxes": len(self.boxes), "waits": self.waits, "bytes": self.bytes,
                     "marks": len(self.marks)}
 
     # -- ops ---------------------------------------------------------------------------------
@@ -272,7 +826,10 @@ class App:
         op = d.get("op")
         fn = {"pow.challenge": self.pow_challenge, "room.create": self.room_create, "room.join": self.room_join, "room.send": self.room_send,
               "room.recv": self.room_recv, "room.end": self.room_end, "box.open": self.box_open,
-              "box.ring": self.box_ring, "box.wait": self.box_wait}.get(op) if isinstance(op, str) else None
+              "box.ring": self.box_ring, "box.wait": self.box_wait,
+              **{"group." + n: getattr(self, "group_" + n) for n in (
+                  "create", "knock", "wait", "members", "admit", "deny", "remove", "lock", "unlock", "invite",
+                  "send", "recv", "leave", "end")}}.get(op) if isinstance(op, str) else None
         if fn is None:
             return 400, {"error": "unknown op"}
         with self.lock:
@@ -684,12 +1241,14 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8094)
     s.add_argument("--pow-bits", type=int, default=POW_BITS)
     s.add_argument("--max-ttl", type=int, default=MAX_TTL, help="at most %d" % MAX_TTL)
+    s.add_argument("--group-max", type=int, default=GROUP_DEFAULT_MAX,
+                   help="most members of a group call (default %d, at most %d)" % (GROUP_DEFAULT_MAX, GROUP_HARD_MAX))
     s.add_argument("--max-waits", type=int, default=MAX_WAITS,
                    help="long polls in all; behind Apache keep it well under its MaxRequestWorkers, since each "
                         "long poll holds one Apache worker and the rest of the site needs the others")
     args = p.parse_args(argv)
     MAX_WAITS = max(MAX_WAITS_PER_BUCKET, min(args.max_waits, MAX_WAITS))
-    app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL))
+    app = App(pow_bits=args.pow_bits, max_ttl=min(args.max_ttl, MAX_TTL), group_max=args.group_max)
     srv = make_server(app, args.port)
     threading.Thread(target=upkeep_loop, args=(app,), daemon=True).start()
     print(f"call-server on 127.0.0.1:{srv.server_address[1]}, RAM only", flush=True)
