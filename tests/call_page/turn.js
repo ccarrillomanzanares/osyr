@@ -43,7 +43,7 @@ async function scenario(browser, extra, label) {
   } catch (e) { cs.proc.removeAllListeners('exit'); cs.proc.kill('SIGTERM'); web.close(); throw e; }
 }
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ args: ['--disable-gpu-compositing', '--disable-software-rasterizer', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
   const stop = (r) => { r.cs.proc.removeAllListeners('exit'); r.cs.proc.kill('SIGTERM'); r.web.close(); };
   try {
     console.log('with TURN configured');

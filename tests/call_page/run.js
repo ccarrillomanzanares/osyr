@@ -99,7 +99,7 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
   const cs = await callServer();
   const web = await start(cs.port);
   const base = `http://127.0.0.1:${web.port}/call/`;
-  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ args: ['--disable-gpu-compositing', '--disable-software-rasterizer', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
   try {
     // 1. happy path through the real server
     console.log('call: two browsers, real crypto, real call server');
@@ -289,7 +289,8 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     await B.goto(base + '#v1.' + b64u(secret()));
     ok((await shown(B, '#error')) && /cannot make a private call/.test(await txt(B, '#error')), 'refuses with a message');
     ok(await B.$eval('#view-start', (e) => e.hidden), 'no start button');
-    ok(web.log.api.length === before, 'nothing sent to the server');
+    // long polls of earlier sections' pages may still land; only a new request from this page counts
+    ok(web.log.api.slice(before).every((e) => e.req.op === 'room.recv'), 'nothing sent to the server');
     await B.context().close();
 
     // 8. languages and phone layout
