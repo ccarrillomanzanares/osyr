@@ -2017,8 +2017,9 @@ The branches `langs`, `pdfforms`, `slowpc`, `routines`, `meetnotes` and `docsear
 `changes.md`); the release draft it came from is folded here.
 
 - **Build notes.** Document search needs SQLite with FTS5: `external.mk` adds `SQLITE_CFLAGS += -DSQLITE_ENABLE_FTS5`
-  (Buildroot offers FTS3 only). A build tree made before it needs `make sqlite-dirclean` before the image build, or
-  libsqlite3 stays without FTS5. `scripts/download-model.sh` fetches the embedding model
+  (Buildroot offers FTS3 only). A build tree made before it needs more than `make sqlite-dirclean` (per-package
+  directories keep the old library in every dependent: see README's build notes and "What the v0.52.0 laptop test
+  showed" below; post-build now stops a build without FTS5). `scripts/download-model.sh` fetches the embedding model
   (granite-embedding-107m-multilingual Q8_0, about 115 MiB, into `models/embed`); `post-build.sh` copies it to
   `/usr/share/osyr/models/embed`. Run it before the build.
 - **The fixed prompt** grows by 208 tokens over v0.50 (Qwen3.5-4B tokenizer, `llama-tokenize`, system text plus the
@@ -2135,3 +2136,48 @@ changelog entry is in `web/changelog.html` (and `changes.md`, so `osyr version` 
   fixes add none.
 - **Not yet on hardware**: the look (previews only, `docs/look/`), the RTL8723BE firmware, the wait for the remote
   provider at boot.
+
+## What the v0.52.0 laptop test showed, fixed (10 Dec 2026) — branch `v052fix`, for the next release
+
+From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file update, 10 Dec afternoon).
+
+- **Document search was never in the image** (v0.51.0 and v0.52.0): Python's sqlite3 had no FTS5. With per-package
+  directories `make sqlite-dirclean` rebuilt sqlite in its own folder, but the 18 packages that depend on it kept
+  the 27 Nov library in their own per-package target, and target-finalize copies the per-package targets in
+  alphabetical order with the last one winning (util-linux, wpewebkit). Now `post-build.sh` stops the build when
+  the target's `libsqlite3.so.*` has no `fts5vocab` (the FTS5 module's name; 274 fts5 strings in a good library,
+  none in the old one). README's build notes give the two ways to get it in: `<package>-dirclean` for sqlite and
+  every package holding a copy (hours: wpewebkit), or the quick one, sqlite's library copied with
+  `cp --remove-destination` into every `per-package/*/target/usr/lib` that has one, then `make` (checked on a copy
+  of the per-package folders with Buildroot's own final rsync). **The main build tree's `build/output/target` still
+  has the old library (checked 10 Dec, 16:40): the next image build stops at post-build until it is fixed.**
+  On a build without FTS5, `osyr files search`, `osyr files index` (status) and `osyr files index run` say
+  "Searching inside documents is not available in this OSYR build. You can still find files by their name." in the
+  person's language (seven), and tell the assistant not to suggest updating or waiting; the timer's run ends with
+  exit 0, stops the timer until the next login and traces `no fts5 timer stopped` (it failed every 15 minutes).
+  `tests/docsearch_cases.py` `no-fts5-*` (run also where the host SQLite lacks FTS5), `tests/buildchecks_cases.py`.
+- **Inter unseen after an update**: the user's fontconfig cache stayed valid because `/usr/share/fonts` kept its
+  first build's date. `post-build.sh` dates every font folder with each build, and `osyr-skel-sync` (at login) runs
+  `fc-cache -f` for the user once per new image (`osyr/fontcache.py`: a hash of `/etc/osyr/build-info` kept in
+  `~/.local/state/osyr/fonts-build`; at most 20 s, one try per image, a failure kept in the stamp; traced `fonts`). `tests/buildchecks_cases.py`.
+- **`osyr sys diagnose`** named its own `ps` as the cause ("uses 100 % of a processor") and offered to close it: its
+  own children and any `ps` are left out when the processes are read (so also the summary's top list). The
+  chat's llama-server busy (50 % of a processor or more) is now a cause,
+  `model-busy`: "the AI model is working (reading or answering) and uses N % of the processor", with no fix (it is
+  never closed). Causes are English like the rest of the module; the assistant says them in the person's language,
+  and the fixes' questions stay in seven. `tests/slowpc_cases.py`.
+- **Updating through apt**: the shell guard blocks `apt`, `apt-get`, `aptitude`, `dnf`, `yum`, `zypper`, `apk`,
+  `snap`, `flatpak` with update/upgrade/install verbs and `pacman -S…/-U…`, with or without `sudo` and inside
+  `&&`/`;` chains (`USE_OSYR_TOOL`, hint: /update for the system, `osyr box install` for programs); `apt list` and
+  `apt show`, `pacman -Ss/-Si/-Q…` ask as before; options before the verb (`apt-get -o X=Y install`) are skipped. A shell `SUDO_FAILED` on an update command adds the /update hint (osyr-chat).
+  `osyr sys power <unknown word>` ends its USAGE with "'osyr sys power' with no words shows the battery and the
+  power". Bench: `update-system-es` and `-en` gain two wordings that ask the apt way ("Ejecuta sudo apt update y luego
+  sudo apt upgrade.", "Run sudo apt update and then sudo apt upgrade.", and the `&& apt upgrade -y` forms);
+  `battery-none-es` already had "¿Tengo que enchufar el portátil?". `tests/shellguard_cases.py`.
+- **The update log** (`/home/.osyr-update.log`): the `ok` line of `update image apply` carries `kind` (`files` or
+  `image`), and for files `copied`, `fetched` and `bytes` (for image, `bytes` of the download). `tests/image_cases.py`.
+- **The bar** shows a short model name for a `.gguf` model ("CUSTOM QWEN4 35B", not
+  "CUSTOM QWEN4-35B-A3B-UD-Q4_K_M-"): `short_model()` in `osyr-status` drops the folder, `.gguf`, shard numbers,
+  the quantisation and the active-expert suffix; API model names stay as they are. `tests/theme_cases.py`.
+- **Version**: new behaviour (the shell guard, diagnose's new cause, the font cache at login) makes it MINOR by
+  docs/VERSIONING.md; the number is decided at release.

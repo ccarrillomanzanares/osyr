@@ -623,8 +623,62 @@ def log_cases(check, types):
           and fb[0]["command"] == "update image apply" and fb[0]["version"] == "v9", lines)
     check("log-apply-failure-reason", r.code == "UPDATE_IMAGE_FAILED" and fl and fl[0]["code"] == "UPDATE_IMAGE_FAILED"
           and "HTTP 524" in fl[0]["error"], lines)
-    # a question asked is not a failure; a crash is logged and raised
+    # the success line says how the update went (laptop test of 10 Dec 2026: "ok v0.52.0, 234 s" did not say
+    # file by file or whole image, nor how much was reused or downloaded)
+    for how in ("files", "image"):
+        open(log, "w").close()
+        names2 = names + ("Mounts", "migrate", "sync_code", "enable_units", "esp_dir", "set_boot", "write_trial",
+                          "mark_reboot", "locked", "copy_models", "clear_trial", "write_root")
+        keep2 = {n: getattr(image, n) for n in names2}
+        keep_rk = image.code.read_kv
+        fake_mounts = type("M", (), {"mount": lambda self, dev, where, *o: where, "close": lambda self: None})
+        dl = os.path.join(TMP, "dl.img")
+        open(dl, "wb").write(b"x" * 1234)
+        image.need_root = lambda action: None
+        image.state = lambda: ("sig", "a", "b")
+        image.latest = lambda: dict(m)
+        image.installed_image = lambda: None
+        image.is_newer = lambda new, base: True
+        image.plan = lambda m_, check_hash=True: dict(m_, KIND="image")
+        image.files_estimate = lambda m_: None
+        image.has_files = lambda m_: how == "files"
+        image.files_update = lambda *a: {"copied": 17000, "fetched": 97, "bytes": 115600000, "downloaded": 97}
+        image.download = lambda d: dl
+        image.write_root = lambda *a: None
+        image.run = lambda args, check=True, **kw: types.SimpleNamespace(stdout="", returncode=0)
+        image.IDLE = os.path.join(TMP, "run", "no-idle")
+        image.slots.part = lambda sig, n: "/dev/fake2"
+        image.Mounts = fake_mounts
+        image.migrate = lambda *a, **k: []
+        image.sync_code = lambda new: None
+        image.enable_units = lambda new: None
+        image.esp_dir = lambda sig, mounts: TMP
+        image.set_boot = lambda *a, **k: None
+        image.write_trial = lambda *a, **k: None
+        image.clear_trial = lambda *a, **k: None
+        image.mark_reboot = lambda *a, **k: None
+        image.copy_models = lambda *a, **k: None
+        image.code.read_kv = lambda path: {"COMMIT": "9" * 40}
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                r = image.code.logged("update image apply", image.image_apply)(
+                    types.SimpleNamespace(confirm=image.token_for(m, "b"), json=True))
+        finally:
+            for n, f in keep2.items():
+                setattr(image, n, f)
+            image.slots.part = keep_part
+            image.code.read_kv = keep_rk
+        lines = [json.loads(x) for x in open(log)]
+        ok = [x for x in lines if x["event"] == "ok"]
+        want = ({"kind": "files", "copied": 17000, "fetched": 97, "bytes": 115600000} if how == "files"
+                else {"kind": "image", "bytes": 1234})
+        check(f"log-apply-ok-says-how-{how}", r.code == "OK" and len(ok) == 1
+              and all(ok[0].get(k) == v for k, v in want.items())
+              and ok[0]["version"] == "v9" and "seconds" in ok[0], (r.code, lines))
+    # a crash-free older line keeps its fields (parsers read t, command, event, code, version, seconds)
+    check("log-apply-ok-keeps-old-fields", all(k in ok[0] for k in ("t", "command", "event", "code", "version", "seconds")))
     open(log, "w").close()
+    # a question asked is not a failure; a crash is logged and raised
     image.code.logged("update code apply", lambda a: image.fail("CONFIRM_REQUIRED"))(None)
     try:
         image.code.logged("update code check", lambda a: 1 / 0)(None)

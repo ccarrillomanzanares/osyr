@@ -92,7 +92,9 @@ def logged(command, func):
             log_event(command, "fail", code=res.code, error=(res.data or {}).get("error") or res.text or "",
                       seconds=round(time.monotonic() - t0, 1))
         elif isinstance(res, Result) and res.ok and res.code == "OK" and command.endswith("apply"):
-            log_event(command, "ok", code=res.code, version=(res.data or {}).get("version"),
+            data = res.data or {}
+            more = {k: data[k] for k in ("kind", "copied", "fetched", "bytes") if k in data}
+            log_event(command, "ok", code=res.code, version=data.get("version"), **more,
                       seconds=round(time.monotonic() - t0, 1))
         return res
     run.__name__ = getattr(func, "__name__", "run")

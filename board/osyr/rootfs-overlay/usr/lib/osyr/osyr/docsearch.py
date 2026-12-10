@@ -893,9 +893,9 @@ def running():
 
 
 def index_run(args):
-    if not has_fts5():
-        return unavailable()
     background = bool(getattr(args, "background", False))
+    if not has_fts5():
+        return unavailable_background() if background else unavailable()
     if background:
         with contextlib.suppress(OSError):
             os.nice(19)
@@ -1045,9 +1045,59 @@ def finish(db, counts, reasons, stopped, started):
     return r
 
 
+# Said to the person when this image's SQLite has no full-text search (FTS5): a fault of the build, not of the
+# computer, and not something the person can fix (v0.51.0 and v0.52.0 shipped so: a per-package build kept an old
+# libsqlite3; board/osyr/post-build.sh now stops such a build)
+NOT_AVAILABLE = {
+    "en": "Searching inside documents is not available in this OSYR build. You can still find files by their name.",
+    "es": "La búsqueda dentro de los documentos no está disponible en esta compilación de OSYR. Puedes seguir "
+          "buscando archivos por su nombre.",
+    "ca": "La cerca dins dels documents no està disponible en aquesta compilació d'OSYR. Encara pots cercar "
+          "fitxers pel nom.",
+    "fr": "La recherche dans les documents n'est pas disponible dans cette version d'OSYR. Vous pouvez toujours "
+          "chercher des fichiers par leur nom.",
+    "de": "Die Suche in Dokumenten ist in diesem OSYR-Build nicht verfügbar. Dateien lassen sich weiter nach "
+          "ihrem Namen suchen.",
+    "it": "La ricerca dentro i documenti non è disponibile in questa build di OSYR. Puoi ancora cercare i file "
+          "per nome.",
+    "pt": "A pesquisa dentro dos documentos não está disponível nesta compilação do OSYR. Ainda podes procurar "
+          "ficheiros pelo nome.",
+}
+NOT_AVAILABLE_HINT = ("Document search is not available in this OSYR build (its SQLite has no full-text search, "
+                      "FTS5). Do not tell the user to update OSYR or to wait for indexing; use osyr files find "
+                      "<words> (by name) or osyr files find --content <words> (inside text files) instead.")
+
+
+def not_available_text():
+    # The person's language from LANG; unset, C or POSIX: English (voice.lang_code falls back to Spanish)
+    v = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return NOT_AVAILABLE.get(v[:2] if len(v) >= 2 and v[:2].isalpha() and v[2:3] in ("", "_", ".", "@", "-")
+                             else "en", NOT_AVAILABLE["en"])
+
+
 def unavailable():
-    return fail("INDEX_UNAVAILABLE", "This OSYR's SQLite has no full-text search (FTS5): update OSYR (osyr update).",
-                text="Searching inside documents needs a newer OSYR.")
+    return fail("INDEX_UNAVAILABLE", NOT_AVAILABLE_HINT, text=not_available_text())
+
+
+def stop_timer():
+    """Stop the 15-minute timer for this session (a build without FTS5 can never index): True if stopped."""
+    if not shutil.which("systemctl"):
+        return False
+    try:
+        return subprocess.run(["systemctl", "--user", "stop", "osyr-docsearch.timer"],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def unavailable_background():
+    """The timer's run on a build without FTS5: ends cleanly (no failed unit every 15 minutes), stops the timer
+    until the next login and leaves a trace."""
+    stopped = stop_timer()
+    r = Result(True, "INDEX_UNAVAILABLE", {"fts5": False, "timer_stopped": stopped}, NOT_AVAILABLE_HINT,
+               text=not_available_text())
+    r.trace = f"no fts5 timer {'stopped' if stopped else 'not_stopped'}"
+    return r
 
 
 # --- Searching ---------------------------------------------------------------------------------
@@ -1272,6 +1322,9 @@ def model_file():
 def status(args):
     data = {"paused": paused(), "running": running(), "folders": [files.short(p) for p in roots()],
             "fts5": has_fts5(), "model": os.path.basename(model_file() or "") or None}
+    if not data["fts5"]:
+        data.update(indexed=0, exists=False)
+        return Result(True, "INDEX_UNAVAILABLE", data, NOT_AVAILABLE_HINT, text=not_available_text())
     try:
         db = connect(create=False)
     except NoIndex:

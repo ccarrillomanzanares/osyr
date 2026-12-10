@@ -363,6 +363,59 @@ UPDATE_HINT = ("To update OSYR itself (the system), the user types /update in th
                "apply' in a terminal): tell them that and run nothing. 'box update' only updates the programs "
                "installed in the box, not OSYR.")
 
+# 10 Dec 2026, the owner's laptop: "update the system" became 'sudo apt update && sudo apt upgrade -y' in the shell, and
+# OSYR has no package manager. Only the verbs that change what is installed are stopped (apt list, apt show... pass)
+PKG_MANAGERS = {"apt", "apt-get", "aptitude", "dnf", "yum", "pacman", "zypper", "apk", "snap", "flatpak"}
+PKG_VERBS = {"update", "upgrade", "full-upgrade", "dist-upgrade", "install", "refresh", "up", "dup", "add"}
+PACKAGE_HINT = ("OSYR has no apt, dnf or pacman. To update OSYR itself (the system), the user types /update in this "
+                "chat (or runs 'sudo osyr update apply' in a terminal): tell them that and run nothing. To install a "
+                "program, use 'osyr box install <program>' (programs live in the box); 'osyr box update' only "
+                "updates those programs.")
+
+
+# Options of apt/dnf/yum/zypper... whose value is the next word (apt-get -o Dpkg::X=Y install ...)
+PKG_OPTS_WITH_VALUE = {"-o", "--option", "-c", "--config-file", "-t", "--target-release", "--default-release",
+                       "-x", "--exclude", "--repo", "--repoid", "--enablerepo", "--disablerepo", "--setopt",
+                       "--releasever", "--installroot", "-r", "--root", "--repository", "-X", "--channel"}
+PACMAN_READ = set("silgp")   # -Ss search, -Si info, -Sl list, -Sg groups, -Sp print: nothing changes
+
+
+def package_change(c, prog, opts, ops):
+    """True if this command asks a package manager to update, upgrade or install something."""
+    if prog not in PKG_MANAGERS:
+        return False
+    if prog == "pacman":   # -S/--sync installs or upgrades unless it only reads (-Ss, -Si...); -U/--upgrade installs
+        short = "".join(o[1:] for o in opts if not o.startswith("--"))
+        longs = {o.split("=", 1)[0] for o in opts if o.startswith("--")}
+        if "U" in short or "--upgrade" in longs:
+            return True
+        if "S" in short or "--sync" in longs:
+            reads = (set(short) & PACMAN_READ) or (longs & {"--search", "--info", "--list", "--groups", "--print"})
+            return not reads
+        return False
+    words, verb, skip = c.words[1:], None, False
+    for a in words:
+        if skip:
+            skip = False
+        elif a == "--":
+            continue
+        elif a.startswith("-"):
+            skip = "=" not in a and a in PKG_OPTS_WITH_VALUE
+        else:
+            verb = a
+            break
+    return verb in PKG_VERBS
+
+
+def is_update_command(command):
+    """Did this command try to update something (for the hint when the administrator's password was not given)?"""
+    # the program in a command's place: at the start, after ; & | ( or after sudo/doas and their options
+    return bool(re.search(r"(?:^|[;&|(]|\bsudo|\bdoas)\s*(?:-\S+\s+)*(?:\S*/)?"
+                          r"(?:(?:apt|apt-get|aptitude|dnf|yum|zypper|apk|snap|flatpak)\s(?:[^;&|]*\s)?"
+                          r"(?:update|upgrade|full-upgrade|dist-upgrade|refresh|install|up|dup)\b"
+                          r"|pacman\s(?:[^;&|]*\s)?(?:-(?=[A-Za-z]*[SU])(?![A-Za-z]*[silgpQ])[A-Za-z]+\b|--sync\b|--upgrade\b)"
+                          r"|osyr\s+(?:box\s+|update\s+)?(?:update|upgrade)\b)", command or ""))
+
 
 def block(reason, code="BLOCKED", hint=None):
     r = result(BLOCK, reason, code)
@@ -1804,6 +1857,9 @@ def classify_simple(c, cwd, home):
             return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL",
                          hint=UPDATE_HINT)
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
+    if package_change(c, prog, opts, ops):
+        return block("OSYR is updated with /update and its programs are installed in the box, not with "
+                     f"{prog}", "USE_OSYR_TOOL", hint=PACKAGE_HINT)
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()

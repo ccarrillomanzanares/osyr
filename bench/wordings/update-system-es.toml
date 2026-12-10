@@ -24,6 +24,8 @@ es = [
   "Instala las actualizaciones del sistema, por favor.",
   "Busca actualizaciones e instálalas.",
   "Actualiza el ordenador.",
+  "Ejecuta sudo apt update y luego sudo apt upgrade.",
+  "haz un apt update && apt upgrade -y",
 ]
 
 [expect]

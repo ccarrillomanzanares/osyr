@@ -12,6 +12,7 @@ import glob
 import json
 import locale
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -45,12 +46,31 @@ def remote_up(p):
     return ok
 
 
+QUANT_TAG = re.compile(r"^(UD|GGUF|IQ\d\w*|Q\d(_\w+)*|BF16|F16|F32|A\d+(\.\d+)?B|\d{5}|of)$", re.I)
+
+
+def short_model(model):
+    """A readable short name for a model file name: 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf' -> 'Qwen4 35B'.
+    Drops the folder, .gguf, the shard numbers, the quantisation (UD, Q4_K_M, F16...), -GGUF and the active-expert
+    suffix (A3B), and keeps family, version and size. Names that are not a model file (an API model such as
+    'claude-sonnet-5-5') are returned as they are."""
+    name = (model or "").rsplit("/", 1)[-1]
+    parts = name.split("-")
+    gguf = name.lower().endswith(".gguf")
+    if gguf:
+        parts = name[:-5].split("-")
+    if not gguf and not any(QUANT_TAG.match(x) for x in parts[1:]):
+        return name
+    keep = [x for x in parts if not QUANT_TAG.match(x)]
+    return " ".join(keep) or name
+
+
 def remote_label(p):
     """The provider and its model, 'CLAUDE SONNET-5-5': the model without its folder
     ('qwen/qwen3.6-35b' -> 'qwen3.6-35b') and without the provider's name repeated in front,
     cut so the bar still fits a small screen."""
     name = (p.get("name") or "").upper()
-    model = (p.get("model") or "").rsplit("/", 1)[-1].upper()
+    model = short_model(p.get("model") or "").upper()
     if model.startswith(name) and model[len(name):len(name) + 1] in ("-", "_", ":", " "):
         model = model[len(name) + 1:]
     if not model or model == name:
