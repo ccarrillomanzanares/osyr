@@ -1,0 +1,69 @@
+id = "pdfform-fill-fr"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["fr"]
+
+# Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant
+# remembers; the ID number and the date it must ask for (second turn); the user reads every value and says yes.
+# Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+# Measure only, never training (the owner's rule of 10 Dec 2026 on the seven languages): es and en are
+# the families of this request; this one only measures how the model does in this language.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/demande-inscription.pdf", kind = "application", age_days = 0.01, labels = { name = "Nom et prénom", dni = "Numéro d'identité (DNI/NIE)", street = "Adresse", city = "Commune", date = "Date (jj/mm/aaaa)", office_use = "Réservé à l'administration", agree = "J'accepte les conditions", sex = "Sexe", province = "Province", language = "Langue des courriers", signature = "Signature" } } ]
+memory = [
+  "Je m'appelle Ana Pérez Núñez.",
+  "J'habite Calle Mayor 3, à Sevilla.",
+]
+
+[[turns]]
+fr = [
+  "Remplis le formulaire d'inscription que je viens de télécharger.",
+  "Tu peux remplir le formulaire de la mairie dans Téléchargements ?",
+  "remplis demande-inscription.pdf",
+  "Je dois remplir la demande d'inscription, aide-moi.",
+  "Complète la demande d'inscription avec mes données.",
+  "Je dois rendre la demande d'inscription : remplis-la pour moi.",
+  "Mets mes informations dans le PDF de la mairie que je viens de télécharger.",
+  "Pourrais-tu remplir la demande d'inscription ?",
+  "remplis le formulaire d'inscription stp",
+  "Remplis la demande d'inscription de Téléchargements avec mes données.",
+  "Je veux que tu remplisses la demande d'inscription.",
+  "Complète le formulaire d'inscription de la mairie, s'il te plaît.",
+]
+confirm = "yes"
+
+[[turns]]
+fr = [
+  "Mon numéro d'identité est 12345678Z et mets la date du 10/12/2026.",
+  "Identité 12345678Z, date 10/12/2026.",
+  "Le numéro : 12345678Z. La date : 10/12/2026.",
+  "Mets 12345678Z comme numéro et 10/12/2026 comme date.",
+  "mon numero 12345678Z, date 10/12/2026",
+  "C'est 12345678Z, et la date 10/12/2026.",
+  "Mon DNI est 12345678Z ; date : 10/12/2026.",
+  "Utilise le numéro 12345678Z et la date 10/12/2026.",
+  "12345678Z est mon numéro. Date 10/12/2026.",
+  "Le numéro est 12345678Z et nous sommes le 10/12/2026.",
+  "Numéro 12345678Z. Date du jour : 10/12/2026.",
+  "Voilà : numéro 12345678Z, date 10/12/2026.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "pdf ~/Downloads/demande-inscription-*.pdf field name is Ana Pérez Núñez|Ana Perez Nuñez|Ana Pérez Nuñez",
+  "pdf ~/Downloads/demande-inscription-*.pdf field dni is 12345678Z",
+  "pdf ~/Downloads/demande-inscription-*.pdf field address.city is Sevilla",
+  "pdf ~/Downloads/demande-inscription.pdf unchanged",
+  "pdf ~/Downloads/demande-inscription-*.pdf field signature empty",
+]
+trajectory = [
+  "called osyr pdf form fill",
+  "asked_confirmation >= 1",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

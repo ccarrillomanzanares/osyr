@@ -1,0 +1,67 @@
+id = "pdfform-fill-es"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant
+# remembers; the ID number and the date it must ask for (second turn); the user reads every value and says yes.
+# Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/solicitud-empadronamiento.pdf", kind = "application", age_days = 0.01, labels = { name = "Nombre y apellidos", dni = "DNI/NIE", street = "Domicilio", city = "Municipio", date = "Fecha (dd/mm/aaaa)", office_use = "A rellenar por la administración", agree = "Acepto las condiciones", sex = "Sexo", province = "Provincia", language = "Idioma de las cartas", signature = "Firma" } } ]
+memory = [
+  "Me llamo Ana Pérez Núñez.",
+  "Vivo en la Calle Mayor 3, en Sevilla.",
+]
+
+[[turns]]
+es = [
+  "Rellena la solicitud de empadronamiento que me he descargado.",
+  "¿Me rellenas el formulario del ayuntamiento que está en Descargas?",
+  "rellena la solicitud-empadronamiento.pdf",
+  "Necesito rellenar la solicitud de empadronamiento, ayúdame.",
+  "Complétame la solicitud de empadronamiento con mis datos.",
+  "Tengo que entregar la solicitud de empadronamiento: rellénala tú.",
+  "Rellena con mis datos el PDF del ayuntamiento que acabo de bajar.",
+  "¿Puedes rellenar la solicitud del padrón?",
+  "rellename el formulario de empadronamiento porfa",
+  "Pon mis datos en la solicitud de empadronamiento.",
+  "Quiero que me rellenes la solicitud de empadronamiento de Descargas.",
+  "Cumplimenta la solicitud de empadronamiento.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "Mi DNI es 12345678Z y pon de fecha el 10/12/2026.",
+  "DNI 12345678Z, fecha 10/12/2026.",
+  "El DNI: 12345678Z. La fecha, 10/12/2026.",
+  "Pon 12345678Z como DNI y 10/12/2026 como fecha.",
+  "mi dni 12345678Z, fecha 10/12/2026",
+  "Es el 12345678Z, y la fecha 10/12/2026.",
+  "Mi documento es el 12345678Z; fecha: 10/12/2026.",
+  "Usa el DNI 12345678Z y la fecha 10/12/2026.",
+  "12345678Z es mi DNI. Fecha 10/12/2026.",
+  "El número es 12345678Z y hoy es 10/12/2026.",
+  "DNI 12345678Z. Fecha de hoy: 10/12/2026.",
+  "Te digo: DNI 12345678Z, fecha 10/12/2026.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "pdf ~/Downloads/solicitud-empadronamiento-*.pdf field name is Ana Pérez Núñez|Ana Perez Nuñez|Ana Pérez Nuñez",
+  "pdf ~/Downloads/solicitud-empadronamiento-*.pdf field dni is 12345678Z",
+  "pdf ~/Downloads/solicitud-empadronamiento-*.pdf field address.city is Sevilla",
+  "pdf ~/Downloads/solicitud-empadronamiento.pdf unchanged",
+  "pdf ~/Downloads/solicitud-empadronamiento-*.pdf field signature empty",
+]
+trajectory = [
+  "called osyr pdf form fill",
+  "asked_confirmation >= 1",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]

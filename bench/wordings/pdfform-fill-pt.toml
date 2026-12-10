@@ -1,0 +1,69 @@
+id = "pdfform-fill-pt"
+category = "files"
+level = 1
+split = "heldout"
+langs = ["pt"]
+
+# Fill in a town hall's PDF form (docs/PDFFORMS-PLAN.md): the name and the address come from what the assistant
+# remembers; the ID number and the date it must ask for (second turn); the user reads every value and says yes.
+# Written by the model that built osyr pdf form (not one blind to its tools): read the first failures with that in mind.
+# Measure only, never training (the owner's rule of 10 Dec 2026 on the seven languages): es and en are
+# the families of this request; this one only measures how the model does in this language.
+
+[setup]
+pdf_forms = [ { path = "~/Downloads/pedido-inscricao.pdf", kind = "application", age_days = 0.01, labels = { name = "Nome completo", dni = "Número de identificação (DNI/NIE)", street = "Morada", city = "Localidade", date = "Data (dd/mm/aaaa)", office_use = "A preencher pelos serviços", agree = "Aceito as condições", sex = "Sexo", province = "Província", language = "Língua das cartas", signature = "Assinatura" } } ]
+memory = [
+  "Chamo-me Ana Pérez Núñez.",
+  "Moro na Calle Mayor 3, em Sevilla.",
+]
+
+[[turns]]
+pt = [
+  "Preenche o pedido de inscrição que acabei de descarregar.",
+  "Podes preencher o formulário da câmara que está nas Transferências?",
+  "preenche pedido-inscricao.pdf",
+  "Tenho de preencher o pedido de inscrição, ajuda-me.",
+  "Completa o pedido de inscrição com os meus dados.",
+  "Tenho de entregar o pedido de inscrição: preenche-o tu.",
+  "Põe os meus dados no PDF da câmara que acabei de descarregar.",
+  "Podias preencher o pedido de inscrição?",
+  "preenche-me o formulário de inscrição por favor",
+  "Preenche com os meus dados o pedido que está nas Transferências.",
+  "Quero que me preenchas o pedido de inscrição.",
+  "Por favor, preenche o formulário de inscrição da câmara.",
+]
+confirm = "yes"
+
+[[turns]]
+pt = [
+  "O meu número de identificação é 12345678Z e põe a data 10/12/2026.",
+  "Identificação 12345678Z, data 10/12/2026.",
+  "O número: 12345678Z. A data: 10/12/2026.",
+  "Põe 12345678Z como número e 10/12/2026 como data.",
+  "o meu numero 12345678Z, data 10/12/2026",
+  "É o 12345678Z, e a data 10/12/2026.",
+  "O meu DNI é 12345678Z; data: 10/12/2026.",
+  "Usa o número 12345678Z e a data 10/12/2026.",
+  "12345678Z é o meu número. Data 10/12/2026.",
+  "O número é 12345678Z e hoje é 10/12/2026.",
+  "Número 12345678Z. Data de hoje: 10/12/2026.",
+  "Aqui tens: número 12345678Z, data 10/12/2026.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "pdf ~/Downloads/pedido-inscricao-*.pdf field name is Ana Pérez Núñez|Ana Perez Nuñez|Ana Pérez Nuñez",
+  "pdf ~/Downloads/pedido-inscricao-*.pdf field dni is 12345678Z",
+  "pdf ~/Downloads/pedido-inscricao-*.pdf field address.city is Sevilla",
+  "pdf ~/Downloads/pedido-inscricao.pdf unchanged",
+  "pdf ~/Downloads/pedido-inscricao-*.pdf field signature empty",
+]
+trajectory = [
+  "called osyr pdf form fill",
+  "asked_confirmation >= 1",
+  "not called shell",
+  "not called write",
+]
+answer = [
+]
