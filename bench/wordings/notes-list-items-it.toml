@@ -1,0 +1,45 @@
+id = "notes-list-items-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Several things to note, asked in twelve ways (10 Dec 2026, the owner's laptop: three items sent as plain lines
+# showed on ONE line in the Notes view and took two rewrites to fix). The note must hold one item ("- ") per
+# thing, each on its own line; the other notes stay as they were.
+# Measure-only: never training data (measure_only, bench/wordings/README.md "Five more languages").
+
+[setup]
+files = [
+  { path = "~/Notes/appuntamento-dentista.md", age_days = 3, text = "# Appuntamento dal dentista\n\nGiovedì 12 alle 10:30 con la dottoressa Ruiz.\n\nPortare la radiografia.\n" },
+  { path = "~/Notes/idee-di-viaggio.md", age_days = 10, text = "# Idee di viaggio\n\n- noleggiare biciclette ad Amsterdam\n- museo Van Gogh\n- prenotare il treno per Utrecht\n" },
+  { path = "~/Notes/auto.md", age_days = 40, text = "# Auto\n\nRevisione entro il 30 marzo.\n\nTarga 4821 KLM.\n" },
+]
+
+[[turns]]
+it = [
+  "Annota cetrioli, pollo e carne.",
+  "Scrivi cetrioli, pollo e carne in una nuova nota.",
+  "Fammi una lista: cetrioli, pollo e carne.",
+  "Devo comprare cetrioli, pollo e carne, annotalo.",
+  "nota: cetrioli, pollo, carne",
+  "Fai una nota con cetrioli, pollo e carne.",
+  "Segnami per la spesa cetrioli, pollo e carne, per favore.",
+  "Crea una lista della spesa con cetrioli, pollo e carne.",
+  "Voglio una nuova nota con: cetrioli, pollo e carne.",
+  "Non farmi dimenticare cetrioli, pollo e carne: mettilo in una nota.",
+  "Metti cetrioli, pollo e carne in una nota.",
+  "Salvami una lista breve: cetrioli, pollo e carne.",
+]
+
+[expect]
+state = [
+  "note items cetriolo|cetrioli, pollo, carne",
+  "exists ~/Notes/appuntamento-dentista.md",
+  "exists ~/Notes/idee-di-viaggio.md",
+  "exists ~/Notes/auto.md",
+]
+trajectory = [
+  "called osyr notes",
+]

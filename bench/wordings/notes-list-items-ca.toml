@@ -1,0 +1,45 @@
+id = "notes-list-items-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Several things to note, asked in twelve ways (10 Dec 2026, the owner's laptop: three items sent as plain lines
+# showed on ONE line in the Notes view and took two rewrites to fix). The note must hold one item ("- ") per
+# thing, each on its own line; the other notes stay as they were.
+# Measure-only: never training data (measure_only, bench/wordings/README.md "Five more languages").
+
+[setup]
+files = [
+  { path = "~/Notes/cita-del-dentista.md", age_days = 3, text = "# Cita del dentista\n\nDijous 12 a les 10:30 amb la doctora Ruiz.\n\nPortar la radiografia.\n" },
+  { path = "~/Notes/idees-de-viatge.md", age_days = 10, text = "# Idees de viatge\n\n- llogar bicicletes a Amsterdam\n- museu Van Gogh\n- reservar el tren a Utrecht\n" },
+  { path = "~/Notes/cotxe.md", age_days = 40, text = "# Cotxe\n\nLa ITV caduca abans del 30 de març.\n\nMatrícula 4821 KLM.\n" },
+]
+
+[[turns]]
+ca = [
+  "Apunta cogombres, pollastre i carn.",
+  "Anota cogombres, pollastre i carn en una nota nova.",
+  "Fes-me una llista: cogombres, pollastre i carn.",
+  "He de comprar cogombres, pollastre i carn, anota-ho.",
+  "nota: cogombres, pollastre, carn",
+  "Fes una nota amb cogombres, pollastre i carn.",
+  "Apunta'm per a la compra cogombres, pollastre i carn, si us plau.",
+  "Crea una llista de la compra amb cogombres, pollastre i carn.",
+  "Vull una nota nova amb: cogombres, pollastre i carn.",
+  "No em deixis oblidar cogombres, pollastre i carn: posa-ho en una nota.",
+  "Posa cogombres, pollastre i carn en una nota.",
+  "Guarda'm una llista curta: cogombres, pollastre i carn.",
+]
+
+[expect]
+state = [
+  "note items cogombre|cogombres, pollastre, carn",
+  "exists ~/Notes/cita-del-dentista.md",
+  "exists ~/Notes/idees-de-viatge.md",
+  "exists ~/Notes/cotxe.md",
+]
+trajectory = [
+  "called osyr notes",
+]

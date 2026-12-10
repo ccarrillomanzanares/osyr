@@ -62,6 +62,10 @@ STALL_S = 5.0       # the microphone gives nothing for this long while it is rea
 BARGE_MS = 400      # voiced speech over the answer that stops it (a start alone is not enough: a noise)
 ECHO_TAIL_S = 0.5   # after the voice stops, the room still has it (the player's buffer, the echo)
 UNCLEAR_EVERY_S = 20.0  # "I didn't catch that" is said at most this often
+TIMEOUTS_OFF = 3    # transcriptions past their budget in a row that switch the model or turn the mode off...
+UNEXPLAINED_OFF = 2  # ...or this many with nothing in the sound to explain them (_timeout_reason)
+CLIPPED_SLOW_PCT = 2.0  # an utterance this clipped (%, miclevel.CLIP_HIGH) can take whisper far longer: not the computer
+LONG_SLOW_S = 15.0  # nor one this long (whisper reads it twice when it loops: stt-loop)
 TICK_S = 1.0        # how often the watchdog looks (the idle time, a stalled microphone, the echo canceller)
 WHISPER_SERVER = "/opt/whisper/bin/whisper-server"
 AEC_LIB = "/usr/lib/spa-0.2/aec/libspa-aec-webrtc.so"
@@ -2096,6 +2100,7 @@ class Talk:
             if mic is None else None)
         self.watch = None
         self.timeouts = 0           # utterances in a row that ran past their budget
+        self.unexplained = 0        # ...and of them, those with nothing in the sound to explain it
         self.detect = True          # whisper detects the language (off after it was unsure once: twice the time)
         self.interrupt = True       # speaking over the voice stops it (osyr audio voice interrupt off: not heard)
         self.light = False          # no canceller and not listening while it speaks: chosen on a slow computer
@@ -2159,7 +2164,7 @@ class Talk:
             return self.fail_start("call", "Talk: a call is using the microphone; it starts after the call")
         self.noted = set()
         self.empties = 0
-        self.timeouts = 0
+        self.timeouts = self.unexplained = 0
         self.detect = True
         self._clear_phase()
         self.heard_counts = {"noise": 0, "kept": 0, "unclear": 0}   # (each conversation counts its own)
@@ -2883,10 +2888,15 @@ class Talk:
                 self.echo_signs += 1
                 self._echo_decide()
             return
-        if self.watch is not None and hasattr(self.watch, "heard"):
+        try:  # (its loudest moment and clipped %: for the level, and to explain a transcription that runs long)
+            measure = miclevel.analyze(pcm)
+        except Exception as e:  # noqa: BLE001 (the level never stops the conversation)
+            measure = None
+            self.trace(step="mic-level", what="cannot", ok=False, why=type(e).__name__)
+        if self.watch is not None and hasattr(self.watch, "heard") and measure is not None:
             try:  # (too quiet several times in a row: the microphone's level goes up a step)
-                self.watch.heard(miclevel.analyze(pcm)["peak_db"])
-            except Exception as e:  # noqa: BLE001 (the level never stops the conversation)
+                self.watch.heard(measure["peak_db"])
+            except Exception as e:  # noqa: BLE001
                 self.trace(step="mic-level", what="cannot", ok=False, why=type(e).__name__)
         # the person knows they were heard: the bar at once, the chat if it takes a while
         self._phase("understanding")
@@ -2903,9 +2913,13 @@ class Talk:
             text, lang = self.transcribe(pcm)
         except SttTimeout as e:
             self.timeouts += 1
+            why = self._timeout_reason(measure, seconds)
+            self.unexplained += why is None
             self.trace(step="stt", ok=False, error=f"SttTimeout: {e}", ms=int((time.monotonic() - t0) * 1000),
-                       audio_s=round(seconds, 1), in_a_row=self.timeouts, busy=self.busy_turn)
-            self._after_timeout()
+                       audio_s=round(seconds, 1), in_a_row=self.timeouts, unexplained=self.unexplained,
+                       busy=self.busy_turn, **({"explained": why} if why else {}),
+                       **({"clipped_pct": measure["clipped_pct"]} if measure else {}))
+            self._after_timeout(why)
             return
         except Exception as e:  # noqa: BLE001 (any failure of the recogniser is told, never swallowed)
             self.trace(step="stt", ok=False, error=f"{type(e).__name__}: {e}"[:200],
@@ -2917,7 +2931,7 @@ class Talk:
                 timer.cancel()
             self._phase(None)
         took = time.monotonic() - t0
-        self.timeouts = 0
+        self.timeouts = self.unexplained = 0
         sure = getattr(self.stt, "last_logprob", None)
         sure = sure if isinstance(sure, (int, float)) and not isinstance(sure, bool) else None
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
@@ -2967,24 +2981,45 @@ class Talk:
         self.heard_counts["kept"] += 1
         self.deliver(text, lang)
 
-    def _after_timeout(self):
-        """whisper-server was stopped past an utterance's budget: start it again. The second time in a row, with
-        the faster model if there is one (and the person is told); without one the mode goes off, saying why,
-        instead of starting it again and again. A server that does not start turns the mode off, as at the start."""
+    @staticmethod
+    def _timeout_reason(measure, seconds):
+        """What in the sound explains a transcription past its budget, or None (then it is the computer): "clipped"
+        (a microphone too loud: whisper struggles with the distorted sound; osyr-bench on 10 Dec 2026, 10-27 %
+        clipped, 1.5-2.2 s took 14 s and the mode went off as too slow) or "long"."""
+        if measure and measure.get("clipped_pct", 0) > CLIPPED_SLOW_PCT:
+            return "clipped"
+        if seconds >= LONG_SLOW_S:
+            return "long"
+        return None
+
+    def _after_timeout(self, why=None):
+        """whisper-server was stopped past an utterance's budget: start it again. The computer is judged too slow
+        after UNEXPLAINED_OFF in a row with nothing in the sound to explain them, or TIMEOUTS_OFF in a row whatever
+        the sound (a microphone that clips and cannot be lowered must not keep it on for ever): then the faster
+        model if there is one (and the person is told); without one the mode goes off, saying why, instead of
+        starting it again and again. A server that does not start turns the mode off, as at the start.
+        why: _timeout_reason's for this one (clipped: the person is told the microphone is too loud)."""
         model = os.path.basename(getattr(self.stt, "model", "") or "")
         fast = fast_model()
-        switch = self.timeouts >= 2 and fast and getattr(self.stt, "model", None) not in (None, fast)
-        if self.timeouts >= 2 and not switch:
-            self.trace(step="stt", ok=False, line="too slow", model=model, in_a_row=self.timeouts)
+        slow = self.unexplained >= UNEXPLAINED_OFF or self.timeouts >= TIMEOUTS_OFF
+        switch = slow and fast and getattr(self.stt, "model", None) not in (None, fast)
+        if slow and not switch:
+            self.trace(step="stt", ok=False, line="too slow", model=model, in_a_row=self.timeouts,
+                       unexplained=self.unexplained,
+                       why="unexplained" if self.unexplained >= UNEXPLAINED_OFF else "in a row")
             self.show("[conversation mode off: understanding what you say takes too long on this computer right now "
                       "(the model may be busy); hold Super+Space while you speak, or /talk again later]")
             self.stop("slow")
             return
         if switch:
             self.stt.model = fast
-            self.trace(step="stt", switched="fast", model=os.path.basename(fast))
+            self.trace(step="stt", switched="fast", model=os.path.basename(fast), in_a_row=self.timeouts,
+                       unexplained=self.unexplained)
             self.show("[Talk: understanding was too slow; I switched to the faster listening model "
                       "(a few more mistakes). Say it again]")
+        elif why == "clipped":
+            self.show("[Talk: understanding that took too long: the microphone is too loud (its sound is clipped); "
+                      "say it again]")
         else:
             self.show("[Talk: understanding that took too long; say it again, in a shorter sentence]")
         restart = getattr(self.stt, "restart", None)

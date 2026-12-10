@@ -286,21 +286,25 @@ def osyr_idle_cases():
     marker = os.path.join(run_dir, "osyr", "locked")
     sysfs = os.path.join(TMP, "sys")
     # swaylock stand-in: SWAYLOCK=ok (locks, then unlocked: exit 0), hold (stays locked 3 s), fail (exit 1 at once),
-    # fail-image (fails only with a picture), killed (locks, then dies: exit 143)
+    # fail-image (fails only with a picture), killed (locks, then dies: exit 143), hang-image (with a picture it never
+    # locks nor ends: osyr-idle has to end it). While locked it is visible to the pgrep stand-in (TMP/swaylock-up).
     stand_ins = (("swayidle", f'echo "$@" > {args}'),
                  ("swaylock", f'''echo "$@" >> {TMP}/swaylock-args
 case "$SWAYLOCK" in
   fail) exit 1 ;;
   fail-image) case "$*" in *" -i "*) exit 1 ;; esac ;;
+  hang-image) case "$*" in *" -i "*) echo $$ > {TMP}/hung-pid; exec sleep 30 ;; esac ;;
 esac
 echo >&3
-case "$SWAYLOCK" in hold) sleep 3 ;; killed) exit 143 ;; esac
+touch {TMP}/swaylock-up
+case "$SWAYLOCK" in hold) sleep 3 ;; killed) rm -f {TMP}/swaylock-up; exit 143 ;; esac
+rm -f {TMP}/swaylock-up
 exit 0'''),
-                 ("pgrep", "exit 1"),
+                 ("pgrep", f'[ -e {TMP}/swaylock-up ] && {{ echo 1; exit 0; }}; exit 1'),
                  ("swaymsg", f'echo "$@" >> {TMP}/swaymsg-args'),
                  ("systemd-detect-virt", "exit 1"),
                  ("osyr", f'echo "$*" >> {TMP}/osyr-args; echo "${{BUSY-NONE}}"'),
-                 ("lockimage", 'echo picture > "$1"'),
+                 ("lockimage", '[ -n "$LOCKSLOW" ] && sleep "$LOCKSLOW"; echo picture > "$1"'),
                  ("trace", f'echo "$*" >> {traces}'),
                  ("suspend-sudo", f'echo "$*" >> {TMP}/suspended'))
     for name, body in stand_ins:
@@ -323,16 +327,18 @@ exit 0'''),
             if online:
                 open(os.path.join(d, "online"), "w").write(online + "\n")
 
+    def idle_env(**env):
+        return dict(os.environ, XDG_CONFIG_HOME=conf, XDG_RUNTIME_DIR=run_dir, OSYR_TRACE=os.path.join(BIN, "trace"),
+                    OSYR_LOCKIMAGE=os.path.join(BIN, "lockimage"), OSYR_TEST_SUDO=os.path.join(BIN, "suspend-sudo"),
+                    OSYR_SYSFS=sysfs, OSYR_NO_IDLE=os.path.join(TMP, "no-idle"), **env)
+
     def run(text, *words, **env):
         with open(os.path.join(conf, "osyr", "idle.conf"), "w") as f:
             f.write(text)
         for p in (args, f"{TMP}/swaylock-args", traces, f"{TMP}/suspended", f"{TMP}/swaymsg-args"):
             if os.path.exists(p):
                 os.unlink(p)
-        e = dict(os.environ, XDG_CONFIG_HOME=conf, XDG_RUNTIME_DIR=run_dir, OSYR_TRACE=os.path.join(BIN, "trace"),
-                 OSYR_LOCKIMAGE=os.path.join(BIN, "lockimage"), OSYR_TEST_SUDO=os.path.join(BIN, "suspend-sudo"),
-                 OSYR_SYSFS=sysfs, OSYR_NO_IDLE=os.path.join(TMP, "no-idle"), **env)
-        subprocess.run(["/bin/sh", IDLE, *words], env=e, capture_output=True, timeout=60)
+        subprocess.run(["/bin/sh", IDLE, *words], env=idle_env(**env), capture_output=True, timeout=60)
         try:
             return open(args).read().split()
         except OSError:
@@ -347,7 +353,7 @@ exit 0'''),
     a = " ".join(run("LOCK_MINUTES=20\n"))
     check("idle-default", "timeout 1200 osyr-idle lock" in a and "timeout 1500 osyr-idle screen-off" in a
           and "timeout 1800 osyr-idle suspend battery" in a and "timeout 1800 osyr-idle suspend plugged" in a
-          and "before-sleep osyr-idle sleep-lock" in a and "lock osyr-idle lock-fast" in a, a)
+          and "before-sleep" not in a and "lock osyr-idle lock-fast" in a, a)
     a = " ".join(run("LOCK_MINUTES=20\nSCREEN_OFF_MINUTES=30\nSUSPEND_BATTERY_MINUTES=15\nSUSPEND_PLUGGED_MINUTES=0\n"))
     check("idle-screen-off-and-suspend", "timeout 1800 osyr-idle screen-off" in a
           and "timeout 900 osyr-idle suspend battery" in a and "suspend plugged" not in a, a)
@@ -355,7 +361,7 @@ exit 0'''),
     check("idle-screen-off-before-lock-locks", "timeout 600 osyr-idle lock-off" in a
           and "osyr-idle screen-off" not in a, a)
     a = " ".join(run("LOCK_MINUTES=0\nSUSPEND_BATTERY_MINUTES=0\nSUSPEND_PLUGGED_MINUTES=0\n"))
-    check("idle-lock-off-no-screen-off", "timeout" not in a and "before-sleep osyr-idle sleep-lock" in a, a)
+    check("idle-lock-off-no-screen-off", "timeout" not in a and "lock osyr-idle lock-fast" in a, a)
     a = " ".join(run("LOCK_MINUTES=0\nSCREEN_OFF_MINUTES=7\nSUSPEND_BATTERY_MINUTES=0\nSUSPEND_PLUGGED_MINUTES=0\n"))
     check("idle-screen-off-without-lock", a.count("timeout") == 1 and "timeout 420 osyr-idle screen-off" in a, a)
 
@@ -395,6 +401,73 @@ exit 0'''),
     run("", "sleep-lock", SWAYLOCK="ok")
     got, tr = read(f"{TMP}/swaylock-args"), read(traces)
     check("sleep-lock-no-picture-no-wait", " -i " not in got and "by=sleep image=no" in tr, got + tr)
+    # one lock at a time (10 Dec 2026: one Super+Ctrl+L gave 7 locks in a second, 6 of them failing): calls made while
+    # one is drawing its picture do nothing (ALREADY_LOCKING), calls while the screen is locked do nothing
+    # (ALREADY_LOCKED); the locks that cannot wait (logind's, before sleeping) wait for the one being drawn and are done
+    # when it is on screen; once unlocked, a new one locks
+    run("", "lock-now", SWAYLOCK="ok")      # (clears the files)
+    time.sleep(0.5)
+    os.unlink(f"{TMP}/swaylock-args"); os.unlink(traces)
+    first = subprocess.Popen(["/bin/sh", IDLE, "lock-now"], env=idle_env(SWAYLOCK="hold", LOCKSLOW="1.5"),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.3)
+    t0 = time.monotonic()
+    others = [subprocess.Popen(["/bin/sh", IDLE, w], env=idle_env(SWAYLOCK="hold"), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL) for w in ("lock-now", "lock-now", "lock")]
+    for p in [first] + others:
+        p.wait(timeout=30)
+    got, tr = read(f"{TMP}/swaylock-args").splitlines(), read(traces)
+    check("lock-once-while-locking", len(got) == 1 and tr.count("ALREADY_LOCKING") == 3
+          and tr.count("idle lock ok OK") == 1 and "fail" not in tr and time.monotonic() - t0 < 2.5, str(got) + tr)
+    time.sleep(4)
+    os.unlink(f"{TMP}/swaylock-args"); os.unlink(traces)
+    first = subprocess.Popen(["/bin/sh", IDLE, "lock-now"], env=idle_env(SWAYLOCK="hold", LOCKSLOW="1.5"),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.3)
+    t0 = time.monotonic()
+    subprocess.run(["/bin/sh", IDLE, "lock-fast"], env=idle_env(SWAYLOCK="hold"), capture_output=True, timeout=30)
+    waited = time.monotonic() - t0
+    first.wait(timeout=30)
+    got, tr = read(f"{TMP}/swaylock-args").splitlines(), read(traces)
+    check("fast-lock-waits-for-the-one-drawn", len(got) == 1 and "ALREADY_LOCKED  by=logind" in tr
+          and "ALREADY_LOCKING" not in tr and 1.0 < waited < 4, f"{waited:.1f} {got} {tr}")
+    os.unlink(traces)
+    run("", "lock-now", SWAYLOCK="hold")
+    check("lock-once-while-locked", len(read(f"{TMP}/swaylock-args").splitlines()) == 0
+          and "ALREADY_LOCKED  by=key" in read(traces) and "ALREADY_LOCKING" not in read(traces), read(traces))
+    time.sleep(4)
+    run("", "lock-now", SWAYLOCK="ok")
+    check("lock-again-after-unlock", len(read(f"{TMP}/swaylock-args").splitlines()) == 1
+          and "idle lock ok OK" in read(traces), read(traces))
+    time.sleep(0.5)
+    # a swaylock that hangs without locking does not keep the lock file: ended (its own pid) after the wait, then
+    # a plain one locks (fast: 3 s per try)
+    ready_pic = os.path.join(run_dir, "osyr", "lock-ready.png")
+    open(ready_pic, "w").write("ready")
+    t0 = time.monotonic()
+    run("", "lock-fast", SWAYLOCK="hang-image")
+    took = time.monotonic() - t0
+    got, tr = read(f"{TMP}/swaylock-args").splitlines(), read(traces)
+    hung = read(f"{TMP}/hung-pid").strip()
+    time.sleep(0.3)
+    check("hung-swaylock-ended-then-plain", len(got) == 2 and " -i " in got[0] and " -i " not in got[1]
+          and "EXIT_timeout  by=logind image=yes retry=plain" in tr and "idle lock ok OK  by=logind image=no" in tr
+          and 2.5 < took < 6 and hung and not os.path.exists(f"/proc/{hung}"), f"{took:.1f} {got} {tr}")
+    os.unlink(ready_pic)
+    time.sleep(0.5)
+    # each desktop its own files (a person with two sways): ready-PID and lock-PID.flock from SWAYSOCK
+    run("", "lock-now", SWAYLOCK="ok", SWAYSOCK=os.path.join(run_dir, "sway-ipc.1000.777.sock"))
+    check("per-desktop-files", os.path.exists(os.path.join(run_dir, "osyr", "ready-777"))
+          and os.path.exists(os.path.join(run_dir, "osyr", "lock-777.flock")) and "idle lock ok OK" in read(traces),
+          read(traces))
+    time.sleep(0.5)
+    # a lock file that cannot be made does not stop the lock (fails closed)
+    flock_file = os.path.join(run_dir, "osyr", "lock.flock")
+    os.unlink(flock_file); os.mkdir(flock_file)
+    run("", "lock-now", SWAYLOCK="ok")
+    check("lock-without-lock-file", "idle lock ok OK" in read(traces), read(traces))
+    os.rmdir(flock_file)
+    time.sleep(0.5)
     # a screen-off time below the lock time: it locks, then the screen turns off
     run("", "lock-off", SWAYLOCK="ok")
     check("lock-off-locks-then-dark", "by=idle image=yes" in read(traces) and "output * power off" in read(f"{TMP}/swaymsg-args"))

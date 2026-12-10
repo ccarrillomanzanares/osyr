@@ -433,6 +433,26 @@ or when `pgrep` cannot tell. The lock before sleeping and logind's lock do not w
 last minute, or none), so they are on screen before the laptop sleeps. If swaylock fails with the picture it is
 started once more without it.
 
+**Locked before sleeping, not after waking** (10 Dec 2026, branch `sleeplock`; found on the owner's laptop with
+v0.52.0). The lock before sleeping was swayidle's `before-sleep`, which needs a delay inhibitor from logind; the image
+has no polkit, so logind refused it to the person ("Failed to send sleep inhibit signal: Permission denied"), the
+laptop slept at once and the lock ran when it woke: the desktop could be seen unlocked for a moment when the lid
+opened. Now the lock is the system's job: `osyr-sleep-lock.service` (root, pulled in by `sleep.target` through a
+drop-in, so updated computers get it too) runs before every sleep, whatever started it (the lid, the low battery's
+`sudo -n systemctl suspend`, the idle time). For each person's desktop (a sway of uid 1000 or more; the login
+screen has none) it asks that sway, as the person, to run `osyr-idle sleep-lock` (logind's lock if sway cannot be
+asked), all desktops at once, and holds the sleep until each reports its screen locked (its own `ready-PID`, a
+regular file, never a link followed, with a swaylock of that desktop running: two desktops of one person are
+confirmed one by one), 8 s at most in all. The unit's sandbox keeps `/run/user` and `/proc` visible (checked by a
+test that runs the hook as root in a transient unit with the same settings). If the lock does not come it sleeps anyway (a laptop at 3 % must not die awake) and the journal says
+"screen NOT locked". No polkit was added (a JavaScript engine and a daemon as root for one rule); swayidle no longer
+asks for the inhibitor. One lock at a time: `osyr-idle` holds `$XDG_RUNTIME_DIR/osyr/lock.flock` from the first step
+of a lock until its swaylock ends, so a key pressed again (one Super+Ctrl+L gave 7 attempts in a second, 6 failing
+with "Cannot lock an already locked session") does nothing and says so; the lock before sleeping and logind's wait
+up to 5 s for a lock being drawn and are done once it is on screen. A swaylock that hangs without locking is ended
+(its own pid) after its wait (3 s for those two, 10 s for the others) and a plain one is started, so it never keeps
+the lock file. A lock file that cannot be opened still locks (fails closed).
+
 From 10 Dec 2026 the picture is laid out as the login screen (the owner's request): the ccmai logo and "CCMAI", the
 login name (the same one the login screen shows, never anything else of the person's), a smaller ring in the middle
 where the login screen has its field, the version, when it was locked and the date, and the network's name at that

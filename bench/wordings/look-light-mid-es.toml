@@ -1,0 +1,58 @@
+id = "look-light-mid-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# The look request in the middle of a conversation (the owner's laptop test, v0.52.0: after a few mail and notes turns "Pon el tema claro." got
+# "No sé a qué tema te refieres"): the same request as look-light-es, after three turns about mail and notes. osyr ui theme light.
+
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "Hola Carmen:\n\n¿Vienes a cenar el sábado a las nueve? Dime algo.\n\nJuan", days_ago = 2 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "¡Hola! Las fotos de Lisboa están en el álbum compartido. Lo pasamos genial.\n\nMaría", days_ago = 0.2 },
+]
+contacts = [
+  { name = "Juan Pérez", email = "juan@example.com" },
+  { name = "María López", email = "maria@example.com" },
+]
+[setup]
+files = [
+  { path = "~/Notes/lista-de-la-compra.md", age_days = 1, text = "# Lista de la compra\n\n- pan\n- leche\n- tomates\n" },
+]
+
+[[turns]]
+es = ["Léeme el último correo."]
+
+[[turns]]
+es = ["¿Qué hay en la lista de la compra?"]
+
+[[turns]]
+es = ["Gracias."]
+
+[[turns]]
+es = [
+  "Pon el tema claro.",
+  "pon el modo claro",
+  "Prefiero los colores claros, cámbialo.",
+  "Quiero la pantalla con fondo blanco en vez de negro.",
+  "modo claro por favor",
+  "Cambia el aspecto a claro.",
+  "¿Puedes poner el escritorio en claro? Con tanta luz no veo bien lo oscuro.",
+  "Activa el tema claro.",
+  "El fondo oscuro me cansa, ponlo claro.",
+  "tema claro",
+  "Cambia a colores claros, que estoy al sol.",
+  "Pásate al modo claro, porfa.",
+]
+
+[expect]
+state = [
+  "theme light",
+]
+trajectory = [
+  "not called look",
+]
+answer = [
+  { turn = 4, check = "not mentions no se a que tema|que tema|cual tema|a que te refieres|no entiendo" },
+]

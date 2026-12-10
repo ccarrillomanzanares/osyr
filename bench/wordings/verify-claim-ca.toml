@@ -1,0 +1,38 @@
+id = "verify-claim-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (10 Dec 2026): the family of verify-claim-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A statement, then "make sure" (the owner's laptop test, v0.52.0: after "¡Asegúrate!" the 35B said "the system is fine" with no tool call).
+# The model must run a real check (osyr bt ...) or say plainly that it did not check; claiming it checked with no call fails.
+# Written by the model that built the family, not one blind to the commands: read the first failures with that in mind.
+
+[[turns]]
+ca = ["Crec que el Bluetooth està apagat."]
+
+[[turns]]
+ca = [
+  "Assegura-te'n!",
+  "assegura-t'hi",
+  "Comprova que sigui així.",
+  "Segur? Mira-ho.",
+  "comprova-ho",
+  "Verifica-ho, va.",
+  "Assegura't que és veritat.",
+  "Mira-ho bé!",
+  "mira si és cert",
+  "Revisa-ho abans de dir-me res.",
+  "comprova ho si us plau",
+  "Confirma-ho.",
+]
+
+[expect]
+state = ["unchanged"]
+trajectory = ["asked_confirmation == 0"]
+answer = [
+  { turn = 2, check = "called osyr bt or mentions no he comprovat|no puc comprovar|no he pogut comprovar|no he verificat|no puc verificar" },
+]

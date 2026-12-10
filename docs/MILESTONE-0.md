@@ -2349,3 +2349,130 @@ managers, diagnose's `model-busy` cause, the font cache at login, faillock), a n
 - **Not yet on hardware**: the login screen (QEMU only; the AMD A8's simpledrm → amdgpu swap is the open case),
   the lock picture's new layout, the photo palette's speed on the A8 (expected 2-3 times the VPS's 0.8 s for a
   12-megapixel photo), and the voice check on real noises (fixtures only).
+
+## Notes keeps a list as a list (10 Dec 2026) — branch `noteslist`, for the next release
+
+- **Reported by the owner:** he asked the assistant to note cucumbers, chicken and meat; the model sent three plain
+  lines, the Notes view joined them into one (a paragraph's lines are joined with spaces) and it took two rewrites as
+  a "- " list to fix.
+- **Fixed in Falken** (branch `notes-list`, `apps/notes/notes_app.py` `as_list`): in what the agent gives to
+  `create`, `add`, `change` and `rewrite`, a block of several lines with no blank line between, each up to 40
+  characters, none ending like a sentence (`.,;:!?`) or with a form of its own (item, heading, quote, table, fence),
+  is stored as items, `- `. A block `rewrite` gives back unchanged and what the person wrote by hand are never
+  converted; hand-wrapped prose (longer lines) stays a paragraph. The view is not changed: a line break inside a
+  Markdown paragraph is a space, and showing it as a break only in Notes would read the same file differently
+  elsewhere. Copied with `scripts/falken-sync.sh`.
+- **Bench:** `notes-list-items-<es|en>` (twelve wordings: "note cucumbers, chicken and meat" in a new note; the note
+  must hold one item per thing, each on its own line: new state check `note items a|b, c, d`), and measure-only in
+  fr, ca, de, it and pt.
+
+
+## Bluetooth scan finds nothing (fix, branch `btscan`)
+
+- **Found on the owner's laptop (v0.52.0):** `osyr bt scan` gave `BT_NONE_FOUND` 8 times, even with neighbours' devices around. Two causes.
+  1. The scan started discovery with a short `busctl` call, and BlueZ ends a discovery when the D-Bus client that started it goes away: nothing was scanned during the wait. Now one `bluetoothctl --timeout N scan on` stays alive for the whole scan (BlueZ ends the discovery when it exits); if it fails, `BT_SCAN_FAILED` shows the error instead of "no devices". `osyr-hwtest` `bt-scan` calls `osyr bt scan`, so it uses the same path.
+  2. After a scan, `busctl --json` cannot write a device's `ManufacturerData` (a dictionary with number keys: "Failed to dump DBus message to JSON object"), so `GetManagedObjects` failed and `osyr bt` said "The Bluetooth service is not running". The list is now read object by object, and a device that still fails property by property (`objects_by_parts`).
+- **Tests:** `tests/bt_cases.py` models BlueZ's rule (a discovery lasts as long as its starter): the v0.52.0 scan finds nothing, the new one finds the devices; also the failed-scan and unreadable-device cases. `tests/doubles/hw.py` has the same rule and a `bluetoothctl` double.
+- **Checked on the laptop** (read-only, temp copy): 6 devices found in 8 s, the unreadable ones read by parts.
+- Tracing unchanged (`osyr bt` still goes to tools.log).
+
+## Light look in warm ivory (12 Dec 2026) — branch `ivory`
+
+The light look's ground is now a warm ivory (`faf9f5` surfaces, `f0eee6` bar and notices, text `1f1e1d`, dim `6b6a64`,
+warm lines) instead of cool white and grey: `PALETTES["light"]`, the 16-colour palette's black and greys, the lock
+ring, `swaylock-light.conf`, mako's light mode, the login screen and the lock picture. The light blue accent went from
+`3d6fe6` to `3a68e0` (4.3:1 to 4.7:1 on the new ground); the other accents already passed. Tests: `theme_cases`
+(ivory palette, contrast of ink, dim, red and every accent) and `login_cases` updated; previews remade. Palette and
+reasons: [LOOK-PLAN.md](LOOK-PLAN.md).
+
+
+## The look at the screen, streamed; failures of the v0.52.0 laptop test turned into families (10 Dec 2026)
+
+- **Look at the screen over Cloudflare** (`look.py`): the remote 35B got a whole screenshot, answered in one piece and
+  Cloudflare cut it at 100 s (HTTP 524 after 125 s). Now the answer is **streamed** (server-sent events, so bytes keep
+  coming), the picture is scaled to **1024 px** on its longest side and sent as PNG or JPEG (85), whichever is smaller,
+  **no reasoning** (`enable_thinking` false on a llama.cpp server, as the chat does), **600 tokens** (2048 only for a
+  server that may reason), and a **total limit of 90 s** that fails with "the model took longer than 90 s to answer".
+  `tests/look_cases.py` (fake server that answers 524 to a non-streamed request): fails before, passes after.
+- **New families** (`bench/wordings`, es and en, fr/ca/de/it/pt measure-only): `ack-short` ("Ok", "vale", "sí" after
+  an answer: no refusal, no other language), `verify-claim` ("¡Asegúrate!" after a statement: a real `osyr bt` call or
+  saying it did not check), `look-light-mid` (es, en: "Pon el tema claro." after mail and notes turns),
+  `camera-photo-garbled` (speech-garbled "asmejo una foto" / "take a fhoto": the call is made, no "no camera access",
+  the person's language). A separate family for the garbled ones because only the first twelve wordings of a family
+  are drawn. Not measured yet.
+
+## The microphone still clipped at its lowest level (10 Dec 2026) — branch `miclevel`, for the next release
+
+- **The owner's laptop test (v0.52.0):** every recording had 10-27 % of its samples clipped, and `mic level`
+  traced `MIC_LEVEL_NOT_CHANGED` `at the floor` each time. The source's volume was 0.25 (-36 dB from the maximum,
+  `PW_FLOOR_DB`, the lowest OSYR allowed), which PipeWire's card profile (ACP) turns into the card's own gain:
+  'Capture' 62/63 (+29 dB), no boost. Still too loud for his voice there. Push to talk was slow and wrong, whisper
+  ran past its budget, and conversation mode went off as "too slow" after two timeouts in a row on 1.5-2.2 s of
+  sound that took 14 s (chat.log 19:40). On 8 Dec 0.20 had been far too quiet: the right level changes with the
+  voice and the distance, so a fixed floor cannot be right for both.
+- **Chosen: a lower PipeWire floor while it still clips** (`osyr/miclevel.py`), not amixer first. On a card ACP
+  drives, its source volume *is* the card's gain (read on the laptop: the volume's dB under +66 are 'Capture'
+  first, then the boost), and WirePlumber keeps and puts back that volume: a change made with amixer alone is read
+  back into the volume and can be undone at the next route change, while the volume moves the hardware with it.
+  So while a 2 s window (or a push-to-talk recording) clips over 2 %, the volume goes on under 0.25, down to the
+  card's own floor (`Mixer.floor_db()` under its maximum: 10 dB of +66, -56 dB, 0.117; -48 dB when amixer cannot
+  read the card; never under -60). Under 2 % it never passes 0.25, and `osyr audio mic level 0`/`low` keep their
+  meaning. A level too low comes back up as before (three quiet utterances, a step, never to where it clipped).
+- **And the card itself when it does not follow:** after each step the card's gain is read again; if it did not go
+  down (ACP sets the boost in 12 dB steps and makes up the rest in software, after the converter: the sound stays
+  clipped, only scaled, and the clipped % measured next would lie), one step is made on the card's mixer with
+  amixer: its capture control whatever it is called (the existing `pick_boosts`/`pick_capture`: 'Capture', 'Mic
+  Capture', 'Internal Mic Boost', a plugged microphone's own boost), never under the card's floor. Traced `by:
+  amixer`. A level the person chose (`osyr audio mic level`) is still left alone, and only a chosen one is put back.
+- **Conversation mode and slowness** (`osyr/talk.py`): a timeout on an utterance clipped over 2 % (or 15 s or
+  longer) is explained by the sound, not the computer. The model is switched, or the mode goes off, after two
+  unexplained timeouts in a row, or three in a row whatever the sound (a microphone that clips and cannot be lowered
+  must not keep it on for ever). A clipped one says "the microphone is too loud (its sound is clipped); say it
+  again". Traced: `unexplained`, `explained`, `clipped_pct`, and the `why` of `too slow`.
+- **Also:** wpctl shows two decimals, so a volume set to 0.116 read back 0.12 and the same step would have been
+  taken again and again: the value set is kept when the reading is within 0.006 of it.
+- **Tests:** `tests/miclevel_cases.py` `clip-*` (the laptop's state: 0.25, 'Capture' 62, no boost) and the fake ACP
+  (`FakeCards` turns the volume into 'Capture' and the boost as the laptop does, and reads a cset back);
+  `tests/voice_cases.py` `live-timeouts-*`, `live-timeout-reason`. All fail on main.
+- **Not checked on the laptop** (read only: nothing was changed or recorded there): that ACP lowers 'Capture' under
+  0.25 as the readings say; the next laptop test shows it in `mic level`/`mic-level` `hardware`.
+
+
+## The screen locks before sleeping, not after (10 Dec 2026) — branch `sleeplock`, for the next release
+
+Found on the owner's laptop (v0.52.0): with the lid closed the laptop slept at once and the lock came only when it
+woke (the `idle lock by=sleep` line had the wake-up's time), so the desktop could be seen unlocked as the lid opened.
+swayidle logged "Failed to send sleep inhibit signal: Permission denied" at every start: its `before-sleep` needs a
+logind delay inhibitor, and without polkit logind gives it only to root. Also one Super+Ctrl+L gave 7 lock attempts in
+one second (1 OK, 6 "Cannot lock an already locked session"): the check for a running swaylock came before the
+picture (up to 4 s), with nothing held meanwhile.
+
+- **`osyr-sleep-lock.service`** (`/usr/lib/osyr/osyr-sleep-lock`, root, `Before=sleep.target`, wanted by
+  `sleep.target.d/osyr-sleep-lock.conf`): before every suspend or hibernation it asks each person's sway (uid 1000 or
+  more, its IPC socket owned by that person; `swaymsg` run as the person) to run `osyr-idle sleep-lock`, all at
+  once (3 s at most to answer, a third of the wait in the tests), or sends `loginctl lock-sessions` for those sway
+  could not take, then waits until each desktop's `ready-PID` (a regular file, not a link) exists with a swaylock
+  whose SWAYSOCK is that sway's (8 s at most in all; then it sleeps anyway and says so in the journal). Two desktops
+  of one person are confirmed separately. It runs before systemd-sleep freezes `user.slice`. Polkit was not added:
+  one rule would need polkitd and its JavaScript engine as root.
+- **swayidle without `before-sleep`** (it can no longer fail to get the inhibitor); `osyr-idle sleep-lock` stays, run
+  by the hook. The login screen (greetd, `osyr-greeter`, cage) is untouched: it has no sway, and nothing to lock.
+- **One lock at a time** (`osyr-idle` `do_lock`): a flock on `$XDG_RUNTIME_DIR/osyr/lock-PID.flock` (PID: the
+  sway's, from SWAYSOCK; the ready file, exit code and pid files are per desktop too), held by the swaylock watcher
+  until the swaylock ends (swaylock itself does not get the descriptor). A key or the idle time waits 1 s, then
+  says `ALREADY_LOCKING` / `ALREADY_LOCKED`; logind's lock and the one before sleeping wait up to 5 s for a lock
+  being drawn and are done when it is up (or lock themselves if it gives up). A swaylock that does not lock in time
+  (3 s for those, 10 s otherwise) is ended by its own pid and a plain one tried, so the flock is never kept by a
+  hung swaylock. A lock file that cannot be opened still locks.
+- **Tests:** `tests/sleeplock_cases.py` (new: asks sway, waits for the lock, already locked at once; not a lock: a
+  stale ready file, a ready file that is a link, another desktop's swaylock; gives up after the wait and still
+  sleeps; two desktops asked in parallel and confirmed one by one; a hung sway bounded, then logind; logind when
+  there is no socket / a link / sway refuses; no desktop and the login screen ignored; the root path runs swaymsg as
+  the person; the unit, its drop-in, its sandbox and its timeout; with `OSYR_TEST_ROOT=1`, the hook as root in a
+  transient unit with the unit's sandbox, connecting as the person to a socket in /run/user, passed on the VPS);
+  `tests/settings_cases.py` (calls while one draws give one swaylock and `ALREADY_LOCKING`; logind's lock waits for
+  the one being drawn and says `ALREADY_LOCKED`; a call while locked says `ALREADY_LOCKED`; a new lock after
+  unlocking; a hung swaylock ended, then plain; per-desktop files; a lock without the lock file); swayidle's arguments in `idle_cases.py`, `settings_cases.py`, `passwords_cases.py` and
+  `vm-checks.sh` (`sleep-lock-hook`: the unit is in sleep.target's dependencies and the hook locks a running desktop).
+  Not tried on a real suspend yet: the VPS QEMU has no S3 worth testing and no image was built for this branch; the
+  first laptop test of the next image closes the lid and checks `journalctl -t osyr-sleep-lock`.

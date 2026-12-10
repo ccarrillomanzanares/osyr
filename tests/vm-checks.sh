@@ -965,7 +965,7 @@ sys.stdout.write(out.decode(errors="replace"))
 PYEOF
 }
 pwtty osyr ui lock off >/dev/null; sleep 2
-! echo "$(idleargs)" | grep -q 'osyr-idle lock' && echo "$(idleargs)" | grep -q before-sleep && grep -q '^LOCK_MINUTES=0$' ~/.config/osyr/idle.conf \
+! echo "$(idleargs)" | grep -q 'osyr-idle lock' && echo "$(idleargs)" | grep -q 'lock osyr-idle lock-fast' && grep -q '^LOCK_MINUTES=0$' ~/.config/osyr/idle.conf \
     && pass ui-lock-off || fail ui-lock-off "$(idleargs)"
 [ "$(osyr ui lock 999 --json | jcode)" = USAGE ] && pass ui-lock-bad || fail ui-lock-bad "?"
 osyr ui lock 20 >/dev/null; sleep 2
@@ -977,6 +977,18 @@ pre=$(pgrep -x swaylock >/dev/null && echo yes || echo no); pkill -x swaylock; s
 osyr-idle lock; sleep 1
 if pgrep -x swaylock >/dev/null; then fail idle-paused "swaylock started (one before: $pre)"; pkill -x swaylock; else pass idle-paused; fi
 S rm -f /run/osyr/no-idle
+# The lock before sleeping is the system's (10 Dec 2026: swayidle's before-sleep was refused an inhibitor and locked
+# only after waking): part of sleep.target, and run by hand it locks this desktop and says so before returning
+pkill -x swaylock; sleep 1
+systemctl list-dependencies --plain sleep.target 2>/dev/null | grep -q osyr-sleep-lock.service \
+    && ! echo "$(idleargs)" | grep -q before-sleep && pass sleep-lock-unit || fail sleep-lock-unit "$(systemctl list-dependencies --plain sleep.target 2>&1 | tr '\n' ' ')"
+out=$(S /usr/lib/osyr/osyr-sleep-lock 2>&1)
+if echo "$out" | grep -q "screen locked uid=$(id -u) sway=[0-9]* by=sway" && pgrep -x swaylock >/dev/null; then pass sleep-lock-hook
+else fail sleep-lock-hook "$out"; fi
+# a second lock while locked does nothing (one Super+Ctrl+L gave 7 attempts on the laptop)
+osyr-idle lock-now; n=$(pgrep -x swaylock | wc -l)
+[ "$n" = 1 ] && pass lock-once || fail lock-once "$n swaylock"
+pkill -x swaylock; sleep 1
 
 # --- [settings] The lock screen says what to do; the settings the assistant changes (9 Dec 2026) -------------
 jval() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1])["data"]; print(d'"$1"')'; }

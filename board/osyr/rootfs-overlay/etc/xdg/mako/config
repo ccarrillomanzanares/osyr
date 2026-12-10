@@ -16,9 +16,9 @@ anchor=top-right
 
 # The light look
 [mode=theme-light]
-background-color=#fffffff5
-text-color=#1b2029
-border-color=#d5dae2
+background-color=#f0eee6f5
+text-color=#1f1e1d
+border-color=#d9d6ca
 
 # The classic look: as it was until December 2026 (WarGames green)
 [mode=theme-classic]
@@ -54,7 +54,7 @@ border-color=#ff3333
 text-color=#ff3333
 default-timeout=0
 
-# The same three in the light look: a deeper red, readable on white
+# The same three in the light look: a deeper red, readable on warm ivory
 [mode=theme-light urgency=critical]
 border-color=#c0392b
 text-color=#c0392b

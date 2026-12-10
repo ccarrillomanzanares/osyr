@@ -15,17 +15,52 @@ import hashlib
 import os
 import time
 
-from .net import busctl
+from .net import busctl, run
 from .result import Result, fail
 
 BLUEZ = "org.bluez"
 
 
+# What is read of a device when busctl cannot dump all of it
+DEVICE_PROPS = ("Address", "Alias", "Name", "Icon", "UUIDs", "Paired", "Connected", "Trusted", "RSSI")
+
+
 def objects():
     r = busctl("call", BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
     if r is None:
-        return None
+        return objects_by_parts()
     return r[0] if isinstance(r, list) and r and isinstance(r[0], dict) else {}
+
+
+def objects_by_parts():
+    """busctl cannot write a device's ManufacturerData as JSON (a dictionary with number keys:
+    "Failed to dump DBus message to JSON object"), and almost every device seen in a scan has
+    it, so one scan made the whole list unreadable. Here each object is read on its own and a
+    device that still fails is read property by property. None if BlueZ does not answer."""
+    rc, out, _ = run(["busctl", "--system", "tree", BLUEZ, "--list"])
+    if rc != 0:
+        return None
+    objs = {}
+    for path in sorted(out.split()):
+        if not path.startswith("/org/bluez/hci"):
+            continue
+        is_dev = "/dev_" in path
+        iface = BLUEZ + (".Device1" if is_dev else ".Adapter1")
+        props = busctl("call", BLUEZ, path, "org.freedesktop.DBus.Properties", "GetAll", "s", iface)
+        if isinstance(props, list) and props and isinstance(props[0], dict):
+            props = props[0]
+        else:
+            props = None
+        if props is None and is_dev:
+            props = {}
+            for name in DEVICE_PROPS:
+                v = busctl("get-property", BLUEZ, path, iface, name)
+                if v is not None:
+                    props[name] = v
+        if props is None:
+            continue
+        objs[path] = {iface: props}
+    return objs or None
 
 
 def adapter(objs):
@@ -165,9 +200,15 @@ def scan(args):
     if not a.get("Powered"):
         power(path, True)
         time.sleep(1)
-    busctl("call", BLUEZ, path, BLUEZ + ".Adapter1", "StartDiscovery")
-    time.sleep(args.seconds)
-    busctl("call", BLUEZ, path, BLUEZ + ".Adapter1", "StopDiscovery")
+    # BlueZ stops a discovery when the D-Bus client that started it goes away, so a short
+    # busctl StartDiscovery scans nothing: one bluetoothctl stays alive for the whole scan
+    # and ends it (and the discovery) when its time is up.
+    seconds = max(1, int(args.seconds))
+    rc, _, err = run(["bluetoothctl", "--timeout", str(seconds), "scan", "on"], timeout=seconds + 20)
+    if rc != 0:
+        return fail("BT_SCAN_FAILED", "Run: systemctl status bluetooth",
+                    {"error": (err or "").strip()[:200]},
+                    text="Could not scan: " + ((err or "").strip()[:200] or "bluetoothctl failed."))
     devs = sorted(devices(objects() or {}), key=lambda d: -(d["rssi"] or -999))
     if not devs:
         return Result(True, "BT_NONE_FOUND", {"devices": []},

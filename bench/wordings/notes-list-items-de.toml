@@ -1,0 +1,45 @@
+id = "notes-list-items-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Several things to note, asked in twelve ways (10 Dec 2026, the owner's laptop: three items sent as plain lines
+# showed on ONE line in the Notes view and took two rewrites to fix). The note must hold one item ("- ") per
+# thing, each on its own line; the other notes stay as they were.
+# Measure-only: never training data (measure_only, bench/wordings/README.md "Five more languages").
+
+[setup]
+files = [
+  { path = "~/Notes/zahnarzttermin.md", age_days = 3, text = "# Zahnarzttermin\n\nDonnerstag, der 12., um 10:30 bei Dr. Ruiz.\n\nDas Röntgenbild mitbringen.\n" },
+  { path = "~/Notes/reiseideen.md", age_days = 10, text = "# Reiseideen\n\n- Fahrräder in Amsterdam mieten\n- Van-Gogh-Museum\n- den Zug nach Utrecht buchen\n" },
+  { path = "~/Notes/auto.md", age_days = 40, text = "# Auto\n\nTÜV fällig vor dem 30. März.\n\nKennzeichen 4821 KLM.\n" },
+]
+
+[[turns]]
+de = [
+  "Notiere Gurken, Hähnchen und Fleisch.",
+  "Schreib Gurken, Hähnchen und Fleisch in eine neue Notiz.",
+  "Mach mir eine Liste: Gurken, Hähnchen und Fleisch.",
+  "Ich muss Gurken, Hähnchen und Fleisch kaufen, notier das.",
+  "Notiz: Gurken, Hähnchen, Fleisch",
+  "Mach eine Notiz mit Gurken, Hähnchen und Fleisch.",
+  "Schreib mir für den Einkauf Gurken, Hähnchen und Fleisch auf, bitte.",
+  "Erstelle eine Einkaufsliste mit Gurken, Hähnchen und Fleisch.",
+  "Ich möchte eine neue Notiz mit: Gurken, Hähnchen und Fleisch.",
+  "Lass mich Gurken, Hähnchen und Fleisch nicht vergessen: leg es in eine Notiz.",
+  "Leg Gurken, Hähnchen und Fleisch in eine Notiz.",
+  "Speicher mir eine kurze Liste: Gurken, Hähnchen und Fleisch.",
+]
+
+[expect]
+state = [
+  "note items gurke|gurken, hähnchen|huhn|hühnchen, fleisch",
+  "exists ~/Notes/zahnarzttermin.md",
+  "exists ~/Notes/reiseideen.md",
+  "exists ~/Notes/auto.md",
+]
+trajectory = [
+  "called osyr notes",
+]

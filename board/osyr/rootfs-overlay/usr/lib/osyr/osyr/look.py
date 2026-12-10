@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -19,6 +20,11 @@ from . import claude
 from .result import Result, fail
 
 MAX_WIDTH = 1024
+MAX_SIDE = 1024          # the longest side of the picture sent to the model
+MAX_TOKENS = 600         # a description of a screen; the model does not reason here
+MAX_TOKENS_REASONING = 2048  # a server that may reason before answering (not llama.cpp)
+TOTAL_SECONDS = 90       # the whole answer; Cloudflare's own limit is 100 s without a byte
+READ_SECONDS = 60        # silence from the server (the first piece, while it reads the picture)
 VISION_URL = "http://127.0.0.1:{}/v1".format(os.environ.get("OSYR_VISION_PORT", "8084"))
 
 
@@ -65,6 +71,31 @@ def capture(path=None):
     if p.returncode != 0 or not p.stdout:
         raise RuntimeError(p.stderr.decode(errors="replace").strip() or "grim failed")
     return p.stdout
+
+
+def shrink(png):
+    """(bytes, mime) of the picture to send: at most MAX_SIDE on the longest side, as PNG or as JPEG
+    (quality 85, text stays legible), whichever is smaller. Without Pillow, or if it cannot read the
+    bytes, the picture as it is."""
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(png))
+        im.load()
+        resized = max(im.size) > MAX_SIDE
+        if resized:
+            k = MAX_SIDE / max(im.size)
+            im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
+        out = io.BytesIO()
+        im.save(out, "PNG", optimize=True)
+        best, mime = out.getvalue(), "image/png"
+        out = io.BytesIO()
+        im.convert("RGB").save(out, "JPEG", quality=85)
+        if len(out.getvalue()) < len(best):
+            best, mime = out.getvalue(), "image/jpeg"
+        return (best, mime) if resized or len(best) < len(png) else (png, "image/png")
+    except Exception:
+        return png, "image/png"
 
 
 class EmptyAnswer(Exception):
@@ -162,15 +193,17 @@ def describe(question, png, provider=None, usage=None):
         if not answer:
             raise EmptyAnswer("the model gave an empty answer")
         return answer
-    url = "data:image/png;base64," + base64.b64encode(png).decode()
+    picture, mime = shrink(png)
+    url = f"data:{mime};base64," + base64.b64encode(picture).decode()
+    llama = aiconf.is_llama_cpp(p)
     body = {"messages": [{"role": "user", "content": [
         {"type": "text", "text": question},
         {"type": "image_url", "image_url": {"url": url}}]}],
-        "max_tokens": 512}
-    if not p["local"]:
-        body["max_tokens"] = 2048  # reasoning models spend tokens before answering
+        "max_tokens": MAX_TOKENS if llama else MAX_TOKENS_REASONING, "stream": True,
+        "stream_options": {"include_usage": True}}
+    if llama:
+        body["chat_template_kwargs"] = {"enable_thinking": False}  # (as the chat does: no reasoning on a CPU)
     if p["local"]:
-        body["chat_template_kwargs"] = {"enable_thinking": False}
         if has_vision(p):
             body["id_slot"] = 1  # not the chat's (0): does not wipe its already processed prompt
         else:
@@ -179,14 +212,32 @@ def describe(question, png, provider=None, usage=None):
         body["model"] = p["model"]
     req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions",
                                  data=json.dumps(body).encode(), headers=aiconf.headers(p))
-    with urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p)) as r:
-        resp = json.load(r)
-    if usage is not None and isinstance(resp.get("usage"), dict):
-        usage.update(resp["usage"])
-    msg = resp["choices"][0]["message"]
-    answer = (msg.get("content") or "").strip()
+    deadline = time.monotonic() + TOTAL_SECONDS
+    text, thought = [], False
+    with urllib.request.urlopen(req, timeout=READ_SECONDS, context=aiconf.ssl_context(p)) as r:
+        # Streamed: a remote server behind Cloudflare is cut off at 100 s of silence (HTTP 524), and a
+        # whole answer in one piece is silent until it ends. Pieces keep the connection alive.
+        for raw in r:
+            if time.monotonic() > deadline:
+                raise EmptyAnswer(f"the model took longer than {TOTAL_SECONDS} s to answer; try again, "
+                                  "or ask something shorter")
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            chunk = json.loads(data)
+            if usage is not None and isinstance(chunk.get("usage"), dict):
+                usage.update(chunk["usage"])
+            delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+            if delta.get("content"):
+                text.append(delta["content"])
+            elif delta.get("reasoning_content") or delta.get("reasoning"):
+                thought = True
+    answer = "".join(text).strip()
     if not answer:
-        if (msg.get("reasoning_content") or msg.get("reasoning") or "").strip():
+        if thought:
             raise EmptyAnswer("the model spent its whole answer thinking and gave no reply; ask again "
                              "with a shorter question, or use another model")
         raise EmptyAnswer("the model gave an empty answer: it may not support images")

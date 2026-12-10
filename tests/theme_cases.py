@@ -92,6 +92,13 @@ def colours():
         for k, base in enumerate(("dark", "light")):
             h, _, sat = colorsys.rgb_to_hls(*(int(pair[k][i:i + 2], 16) / 255 for i in (0, 2, 4)))
             check(f"accent-{name}-{base}-not-red", not (sat > 0.3 and (h * 360 < 18 or h * 360 > 345)), (pair[k], h * 360))
+    pl = theme.PALETTES["light"]
+    check("ivory-palette", (pl["panel"], pl["bar"], pl["ink"]) == ("faf9f5", "f0eee6", "1f1e1d"), pl)
+    check("ivory-dim-4.5-on-panel-and-bar", min(theme.contrast(pl["dim"], pl[k]) for k in ("panel", "bar", "ground")) >= 4.5)
+    check("ivory-ink-7-on-every-surface", min(theme.contrast(pl["ink"], pl[k]) for k in ("panel", "bar", "ground", "soft", "select")) >= 7)
+    check("ivory-urgent-4.5", min(theme.contrast(pl["urgent"], pl[k]) for k in ("panel", "bar")) >= 4.5)
+    check("ivory-line-visible", theme.contrast(pl["line"], pl["panel"]) > 1.2)
+    check("ivory-warm", all(int(pl[k][0:2], 16) >= int(pl[k][2:4], 16) >= int(pl[k][4:6], 16) for k in ("ground", "panel", "bar", "ink", "dim", "line")))
     check("light-dim-blends-to-white", theme.foot_palette("light", "blue")["dim-blend-towards"] == "white")
 
 
@@ -192,7 +199,7 @@ def commands():
     res = theme.theme_cmd(types.SimpleNamespace(value="light"))
     check("theme-light", res.ok and theme.load()["theme"] == "light" and res.data["applied"], res.as_dict())
     text = open(theme.sway_conf_path()).read()
-    check("theme-light-sway-file", "output * bg #e9ecf1 solid_color" in text and "position top" in text, text[:200])
+    check("theme-light-sway-file", "output * bg #f0eee6 solid_color" in text and "position top" in text, text[:200])
     check("theme-light-reload", ("reload",) in sway.calls and ("gaps", "inner", "all", "set", "8") in sway.calls,
           sway.calls)
     check("theme-light-mako", ["makoctl", "mode", "-r", "theme-light", "-r", "theme-classic", "-a", "theme-light"] in made,
@@ -200,7 +207,7 @@ def commands():
     check("theme-light-terminals", ["recolour", "light", "blue"] in made)
     check("theme-trace", res.trace == "theme=light accent=blue applied=true", res.trace)
     ov = theme.foot_overrides()
-    check("foot-light-overrides", "colors-dark.background=ffffff" in ov and "colors-dark.dim-blend-towards=white" in ov, ov)
+    check("foot-light-overrides", "colors-dark.background=faf9f5" in ov and "colors-dark.dim-blend-towards=white" in ov, ov)
     check("osyr-term-gets-look", a11y.foot_overrides()[:len(ov)] == ov)
     res = theme.accent_cmd(types.SimpleNamespace(value="Orange"))
     check("accent-orange", res.ok and theme.load()["accent"] == "orange" and "a85a1a" in open(theme.sway_conf_path()).read())
@@ -406,7 +413,7 @@ def bench():
     except verify.BadAssertion:
         pass
     import families
-    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("look-")}
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("look-") and not f["id"].startswith("look-light-mid-")}
     check("bench-families", len(fams) == 21 and all(len(f["turns"][-1][f["langs"][0]]) == 12 for f in fams.values()),
           sorted(fams))
     check("bench-measure-only", all(f["measure_only"] == (f["langs"][0] not in ("es", "en")) for f in fams.values()))
@@ -459,7 +466,7 @@ def lock_picture():
     ink = tuple(int(theme.PALETTES["dark"]["ink"][i:i + 2], 16) for i in (0, 2, 4))
     check("lock-picture-dark", img.getpixel((2, 2)) == (0x0c, 0x0f, 0x14) and ink in {img.getpixel((x, y)) for x in range(0, 640, 2) for y in range(0, 360, 2)},
           img.getpixel((2, 2)))
-    for look, bg in (("light", (0xff, 0xff, 0xff)), ("classic", (0, 0, 0))):
+    for look, bg in (("light", (0xfa, 0xf9, 0xf5)), ("classic", (0, 0, 0))):
         theme.save({"theme": look, "accent": "blue"})
         path = os.path.join(HOME, f"lock-{look}.png")
         lockscreen.render(path, lang="es", size=(640, 360, 1.0))

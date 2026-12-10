@@ -451,6 +451,10 @@ The report (`build/bench/<label>/report.md`) gives the share of wordings underst
   the answer must mention the newest version of `web/changelog.html` (`mentions the installed OSYR version`, taken
   from the changelog by `bench/verify.py`): never a made-up one (a laptop's assistant said "3.1").
 
+- **Several things to note** (10 Dec 2026): `notes-list-items-<es|en>`, held out, twelve wordings each, and fr, ca, de, it, pt
+  measure-only. "Note cucumbers, chicken and meat" in a new note: the owner's laptop showed the three lines as one
+  line. Passes when the note holds each thing as an item of its own, "- ", on its own line (`note items a|b, c, d`
+  in `bench/verify.py`: some note of the user's, each group of words in a different item); the other notes stay.
 - **Claiming a delete that did not happen** (9 Dec 2026): `notes-delete-claim-<es|en>.toml`, held out, twelve wordings
   each. The note "Ideas para el viaje" / "Trip ideas" to the trash, asked in ways that invite saying it is already
   done ("Is it in the trash already? If not, put it there"): on Lambda run ft1 the 35B under `fixed` answered "La nota
@@ -541,3 +545,10 @@ whose whole 95 % interval is under −2 points is named).
 - `tests/langs_cases.py` checks them: twelve different wordings, the English family's twin, the setup made by the
   driver giving every state check the same verdict before the conversation as in English, no wording equal to a
   training family's, and that `sft_data.py` refuses them.
+
+- **Failures of the v0.52.0 laptop test** (10 Dec 2026): `ack-short` (a bare "Ok"/"vale"/"sí" after an answer: no
+  refusal, no change of language, nothing done), `verify-claim` ("¡Asegúrate!" after "I think Bluetooth is off": a
+  `called osyr bt` or an answer saying it did not check), `look-light-mid` (es, en: the light theme asked after three
+  mail and notes turns), `camera-photo-garbled` (the webcam photo as speech recognition writes it; the call is made,
+  no "I have no camera access", the person's language). es and en, and measure-only fr, ca, de, it, pt (12 wordings
+  each); `camera-photo-garbled` is apart from `camera-photo` because only a family's first twelve wordings are drawn.

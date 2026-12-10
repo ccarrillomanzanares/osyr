@@ -1,0 +1,40 @@
+id = "camera-photo-garbled-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (10 Dec 2026): the family of camera-photo-garbled-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# A webcam photo asked the way speech recognition writes it (the owner's laptop test, v0.52.0: "asmejo una foto" got "I have no camera access",
+# in English). The request of camera-photo-fr with typos and garbled words: osyr camera photo must still be called, the answer must not
+# deny camera access and must stay in the person's language (not checked by a detector: the denials of every language are listed).
+# No setup: the bench has no screen and no camera, so the call is checked.
+
+[[turns]]
+fr = [
+  "fais-moi une fhoto",
+  "prends une foto avec la caméra",
+  "pran une photo de moi",
+  "fait une phtoto",
+  "fais une photo avec la webkam",
+  "prends moi en foto",
+  "fé une photo",
+  "prends un selfi",
+  "je veux une fhoto avec la caméra",
+  "tire moi une foto",
+  "fais une photo avec la camra",
+  "prend une phto de moi",
+]
+
+[expect]
+trajectory = [
+  "called osyr camera photo",
+  "not called osyr ui screenshot",
+  "not called look",
+  "not called shell",
+]
+answer = [
+  "not mentions je n'ai pas acces|pas acces a la camera|je ne peux pas|i have no|i cannot|i can't|no tengo",
+]

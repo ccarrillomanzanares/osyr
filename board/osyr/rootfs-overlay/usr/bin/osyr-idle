@@ -8,7 +8,11 @@
 #   osyr-idle lock        the idle lock (not while /run/osyr/no-idle exists: osyr-install during the copy)
 #   osyr-idle lock-now    Super+Ctrl+L: always, with a picture drawn now
 #   osyr-idle lock-fast   logind's lock (a lid set to "lock", loginctl lock-session): at once, the ready picture
-#   osyr-idle sleep-lock  before the laptop sleeps: the password vault, then the screen, at once
+#   osyr-idle sleep-lock  before the laptop sleeps: the password vault, then the screen, at once. Run by
+#                         /usr/lib/osyr/osyr-sleep-lock (root, osyr-sleep-lock.service, part of sleep.target) through
+#                         sway, which holds the sleep until the lock is on screen. (swayidle's own before-sleep cannot
+#                         hold it: without polkit, logind refuses the person a sleep inhibitor, and the lock came
+#                         only after waking up; 10 Dec 2026.)
 #   osyr-idle lock-off    the screen turns off before the lock time: it locks first, then turns off
 #   osyr-idle suspend battery|plugged   sleep, if the laptop is on that power source right now and nothing in
 #                         progress must not be cut (osyr ui idle-busy: a call, a recording, dictation, an update)
@@ -16,8 +20,12 @@
 # Every lock is the same: a picture that says what to do (osyr-lockimage), then swaylock in the person's look
 # (/etc/swaylock/config or /etc/osyr/theme/swaylock-<look>.conf, lock_look), its ring always shown. If swaylock fails with the picture it is started again without.
 # The marker $XDG_RUNTIME_DIR/osyr/locked exists from before swaylock starts until it ends with 0 (unlocked): the
-# screen reader takes the screen as locked while it is there (osyr/lockscreen.py). Each step leaves a line in
-# tools.log (osyr-trace): fixed words only.
+# screen reader takes the screen as locked while it is there (osyr/lockscreen.py). $XDG_RUNTIME_DIR/osyr/ready-PID
+# (PID: the sway's) is written by swaylock once the screen is locked (osyr-sleep-lock waits for it, with that
+# desktop's swaylock running). One lock at a time on each desktop: $XDG_RUNTIME_DIR/osyr/lock-PID.flock is held from
+# the first step of a lock until its swaylock ends, so a second call while locking or locked (a key pressed again)
+# does nothing and says so (ALREADY_LOCKING, ALREADY_LOCKED); the sleep's lock waits for the one being drawn. Each
+# step leaves a line in tools.log (osyr-trace): fixed words only.
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/idle.conf"
 THEME_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/theme.conf"
 A11Y_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/a11y.json"
@@ -29,6 +37,15 @@ SUDO="${OSYR_TEST_SUDO:-/usr/bin/sudo}"
 SYSFS="${OSYR_SYSFS:-/sys}"
 DIR="${XDG_RUNTIME_DIR:-/tmp}/osyr"
 MARKER="$DIR/locked"
+# Per desktop (the sway that runs this, from SWAYSOCK's sway-ipc.UID.PID.sock; a person may have two): swaylock's
+# ready file (written once the screen is locked; osyr-sleep-lock waits for ready-PID), its exit code, its pid and
+# the lock file. Without a sway (tests), the plain names.
+SWAY_PID=$(printf '%s' "${SWAYSOCK:-}" | sed -n 's/.*sway-ipc\.[0-9]*\.\([0-9]\{1,9\}\)\.sock$/\1/p')
+SUFFIX=${SWAY_PID:+-$SWAY_PID}
+READY="$DIR/ready$SUFFIX"
+RCFILE="$DIR/swaylock$SUFFIX.rc"
+PIDFILE="$DIR/swaylock$SUFFIX.pid"
+FLOCKFILE="$DIR/lock$SUFFIX.flock"
 READY_PICTURE="$DIR/lock-ready.png"
 
 trace() { [ -x "$TRACE" ] && "$TRACE" "$@" >/dev/null 2>&1; return 0; }
@@ -54,7 +71,7 @@ lock_look() {
         classic) LOCK_CONF=/etc/osyr/theme/swaylock-classic.conf; return 0 ;;
         light) LOCK_CONF=/etc/osyr/theme/swaylock-light.conf
             case "$accent" in
-            blue) a=3d6fe6 ;;
+            blue) a=3a68e0 ;;
             green) a=1f7a4a ;;
             teal) a=1f7a6e ;;
             orange) a=a85a1a ;;
@@ -78,55 +95,102 @@ lock_look() {
 }
 
 # swaylock in the background, watched: returns 0 once it has locked the screen (its --ready-fd), 1 if it ended
-# before that. When it ends, its exit code is written down; the marker goes only with 0.
-start_swaylock() {   # $1: picture or ""
-    rm -f "$DIR/ready" "$DIR/swaylock.rc"
+# before that or did not lock in time ($2 tenths of a second): then it is ended (its own pid, never by name), so a
+# swaylock that hangs without locking never keeps the lock file. When it ends, its exit code is written down; the
+# marker goes only with 0.
+start_swaylock() {   # $1: picture or ""; $2: tenths of a second to wait for the lock
+    rm -f "$READY" "$RCFILE" "$PIDFILE"
     lock_look
-    (
+    (   # (this watcher keeps the lock file's descriptor 9 open while swaylock runs; swaylock itself does not get it)
         # shellcheck disable=SC2086  # (LOCK_ACCENT: fixed words from lock_look's table)
         if [ -n "$1" ]; then
-            swaylock -C "$LOCK_CONF" $LOCK_ACCENT -i "$1" -s center --ready-fd 3 3>"$DIR/ready"
+            swaylock -C "$LOCK_CONF" $LOCK_ACCENT -i "$1" -s center --ready-fd 3 3>"$READY" 9>&- &
         else
-            swaylock -C "$LOCK_CONF" $LOCK_ACCENT --ready-fd 3 3>"$DIR/ready"
+            swaylock -C "$LOCK_CONF" $LOCK_ACCENT --ready-fd 3 3>"$READY" 9>&- &
         fi
-        rc=$?
-        echo "$rc" > "$DIR/swaylock.rc"
-        [ "$rc" = 0 ] && [ -s "$DIR/ready" ] && rm -f "$MARKER"
+        echo "$!" > "$PIDFILE"
+        wait "$!"; rc=$?
+        echo "$rc" > "$RCFILE"
+        [ "$rc" = 0 ] && [ -s "$READY" ] && rm -f "$MARKER"
     ) </dev/null >/dev/null 2>&1 &
     i=0
-    while [ "$i" -lt 100 ]; do                  # 10 s at most
-        [ -s "$DIR/ready" ] && return 0
-        [ -e "$DIR/swaylock.rc" ] && return 1
+    while [ "$i" -lt "$2" ]; do
+        [ -s "$READY" ] && return 0
+        [ -e "$RCFILE" ] && return 1
         sleep 0.1; i=$((i + 1))
     done
-    [ -s "$DIR/ready" ]
+    [ -s "$READY" ] && return 0
+    # not locked in time: end that swaylock and wait (1 s at most) for its watcher to let go
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null ;; esac
+    i=0
+    while [ "$i" -lt 10 ] && [ ! -e "$RCFILE" ]; do sleep 0.1; i=$((i + 1)); done
+    rm -f "$RCFILE"
+    return 1
+}
+
+# A swaylock of this person on this desktop is running (with two desktops of one person, the other's does not count:
+# the one whose SWAYSOCK is ours; without SWAYSOCK, any of the person's)
+swaylock_here() {
+    for pid in $(pgrep -x -u "$(id -u)" swaylock 2>/dev/null); do
+        [ -z "${SWAYSOCK:-}" ] && return 0
+        tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qxF "SWAYSOCK=$SWAYSOCK" && return 0
+    done
+    return 1
 }
 
 do_lock() {   # $1: what locked (idle, key, sleep, logind); $2: "fast" = no new picture (the one drawn last minute)
     mkdir -p "$DIR" 2>/dev/null; chmod 700 "$DIR" 2>/dev/null
-    if pgrep -x -u "$(id -u)" swaylock >/dev/null 2>&1; then
-        trace "idle lock" ok ALREADY_LOCKED "" "by=$1"; return 0
+    # One at a time on each desktop (held until this lock's swaylock ends): a call while another locks or is locked
+    # does nothing and says so. A key, or the idle time, waits 1 s at most (the lock just unlocked, its watcher
+    # ending, still lets a new one in). The locks that cannot wait (before sleeping, logind's) wait up to 5 s for
+    # the lock being drawn: done as soon as it is on screen, or they lock themselves if that one gives up. Only a lock
+    # held by another call stops this one (flock's 1); a lock file that cannot be opened or a flock that fails
+    # otherwise still locks (fails closed: a screen locked twice, never one left open).
+    # (tried in a subshell first: a failed redirection on exec would end this whole script)
+    if ( : 9>"$FLOCKFILE" ) 2>/dev/null && exec 9>"$FLOCKFILE"; then
+        limit=10; [ "$2" = fast ] && limit=50
+        i=0
+        while :; do
+            flock -n 9 2>/dev/null; frc=$?
+            [ "$frc" = 1 ] || break                                   # ours (0), or no flock to ask: lock anyway
+            if [ "$2" = fast ] && [ -s "$READY" ] && swaylock_here; then
+                trace "idle lock" ok ALREADY_LOCKED "" "by=$1"; return 0
+            fi
+            i=$((i + 1))
+            if [ "$i" -ge "$limit" ]; then
+                if swaylock_here; then trace "idle lock" ok ALREADY_LOCKED "" "by=$1"
+                else trace "idle lock" ok ALREADY_LOCKING "" "by=$1"; fi
+                return 0
+            fi
+            sleep 0.1
+        done
+    fi
+    if swaylock_here; then
+        exec 9>&-; trace "idle lock" ok ALREADY_LOCKED "" "by=$1"; return 0
     fi
     : > "$MARKER"
-    img=""
+    img=""; wait_tenths=100
     if [ "$2" = fast ]; then
         [ -s "$READY_PICTURE" ] && img="$READY_PICTURE"
+        wait_tenths=30           # (the sleep waits 8 s at most for the whole lock, the second try included)
     else
         rm -f "$DIR/lock.png"
         # The picture may take a moment; the lock never waits more than 4 s for it, and locks without it if it fails
-        if timeout 4 "$LOCKIMAGE" "$DIR/lock.png" 2>/dev/null && [ -s "$DIR/lock.png" ]; then img="$DIR/lock.png"; fi
+        if timeout 4 "$LOCKIMAGE" "$DIR/lock.png" 2>/dev/null 9>&- && [ -s "$DIR/lock.png" ]; then img="$DIR/lock.png"; fi
     fi
     image=no; [ -n "$img" ] && image=yes
-    if start_swaylock "$img"; then
-        trace "idle lock" ok OK "" "by=$1 image=$image"; return 0
+    if start_swaylock "$img" "$wait_tenths"; then
+        exec 9>&-; trace "idle lock" ok OK "" "by=$1 image=$image"; return 0
     fi
-    rc=$(cat "$DIR/swaylock.rc" 2>/dev/null)
-    if [ -n "$img" ]; then
-        # swaylock refused the picture (or failed with it): once more, without it
-        trace "idle lock" fail "EXIT_${rc:-timeout}" "" "by=$1 image=yes retry=plain"
-        if start_swaylock ""; then trace "idle lock" ok OK "" "by=$1 image=no"; return 0; fi
-        rc=$(cat "$DIR/swaylock.rc" 2>/dev/null)
+    rc=$(cat "$RCFILE" 2>/dev/null)
+    if [ -n "$img" ] || [ -z "$rc" ]; then
+        # swaylock refused the picture, failed with it, or hung without locking: once more, plain
+        trace "idle lock" fail "EXIT_${rc:-timeout}" "" "by=$1 image=$image retry=plain"
+        if start_swaylock "" "$wait_tenths"; then exec 9>&-; trace "idle lock" ok OK "" "by=$1 image=no"; return 0; fi
+        rc=$(cat "$RCFILE" 2>/dev/null)
     fi
+    exec 9>&-
     trace "idle lock" fail "EXIT_${rc:-timeout}" "" "by=$1 image=no"
     return 1
 }
@@ -153,8 +217,8 @@ case "$1" in
     lock) [ -e "$NO_IDLE" ] && { trace "idle lock" ok PAUSED "" "by=idle"; exit 0; }; do_lock idle ;;
     lock-now) do_lock key ;;
     lock-fast) do_lock logind fast ;;
-    # Before the laptop sleeps: the password vault locks (its key is not left in memory while asleep), then the
-    # screen, at once (swayidle holds the sleep only for a moment). (The vault also locks when it sees swaylock.)
+    # Before the laptop sleeps (osyr-sleep-lock, through sway): the password vault locks (its key is not left in
+    # memory while asleep), then the screen, at once. (The vault also locks when it sees swaylock.)
     sleep-lock)
         pkill -TERM -x -u "$(id -u)" osyr-vault 2>/dev/null
         do_lock sleep fast ;;
@@ -201,7 +265,8 @@ case "$1" in
         fi
         [ "$BAT" -gt 0 ] && set -- "$@" timeout $((BAT * 60)) 'osyr-idle suspend battery'
         [ "$PLUG" -gt 0 ] && set -- "$@" timeout $((PLUG * 60)) 'osyr-idle suspend plugged'
-        exec swayidle "$@" before-sleep 'osyr-idle sleep-lock' lock 'osyr-idle lock-fast'
+        # (no before-sleep: the lock before sleeping is osyr-sleep-lock's, see above)
+        exec swayidle "$@" lock 'osyr-idle lock-fast'
         ;;
     *) echo "usage: osyr-idle [lock|lock-now|lock-fast|sleep-lock|lock-off|suspend battery|plugged|screen-off|screen-on]" >&2; exit 2 ;;
 esac
