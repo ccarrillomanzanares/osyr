@@ -1319,3 +1319,37 @@ come up", with no conversation made.
   account, not of the run); the mail's text is in the run folder.
 - **Cost:** about 0.02 % of the training budget (some 45 minutes of the instance, most of it booting and setup).
 - Nothing else changes: the second start waits for Carlos's OK.
+
+## 10 Dec 2026 (late) — pilot 2's `crontab -e`: a correction, and pilot 3 prepared
+
+**Correction to the pilot 2 result.** The entry on pilot 2's stop says the teacher data most likely taught the
+fine-tuned model `crontab -e`. It did not: the teacher's runs of P1 (`gpu-p2-named-12092155-teacher-tasks` and
+`-wordings`, every conversation, passed or not) call `crontab -e` **0 times**, and the training mixture holds one
+mention of `crontab` and no `crontab -e`. The habit is the base's own, amplified: on the held-out tasks the base
+called `crontab -e` 22 times (15 in conversations that still passed, 7 that failed), the fine-tuned model 91 times
+(all 91 in failed conversations). The fine-tune made a weak habit of the base stronger; nothing in the data
+contradicted it (no training family schedules a job: `daily-script-timer`, the family that lost most, is held out).
+The keyboard filter of pilot 3 (`bench/pilot3_filter.py`) drops 6 of pilot 2's 6,224 conversations (5 `passwd`,
+1 `command -v` the v0.54 shell guard reads as interactive): it would not have changed pilot 2's data.
+
+**Pilot 3, prepared (branch `pilot3`, not started).** What changes from pilot 2:
+
+- **The sessions run on the Lambda instance**, not on the VPS: the tree and the image root go there as two tarballs
+  with bubblewrap 0.11's source (Ubuntu 24.04 has 0.9, without the overlay the `--system` sessions use); the VPS only
+  launches, watches, copies results back and terminates (`~/lambda-run/lambda-pilot3.sh`, `remote/pilot3.sh`). One
+  8×H100 instance: the teacher on six GPUs and the replay on two (about 128 sessions at once against the VPS's 16),
+  then the base on those two while three settings train data-parallel on two GPUs each (`remote/pilot3_train.py`:
+  each rank its share of every step's sequences, the LoRA gradients summed: the same update as one GPU).
+- **The code under test is v0.54** (the no-editor guard and `osyr schedule`): the sessions use the tree's code over
+  the image root, and the instance checks that `osyr schedule` and `/usr/lib/osyr/no-editor` are there before any
+  session runs.
+- **A new split, `bench/split-pilot3.json`** (seed `osyr-pilot3-split-2026-12-10`), with every family written since
+  9 Dec; the gate compares the base and the fine-tuned model of this run, not pilot 2's numbers. All seven languages
+  of a request are one kind; the measure-only families (fr, ca, de, it, pt) of a training kind are unused (never
+  trained) and those of a held-out kind are measured apart (12 variants, 1 run, not in the gate). 435 kinds: train
+  312 (80 of them training-only), dev 21, held out 85, unused 17. `bench/split-pilot3-extra.json` is pilot 2's extra
+  file without three kinds that now sit close to held-out ones (`mail-ambiguous-archive`, `clipboard-second-back`,
+  `passwords-locked-generate`: neither trained nor measured). Leak check: 0. The three `schedule-*` kinds fell
+  together in one unit and are held out, so the teacher's data has no `osyr schedule` conversation.
+- **Three learning rates**, 5e-5, 1e-4 and 2e-5; dev chooses (a tie keeps the earlier).
+- **The teacher's data is filtered** for keyboard-bound commands and results (`pilot2_data.py --no-interactive`).

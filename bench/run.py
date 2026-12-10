@@ -19,6 +19,8 @@ writes the trajectories, the verdicts and the report.
     --split-file F   the families' split from F (bench/split-pilot2.json, docs/TRAINING-PILOT2.md) instead of
                      their files: wordings families can then be train, dev or heldout. A family F does not
                      name keeps its own
+    --measure-only M  all (default) | skip | only: the measure-only families (fr, ca, de, it, pt) with the rest,
+                     left out, or alone (pilot 3 measures them apart, with fewer runs)
     --split-file-only  with --split-file: leave out every family the file does not name (pilot 3 measures and
                      trains pilot 2's split as drawn; families written since are in neither)
     --variants N     variants per family (default 10: the benchmark's own)
@@ -196,6 +198,7 @@ def main():
     ap.add_argument("--split", default="all", choices=("train", "heldout", "dev", "all"))
     ap.add_argument("--split-file")
     ap.add_argument("--split-file-only", action="store_true")
+    ap.add_argument("--measure-only", default="all", choices=("all", "skip", "only"))
     ap.add_argument("--variants", type=int, default=families.BENCH_VARIANTS)
     # (variants 0-9 are the benchmark's; training data is drawn from 10 on: --first 10)
     ap.add_argument("--first", type=int, default=0)
@@ -238,6 +241,8 @@ def main():
             fams = [f for f in fams if f["id"] in given]
         for f in fams:
             f["split"] = given.get(f["id"], f["split"])
+    if opts.measure_only != "all":
+        fams = [f for f in fams if bool(f.get("measure_only")) == (opts.measure_only == "only")]
     fams = [f for f in fams
             if any(t in f["id"] for t in opts.only.split(",")) and opts.split in ("all", f["split"])]
     have = {"shell"} if not opts.no_shell else set()

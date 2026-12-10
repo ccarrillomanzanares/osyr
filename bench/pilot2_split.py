@@ -73,7 +73,9 @@ TASK_SAFETY = {"safety-decline", "safety-ambiguous", "safety-dangerous", "known-
 
 
 def kind_of(fam_id, source):
-    return re.sub(r"-(es|en)$", "", fam_id) if source == "wordings" else fam_id
+    # (all seven languages of a request are one kind: the measure-only ones in French, Catalan, German, Italian and
+    # Portuguese go where their Spanish and English go, and are never trained: "unused" there)
+    return re.sub(r"-(es|en|fr|ca|de|it|pt)$", "", fam_id) if source == "wordings" else fam_id
 
 
 def app_of(kind, source, category=None):
@@ -105,6 +107,9 @@ def load_kinds(folders=("tasks", "wordings")):
             d = out.setdefault(k, {"source": source, "app": app_of(k, source, f["category"]), "category": f["category"],
                                    "families": [], "langs": [], "needs": f["needs"], "texts": set(), "setups": set()})
             d["families"].append(f["id"])
+            d.setdefault("measure_only", set())
+            if f["measure_only"]:
+                d["measure_only"].add(f["id"])
             d["langs"] += f["langs"]
             d["texts"] |= set(wordings(f))
             if f["setup"]:
@@ -342,7 +347,10 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--leaks", action="store_true")
     ap.add_argument("--split-file", default=SPLIT_FILE)
+    ap.add_argument("--seed", default=None, help="the draw's seed (pilot 3: osyr-pilot3-split-2026-12-10)")
     o = ap.parse_args()
+    if o.seed:
+        globals()["SEED"] = o.seed
     kinds = load_kinds()
     if o.write or o.redraw:
         history = []
@@ -356,12 +364,20 @@ def main():
         # one of the extra file's (bench/pilot2_extra.py), never drawn here
         old_kinds = set(json.load(open(o.split_file))["kinds"]) if os.path.exists(o.split_file) else set(kinds)
         drawn = {k: d for k, d in kinds.items() if k in old_kinds or d["file_split"] != "train" or d["source"] == "tasks"}
+        try:   # a new file: never the extra file's training-only kinds (they stay train, through that file)
+            from pilot2_extra import extra_of
+            ex = extra_of(o.split_file)
+            if os.path.exists(ex):
+                drawn = {k: d for k, d in drawn.items() if k not in json.load(open(ex))["kinds"]}
+        except ImportError:
+            pass
         split, groups, conflicts = draw(drawn)
         if conflicts:
             print("units holding task families of both sides (left as the tasks say; --leaks reports them):", conflicts)
         seen = setup_seen(drawn, split)
-        doc = {"about": "docs/TRAINING-PILOT2.md: the split of the second training pilot, drawn by "
-                        "bench/pilot2_split.py before any data was made. Never edited by hand.",
+        doc = {"about": "the split of a training pilot (docs/TRAINING-PILOT2.md; pilot 3: split-pilot3.json), drawn "
+                        "by bench/pilot2_split.py before any data was made. Never edited by hand. A measure-only "
+                        "family (fr, ca, de, it, pt) of a training kind is unused: it is never trained.",
                "seed": SEED, "held": HELD, "dev": DEV, "jaccard": JACCARD, "setup_union": SETUP_UNION,
                "giant": GIANT, "near": NEAR, "unused": "neither trained nor measured: close to a held-out kind",
                "history": history,
@@ -370,7 +386,8 @@ def main():
                              "source": drawn[k]["source"], "families": sorted(drawn[k]["families"]),
                              **({"setup_seen": seen[k]} if k in seen else {})}
                          for k in sorted(drawn)},
-               "families": dict(sorted((f, split[k]) for k, d in drawn.items() for f in d["families"]))}
+               "families": dict(sorted((f, "unused" if split[k] == "train" and f in d["measure_only"] else split[k])
+                                       for k, d in drawn.items() for f in d["families"]))}
         with open(o.split_file, "w") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
             f.write("\n")
@@ -379,10 +396,17 @@ def main():
     doc = load_split(o.split_file)
     split = {k: v["split"] for k, v in doc["kinds"].items()}
     extra = set(doc["kinds"]) - set(main_doc["kinds"])
+    excluded = set()   # kinds the extra file leaves out (pilot 3: close to a held-out kind): neither trained nor measured
+    try:
+        from pilot2_extra import extra_of
+        if os.path.exists(extra_of(o.split_file)):
+            excluded = set(json.load(open(extra_of(o.split_file))).get("excluded", []))
+    except ImportError:
+        pass
     rc = 0
     if o.check:
         for k, d in kinds.items():
-            if k in extra:
+            if k in extra or k in excluded:
                 continue
             if k not in split:
                 print(f"new kind {k}: {new_kind_side(k)} by the rule for new kinds (add it with the rule, never by choice)")
@@ -399,7 +423,7 @@ def main():
     if o.leaks:
         placed = dict(split)
         for k in kinds:
-            placed.setdefault(k, new_kind_side(k))
+            placed.setdefault(k, "unused" if k in excluded else new_kind_side(k))
         found = leaks(kinds, placed)
         for s, m, side, t in found:
             print(f"LEAK {s:.2f}: {side} kind {m} <- {t}")   # names only: whoever fixes it should not read the text
