@@ -285,3 +285,13 @@ OSYR and Android: about **6-8 agent days**. Real waits: the owner's decisions, t
 
 Sources checked on 10 Dec 2026: the IETF datatracker pages of `draft-ietf-mls-pq-ciphersuites` (-03 to -06) and
 `draft-mahy-mls-pq-00`. Not checked: OpenMLS's current PQ suite support and audit status, Contabo's traffic figure.
+
+## 12. Owner's decisions (10 Dec 2026)
+
+- G-D1: up to 8 first (mesh to 4, the forwarder from 5 to 8), raised to about 25 once it works; the design must not
+  need a rewrite for 25.
+- G-D3: the host admits each person (and can remove and lock).
+- G-D4: yes, link guests never see members' IP addresses (relay or forwarder); verified contacts may go direct.
+- G-D5 (decided by the coordinator): 24 kbit/s CBR, 64-byte padding for groups.
+- G-D6: the 1:1 audio-level leak is fixed in v0.54 (branch `calllink`).
+- G-D2 (forwarder on the VPS): yes, own Go/pion forwarder; the UDP port range is opened by the owner when G5 is ready.
