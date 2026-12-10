@@ -2089,6 +2089,10 @@ start, a new firmware file and a new bench option), batched with the next change
   at a time, each for a morning: `options rtl8723be aspm=0` in `/etc/modprobe.d/`, then `ant_sel=1` and `ant_sel=2`
   (the module reads `ant_sel=0 aspm=1` now). Only the one that ends the drops goes into the image, and only for this
   card.
+  **Result of the first (10 Dec 2026):** with `aspm=0` set on the laptop at 18:47 (by the owner, with sudo), a check
+  every minute found the wifi up every time for the first four hours and more (no "AP off"; the six-hour watch
+  ends at 00:47); before, three drops in a morning. So
+  `aspm=0` goes into the image's `rtl8723be.conf` (v0.54.0); `ant_sel` is not needed.
 - **Bench**: `bench/real_remote.py` keeps each label's conversations in its own folder on the machine
   (`runs/LABEL/VARIANT-run0`): a new label took the results of 1 Dec silently. `bench/real.py --first-minutes`
   (default 15) for the first conversation of a call, which reads the fixed prompt fresh (the 35B needed 5 min for
