@@ -286,6 +286,24 @@ def bar():
     check("bar-order", [x["name"] for x in b] == ["dot", "ai", "net", "vol", "bat", "clock"], [x["name"] for x in b])
     check("bar-clock-bold", b[-1]["full_text"] == "<b>jue 10 dic 11:42</b>")
     check("bar-json", all(json.loads(json.dumps(x)) == x for x in b))
+    # the model on the bar is a short readable name, not the file name (laptop test of 10 Dec 2026 showed
+    # "CUSTOM QWEN4-35B-A3B-UD-Q4_K_M-", cut)
+    short = status["short_model"]
+    for raw, want in (("Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", "Qwen4 35B"),
+                      ("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", "Qwen3.6 35B"),
+                      ("Qwen3.5-4B-Q4_K_M.gguf", "Qwen3.5 4B"),
+                      ("Qwen3.5-4B-mmproj-F16.gguf", "Qwen3.5 4B mmproj"),
+                      ("Qwen4-9B.gguf", "Qwen4 9B"),
+                      ("granite-embedding-107m-multilingual-Q8_0.gguf", "granite embedding 107m multilingual"),
+                      ("unsloth/Qwen4-35B-A3B-GGUF", "Qwen4 35B"),
+                      ("claude-sonnet-5-5", "claude-sonnet-5-5"), ("qwen/qwen3.6-35b", "qwen3.6-35b"),
+                      ("gpt-4o", "gpt-4o"), ("", "")):
+        check(f"bar-model-name-{raw or 'empty'}", short(raw) == want, short(raw))
+    lab = status["remote_label"]
+    check("bar-label-custom-gguf", lab({"name": "custom", "model": "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"})
+          == "CUSTOM QWEN4 35B")
+    check("bar-label-api-model-unchanged", lab({"name": "claude", "model": "claude-sonnet-5-5"}) == "CLAUDE SONNET-5-5")
+    check("bar-label-no-model", lab({"name": "home", "model": ""}) == "HOME")
     loud = dict(s, cam="● CAM", mic="● TALK", ctx=92, heat=("99%", 95.0, True, True), ram=0.6,
                 ai=("remote", "CLAUDE SONNET-5", False), bat=[("7", "Discharging", "")])
     b = status["blocks"](look, theme.bar_words("en"), loud)
