@@ -1215,6 +1215,8 @@ def image_apply(args):
         os.makedirs(os.path.dirname(idle), exist_ok=True)
         open(idle, "w").close()
         path = None
+        got = None
+        dl_bytes = 0
         if has_files(m):
             # File by file: only what changed is downloaded. Whatever goes wrong, the
             # whole image is written over the slot, as when the version has no list.
@@ -1234,11 +1236,16 @@ def image_apply(args):
                 code.log_event("update image apply", "fallback", code="FILES_UPDATE_FAILED",
                                error=f"{type(e).__name__}: {e}", version=m.get("VERSION"))
                 d = None
+                got = None
         else:
             d = None
         if d is None:
             d = plan(m)
             path = download(d)
+            try:
+                dl_bytes = os.path.getsize(path)
+            except OSError:
+                pass
             print(f"Writing the new system to {dev} (several minutes)...", flush=True)
             write_root(path, d, dev)
             run(["e2fsck", "-fy", dev], check=False)  # 0 or 1: clean or fixed
@@ -1283,7 +1290,11 @@ def image_apply(args):
     if replaced:
         lines.append("These are the new version's, not your changed copy (who signs the versions and where "
                      "they come from are never carried over): " + ", ".join(replaced))
-    return Result(True, "OK", {"version": m["VERSION"], "slot": target, "previous": cur, "kept": kept},
+    # what the update log says about how it went: files = file by file (copied: reused from this system,
+    # fetched: downloaded), image = the whole osyr.img.xz (bytes: its size)
+    how = {"kind": "files", "copied": got["copied"], "fetched": got["fetched"], "bytes": got["bytes"]} if got else \
+        {"kind": "image", "bytes": dl_bytes}
+    return Result(True, "OK", {"version": m["VERSION"], "slot": target, "previous": cur, "kept": kept, **how},
                   "Restart the computer to finish.", text="\n".join(lines))
 
 
