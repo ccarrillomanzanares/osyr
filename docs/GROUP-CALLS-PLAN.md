@@ -286,8 +286,8 @@ screen shows and one person reads aloud.
 | `group.admit` / `group.deny` | `room, cap (host), knock` | `ok + slot` |
 | `group.remove` | `room, cap (host), slot` | `ok` (its cap dies at once) |
 | `group.lock` / `group.unlock` | `room, cap (host)` | no more knocks |
-| `group.send` | `room, slot, cap, to (slot or "*"), seq, blob` (≤ 8 KB) | `ok` |
-| `group.recv` | `room, slot, cap, after` | messages addressed to this slot or `*` (long poll, one per slot) |
+| `group.send` | `room, slot, cap, to (one slot; no "*" since the G4 review), seq, blob` (≤ 8 KB) | `ok` |
+| `group.recv` | `room, slot, cap, after` | messages addressed to this slot, and `{from, gone}` leave/removal events in order (long poll, one per slot) |
 | `group.leave` / `group.end` | `room, slot, cap` / host cap | `ok`; room forgotten 10 s after the end or the last leave |
 | `group.wait` (added in G2) | `room, knock, cap` | the knocker's long poll: `waiting` / `admitted` (+ slot, member cap, max, topology, host) / `denied` |
 | `group.members` (added in G2) | `room, cap (host), after` | host only, long poll on a version: lobby (knock ids, opaque hello blobs), member slots, host, locked. No names |
@@ -322,7 +322,7 @@ contacts) with N others"; missed/refused as in 1:1. Ringing goes out only after 
 G2 built (branch `g2`, `scripts/call-server.py`, `tests/group_server_cases.py`): the ops above plus `group.wait` and
 `group.members`; `group.knock` also takes an optional opaque `blob` (hello for the host, 2 KB) and `ticket`; members max
 `--group-max` (default 8, hard 25); host rights pass to the lowest slot when the host leaves; the last one out ends the
-group; `to` is a slot or `"*"`; messages carry `from` (slot).
+group; `to` is one slot (`"*"` was dropped after the G4 review); messages carry `from` (slot).
 
 G3 reconcile (branch `g3`): G2 already stamped `from` from the sender's cap and kept per-recipient order, but never
 told members about a leave or removal. Now `_drop_member` puts `{n, from: slot, gone: true}` into every remaining
@@ -339,16 +339,26 @@ makes them). Formats added by the page, all inside what 5.3 already defines:
 
 | what | format |
 |---|---|
-| knock blob (the guest's name, for the host only) | base64(iv 12 ‖ AES-256-GCM(HKDF(s, "osyr-group knock v1", 32), iv, JSON `{"n":name}` padded with spaces to 96 bytes)): 124 bytes for every name; the server cannot read it |
-| page message to one peer | `{"p":G,"a":<1:1 sealed message>}` sealed with the same pair's `k_sig` and counter as the control messages (one ordered chain per peer): `{"t":"sdp","d":{type,sdp}}`, `{"t":"ice","c":..}`, `{"t":"name","n":..}` |
+| knock blob (the guest's name, for the host only) | base64(iv 12 ‖ AES-256-GCM(HKDF(s, "osyr-group knock v1", 32), iv, aad = room, JSON `{"n":name}` padded with spaces to 160 bytes)): names cut to 60 UTF-8 bytes; 188 bytes for every name; the server cannot read it |
+| group.send blob | base64 of: `0x01 ‖ JSON {"p":G,"m":..}` (pair handshake), `0x02 ‖ u32 G ‖ u32 n ‖ box` (sealed control), `0x03 ‖ u32 G ‖ u32 n ‖ box` (sealed page message); boxes are binary (no double base64) |
+| page message to one peer | sealed with the same pair's `k_sig` and counter as the control messages (one ordered chain per peer): `{"t":"page.sdp","d":{type,sdp}}`, `{"t":"page.ice","c":..}`, `{"t":"page.name","n":..}`; the `page.` prefix and the kind byte separate them from control messages, which GroupMember's parser refuses |
+| every sealed plaintext (control too) | JSON padded with spaces to 160, 640, 2560 or 5120 bytes |
 
 Media: one `RTCPeerConnection` per other member, the higher slot offers once, never a renegotiation;
 `iceTransportPolicy: "relay"` with `turn.cred` for every page (a browser page is always a link guest, G-D4); no TURN on
 the server = the call does not start ("no_relay"), never a direct fallback. Opus `maxaveragebitrate=24000;cbr=1;
 usedtx=0`, frames padded to 64 (80 bytes sealed). The audio-level extensions (`ssrc-audio-level`, `csrc-audio-level`)
 are refused with `setHeaderExtensionsToNegotiate` where the browser has it and removed from every local and remote
-SDP. The host admits, refuses, removes and locks; the host's roster for the next epoch is the server's member list
-with a ready pair; a newcomer pairs with everyone the first `epoch` names. The group code is shown at every epoch
+SDP. The host admits, refuses, removes and locks. Admission is end to end: the host pairs with, and puts in an epoch,
+only slots it admitted itself (or inherited in the roster when the host rights passed to it); messages from any other
+slot wait for the admit answer and after 5 s the host's screen says the server added someone it did not let in. A
+newcomer pairs with everyone the first `epoch` names. From a leave or removal (or an epoch whose roster drops someone)
+until the next epoch's key is active the worker sends nothing (the old key never seals again); not active in 10 s =
+"not secure". The code on screen is G1's code bound to the host's slot and name (`SHA-256("osyr-group page code v1" ‖
+code(4 bytes) ‖ u16 host ‖ u16 len ‖ name)`, 24 bits), and every screen says who the host is (their own words). A
+frame that would not fit one 64-byte unit is dropped and counted, never sent bigger. Server side (review G4):
+no `to: "*"`, send budgets per member and 10-minute window plus a per-visitor byte budget, and `turn.cred` only once
+the group has two members (a credential cannot be revoked; it ends with the group). The group code is shown at every epoch
 and "the code has changed, check it again" for 30 s after a change. Guard: mic off until frames pass the worker; a
 connection whose transforms see no frames 8 s after it connected with keys stops the call ("unsupported").
 Not yet in the page: pair re-handshakes every 30 min (5.2 step 9), verified-contact badges, who-is-talking,

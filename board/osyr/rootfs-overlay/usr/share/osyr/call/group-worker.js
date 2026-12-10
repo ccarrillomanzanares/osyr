@@ -4,16 +4,19 @@
  *   {op:'send-key', epoch, K}        the epoch now being sent; older receive keys die KEEP_OLD_MS later
  *   {op:'open-key', slot, epoch, K}  a member's sender key of an epoch
  *   {op:'forget', slot}              a member left or was removed: its keys go at once
+ *   {op:'hold'}                      a member left or was removed: send NOTHING until the next send-key (the old
+ *                                    key never seals again, review G4.2); frames dropped meanwhile count in `held`
  *   {op:'streams', dir, conn, readable, writable}   createEncodedStreams (older Chrome)
  * RTCRtpScriptTransform options: {dir:'send'|'recv', conn}. conn is the page's id of the connection (per-connection
  * guard: frames seen per connection). Before the first send key a frame is dropped (never sent in the clear); a frame
  * that does not open is dropped (silence, never noise). stats.sizes lists the distinct sealed sizes without the
- * header (one value: the padding to 64 hides frame sizes). */
-import { GroupSealer, GroupOpener, KEEP_OLD_MS } from './groupcrypto.js';
+ * header (one value: the padding to 64 hides frame sizes). A frame that would not fit one pad unit (an encoder that
+ * ignored CBR) is dropped and counted in `oversize`, never sent bigger (review G4.10). */
+import { GroupSealer, GroupOpener, KEEP_OLD_MS, GROUP_PAD } from './groupcrypto.js';
 import { parseFrameHeader } from './callcrypto.js';
 
-export const state = { sealer: null, opener: new GroupOpener(), slot: null };
-const stats = { sent: 0, opened: 0, dropped: 0, errors: 0, sizes: [], conns: {}, slots: {} };
+export const state = { sealer: null, opener: new GroupOpener(), slot: null, held: false };
+const stats = { sent: 0, opened: 0, dropped: 0, errors: 0, held: 0, oversize: 0, sizes: [], conns: {}, slots: {} };
 let dirty = false, keyChain = Promise.resolve();
 
 function ab(u8) { return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); }
@@ -28,6 +31,8 @@ function pipe(readable, writable, dir, id) {
         const data = new Uint8Array(frame.data);
         if (dir === 'send') {
           if (!state.sealer || state.sealer.epoch === null) { dirty = true; return; }   // no key yet: nothing leaves
+          if (state.held) { stats.held++; dirty = true; return; }
+          if (data.length + 2 > GROUP_PAD) { stats.oversize++; dirty = true; return; }
           const sealed = await state.sealer.seal(data);
           frame.data = ab(sealed);
           stats.sent++; conn(id).sent++;
@@ -59,10 +64,13 @@ self.onmessage = (event) => {
   if (!m || typeof m !== 'object') return;
   if (m.op === 'streams') return pipe(m.readable, m.writable, m.dir, m.conn);
   keyChain = keyChain.then(async () => {        // key changes in order, before the frames that follow them
-    if (m.op === 'send-key') {
+    if (m.op === 'hold') {
+      state.held = true;
+    } else if (m.op === 'send-key') {
       if (!state.sealer) state.sealer = new GroupSealer(m.slot);
       if (state.sealer.epoch !== null && m.epoch <= state.sealer.epoch) return;
       await state.sealer.setKey(m.epoch, m.K);
+      state.held = false;
       state.opener.retire(m.epoch, performance.now() + KEEP_OLD_MS);
     } else if (m.op === 'open-key') {
       await state.opener.addKey(m.slot, m.epoch, m.K);

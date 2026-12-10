@@ -5,7 +5,7 @@ Usage: tests/group_server_cases.py     prints the cases that fail; exit code 1 i
 Same method as call_server_cases.py: the server in a thread on a random port, an injected clock, a short long
 poll; one case starts the real `serve` command as a child process to read its log and files. Covers: create,
 knock/lobby, admit/deny/remove/lock/unlock caps (only the host's), lobby limit, full, tickets, relay of sealed
-blobs by slot (direct and "*"), host hand-over, end and a spent link, expiry, proof of work, limits (knocks,
+blobs by slot (one slot each; "*" refused), host hand-over, end and a spent link, expiry, proof of work, limits (knocks,
 sends, queue, waits, bytes), 1:1 still working next to it, nothing on disk, no ids or addresses in the log.
 """
 import hashlib
@@ -201,12 +201,11 @@ def main():
     st, r = recv(srv, room, 3, cap1)
     check("slot with another member's cap -> gone", r == {"r": "gone"}, r)
     st, r = send(srv, room, 1, cap1, "*", blob(10))
-    check("broadcast reaches everyone else", r == {"r": "ok", "to": 3}, r)
+    check("no broadcast: to \"*\" refused (review G4.5)", st == 400, (st, r))
+    send(srv, room, 1, cap1, 3, blob(10))
     st, r = recv(srv, room, 3, cap3, after=d3[0]["n"])
-    check("after drops what was read; the broadcast is next", [(m["n"], m["from"]) for m in r["msgs"]]
+    check("after drops what was read; the next is next", [(m["n"], m["from"]) for m in r["msgs"]]
           == [(d3[0]["n"] + 1, 1)], r)
-    st, r = recv(srv, room, 1, cap1)
-    check("a broadcast is not sent back", data(r) == [], r)
     st, r = send(srv, room, 1, cap1, 1)
     check("send to self refused", st == 400, (st, r))
     st, r = send(srv, room, 1, cap1, 2)
@@ -221,7 +220,7 @@ def main():
     check("held bytes are counted", app.bytes > 0, app.bytes)
     # long poll wakes on a send
     got = []
-    last = max(m["n"] for m in recv(srv, room, 5, cap5, after=0)[1]["msgs"])
+    last = max((m["n"] for m in recv(srv, room, 5, cap5, after=0)[1]["msgs"]), default=0)
     th = threading.Thread(target=lambda: got.append(recv(srv, room, 5, cap5, after=last)[1]))
     app.wait_s = 5
     th.start()
@@ -381,6 +380,9 @@ def main():
         out.append(send(srv3, r3, 0, h3, 1, blob(8))[0])
         recv(srv3, r3, 1, c1, after=10 ** 6)
     check("sends per member are capped", out[-1] == 429 and out[0] == 200, out[-2:])
+    C.T[0] += S.GROUP_WINDOW + 1
+    check("the send budget is per window: a long call goes on (review G4.6)",
+          send(srv3, r3, 0, h3, 1, blob(8))[0] == 200)
     app4, srv4 = C.start()
     r4, j4, st, r = new_group(srv4, mx=2)
     h4, (s1, c1) = r["cap"], admit_one(srv4, r4, j4, r["cap"])
@@ -394,9 +396,24 @@ def main():
         recv(srv4, r4, 1, c1, after=10 ** 6)
         if n > 100:
             break
-    check("bytes per group are capped", st == 429 and 5 < n <= 40, (st, n))
+    check("bytes per member and window are capped", st == 429 and 5 < n <= 40, (st, n))
     st, r = send(srv4, r4, 1, c1, 0, big)
-    check("both ways share the budget", st == 429, (st, r))
+    check("each member has its own share", st == 200, (st, r))
+    C.T[0] += S.GROUP_WINDOW + 1
+    check("the byte budget is per window", send(srv4, r4, 0, h4, 1, big)[0] == 200)
+    old = S.LIM_GROUP_VISITOR_BYTES
+    S.LIM_GROUP_VISITOR_BYTES = (30000, 600)
+    try:
+        r4b, j4b, st, r = new_group(srv4, mx=2, ip="10.9.9.9")
+        h4b, (s1b, c1b) = r["cap"], admit_one(srv4, r4b, j4b, r["cap"], ip="10.9.9.9")
+        sts = [post(srv4, {"op": "group.send", "room": r4b, "slot": 0, "cap": h4b, "to": 1, "seq": 0, "blob": big},
+                    "10.9.9.9")[0] for _ in range(6)]
+        check("bytes per visitor into groups are capped", sts[0] == 200 and sts[-1] == 429, sts)
+        st, r = post(srv4, {"op": "group.send", "room": r4b, "slot": 1, "cap": c1b, "to": 0, "seq": 0, "blob": big},
+                     "10.9.9.10")
+        check("another visitor is not charged for it", st == 200, (st, r))
+    finally:
+        S.LIM_GROUP_VISITOR_BYTES = old
     # the whole-service byte budget
     app5, srv5 = C.start()
     r5, j5, st, r = new_group(srv5, mx=3)
@@ -411,8 +428,8 @@ def main():
     for _ in range(3):
         admit_one(srv6, r6, j6, h6)
     b0 = app6.bytes
-    send(srv6, r6, 0, h6, "*", blob(100))
-    check("a broadcast holds a copy per addressee", app6.bytes - b0 == 3 * (134 + S.MSG_COST), app6.bytes - b0)
+    st, r = send(srv6, r6, 0, h6, "*", blob(100))
+    check("no broadcast fan-out held in RAM", st == 400 and app6.bytes == b0, (st, app6.bytes - b0))
     # waits: per visitor and in all, shared with 1:1
     app7, srv7 = C.start()
     app7.wait_s = 2
@@ -617,6 +634,8 @@ def order_cases():
     appt, srvt = C.start(turn_secret=secret, turn_urls=["turn:127.0.0.1:3478?transport=udp"])
     room, join, st, r = new_group(srvt, mx=3)
     h = r["cap"]
+    st, t = post(srvt, {"op": "turn.cred", "room": room, "slot": 0, "cap": h})
+    check("no TURN for a host alone (review G4.4)", t == {"r": "wait"}, t)
     s1, c1 = admit_one(srvt, room, join, h)
     st, t = post(srvt, {"op": "turn.cred", "room": room, "slot": s1, "cap": c1})
     import base64 as _b64
@@ -631,9 +650,11 @@ def order_cases():
     check("a knocker in the lobby gets no TURN", t == {"r": "gone"}, t)
     appt.hits.pop("wrong", None)
     got = [post(srvt, {"op": "turn.cred", "room": room, "slot": 0, "cap": h})[1].get("r") for _ in range(5)]
+    check("got 4 after waiting", got[:4] == ["ok"] * 4, got)
     check("4 TURN credentials per slot", got == ["ok"] * 4 + ["limit"], got)
     app0, srv0 = C.start()
     room, join, st, r = new_group(srv0, mx=3)
+    admit_one(srv0, room, join, r["cap"])
     st, t = post(srv0, {"op": "turn.cred", "room": room, "slot": 0, "cap": r["cap"]})
     check("no TURN configured -> none", t == {"r": "none"}, t)
     for x in (srv, srvt, srv0):

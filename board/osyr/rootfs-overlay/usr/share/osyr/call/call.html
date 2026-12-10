@@ -15,8 +15,8 @@
  "integrity": {
   "./call.js": "sha384-cS0xpkr/g7PWLwFEkBhI8U/ZyBHMsxSiY1dEPSqa+ypwLRDKrewrWLfOk84/4Ljp",
   "./callcrypto.js": "sha384-h1HTeOTnqK8bnoc78034+ugeWxFwpypsRJwFkmPAqbwiiqK6hslvbu4bNiLgE/zH",
-  "./group-worker.js": "sha384-Ug9CN2u3sUQw9NADh5z7uxL/cL0V/ljIPiW+0XYfkiAOs/xc+joZggDRyBIseA5O",
-  "./group.js": "sha384-9/tVnr8vqeWu7WBGUFReRwqKDBbcH8gO02PCLZY99VS+Pzvj/2Lf2s5BsOyOcH4d",
+  "./group-worker.js": "sha384-T2wstc25ESDZxpIW7nuN3fAHVcGvdFg1SdWsvzTHoiDht6mWBbFjtOEoKuHc6rFb",
+  "./group.js": "sha384-ciVjkvLOXmw9ZyusPQi5twDrjmOdSj4YhZOg6rr/wEtUKL8xPSdvCmExpfi36vOh",
   "./groupcrypto.js": "sha384-vyY+4lloZdX5UQXrZeG69+FY/8iFlk8hu9/liqESDaGXLEIHV6MAiJ2yPOauWSbL",
   "./transform-worker.js": "sha384-3Yg1MHXkUxlRhMsGRbm3gZlrHSK/yFsyn55E23LcsLYn9YTHIPQD4JZWHd5zLH1Z",
   "./vendor/noble/curves/abstract/curve.js": "sha384-ODBjqSp7TMelg02mZvanGq1sBERWplsIpg71lXQGdGGmvz3xqxFHWZPKRlw0jX9u",
@@ -52,8 +52,8 @@
  }
 }
 </script>
-<meta name="osyr-i18n-integrity" content="sha384-giYzs/LMiLjN3MASFlo4bucwRULP6OBPdG11AM/vWDA/hSHiWLx1LdrKpIUEZGEv">
-<link rel="stylesheet" href="call.css" integrity="sha384-0wvyC5jGpeCoLP0rWSP1T80HdR9sndtZMjgQgFIt08ht5KjDxRviLLgsGmkJbw2Y">
+<meta name="osyr-i18n-integrity" content="sha384-aBrEpjPyYQ7nbTtNPnliGc+5R7fU6fJf+MfTG3Ji7tZSEWyxlL5BrLko6LuTGZDd">
+<link rel="stylesheet" href="call.css" integrity="sha384-lXeXJtAfs2K/NSv0+dM13c9qn8p4FvrZXgo6p7ojtwqE8LBADxFmAB24NW+wS0Wd">
 <!-- pin:end -->
 </head>
 <body>
@@ -106,6 +106,8 @@
 
   <section id="view-gcall" hidden>
     <p id="g-call-status" class="status" role="status"></p>
+    <p id="g-hostline" class="hostline"></p>
+    <p id="g-unadmitted" class="warn" role="alert" hidden></p>
     <div id="g-share" hidden>
       <h2 id="t-g-share"></h2>
       <input id="g-link" type="text" readonly>

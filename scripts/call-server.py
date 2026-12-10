@@ -61,11 +61,13 @@ and never sees a name, key or SDP; link guests' IPs are never given to anyone, m
   group.admit / group.deny {room, cap (host), knock} -> ok (+ slot) | full | gone.  group.remove {room, cap, slot} -> ok
         (that member's cap dies at once).  group.lock / group.unlock {room, cap}: no more knocks (tickets too).
   group.invite {room, cap (host), invite_hash} -> ok | limit.  Hash of a single-use ticket.
-  group.send   {room, slot, cap, to (slot | "*"), seq, blob} -> ok + to (how many) | absent | gone | limit
+  group.send   {room, slot, cap, to (a slot), seq, blob} -> ok + to | absent | gone | limit. No broadcast. Budgets per
+        member and GROUP_WINDOW (sends and characters, scaled with max), per visitor (LIM_GROUP_VISITOR_BYTES).
   group.recv   {room, slot, cap, after}    -> ok + msgs [{n, from, seq, blob} | {n, from, gone: true}] + ended + host | gone
         (long poll). `from` is stamped from the sender's cap; per recipient the order is the order of arrival, and a
         member's leave or removal is a {from: slot, gone: true} entry in that same order (before what follows it).
-  turn.cred    {room, slot, cap}           -> as for 1:1 (below), for a present member; 4 per slot.
+  turn.cred    {room, slot, cap}           -> as for 1:1 (below), for a present member once the group has 2 members
+        (else "wait"); 4 per slot. A credential cannot be revoked (coturn's REST secret): it ends with the group.
   group.leave  {room, slot, cap}           -> ok. The host leaving hands the host rights to the lowest slot left;
         the last one out ends the group.  group.end {room, cap (host)} -> ok. Forgotten 10 s later, link spent.
 Limits: members, lobby, knocks per visitor per hour, sends per member and bytes per group (scaled with members^2),
@@ -107,7 +109,9 @@ GROUP_MAX_SLOTS = 64               # slot numbers handed out in one group (they 
 LOBBY_MAX = 4                      # knocks waiting for the host
 KNOCK_TTL, KNOCK_KEEP = 600, 120   # a knock waits 10 min; a decided one is kept 2 min so the guest can read it
 MAX_KNOCK_BLOB = 2048
-GROUP_SENDS_PER_MEMBER = 64        # times the members of the group (max): 64 sends each at max members
+GROUP_SENDS_PER_MEMBER = 64        # times the members of the group (max), per member and GROUP_WINDOW
+GROUP_WINDOW = 600                 # seconds: send budgets are per window, so a long call never runs out
+LIM_GROUP_VISITOR_BYTES = (4 * 1024 * 1024, 600)   # blob characters one visitor may send into groups per window
 GROUP_QUEUE = 256                  # unread messages held for one member
 GROUP_PAIR_BYTES = 16 * 1024       # blob characters per member pair (handshakes are ~3 KB each, sealed base64)
 LIM_KNOCKS = (12, 3600)
@@ -222,8 +226,7 @@ class Group:
         self.q = {}                        # slot -> [(n, from slot, seq, blob)] waiting to be read; blob None =
                                            # "from" left or was removed (an event in the same order as the messages)
         self.n = {}                        # slot -> messages ever queued for it
-        self.sent = {}                     # slot -> sends made
-        self.sent_bytes = 0
+        self.sent = {}                     # slot -> deque of (time, blob characters) of its sends in GROUP_WINDOW
         self.waiters = {}
         self.turn_n = {}                   # slot -> TURN credentials issued
 
@@ -300,7 +303,7 @@ class GroupMixin:
         slot = g.next_slot
         g.next_slot += 1
         g.members[slot] = k.cap2 = secrets.token_hex(16)
-        g.q[slot], g.n[slot], g.sent[slot] = [], 0, 0
+        g.q[slot], g.n[slot], g.sent[slot] = [], 0, collections.deque()
         self._drop_knock_blob(k)
         k.state, k.slot, k.until = "admitted", slot, now + KNOCK_KEEP
         if not g.started:
@@ -407,7 +410,7 @@ class GroupMixin:
             g = Group(jh, self.clock(), ttl, mx, topo, threading.Condition(self.lock))
             cap = secrets.token_hex(16)
             g.members[0] = cap
-            g.q[0], g.n[0], g.sent[0] = [], 0, 0
+            g.q[0], g.n[0], g.sent[0] = [], 0, collections.deque()
             self.groups[room] = g
             return 200, {"r": "ok", "cap": cap, "slot": 0}
 
@@ -652,7 +655,7 @@ class GroupMixin:
         slot, to = d.get("slot"), d.get("to")
         if not good_int(slot, 0, 255):
             return self.bad("slot")
-        if not (to == "*" or good_int(to, 0, 255)):
+        if not good_int(to, 0, 255):           # no "*": every message to one slot, charged once (review G4.5)
             return self.bad("to")
         if not good_int(d.get("seq"), 0, 2 ** 31):
             return self.bad("seq")
@@ -670,11 +673,21 @@ class GroupMixin:
                 return 200, {"r": "gone"}
             if to == s:
                 return self.bad("to")
-            targets = [m for m in g.members if m != s] if to == "*" else ([to] if to in g.members else [])
+            targets = [to] if to in g.members else []
             if not targets:
                 return 200, {"r": "absent"}
-            if g.sent[s] >= GROUP_SENDS_PER_MEMBER * g.max or g.sent_bytes + size > self.group_room_bytes(g):
+            now = self.clock()
+            win = g.sent[s]
+            while win and win[0][0] <= now - GROUP_WINDOW:
+                win.popleft()
+            if len(win) >= GROUP_SENDS_PER_MEMBER * g.max or sum(x[1] for x in win) + size > self.group_member_bytes(g):
                 self.stats["limit_messages"] += 1
+                return 429, {"r": "limit"}
+            vb = self.visitor_bytes[who]
+            while vb and vb[0][0] <= now - LIM_GROUP_VISITOR_BYTES[1]:
+                vb.popleft()
+            if sum(x[1] for x in vb) + size > LIM_GROUP_VISITOR_BYTES[0]:
+                self.stats["limit_visitor_bytes"] += 1
                 return 429, {"r": "limit"}
             if any(len(g.q[t]) >= GROUP_QUEUE for t in targets):
                 self.stats["limit_queue"] += 1
@@ -682,8 +695,8 @@ class GroupMixin:
             if self.bytes + len(targets) * (size + MSG_COST) > MAX_BYTES:
                 self.stats["limit_bytes"] += 1
                 return 429, {"r": "limit"}
-            g.sent[s] += 1
-            g.sent_bytes += size
+            win.append((now, size))
+            vb.append((now, size))
             for t in targets:
                 g.n[t] += 1
                 self.bytes += size + MSG_COST
@@ -692,9 +705,10 @@ class GroupMixin:
             return 200, {"r": "ok", "to": len(targets)}
 
     @staticmethod
-    def group_room_bytes(g):
-        """Blob characters one group may send in all: handshake traffic grows with the square of the members."""
-        return ROOM_BYTES + GROUP_PAIR_BYTES * g.max * g.max
+    def group_member_bytes(g):
+        """Blob characters one member may send per GROUP_WINDOW: its share of the group's handshake and signalling
+        traffic, which grows with the members (a pair handshake ~3 KB, a sealed SDP ~2 KB)."""
+        return ROOM_BYTES + GROUP_PAIR_BYTES * g.max
 
     def group_recv(self, who, d):
         why = self._check_gshape(d)
@@ -741,6 +755,7 @@ class App(GroupMixin):
         self.lock = threading.Lock()
         self.rooms, self.boxes = {}, {}
         self.hits = collections.defaultdict(lambda: collections.defaultdict(collections.deque))
+        self.visitor_bytes = collections.defaultdict(collections.deque)   # who -> (time, characters) into groups
         self.waits = 0
         self.waits_ip = collections.Counter()
         self.bytes = 0                          # blob characters held in rooms and boxes
@@ -810,6 +825,11 @@ class App(GroupMixin):
         now = self.clock()
         with self.lock:
             self._group_purge(now)
+            for who, vb in list(self.visitor_bytes.items()):
+                while vb and vb[0][0] <= now - LIM_GROUP_VISITOR_BYTES[1]:
+                    vb.popleft()
+                if not vb:
+                    del self.visitor_bytes[who]
             for k, r in list(self.rooms.items()):
                 dead = (r.ended_at is not None and now >= r.ended_at + FORGET_AFTER_END) or \
                        (r.ended_at is None and now >= r.expires)
@@ -1000,6 +1020,8 @@ class App(GroupMixin):
             s = self.member_of(who, g, d)
             if s is None:
                 return 200, {"r": "gone"}
+            if not g.started or len(g.members) < 2:     # nobody to talk to yet: no relay (review G4.4)
+                return 200, {"r": "wait"}
             if g.turn_n.get(s, 0) >= TURN_PER_SIDE:
                 self.stats["limit_turn"] += 1
                 return 429, {"r": "limit"}

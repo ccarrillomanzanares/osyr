@@ -184,9 +184,10 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
   const web = await start(cs.port);
   const base = `http://127.0.0.1:${web.port}/call/`;
   try {
+    if (!process.env.ONLY_LAST) {   // ONLY_LAST=1: only the last two scenarios (debugging)
     // ---- 2, 3 and 4 members, the late joiner, then a removal -----------------------------------------------
     const s = crypto.randomBytes(32), room = hkdf(s, 'osyr-group room v1', 16).toString('hex');
-    const names = ['Quorvantha', 'Belzinora', 'Tremulix', 'Oskaverd'];
+    const names = ['Quorvantha', 'Belzinora', 'Tremulix', 'Oskaverd' + '\u{1F98A}'.repeat(30)];   // the last: 124 UTF-8 bytes
     console.log('two members');
     const H = await host(web, base, s, names[0], [spy, keepOpen]);
     ok(/#g1\.[A-Za-z0-9_-]{43}$/.test(await H.$eval('#g-link', (e) => e.value)) && !(await H.$eval('#g-link', (e) => e.value)).endsWith('.h'), 'host sees the guest link (without the host mark)');
@@ -218,6 +219,35 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
     const [c4, e4] = await sameCode(pages, '4 members');
     ok(e4 > e3, `a join starts a new epoch (${e3} -> ${e4}) and a new code (${c3} -> ${c4})`);
     ok(await shown(H, '#g-code-new'), 'the screens say the code changed');
+    ok(/you/i.test(await txt(H, '#g-hostline')) && [B, Cp, D].length === 3 && (await Promise.all([B, Cp, D].map((P) => txt(P, '#g-hostline')))).every((x) => x.includes(names[0])),
+      'every screen names the host ("Host: says they are ' + names[0] + '"; the host: "you") (review G4.3)');
+    {
+      const r = await H.evaluate(async (sec) => {
+        const m = await import('./group.js');
+        const s2 = new Uint8Array(sec), roomA = new Uint8Array(16).fill(1), roomB = new Uint8Array(16).fill(2);
+        const dc = async (h, n) => (await m.displayCode([1, 2, 3, 4], h, n)).join('.');
+        const blob = await m.sealName(s2, roomA, 'Zed');
+        return { a: await dc(0, 'Ana'), b: await dc(0, 'Anb'), c: await dc(1, 'Ana'), same: await dc(0, 'Ana'),
+          open: await m.openName(s2, roomA, blob), other: await m.openName(s2, roomB, blob),
+          cut: new TextEncoder().encode(m.cleanName('\u{1F98A}'.repeat(40))).length };
+      }, [...s]);
+      ok(r.a === r.same && r.a !== r.b && r.a !== r.c, 'the code on screen is bound to the host\'s slot and name (review G4.3)');
+      ok(r.open === 'Zed' && r.other === null, 'a knock name opens only with its own room as AAD (review G4.8)');
+      ok(r.cut <= 60, 'names are cut to 60 UTF-8 bytes (' + r.cut + ')');
+      const ov = await H.evaluate(async () => {
+        const w = new Worker('group-worker.js', { type: 'module' });
+        w.postMessage({ op: 'send-key', slot: 9, epoch: 1, K: new Uint8Array(32).fill(5) });
+        const out = [];
+        const readable = new ReadableStream({ start(c) { for (const n of [30, 100, 62]) c.enqueue({ data: new Uint8Array(n).buffer }); c.close(); } });
+        const writable = new WritableStream({ write(f) { out.push(f.data.byteLength); } });
+        let st = null; w.onmessage = (e) => { if (e.data.op === 'stats') st = e.data.stats; };
+        w.postMessage({ op: 'streams', dir: 'send', conn: 1, readable, writable }, [readable, writable]);
+        for (let i = 0; i < 40 && !(st && st.oversize + st.sent >= 3); i++) await new Promise((r2) => setTimeout(r2, 100));
+        w.terminate();
+        return { out, oversize: st && st.oversize };
+      });
+      ok(ov.out.length === 2 && ov.oversize === 1 && ov.out.every((n) => n === ov.out[0]), `a frame too big for one pad unit is dropped, never sent bigger (out ${ov.out.join(',')}, oversize ${ov.oversize}) (review G4.10)`);
+    }
     await hearsAll(pages, '4 members');
     const pD = await D.evaluate((f) => window.__ask({ op: 'probe', frames: f }), early);
     ok(pD.opened === 0 && pD.after.nokey - pD.before.nokey === early.length, `late joiner cannot open the ${early.length} frames sent before it joined (all "no key")`);
@@ -257,20 +287,26 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
 
     // what the server saw
     const mine = web.log.api.filter((x) => x.req && x.req.room === room);
-    const sends = mine.filter((x) => x.req.op === 'group.send').map((x) => Buffer.from(x.req.blob, 'base64').toString());
+    const sends = mine.filter((x) => x.req.op === 'group.send').map((x) => Buffer.from(x.req.blob, 'base64'));
+    const hsJson = sends.filter((b) => b[0] === 1).map((b) => JSON.parse(b.subarray(1).toString()));
+    const sealedK = (k) => sends.filter((b) => b[0] === k && b.length > 9);
     const traffic = mine.map((x) => x.raw + JSON.stringify(x.res)).join('\n');
-    ok(sends.length > 20 && sends.every((b) => { try { const j = JSON.parse(b); return Object.keys(j).sort().join() === 'm,p' || Object.keys(j).sort().join() === 'a,p'; } catch (e) { return false; } }), `${sends.length} relayed blobs, each a pair message or a sealed page message`);
-    const plain = sends.map((b) => { const j = JSON.parse(b); return JSON.stringify(j.a ? { a: { t: j.a.t, n: j.a.n } } : Object.assign({}, j.m, { pk: 0, ct: 0, n: 0, c: 0, box: 0 })); }).join('\n');
+    ok(sends.length > 20 && hsJson.every((j) => Object.keys(j).sort().join() === 'm,p' && j.m.t !== 'sealed') && hsJson.length + sealedK(2).length + sealedK(3).length === sends.length,
+      `${sends.length} relayed blobs: ${hsJson.length} handshake, ${sealedK(2).length} sealed control, ${sealedK(3).length} sealed page messages (binary boxes, base64 once)`);
+    const boxSizes = (k) => [...new Set(sealedK(k).map((b) => b.length))].sort((a, b) => a - b);
+    ok(boxSizes(2).length <= 4 && boxSizes(3).length <= 4, `sealed messages come in a few sizes only: control ${boxSizes(2).join('/')}, page ${boxSizes(3).join('/')} (review G4.7)`);
+    const plain = hsJson.map((j) => JSON.stringify(Object.assign({}, j.m, { pk: 0, ct: 0, n: 0, c: 0, box: 0 }))).join('\n');
     ok(!/v=0|a=fingerprint|candidate|ice-ufrag|127\.0\.0\.1|"sdp"|m=audio|rtpmap|extmap/.test(plain), 'the server reads no SDP, ICE candidate or address');
-    const capsClear = sends.map((b) => JSON.parse(b)).filter((j) => j.m && 'caps' in j.m).map((j) => j.m.caps);
+    const capsClear = hsJson.filter((j) => j.m && 'caps' in j.m).map((j) => j.m.caps);
     ok(capsClear.length >= 12 && capsClear.every((c) => /^group=\d+\.\d+\.\d+;codec=opus$/.test(c)), 'in the clear the handshakes name only the pair, its generation and the codec');
     ok(names.every((n) => !traffic.includes(n)) && !traffic.includes(b64u(s)) && !traffic.includes(s.toString('hex')), 'no name and no link secret reached the server');
-    ok(mine.filter((x) => x.req.op === 'group.knock').every((x) => x.req.blob && Buffer.from(x.req.blob, 'base64').length === 12 + 96 + 16), 'every knock blob has one size (name sealed and padded)');
+    ok(mine.filter((x) => x.req.op === 'group.knock').every((x) => x.req.blob && Buffer.from(x.req.blob, 'base64').length === 12 + 160 + 16), 'every knock blob has one size, a 124-byte name too (sealed, cut and padded by bytes) (review G4.7)');
     ok(mine.filter((x) => x.req.op === 'group.send').every((x) => x.req.to !== '*'), 'nothing broadcast: every message to one slot');
 
     console.log('removal');
     const cRemoved = 2;
     const fC0 = await frames(Cp);
+    await H.evaluate(() => window.__ask({ op: 'events' }));
     await H.click(`#g-members li[data-slot="${cRemoved}"] .g-remove`);
     await until(async () => shown(Cp, '#ended'), 20000, 'removed page told');
     ok(/no longer in the call/.test(await txt(Cp, '#ended')), 'removed page says so');
@@ -282,6 +318,15 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
     const dOpen = num(fC2.t, 'opened') - num(fC1.t, 'opened'), dDrop = num(fC2.t, 'dropped') - num(fC1.t, 'dropped');
     ok(dOpen === 0 && dDrop > 100, `removed page still receives the others' frames but opens none (opened +${dOpen}, dropped +${dDrop}; before: ${fC0.t})`);
     await hearsAll(pages, 'after the removal');
+    for (const [P, sl] of pages) {
+      const ev = (await P.evaluate(() => window.__ask({ op: 'events' }))).events;
+      const h = ev.map((x) => x[0]).lastIndexOf('hold');
+      const k = ev.findIndex((x, i) => i > h && x[0] === 'key');
+      const between = h >= 0 && k > h ? ev.slice(h + 1, k).filter((x) => x[0] === 'frame').length : -1;
+      const after = k > 0 ? ev.slice(k + 1).filter((x) => x[0] === 'frame') : [];
+      ok(h >= 0 && k > h && between <= 3 && after.length > 50 && after.slice(3).every((x) => x[1] === ev[k][1]),
+        `slot ${sl}: from the removal until the new key nothing is sealed (${between} frames in flight), then only epoch ${k > 0 ? ev[k][1] : '?'} (review G4.2)`);
+    }
     for (const [P] of pages.concat([[Cp]])) { ok(P.viol.length === 0 && P.errs.length === 0, 'no CSP violation or page error ' + (P.viol[0] || P.errs[0] || '')); }
 
     console.log('leave');
@@ -295,6 +340,39 @@ const admit = async (H) => { await H.click('#g-lobby li .g-admit'); };
     await until(async () => /host/.test(await txt(D, `#g-members li[data-slot="3"] .tag`)), 20000, 'D is host');
     ok(await shown(D, '#g-host'), 'the last one left gets the host controls');
     for (const P of [H, B, Cp, D]) await P.context().close();
+
+    }
+    // ---- the server admits someone the host did not; a removal whose new epoch never completes ----------------
+    console.log('server-added member, stalled removal');
+    {   // a fresh server: the closed pages' long polls still count against this one visitor (127.0.0.1)
+      const cs3 = await callServer(['--turn-secret-file', path.join(tmp, 'turn-secret'), '--turn-url', turnUrl]);
+      const web3 = await start(cs3.port), base3 = `http://127.0.0.1:${web3.port}/call/`;
+      const s3 = crypto.randomBytes(32), room3 = hkdf(s3, 'osyr-group room v1', 16).toString('hex');
+      const H3 = await host(web3, base3, s3, 'Hostia', [spy]);
+      const B3 = await join(H3, 1, base3, s3, 'Bea', [spy]); await admit(H3);
+      const C3 = await join(H3, 2, base3, s3, 'Cid', [spy]); await admit(H3);
+      const [, e1] = await sameCode([[H3, 0], [B3, 1], [C3, 2]], 'second group');
+      const hcap = web3.log.api.find((x) => x.req && x.req.op === 'group.create' && x.req.room === room3).res.cap;
+      const E3 = await newPage(await browserFor(3), [spy]);
+      await E3.goto(base3 + '#g1.' + b64u(s3)); await E3.fill('#g-name', 'Eve'); await E3.click('#g-start');
+      const knocks = () => web3.log.api.filter((x) => x.req && x.req.op === 'group.knock' && x.req.room === room3 && x.res && x.res.r === 'ok');
+      const kn = await until(async () => knocks().length === 3 && knocks()[2], 30000, 'E knocks');
+      const ad = await (await fetch(`http://127.0.0.1:${cs3.port}/call/api/v1`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ op: 'group.admit', room: room3, cap: hcap, knock: kn.res.knock }) })).json();   // the server, not the host
+      if (process.env.DBG) { await sleep(8000); console.log('DBG', JSON.stringify(ad), await txt(E3, '#error'), await txt(E3, '#ended'), await E3.evaluate(() => [...document.querySelectorAll('section')].filter((x) => !x.hidden).map((x) => x.id).join())); }
+      await until(() => shown(H3, '#g-unadmitted'), 20000, 'host flags the server-added slot');
+      ok(ad.r === 'ok' && /did not let in/.test(await txt(H3, '#g-unadmitted')), 'host: "the server added someone you did not let in" (review G4.1)');
+      await sleep(3000);
+      ok(!(await codeOf(E3)) && (await epochOf(H3)) === e1 && !(await txt(H3, '#g-members')).includes('Eve'), 'the server-added page gets no pair, no epoch, no code; the roster is unchanged');
+      // a relay that swallows B's answers to the host: the host's next epoch never completes
+      web3.hooks.api = (q) => (q.op === 'group.send' && q.room === room3 && q.slot === 1 && q.to === 0 ? Object.assign({}, q, { to: ad.slot }) : q);
+      await H3.click('#g-members li[data-slot="2"] .g-remove');
+      await until(() => shown(H3, '#error'), 30000, 'host stops');
+      web3.hooks.api = null;
+      ok(/NOT SECURE/.test(await txt(H3, '#error')), 'a removal whose new key is not active within 10 s stops the call as not secure (review G4.2)');
+      for (const P of [H3, B3, C3, E3]) await P.context().close();
+      web3.close();
+    }
 
     // ---- no TURN on the server: the group call does not start --------------------------------------------------
     console.log('no relay');

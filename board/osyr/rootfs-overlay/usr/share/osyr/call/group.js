@@ -3,12 +3,24 @@
  * removes, locks). Crypto: groupcrypto.js (G1), whose header and plan 5.3 are the byte-exact definition; server ops:
  * scripts/call-server.py group.* (G2).
  *
- * What goes through the server (group.send blob = base64 of UTF-8 JSON, `to` = one slot, never "*"):
- *   {"p":G,"m":{..}}   GroupMember's own messages (pair handshake and sealed control), unchanged
- *   {"p":G,"a":{"t":"sealed","n":N,"box":..}}   this page's messages, sealed with the same pair's k_sig (1:1 sealed
- *        signalling, same counter, in order): {"t":"sdp","d":{type,sdp}}, {"t":"ice","c":{..}}, {"t":"name","n":".."}
- *   knock blob: base64(iv(12) || AES-256-GCM(HKDF(s, "osyr-group knock v1", 32), iv, JSON {"n":name} padded with
- *        spaces to 96 bytes)): only the host, who holds the link, reads the name; the server sees a fixed size.
+ * What goes through the server (group.send blob = base64 of these bytes, `to` = one slot, never "*"):
+ *   0x01 || UTF-8 JSON {"p":G,"m":{..}}     a GroupMember pair-handshake message (commit, hello, reveal, confirm)
+ *   0x02 || u32 G || u32 n || box           a GroupMember control message sealed on pair generation G (k_sig, counter n)
+ *   0x03 || u32 G || u32 n || box           a page message sealed the same way, on the same pair chain and counter:
+ *        {"t":"page.sdp","d":{type,sdp}}, {"t":"page.ice","c":{..}}, {"t":"page.name","n":".."}. Domain separation:
+ *        page types all begin "page." (GroupMember's parser refuses them) and the page refuses any other type; the
+ *        kind byte says which reader opens it. Every sealed plaintext (control too) is JSON padded with spaces to
+ *        one of PAD_CLASSES bytes, so sizes tell little (review G4.7, G4.10); boxes are not base64'd twice.
+ *   knock blob: base64(iv(12) || AES-256-GCM(HKDF(s, "osyr-group knock v1", 32), iv, aad = room,
+ *        JSON {"n":name} padded with spaces to KNOCK_PAD bytes)); names are cut to NAME_BYTES UTF-8 bytes: only
+ *        the host, who holds the link, reads the name; the server sees one size.
+ * Host admission end to end (review G4.1): the host pairs with and puts in an epoch only slots it admitted itself
+ * (or that were in the roster it inherited); messages from other slots wait for the admit answer, and after
+ * PENDING_MS the screen says the server added someone the host did not let in.
+ * Removal (review G4.2): from a leave/removal (or an epoch whose roster drops someone) until the new epoch's key is
+ * active, the worker sends NOTHING (it never seals with the old key again); not active within HOLD_MS = not secure.
+ * The group code shown is the G1 code bound to the host's slot and name (displayCode), and the host is named on
+ * every screen (review G4.3).
  * group.recv entries {from, gone:true} (a leave or removal, in order) go to GroupMember.peerGone.
  *
  * Media (G-D4, G-D5): one RTCPeerConnection per other member, the higher slot offers once, no renegotiation;
@@ -23,7 +35,10 @@
 import * as C from './callcrypto.js';
 import * as G from './groupcrypto.js';
 
-const MAX = 4, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, NAME_PAD = 96;
+const MAX = 4, TTL = 3600, GUARD_SENT = 5, GUARD_MS = 8000, HOLD_MS = 10000, PENDING_MS = 5000;
+const NAME_BYTES = 60, KNOCK_PAD = 160;
+export const PAD_CLASSES = [160, 640, 2560, 5120];
+const K_HS = 1, K_CTL = 2, K_PAGE = 3;
 const AUDIO_LEVEL = /^a=extmap:\d+(\/[a-z]+)? urn:ietf:params:rtp-hdrext:(ssrc|csrc)-audio-level/i;
 
 let X = null;                    // helpers from call.js
@@ -35,6 +50,10 @@ const peers = new Map();         // slot -> {pc, conn, remoteSet, iceQ, sdpDone,
 const names = new Map();         // slot -> the name that member gave itself (its own words)
 const lobbyNames = new Map();    // knock id -> name
 const nameSent = new Set();
+const admitted = new Set();      // host: slots it admitted itself (or inherited in a roster)
+const pending = new Map();       // host: slot -> {since, msgs} from slots not (yet) admitted by this host
+const unadmitted = new Set();    // host: slots the server added without this host's admit
+let holdSince = 0, holdEpoch = 0, wasHost = false;
 let work = Promise.resolve();
 const t = (k, v) => X.t(k, v);
 const $ = (id) => X.$(id);
@@ -43,33 +62,85 @@ const $ = (id) => X.$(id);
 function enqueue(fn) { const p = work.then(() => (finished ? undefined : fn())); work = p.catch(() => {}); return p; }
 
 // ---------- server ----------
+// Blob framing (header above): GroupMember's {p, m} objects and the page's {p, a} objects to bytes and back.
+const te = new TextEncoder(), td = new TextDecoder();
+function frameSealed(kind, gen, m) {
+  const box = C.fromB64url(m.box), b = new Uint8Array(9 + box.length), dv = new DataView(b.buffer);
+  b[0] = kind; dv.setUint32(1, gen); dv.setUint32(5, m.n); b.set(box, 9);
+  return b;
+}
+export function encodeBlob(obj) {
+  if (obj.a) return frameSealed(K_PAGE, obj.p, obj.a);
+  if (obj.m && obj.m.t === 'sealed') return frameSealed(K_CTL, obj.p, obj.m);
+  const j = te.encode(JSON.stringify(obj)), b = new Uint8Array(1 + j.length);
+  b[0] = K_HS; b.set(j, 1);
+  return b;
+}
+export function decodeBlob(b) {  // -> [kind, {p, m} | {p, a}] ; anything malformed -> [0, null]
+  try {
+    if (b[0] === K_HS) {
+      const o = JSON.parse(td.decode(b.subarray(1)));
+      if (!o || typeof o !== 'object' || !o.m || o.m.t === 'sealed' || Object.hasOwn(o, 'a')) return [0, null];
+      return [K_HS, o];
+    }
+    if ((b[0] === K_CTL || b[0] === K_PAGE) && b.length > 9) {
+      const dv = new DataView(b.buffer, b.byteOffset), m = { t: 'sealed', n: dv.getUint32(5), box: C.b64url(b.subarray(9)) };
+      return [b[0], b[0] === K_CTL ? { p: dv.getUint32(1), m } : { p: dv.getUint32(1), a: m }];
+    }
+  } catch (e) { /* malformed */ }
+  return [0, null];
+}
+export function padJSON(obj) {  // JSON + spaces to the next size class (JSON.parse ignores trailing spaces)
+  const j = te.encode(JSON.stringify(obj));
+  const n = PAD_CLASSES.find((c) => c >= j.length);
+  if (!n) throw new Error('message too large');
+  const out = new Uint8Array(n).fill(0x20); out.set(j);
+  return out;
+}
 async function post(to, obj) {
-  const r = await X.api('group.send', { room: roomHex, slot, cap, to, seq: ++seq, blob: X.b64.enc(X.enc.encode(JSON.stringify(obj))) });
+  const r = await X.api('group.send', { room: roomHex, slot, cap, to, seq: ++seq, blob: X.b64.enc(encodeBlob(obj)) });
   if (r.r === 'limit') throw new X.Fail('limit');
   return r.r;                    // ok | absent (the peer left meanwhile) | gone (we were removed: recv says so)
 }
 async function sendOut(list) { for (const [to, b] of list || []) await post(to, b); }
 
-async function knockKey() {
-  const raw = await C.hkdf(s, new Uint8Array(0), C.utf8('osyr-group knock v1'), 32);
+async function knockKey(secret) {
+  const raw = await C.hkdf(secret, new Uint8Array(0), C.utf8('osyr-group knock v1'), 32);
   return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
-async function sealName(name) {
-  const pt = X.enc.encode(JSON.stringify({ n: name }).padEnd(NAME_PAD, ' '));
+export async function sealName(secret, room, name) {
+  let n = cleanName(name);
+  while (te.encode(JSON.stringify({ n })).length > KNOCK_PAD) n = Array.from(n).slice(0, -1).join('');
+  const pt = new Uint8Array(KNOCK_PAD).fill(0x20); pt.set(te.encode(JSON.stringify({ n })));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await knockKey(), pt));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: room }, await knockKey(secret), pt));
   const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
-  return X.b64.enc(out);
+  let bin = ''; for (const x of out) bin += String.fromCharCode(x);
+  return btoa(bin);
 }
-async function openName(b64) {
+export async function openName(secret, room, b64) {
   try {
-    const b = X.b64.dec(b64);
-    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, await knockKey(), b.subarray(12));
-    const n = JSON.parse(X.dec.decode(pt)).n;
+    const b = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: room }, await knockKey(secret), b.subarray(12));
+    const n = JSON.parse(td.decode(pt)).n;
     return typeof n === 'string' ? cleanName(n) : '';
-  } catch (e) { return null; }   // not made with this link: shown as "no name", the host decides
+  } catch (e) { return null; }   // not made with this link and room: shown as "no name", the host decides
 }
-const cleanName = (n) => String(n).replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 40);
+// Names are the person's own words: control and direction characters out, at most NAME_BYTES UTF-8 bytes.
+export function cleanName(n) {
+  let x = String(n).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim();
+  while (te.encode(x).length > NAME_BYTES) x = Array.from(x).slice(0, -1).join('');
+  return x;
+}
+// The code on screen: G1's group code bound to the host's slot and name, so a group with another host shows
+// another code (review G4.3). 24 bits, the 1:1 emoji list.
+export async function displayCode(code, host, hostName) {
+  const nm = te.encode(hostName), b = new Uint8Array(8 + nm.length);
+  b.set(code, 0); b[4] = host >> 8; b[5] = host & 255; b[6] = nm.length >> 8; b[7] = nm.length & 255; b.set(nm, 8);
+  const h = await C.sha256(C.utf8('osyr-group page code v1'), b);
+  const x = (h[0] << 16) | (h[1] << 8) | h[2];
+  return [18, 12, 6, 0].map((sh) => (x >> sh) & 63);
+}
 
 // ---------- SDP ----------
 function stripLevels(sdp) { return sdp.split('\r\n').filter((l) => !AUDIO_LEVEL.test(l)).join('\r\n'); }
@@ -95,10 +166,31 @@ function noLevels(tr) {
 // ---------- the member's keys go to the worker as GroupMember makes them ----------
 function mirrorKeys(m) {
   const activate = m.activate.bind(m);
-  m.activate = async (st, now) => { await activate(st, now); worker.postMessage({ op: 'send-key', slot, epoch: st.e, K: st.myKey }); };
+  m.activate = async (st, now) => {
+    await activate(st, now);
+    worker.postMessage({ op: 'send-key', slot, epoch: st.e, K: st.myKey });
+    if (holdSince && st.e > holdEpoch) holdSince = 0;
+  };
+  m.seal = async (peer, msg) => {   // GroupMember's control messages, padded to a size class
+    const [gen, hs] = m.readyPair(peer);
+    return [peer, { p: gen, m: await hs.sealSignal(padJSON(msg)) }];
+  };
+  const startEpoch = m.startEpoch.bind(m);
+  m.startEpoch = async (e, host, roster) => {
+    const before = m.cur ? m.cur.roster : [];
+    if (before.some((x) => !roster.includes(x))) hold(roster.length >= 2);
+    return startEpoch(e, host, roster);
+  };
   const op = m.opener, add = op.addKey.bind(op), forget = op.forget.bind(op);
   op.addKey = async (sl, e, K) => { worker.postMessage({ op: 'open-key', slot: sl, epoch: e, K }); return add(sl, e, K); };
   op.forget = (sl) => { worker.postMessage({ op: 'forget', slot: sl }); return forget(sl); };
+}
+
+// From a removal until the next epoch's key is active nothing is sealed (never the old key again).
+function hold(expectEpoch) {
+  worker.postMessage({ op: 'hold' });
+  holdEpoch = member ? Math.max(member.active, member.epoch) : 0;
+  if (expectEpoch && !holdSince) holdSince = Date.now();
 }
 
 // ---------- receiving ----------
@@ -120,12 +212,25 @@ async function recvLoop() {
 
 async function onMsg(m) {
   if (!Number.isInteger(m.from)) return;
-  if (m.gone) return peerGone(m.from);
-  let b = null;
-  try { b = JSON.parse(X.dec.decode(X.b64.dec(m.blob))); } catch (e) { b = null; }
-  if (b && typeof b === 'object' && Object.hasOwn(b, 'a')) await onApp(m.from, b);
-  else await sendOut(await member.receive(m.from, b));
+  if (m.gone) { pending.delete(m.from); return peerGone(m.from); }
+  if (member.host === slot && !admitted.has(m.from) && !member.roster.includes(m.from)) {
+    // end to end admission: the host never pairs with a slot it did not let in (review G4.1)
+    const q = pending.get(m.from) || { since: Date.now(), msgs: [] };
+    if (q.msgs.length < 32) q.msgs.push(m);
+    pending.set(m.from, q);
+    return;
+  }
+  let kind = 0, b = null;
+  try { [kind, b] = decodeBlob(X.b64.dec(m.blob)); } catch (e) { kind = 0; }
+  if (kind === K_PAGE) await onApp(m.from, b);
+  else await sendOut(await member.receive(m.from, kind ? b : {}));
   await afterChange();
+}
+function admit(sl) {
+  admitted.add(sl);
+  const q = pending.get(sl);
+  pending.delete(sl);
+  if (q) for (const m of q.msgs) enqueue(() => onMsg(m)).catch(fail);
 }
 
 async function onApp(frm, b) {
@@ -136,9 +241,10 @@ async function onApp(frm, b) {
   try { msg = await member.serial(async () => JSON.parse(X.dec.decode(await hs.openSignal(b.a)))); }
   catch (e) { if (inRoster()) throw new X.Fail('not_secure'); return; }
   if (!msg || typeof msg !== 'object') throw new X.Fail('not_secure');
-  if (msg.t === 'name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
-  if (msg.t === 'sdp') return onSdp(frm, msg.d);
-  if (msg.t === 'ice') {
+  if (typeof msg.t !== 'string' || !msg.t.startsWith('page.')) throw new X.Fail('not_secure');   // a control box moved here
+  if (msg.t === 'page.name') { if (typeof msg.n === 'string') names.set(frm, cleanName(msg.n)); render(); return; }
+  if (msg.t === 'page.sdp') return onSdp(frm, msg.d);
+  if (msg.t === 'page.ice') {
     const P = peers.get(frm);
     if (!P || !msg.c || typeof msg.c !== 'object') return;
     if (P.remoteSet) await P.pc.addIceCandidate(msg.c).catch(() => {}); else if (P.iceQ.length < 64) P.iceQ.push(msg.c);
@@ -150,7 +256,7 @@ async function onApp(frm, b) {
 async function sealApp(peer, obj) {
   const out = await member.serial(async () => {
     const rp = member.readyPair(peer);
-    return rp ? { p: rp[0], a: await rp[1].sealSignal(obj) } : null;
+    return rp ? { p: rp[0], a: await rp[1].sealSignal(padJSON(obj)) } : null;
   });
   if (out) await post(peer, out);
 }
@@ -158,6 +264,8 @@ async function sealApp(peer, obj) {
 async function peerGone(p) {
   closePeer(p); names.delete(p); nameSent.delete(p);
   present = present.filter((x) => x !== p);
+  admitted.delete(p);
+  if (member.roster.includes(p)) hold(member.roster.filter((x) => x !== p && !member.gone.has(x)).length >= 2);
   await sendOut(await member.peerGone(p));
 }
 
@@ -169,17 +277,19 @@ async function afterChange() {
     if (p !== slot && !member.pairs.has(p) && !member.gone.has(p)) await sendOut(await member.connect(p));
   }
   if (member.host === slot) {
+    if (!wasHost) { wasHost = true; admitted.add(slot); for (const p of member.roster) admitted.add(p); }   // inherited roster
     if (!hostLoopOn) hostLoop();
-    const ready = present.filter((p) => p !== slot && member.readyPair(p) && !member.gone.has(p));
+    const ready = present.filter((p) => p !== slot && admitted.has(p) && member.readyPair(p) && !member.gone.has(p));
     const want = [slot, ...ready].sort((a, b) => a - b);
     if (want.length >= 2 && want.some((p) => !member.roster.includes(p))) await sendOut(await member.newEpoch(want));
   }
   for (const [p] of member.pairs) {
     if (member.gone.has(p) || !member.readyPair(p)) continue;
-    if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'name', n: myName }); }
+    if (!nameSent.has(p)) { nameSent.add(p); await sealApp(p, { t: 'page.name', n: myName }); }
     if (!peers.has(p)) await openPeer(p);
   }
-  if (member.epoch && member.code && member.epoch !== lastCodeEpoch) {
+  await updateCode();
+  if (member.epoch && shown.code && member.epoch !== lastCodeEpoch) {
     if (lastCodeEpoch) codeNewUntil = Date.now() + 30000;
     lastCodeEpoch = member.epoch;
   }
@@ -187,9 +297,24 @@ async function afterChange() {
 }
 
 // ---------- media ----------
+// The code on screen waits for the host's name (sent by the host over its sealed pair), then binds it.
+let shown = { key: '', code: null };
+const hostNameOf = (h) => (h === slot ? myName : names.get(h));
+async function updateCode() {
+  const c = member && member.code, h = member ? member.host : 0, hn = hostNameOf(h);
+  const key = c && hn !== undefined ? [member.epoch, c.join('.'), h, hn].join('|') : '';
+  if (key === shown.key) return;
+  shown = { key, code: key ? await displayCode(c, h, hn) : null };
+}
+
 async function turnEntry() {
   if (turn) return turn;
-  const r = await X.api('turn.cred', { room: roomHex, slot, cap });
+  let r = null;
+  for (let i = 0; i < 10; i++) {   // "wait": the server gives a relay only once the group has two members
+    r = await X.api('turn.cred', { room: roomHex, slot, cap });
+    if (!r || r.r !== 'wait') break;
+    await X.sleep(1000);
+  }
   if (r && r.r === 'ok' && typeof r.username === 'string' && typeof r.credential === 'string' && Array.isArray(r.urls)) {
     const urls = r.urls.filter((u) => typeof u === 'string' && /^turns?:[A-Za-z0-9.\-\[\]:]+(\?transport=(udp|tcp))?$/.test(u)).slice(0, 4);
     if (urls.length) return (turn = { urls, username: r.username, credential: r.credential });
@@ -212,7 +337,7 @@ async function openPeer(p) {
   const P = { pc, conn: ++connN, remoteSet: false, iceQ: [], sdpDone: false, state: 'new', connectedAt: 0 };
   peers.set(p, P);
   pc.onicecandidate = (e) => {
-    if (e.candidate && e.candidate.candidate && / typ relay/.test(e.candidate.candidate)) enqueue(() => sealApp(p, { t: 'ice', c: e.candidate.toJSON() })).catch(fail);
+    if (e.candidate && e.candidate.candidate && / typ relay/.test(e.candidate.candidate)) enqueue(() => sealApp(p, { t: 'page.ice', c: e.candidate.toJSON() })).catch(fail);
   };
   pc.onconnectionstatechange = () => {
     if (peers.get(p) !== P) return;
@@ -233,7 +358,7 @@ async function openPeer(p) {
     noLevels(tr);
     attach(tr.sender, 'send', P.conn);
     await pc.setLocalDescription(localDesc(await pc.createOffer()));
-    await sealApp(p, { t: 'sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
+    await sealApp(p, { t: 'page.sdp', d: { type: 'offer', sdp: pc.localDescription.sdp } });
   }
 }
 
@@ -253,7 +378,7 @@ async function onSdp(p, d) {
     attach(tr.sender, 'send', P.conn);
     P.remoteSet = true;
     await P.pc.setLocalDescription(localDesc(await P.pc.createAnswer()));
-    await sealApp(p, { t: 'sdp', d: { type: 'answer', sdp: P.pc.localDescription.sdp } });
+    await sealApp(p, { t: 'page.sdp', d: { type: 'answer', sdp: P.pc.localDescription.sdp } });
   } else if (slot > p && d.type === 'answer') {
     await P.pc.setRemoteDescription(remoteDesc(d)); P.remoteSet = true;
   } else throw new X.Fail('not_secure');
@@ -280,6 +405,8 @@ function onStats(st) {
 function guardTick() {
   if (finished) return;
   const now = Date.now();
+  if (holdSince && now - holdSince > HOLD_MS) return fail(new X.Fail('not_secure'));   // the leaver must not hear on
+  for (const [p, q] of pending) if (now - q.since > PENDING_MS && !unadmitted.has(p)) { unadmitted.add(p); render(); }
   for (const [, P] of peers) {
     const c = wstats.conns && wstats.conns[P.conn];
     if (P.connectedAt && member.active && now - Math.max(P.connectedAt, activeSince) > GUARD_MS && !(c && c.sent > 0 && c.seen > 0)) return fail(new X.Fail('unsupported'));
@@ -301,7 +428,7 @@ async function hostLoop() {
     catch (e) { if (finished || e.kind === 'aborted') break; if (++fails > 4) break; await X.sleep(1000 * fails); continue; }
     if (r.r !== 'ok') break;
     v = r.v; present = r.members; lobby = r.lobby; locked = r.locked;
-    for (const k of lobby) if (!lobbyNames.has(k.knock)) lobbyNames.set(k.knock, k.blob ? await openName(k.blob) : null);
+    for (const k of lobby) if (!lobbyNames.has(k.knock)) lobbyNames.set(k.knock, k.blob ? await openName(s, link.room, k.blob) : null);
     enqueue(afterChange).catch(fail);
     if (r.ended) break;
   }
@@ -309,7 +436,10 @@ async function hostLoop() {
 }
 async function hostOp(op, extra) {
   const r = await X.api(op, Object.assign({ room: roomHex, cap }, extra));
-  if (op === 'group.admit' && r.r === 'ok' && !present.includes(r.slot)) present = present.concat([r.slot]);
+  if (op === 'group.admit' && r.r === 'ok') {
+    if (!present.includes(r.slot)) present = present.concat([r.slot]);
+    enqueue(() => admit(r.slot)).catch(fail);
+  }
   render();
   return r;
 }
@@ -318,7 +448,7 @@ async function hostOp(op, extra) {
 function render() {
   if (!X || finished) return;
   $('g-call-status').textContent = t(statusKey || 'g_connecting');
-  const code = member && member.code;
+  const code = shown.code;
   const ul = $('g-code'); ul.textContent = '';
   if (code) {
     for (const v of code) {
@@ -352,6 +482,10 @@ function render() {
     }
     mul.append(li);
   }
+  const hn = member ? hostNameOf(host) : undefined;
+  $('g-hostline').textContent = !member ? '' : iAmHost ? t('g_host_you') : t('g_host_is', { name: hn ? hn : t('g_noname') });
+  $('g-unadmitted').hidden = !(iAmHost && unadmitted.size);
+  $('g-unadmitted').textContent = t('g_unadmitted');
   $('g-host').hidden = !iAmHost;
   $('g-share').hidden = !iAmHost;
   if (iAmHost) {
@@ -447,7 +581,7 @@ async function start() {
       cap = r.cap; slot = r.slot; present = [slot];
     } else {
       X.show('globby'); statusKey = 'g_knocking'; $('g-status').textContent = t('g_knocking'); $('g-cancel').hidden = false;
-      const k = await X.api('group.knock', Object.assign({ room: roomHex, join: X.hex(link.join), blob: await sealName(myName) }, await X.pow(roomHex)));
+      const k = await X.api('group.knock', Object.assign({ room: roomHex, join: X.hex(link.join), blob: await sealName(s, link.room, myName) }, await X.pow(roomHex)));
       if (k.r !== 'ok') throw new X.Fail({ locked: 'g_locked', full: 'g_full', limit: 'limit' }[k.r] || 'gone');
       let w;
       for (;;) {
@@ -465,8 +599,8 @@ async function start() {
     X.show('gcall'); render();
     guardTimer = setInterval(() => {
       if (member && member.active !== lastActive) { lastActive = member.active; activeSince = Date.now(); }
-      if (member && member.code) statusKey = 'g_connected';
-      guardTick(); render();
+      if (shown.code) statusKey = 'g_connected';
+      guardTick(); updateCode().then(render).catch(() => {});
     }, 1000);
     if (!isHost) await enqueue(async () => { await sendOut(await member.connect(host)); });
     else enqueue(afterChange).catch(fail);
@@ -486,7 +620,7 @@ export async function run(ctx, secret, host) {
     $('g-link').select();
     try { await navigator.clipboard.writeText($('g-link').value); $('g-copy').textContent = t('g_copied'); } catch (e) { /* selected: the person copies it */ }
   });
-  $('g-lock').addEventListener('click', () => hostOp(locked ? 'group.unlock' : 'group.lock').then(() => { locked = !locked; render(); }).catch(fail));
+  $('g-lock').addEventListener('click', () => { const want = !locked; hostOp(want ? 'group.lock' : 'group.unlock').then((r) => { if (r.r === 'ok') { locked = want; render(); } }).catch(fail); });
   $('g-mute').addEventListener('click', () => {
     muted = !muted; if (stream) for (const tr of stream.getAudioTracks()) tr.enabled = !muted && guardOk;
     render();

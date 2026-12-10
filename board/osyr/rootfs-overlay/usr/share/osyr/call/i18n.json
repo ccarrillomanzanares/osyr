@@ -79,7 +79,10 @@
     "g_ended": "La llamada en grupo ha terminado.",
     "g_locked": "Quien organiza ha cerrado esta llamada: no puede entrar nadie más.",
     "g_full": "La llamada está llena.",
-    "no_relay": "Este servidor no puede repetir la llamada, así que los demás verían tu dirección. La llamada en grupo no se ha empezado."
+    "no_relay": "Este servidor no puede repetir la llamada, así que los demás verían tu dirección. La llamada en grupo no se ha empezado.",
+    "g_host_you": "Organiza: tú",
+    "g_host_is": "Organiza: dice ser {name}",
+    "g_unadmitted": "El servidor ha metido a alguien a quien no dejaste entrar. No recibe nada de esta llamada y se ha ignorado; si vuelve a pasar, termina la llamada."
    }
   },
   "en": {
@@ -151,7 +154,10 @@
     "g_ended": "The group call has ended.",
     "g_locked": "The host has locked this call: nobody else can join.",
     "g_full": "The call is full.",
-    "no_relay": "This server cannot relay the call, so the others would see your address. The group call was not started."
+    "no_relay": "This server cannot relay the call, so the others would see your address. The group call was not started.",
+    "g_host_you": "Host: you",
+    "g_host_is": "Host: says they are {name}",
+    "g_unadmitted": "The server added someone you did not let in. They get nothing from this call and were ignored; if it happens again, end the call."
    }
   },
   "fr": {
@@ -223,7 +229,10 @@
     "g_ended": "L'appel de groupe est terminé.",
     "g_locked": "L'organisateur a verrouillé cet appel : personne d'autre ne peut entrer.",
     "g_full": "L'appel est complet.",
-    "no_relay": "Ce serveur ne peut pas relayer l'appel, les autres verraient donc votre adresse. L'appel de groupe n'a pas été lancé."
+    "no_relay": "Ce serveur ne peut pas relayer l'appel, les autres verraient donc votre adresse. L'appel de groupe n'a pas été lancé.",
+    "g_host_you": "Organisateur : vous",
+    "g_host_is": "Organisateur : dit être {name}",
+    "g_unadmitted": "Le serveur a ajouté quelqu'un que vous n'avez pas fait entrer. Cette personne ne reçoit rien de cet appel et a été ignorée ; si cela se reproduit, terminez l'appel."
    }
   },
   "ca": {
@@ -295,7 +304,10 @@
     "g_ended": "La trucada en grup ha acabat.",
     "g_locked": "Qui organitza ha tancat aquesta trucada: no hi pot entrar ningú més.",
     "g_full": "La trucada és plena.",
-    "no_relay": "Aquest servidor no pot repetir la trucada, així que els altres veurien la teva adreça. La trucada en grup no s'ha començat."
+    "no_relay": "Aquest servidor no pot repetir la trucada, així que els altres veurien la teva adreça. La trucada en grup no s'ha començat.",
+    "g_host_you": "Organitza: tu",
+    "g_host_is": "Organitza: diu que és {name}",
+    "g_unadmitted": "El servidor ha afegit algú a qui no vas deixar entrar. No rep res d'aquesta trucada i s'ha ignorat; si torna a passar, acaba la trucada."
    }
   },
   "de": {
@@ -367,7 +379,10 @@
     "g_ended": "Der Gruppenanruf ist beendet.",
     "g_locked": "Der Gastgeber hat diesen Anruf gesperrt: Niemand kann mehr beitreten.",
     "g_full": "Der Anruf ist voll.",
-    "no_relay": "Dieser Server kann den Anruf nicht weiterleiten, daher würden die anderen Ihre Adresse sehen. Der Gruppenanruf wurde nicht gestartet."
+    "no_relay": "Dieser Server kann den Anruf nicht weiterleiten, daher würden die anderen Ihre Adresse sehen. Der Gruppenanruf wurde nicht gestartet.",
+    "g_host_you": "Gastgeber: Sie",
+    "g_host_is": "Gastgeber: sagt, er/sie sei {name}",
+    "g_unadmitted": "Der Server hat jemanden hinzugefügt, den Sie nicht hereingelassen haben. Diese Person erhält nichts aus dem Anruf und wurde ignoriert; wenn es wieder passiert, beenden Sie den Anruf."
    }
   },
   "it": {
@@ -439,7 +454,10 @@
     "g_ended": "La chiamata di gruppo è terminata.",
     "g_locked": "Chi organizza ha bloccato questa chiamata: nessun altro può entrare.",
     "g_full": "La chiamata è piena.",
-    "no_relay": "Questo server non può inoltrare la chiamata, quindi gli altri vedrebbero il tuo indirizzo. La chiamata di gruppo non è stata avviata."
+    "no_relay": "Questo server non può inoltrare la chiamata, quindi gli altri vedrebbero il tuo indirizzo. La chiamata di gruppo non è stata avviata.",
+    "g_host_you": "Organizza: tu",
+    "g_host_is": "Organizza: dice di essere {name}",
+    "g_unadmitted": "Il server ha aggiunto qualcuno che non hai fatto entrare. Non riceve nulla da questa chiamata ed è stato ignorato; se succede di nuovo, chiudi la chiamata."
    }
   },
   "pt": {
@@ -511,7 +529,10 @@
     "g_ended": "A chamada de grupo terminou.",
     "g_locked": "Quem organiza fechou esta chamada: mais ninguém pode entrar.",
     "g_full": "A chamada está cheia.",
-    "no_relay": "Este servidor não consegue retransmitir a chamada, por isso os outros veriam o seu endereço. A chamada de grupo não foi iniciada."
+    "no_relay": "Este servidor não consegue retransmitir a chamada, por isso os outros veriam o seu endereço. A chamada de grupo não foi iniciada.",
+    "g_host_you": "Organiza: você",
+    "g_host_is": "Organiza: diz ser {name}",
+    "g_unadmitted": "O servidor adicionou alguém que você não deixou entrar. Não recebe nada desta chamada e foi ignorado; se voltar a acontecer, termine a chamada."
    }
   }
  },
