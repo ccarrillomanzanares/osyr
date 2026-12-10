@@ -48,7 +48,10 @@ def main():
         # every pattern starts at the top of the home: a file called .netrc deeper down is the person's own
         check(f"{fs}-patterns-from-the-top", out and all(e.startswith("/") for e in out), f"{out}")
         # the conversations and what OSYR remembers are in the copy
-        check(f"{fs}-conversations-are-copied", not any("local/share/osyr" in e for e in out), f"{out}")
+        check(f"{fs}-conversations-are-copied", not any("local/share/osyr" in e and "docsearch" not in e for e in out),
+              f"{out}")
+        # (only the index of the documents is left out: it is built again from the files)
+        check(f"{fs}-docsearch-index-left-out", "/.local/share/osyr/docsearch.*" in out, f"{out}")
         check(f"{fs}-excluded-is-deleted-from-an-old-copy", "--delete-excluded" in cmd, f"{cmd}")
         check(f"{fs}-source-and-destination", cmd[-2:] == [HOME + "/", "/run/media/osyr/USB/OSYR-backup/osyr/"],
               f"{cmd}")

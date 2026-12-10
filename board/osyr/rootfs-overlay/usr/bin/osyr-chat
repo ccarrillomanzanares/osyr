@@ -331,7 +331,8 @@ TOOLS = [
             "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
-            "- files find <words> [--in <folder>] [--content] | files list [folder] | "
+            "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
+            "content or meaning | files index [pause|resume|rebuild|forget] | files list [folder] | "
             "files read <path or name> [--from <n>]"
             + (" | files undo: back to the previous version of the last file you wrote" if WRITE else "")
             + " | files archive list|extract|create (zip)\n"
@@ -391,8 +392,8 @@ FILE_TOOL_DEFS = [] if not APPS else [
     {"type": "function", "function": {
         "name": "files_find", "description": (
             "Find the user's files (documents, PDFs, pictures) by words of their name, or inside text files "
-            "(content). For a file the user names or describes ('the file ...', 'the PDF of ...'): a file is "
-            "not a note, use this, not the applications' tools."),
+            "(content); with no name matching, by what documents say. For a file the user names or describes "
+            "('the file ...', 'the PDF of ...'): a file is not a note, use this, not the applications' tools."),
         "parameters": {"type": "object", "required": ["words"], "properties": {
             "words": {"type": "string", "description": "e.g. 'tax 2025'"},
             "in": {"type": "string", "description": "a folder, e.g. '~/Documents' (default ~)"},
@@ -1304,7 +1305,8 @@ words_of = rules.words_of
 
 # Commands that are asked every time: what each one does is too different from the last for one
 # "always" to cover (another provider, another program installed, another version, another disk)
-NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
+NO_ALWAYS = (("files", "archive", "extract"), ("files", "archive", "create"), ("files", "index", "rebuild"),
+             ("files", "index", "forget"), ("ai",), ("update",), ("box", "install"), ("box", "remove"), ("box", "reset"), ("box", "upgrade"),
              ("print",), ("backup", "restore"), ("passwords",))   # (printing spends paper and ink: each job is asked)
 # The vault's commands the assistant may run (docs/PASSWORDS-PLAN.md): list, generate (straight into the vault),
 # start a fill (the person confirms with a key in the vault's window), lock, status, and delete (asked). Every other
@@ -1402,6 +1404,9 @@ def call_asks_itself(args):
 def is_read_only(args):
     words = [a for a in args if not a.startswith("-")]
     if words[:2] == ["files", "undo"] or words[:3] in (["files", "archive", "extract"], ["files", "archive", "create"]):
+        return False
+    # The index of the documents: its status only reads; pausing, resuming, rebuilding, forgetting and a run are asked
+    if words[:2] == ["files", "index"] and words[2:] not in ([], ["status"]):
         return False
     if [a for a in args if a != "--json"][:1] == ["call"]:
         return call_action(args)[0] in CALL_NO_QUESTION
