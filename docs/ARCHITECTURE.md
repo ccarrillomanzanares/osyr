@@ -179,6 +179,7 @@ does not have. Image: greetd 1.2 MB, cage 86 KB (about 1.35 MB with the code and
 | `osyr files` | `find`, `list`, `read`, `search`, `index`, `archive` | The person's files; `search` finds a document by its words and meaning through a local index (v0.51.0, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md)) |
 | `osyr pdf form` | `fields`, `fill` | Fill in a PDF form into a new copy, after a question that shows every value; never signed or sent (v0.51.0, [PDFFORMS-PLAN.md](PDFFORMS-PLAN.md)) |
 | `osyr routine` | `add`, `list`, `last`, `run-now`, `remove`, `drafts`, `approve`, `discard` | Requests the assistant runs by itself at set times, read-only; changes wait as drafts (v0.51.0, [ROUTINES-PLAN.md](ROUTINES-PLAN.md)) |
+| `osyr schedule` | `add`, `list`, `remove`, `run-now`, `logs` | Runs a command or script at set times (systemd user timers in `~/.config/systemd/user`, enabled, `Persistent=true`; output kept in `~/.local/share/osyr/schedule/NAME.log`); asks before adding, replacing and removing; no editor or crontab needed |
 | `osyr meeting` | `start`, `stop`, `status`, `list`, `show`, `process`, `pause`, `agenda`, `delete` | Record a meeting or a call, transcribe it locally and summarise it into Notes (v0.51.0, [MEETINGS-PLAN.md](MEETINGS-PLAN.md)) |
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.

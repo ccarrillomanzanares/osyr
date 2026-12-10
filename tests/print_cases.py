@@ -375,7 +375,7 @@ for cmd in ("print file Informe.pdf", "scan page", "scan add Factura.pdf", "scan
 # (and the meeting commands that ask their own question, tests/meeting_cases.py)
 check("chat-unasked-list", [tuple(u) for u in chat.UNASKED] ==
       [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
-       ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"), ("meeting", "start"),
+       ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"), ("schedule", "add"), ("schedule", "remove"), ("meeting", "start"),
        ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")], chat.UNASKED)
 res, q, r = gate("print file Informe.pdf", reply=confirming)
 check("chat-print-asks-once-yes-no", res["code"] == "PRINTED" and [x[0] for x in q] == ["yes/no"]

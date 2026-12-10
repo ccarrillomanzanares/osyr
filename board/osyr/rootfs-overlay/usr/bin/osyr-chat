@@ -337,6 +337,8 @@ TOOLS = [
             "- routine add <when> <request>: done by you at set times or once, reading (changes become drafts to "
             "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
             "remove <id> | routine drafts|approve <draft>\n"
+            "- schedule add \"<command>\" --at HH:MM [--days daily|weekly|mon,tue] [--name N]: runs a command or script by itself "
+            "at set times, no crontab or editor | schedule list|logs|run-now|remove <name>\n"
             "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
             "privately first (a link sent by mail, or a ring; no phone number or account) | call link: a link the user "
             "sends themself (you never see it) | call answer|hangup|mute|hold|dtmf|status|history\n"
@@ -511,7 +513,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
-             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("doc",), ("version",), ("files",), ("disk", "list"),
+             ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("schedule", "list"), ("schedule", "logs"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
              ("box", "status"), ("box", "list"), ("box", "search"), ("app", "list"),
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
@@ -538,9 +540,11 @@ SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider
 # never an "always": each form and each value is different); it never writes over a file.
 # 'sys fix' asks its own question in the person's language, naming the program, service or setting
 # (CONFIRM_REQUIRED, never an "always": osyr/slow.py)
+# 'schedule add' and 'remove' ask their own question too (like routine's)
 # 'routine add', 'remove' and 'approve' ask their own question too (CONFIRM_REQUIRED): when, in plain words, and what
 UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill"),
            ("sys", "fix"), ("routine", "add"), ("routine", "remove"), ("routine", "approve"),
+           ("schedule", "add"), ("schedule", "remove"),
            # a meeting: recording, the summary with a remote provider, the agenda and deleting each ask their own
            # question (CONFIRM_REQUIRED, with what they do: a call names the other people and the law; never "always")
            ("meeting", "start"), ("meeting", "process"), ("meeting", "agenda"), ("meeting", "delete")]
@@ -1754,7 +1758,8 @@ def _run_osyr_args(args, sess=None, text=None):
     # the microphone (talk mode) the command's own question, with the schedule and the request, is the safeguard
     if (parsed and sess is not None and getattr(sess, "tainted", False) and not AGENT.heard
             and (parsed.space, getattr(parsed, "action", None)) in (("routine", "add"), ("routine", "remove"),
-                                                                    ("routine", "approve"))):
+                                                                    ("routine", "approve"), ("schedule", "add"),
+                                                                    ("schedule", "remove"))):
         print(f"{DIM}[not run: a routine is set up, removed or approved only from your own message]{RESET}")
         return {"ok": False, "code": "ROUTINE_NOT_FROM_OUTSIDE", "data": {},
                 "hint": "Not done: this turn read text from outside (a mail, a page, a note), and routines are set up, "
@@ -1889,7 +1894,7 @@ def _run_osyr_args(args, sess=None, text=None):
             sess.from_app = rules.osyr_outside(words)
         # What a routine run wrote (its answer, the drafts it prepared) comes from its tools' news, mail and pages:
         # outside content too, so that a later 'routine add', 'remind add' or 'memory add' in the turn is asked for
-        if res.get("ok") and sess is not None and (words[:2] in (["routine", "last"], ["routine", "drafts"])
+        if res.get("ok") and sess is not None and (words[:2] in (["routine", "last"], ["routine", "drafts"], ["schedule", "logs"])
                                                    or waits_run):
             sess.from_app = ("browser", "read")
         # A translated page is what the page says: outside content (1.2), and the same question as the
