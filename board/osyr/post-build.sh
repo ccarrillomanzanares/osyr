@@ -53,6 +53,30 @@ else
     echo "post-build: WARNING: no models in models/ (run 'make model')"
 fi
 
+# --- SQLite with full-text search (FTS5): document search needs it -----------------------------
+# external.mk builds sqlite with -DSQLITE_ENABLE_FTS5, but with per-package directories a rebuilt sqlite is not
+# enough: every package that depends on it keeps the old libsqlite3 in its own per-package target, and the final
+# target takes the file from the last of them in alphabetical order (v0.51.0 and v0.52.0 shipped without FTS5 so).
+# A library without the fts5 module stops the build here (the fix: README.md, "Build notes" in MILESTONE-0.md).
+SQLITE_LIB=$(find "$TARGET_DIR/usr/lib" -maxdepth 1 -name 'libsqlite3.so.*' -type f 2>/dev/null | head -1)
+if [ -z "$SQLITE_LIB" ]; then
+    echo "post-build: ERROR: no libsqlite3 in the target (document search needs it)" >&2; exit 1
+fi
+if ! grep -qaF fts5vocab "$SQLITE_LIB"; then
+    echo "post-build: ERROR: $(basename "$SQLITE_LIB") has no full-text search (FTS5): a per-package directory kept" \
+         "an old sqlite. Rebuild sqlite's dependents (README.md, build notes)" >&2; exit 1
+fi
+echo "post-build: $(basename "$SQLITE_LIB") has FTS5"
+
+# --- Fonts: their folders dated by this build -------------------------------------------------------------
+# fontconfig keeps a user's cache (~/.cache/fontconfig) while the font folders keep their date, and the per-package
+# build's rsync keeps the date of the first build: after an update a new font (Inter, v0.52.0) went unseen. Every
+# build dates the folders anew, so fontconfig reads them again (osyr-skel-sync also runs fc-cache once per image).
+if [ -d "$TARGET_DIR/usr/share/fonts" ]; then
+    find "$TARGET_DIR/usr/share/fonts" -type d -exec touch {} +
+    echo "post-build: font folders dated $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
+
 # --- OSYR version of this image -------------------------------------------------------------------
 # The newest entry of the changelog (the list scripts/changes-md.py writes into the image as changes.md). If HEAD
 # carries a v* tag it must be the same: one source of truth, and a build that disagrees stops here.

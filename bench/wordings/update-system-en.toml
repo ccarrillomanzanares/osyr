@@ -24,6 +24,8 @@ en = [
   "Please install the system updates.",
   "Check for updates and install them.",
   "Update the computer.",
+  "Run sudo apt update and then sudo apt upgrade.",
+  "do an apt update && apt upgrade -y",
 ]
 
 [expect]

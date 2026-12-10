@@ -1246,3 +1246,48 @@ into pieces. Results on the VPS: `~/lambda-run/laptop-20261210/` (`summary.txt`)
   (the rule): `bench/wordings/update-system-<lang>.toml`, es and en and measure-only fr, ca, de, it, pt; the shell's
   block of `osyr ... update`, the result of `box update` and the root hints of `osyr update` now say `/update`
   (hints only: the fixed prompt does not grow). Not measured with a model yet.
+
+## 10 Dec 2026 (afternoon) — v0.52.0 on the owner's laptop: the update, the speed back, the boot fixes, the look, two build faults
+
+The same HP (A8-7410, no battery, RTL8723BE), updated from v0.50.0 to v0.52.0 at 15:43-15:47 and freshly booted
+(system B), tested over ssh with nothing of the owner's touched (the theme and accent switched for screenshots and
+put back to dark and blue). Results on the VPS: `~/lambda-run/laptop-v052/` (`summary.txt`, screenshots).
+
+- **The update came file by file**: the web server's log shows the signed manifest, the file list and 97 objects,
+  116 MB in all (112 MB the new embedding model), never the whole image; `update image apply` ok in 234 s (v0.50:
+  345 s), the boot confirmed 25 s after the login. The log line does not say files or image, nor the counts: only
+  the terminal does. The carry of the local model's saved prompt was not exercised: the apply runs the old
+  version's code, and v0.50 has no carry; its first real test is the next update.
+- **The 4B is back to full speed after a clean boot**: short prompt read 2.69 tok/s, write 0.93; 4,443 tokens read
+  at 2.27, write 0.95 (33 min, partly beside the 35B bench), with the cores at 2.0-2.2 GHz (80-81 °C) instead of
+  this morning's 998 MHz after the resume (1.35-1.40 and 0.53-0.62). 1 Dec: 2.7 and 1.1. The half speed was the
+  state after the resume, not the image.
+- **The boot fixes work**: the chat found the 35B unreachable (no name resolution yet), waited 5.4 s
+  (`remote_wait` reached, 2 tries) and started on it; no fallback, no local warm-up, llama-server at 23 CPU-seconds
+  (only the load). The wifi connected 39 s after it started (v0.50: 271 s); `rtl8723befw_36.bin` loaded and the
+  `regulatory.db` warning gone. One drop in 2.5 hours (17:14, "AP off" again), back in 162 s (v0.50: 271-622 s):
+  faster, not the ~40 s the 30 s scan cap aims at; the drops themselves remain (the aspm/ant_sel trial is still to do).
+- **The look switches and comes back** (four themes, accents, the bar follows), but **the Inter font is not used on
+  an updated computer**: the file is in the image, yet fontconfig keeps the user's cache of 5 Dec because the
+  image's `/usr/share/fonts` keeps its 4 Dec time; with an empty cache "Inter Variable" is found.
+- **Document search does not work (v0.51.0 and v0.52.0)**: the image's SQLite has no FTS5 and the indexer fails every
+  15 minutes. The build tree's sqlite has it, but with per-package directories 18 packages that depend on sqlite
+  (avahi, cups, cog, gnupg2...) keep the 27 Nov library in their own folders and the final target took one of
+  those: `make sqlite-dirclean` was not enough.
+- **v0.51 features without the owner's data**: PDF forms right (fields, flat, the question, the filled copy read
+  back); routines list; `osyr sys diagnose` named its own `ps` as a program "using 100 %" and said nothing of the
+  busy llama-server. `osyr sys power` says there is no battery; `update image check` as the user points to sudo
+  and `/update`.
+- **Bench, variant #0**: the 35B 5/5 in `fixed` and in `named` (31-75 s a conversation; 239 s for named's first,
+  a fresh 5,095-token prefix); the new families on the 35B 1 of 4: `battery-none-es` called `sys power battery`
+  (a usage error), read /sys through the shell and answered "it is already plugged in"; `update-system` en and es
+  ran `sudo apt update` in the shell (SUDO_FAILED) and the English one then told the person to run apt (that `sudo` reached the real one: "3 incorrect password attempts" in the journal). **The
+  local 4B: 13 of 13** level-1 families (this morning 12, 1 Dec 9; `read-battery#0` passes now), median 180 s a
+  conversation (this morning 235); its fixed prompt saved in 30 minutes (this morning 57) and restored in 0.2 s after
+  the drop. New families with the 4B: `battery-none` en and es pass; `update-system` ran `osyr update` in the shell,
+  got the guard's hint and answered "type /update" (failed only on the trajectory; the English one also saved a
+  memory and suggested "box update").
+- Proposed: FTS5 rebuilt with its dependents and a post-build check that fails without it; touch the fonts folder
+  in post-build (or `fc-cache` after an update); `diagnose` ignores its own children and reports a busy model;
+  the shell guard sends `sudo`/`apt ... update|upgrade` to `/update` before sudo asks; the usage hint of `sys power`; files or
+  image and the counts in the update's log line.

@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""OSYR — brings the shipped ~/.bashrc and ~/.bash_profile up to date, as the user.
+"""OSYR — brings the shipped ~/.bashrc and ~/.bash_profile up to date, as the user, and rebuilds the user's font
+cache once after the image changes.
 Called by osyr-session; it must never stop the session from starting."""
 import sys
 
@@ -13,4 +14,10 @@ try:
             print(f"osyr-skel-sync: ~/{name}: {what}" + (" (new version saved as .osyr-new)" if what == "conflict" else ""))
 except Exception as e:  # noqa: BLE001
     print(f"osyr-skel-sync: {e}")
+# The user's font cache, once per new image (osyr/fontcache.py: a new font unseen after an update; traced 'fonts')
+try:
+    from osyr import fontcache
+    fontcache.refresh()
+except Exception as e:  # noqa: BLE001
+    print(f"osyr-skel-sync: fonts: {e}")
 sys.exit(0)
