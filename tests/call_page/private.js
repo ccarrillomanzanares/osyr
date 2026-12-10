@@ -131,7 +131,7 @@ async function scenario(browser, web, base, I18N, who) {
   const cs = LIVE ? null : await callServer();
   const web = LIVE ? { log: { api: [] }, close: () => {} } : await start(cs.port);
   const base = LIVE ? LIVE.replace(/api\/v1\/?$/, '') : `http://127.0.0.1:${web.port}/call/`;
-  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ args: ['--disable-gpu-compositing', '--disable-software-rasterizer', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
   try {
     console.log('osyr call private (OSYR caller) <-> page guest; OSYR hangs up');
     await scenario(browser, web, base, I18N, 'osyr');

@@ -3,6 +3,7 @@
  * No external resources; the link secret is read from the URL fragment only.
  *
  * Link:  #v1.<s>        guest (side b)        #v1.<s>.a   caller (side a, makes the room)
+ *        #g1.<s>        group guest           #g1.<s>.h   group host: both handed to group.js (GROUP-CALLS-PLAN)
  *
  * Crypto: callcrypto.js (P1), whose header is the byte-exact definition. Caller/Guest.create(s, caps);
  * receive(msg) -> messages to send; ready -> sasIndexes (4 indexes into SAS_EMOJI, same order as
@@ -60,14 +61,17 @@ function applyLang() {
   $('btn-hangup').textContent = t('hangup');
   $('t-footer').textContent = t('footer');
   $('t-details').textContent = t('details');
+  $('btn-group').textContent = t('g_new');
   setMuteLabel();
   renderStatus(); renderCode(); renderFrames(); renderErrors();
+  if (group) group.applyLang();
 }
 
 // ---------- state shown on screen ----------
 let statusKey = null, callStatusKey = null, errKind = null, warnOn = false, endedKey = null, codeVals = null;
 let wstats = { sent: 0, opened: 0, dropped: 0 };
-function show(view) { for (const v of ['start', 'wait', 'code', 'call']) $('view-' + v).hidden = (v !== view); }
+const VIEWS = ['start', 'wait', 'code', 'call', 'group', 'globby', 'gcall'];
+function show(view) { for (const v of VIEWS) $('view-' + v).hidden = (v !== view); }
 function setStatus(k) { statusKey = k; renderStatus(); }
 function renderStatus() { if (statusKey) $('status').textContent = t(statusKey); if (callStatusKey) $('call-status').textContent = t(callStatusKey); }
 function renderErrors() {
@@ -85,7 +89,7 @@ function renderCode() {
     li.append(g, n); ul.append(li);
   }
 }
-function renderFrames() { $('frames').textContent = t('frames', wstats); $('frames').dataset.sizes = (wstats.sizes || []).join(','); }
+function renderFrames() { $('frames').textContent = t('frames', wstats); $('frames').dataset.slots = JSON.stringify(wstats.slots || {}); $('frames').dataset.sizes = (wstats.sizes || []).join(','); }
 function setMuteLabel() { $('btn-mute').textContent = muted ? t('unmute') : t('mute'); $('btn-mute').setAttribute('aria-pressed', String(muted)); }
 
 // ---------- capability check ----------
@@ -316,7 +320,7 @@ function end(key) {
   if (finished) return;
   teardown();
   endedKey = key; codeVals = null; callStatusKey = null; statusKey = null;
-  for (const v of ['start', 'wait', 'code', 'call']) $('view-' + v).hidden = true;
+  for (const v of VIEWS) $('view-' + v).hidden = true;
   renderErrors(); renderCode();
   if (cap) { ctl = new AbortController(); api('room.end', { room: roomHex, cap }).catch(() => {}); }
 }
@@ -327,7 +331,7 @@ function fail(e) {
   errKind = kind === 'not_secure' ? 'not_secure' : kind;
   // After the reveal the link has done its work: a failure now may be someone in the middle. Never retry it.
   if (revealed && kind !== 'unsupported') errKind = 'interference';
-  for (const v of ['start', 'wait', 'code', 'call']) $('view-' + v).hidden = true;
+  for (const v of VIEWS) $('view-' + v).hidden = true;
   codeVals = null; renderCode(); renderErrors();
   if (cap) { ctl = new AbortController(); api('room.end', { room: roomHex, cap }).catch(() => {}); }
 }
@@ -368,6 +372,25 @@ async function start() {
   } catch (e) { fail(e); }
 }
 
+// ---------- group calls (group.js) ----------
+let group = null;
+const groupCtx = {
+  $, t, api, pow, Fail, hex, b64, sleep, enc, dec,
+  lang: () => lang, i18n: () => I18N, mode: () => mode, show,
+  abort() { try { ctl.abort(); } catch (e) { /* ignore */ } ctl = new AbortController(); },
+  frames(st) { wstats = st; renderFrames(); },
+  error(kind) { errKind = kind; for (const v of VIEWS) $('view-' + v).hidden = true; codeVals = null; renderCode(); renderErrors(); },
+  ended(key) { endedKey = key; for (const v of VIEWS) $('view-' + v).hidden = true; renderErrors(); },
+  warn(on) { warnOn = on; renderErrors(); },
+};
+async function startGroup(s, host) {
+  mode = transformMode();
+  if (!mode || !self.RTCPeerConnection || !navigator.mediaDevices || !self.crypto || !crypto.subtle) { errKind = 'unsupported'; return renderErrors(); }
+  try { group = await import('./group.js'); } catch (e) { errKind = 'unsupported'; return renderErrors(); }
+  errKind = null; renderErrors();
+  group.run(groupCtx, s, host);
+}
+
 async function init() {
   const integ = (document.querySelector('meta[name=osyr-i18n-integrity]') || {}).content;
   try { I18N = await (await fetch('i18n.json', Object.assign({ cache: 'no-store' }, integ ? { integrity: integ } : {}))).json(); } catch (e) { I18N = { langs: { en: { name: 'English', s: {} } }, emoji: [] }; }
@@ -377,6 +400,7 @@ async function init() {
   sel.value = lang;
   sel.addEventListener('change', () => { lang = sel.value; applyLang(); });
   $('btn-start').addEventListener('click', start);
+  $('btn-group').addEventListener('click', () => { $('btn-group').hidden = true; startGroup(crypto.getRandomValues(new Uint8Array(32)), true); });
   $('btn-hangup').addEventListener('click', hangup);
   $('btn-differ').addEventListener('click', hangup);
   $('btn-mute').addEventListener('click', () => {
@@ -387,8 +411,14 @@ async function init() {
 
   // The secret lives only in the fragment (never sent). Take it, then remove it from the address bar.
   const m = /^#v1\.([A-Za-z0-9_-]{43})(\.a)?$/.exec(location.hash);
+  const g = /^#g1\.([A-Za-z0-9_-]{43})(\.h)?$/.exec(location.hash);
   history.replaceState(null, '', location.pathname + location.search);
-  if (!m) { errKind = 'no_link'; return renderErrors(); }
+  if (g) {
+    let s = null;
+    try { s = C.fromB64url(g[1], 32); } catch (e) { errKind = 'no_link'; return renderErrors(); }
+    return startGroup(s, !!g[2]);
+  }
+  if (!m) { errKind = 'no_link'; $('btn-group').hidden = false; return renderErrors(); }
   mode = transformMode();
   if (!mode || !self.RTCPeerConnection || !navigator.mediaDevices || !self.crypto || !crypto.subtle) { errKind = 'unsupported'; return renderErrors(); }
   side = m[2] ? 'a' : 'b'; other = side === 'a' ? 'b' : 'a';

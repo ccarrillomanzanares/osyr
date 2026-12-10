@@ -33,8 +33,9 @@ function start(upstreamPort) {
     let f = req.url.split('?')[0].replace(/^\/call\/?/, '') || 'call.html';
     if (f === 'index.html') f = 'call.html';
     let file = path.normalize(path.join(PAGE, f));
-    if (f === 'passthrough-worker.js') file = path.join(__dirname, f);   // test only: a transform that seals nothing
-    if (!(file.startsWith(PAGE + path.sep) || file === path.join(__dirname, 'passthrough-worker.js')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('no'); }
+    const TEST_FILES = ['passthrough-worker.js', 'group-tap-worker.js'];   // test only (see each file's header)
+    if (TEST_FILES.includes(f)) file = path.join(__dirname, f);
+    if (!(file.startsWith(PAGE + path.sep) || TEST_FILES.some((x) => file === path.join(__dirname, x))) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('no'); }
     if (req.headers['service-worker']) { res.writeHead(403); return res.end('no service worker'); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP,
       'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',

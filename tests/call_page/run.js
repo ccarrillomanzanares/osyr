@@ -99,7 +99,7 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
   const cs = await callServer();
   const web = await start(cs.port);
   const base = `http://127.0.0.1:${web.port}/call/`;
-  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ args: ['--disable-gpu-compositing', '--disable-software-rasterizer', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required'] });
   try {
     // 1. happy path through the real server
     console.log('call: two browsers, real crypto, real call server');
