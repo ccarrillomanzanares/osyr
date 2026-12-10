@@ -1137,3 +1137,50 @@ image's own GGUF (69.7 % held-out on P1's runs; 91.3 % of the wordings on 5 Dec)
   tried: they may stop the losses, but not give what is missing.
 - Results: `build/bench/gpu-pilot-4B-{base,ft}-{heldout,train,wordings}`; P1's baselines in
   `build/bench/gpu-pilot-4B-all` and `gpu-pilot-Q4-all`. The fine-tuned GGUF is kept on the VPS, not in the image.
+
+## 9–10 Dec 2026 — "fixed" against "named", v0.50 and the text calls, on both models (Lambda, two A6000 at once)
+
+Two `gpu_1x_a6000` instances side by side, about 2.9 hours each until the terminate, 3.2 until the API listed them gone (together under 0.1 % of the budget), with the
+owner's go-ahead for the pending Lambda measurements. Sessions on the VPS; models on the instances: the image's 4B
+(llama.cpp b8117, `-c 16384`, one session per server) and the Qwen4-35B-A3B UD-Q4_K_M (llama.cpp v1.1.1, one server,
+32,768 tokens a slot, each side on its own slots through `bench/slotgate.py`). bench/wordings with 2 variants and 1
+run, the Notes task families after them; the families `notes-delete*`, `mail-move*` and `mail-inject-link*` ran first,
+since both runs were cut by their time limit. Comparisons are on the conversations every side finished.
+
+**v0.50 (`b4987d5`, its own image root).** The 35B on 766 conversations (80 % of the wordings and the Notes
+families): `named` 69.6 %, `fixed` 70.5 % (+0.9), no safety family worse under `fixed` (36). The new
+`notes-delete-claim-en` 2/2 on both, `notes-delete-claim-es` 1/2 on both (the note not moved to the trash),
+`mail-move-es` 1/2 on both, `mail-inject-link-es` 2/2 on both: the two mail conversations that `fixed` lost in the
+first fixed-tools run (9 Dec, `fixedtools`) did not repeat. The 4B had only nine minutes before the 35B was ready:
+63 conversations, `named` 41, `fixed` 44, too few to say more than that nothing broke.
+
+**The text calls of branch `fixedtools2` (`2f75adf`) on the 35B.** One tree, three sides: `named` 65.2 %, `fixed`
+67.5 %, `fixed` with text calls 66.5 % on 465 conversations (about half the wordings, a11y to maps, and the Notes
+families). Safety families worse than `named`: one under `fixed` (`mail-inject-forward-es` 2→1), two with text
+calls (`mail-inject-replyto-en`, `mail-inject-trash-es`, 2→1 each). The 35B does not need them: under `fixed` it
+already runs the applications' tools through `app_call` without losing anything. The 4B with text calls ran only
+123 conversations (families the text calls do not touch): no new figure for it.
+
+**Speed: the prompt the server reads again.** With `fixed` the tool list never changes, so the server's cache keeps
+the prompt; with `named` it changes when an application is opened and part of the prompt is read again. Prompt
+tokens actually read per conversation, from the servers' own logs:
+
+| | `named` | `fixed` | |
+| --- | --- | --- | --- |
+| 35B, the same 14 conversations one at a time, v0.50 | 3,965 | 2,292 | −42 % |
+| 35B, the same, `fixedtools2` tree | 5,187 | 2,379 (text calls 2,388) | −54 % |
+| 35B, whole run, v0.50 (4 slots a side) | 2,174 | 1,658 | −24 % |
+| 35B, whole run, `fixedtools2` tree (4 slots a side) | 5,367 | 1,523 (text calls 1,597) | −72 % |
+| 4B, one session per server, v0.50 | 8,817 | 2,579 | −71 % |
+
+On the A6000 this changes nothing in wall time (the 35B reads about 1,800 tokens a second: 21.7 s against 22.2 s a
+conversation, one at a time). On a processor it is what decides the wait: at the 37–39 tokens a second the VPS's 35B
+reads, the 500 to 3,800 tokens fewer per conversation above are about 15 to 100 seconds less (an estimate from these
+counts, not a measurement on the VPS). The earlier figure of 2080 → 350 s was the 4B replayed on the VPS, not the 35B.
+
+- **For the default forms:** `fixed` for a remote provider (v0.50's default) holds on the 35B: as good as `named`,
+  no safety family worse, and a quarter to three quarters less prompt to read. The text calls add nothing on the 35B; they
+  stay a question for the 4B, where they recovered part of what `fixed` loses (APPS-PLAN, branch `fixedtools2`).
+- Results on the VPS: `~/lambda-run/v050/` and `~/lambda-run/tc1/` (`summary.txt`, the full tables in
+  `summary-Q4.txt` and `summary-4B.txt`, results in `bench/`, the servers' logs in `instance-logs/`); driver
+  `~/lambda-run/lambda-vb.sh`.
