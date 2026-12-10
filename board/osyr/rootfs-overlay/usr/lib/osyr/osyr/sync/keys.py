@@ -17,33 +17,45 @@ API (the engine codes against this; the same list is in the protocol, section 2,
     .add_epoch(epoch, key32)           a K received by rotation (unwrap_rotation)
     .export() -> dict / SyncKeys.from_export(dict)   {"epochs": {"1": hex}, "name_key": hex}
   blob_epoch(blob) -> int              the epoch in a blob's header (BadData if no header)
-  commit(b_pub, b_device) -> bytes32  B's commitment to its key AND its id, slot `b_commit`, posted
-                                       before A shows a_pub (b_device None: the v1 form, key only)
-  check_commit(commitment, b_pub, b_device) -> bool   A: refuse the pairing when False
-  check_digits(a_pub, b_pub, a_device, b_device) -> str   6 digits over both keys and both ids
-  pairing_slot(public, device) -> bytes          the a_pub / b_pub slot: public32 || device id (ASCII hex)
-  read_pairing_slot(data) -> (public32, device)  BadData if it is not one
-  wrap_for_pairing(keys, a_private, a_pub, b_pub) -> bytes      A, for slot `wrap`
-  unwrap_pairing(blob, b_private, b_pub, a_pub) -> SyncKeys     B; BadData
-  wrap_rotation(a_private, to_device, to_public, from_device, epoch, key32, forgot=()) -> bytes
+  commit(b_pub, b_device, b_kem) -> bytes32   B's commitment to its keys AND its id, slot `b_commit`, posted
+                                       before A shows a_pub (b_kem None: the v2 form; b_device None too: v1)
+  check_commit(commitment, b_pub, b_device, b_kem) -> bool   A: refuse the pairing when False
+  check_digits(a_pub, b_pub, a_device, b_device, b_kem) -> str   6 digits over all keys and both ids
+  pairing_slot(public, device, kem=None) -> bytes   the a_pub / b_pub slot. Protocol v2 (post-quantum):
+                                       "OSP2" || public32 || kem1216 (B only) || device id (ASCII hex);
+                                       without "OSP2" (v1): public32 || device id
+  read_slot(data) -> (public32, device, kem1216 or None, v2: bool)   BadData if it is not one
+  read_pairing_slot(data) -> (public32, device)  the v1 reader (BadData for a v2 slot)
+  wrap_for_pairing(keys, a_private, a_pub, b_pub, b_kem=None) -> bytes      A, for slot `wrap`
+  unwrap_pairing(blob, b_private, b_pub, a_pub, b_kem_seed=None, b_kem=None) -> SyncKeys   B; BadData.
+                                       Given b_kem_seed, only a v2 (post-quantum) wrap is accepted
+  wrap_rotation(a_private, to_device, to_public, from_device, epoch, key32, forgot=(), to_kem=None) -> bytes
                                        A, for PUT /v1/keys/<to_device>; the body names the device(s)
                                        this rotation forgets
                                        blob = len(from) (2 bytes BE) || from (UTF-8) || epoch (4 BE)
-                                       || sealed part
-  unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False)
+                                       || ["OSK2" || X-Wing ciphertext, given to_kem] || sealed part
+  unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False, my_kem_seed=None)
                                        -> (epoch, key32, from_device), or with details=True
-                                       {"epoch", "key", "from", "forgot": [device ids]}
+                                       {"epoch", "key", "from", "forgot": [device ids], "pq": bool}
                                        devices: {device: public32}, this device's LOCAL copy of the
                                        `devices` item; BadData if the sender is not in it, is this
                                        device, the epoch is below min_epoch, or it does not open
-  Device(device, private, public, token="", server="")     this device; Device.new(device, token, server)
+  Device(device, private, public, token="", server="", kem_seed=b"", kem_public=b"")
+                                       this device: its X25519 key (authentication) and its X-Wing key
+                                       (post-quantum key transport); Device.new(device, token, server)
   save_state(keys_or_None, device, directory=None)          keys.json, atomic, 0600 in a 0700 folder
-  load_state(directory=None) -> (SyncKeys or None, Device)  FileNotFoundError; InsecureFile if the
+  load_state(directory=None, migrate=True) -> (SyncKeys or None, Device)   a v1 keys.json (no X-Wing key)
+                                       gets one and is saved again; FileNotFoundError; InsecureFile if the
                                        file or folder is open to others or not ours, or is a link
   default_dir() -> ~/.local/share/osyr/sync
 
 Every failure to open (a changed byte, wrong name, wrong aad, unknown epoch) is crypto.BadData;
 crypto.Unavailable when there is no libcrypto.
+
+Protocol v2 (10 Dec 2026): every key that travels (the pairing wrap, the rotation wraps) is sealed with
+hkdf(X-Wing shared secret || X25519(sender, receiver)): the X-Wing part (ML-KEM-768 + X25519) keeps it secret
+from a server that stores it today and has a quantum computer later; the static X25519 part keeps the
+authentication of v1 (only the holder of the sender's private key can make it).
 """
 import errno
 import hashlib
@@ -54,7 +66,7 @@ import stat
 import struct
 from dataclasses import dataclass
 
-from . import crypto
+from . import crypto, xwing
 from .crypto import BadData
 
 MAGIC = b"OSY1"
@@ -66,6 +78,11 @@ _NAME_INFO = b"osyr-sync name v1"
 _WRAP_INFO = b"osyr-sync wrap v1"
 _ROTATE_INFO = b"osyr-sync rotate v1"
 _WRAP_AAD = b"osyr-sync wrap"
+_WRAP2_INFO = b"osyr-sync wrap v2"
+_ROTATE2_INFO = b"osyr-sync rotate v2"
+SLOT_V2 = b"OSP2"        # a v2 pairing slot
+WRAP_V2 = b"OSW2"        # a v2 pairing wrap
+ROTATE_V2 = b"OSK2"      # a v2 rotation wrap, after the clear header
 _ROTATE_AAD = b"osyr-sync rotate"
 _CHECK = b"osyr-sync check"
 _COMMIT = b"osyr-sync commit"
@@ -200,30 +217,44 @@ class SyncKeys:
 
 # --- pairing ---------------------------------------------------------------------------------
 
-def commit(b_pub, b_device=None):
-    """B's commitment to its public key (and, given, its device id): sha256("osyr-sync commit" || b_pub)
-    or sha256("osyr-sync commit v2" || len-prefixed b_device || b_pub). B posts it before A posts a_pub,
-    so a server cannot pick a key (or an id) for B's side after seeing A's."""
+def _kem(k, what="X-Wing public key"):
+    if not isinstance(k, (bytes, bytearray)) or len(k) != xwing.XWING_PK:
+        raise ValueError(f"the {what} must be {xwing.XWING_PK} bytes")
+    return bytes(k)
+
+
+def commit(b_pub, b_device=None, b_kem=None):
+    """B's commitment to its public key(s) (and, given, its device id), posted before A posts a_pub, so a
+    server cannot pick a key (or an id) for B's side after seeing A's.
+    v1: sha256("osyr-sync commit" || b_pub); v2: sha256("osyr-sync commit v2" || len-prefixed b_device || b_pub);
+    v3 (protocol v2, with the X-Wing key): sha256("osyr-sync commit v3" || len-prefixed b_device || b_pub || b_kem)."""
+    if b_kem is not None:
+        return hashlib.sha256(_COMMIT + b" v3" + _len_prefixed(b_device or "") + _key32(b_pub, "public key")
+                              + _kem(b_kem)).digest()
     if b_device is None:
         return hashlib.sha256(_COMMIT + _key32(b_pub, "public key")).digest()
     return hashlib.sha256(_COMMIT + b" v2" + _len_prefixed(b_device) + _key32(b_pub, "public key")).digest()
 
 
-def check_commit(commitment, b_pub, b_device=None):
-    """True when b_pub (and b_device) is what B committed to."""
+def check_commit(commitment, b_pub, b_device=None, b_kem=None):
+    """True when b_pub (and b_device, b_kem) is what B committed to."""
     if not isinstance(commitment, (bytes, bytearray)) or len(commitment) != 32:
         return False
     try:
-        return hmac.compare_digest(bytes(commitment), commit(b_pub, b_device))
+        return hmac.compare_digest(bytes(commitment), commit(b_pub, b_device, b_kem))
     except ValueError:
         return False
 
 
-def check_digits(a_pub, b_pub, a_device=None, b_device=None):
+def check_digits(a_pub, b_pub, a_device=None, b_device=None, b_kem=None):
     """6 digits from sha256("osyr-sync check" || a_pub || b_pub) or, with the device ids,
-    sha256("osyr-sync check v2" || len-prefixed a_device || a_pub || len-prefixed b_device || b_pub):
-    first 4 bytes, big endian, mod 10^6, zero-padded."""
-    if a_device is None and b_device is None:
+    sha256("osyr-sync check v2" || len-prefixed a_device || a_pub || len-prefixed b_device || b_pub), or, with B's
+    X-Wing key (protocol v2), sha256("osyr-sync check v3" || len-prefixed a_device || a_pub || len-prefixed b_device
+    || b_pub || b_kem): first 4 bytes, big endian, mod 10^6, zero-padded."""
+    if b_kem is not None:
+        d = hashlib.sha256(_CHECK + b" v3" + _len_prefixed(a_device or "") + _key32(a_pub, "public key")
+                           + _len_prefixed(b_device or "") + _key32(b_pub, "public key") + _kem(b_kem)).digest()
+    elif a_device is None and b_device is None:
         d = hashlib.sha256(_CHECK + _key32(a_pub, "public key") + _key32(b_pub, "public key")).digest()
     else:
         d = hashlib.sha256(_CHECK + b" v2" + _len_prefixed(a_device or "") + _key32(a_pub, "public key")
@@ -231,38 +262,95 @@ def check_digits(a_pub, b_pub, a_device=None, b_device=None):
     return f"{struct.unpack('>I', d[:4])[0] % 1000000:06d}"
 
 
-def pairing_slot(public, device):
-    """The a_pub / b_pub slot: the 32-byte public key, then the device id (ASCII)."""
+def pairing_slot(public, device, kem=None, v2=None):
+    """The a_pub / b_pub slot. v2 (the default when kem is given; A's slot passes v2=True): "OSP2" || the 32-byte
+    public key || the X-Wing public key (B's slot only) || the device id (ASCII). v1: public key || device id."""
+    if kem is not None or v2:
+        return SLOT_V2 + _key32(public, "public key") + (_kem(kem) if kem is not None else b"") \
+            + device.encode("ascii")
     return _key32(public, "public key") + device.encode("ascii")
 
 
-def read_pairing_slot(data):
-    """(public, device) from an a_pub / b_pub slot; BadData if it is not one."""
-    data = bytes(data)
+def _device_id(raw):
     try:
-        device = data[32:].decode("ascii")
+        device = raw.decode("ascii")
     except UnicodeDecodeError:
         raise BadData("bad pairing slot") from None
-    if len(data) < 33 or len(device) > 64 or not all(c in "0123456789abcdef" for c in device):
+    if not 1 <= len(device) <= 64 or not all(c in "0123456789abcdef" for c in device):
         raise BadData("bad pairing slot")
-    return data[:32], device
+    return device
+
+
+def read_slot(data):
+    """(public, device, kem or None, v2) from an a_pub / b_pub slot of either version; BadData if it is not one.
+    A v2 slot holds an X-Wing key when it is long enough for one (B's) and none otherwise (A's)."""
+    data = bytes(data)
+    if data[:4] == SLOT_V2 and len(data) > 4 + 32:
+        rest = data[4 + 32:]
+        if len(rest) > xwing.XWING_PK:
+            return data[4:36], _device_id(rest[xwing.XWING_PK:]), rest[:xwing.XWING_PK], True
+        return data[4:36], _device_id(rest), None, True
+    if len(data) < 33:
+        raise BadData("bad pairing slot")
+    return data[:32], _device_id(data[32:]), None, False
+
+
+def read_pairing_slot(data):
+    """(public, device) from a v1 a_pub / b_pub slot; BadData if it is not one."""
+    data = bytes(data)
+    if len(data) < 33:
+        raise BadData("bad pairing slot")
+    return data[:32], _device_id(data[32:])
 
 
 def _shared_key(private, public, info):
     return crypto.hkdf(crypto.x25519(_key32(private, "private key"), _key32(public, "public key")), info)
 
 
-def wrap_for_pairing(keys, a_private, a_pub, b_pub):
-    """A, after the person said the check digits match: the space's keys for B."""
-    k = _shared_key(a_private, b_pub, _WRAP_INFO)
+def _seal_to(from_private, to_public, to_kem, info, body, aad):
+    """Protocol v2: X-Wing ciphertext || seal(hkdf(ss || X25519(from, to), info), body, aad || ciphertext)."""
+    ct, ss = xwing.xwing_encaps(_kem(to_kem))
+    dh = crypto.x25519(_key32(from_private, "private key"), _key32(to_public, "public key"))
+    return ct + crypto.seal(crypto.hkdf(ss + dh, info), body, aad + ct)
+
+
+def _open_from(blob, my_private, my_kem_seed, from_public, info, aad):
+    blob = bytes(blob)
+    if len(blob) < xwing.XWING_CT + crypto.OVERHEAD:
+        raise BadData("the wrap is too short")
+    ct = blob[:xwing.XWING_CT]
+    try:
+        ss = xwing.xwing_decaps(ct, _key32(my_kem_seed, "X-Wing seed"))
+        dh = crypto.x25519(_key32(my_private, "private key"), _key32(from_public, "public key"))
+    except ValueError as e:
+        raise BadData(str(e)) from None
+    return crypto.open_sealed(crypto.hkdf(ss + dh, info), blob[xwing.XWING_CT:], aad + ct)
+
+
+def wrap_for_pairing(keys, a_private, a_pub, b_pub, b_kem=None):
+    """A, after the person said the check digits match: the space's keys for B. Given B's X-Wing key (protocol
+    v2): "OSW2" || X-Wing ciphertext || sealed, the key from both X-Wing and X25519(a_private, b_pub)."""
     body = json.dumps(keys.export(), separators=(",", ":")).encode()
+    if b_kem is not None:
+        aad = _WRAP_AAD + b" v2" + bytes(a_pub) + bytes(b_pub) + _kem(b_kem)
+        return WRAP_V2 + _seal_to(a_private, b_pub, b_kem, _WRAP2_INFO, body, aad)
+    k = _shared_key(a_private, b_pub, _WRAP_INFO)
     return crypto.seal(k, body, _WRAP_AAD + bytes(a_pub) + bytes(b_pub))
 
 
-def unwrap_pairing(blob, b_private, b_pub, a_pub):
-    """B: the space's keys from A's wrap. BadData if it does not open or is not key data."""
-    k = _shared_key(b_private, a_pub, _WRAP_INFO)
-    body = crypto.open_sealed(k, blob, _WRAP_AAD + bytes(a_pub) + bytes(b_pub))
+def unwrap_pairing(blob, b_private, b_pub, a_pub, b_kem_seed=None, b_kem=None):
+    """B: the space's keys from A's wrap. BadData if it does not open or is not key data. A device that has an
+    X-Wing key (b_kem_seed given) takes only a v2 wrap: the keys never travel without post-quantum protection."""
+    blob = bytes(blob)
+    if b_kem_seed is not None:
+        if blob[:4] != WRAP_V2:
+            raise BadData("the wrap is not post-quantum (protocol v2)")
+        b_kem = b_kem if b_kem is not None else xwing.xwing_keygen(b_kem_seed)
+        aad = _WRAP_AAD + b" v2" + bytes(a_pub) + bytes(b_pub) + _kem(b_kem)
+        body = _open_from(blob[4:], b_private, b_kem_seed, a_pub, _WRAP2_INFO, aad)
+    else:
+        k = _shared_key(b_private, a_pub, _WRAP_INFO)
+        body = crypto.open_sealed(k, blob, _WRAP_AAD + bytes(a_pub) + bytes(b_pub))
     try:
         d = json.loads(body)
     except ValueError:
@@ -289,24 +377,31 @@ def _rotate_aad(to_device, header):
     return _ROTATE_AAD + _len_prefixed(to_device) + header
 
 
-def wrap_rotation(a_private, to_device, to_public, from_device, epoch, key, forgot=()):
+def wrap_rotation(a_private, to_device, to_public, from_device, epoch, key, forgot=(), to_kem=None):
     """A, after forgetting a device: the new K for device `to_device` (PUT /v1/keys/<to_device>).
     Clear header (sender, epoch), then the sealed body; the header is in the aad. The body names the
-    device(s) forgotten (`forgot`): the receiver refuses wraps from them, and asks its person first."""
+    device(s) forgotten (`forgot`): the receiver refuses wraps from them, and asks its person first.
+    Given the receiver's X-Wing key (protocol v2): header || "OSK2" || X-Wing ciphertext || sealed, the key from
+    both X-Wing and X25519(a_private, to_public); without it (a device not updated yet), the v1 wrap."""
     header = _rotation_header(from_device, epoch)
-    k = _shared_key(a_private, to_public, _ROTATE_INFO)
     body = json.dumps({"epoch": epoch, "key": _key32(key).hex(), "from": from_device,
                        "forgot": [str(f) for f in forgot]}, separators=(",", ":")).encode()
+    if to_kem is not None:
+        return header + ROTATE_V2 + _seal_to(a_private, to_public, to_kem, _ROTATE2_INFO, body,
+                                             _rotate_aad(to_device, header) + ROTATE_V2)
+    k = _shared_key(a_private, to_public, _ROTATE_INFO)
     return header + crypto.seal(k, body, _rotate_aad(to_device, header))
 
 
-def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False):
+def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=False, my_kem_seed=None):
     """This device: (epoch, K, from_device) from GET /v1/keys/<self>.
 
     The sender named in the header is looked up in `devices`, this device's LOCAL copy of the
     `devices` item ({device: public32}; never one just fetched with a key it cannot check).
     BadData if the header is malformed, the sender is unknown or is this device, the epoch is
-    below min_epoch, the wrap does not open, or the body disagrees with the header."""
+    below min_epoch, the wrap does not open, or the body disagrees with the header. A v2 wrap ("OSK2" after
+    the header) needs my_kem_seed; a v1 wrap (from a device not updated yet) is still taken: it is
+    authenticated the same way, only not post-quantum ("pq": False in the details)."""
     blob = bytes(blob)
     try:
         n = struct.unpack(">H", blob[:2])[0]
@@ -321,11 +416,20 @@ def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=F
         raise BadData("the rotation wrap is not from a known other device")
     if epoch < max(min_epoch, 1):
         raise BadData(f"rotation to epoch {epoch}, older than {min_epoch}")
-    try:
-        k = _shared_key(my_private, devices[sender], _ROTATE_INFO)
-    except ValueError as e:
-        raise BadData(str(e)) from None
-    body = crypto.open_sealed(k, sealed, _rotate_aad(my_device, header))
+    aad = _rotate_aad(my_device, header)
+    body, pq = None, False
+    if sealed[:4] == ROTATE_V2 and my_kem_seed:
+        try:
+            body, pq = _open_from(sealed[4:], my_private, my_kem_seed, devices[sender], _ROTATE2_INFO,
+                                  aad + ROTATE_V2), True
+        except BadData:
+            body = None  # (a v1 wrap whose random nonce starts with "OSK2", one in 2^32: tried as v1 below)
+    if body is None:
+        try:
+            k = _shared_key(my_private, devices[sender], _ROTATE_INFO)
+        except ValueError as e:
+            raise BadData(str(e)) from None
+        body = crypto.open_sealed(k, sealed, aad)
     try:
         d = json.loads(body)
         key = bytes.fromhex(d["key"])
@@ -337,7 +441,7 @@ def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=F
     except (ValueError, KeyError, TypeError) as err:
         raise BadData(f"bad rotation wrap: {err}") from None
     if details:
-        return {"epoch": epoch, "key": key, "from": sender, "forgot": forgot}
+        return {"epoch": epoch, "key": key, "from": sender, "forgot": forgot, "pq": pq}
     return epoch, key, sender
 
 
@@ -345,16 +449,29 @@ def unwrap_rotation(blob, my_private, my_device, devices, min_epoch=1, details=F
 
 @dataclass
 class Device:
+    """This device: its X25519 key pair (its identity in the `devices` item: authenticates what it sends) and,
+    since protocol v2, its X-Wing key (kem_seed is the private key; kem_public is listed as `kem` in the
+    `devices` item): keys sent to this device are sealed to it, post-quantum."""
     device: str
     private: bytes
     public: bytes
     token: str = ""
     server: str = ""
+    kem_seed: bytes = b""
+    kem_public: bytes = b""
 
     @classmethod
     def new(cls, device="", token="", server=""):
         private, public = crypto.x25519_keypair()
-        return cls(device, private, public, token, server)
+        kem_seed, kem_public = xwing.keypair()  # no ML-KEM in the libcrypto: xwing.NoMLKEM (crypto.Unavailable)
+        return cls(device, private, public, token, server, kem_seed, kem_public)
+
+    def add_kem(self):
+        """Protocol v1 -> v2 (a device that joined before 10 Dec 2026): makes its X-Wing key. True if it made one."""
+        if self.kem_seed:
+            return False
+        self.kem_seed, self.kem_public = xwing.keypair()
+        return True
 
     def __repr__(self):  # never the private key or the token in a log
         return f"Device({self.device!r}, public={self.public.hex()}, server={self.server!r})"
@@ -373,8 +490,10 @@ def save_state(keys, device, directory=None):
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
         raise InsecureFile(f"{directory} is not a folder of ours")
     os.chmod(directory, 0o700)
-    d = {"v": 1, "device": device.device, "private": device.private.hex(), "public": device.public.hex(),
-         "token": device.token, "server": device.server}
+    d = {"v": 2 if device.kem_seed else 1, "device": device.device, "private": device.private.hex(),
+         "public": device.public.hex(), "token": device.token, "server": device.server}
+    if device.kem_seed:
+        d.update(kem_seed=device.kem_seed.hex(), kem_public=device.kem_public.hex())
     if keys is not None:
         d.update(keys.export())
     data = json.dumps(d, indent=1).encode()
@@ -402,9 +521,10 @@ def save_state(keys, device, directory=None):
         os.close(dfd)
 
 
-def load_state(directory=None):
+def load_state(directory=None, migrate=True):
     """(SyncKeys or None, Device) from keys.json. FileNotFoundError when there is none;
-    InsecureFile when the file or its folder is open to others, not ours, or a link."""
+    InsecureFile when the file or its folder is open to others, not ours, or a link. A v1 file (no X-Wing
+    key) gets one and is saved again, unless migrate is False."""
     directory = directory or default_dir()
     dst = os.lstat(directory)
     if not stat.S_ISDIR(dst.st_mode) or dst.st_uid != os.getuid() or dst.st_mode & 0o077:
@@ -432,7 +552,25 @@ def load_state(directory=None):
                         d.get("token", ""), d.get("server", ""))
         _key32(device.private, "private key")
         _key32(device.public, "public key")
+        if "kem_seed" in d:
+            device.kem_seed, device.kem_public = bytes.fromhex(d["kem_seed"]), bytes.fromhex(d["kem_public"])
+            _key32(device.kem_seed, "X-Wing seed")
+            _kem(device.kem_public)
+            try:
+                if xwing.xwing_keygen(device.kem_seed) != device.kem_public:
+                    raise ValueError("the X-Wing public key is not the seed's")
+            except crypto.Unavailable:
+                pass
     except (ValueError, KeyError, TypeError) as e:
         raise BadData(f"{path} is not a keys file: {e}") from None
     keys = SyncKeys.from_export(d) if "epochs" in d else None
+    if migrate and not device.kem_seed:
+        # A keys.json of protocol v1: this device gets its X-Wing key now, saved at once (its X25519 key, its
+        # identity, stays). Without ML-KEM in the libcrypto it stays v1 and keeps working (keys reach it unsealed
+        # by X-Wing until then); the engine says so.
+        try:
+            device.add_kem()
+        except crypto.Unavailable:
+            return keys, device
+        save_state(keys, device, directory)
     return keys, device

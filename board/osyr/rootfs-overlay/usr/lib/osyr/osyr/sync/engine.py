@@ -28,8 +28,10 @@ The state is saved in batches; each save is consistent: a cycle cut halfway is t
   sealer.seal_item(name, plaintext: bytes) -> bytes
   sealer.open_item(name, blob: bytes, min_epoch=None) -> bytes   raises BadData (of the sealer or its module)
   sealer.open_devices(blob) -> bytes; .epoch; .add_epoch(epoch, key)      (optional: a sealer without epochs)
-  sealer's module: blob_epoch(blob), unwrap_rotation(blob, private, device, {device: public}, min_epoch)
-  device (keys.Device: .device, .private), save_keys() -> None        (optional: no rotations without them)
+  sealer's module: blob_epoch(blob), unwrap_rotation(blob, private, device, {device: public}, min_epoch,
+                   details=True, my_kem_seed=...)  -> {"epoch", "key", "from", "forgot", "pq"}
+  device (keys.Device: .device, .private, .public, .kem_seed, .kem_public), save_keys() -> None
+                                                 (optional: no rotations without them)
   client.changes(since: int, limit: int) -> {"seq": int, "more": bool, "items": [{name, seq, size, gone}]}
   client.get(name) -> (bytes, seq)               404: raises client.NotFound (or returns None)
   client.put(name, data: bytes, if_seq: int) -> seq   409: raises client.Conflict with .seq
@@ -102,15 +104,25 @@ class Item:
     __slots__ = ("kind", "id", "vv", "deleted", "at", "by", "meta", "data", "old")
 
 
+KEM_PUBLIC = 1216                # bytes of an X-Wing public key (the `kem` of a devices entry, protocol v2)
+
+
 def valid_devices(entries):
-    """The entries of a `devices` item that are well formed: [{device, name, public (64 hex), ...}]."""
+    """The entries of a `devices` item that are well formed: [{device, name, public (64 hex), kem (2432 hex,
+    protocol v2; dropped when malformed), ...}]."""
     out = []
     for d in entries if isinstance(entries, list) else []:
         if isinstance(d, dict) and isinstance(d.get("device"), str) and d["device"] \
                 and isinstance(d.get("name", ""), str) and isinstance(d.get("public"), str):
             try:
                 if len(bytes.fromhex(d["public"])) == 32:
-                    out.append({k: d[k] for k in ("device", "name", "public", "added_by", "at") if k in d})
+                    e = {k: d[k] for k in ("device", "name", "public", "added_by", "at") if k in d}
+                    try:
+                        if isinstance(d.get("kem"), str) and len(bytes.fromhex(d["kem"])) == KEM_PUBLIC:
+                            e["kem"] = d["kem"]
+                    except ValueError:
+                        pass
+                    out.append(e)
             except ValueError:
                 pass
     return out
@@ -149,6 +161,7 @@ class Engine:
             if (self.state.item(self.devices_name()) or {}).get("dirty") and self.state.devices \
                     and self.sending_allowed():
                 self.write_devices(lambda entries: entries or list(self.state.devices))
+            self.publish_kem()
             self.up()
             for name in list(self.state.pending):  # what could not be written last time
                 self.state.pending.remove(name)
@@ -187,6 +200,23 @@ class Engine:
             return True
         self.warn("this device is not (yet) in the list of devices with its own key: not syncing")
         return False
+
+    def publish_kem(self):
+        """Protocol v2: this device's X-Wing key in its own entry of the `devices` item, so that the keys other
+        devices send it are sealed post-quantum. A device updated from v1 publishes it at its first cycle."""
+        kem = getattr(self.me, "kem_public", b"") if self.me is not None else b""
+        if not kem:
+            if self.me is not None:
+                self.warn("this device has no post-quantum key (its libcrypto has no ML-KEM): keys sent to it "
+                          "are protected by X25519 only")
+            return
+        mine, kem = self.me.public.hex(), kem.hex()
+        own = next((d for d in self.state.devices if d.get("device") == self.device and d.get("public") == mine),
+                   None)
+        if own is None or own.get("kem") == kem or not self.sending_allowed():
+            return
+        self.write_devices(lambda entries: [{**e, "kem": kem} if e["device"] == self.device and e["public"] == mine
+                                            else e for e in entries])
 
     def sending_allowed(self):
         if self.state.behind > self.epoch:
@@ -668,7 +698,8 @@ class Engine:
             except (KeyError, ValueError):
                 pass
         try:
-            got = unwrap(blob, self.me.private, self.device, devices, min_epoch=said, details=True)
+            got = unwrap(blob, self.me.private, self.device, devices, min_epoch=said, details=True,
+                         my_kem_seed=getattr(self.me, "kem_seed", b"") or None)
         except (self.BadData, ValueError, TypeError) as e:
             if said > self.epoch:
                 self.warn(f"a new key was offered but not taken ({e})")
@@ -688,6 +719,9 @@ class Engine:
             # (it would be sealed with the key the forgotten device still has)
             self.state.behind = got["epoch"]
             self.state.touch()
+        if got.get("pq") is False:
+            self.warn(f"the new key from '{self.who(got['from'])}' came without post-quantum protection (that "
+                      "device runs an older OSYR: update it)")
         mark = hashlib.sha256(blob).hexdigest()
         question = (f"'{self.who(got['from'])}' forgot {', '.join(repr(self.who(f)) for f in forgot)} and sends "
                     "a new key. Accept it?")
