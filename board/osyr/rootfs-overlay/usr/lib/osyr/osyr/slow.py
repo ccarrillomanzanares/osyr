@@ -329,6 +329,14 @@ def journal():
     return {"errors_1h": len(lines), "top": [{"source": s, "count": n, "last": t[:120]} for s, (n, t) in top]}
 
 
+def not_own(rows):
+    """Leave out what this listing itself started: its own ps (a fresh ps reads ~100 % for its first moments), every
+    child of this process and this process (10 Dec 2026, the owner's laptop: "ps uses 100% of a processor", offered
+    to close)."""
+    me = os.getpid()
+    return [r for r in rows if r["name"] != "ps" and r.get("ppid") != me and r["pid"] != me]
+
+
 def model(rows, cores):
     """The local model's server as it runs: its threads (from its command line), memory and processor use."""
     ll = [r for r in rows if r["name"] == "llama-server"]
@@ -425,7 +433,7 @@ def gather():
             skipped.append(name)
             trace.record(TOOL, "step_fail", "PART_FAILED", None, f"{name} ; {type(e).__name__}")
             return default
-    rows = part("processes", processes, [])
+    rows = not_own(part("processes", processes, []) or [])
     facts["cpu"] = part("cpu", lambda: dict(sample(rows), threads=online_cpus(),
                                             physical_cores=power.physical_cores(), load1=_load1()), {})
     rows.sort(key=lambda r: -r["cpu"])
@@ -473,10 +481,7 @@ def fix(command, does, undo):
 def analyse(facts, user):
     """The likely causes, most likely first."""
     out = []
-    # The listing this run made is not the cause: its own ps (a fresh ps reads ~100 % for its first moments) and
-    # every child of this process (10 Dec 2026, the owner's laptop: "ps uses 100% of a processor", offered to close)
-    me_pid = os.getpid()
-    rows = [r for r in facts.get("rows") or [] if r["name"] != "ps" and r.get("ppid") != me_pid and r["pid"] != me_pid]
+    rows = not_own(facts.get("rows") or [])   # gather() already did; facts given by hand too
     cpu, mem = facts.get("cpu") or {}, facts.get("memory") or {}
     th, pw, mdl = facts.get("thermal") or {}, facts.get("power") or {}, facts.get("model") or {}
     up = ancestors()
@@ -558,11 +563,12 @@ def analyse(facts, user):
 
     # The model working: reading a question or answering uses every core it is given. Nothing is wrong and nothing
     # is closed (stopping it stops the assistant): the cause only explains the slowness while it works
-    model_cpu = sum(r["cpu"] for r in rows if r["name"] == "llama-server")
+    # (only the chat's own server, the largest: osyr-embed's is another llama-server)
+    model_cpu = sum(r["cpu"] for r in rows if r["name"] == "llama-server" and r["pid"] == mdl.get("pid"))
     if mdl.get("running") and model_cpu >= 50:
         out.append(cause("model-busy", 50,
                          f"the AI model is working (reading or answering) and uses {model_cpu:.0f} % of the processor",
-                         [f'llama-server uses {model_cpu:.0f}% of a processor ({mdl.get("threads") or "?"} threads, '
+                         [f'llama-server uses {model_cpu:.0f} % of the processor ({mdl.get("threads") or "?"} threads, '
                           f'{physical} physical cores)',
                           f'load {cpu["load1"]:.1f} on {threads} threads' if cpu.get("load1") is not None else None],
                          advice=["It is the assistant itself: it is busy for as long as it reads or answers, and "

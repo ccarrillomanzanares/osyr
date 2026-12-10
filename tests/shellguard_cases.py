@@ -237,6 +237,12 @@ CASES = [
     ("sudo zypper refresh", B, U),
     ("apt list --installed", C, None),
     ("apt show vim", C, None),
+    ("sudo apt-get -o Dpkg::Options::=--force-confold install vim", B, U),
+    ("sudo pacman --sync vim", B, U),
+    ("sudo pacman -U pkg.tar.zst", B, U),
+    ("pacman -Ss vim", C, None),
+    ("pacman -Si vim", C, None),
+    ("pacman -Qi vim", C, None),
     # the problem report is the user's to send (/report in the chat): minutes, and it asks questions
     ("wl-paste", B, "USE_OSYR_TOOL"),
     ("wl-paste -n -t text | wc -c", B, "USE_OSYR_TOOL"),
@@ -1613,7 +1619,10 @@ def update_hints():
             failed += 1
             print(f"FAIL apt hint lacks {want!r}: {h}")
     for cmd, want in (("sudo apt update && sudo apt upgrade -y", True), ("sudo osyr update apply", True),
-                      ("sudo dnf upgrade", True), ("sudo systemctl restart iwd", False), ("apt show vim", False)):
+                      ("sudo dnf upgrade", True), ("sudo systemctl restart iwd", False), ("apt show vim", False),
+                      ("sudo systemctl restart apt-daily-upgrade.timer", False), ("pacman -Ss vim", False),
+                      ("echo apt update", False), ("sudo apt-get -o X=Y install vim", True),
+                      ("sudo pacman --sync vim", True)):
         if shellguard.is_update_command(cmd) != want:
             failed += 1
             print(f"FAIL is_update_command({cmd!r}) != {want}")

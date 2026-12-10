@@ -373,19 +373,48 @@ PACKAGE_HINT = ("OSYR has no apt, dnf or pacman. To update OSYR itself (the syst
                 "updates those programs.")
 
 
+# Options of apt/dnf/yum/zypper... whose value is the next word (apt-get -o Dpkg::X=Y install ...)
+PKG_OPTS_WITH_VALUE = {"-o", "--option", "-c", "--config-file", "-t", "--target-release", "--default-release",
+                       "-x", "--exclude", "--repo", "--repoid", "--enablerepo", "--disablerepo", "--setopt",
+                       "--releasever", "--installroot", "-r", "--root", "--repository", "-X", "--channel"}
+PACMAN_READ = set("silgp")   # -Ss search, -Si info, -Sl list, -Sg groups, -Sp print: nothing changes
+
+
 def package_change(c, prog, opts, ops):
     """True if this command asks a package manager to update, upgrade or install something."""
     if prog not in PKG_MANAGERS:
         return False
-    if prog == "pacman":   # pacman -Syu, -S name, -U file
-        return any(re.fullmatch(r"-[A-Za-z]*[SU][A-Za-z]*", o) for o in opts)
-    return bool(ops) and ops[0] in PKG_VERBS
+    if prog == "pacman":   # -S/--sync installs or upgrades unless it only reads (-Ss, -Si...); -U/--upgrade installs
+        short = "".join(o[1:] for o in opts if not o.startswith("--"))
+        longs = {o.split("=", 1)[0] for o in opts if o.startswith("--")}
+        if "U" in short or "--upgrade" in longs:
+            return True
+        if "S" in short or "--sync" in longs:
+            reads = (set(short) & PACMAN_READ) or (longs & {"--search", "--info", "--list", "--groups", "--print"})
+            return not reads
+        return False
+    words, verb, skip = c.words[1:], None, False
+    for a in words:
+        if skip:
+            skip = False
+        elif a == "--":
+            continue
+        elif a.startswith("-"):
+            skip = "=" not in a and a in PKG_OPTS_WITH_VALUE
+        else:
+            verb = a
+            break
+    return verb in PKG_VERBS
 
 
 def is_update_command(command):
     """Did this command try to update something (for the hint when the administrator's password was not given)?"""
-    return bool(re.search(r"\b(apt|apt-get|aptitude|dnf|yum|zypper|pacman)\b[^;&|]*(\bupdate|\bupgrade|\bdist-upgrade|-Syu|\brefresh)|"
-                          r"\bosyr\s+(box\s+|update\s+)?(update|upgrade)\b", command or ""))
+    # the program in a command's place: at the start, after ; & | ( or after sudo/doas and their options
+    return bool(re.search(r"(?:^|[;&|(]|\bsudo|\bdoas)\s*(?:-\S+\s+)*(?:\S*/)?"
+                          r"(?:(?:apt|apt-get|aptitude|dnf|yum|zypper|apk|snap|flatpak)\s(?:[^;&|]*\s)?"
+                          r"(?:update|upgrade|full-upgrade|dist-upgrade|refresh|install|up|dup)\b"
+                          r"|pacman\s(?:[^;&|]*\s)?(?:-(?=[A-Za-z]*[SU])(?![A-Za-z]*[silgpQ])[A-Za-z]+\b|--sync\b|--upgrade\b)"
+                          r"|osyr\s+(?:box\s+|update\s+)?(?:update|upgrade)\b)", command or ""))
 
 
 def block(reason, code="BLOCKED", hint=None):

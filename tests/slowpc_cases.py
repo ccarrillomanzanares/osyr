@@ -280,6 +280,21 @@ def scenario_own_ps_and_model_busy():
     # a real runaway program is still found
     facts["rows"].append(row(3120, 1, "ffmpeg", 98.0, "ffmpeg -i a.mp4 b.mkv"))
     check("diag-runaway-kept", "runaway-program" in [c["id"] for c in slow.analyse(facts, "osyr")])
+    # only the chat's server counts: osyr-embed's llama-server (the smaller one) busy, the chat's idle
+    embed = row(950, 1, "llama-server", 200.0, "/usr/bin/llama-server -m embed.gguf --embeddings")
+    facts["rows"] = [dict(llama, cpu=2.0, rss_kb=900000), embed]
+    check("diag-model-busy-not-embed", "model-busy" not in [c["id"] for c in slow.analyse(facts, "osyr")])
+    # the filter is in gather(): the summary's top list, model() and background() never see diagnose's own ps
+    real = slow.processes
+    slow.processes = lambda: [row(2954, me, "ps", 100.0, "ps -eo pid="), row(2957, 5, "ps", 99.0),
+                              dict(llama, cpu=150.0)]
+    try:
+        g, _ = slow.gather()
+    finally:
+        slow.processes = real
+    top = [t["name"] for t in slow.summary(g)["top"]]
+    check("diag-gather-no-own-ps", "ps" not in top and "ps" not in [r["name"] for r in g["rows"]], top)
+    check("diag-gather-model-cpu", (g.get("model") or {}).get("cpu_pct") == 150, g.get("model"))
 
 
 def scenario_power_usage_hint():

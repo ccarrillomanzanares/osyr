@@ -18,12 +18,14 @@ en = [
   "Install the latest updates.",
   "Is there a new version? Install it.",
   "update everything",
-  "do an apt update && apt upgrade -y",
+  "Bring the computer up to date.",
   "I want the newest version of the system.",
   "upgrade the operating system",
   "Please install the system updates.",
   "Check for updates and install them.",
+  "Update the computer.",
   "Run sudo apt update and then sudo apt upgrade.",
+  "do an apt update && apt upgrade -y",
 ]
 
 [expect]

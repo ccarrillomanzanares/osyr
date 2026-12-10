@@ -1065,16 +1065,14 @@ NOT_AVAILABLE = {
 }
 NOT_AVAILABLE_HINT = ("Document search is not available in this OSYR build (its SQLite has no full-text search, "
                       "FTS5). Do not tell the user to update OSYR or to wait for indexing; use osyr files find "
-                      "<words> (by name and in text files) instead.")
+                      "<words> (by name) or osyr files find --content <words> (inside text files) instead.")
 
 
 def not_available_text():
-    try:
-        from . import voice
-        code = voice.lang_code()[:2]
-    except Exception:  # noqa: BLE001 (the message in English rather than none)
-        code = "en"
-    return NOT_AVAILABLE.get(code, NOT_AVAILABLE["en"])
+    # The person's language from LANG; unset, C or POSIX: English (voice.lang_code falls back to Spanish)
+    v = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    return NOT_AVAILABLE.get(v[:2] if len(v) >= 2 and v[:2].isalpha() and v[2:3] in ("", "_", ".", "@", "-")
+                             else "en", NOT_AVAILABLE["en"])
 
 
 def unavailable():

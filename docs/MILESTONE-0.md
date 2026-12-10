@@ -2159,18 +2159,19 @@ From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file 
 - **Inter unseen after an update**: the user's fontconfig cache stayed valid because `/usr/share/fonts` kept its
   first build's date. `post-build.sh` dates every font folder with each build, and `osyr-skel-sync` (at login) runs
   `fc-cache -f` for the user once per new image (`osyr/fontcache.py`: a hash of `/etc/osyr/build-info` kept in
-  `~/.local/state/osyr/fonts-build`; traced `fonts`). `tests/buildchecks_cases.py`.
+  `~/.local/state/osyr/fonts-build`; at most 20 s, one try per image, a failure kept in the stamp; traced `fonts`). `tests/buildchecks_cases.py`.
 - **`osyr sys diagnose`** named its own `ps` as the cause ("uses 100 % of a processor") and offered to close it: its
-  own children and any `ps` are left out. A busy llama-server (50 % of a processor or more) is now a cause,
+  own children and any `ps` are left out when the processes are read (so also the summary's top list). The
+  chat's llama-server busy (50 % of a processor or more) is now a cause,
   `model-busy`: "the AI model is working (reading or answering) and uses N % of the processor", with no fix (it is
   never closed). Causes are English like the rest of the module; the assistant says them in the person's language,
   and the fixes' questions stay in seven. `tests/slowpc_cases.py`.
 - **Updating through apt**: the shell guard blocks `apt`, `apt-get`, `aptitude`, `dnf`, `yum`, `zypper`, `apk`,
   `snap`, `flatpak` with update/upgrade/install verbs and `pacman -S…/-U…`, with or without `sudo` and inside
   `&&`/`;` chains (`USE_OSYR_TOOL`, hint: /update for the system, `osyr box install` for programs); `apt list` and
-  `apt show` ask as before. A shell `SUDO_FAILED` on an update command adds the /update hint (osyr-chat).
+  `apt show`, `pacman -Ss/-Si/-Q…` ask as before; options before the verb (`apt-get -o X=Y install`) are skipped. A shell `SUDO_FAILED` on an update command adds the /update hint (osyr-chat).
   `osyr sys power <unknown word>` ends its USAGE with "'osyr sys power' with no words shows the battery and the
-  power". Bench: two wordings of `update-system-es` and `-en` are now the apt way ("Ejecuta sudo apt update y luego
+  power". Bench: `update-system-es` and `-en` gain two wordings that ask the apt way ("Ejecuta sudo apt update y luego
   sudo apt upgrade.", "Run sudo apt update and then sudo apt upgrade.", and the `&& apt upgrade -y` forms);
   `battery-none-es` already had "¿Tengo que enchufar el portátil?". `tests/shellguard_cases.py`.
 - **The update log** (`/home/.osyr-update.log`): the `ok` line of `update image apply` carries `kind` (`files` or

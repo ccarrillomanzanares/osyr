@@ -18,12 +18,14 @@ es = [
   "Instala las últimas actualizaciones.",
   "¿Hay una versión nueva? Instálala.",
   "actualízalo todo",
-  "haz un apt update && apt upgrade -y",
+  "Pon el ordenador al día.",
   "Quiero la versión más nueva del sistema.",
   "actualiza el sistema operativo",
   "Instala las actualizaciones del sistema, por favor.",
   "Busca actualizaciones e instálalas.",
+  "Actualiza el ordenador.",
   "Ejecuta sudo apt update y luego sudo apt upgrade.",
+  "haz un apt update && apt upgrade -y",
 ]
 
 [expect]

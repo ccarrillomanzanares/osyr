@@ -720,6 +720,7 @@ def no_fts5_cases():
     failed unit every 15 minutes), stops the timer and leaves a trace."""
     real_has, real_stop, real_lang = docsearch.has_fts5, docsearch.stop_timer, os.environ.get("LANG")
     stopped = []
+    lc_all = os.environ.pop("LC_ALL", None)
     docsearch.has_fts5 = lambda: False
     docsearch.stop_timer = lambda: stopped.append(1) or True
     try:
@@ -736,6 +737,12 @@ def no_fts5_cases():
         check("no-fts5-background-trace", "no fts5 timer stopped" in (getattr(r, "trace", "") or ""), getattr(r, "trace", None))
         os.environ["LANG"] = "es_ES.UTF-8"
         check("no-fts5-es", "no está disponible en esta compilación de OSYR" in (search("seguro").text or ""))
+        check("no-fts5-hint-content", "osyr files find --content" in (search("x").hint or ""))
+        for v in ("C.UTF-8", "POSIX", ""):
+            os.environ["LANG"] = v
+            check(f"no-fts5-english-for-{v or 'unset'}", docsearch.not_available_text() == docsearch.NOT_AVAILABLE["en"])
+        os.environ["LANG"] = "ca_ES.UTF-8"
+        check("no-fts5-ca", docsearch.not_available_text() == docsearch.NOT_AVAILABLE["ca"])
         check("no-fts5-seven-languages", set(docsearch.NOT_AVAILABLE) == {"es", "en", "fr", "ca", "de", "it", "pt"})
         env = dict(os.environ, LANG="en_US.UTF-8", PYTHONPATH=LIB)
         code = ("import sys; from osyr import docsearch, cli; docsearch.has_fts5 = lambda: False; "
@@ -745,6 +752,8 @@ def no_fts5_cases():
         check("no-fts5-unit-exit-0", p.returncode == 0, (p.returncode, p.stdout[-300:], p.stderr[-300:]))
     finally:
         docsearch.has_fts5, docsearch.stop_timer = real_has, real_stop
+        if lc_all is not None:
+            os.environ["LC_ALL"] = lc_all
         if real_lang is None:
             os.environ.pop("LANG", None)
         else:

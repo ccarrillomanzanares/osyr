@@ -133,7 +133,11 @@ def fontcache_cases():
         log = [e for e in tools_log() if e.get("tool") == "fonts"]
         check("fonts-traced-fail", log[-1].get("event") == "fail" and log[-1].get("code") == "FC_CACHE_FAILED", log)
         os.environ.pop("FC_EXIT")
-        check("fonts-retried-after-failure", fontcache.refresh(info) == "done" and ncalls() == 3, ncalls())
+        check("fonts-not-retried-after-failure", fontcache.refresh(info) == "failed_before" and ncalls() == 2, ncalls())
+        check("fonts-short-timeout", fontcache.TIMEOUT_S <= 20)
+        with open(info, "a") as f:
+            f.write("# the next image\n")
+        check("fonts-next-image-runs", fontcache.refresh(info) == "done" and ncalls() == 3, ncalls())
         check("fonts-no-build-info", fontcache.refresh(os.path.join(TMP, "missing")) == "no_image")
         os.environ["PATH"] = os.path.join(TMP, "empty")
         with open(info, "a") as f:
