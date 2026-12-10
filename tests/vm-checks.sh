@@ -693,8 +693,8 @@ import sys
 from falken import picture
 img = picture.load(sys.argv[1], 160, 90)
 if not img: print("NOLOAD"); sys.exit(1)
-w, h, rgb = img
-s = picture.sixel(w, h, rgb)
+w, h, px = img[:3]
+s = picture.sixel(w, h, px, *img[3:])   # load gives (w, h, indices, palette) since v0.53.0, (w, h, rgb) before
 sys.stdout.write(f"{w}x{h} {len(s)} " + ("INTRO" if s.startswith("\x1bP") and "q" in s[:12] else "BADINTRO") + (" END" if s.endswith("\x1b\\") else " NOEND") + (" DATA" if "#" in s else " NODATA"))' "$PHOTOS_DIR/Vmbeach/IMG_0001.png" 2>&1)
 echo "$sx" | grep -q "^160x90 .* INTRO END DATA" && pass falken-photos-sixel || fail falken-photos-sixel "$sx"
 r=$(osyr photos hide --json | jcode); sleep 2
