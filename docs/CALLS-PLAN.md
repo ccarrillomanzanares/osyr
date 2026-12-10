@@ -326,6 +326,59 @@ Both then prove they hold their card's key, inside the call's sealed signalling,
   to this call and to the check code the two people compare: confirming the emoji once vouches for that card key.
 The check code (5.3 step 6) is unchanged, so the page's bytes are too; a link call (a browser guest) sends no `id`.
 
+### 5.7 The personal call link (v0.54.0)
+
+A person's own link, kept and shared like a phone number, so that someone **without OSYR** can call them from a
+browser: `https://call.ccmai.org/#r1.<L>`, `L` = 32 random bytes, base64url. As in 5.1 the fragment never leaves the
+browser. From `L` (HKDF-SHA256, salt empty):
+- `lid = HKDF(L, "osyr-call link id v1", 16)` — the only id the server knows. It is not the mailbox `box` (5.5):
+  holding the link never gives the card, and rotating the link cuts its holders off without a new card.
+- `lkey = HKDF(L, "osyr-call link key v1", 32)` seals the **link card** the server keeps for the browser:
+  `nonce (12) || AES-256-GCM(lkey, nonce, JSON {"pk": b64url(card key), "name", "hours"}, AAD = "osyr-call link card v1" || lid)`.
+  `pk` is the person's card key (5.5), `name` the name they chose to show (optional, empty by default), `hours`
+  `[from, to]` whole hours of their own clock, or null. The server stores it and cannot read it (no name, no key).
+
+Server (new ops; nothing of 5.2 changes, so older clients keep working):
+
+| op | body | result |
+|---|---|---|
+| `link.set` | `box, key, link, blob` | the owner of the box (its `key`, as `box.wait`) sets its **one** link: the old one, if any, stops at once; `ok` / `gone` |
+| `link.off` | `box, key` | the box has no link any more; `ok` / `gone` |
+| `link.get` | `link` | `ok` + the sealed link card / `gone` (a miss counts as a wrong guess, as a wrong join) |
+| `link.ring` | `link, blob, challenge, pow` | the blob goes into the box's rings, **living 60 s**; proof of work on `lid`; `ok` / `gone` / `limit` |
+
+Limits on `link.ring`: per link 3 a minute and 20 an hour, per visitor the rings limit of 5.2, at most 16 pending rings
+per box (5.2). A link lives as long as its box.
+
+The call (the browser is side a, OSYR side b; the handshake, check code and frames are 5.3-5.4 unchanged):
+1. The page reads the fragment, removes it from the address bar, derives `lid`/`lkey`, gets and opens the link card,
+   and shows "Call <name>" (or just "Call") with one button; outside the person's hours it says when they take calls.
+2. On the button: microphone, a fresh link secret `s`, `room.create` (5.1, its own proof of work, ttl 120 s), then
+   `link.ring` with `0x03 || ct || nonce || AES-256-GCM(HKDF(ss, "osyr-call ring v1" || ct), JSON {s, t, l: lid})`,
+   `ct, ss = XWing.Encaps(pk)`: the ring format of 5.5/7.5, sealed to the card key, so the server cannot read `s`.
+   No `card` field: the caller has none.
+3. `osyr call listen` opens the ring. A ring with `l` is a **link ring**: it counts only when `l` is the person's
+   current link (a rotated or turned-off link's ring is dropped even if a server forwarded it) and its hours allow it;
+   any `card` in it is ignored, the caller is "someone through your call link" (never a name from the caller), and
+   the call has **no identity proof** (5.6): it is a link call, the 4 emoji are the only check. A ring that claims a
+   contact's card without `l` is the OSYR-to-OSYR path of 5.6 and needs that card's key, as before.
+4. Answer (`osyr call answer`, Super+Alt+A): OSYR joins the room as side b and the call goes on as any link call.
+   Decline (Super+Alt+H), or a ring outside the hours: OSYR joins and ends the room at once, and the page says the
+   person did not take the call. No answer in 60 s: the page ends the room and says so.
+
+What each party learns: the server, a `lid` mapped to a box, a sealed card, that the link rang (time, the caller's IP
+as for any room) — no name, no key, not the room secret. The person: that someone holding the link called. The
+caller: the name the person chose to show, and the hours. The assistant: nothing: `osyr call mylink` shows the link
+(and a QR code) only to the person at a terminal or in a window, and puts it in the clipboard (sensitive).
+
+Commands (all take the chat's generic question, like `card`): `osyr call mylink` (show; made the first time, with the
+card and its mailbox), `mylink new` (rotate), `mylink off`, `mylink name <text>|off`, `mylink hours HH-HH|off`. Kept in
+`~/.config/osyr/call/secrets/mylink.json` (0600). The listener must be on (`osyr-call-ring`, opt-in) for it to ring.
+
+Accepted limits: anyone holding the link can ring (the reason for rotation, hours and the limits); a browser caller
+trusts the page the server sends (section 2), as any link guest; the ring's time `t` is the caller's clock, so the
+60 s lifetime is the server's, and OSYR only refuses rings older than 10 minutes.
+
 ## 6. Components
 
 | Component | Where | What |

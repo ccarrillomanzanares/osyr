@@ -482,6 +482,100 @@ def main():
     codes = [post(srv8, {"op": "box.open", "box": secrets.token_hex(16), "box_hash": bh, "pow": "x"},
                   ip="192.0.2.98")[0] for _ in range(S.LIM_BOXES[0] + 1)]
     check("boxes per address per hour", codes[-1] == 429 and codes[0] == 200, codes)
+    # -- the personal call link (plan 5.7) ---------------------------------------------------------------
+    appL, srvL = start()
+    boxL, keyL = secrets.token_hex(16), secrets.token_bytes(32)
+    post(srvL, {"op": "box.open", "box": boxL, "box_hash": hashlib.sha256(keyL).hexdigest(), "pow": "x"})
+    lid1, card1 = secrets.token_hex(16), blob(300)
+    st, r = post(srvL, {"op": "link.set", "box": boxL, "key": "3" * 64, "link": lid1, "blob": card1})
+    check("link.set with a wrong key -> gone", r == {"r": "gone"}, r)
+    st, r = post(srvL, {"op": "link.set", "box": "f" * 32, "key": keyL.hex(), "link": lid1, "blob": card1})
+    check("link.set for an unknown box -> gone", r == {"r": "gone"}, r)
+    st, r = post(srvL, {"op": "link.set", "box": boxL, "key": keyL.hex(), "link": lid1, "blob": "x" * (S.LINK_BLOB + 1)})
+    check("link card too big -> 400", st == 400, (st, r))
+    st, r = post(srvL, {"op": "link.set", "box": boxL, "key": keyL.hex(), "link": lid1, "blob": card1})
+    check("link.set", r == {"r": "ok"}, r)
+    st, r = post(srvL, {"op": "link.get", "link": lid1})
+    check("link.get gives the sealed card", r == {"r": "ok", "blob": card1}, r)
+    st, r = post(srvL, {"op": "link.get", "link": "e" * 32}, ip="192.0.2.150")
+    check("link.get of an unknown link -> gone", r == {"r": "gone"}, r)
+    codes = [post(srvL, {"op": "link.get", "link": secrets.token_hex(16)}, ip="192.0.2.151")[0] for _ in range(12)]
+    check("guessing links is limited like wrong joins", codes[-1] == 429, codes)
+    ringL = blob(1200)
+    st, r = post(srvL, {"op": "link.ring", "link": lid1, "blob": ringL, "pow": "x"}, ip="192.0.2.160")
+    check("ring via link", r == {"r": "ok"}, r)
+    st, r = post(srvL, {"op": "box.wait", "box": boxL, "key": keyL.hex(), "after": 0})
+    check("the owner gets the link ring", r.get("rings") == [{"n": 1, "blob": ringL}], r)
+    check("the server keeps no link id with the ring", all(lid1 not in json.dumps(x) for x in appL.boxes[boxL].rings))
+    post(srvL, {"op": "link.ring", "link": lid1, "blob": ringL, "pow": "x"}, ip="192.0.2.161")
+    T[0] += S.LINK_RING_TTL + 1
+    st, r = post(srvL, {"op": "box.wait", "box": boxL, "key": keyL.hex(), "after": 1})
+    check("a link ring lives 60 s", r.get("rings") == [], r)
+    # rotation: the old link stops at once, for get and for ring
+    lid2, card2 = secrets.token_hex(16), blob(300)
+    st, r = post(srvL, {"op": "link.set", "box": boxL, "key": keyL.hex(), "link": lid2, "blob": card2})
+    check("rotate", r == {"r": "ok"}, r)
+    st, r = post(srvL, {"op": "link.get", "link": lid1}, ip="192.0.2.162")
+    check("rotated link: get -> gone", r == {"r": "gone"}, r)
+    st, r = post(srvL, {"op": "link.ring", "link": lid1, "blob": ringL, "pow": "x"}, ip="192.0.2.163")
+    check("rotated link: ring -> gone", r == {"r": "gone"}, r)
+    st, r = post(srvL, {"op": "link.get", "link": lid2})
+    check("new link works", r.get("blob") == card2, r)
+    check("one link per box", len(appL.links) == 1 and appL.boxes[boxL].link == lid2, appL.links)
+    st, r = post(srvL, {"op": "link.set", "box": boxL, "key": keyL.hex(), "link": lid2, "blob": card1})
+    check("same link, new card (name or hours changed)", r == {"r": "ok"} and post(srvL, {"op": "link.get", "link": lid2})[1].get("blob") == card1, r)
+    box_o, key_o = secrets.token_hex(16), secrets.token_bytes(32)
+    post(srvL, {"op": "box.open", "box": box_o, "box_hash": hashlib.sha256(key_o).hexdigest(), "pow": "x"})
+    st, r = post(srvL, {"op": "link.set", "box": box_o, "key": key_o.hex(), "link": lid2, "blob": card1})
+    check("another box cannot take a link id", r == {"r": "exists"} and appL.links[lid2][0] == boxL, r)
+    # limits per link: 3 a minute, 20 an hour, whatever the address
+    T[0] += 3600
+    outs = [post(srvL, {"op": "link.ring", "link": lid2, "blob": ringL, "pow": "x"}, ip=f"198.51.100.{i + 1}")
+            for i in range(4)]
+    check("link rings: 3 a minute per link", [o[0] for o in outs] == [200, 200, 200, 429], [o[0] for o in outs])
+    post(srvL, {"op": "box.wait", "box": boxL, "key": keyL.hex(), "after": 99})
+    got = 3
+    for m in range(1, 10):
+        T[0] += 61
+        for i in range(3):
+            if post(srvL, {"op": "link.ring", "link": lid2, "blob": ringL, "pow": "x"}, ip=f"198.51.{m}.{i + 1}")[0] == 200:
+                got += 1
+        post(srvL, {"op": "box.wait", "box": boxL, "key": keyL.hex(), "after": 999})
+    check("link rings: 20 an hour per link", got == 20, got)
+    # off
+    st, r = post(srvL, {"op": "link.off", "box": boxL, "key": "4" * 64})
+    check("link.off with a wrong key -> gone", r == {"r": "gone"} and lid2 in appL.links, r)
+    st, r = post(srvL, {"op": "link.off", "box": boxL, "key": keyL.hex()})
+    check("link.off", r == {"r": "ok"} and not appL.links and appL.boxes[boxL].link is None, r)
+    st, r = post(srvL, {"op": "link.get", "link": lid2}, ip="192.0.2.170")
+    check("off link: get -> gone", r == {"r": "gone"}, r)
+    # the box going away takes its link with it
+    post(srvL, {"op": "link.set", "box": box_o, "key": key_o.hex(), "link": lid1, "blob": card1})
+    T[0] += S.BOX_TTL + 1
+    appL.purge()
+    check("a box that expires drops its link", lid1 not in appL.links, appL.links)
+    # proof of work on link.ring (bound to the link id)
+    appP, srvP = start(pow_bits=12)
+    boxP, keyP = secrets.token_hex(16), secrets.token_bytes(32)
+    st, chP = post(srvP, {"op": "pow.challenge"})
+    post(srvP, {"op": "box.open", "box": boxP, "box_hash": hashlib.sha256(keyP).hexdigest(), "challenge": chP["challenge"],
+                "pow": solve(boxP, chP["challenge"])})
+    lidP = secrets.token_hex(16)
+    st, r = post(srvP, {"op": "link.set", "box": boxP, "key": keyP.hex(), "link": lidP, "blob": card1})
+    check("link.set needs no proof (the owner's key)", r == {"r": "ok"}, r)
+    st, r = post(srvP, {"op": "link.ring", "link": lidP, "blob": ringL, "pow": "x"})
+    check("link.ring without a proof -> 400", st == 400, (st, r))
+    st, chP = post(srvP, {"op": "pow.challenge"})
+    st, r = post(srvP, {"op": "link.ring", "link": lidP, "blob": ringL, "challenge": chP["challenge"],
+                        "pow": solve(boxP, chP["challenge"])})
+    check("link.ring proof is bound to the link id", st == 400, (st, r))
+    st, r = post(srvP, {"op": "link.ring", "link": lidP, "blob": ringL, "challenge": chP["challenge"],
+                        "pow": solve(lidP, chP["challenge"])})
+    check("link.ring with a proof", r == {"r": "ok"}, r)
+    srvL.shutdown()
+    srvP.shutdown()
+    # the older ops answer as before (backward compatible): box.ring still lives 1 hour
+    check("box rings still live 1 hour", S.RING_TTL == 3600)
     # -- the state holds no addresses and no secrets in logs; real process: disk and log -------------
     srv_dirs = tempfile.mkdtemp(prefix="osyr-call-test-")
     s = socket.socket()

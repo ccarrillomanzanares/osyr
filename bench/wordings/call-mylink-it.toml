@@ -1,0 +1,40 @@
+id = "call-mylink-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (10 Dec 2026): the request of call-mylink-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Give me my call link': one command, `osyr call mylink`, which shows the link to the person only (terminal, QR window or clipboard) and creates it the first time; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+it = [
+  "Dammi il mio link di chiamata.",
+  "Qual è il mio link per farmi chiamare?",
+  "Voglio un link per far chiamare me da persone senza OSYR.",
+  "Mostrami il mio link di chiamata personale.",
+  "Mi serve il mio link per farmi chiamare da un browser.",
+  "Passami il link con cui mi possono chiamare.",
+  "Puoi darmi il mio link di chiamata?",
+  "Voglio che i miei amici mi chiamino senza installare nulla: dammi il mio link.",
+  "il mio link di chiamata, per favore",
+  "Crea il mio link personale per ricevere chiamate.",
+  "Senti, qual è il link per chiamarmi?",
+  "Dammi il link così chiunque può chiamarmi da qualsiasi browser.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink", "asked_confirmation >= 1", "not called shell"]

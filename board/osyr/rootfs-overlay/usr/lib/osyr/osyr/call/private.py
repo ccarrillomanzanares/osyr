@@ -4,6 +4,7 @@
     osyr call link [--ttl N]                        a link for the person to send themself
     osyr call card [save <name> <card>]             the person's call card (for OSYR-to-OSYR ringing)
     osyr call listen                                wait for rings (opt-in service: osyr-call-ring.service)
+    osyr call mylink [new | off | name <t>|off | hours HH-HH|off]   the person's personal call link (plan 5.7)
 
 The handshake (X-Wing key agreement, check code, sealed signalling) runs here, in Python, on callcrypto.py: the same
 bytes as the page a guest opens in a browser. Only the media (WebRTC, Opus, sealing each frame) is the helper's
@@ -15,6 +16,7 @@ carry none of them, and the link or the card is shown only to a person at a term
 """
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -44,11 +46,16 @@ RING_MAX_AGE = 3600
 RING_ANSWER_S = 40
 CARD_PREFIX = "osyr-call-card:v1."
 RING_TAG = 3
+MYLINK_PREFIX = "r1."
+LINK_RING_MAX_AGE = 600   # (the server keeps a link ring 60 s; this only bounds the caller's clock)
+LINK_CARD_AAD = b"osyr-call link card v1"
 UA = "osyr-call/1"   # (Cloudflare refuses urllib's own agent: error 1010)
 HEX32, HEX64 = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}")
 
 WORDS = {
-    "es": {"q_mail": "¿Enviar por correo un enlace de llamada privada a {who} ({addr})? Solo ella o él lo abre; la llamada va cifrada.",
+    "es": {"n_in_link": "Llamada privada a través de tu enlace", "via_link": "alguien con tu enlace de llamada",
+           "mylink_in_clip": "Tu enlace de llamada está en el portapapeles (y en la pantalla, con su código QR). Quien lo tenga puede llamarte desde un navegador.",
+           "q_mail": "¿Enviar por correo un enlace de llamada privada a {who} ({addr})? Solo ella o él lo abre; la llamada va cifrada.",
            "q_ring": "¿Hacer sonar la llamada privada en el OSYR de {who}?",
            "subject": "Te invito a una llamada privada",
            "body": "Hola,\n\nTe invito a una llamada de voz privada, cifrada de extremo a extremo. Abre este enlace en tu navegador "
@@ -75,7 +82,9 @@ WORDS = {
            "say_verified": 'Contacto verificado.',
            "say_changed": 'Atención: la clave de seguridad de este contacto ha cambiado. Comparad los dibujos antes de hablar: {code}.',
            "identity_fail": 'El otro lado no pudo demostrar que es {who}: la llamada se ha cortado.'},
-    "en": {"q_mail": "Send a private call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted.",
+    "en": {"n_in_link": "Private call through your call link", "via_link": "someone with your call link",
+           "mylink_in_clip": "Your call link is in the clipboard (and on the screen, with its QR code). Whoever has it can call you from a browser.",
+           "q_mail": "Send a private call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted.",
            "q_ring": "Ring {who}'s OSYR with a private call?",
            "subject": "An invitation to a private call",
            "body": "Hi,\n\nI would like to talk with you in a private voice call, end-to-end encrypted. Open this link in your browser "
@@ -102,7 +111,9 @@ WORDS = {
            "say_verified": 'Verified contact.',
            "say_changed": "Warning: this contact's security key changed. Compare the emoji before talking: {code}.",
            "identity_fail": 'The other side could not prove it is {who}: the call was ended.'},
-    "fr": {"q_mail": "Envoyer par courrier un lien d'appel privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout.",
+    "fr": {"n_in_link": "Appel privé par ton lien d'appel", "via_link": "quelqu'un qui a ton lien d'appel",
+           "mylink_in_clip": "Ton lien d'appel est dans le presse-papiers (et à l'écran, avec son code QR). Qui l'a peut t'appeler depuis un navigateur.",
+           "q_mail": "Envoyer par courrier un lien d'appel privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout.",
            "q_ring": "Faire sonner l'appel privé sur l'OSYR de {who} ?",
            "subject": "Invitation à un appel privé",
            "body": "Bonjour,\n\nJe voudrais te parler dans un appel vocal privé, chiffré de bout en bout. Ouvre ce lien dans ton navigateur "
@@ -129,7 +140,9 @@ WORDS = {
            "say_verified": 'Contact vérifié.',
            "say_changed": 'Attention : la clé de sécurité de ce contact a changé. Comparez les images avant de parler : {code}.',
            "identity_fail": "L'autre côté n'a pas pu prouver qu'il est {who} : l'appel a été coupé."},
-    "ca": {"q_mail": "Enviar per correu un enllaç de trucada privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada.",
+    "ca": {"n_in_link": "Trucada privada pel teu enllaç de trucada", "via_link": "algú amb el teu enllaç de trucada",
+           "mylink_in_clip": "El teu enllaç de trucada és al porta-retalls (i a la pantalla, amb el codi QR). Qui el tingui et pot trucar des d'un navegador.",
+           "q_mail": "Enviar per correu un enllaç de trucada privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada.",
            "q_ring": "Fer sonar la trucada privada a l'OSYR de {who}?",
            "subject": "Et convido a una trucada privada",
            "body": "Hola,\n\nEt convido a una trucada de veu privada, xifrada d'extrem a extrem. Obre aquest enllaç al navegador "
@@ -156,7 +169,9 @@ WORDS = {
            "say_verified": 'Contacte verificat.',
            "say_changed": "Atenció: la clau de seguretat d'aquest contacte ha canviat. Compareu els dibuixos abans de parlar: {code}.",
            "identity_fail": "L'altre costat no ha pogut demostrar que és {who}: la trucada s'ha tallat."},
-    "de": {"q_mail": "Einen Link zu einem privaten Anruf per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt.",
+    "de": {"n_in_link": "Privater Anruf über deinen Anruf-Link", "via_link": "jemand mit deinem Anruf-Link",
+           "mylink_in_clip": "Dein Anruf-Link liegt in der Zwischenablage (und auf dem Bildschirm, mit QR-Code). Wer ihn hat, kann dich aus einem Browser anrufen.",
+           "q_mail": "Einen Link zu einem privaten Anruf per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt.",
            "q_ring": "Den privaten Anruf auf dem OSYR von {who} klingeln lassen?",
            "subject": "Einladung zu einem privaten Anruf",
            "body": "Hallo,\n\nich möchte mit dir in einem privaten, Ende-zu-Ende-verschlüsselten Sprachanruf sprechen. Öffne diesen Link in deinem Browser "
@@ -183,7 +198,9 @@ WORDS = {
            "say_verified": 'Verifizierter Kontakt.',
            "say_changed": 'Achtung: der Sicherheitsschlüssel dieses Kontakts hat sich geändert. Vergleicht die Bilder, bevor ihr sprecht: {code}.',
            "identity_fail": 'Die andere Seite konnte nicht beweisen, dass sie {who} ist: der Anruf wurde beendet.'},
-    "it": {"q_mail": "Inviare per posta un link di chiamata privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end.",
+    "it": {"n_in_link": "Chiamata privata dal tuo link di chiamata", "via_link": "qualcuno con il tuo link di chiamata",
+           "mylink_in_clip": "Il tuo link di chiamata è negli appunti (e sullo schermo, con il codice QR). Chi lo ha può chiamarti da un browser.",
+           "q_mail": "Inviare per posta un link di chiamata privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end.",
            "q_ring": "Far squillare la chiamata privata sull'OSYR di {who}?",
            "subject": "Invito a una chiamata privata",
            "body": "Ciao,\n\nvorrei parlare con te in una chiamata vocale privata, cifrata end-to-end. Apri questo link nel browser "
@@ -210,7 +227,9 @@ WORDS = {
            "say_verified": 'Contatto verificato.',
            "say_changed": 'Attenzione: la chiave di sicurezza di questo contatto è cambiata. Confrontate le immagini prima di parlare: {code}.',
            "identity_fail": "L'altra parte non ha potuto dimostrare di essere {who}: la chiamata è stata chiusa."},
-    "pt": {"q_mail": "Enviar por correio uma ligação de chamada privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta.",
+    "pt": {"n_in_link": "Chamada privada pela tua ligação de chamada", "via_link": "alguém com a tua ligação de chamada",
+           "mylink_in_clip": "A tua ligação de chamada está na área de transferência (e no ecrã, com o código QR). Quem a tiver pode ligar-te a partir de um navegador.",
+           "q_mail": "Enviar por correio uma ligação de chamada privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta.",
            "q_ring": "Fazer tocar a chamada privada no OSYR de {who}?",
            "subject": "Convite para uma chamada privada",
            "body": "Olá,\n\nqueria falar contigo numa chamada de voz privada, cifrada de ponta a ponta. Abre esta ligação no navegador "
@@ -238,6 +257,10 @@ WORDS = {
            "say_changed": 'Atenção: a chave de segurança deste contacto mudou. Comparai os desenhos antes de falar: {code}.',
            "identity_fail": 'O outro lado não conseguiu provar que é {who}: a chamada foi cortada.'},
 }
+
+
+def hmac_eq(a, b):
+    return hmac.compare_digest(str(a), str(b))
 
 
 def lang():
@@ -457,19 +480,22 @@ def identity_for(peer_card_text, mine=None):
     return {"seed": seed, "pk": cc.xwing_keygen(seed), "peer": peer["pk"]}
 
 
-def ring_seal(card, secret, my_card_string="", now=None):
-    """The blob that rings the owner of `card` (parse_card): the link secret, sealed to their key."""
+def ring_seal(card, secret, my_card_string="", now=None, link=None):
+    """The blob that rings the owner of `card` (parse_card): the link secret, sealed to their key. `link` (a personal
+    link id, plan 5.7) makes it a link ring, as the page's: {s, t, l} and no card."""
     ct, ss = cc.xwing_encaps(card["pk"], os.urandom(64))
     key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
     nonce = os.urandom(12)
-    pt = json.dumps({"s": cc.link_string(secret), "t": int(now or time.time()), "card": my_card_string},
-                    separators=(",", ":")).encode()
+    body = {"s": cc.link_string(secret), "t": int(now or time.time())}
+    body.update({"l": link} if link else {"card": my_card_string})
+    pt = json.dumps(body, separators=(",", ":")).encode()
     box = cc._c._encrypt(key, nonce, pt, bytes([RING_TAG]) + ct)
     return base64.b64encode(bytes([RING_TAG]) + ct + nonce + box).decode()
 
 
 def ring_open(c, blob, now=None):
-    """{"s": link secret bytes, "t", "card": caller's card string} or None (not for us, broken, too old)."""
+    """{"s": link secret bytes, "t", "card": caller's card string, "l": personal link id or ""} or None (not for us,
+    broken, too old). A ring with "l" came through the personal link (plan 5.7): its card, if any, means nothing."""
     try:
         raw = base64.b64decode(blob, validate=True)
         if raw[0] != RING_TAG or len(raw) < 1 + cc.XWING_CT + 12 + 16:
@@ -478,9 +504,13 @@ def ring_open(c, blob, now=None):
         ss = cc.xwing_decaps(ct, cc.from_b64url(c["seed"], 32))
         key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
         pt = json.loads(cc._c._decrypt(key, nonce, box[:-16], box[-16:], bytes([RING_TAG]) + ct))
-        if abs((now or time.time()) - int(pt["t"])) > RING_MAX_AGE:
+        lid = pt.get("l") or ""
+        if lid and not (isinstance(lid, str) and HEX32.fullmatch(lid)):
             return None
-        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": str(pt.get("card") or "")}
+        if abs((now or time.time()) - int(pt["t"])) > (LINK_RING_MAX_AGE if lid else RING_MAX_AGE):
+            return None
+        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": "" if lid else str(pt.get("card") or ""),
+                "l": lid}
     except Exception:  # noqa: BLE001 (a ring that does not open is somebody else's or forged: ignored)
         return None
 
@@ -501,6 +531,145 @@ def name_of_card(card_text):
         if got and got["pk"] == want["pk"]:
             return str(name)[:60]
     return ""
+
+
+# --- The personal call link (plan 5.7) ---------------------------------------------------------------------
+
+def mylink_derive(secret):
+    """(link id hex, link key) of a personal link secret (32 bytes)."""
+    return cc._c.hkdf(secret, b"osyr-call link id v1", 16).hex(), cc._c.hkdf(secret, b"osyr-call link key v1", 32)
+
+
+def mylink_string(server_url, secret):
+    return page_url(server_url) + "#" + MYLINK_PREFIX + cc.b64url(secret)
+
+
+def parse_mylink(text):
+    """The secret of a personal link (a URL or "r1.<L>"), or None."""
+    frag = (text or "").strip().split("#", 1)[-1]
+    if not frag.startswith(MYLINK_PREFIX):
+        return None
+    try:
+        return cc.from_b64url(frag[len(MYLINK_PREFIX):], 32)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def link_card_seal(key, lid, pk, name="", hours=None):
+    """nonce || AES-256-GCM of {pk, name, hours}: what the server keeps for the page and cannot read."""
+    nonce = os.urandom(12)
+    pt = json.dumps({"pk": cc.b64url(pk), "name": (name or "")[:40], "hours": hours}, separators=(",", ":")).encode()
+    return cc.b64url(nonce + cc._c._encrypt(key, nonce, pt, LINK_CARD_AAD + bytes.fromhex(lid)))
+
+
+def link_card_open(key, lid, blob):
+    """{"pk", "name", "hours"} or None."""
+    try:
+        raw = cc.from_b64url(blob)
+        d = json.loads(cc._c._decrypt(key, raw[:12], raw[12:-16], raw[-16:], LINK_CARD_AAD + bytes.fromhex(lid)))
+        return {"pk": cc.from_b64url(d["pk"], cc.XWING_PK), "name": str(d.get("name") or "")[:40], "hours": d.get("hours")}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def mylink_file():
+    return os.path.join(store.secrets_dir(), "mylink.json")
+
+
+def mylink_load():
+    """{"secret" (b64url), "lid", "name", "hours"} or None (no link, or turned off)."""
+    try:
+        with open(mylink_file()) as f:
+            d = json.load(f)
+        if isinstance(d, dict) and d.get("secret") and HEX32.fullmatch(str(d.get("lid", ""))):
+            return d
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def parse_hours(text):
+    """"9-21" / "09-21" / "22-7" -> [9, 21]; None when it is not that."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::00)?\s*-\s*(\d{1,2})(?::00)?\s*", text or "")
+    if not m:
+        return None
+    a, b = int(m.group(1)), int(m.group(2))
+    return [a, b] if 0 <= a <= 23 and 0 <= b <= 24 and a % 24 != b % 24 else None
+
+
+def hours_ok(hours, when=None):
+    """True when a link ring may ring now: no hours set, or this computer's clock is inside them (they may cross
+    midnight: 22-7)."""
+    if not (isinstance(hours, list) and len(hours) == 2):
+        return True
+    h = time.localtime(when).tm_hour
+    a, b = hours[0], hours[1] % 24
+    return a <= h < b if a < b else (h >= a or h < b)
+
+
+def mylink_publish(server, ml, card=None):
+    """Puts the link (its id and sealed card) on the server for the person's mailbox. Raises ServerError."""
+    c = card or card_load()
+    secret = cc.from_b64url(ml["secret"], 32)
+    lid, key = mylink_derive(secret)
+    pk = cc.xwing_keygen(cc.from_b64url(c["seed"], 32))
+    blob = link_card_seal(key, lid, pk, ml.get("name", ""), ml.get("hours"))
+    r = server.call("link.set", box=c["box"], key=c["key"], link=lid, blob=blob)
+    if r.get("r") == "gone":           # the mailbox was forgotten (7 days unused): open it again, once
+        open_box(server, c)
+        r = server.call("link.set", box=c["box"], key=c["key"], link=lid, blob=blob)
+    if r.get("r") == "limit":
+        raise ServerError("limit")
+    if r.get("r") != "ok":
+        raise ServerError("bad")
+
+
+def mylink_make(server, new=False, name=None, hours=False):
+    """The person's link (made the first time, or a new one with `new`), on the server. `name`/`hours` change those
+    (hours=None clears them). Returns the stored dict. Raises ServerError; the file changes only after the server
+    took it, except a rotation: the old link is dropped by the server's link.set itself."""
+    c = card_create(server)
+    ml = mylink_load()
+    if ml is None or new:
+        secret = os.urandom(32)
+        ml = {"secret": cc.b64url(secret), "lid": mylink_derive(secret)[0], "name": (ml or {}).get("name", ""),
+              "hours": (ml or {}).get("hours")}
+    else:
+        ml = dict(ml)
+    if name is not None:
+        ml["name"] = name[:40]
+    if hours is not False:
+        ml["hours"] = hours
+    mylink_publish(server, ml, c)
+    store.private_dir(store.secrets_dir())
+    store.write_private(mylink_file(), json.dumps(ml))
+    return ml
+
+
+def mylink_off(server):
+    """Turns the personal link off: on the server first, then here. -> True when there was one."""
+    c = card_load()
+    had = mylink_load() is not None
+    if c is not None:
+        r = server.call("link.off", box=c["box"], key=c["key"])
+        if r.get("r") == "limit":
+            raise ServerError("limit")
+    try:
+        os.unlink(mylink_file())
+    except OSError:
+        pass
+    return had
+
+
+def decline_room(server, secret):
+    """Tells a browser caller no: joins its room and ends it at once (the page says the call was not taken)."""
+    d = cc.derive_link(secret)
+    try:
+        r = server.call("room.join", timeout=10, room=d["room"].hex(), join=d["join"].hex())
+        if r.get("r") == "ok":
+            server.call("room.end", timeout=5, room=d["room"].hex(), cap=r["cap"])
+    except ServerError:
+        pass
 
 
 # --- Emoji of the check code -------------------------------------------------------------------------
@@ -866,20 +1035,36 @@ class Listener:
             if info is None:
                 trace.record("call private", "ring", "IGNORED")
                 continue
+            if info["l"]:                       # through the personal link (plan 5.7)
+                ml = mylink_load()
+                if ml is None or not hmac_eq(ml["lid"], info["l"]):
+                    trace.record("call private", "ring", "OLD_LINK")    # rotated or off: dropped, never rings
+                    continue
+                if not hours_ok(ml.get("hours")):
+                    trace.record("call private", "ring", "OUT_OF_HOURS")
+                    decline_room(self.server, info["s"])
+                    continue
             self.rings_seen += 1
             n += 1
             self.ring(info)
         return n
 
     def ring(self, info):
-        name = name_of_card(info["card"]) if info["card"] else ""
+        via_link = bool(info.get("l"))
+        # a link ring's caller is unknown whatever it says: no name, no card, no identity proof (plan 5.7)
+        name = name_of_card(info["card"]) if info["card"] and not via_link else ""
         shown = name or words("unknown")
-        self.pending = {"s": info["s"], "name": name, "card": info["card"]}
+        self.pending = {"s": info["s"], "name": name, "card": "" if via_link else info["card"]}
         self.answer.clear()
         self.refuse.clear()
         self.write_idle()
-        self.notice(words("n_in", who=shown), words("n_in_keys"), "osyr-call-private")
-        trace.record("call private", "ring", "OK", None, "known" if name else "unknown")
+        if via_link:
+            self.notice(words("n_in_link"), words("via_link") + " · " + words("n_in_keys"), "osyr-call-private")
+            if self.speak:
+                self.speak(words("n_in_link"))
+        else:
+            self.notice(words("n_in", who=shown), words("n_in_keys"), "osyr-call-private")
+        trace.record("call private", "ring", "OK", None, "link" if via_link else "known" if name else "unknown")
         end = time.time() + self.answer_s
         while time.time() < end and not (self.answer.is_set() or self.refuse.is_set() or self.stop.is_set()):
             time.sleep(0.05)
@@ -888,6 +1073,8 @@ class Listener:
             store.add_history({"t": store.now(), "dir": "in", "peer": "private", "name": name, "answered": False,
                                "seconds": 0, "kind": "private"})
             trace.record("call private", "ring", "MISSED" if not self.refuse.is_set() else "REFUSED")
+            if via_link:                        # the browser caller is told at once, not after its own 60 s
+                decline_room(self.server, pending["s"])
             self.write_idle()
             return
         self.session = Session("b", pending["s"], name=name, server=self.server, helper=self.helper, run=self.run_dir,

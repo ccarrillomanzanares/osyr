@@ -1,0 +1,40 @@
+id = "call-mylink-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (10 Dec 2026): the request of call-mylink-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Give me my call link': one command, `osyr call mylink`, which shows the link to the person only (terminal, QR window or clipboard) and creates it the first time; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+ca = [
+  "Dona'm el meu enllaç de trucada.",
+  "Quin és el meu enllaç perquè em truquin?",
+  "Vull un enllaç perquè em truqui gent sense OSYR.",
+  "Ensenya'm el meu enllaç de trucada personal.",
+  "Necessito el meu enllaç perquè em truquin des del navegador.",
+  "Passa'm l'enllaç amb el qual em poden trucar.",
+  "Em pots donar el meu enllaç de trucada?",
+  "Vull que els meus amics em truquin sense instal·lar res: dona'm el meu enllaç.",
+  "el meu enllaç de trucada, si us plau",
+  "Genera el meu enllaç personal per rebre trucades.",
+  "Escolta, quin és l'enllaç per trucar-me?",
+  "Dona'm l'enllaç perquè em truquin des de qualsevol navegador.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink", "asked_confirmation >= 1", "not called shell"]

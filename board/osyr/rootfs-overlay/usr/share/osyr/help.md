@@ -644,6 +644,16 @@ it (`--phone`).
   name shown when they ring comes from your contacts, never from what the caller says. To be rung you turn on the
   listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
   answers, Super+Alt+H refuses.
+- **Your personal call link** ("dame mi enlace de llamada", "give me my call link", or `osyr call mylink`): a link of
+  your own, like a phone number, so that someone **without OSYR** can call you from any browser. You are asked first;
+  then it is shown to you with a QR code (in the terminal, or in a window) and put in the clipboard; the assistant never
+  sees it. Whoever opens it sees "Call <name>" (`osyr call mylink name Marcos` sets the name shown; none by default) and
+  a Call button; your OSYR rings with "private call through your call link" (the caller is unknown: compare the 4
+  pictures), Super+Alt+A answers, Super+Alt+H declines and the caller is told at once. A ring lasts 60 seconds.
+  `osyr call mylink hours 9-21` takes such calls only between those hours of your clock (`off` for any time);
+  `osyr call mylink new` ("cambia mi enlace de llamada") makes a new link and the old one stops working at once;
+  `osyr call mylink off` turns it off. The server keeps your link only in a sealed form it cannot read (no name, no
+  key) and limits how often a link can ring. It needs the listener on (the call card, above).
 - **Verified contacts** (between two OSYR computers, when she rang you or you rang her with her card): each computer
   also proves it holds the key of its call card. Once you both see the same 4 pictures, answer `y` in the call window
   (`n` hangs up), or ask "verifica a Ana" / `osyr call verify Ana` during the call (it asks you first). From then on a
