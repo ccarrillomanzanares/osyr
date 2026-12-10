@@ -4,7 +4,8 @@
 Usage: tests/callprivate_cases.py     prints the cases that fail; exit code 1 if any.
 
 scripts/call-server.py runs on a free local port (never the real server); the media helper is tests/fake_call_rtc.py,
-which follows docs/CALLS-PLAN.md 7.4. Two sessions (caller and guest, Python both: the handshake is the page's bytes)
+which speaks the real helper's protocol (top of
+package/osyr-call-rtc/src/main.cpp) through osyr/call/rtc.py. Two sessions (caller and guest, Python both: the handshake is the page's bytes)
 talk through the server. Nothing is mailed (the mail function is injected) and nothing makes a sound.
 """
 import argparse
@@ -164,16 +165,20 @@ def call_cases():
     la, lb = read_log(paths["a"]), read_log(paths["b"])
     sta = next((x for x in la if x["op"] == "start"), {})
     stb = next((x for x in lb if x["op"] == "start"), {})
+    ka = next((x for x in la if x["op"] == "keys"), {})
+    kb = next((x for x in lb if x["op"] == "keys"), {})
     check("call-roles", sta.get("role") == "offer" and stb.get("role") == "answer", f"{sta.get('role')} {stb.get('role')}")
-    check("call-keys-cross", sta.get("keys", {}).get("send") == stb.get("keys", {}).get("recv")
-          and sta.get("keys", {}).get("recv") == stb.get("keys", {}).get("send"))
-    check("call-keys-shape", len(sta["keys"]["send"]["key"]) == 64 and len(sta["keys"]["send"]["salt"]) == 24)
-    check("call-keys-differ-by-direction", sta["keys"]["send"]["key"] != sta["keys"]["recv"]["key"])
-    check("call-stun", sta.get("stun") == pv.DEFAULT_STUN and sta.get("codec") == "opus")
-    check("call-sdp-exchanged", any(x["op"] == "sdp" and x["type"] == "answer" for x in la)
-          and any(x["op"] == "sdp" and x["type"] == "offer" for x in lb))
-    check("call-ice-exchanged", wait(lambda: any(x["op"] == "ice" for x in read_log(paths["a"]))
-                                     and any(x["op"] == "ice" for x in read_log(paths["b"]))))
+    check("call-keys-before-start", [x["op"] for x in la][:2] == ["keys", "start"] and [x["op"] for x in lb][:2] == ["keys", "start"],
+          str([x["op"] for x in la][:3]))
+    check("call-keys-cross", ka.get("send") and ka.get("send") == kb.get("recv") and ka.get("recv") == kb.get("send"))
+    check("call-keys-shape", len(ka["send"]["key"]) == 64 and len(ka["send"]["salt"]) == 24)
+    check("call-keys-differ-by-direction", ka["send"]["key"] != ka["recv"]["key"])
+    check("call-keys-not-in-start", "keys" not in sta and "send" not in sta)
+    check("call-ice-servers", sta.get("ice") == pv.DEFAULT_STUN, str(sta))
+    check("call-sdp-exchanged", any(x["op"] == "signal" and x["m"]["t"] == "sdp" and x["m"]["d"]["type"] == "answer" for x in la)
+          and any(x["op"] == "signal" and x["m"]["t"] == "sdp" and x["m"]["d"]["type"] == "offer" for x in lb))
+    check("call-ice-exchanged", wait(lambda: any(x["op"] == "signal" and x["m"]["t"] == "ice" for x in read_log(paths["a"]))
+                                     and any(x["op"] == "signal" and x["m"]["t"] == "ice" for x in read_log(paths["b"]))))
     wait(lambda: store.read_private(sa.run_dir).get("call", {}).get("state") == "active")
     st = store.read_private(sa.run_dir)
     check("call-state-file", st.get("call", {}).get("state") == "active" and st["call"]["kind"] == "private"
@@ -191,7 +196,7 @@ def call_cases():
     check("server-sees-only-handshake-and-sealed", kinds == {1, 2} and b"fake-offer" not in sent and b"fake-answer" not in sent
           and b"192.0.2" not in sent and b"candidate" not in sent and room["s"] not in sent and cc.b64url(room["s"]).encode() not in sent,
           str(kinds))
-    check("server-sees-no-media-keys", sta["keys"]["send"]["key"].encode() not in sent and bytes.fromhex(sta["keys"]["send"]["key"]) not in sent)
+    check("server-sees-no-media-keys", ka["send"]["key"].encode() not in sent and bytes.fromhex(ka["send"]["key"]) not in sent)
     sa.handle("hangup")
     ta.join(15)
     tb.join(15)
@@ -216,7 +221,8 @@ def failure_cases():
     room, sa, sb, ta, tb, out, notes, paths = sessions(mode_a="crash")
     ta.join(15)
     tb.join(15)
-    check("helper-error-ends-call", out.get("a") == "NO_MIC", str(out))
+    check("helper-error-ends-call", out.get("a") == "NO_AUDIO", str(out))
+    check("helper-error-tells-other-side", out.get("b") in ("ended_other", "GONE"), str(out))
     # a guest with the wrong secret
     room = pv.make_room(srv)
     bad = pv.Session("b", os.urandom(32), server=srv, helper=helper(), run=os.path.join(HOME, "run-bad"), notice=lambda *a: None)
@@ -454,6 +460,7 @@ def trace_cases():
     check("trace-written", '"tool": "call private"' in log, log[-200:])
     check("trace-no-secrets", "#v1" not in log and "example.org" not in log and "García" not in log and "Luis" not in log
           and "ana@" not in log, log[-400:])
+    check("trace-end-code-kept", '"code": "ENDED' in log, log[-400:])   # (lowercase codes were scrubbed to "?")
     check("trace-has-fixed-codes", "NOT_PRIVATE" in log and "NO_HELPER" in log and "CALL_NO_NETWORK" in log, log[-400:])
     # the whole tree of the test's runtime/config: no link in any file written
     leaks = []

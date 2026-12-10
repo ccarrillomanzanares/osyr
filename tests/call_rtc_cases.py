@@ -7,6 +7,9 @@
      osyr/call/rtc.py doing the handshake: same check code, guard on, each side hears the other's tone
      (440 / 660 Hz), frames sealed and opened, none dropped; hang-up reaches the other side
   5. a broken receiving key: the other side's frames are dropped, silence comes out (never noise)
+  6. hostile input (security review of 10 Dec 2026): RTP parsing bounds (rtp-test), malformed SDP from the other
+     side fails closed (error, exit 1, never a crash), a flood of candidates and deep JSON survive, a line too
+     long is refused, the key text is not left in the helper's memory after the keys line
 
 The helper is built by scripts/call-rtc-hostbuild.sh (build/host/rtc-build; OSYR_RTC_BUILD to change).
 The page <-> helper test is tests/call_page/rtc.js. Kills only its own children.
@@ -100,6 +103,79 @@ def helper_lines(lines, timeout=5):
     return p.returncode, [json.loads(x) for x in p.stdout.splitlines()]
 
 
+KEYS = '{"op":"keys","send":{"key":"%s","salt":"%s"},"recv":{"key":"%s","salt":"%s"}}' % ("ab" * 32, "cd" * 12, "ef" * 32, "01" * 12)
+
+
+def key_left_in_memory(key_hex):
+    """Starts the helper, gives it keys, then reads its whole memory (/proc/PID/mem of our own child) for the key text."""
+    p = subprocess.Popen([HELPER, "--audio", "file"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p.stdin.write(('{"op":"keys","send":{"key":"%s","salt":"%s"},"recv":{"key":"%s","salt":"%s"}}\n'
+                   % (key_hex, "0f" * 12, key_hex[::-1], "1e" * 12)).encode())
+    p.stdin.flush()
+    p.stdout.readline()
+    time.sleep(0.5)
+    found = []
+    try:
+        with open(f"/proc/{p.pid}/maps") as maps, open(f"/proc/{p.pid}/mem", "rb", 0) as mem:
+            for line in maps:
+                m = re.match(r"([0-9a-f]+)-([0-9a-f]+) (\S+)", line)
+                if "r" not in m.group(3):
+                    continue
+                start, size = int(m.group(1), 16), int(m.group(2), 16) - int(m.group(1), 16)
+                if size > (256 << 20):   # (sanitizer shadow maps; the helper's own heap is far smaller)
+                    continue
+                try:
+                    mem.seek(start)
+                    data = mem.read(size)
+                except (OSError, ValueError, OverflowError, MemoryError):
+                    continue
+                for needle in (key_hex, key_hex[::-1], key_hex[:24]):
+                    if needle.encode() in data:
+                        found.append(line.split()[-1])
+    finally:
+        p.stdin.close()
+        p.wait(10)
+    return found
+
+
+def hostile_cases():
+    print("6. hostile input")
+    r = subprocess.run([os.path.join(BUILD, "rtp-test")], capture_output=True, text=True, timeout=60)
+    print("  " + r.stdout.strip().replace("\n", "\n  "))
+    ok(r.returncode == 0, "rtp-test: payload bounds of hostile RTP packets")
+    sdps = ["garbage"] * 5 + ["v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n",
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:abc\r\n",
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 112\r\na=mid:0\r\na=rtpmap:111 opus/99999999999999/2\r\na=rtpmap:112 opus\r\n",
+            "v=0\r\nm=audio\r\nm=\r\nm=video 0 X\r\n", "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\na=mid:0\r\n",
+            "v=0\r\n" + "a=x\r\n" * 20000]
+    bad = []
+    for sdp in sdps:
+        rc, ev = helper_lines([KEYS, '{"op":"start","role":"answer"}',
+                               json.dumps({"op": "signal", "m": {"t": "sdp", "d": {"type": "offer", "sdp": sdp}}})], timeout=15)
+        if rc != 1 or not any(e.get("why") == "bad_input" for e in ev) or ev[-1].get("ev") != "ended":
+            bad.append((sdp[:30], rc))
+    ok(not bad, f"malformed or oversized offers: error, exit 1, no crash ({len(sdps)} offers) {bad}")
+    rc, ev = helper_lines([KEYS, '{"op":"start","role":"offer"}', '{"op":"start","role":"offer"}'])
+    ok(rc == 1 and any(e.get("detail") == "started twice" for e in ev), "a second start is refused")
+    rc, ev = helper_lines([KEYS, '{"op":"start","role":"offer"}',
+                           json.dumps({"op": "signal", "m": {"t": "sdp", "d": {"type": "offer", "sdp": "v=0"}}})])
+    ok(rc == 1 and any(e.get("detail") == "unexpected sdp" for e in ev), "an offer to the offerer is refused")
+    cands = [json.dumps({"op": "signal", "m": {"t": "ice", "c": {"candidate": f"candidate:{i} 1 UDP 1 10.{i // 65536 % 256}.{i // 256 % 256}.{i % 256} 9 typ host",
+                                                                  "sdpMid": "0"}}}) for i in range(5000)]
+    cands += [json.dumps({"op": "signal", "m": {"t": "ice", "c": {"candidate": "x" * 5000, "sdpMid": "0"}}})]
+    rc, ev = helper_lines([KEYS, '{"op":"start","role":"offer"}'] + cands, timeout=30)
+    ok(rc == 0 and ev[-1].get("why") == "input closed", f"5000 candidates before the answer: kept bounded, no error (exit {rc})")
+    rc, ev = helper_lines(['{"op":"mute","x":' + "[" * 200000 + "]" * 200000 + "}"], timeout=30)
+    ok(rc == 0 and ev[-1].get("ev") == "ended", "deeply nested JSON: no crash")
+    rc, ev = helper_lines(['{"op":"mute","x":"' + "a" * (1 << 21) + '"}'], timeout=30)
+    ok(rc == 1 and any(e.get("detail") == "line too long" for e in ev), "a line over 1 MB is refused")
+    rc, ev = helper_lines(['{"op":"keys","send":{"key":1,"salt":"00"},"recv":{"key":"00","salt":"00"}}',
+                           '{"op":"start","role":"offer"}'])
+    ok(rc == 1 and not any(e.get("ev") == "signal" for e in ev), "keys of the wrong type: refused, nothing starts")
+    left = key_left_in_memory("a1b2c3d4" * 8)
+    ok(not left, f"the key text is not left in the helper's memory after the keys line {left}")
+
+
 def main():
     if not os.path.exists(HELPER):
         print("no helper at", HELPER, "(run scripts/call-rtc-hostbuild.sh)")
@@ -124,6 +200,8 @@ def main():
     ok(rc == 1 and any(e.get("why") == "bad_input" for e in ev), "short keys refused")
     rc, ev = helper_lines([])
     ok(rc == 0 and ev[0]["ev"] == "hello" and ev[-1]["ev"] == "ended", "end of input: hello ... ended, exit 0")
+
+    hostile_cases()
 
     cs, port = call_server()
     tmp = tempfile.mkdtemp(prefix="callrtc-")

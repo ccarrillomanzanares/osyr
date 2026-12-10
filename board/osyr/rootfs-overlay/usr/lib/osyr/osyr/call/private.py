@@ -1,4 +1,4 @@
-"""Private calls: no phone number, no account (docs/CALLS-PLAN.md, 5 and 7.4).
+"""Private calls: no phone number, no account (docs/CALLS-PLAN.md, 5 and 7.5).
 
     osyr call private <contact> [--mail | --ring]   a link by mail (or a ring on their OSYR), then the call
     osyr call link [--ttl N]                        a link for the person to send themself
@@ -7,7 +7,7 @@
 
 The handshake (X-Wing key agreement, check code, sealed signalling) runs here, in Python, on callcrypto.py: the same
 bytes as the page a guest opens in a browser. Only the media (WebRTC, Opus, sealing each frame) is the helper's
-(`osyr-call-rtc`, JSON lines on its stdin/stdout: plan 7.4). The server only introduces the two sides.
+(`osyr-call-rtc`, driven by osyr/call/rtc.py over its JSON-lines protocol: plan 7.4, 7.5). The server only introduces the two sides.
 
 What the assistant may know: that a private call to a contact was started, ended or failed (a code). Never the link,
 its secret, the check code, an address, a name or an id: the command sends the mail itself, results and traces
@@ -20,7 +20,6 @@ import os
 import re
 import secrets
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -29,6 +28,7 @@ import urllib.request
 
 from .. import notify, trace
 from . import callcrypto as cc
+from . import rtc
 from . import contacts as ct
 from . import store
 
@@ -39,8 +39,6 @@ POW_BITS = 16
 POW_PREFIX = b"osyr-call pow v1"
 HELPER = "osyr-call-rtc"
 CAPS = "codec=opus"   # (nothing in the clear about this side: plan 7.3, finding 5)
-GUARD_SECONDS = 3
-GUARD_SEALED = 5
 RING_MAX_AGE = 3600
 RING_ANSWER_S = 40
 CARD_PREFIX = "osyr-call-card:v1."
@@ -415,53 +413,13 @@ def emoji_names(indexes, language=None):
 
 
 # --- A running call ------------------------------------------------------------------------------------
+# The room, the handshake, the sealed signalling and the helper's protocol are osyr/call/rtc.py's Peer (one
+# implementation, also used by the helper's own tests); Session adds what the person and the assistant see.
 
-class Helper:
-    """The media helper process, spoken to in JSON lines (plan 7.4)."""
-
-    def __init__(self, command, on_event, err_path=None):
-        self.on_event = on_event
-        err = open(err_path, "ab") if err_path else subprocess.DEVNULL
-        self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
-                                     close_fds=True)
-        if err_path:
-            err.close()
-        self.lock = threading.Lock()
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _read(self):
-        for line in self.proc.stdout:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(ev, dict):
-                self.on_event(ev)
-        self.on_event({"ev": "ended", "eof": True})
-
-    def send(self, obj):
-        try:
-            with self.lock:
-                self.proc.stdin.write((json.dumps(obj, separators=(",", ":")) + "\n").encode())
-                self.proc.stdin.flush()
-        except (OSError, ValueError):
-            return False
-        return True
-
-    def stop(self):
-        self.send({"op": "stop"})
-        try:
-            self.proc.stdin.close()
-        except OSError:
-            pass
-        try:
-            self.proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            self.proc.terminate()   # (our own child, by its handle)
-            try:
-                self.proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+REASONS = {"hangup": "ended", "other": "ended_other", "not_secure": "NOT_SECURE", "no_frames": "NOT_PRIVATE",
+           "ice_failed": "ICE_FAILED", "network": "NO_NETWORK", "limit": "LIMIT", "no_helper": "NO_HELPER",
+           "audio": "NO_AUDIO", "helper": "HELPER_ENDED", "no_keys": "INTERNAL", "bad_input": "INTERNAL",
+           "internal": "INTERNAL"}
 
 
 class Session:
@@ -471,31 +429,39 @@ class Session:
 
     def __init__(self, side, secret, cap=None, name="", server=None, helper=None, run=None, notice=None,
                  start_time=None, stun=None):
-        self.side, self.other = side, ("b" if side == "a" else "a")
-        self.secret, self.cap, self.name = secret, cap, name
+        self.side = side
+        self.cap, self.name = cap, name
         self.server = server or Server()
         self.helper_cmd = helper
         self.run_dir = run or store.run_dir()
         self.notice = notice or (lambda title, body, tag: notify.send(title, body, "critical", 60000, replace=tag))
         self.stun = stun or settings()["stun"]
-        self.link = cc.derive_link(secret)
-        self.room = self.link["room"].hex()
-        self.hs = cc.Caller(secret, CAPS) if side == "a" else cc.Guest(secret, CAPS)
-        self.after = 0
-        self.seq = 0
-        self.lock = threading.Lock()
-        self.done = threading.Event()
+        self.peer = rtc.Peer(side, secret, self._api, self._start_helper, ice=self.stun, cap=cap)
+        self.room = self.peer.room
         self.reason = None
         self.state = "calling"
         self.muted = False
-        self.helper = None
-        self.sealed_ready = False
         self.connected_at = None
         self.stats = {}
         self.started = time.time()
         self.code = None
         self.answered = False
-        self.guard_timer = None
+
+    @property
+    def helper(self):
+        return self.peer.helper
+
+    def _api(self, op, **body):
+        try:
+            return self.server.call(op, timeout=5 if op == "room.end" else 35, **body)
+        except ServerError as e:
+            raise rtc.CallEnded("limit" if e.kind == "limit" else "network") from None
+
+    def _start_helper(self):
+        if self.helper_cmd is None:
+            raise FileNotFoundError("no helper")
+        store.private_dir(self.run_dir)
+        return rtc.RtcHelper.from_command(self.helper_cmd, stderr=os.path.join(self.run_dir, "rtc.err"))
 
     # state file (for the bar, Talk, osyr call status); never the link, the secret or an address
     def write_state(self):
@@ -511,119 +477,23 @@ class Session:
     def trace(self, event, code=None, detail=None):
         trace.record("call private", event, code, time.time() - self.started, detail)
 
-    # server
-    def _post(self, blob):
-        with self.lock:
-            self.seq += 1
-            r = self.server.call("room.send", room=self.room, side=self.side, cap=self.cap, seq=self.seq,
-                                 blob=base64.b64encode(blob).decode())
-        if r.get("r") != "ok":
-            raise ServerError("gone")
-
-    def _send_handshake(self, msg):
-        self._post(b"\x01" + json.dumps(msg, separators=(",", ":")).encode())
-
-    def _send_signal(self, payload):
-        with self.lock:   # (the counter and the order of sealed messages go together)
-            m = self.hs.seal_signal(payload)
-            self.seq += 1
-            box = cc.from_b64url(m["box"])
-            blob = b"\x02" + int(m["n"]).to_bytes(4, "big") + box
-            r = self.server.call("room.send", room=self.room, side=self.side, cap=self.cap, seq=self.seq,
-                                 blob=base64.b64encode(blob).decode())
-        if r.get("r") != "ok":
-            raise ServerError("gone")
-
-    def start_helper(self):
-        if self.helper_cmd is None:
-            raise FileNotFoundError("no helper")
-        os.makedirs(self.run_dir, mode=0o700, exist_ok=True)
-        self.helper = Helper(self.helper_cmd, self.on_helper, os.path.join(self.run_dir, "rtc.err"))
-        k = self.hs.media_keys()
-        self.helper.send({"op": "start", "role": "offer" if self.side == "a" else "answer", "codec": "opus",
-                          "stun": self.stun,
-                          "keys": {d: {"key": k[d]["key"].hex(), "salt": k[d]["salt"].hex()} for d in ("send", "recv")}})
-
-    # blobs from the other side
-    def on_blob(self, b):
-        if not b:
-            raise cc.NotSecure("empty")
-        if b[0] == 1:
-            if self.sealed_ready:
-                raise cc.NotSecure("handshake after keys")
-            out = self.hs.receive(json.loads(b[1:]))
-            for m in out:
-                self._send_handshake(m)
-            if self.hs.ready:
-                self.on_ready()
-        elif b[0] == 2 and len(b) > 5:
-            if not self.sealed_ready:
-                raise cc.NotSecure("sealed before keys")
-            m = {"t": "sealed", "n": int.from_bytes(b[1:5], "big"), "box": cc.b64url(b[5:])}
-            self.on_signal(json.loads(self.hs.open_signal(m)))
-        else:
-            raise cc.NotSecure("unknown message")
-
-    def on_ready(self):
-        self.sealed_ready = True
-        self.code = list(self.hs.sas_indexes)
-        self.state = "calling"
-        self.write_state()
-        shown = " ".join(g for g, _ in emoji_names(self.code))
-        spoken = ", ".join(n for _, n in emoji_names(self.code))
-        self.notice(words("n_code"), words("n_code_body", code=f"{shown} ({spoken})"), "osyr-call-private")
-        self.start_helper()
-        self.trace("handshake", "OK")
-
-    def on_signal(self, m):
-        t = m.get("t")
-        if t == "bye":
-            return self.finish("ended_other")
-        if not self.helper:
-            raise cc.NotSecure("signalling before the helper")
-        if t == "sdp" and isinstance(m.get("d"), dict):
-            self.helper.send({"op": "sdp", "type": m["d"].get("type"), "sdp": m["d"].get("sdp")})
-        elif t == "ice" and isinstance(m.get("c"), dict) and m["c"].get("candidate"):
-            self.helper.send({"op": "ice", "candidate": m["c"]["candidate"], "mid": str(m["c"].get("sdpMid") or "0")})
-
-    # events of the helper
-    def on_helper(self, ev):
-        kind = ev.get("ev")
-        try:
-            if kind == "sdp":
-                self._send_signal({"t": "sdp", "d": {"type": ev.get("type"), "sdp": ev.get("sdp")}})
-            elif kind == "ice":
-                self._send_signal({"t": "ice", "c": {"candidate": ev.get("candidate"), "sdpMid": ev.get("mid") or "0",
-                                                     "sdpMLineIndex": 0}})
-            elif kind == "state":
-                s = ev.get("state")
-                if s == "connected" and not self.connected_at:
-                    self.connected_at = time.time()
-                    self.state, self.answered = "active", True
-                    self.write_state()
-                    self.guard_timer = threading.Timer(GUARD_SECONDS, self.guard)
-                    self.guard_timer.daemon = True
-                    self.guard_timer.start()
-                    self.trace("connected", "OK")
-                elif s == "failed":
-                    self.finish("ICE_FAILED")
-            elif kind == "stats":
-                self.stats = {k: ev.get(k) for k in ("sealed", "opened", "dropped")}
-            elif kind == "error":
-                code = str(ev.get("code") or "INTERNAL")
-                self.finish(code if re.fullmatch(r"[A-Z_]{3,24}", code) else "INTERNAL")
-            elif kind == "ended":
-                self.finish("ended_other" if self.state == "active" else "HELPER_ENDED")
-        except (ServerError, cc.NotSecure):
-            self.finish("NOT_SECURE")
-
-    def guard(self):
-        """Plan 4.3.1: the call stops unless frames really are sealed and the other side's arrive."""
-        if self.done.is_set():
-            return
-        st = self.stats
-        if not ((st.get("sealed") or 0) >= GUARD_SEALED and (st.get("opened") or 0) + (st.get("dropped") or 0) >= 1):
-            self.finish("NOT_PRIVATE")
+    def on_event(self, kind, data):
+        if kind == "code":
+            self.code = list(data)
+            self.write_state()
+            shown = " ".join(g for g, _ in emoji_names(self.code))
+            spoken = ", ".join(n for _, n in emoji_names(self.code))
+            self.notice(words("n_code"), words("n_code_body", code=f"{shown} ({spoken})"), "osyr-call-private")
+            self.trace("handshake", "OK")
+        elif kind == "state" and data == "connected" and not self.connected_at:
+            self.connected_at = time.time()
+            self.state, self.answered = "active", True
+            self.write_state()
+            self.trace("connected", "OK")
+        elif kind == "guard":
+            self.trace("guard", "OK")
+        elif kind == "stats" and isinstance(data, dict):
+            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped")}
 
     # control (osyr call hangup / mute / status)
     def handle(self, op, **kw):
@@ -633,8 +503,7 @@ class Session:
         if op == "mute":
             on = kw.get("state")
             self.muted = (not self.muted) if on is None else (on == "on")
-            if self.helper:
-                self.helper.send({"op": "mute", "on": self.muted})
+            self.peer.mute(self.muted)
             self.write_state()
             return {"ok": True, "data": {"muted": self.muted}}
         if op == "status":
@@ -642,97 +511,37 @@ class Session:
                                                   "muted": self.muted}}}
         return {"ok": False, "code": "CALL_NO_CALL"}
 
-    def finish(self, reason):
-        if self.done.is_set():
-            return
-        self.reason = reason
-        self.done.set()
-        if self.guard_timer:
-            self.guard_timer.cancel()
-        threading.Thread(target=self._shutdown, daemon=True).start()
+    def finish(self, reason="ended"):
+        """Hangs up from this side (the person, SIGTERM); the reason of any other end comes from the Peer."""
+        threading.Thread(target=self.peer.hangup, daemon=True).start()
 
-    def _shutdown(self):
-        try:
-            if self.sealed_ready and self.reason not in ("ended_other",):
-                try:
-                    self._send_signal({"t": "bye"})
-                except (ServerError, cc.NotSecure):
-                    pass
-            if self.helper:
-                self.helper.stop()
-            if self.cap:
-                try:
-                    self.server.call("room.end", timeout=5, room=self.room, cap=self.cap)
-                except ServerError:
-                    pass
-        finally:
-            self.state = "ended"
-            self.shut = True
-            self.write_state()
-
-    # the loop
-    def poll(self):
-        fails = 0
-        while not self.done.is_set():
-            try:
-                r = self.server.call("room.recv", room=self.room, side=self.side, cap=self.cap, after=self.after)
-                fails = 0
-            except ServerError:
-                fails += 1
-                if fails > 4:
-                    return self.finish("NO_NETWORK")
-                time.sleep(min(fails, 3))
-                continue
-            if r.get("r") != "ok":
-                return self.finish("ended_other" if self.state == "active" else ("EXPIRED" if self.side == "a" else "GONE"))
-            try:
-                for m in r.get("msgs") or []:
-                    self.after = max(self.after, int(m["n"]))
-                    self.on_blob(base64.b64decode(m["blob"]))
-                    if self.done.is_set():
-                        return
-            except (cc.NotSecure, ValueError, KeyError, TypeError):
-                return self.finish("NOT_SECURE")
-            except ServerError:
-                return self.finish("NO_NETWORK")
-            except FileNotFoundError:
-                return self.finish("NO_HELPER")
-            if r.get("ended") and not r.get("msgs"):
-                return self.finish("ended_other")
+    def _reason(self, why):
+        if why == "gone":
+            return "ended_other" if self.state == "active" else ("EXPIRED" if self.side == "a" else "GONE")
+        if why == "helper" and self.state == "active":
+            return "ended_other"
+        return REASONS.get(why, "INTERNAL")
 
     def run(self):
-        self.shut = False
+        self.write_state()
         try:
-            if self.side == "b":
-                r = self.server.call("room.join", room=self.room, join=self.link["join"].hex())
-                if r.get("r") != "ok" or not HEX32.fullmatch(str(r.get("cap"))):
-                    self.trace("fail", "GONE")
-                    self.reason = "GONE"
-                    self.state = "ended"
-                    self.write_state()
-                    return self.reason
-                self.cap = r["cap"]
-                self._send_handshake(self.hs.commit_message())
-            self.write_state()
-            t = threading.Thread(target=self.poll, daemon=True)
-            t.start()
-            self.done.wait()
-            for _ in range(100):   # (the shutdown thread: bye, helper, room.end)
-                if self.shut:
-                    break
-                time.sleep(0.05)
-        except ServerError:
-            self.reason = self.reason or "NO_NETWORK"
-            self.done.set()
-        finally:
-            self.write_state()
-            self.close_out()
+            why = self.peer.run(self.on_event)
+        except Exception:  # noqa: BLE001 (whatever broke, the call ends with a code, not a traceback)
+            self.peer.hangup()
+            why = "internal"
+        self.reason = self._reason(why)
+        self.state = "ended"
+        self.write_state()
+        if self.side == "b" and self.peer.cap is None:   # never got into the room (wrong or used link)
+            self.trace("fail", self.reason.upper())
+            return self.reason
+        self.close_out()
         return self.reason
 
     def close_out(self):
         seconds = int(time.time() - self.connected_at) if self.connected_at else 0
         ok = self.reason in ("ended", "ended_other")
-        self.trace("ended" if ok else "fail", self.reason, f"sealed {self.stats.get('sealed')} opened {self.stats.get('opened')} "
+        self.trace("ended" if ok else "fail", (self.reason or "INTERNAL").upper(), f"sent {self.stats.get('sent')} opened {self.stats.get('opened')} "
                    f"dropped {self.stats.get('dropped')}" if self.stats else None)
         store.add_history({"t": store.now(), "dir": "out" if self.side == "a" else "in", "peer": "private",
                            "name": self.name, "answered": self.answered, "seconds": seconds, "kind": "private"})

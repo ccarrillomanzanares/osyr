@@ -30,6 +30,7 @@
 #include "audio.hpp"
 #include "framecrypt.hpp"
 #include "playout.hpp"
+#include "rtp.hpp"
 
 #include <nlohmann/json.hpp>
 #include <opus.h>
@@ -58,6 +59,10 @@ using Clock = std::chrono::steady_clock;
 static constexpr int GUARD_SENT = 5;
 static constexpr int GUARD_MS = 3000;
 static constexpr int BLOCK = Playout::BLOCK;
+static constexpr size_t MAX_LINE = 1u << 20;        // one stdin line
+static constexpr size_t MAX_SDP = 65536;            // a remote description
+static constexpr size_t MAX_PENDING_ICE = 64;       // candidates held until the remote description
+static constexpr size_t MAX_REMOTE_ICE = 256;       // remote candidates in all (more are ignored)
 
 // ---------- output ----------
 
@@ -110,6 +115,7 @@ struct Call {
     std::string role;
     bool remote_set = false;
     std::vector<rtc::Candidate> pending_ice;
+    size_t remote_ice = 0;
     int opus_pt = 111;
     uint32_t ssrc = 0;
 
@@ -137,25 +143,12 @@ struct Call {
     // --- media ---
     void on_rtp(const rtc::binary &pkt) {
         auto *b = reinterpret_cast<const uint8_t *>(pkt.data());
-        size_t n = pkt.size();
-        if (n < 12 || (b[0] >> 6) != 2) return;
-        uint8_t pt = b[1] & 0x7f;
-        if (b[1] >= 192 && b[1] <= 223) return;  // RTCP (RFC 5761)
-        if (pt != opus_pt) return;
-        size_t h = 12 + 4 * (size_t)(b[0] & 0x0f);
-        if (b[0] & 0x10) {  // header extension
-            if (n < h + 4) return;
-            h += 4 + 4 * (size_t)((b[h + 2] << 8) | b[h + 3]);
-        }
-        size_t end = n;
-        if (b[0] & 0x20) {  // padding
-            if (n == 0 || b[n - 1] > n) return;
-            end = n - b[n - 1];
-        }
-        if (h >= end) return;
+        RtpInfo r;
+        if (!rtp_payload(b, pkt.size(), opus_pt, r)) return;
         rtp_in++;
-        uint16_t seq = (uint16_t)(b[2] << 8 | b[3]);
-        uint32_t ts = (uint32_t)b[4] << 24 | (uint32_t)b[5] << 16 | (uint32_t)b[6] << 8 | b[7];
+        uint16_t seq = r.seq;
+        uint32_t ts = r.ts;
+        size_t h = r.off, end = r.end;
         Bytes frame;
         bool ok;
         {
@@ -168,11 +161,9 @@ struct Call {
         check_guard();
     }
 
-    void check_guard() {
-        if (!guard_ok && sent >= GUARD_SENT && opened + dropped >= 1) {
-            guard_ok = true;
+    void check_guard() {  // (network and microphone threads: said once)
+        if (!guard_ok && sent >= GUARD_SENT && opened + dropped >= 1 && !guard_ok.exchange(true))
             emit({{"ev", "guard"}, {"ok", true}});
-        }
     }
 
     void mic_loop() {
@@ -190,7 +181,7 @@ struct Call {
         int16_t pcm[BLOCK], zero[BLOCK] = {0};
         uint8_t opus[1500];
         uint32_t ts;
-        RAND_bytes(reinterpret_cast<unsigned char *>(&ts), sizeof ts);
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&ts), sizeof ts) != 1) { opus_encoder_destroy(enc); return error("internal", "random"); }
         Bytes sealed;
         while (running) {
             if (!in->read(pcm, BLOCK)) { error("audio", "microphone read"); break; }
@@ -236,7 +227,10 @@ struct Call {
         pack->addToChain(std::make_shared<rtc::RtcpSrReporter>(cfg));
         pack->addToChain(std::make_shared<rtc::RtcpReceivingSession>());
         t->setMediaHandler(pack);
-        t->onMessage([this](rtc::binary b) { if (running) on_rtp(b); }, nullptr);
+        t->onMessage([this](rtc::binary b) {
+            if (!running) return;
+            try { on_rtp(b); } catch (const std::exception &) { dropped++; }  // (never out through libdatachannel)
+        }, nullptr);
         std::lock_guard<std::mutex> l(pc_m);
         track = t;
     }
@@ -261,7 +255,7 @@ struct Call {
                 try { c.iceServers.emplace_back(u.get<std::string>()); } catch (const std::exception &) { return error("bad_input", "ice server"); }
             }
         }
-        RAND_bytes(reinterpret_cast<unsigned char *>(&ssrc), sizeof ssrc);
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&ssrc), sizeof ssrc) != 1) return error("internal", "random");
         pc = std::make_shared<rtc::PeerConnection>(c);
         pc->onLocalDescription([](rtc::Description d) {
             emit({{"ev", "signal"}, {"m", {{"t", "sdp"}, {"d", {{"type", d.typeString()}, {"sdp", std::string(d)}}}}}});
@@ -298,7 +292,8 @@ struct Call {
         std::string t = m.value("t", "");
         if (t == "sdp") {
             const json &d = m.at("d");
-            std::string type = d.at("type").get<std::string>(), sdp = d.at("sdp").get<std::string>();
+            const std::string &type = d.at("type").get_ref<const std::string &>(), &sdp = d.at("sdp").get_ref<const std::string &>();
+            if (sdp.size() > MAX_SDP) return error("bad_input", "sdp too long");
             if (role == "answer" && type == "offer" && !remote_set) {
                 rtc::Description remote(sdp, type);
                 std::string mid, fmtp = "minptime=10;useinbandfec=1;cbr=1;usedtx=0";
@@ -323,17 +318,25 @@ struct Call {
                 pc->setRemoteDescription(rtc::Description(sdp, type));
             } else return error("bad_input", "unexpected sdp");
             remote_set = true;
-            for (auto &c : pending_ice) { try { pc->addRemoteCandidate(c); } catch (const std::exception &) {} }
+            for (auto &c : pending_ice) add_candidate(c);
             pending_ice.clear();
         } else if (t == "ice") {
             const json &c = m.at("c");
             std::string cand = c.value("candidate", ""), mid = c.value("sdpMid", "0");
             if (cand.empty()) return;  // end of candidates
+            if (cand.size() > 1024 || mid.size() > 64) return;  // nothing real is that long: skip it
             try {
                 rtc::Candidate rc(cand, mid);
-                if (remote_set) pc->addRemoteCandidate(rc); else pending_ice.push_back(rc);
+                if (remote_set) add_candidate(rc);
+                else if (pending_ice.size() < MAX_PENDING_ICE) pending_ice.push_back(rc);
             } catch (const std::exception &) { /* a candidate we cannot use (e.g. mDNS): skip it */ }
         } else return error("bad_input", "signal type");
+    }
+
+    void add_candidate(const rtc::Candidate &c) {
+        if (remote_ice >= MAX_REMOTE_ICE) return;
+        remote_ice++;
+        try { pc->addRemoteCandidate(c); } catch (const std::exception &) {}
     }
 
     void on_line(const std::string &line) {
@@ -345,8 +348,10 @@ struct Call {
             if (op == "keys") {
                 if (sealer) return error("bad_input", "keys twice");
                 Bytes sk, ss, rk, rs;
-                bool ok = unhex(j.at("send").at("key").get<std::string>(), 32, sk) && unhex(j.at("send").at("salt").get<std::string>(), 12, ss) &&
-                          unhex(j.at("recv").at("key").get<std::string>(), 32, rk) && unhex(j.at("recv").at("salt").get<std::string>(), 12, rs);
+                // (references, not copies: no stray copy of a key is left in freed memory)
+                auto field = [&](const char *k, const char *f) -> const std::string & { return j.at(k).at(f).get_ref<const std::string &>(); };
+                bool ok = unhex(field("send", "key"), 32, sk) && unhex(field("send", "salt"), 12, ss) &&
+                          unhex(field("recv", "key"), 32, rk) && unhex(field("recv", "salt"), 12, rs);
                 if (ok) {
                     sealer = std::make_unique<FrameSealer>(sk, ss);
                     opener = std::make_unique<FrameOpener>(rk, rs);
@@ -354,7 +359,7 @@ struct Call {
                 wipe(sk); wipe(ss); wipe(rk); wipe(rs);
                 // the JSON text held the keys too
                 for (auto &k : {"send", "recv"}) for (auto &f : {"key", "salt"}) {
-                    auto &s = j[k][f].get_ref<std::string &>();
+                    auto &s = j.at(k).at(f).get_ref<std::string &>();
                     OPENSSL_cleanse(s.data(), s.size());
                 }
                 if (!ok) return error("bad_input", "keys");
@@ -435,15 +440,18 @@ int main(int argc, char **argv) {
     emit({{"ev", "hello"}, {"version", OSYR_RTC_VERSION}});
 
     std::string buf;
-    char chunk[65536];
+    buf.reserve(MAX_LINE + 65536);  // never reallocated: no stale copy of a line (the keys) is left behind
+    static char chunk[65536];
     while (call.running) {
         struct pollfd p = {0, POLLIN, 0};
         int r = poll(&p, 1, 100);
         if (r > 0) {
             ssize_t n = ::read(0, chunk, sizeof chunk);
             if (n <= 0) { call.stop("input closed", call.exit_code); break; }
+            if (buf.size() + (size_t)n > MAX_LINE + 65536) { call.error("bad_input", "line too long"); break; }
             buf.append(chunk, (size_t)n);
-            if (buf.size() > (1u << 20)) { call.error("bad_input", "line too long"); break; }
+            OPENSSL_cleanse(chunk, (size_t)n);
+            if (buf.find('\n') == std::string::npos && buf.size() > MAX_LINE) { call.error("bad_input", "line too long"); break; }
             size_t nl;
             while (call.running && (nl = buf.find('\n')) != std::string::npos) {
                 std::string line = buf.substr(0, nl);
@@ -455,8 +463,11 @@ int main(int argc, char **argv) {
         }
         if (call.running) call.tick();
     }
+    OPENSSL_cleanse(buf.data(), buf.size());
     call.finish();
     emit({{"ev", "ended"}, {"why", call.end_why}});
-    rtc::Cleanup();
+    // (Cleanup only starts the shutdown: wait for it, or a certificate still being made in its thread pool
+    // when a call ends at once crashes the exit)
+    rtc::Cleanup().wait_for(std::chrono::seconds(10));
     return call.exit_code;
 }

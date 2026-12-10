@@ -175,6 +175,7 @@ bool FrameSealer::seal(const uint8_t *frame, size_t n, Bytes &out) {
     if (e != epoch_) {
         while (epoch_ < e) { Bytes nk = ratchet_key(raw_); wipe(raw_); raw_ = nk; epoch_++; }
         delete gcm_;
+        gcm_ = nullptr;  // (a throwing constructor must not leave a pointer the destructor frees again)
         gcm_ = new Gcm(raw_);
     }
     Bytes header = frame_header(e, ctr);

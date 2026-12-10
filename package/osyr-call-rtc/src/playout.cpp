@@ -13,6 +13,8 @@ static constexpr int MIN_TARGET = 2, MAX_TARGET = 10;  // frames of 20 ms
 static constexpr int MAX_LOST_RUN = 5;                 // concealed frames before going silent
 static constexpr int TRIM_EXTRA = 8;                   // frames over the target before trimming
 static constexpr int64_t RESET_GAP = 500;              // a jump this far (10 s) is a new stream
+static constexpr size_t MAX_QUEUE = 256;               // frames held (a flood from the other side: oldest go)
+static constexpr size_t MAX_FIFO = 12 * 960;           // decoded samples ahead (240 ms; long frames cannot pile up)
 
 Playout::Playout() {
     int err = 0;
@@ -34,6 +36,7 @@ void Playout::push(uint16_t seq, uint32_t rtp_ts, std::vector<uint8_t> opus, dou
     if (q_.count(ext)) { st_.dup++; return; }
     if (ext > highest_) highest_ = ext;
     q_.emplace(ext, std::move(opus));
+    while (q_.size() > MAX_QUEUE) { q_.erase(q_.begin()); st_.trimmed++; }
 
     // RFC 3550 interarrival jitter, in milliseconds.
     double transit = now_ms - (double)rtp_ts / (RATE / 1000.0);
@@ -58,6 +61,7 @@ void Playout::decode(const uint8_t *data, size_t n, bool fec) {
         if (got < 0) { got = BLOCK; std::fill(pcm, pcm + BLOCK, 0); }
     }
     fifo_.insert(fifo_.end(), pcm, pcm + got);
+    if (fifo_.size() > MAX_FIFO) fifo_.erase(fifo_.begin(), fifo_.begin() + (long)(fifo_.size() - MAX_FIFO));
 }
 
 void Playout::decode_next() {
@@ -105,6 +109,7 @@ PlayoutStats Playout::stats() {
     PlayoutStats s = st_;
     s.target = target_;
     s.depth = (int)q_.size();
+    s.fifo = (int)fifo_.size();
     s.jitter_ms = jitter_;
     return s;
 }

@@ -20,7 +20,7 @@ namespace osyr {
 
 struct PlayoutStats {
     uint64_t played = 0, fec = 0, plc = 0, late = 0, dup = 0, trimmed = 0, underruns = 0, silence = 0;
-    int target = 0, depth = 0;
+    int target = 0, depth = 0, fifo = 0;  // fifo: decoded samples waiting
     double jitter_ms = 0;
 };
 

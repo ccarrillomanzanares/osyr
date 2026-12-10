@@ -4,6 +4,7 @@
 
 #include <opus.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -98,6 +99,29 @@ int main() {
         for (int i = 0; i < 100; i++) p.push((uint16_t)i, i * 960, fr[i], (t += 20) + (i % 2 ? 30 : 0));
         PlayoutStats s = p.stats();
         ok(s.jitter_ms > 10 && s.target > 2, "the target follows the jitter (jitter " + std::to_string((int)s.jitter_ms) + " ms, target " + std::to_string(s.target) + ")");
+    }
+    {
+        Playout p;  // a flood: 3000 frames, never pulled (the other side sends far faster than it should)
+        for (int i = 0; i < 3000; i++) p.push((uint16_t)i, i * 960, fr[i % 200], 0);
+        PlayoutStats s = p.stats();
+        ok(s.depth <= 256, "a flood of frames is bounded (depth " + std::to_string(s.depth) + ")");
+    }
+    {
+        Playout p;  // 120 ms frames sent at the rate of 20 ms ones: the decoded audio must not pile up
+        int err;
+        OpusEncoder *e = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &err);
+        std::vector<int16_t> in(5760, 1000);
+        uint8_t b[4000];
+        int k = opus_encode(e, in.data(), 5760, b, sizeof b);
+        opus_encoder_destroy(e);
+        std::vector<uint8_t> big(b, b + k);
+        int most = 0;
+        for (int i = 0; i < 300; i++) {
+            p.push((uint16_t)i, i * 960, big, i * 20.0);
+            p.pull(pcm);
+            most = std::max(most, p.stats().fifo);
+        }
+        ok(k > 0 && most <= 12 * 960, "120 ms frames at 20 ms intervals: decoded audio bounded (" + std::to_string(most) + " samples)");
     }
     std::printf("playout: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

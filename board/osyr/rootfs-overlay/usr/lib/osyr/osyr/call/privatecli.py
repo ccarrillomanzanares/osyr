@@ -1,4 +1,4 @@
-"""The commands of private calls: osyr call private | link | card | listen | window (docs/CALLS-PLAN.md 7.4).
+"""The commands of private calls: osyr call private | link | card | listen | window (docs/CALLS-PLAN.md 7.5).
 
 Who is asked (docs/SECURITY.md, "Calls"):
 - `private <contact>` sends something to someone (a link by mail, or a ring): risk 'send'. Asked every time, with the

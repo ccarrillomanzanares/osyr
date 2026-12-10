@@ -3,7 +3,8 @@
 Status: **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
 (P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
 **Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
-`calls-rtc`, section 7.4)**; `osyr call private` (P5) is next. Not installed on ccmai.org. Owner's request of 10 Dec 2026:
+`calls-rtc`, section 7.4)**; `osyr call private` (P5, section 7.5) runs on it and calls a browser end to end
+(section 7.5); security review of the helper in 7.6. Server and page installed at https://call.ccmai.org (10 Dec 2026, owner's OK; branch `calls-deploy`). Owner's request of 10 Dec 2026:
 call anyone with no phone number and no account. Decisions the owner still has to take are in section 9; until then the
 recommendations (marked **rec.**) are what the pieces assume.
 
@@ -385,57 +386,6 @@ PIDs and check ports are free first.
   the call; `createEncodedStreams` path; no transform API → refused before contacting the server; 7 languages.
   Firefox and WebKit not run here (only Chromium is installed for Playwright on the VPS).
 
-### 7.4 Interface of `osyr-call-rtc` (the media helper) and P5 as built (10 Dec 2026)
-
-**Who does what.** The handshake, the check code, the sealed signalling and the server talk run in Python
-(`osyr/call/private.py`, on `callcrypto.py`: the same bytes as the page, so a browser guest and an OSYR device
-interoperate). The helper does only media: WebRTC (libdatachannel), Opus, PipeWire, and sealing/opening every Opus
-frame with the keys Python gives it (layout of 5.4, padded as `callcrypto.py` `pad_frame` does, checked against `tests/call_vectors.json`). It never talks to the
-call server and never sees the link secret. One helper process per call; `OSYR_CALL_RTC` or `osyr-call-rtc` on the PATH.
-
-JSON lines (one object per line, UTF-8), over its stdin and stdout. stderr is for fixed words only (never a key, SDP
-or address); Python keeps it in a 0600 file for the report. Closing stdin means `stop`.
-
-| OSYR -> helper | Fields | Meaning |
-|---|---|---|
-| `start` | `role` ("offer" caller / "answer" guest), `keys` {`send`:{`key`,`salt`}, `recv`:{`key`,`salt`}} hex (32 and 12 bytes), `stun` [urls], `codec` "opus" | open the audio devices, make the peer connection; the offerer then emits its `sdp` |
-| `sdp` | `type` ("offer"/"answer"), `sdp` | the other side's description |
-| `ice` | `candidate`, `mid` | a remote candidate (empty candidate = end, ignored) |
-| `mute` | `on` (bool) | stop sending voice (silence, frames still flow) |
-| `stop` | - | hang up and exit 0 |
-
-| helper -> OSYR | Fields | Meaning |
-|---|---|---|
-| `hello` | `version` (1) | first line, once the process is up |
-| `sdp` | `type`, `sdp` | the local description to send (sealed by Python) |
-| `ice` | `candidate`, `mid` | a local candidate to send (sealed by Python) |
-| `state` | `state`: "connecting", "connected", "failed", "closed" | ICE/DTLS state; Python shows the call as active on "connected" |
-| `stats` | `sealed`, `opened`, `dropped`, `seconds` | every 2 s: frames sealed, opened, dropped (did not open) |
-| `error` | `code` (fixed word: `NO_MIC`, `NO_SPEAKER`, `BAD_KEYS`, `BAD_SDP`, `INTERNAL`) | fatal; the helper exits after it |
-| `ended` | - | the helper is leaving |
-
-Python guards the call like the page does (4.3.1): if 3 s after `connected` the helper has not reported `sealed` >= 5
-and `opened + dropped` >= 1, the call stops with "cannot make a private call". Python translates browser signalling:
-the page's `{"t":"sdp","d":{type,sdp}}` and `{"t":"ice","c":{candidate,sdpMid,sdpMLineIndex}}` map to `sdp` and `ice`;
-`{"t":"bye"}` is the other side hanging up. Tests use `tests/fake_call_rtc.py`, a helper that follows this table.
-
-**P5 as built (branch `calls-cli`).** `osyr call private <contact>`, `osyr call link`, `osyr call card`,
-`osyr call listen` (the ring waiter), and "call Ana" going private first when she has no SIP address (D8a).
-- The command makes the room on the server (`room.create` with the proof of work), the link, and starts a detached
-  session process that holds the secret (stdin, never argv) and does the rest. Settings: `~/.config/osyr/call/private.json`
-  (`server`, `ttl`, `stun`), or `OSYR_CALL_SERVER`; default `https://call.ccmai.org/api/v1` (not installed yet: P8).
-- **The model never sees the link.** `private` sends the mail itself, through `osyr mail send` run in the same process
-  (Mail's own limits and recipient rules apply; the person's yes to "send a call link to Ana (address)?" is the
-  command's own CONFIRM_REQUIRED, bound to the address, and is what lets Mail take that address). Results, traces and
-  the status never carry the link, the secret, the check code, an address or a name. `link` and `card` show their string
-  only to a person at a terminal (and put it in the clipboard); in the chat they say it is in the clipboard.
-- Ringing (5.5): the card is `osyr-call-card:v1.<base64url JSON {box, pk, name}>`; its keys are in
-  `~/.config/osyr/call/secrets/private.json` (0600, folder already a secret zone). A ring is
-  `0x03 || X-Wing ciphertext (1120) || nonce (12) || AES-256-GCM(HKDF(ss, "osyr-call ring v1" || ct), JSON {s, t, card})`.
-  A contact's card is read from a vCard line `X-OSYR-CALL:` or saved with `osyr call card save <name> <card>`
-  (`cards.json`, 0600).
-- Control of a running call: a Unix socket in the runtime folder (0600) used by `osyr call answer|hangup|mute|status`;
-  the state file `private.json` (no secrets, no code in what the chat gets) feeds the bar and Talk (`store.in_call`).
 ### 7.3 Independent review, fixes (10 Dec 2026, branch `calls-fix`)
 
 An Opus review given the code found ten problems; all are fixed, each with a test that failed before and passes
@@ -520,9 +470,83 @@ now (`tests/call_server_cases.py`, `tests/callcrypto_cases.py` + `callcrypto_tes
   libdatachannel, libssl/libcrypto, libopus, libstdc++ (+ libpulse-simple in the image). That target binary, run
   through the target's own loader, passes all of `tests/call_rtc_cases.py`. libsrtp needs an out-of-source build
   (`_SUPPORTS_IN_SOURCE_BUILD = NO`).
-- **Not yet**: a laptop with a real microphone and the echo canceller; an image with it; P5 on top (contacts, mail,
-  window, history, traces). ICE candidates: the helper gathers host (and STUN, when given) candidates; it skips
+- **Not yet**: a laptop with a real microphone and the echo canceller; an image with it. (P5 is on top: 7.5.) ICE candidates: the helper gathers host (and STUN, when given) candidates; it skips
   mDNS (`.local`) candidates, which Chrome sends only when the page has no microphone permission.
+
+### 7.5 `osyr call private` (P5) as built, on the real helper (10 Dec 2026, branches `calls-cli` and `calls`)
+
+**Who does what.** The handshake, the check code, the sealed signalling and the server talk run in Python, once:
+`osyr/call/rtc.py` (`Peer`, `RtcHelper`) on `callcrypto.py` (the same bytes as the page, so a browser guest and an
+OSYR device interoperate). `osyr/call/private.py` (`Session`) is P5's layer on top of `Peer`: notices, state file,
+control socket, history, traces and fixed reason codes. The helper does only media and speaks its own protocol
+(section 7.4, defined at the top of `src/main.cpp`): `keys` first, then `start` (role, ICE server URLs), the page's
+own signalling messages passed through as `signal`; out `signal`, `state`, `guard`, `stats`, `error`, `ended`.
+The two branches were first built against two different helper interfaces; they were unified on 10 Dec 2026:
+P5's own JSON interface and its second copy of the room flow are gone.
+- The helper is started only once the keys are agreed (not while a link waits up to an hour), its stderr goes to a
+  0600 `rtc.err` in the runtime folder, and every message from the other side is rebuilt from known fields with
+  bounded sizes before it reaches the helper (`rtc.clean_signal`: SDP <= 32 KB, candidate <= 1 KB).
+- Guard twice: the helper's own (4.3.1), and Python's: no `guard` event 5 s after `connected` ends the call
+  (`NOT_PRIVATE`). Any end after the keys (an error included) sends the sealed `bye`, so the other side ends at once.
+- Reasons (trace codes, upper case): `ENDED`, `ENDED_OTHER`, `NOT_PRIVATE`, `NOT_SECURE`, `ICE_FAILED`, `NO_AUDIO`,
+  `NO_NETWORK`, `NO_HELPER`, `LIMIT`, `EXPIRED`/`GONE`, `HELPER_ENDED`, `INTERNAL`. (Before the fix the trace kept
+  lower-case `ended` codes, which the trace scrubbed to `?`.)
+- Tests: `tests/callprivate_cases.py` (144 checks; `tests/fake_call_rtc.py` now speaks the real protocol: keys
+  before start, `signal` in and out, `guard`, `error why`) and **end to end** `tests/call_page/private.js`: the real
+  `osyr call private Ana` (confirmation, mail captured, detached session process, `rtc.py`, the host-built
+  `osyr-call-rtc` with file audio) <-> the page in headless Chromium opening the mailed link, through the real
+  `call-server.py` on a free port. Twice (OSYR hangs up with `osyr call hangup`; the page hangs up): same 4 emoji,
+  both connected, the page hears OSYR's 660 Hz, OSYR's loudspeaker file carries the page's 440 Hz, ~200 frames each
+  way with none dropped, the session ends `ENDED`/`ENDED_OTHER` by itself, the assistant's result and every file
+  the session wrote hold no link, secret or address, the helper's log is 0600, the server never sees the secret,
+  an SDP or a candidate. `OSYR_CALL_LIVE=https://call.ccmai.org/api/v1` runs it against the installed server.
+
+**P5 as built (branch `calls-cli`).** `osyr call private <contact>`, `osyr call link`, `osyr call card`,
+`osyr call listen` (the ring waiter), and "call Ana" going private first when she has no SIP address (D8a).
+- The command makes the room on the server (`room.create` with the proof of work), the link, and starts a detached
+  session process that holds the secret (stdin, never argv) and does the rest. Settings: `~/.config/osyr/call/private.json`
+  (`server`, `ttl`, `stun`), or `OSYR_CALL_SERVER`; default `https://call.ccmai.org/api/v1` (installed 10 Dec 2026).
+- **The model never sees the link.** `private` sends the mail itself, through `osyr mail send` run in the same process
+  (Mail's own limits and recipient rules apply; the person's yes to "send a call link to Ana (address)?" is the
+  command's own CONFIRM_REQUIRED, bound to the address, and is what lets Mail take that address). Results, traces and
+  the status never carry the link, the secret, the check code, an address or a name. `link` and `card` show their string
+  only to a person at a terminal (and put it in the clipboard); in the chat they say it is in the clipboard.
+- Ringing (5.5): the card is `osyr-call-card:v1.<base64url JSON {box, pk, name}>`; its keys are in
+  `~/.config/osyr/call/secrets/private.json` (0600, folder already a secret zone). A ring is
+  `0x03 || X-Wing ciphertext (1120) || nonce (12) || AES-256-GCM(HKDF(ss, "osyr-call ring v1" || ct), JSON {s, t, card})`.
+  A contact's card is read from a vCard line `X-OSYR-CALL:` or saved with `osyr call card save <name> <card>`
+  (`cards.json`, 0600).
+- Control of a running call: a Unix socket in the runtime folder (0600) used by `osyr call answer|hangup|mute|status`;
+  the state file `private.json` (no secrets, no code in what the chat gets) feeds the bar and Talk (`store.in_call`).
+
+### 7.6 Security review of `osyr-call-rtc` (10 Dec 2026, while unifying P5)
+
+Read as a reviewer: the network input (RTP through libdatachannel, the other side's SDP and candidates), the JSON
+lines on stdin, the frame opener, keys and resource limits. Confirmed and fixed, each with a test in
+`tests/call_rtc_cases.py` section 6 (also run against an AddressSanitizer/UBSan build: no finding):
+1. **Crash at exit** (segfault) when a call ended right after `start`: `rtc::Cleanup()` only starts libdatachannel's
+   shutdown, and the DTLS certificate was still being made in its thread pool. Now waited for. Reached by a
+   malformed offer from the other side (the test sends it 5 times; it crashed before).
+2. **Key text left in memory**: the 64 KB read buffer kept the `keys` line, the parser copied the hex strings and
+   freed them unwiped, and the line buffer could reallocate. Now the read buffer is wiped, the line buffer never
+   reallocates, the key fields are read by reference, and every block the C++ heap frees is zeroed
+   (`src/wipeheap.cpp`). The test reads the helper's whole memory after the keys line: no key text (it was found
+   before, also in an ASan build's freed-memory quarantine).
+3. **RTP parsing** moved to `src/rtp.hpp` with every length checked against the packet (CSRC count, extension
+   length, padding of 0 or past the header refused; the old check let padding reach into the header and returned
+   an empty payload as data); `rtp-test` runs 21 hostile cases, under ASan in the review.
+4. **Unbounded growth from the other side**: candidates held before the answer (now 64; 256 remote candidates in
+   all; longer than 1 KB skipped), the playout queue under a flood of frames (now 256), and decoded audio when the
+   other side sends 120 ms frames at the 20 ms rate (now 240 ms ahead; `playout-test` checks both). SDP over 64 KB
+   is refused.
+5. An exception in the network callback (OpenSSL out of memory in the ratchet) could escape into libdatachannel:
+   now a dropped frame. `RAND_bytes` failures are an error, not a zero SSRC/timestamp. The guard event is said once
+   (two threads raced). A sealer whose cipher context failed to build no longer leaves a pointer freed twice.
+Checked and fine: frame header bounds and the 2^48 counter limit, replay window (128, a forged frame never moves
+it), the ratchet (only an authentic frame derives the next epoch), malformed or oversized offers fail closed
+(error, exit 1), deep JSON and lines over 1 MB, keys of the wrong type. Left as they are (as in browsers): the
+other side's candidates make the helper send STUN checks to the addresses they name; the guard counts frames
+that arrive but do not open (the other side's sealing is its own business; ours is checked).
 
 ## 8. First milestone (one day)
 
