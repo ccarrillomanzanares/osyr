@@ -1,6 +1,6 @@
 # Private group calls — plan (10 Dec 2026)
 
-Status: **plan only, nothing built.** Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
+Status: **G1 (group crypto) built** on branch `g1`; the rest is plan. Branch `groupcalls` from `v054`. Owner's request of 10 Dec 2026: group calls
 "in the same way" as the 1:1 private calls of `docs/CALLS-PLAN.md` (read it first: this plan only says what changes).
 Same promises: a link, no account, no phone number, post-quantum end-to-end encryption, a server that only introduces
 and forgets, a check code people compare by voice. Decisions for the owner are in section 11; until then the
@@ -226,6 +226,32 @@ Frame = RFC 9605 header(KID, ctr), shortest form ‖ AES-256-GCM(key_step, salt 
 alike); unknown slot or epoch, a step that does not match `ctr`, a replay (window 128 per slot and epoch) or
 non-canonical padding → dropped. One `GroupSealer` (one counter) per member for all its connections.
 
+**API** (same names in both; JS camelCase and async, calls queued in order): `GroupMember(s, slot, caps, rng)`;
+`connect(peer)` / `rehandshake(peer)` (does something only on the higher slot), `receive(from, blob)`,
+`new_epoch(roster)` (host; needs a ready pair with each), `peer_gone(slot)` (the host, or the new one, then
+announces the next epoch by itself) all return `[(to, blob)]`; `code` (4 indexes, `None` until every reveal
+checked), `epoch`, `active` (the epoch being sent), `roster`, `host`, `sealer`, `opener`, `failed`, `warnings`.
+Any `NotSecure` from a pair with a roster member, or from the group checks, ends the call for that member
+(`failed`, everything refused). A failing pair with a slot outside the roster (a stranger with a wrong link, caps
+naming other slots) only drops that pair (`warnings`).
+
+**What G2/G3 must respect.** Messages of one sender to one receiver arrive in order (the server keeps per-recipient
+order); `peer_gone` reaches each member in the same order as the messages around it (a leave before the next
+host's epoch). A newcomer learns who the host is from its first `epoch` (the server need not tell it; the code binds
+it). Pair re-handshakes are started by the client of the higher slot; the next epoch then uses them.
+
+**Measured (G1, 10 Dec 2026).** 25 members: all 300 pairs, one epoch and one code in 0.7 s in Python (OpenSSL)
+and ~2 s for the whole group in one headless Chromium page (pure-JS X-Wing); a member does only its own 24. The
+biggest blob is a `hello` (1.7 KB); a 25-member `reveal` 1.9 KB. A sealed voice frame is 80 bytes + a 4-11 byte
+header (1 + KID 3-5 + counter 0-5; it depends only on slot, epoch and counter).
+
+**Limits, honestly.** Sender keys are symmetric: any member can forge another member's voice towards third members
+(as in every SFrame sender-key design without signatures; MLS-based SFrame has the same). The third-party check
+of §6 compares two members' views of their pair only when both used the same pair generation; a middle-man who
+makes the generations differ is left to the group code (one try in 2^24).
+
+## 6. Verification in a group
+
 ## 6. Verification in a group
 
 Pairwise emoji do not scale (28 codes for 8 people). Instead **one group code per epoch** that every member's
@@ -307,7 +333,7 @@ contacts) with N others"; missed/refused as in 1:1. Ringing goes out only after 
 | # | Piece | Estimate | Tests |
 |---|---|---|---|
 | G0 | 1:1 fix: strip audio `extmap` (page and helper), test that no RTP header extension leaves | 0.25 d | page test reads the SDP and captured RTP; helper test |
-| G1 | Group crypto: KID layout, `GroupSealer/Opener`, group profile padding 64, epochs, group code with commit/reveal; JS and Python, `tests/group_vectors.json` | 0.5-1 d | same bytes JS/Python; forged KID, wrong roster, replay; middle-man in one pair → codes differ |
+| G1 | **Done 10 Dec 2026** (branch `g1`, formats in §5.3): `osyr/call/groupcrypto.py`, `call/groupcrypto.js`, `tests/groupcrypto_cases.py` (244 checks), `tests/group_vectors.json` | 0.5-1 d | same bytes JS/Python; forged KID, wrong roster, replay; late joiner, removed member; middle-man in one pair → codes differ / not secure; 25 members |
 | G2 | Server `group.*` ops and limits | 0.5 d | admit/deny/remove/lock caps, lobby limits, full, multi-use link dies at end, nothing on disk, no ids in log |
 | G3 | Page, mesh ≤ 4 | 1-1.5 d | **headless Chromium with N pages** (2, 3, 4), each a distinct tone (300-600 Hz): every page hears every other (FFT), same code on all; late joiner cannot open frames captured before it joined; removed page gets only undecryptable frames (all dropped, silence) while the others still hear each other; every frame one size; server reads no SDP |
 | G4 | Independent Opus review + fixes | 0.5 d | the review's tests |

@@ -400,10 +400,10 @@ class Handshake {
 }
 
 export class Caller extends Handshake {
-  // opts.seed: 32-byte X-Wing key seed (tests only).
+  // opts.seed: 32-byte X-Wing key seed (tests only). opts.link: a group link's {room, psk} (groupcrypto.js).
   static async create(s, caps, opts = {}) {
     const h = new Caller('a', s, caps);
-    h.link = await deriveLink(s);
+    h.link = opts.link ?? await deriveLink(s);
     const kp = xwing.keygen(opts.seed ?? randomBytes(32));
     h.sk = kp.secretKey;
     h.pkA = kp.publicKey;
@@ -441,10 +441,10 @@ export class Caller extends Handshake {
 }
 
 export class Guest extends Handshake {
-  // opts.nonce: 32-byte nB, opts.eseed: 64-byte encapsulation randomness (tests only).
+  // opts.nonce: 32-byte nB, opts.eseed: 64-byte encapsulation randomness (tests only). opts.link: as Caller.
   static async create(s, caps, opts = {}) {
     const h = new Guest('b', s, caps);
-    h.link = await deriveLink(s);
+    h.link = opts.link ?? await deriveLink(s);
     h.nB = opts.nonce ?? randomBytes(32);
     h.eseed = opts.eseed ?? null;
     h.capsB = caps;
