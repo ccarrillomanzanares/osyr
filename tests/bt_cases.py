@@ -49,6 +49,33 @@ def fake_busctl(*args, timeout=15):
     return {}
 
 
+scan_state = {"found": False, "ran": []}
+
+
+def fake_busctl_scan(*args, timeout=15):
+    # BlueZ's rule: a discovery started by a busctl call ends when that call ends
+    calls.append(args)
+    if args[:4] == ("call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager"):
+        return [state["objs"] if scan_state["found"] else world()]
+    return {}
+
+
+def fake_run_scan(argv, timeout=15):
+    # a process that stays on the bus for the scan keeps the discovery alive until it exits
+    scan_state["ran"].append((argv, timeout))
+    if argv[:1] == ["bluetoothctl"] and argv[-2:] == ["scan", "on"] and not scan_state.get("broken"):
+        scan_state["found"] = True
+        return 0, "", ""
+    return 1, "", "Failed to start discovery"
+
+
+def old_scan(seconds):
+    """The scan of v0.52.0: start, wait, stop, each a busctl call of its own."""
+    bt.busctl("call", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "StartDiscovery")
+    bt.busctl("call", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "StopDiscovery")
+    return bt.devices(bt.objects() or {})
+
+
 def did(verb):
     return [c for c in calls if verb in c]
 
@@ -152,6 +179,58 @@ def main():
         # nothing fits
         r = run("Nothing")
         check("not found", r.code == "BT_NOT_FOUND", r.as_dict())
+
+        # scan: BlueZ ends a discovery when the client that started it exits
+        real_run = bt.run
+        bt.run = fake_run_scan
+        bt.busctl = fake_busctl_scan
+        try:
+            state["objs"] = world(jbl, kbd)
+            scan_state["found"] = False
+            check("model: the scan of v0.52.0 finds nothing", old_scan(8) == [], calls)
+            calls.clear()
+            r = bt.scan(argparse.Namespace(seconds=8))
+            ran = scan_state["ran"]
+            check("scan: finds the devices", r.ok and r.code == "OK" and len(r.data["devices"]) == 2, r.as_dict())
+            check("scan: one process for the whole scan",
+                  ran and ran[0][0] == ["bluetoothctl", "--timeout", "8", "scan", "on"] and ran[0][1] > 8
+                  and not did("StartDiscovery"), ran)
+            scan_state["found"] = False
+            scan_state["broken"] = True
+            r = bt.scan(argparse.Namespace(seconds=8))
+            check("scan: a failed scan is shown, not 'nothing found'",
+                  not r.ok and r.code == "BT_SCAN_FAILED" and "discovery" in r.text, r.as_dict())
+        finally:
+            bt.run = real_run
+            bt.busctl = fake_busctl
+
+        # busctl cannot dump a device's ManufacturerData as JSON: the list is read in parts
+        parts = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True, "Alias": "box"}},
+                 jbl[0]: jbl[1], kbd[0]: kbd[1]}
+        bad = {kbd[0]}
+
+        def parts_busctl(*args, timeout=15):
+            if args[:4] == ("call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager"):
+                return None
+            if args[0] == "call" and args[3] == "org.freedesktop.DBus.Properties":
+                if args[2] in bad:
+                    return None
+                return [next(iter(parts[args[2]].values()))]
+            if args[0] == "get-property":
+                return parts[args[2]][args[3]].get(args[4])
+            return {}
+
+        def parts_run(argv, timeout=15):
+            return 0, "\n".join(["/org", "/org/bluez", *sorted(parts)]) + "\n", ""
+
+        bt.busctl, bt.run = parts_busctl, parts_run
+        try:
+            devs = bt.devices(bt.objects() or {})
+            check("unreadable device: all devices still listed, by parts",
+                  sorted(d["name"] for d in devs) == ["JBL Flip 5", "Typer"]
+                  and bt.adapter(bt.objects())[0] == "/org/bluez/hci0", devs)
+        finally:
+            bt.busctl, bt.run = fake_busctl, real_run
     finally:
         bt.busctl = real
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")
