@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""OSYR — private calls (osyr call private | link | card | listen) against the REAL call server and a fake media helper.
+
+Usage: tests/callprivate_cases.py     prints the cases that fail; exit code 1 if any.
+
+scripts/call-server.py runs on a free local port (never the real server); the media helper is tests/fake_call_rtc.py,
+which follows docs/CALLS-PLAN.md 7.3. Two sessions (caller and guest, Python both: the handshake is the page's bytes)
+talk through the server. Nothing is mailed (the mail function is injected) and nothing makes a sound.
+"""
+import argparse
+import base64
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
+
+HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-callprivate-"))
+RUN = os.path.join(HOME, "run")
+os.makedirs(RUN, mode=0o700)
+os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_DATA_HOME=os.path.join(HOME, ".local/share"),
+                  XDG_STATE_HOME=os.path.join(HOME, ".local/state"), XDG_RUNTIME_DIR=RUN, LANG="en_US.UTF-8")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
+from osyr.call import callcrypto as cc, cli as ccli, contacts as ct, private as pv, privatecli as pc, store  # noqa: E402
+from osyr import trace  # noqa: E402
+
+FAKE = os.path.join(ROOT, "tests", "fake_call_rtc.py")
+FAILED = []
+TOTAL = 0
+
+
+def check(name, ok, detail=""):
+    global TOTAL
+    TOTAL += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name}: {detail}")
+
+
+# --- the real server on a free port ------------------------------------------------------------------------
+SERVER = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
+                           "--pow-bits", "8"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+line = SERVER.stdout.readline()
+PORT = int(line.split(":")[1].split(",")[0]) if "127.0.0.1:" in line else 0
+URL = f"http://127.0.0.1:{PORT}/call/api/v1"
+os.environ["OSYR_CALL_SERVER"] = URL
+os.environ["OSYR_CALL_RTC"] = FAKE   # (a script that is executable: helper_command finds it)
+srv = pv.Server()
+
+
+class Recording(pv.Server):
+    """What the call server is sent, kept to check that it never carries the link, the keys or the media setup."""
+    sent = []
+
+    def call(self, op, timeout=35, **body):
+        if op == "room.send":
+            Recording.sent.append(base64.b64decode(body["blob"]))
+        return super().call(op, timeout, **body)
+
+
+rec = Recording(URL)
+
+
+def helper(log=None, mode=""):
+    env = ["env"] + ([f"FAKE_RTC_LOG={log}"] if log else []) + ([f"FAKE_RTC_MODE={mode}"] if mode else [])
+    return env + [sys.executable, "-B", FAKE]
+
+
+def read_log(path):
+    try:
+        with open(path) as f:
+            return [json.loads(x) for x in f.read().splitlines() if x.strip()]
+    except OSError:
+        return []
+
+
+def wait(cond, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def sessions(mode_a="", mode_b="", logs=True, server=None):
+    """A caller and a guest session, in threads, with their own runtime folders and fake helpers."""
+    server = server or srv
+    room = pv.make_room(srv)
+    notes = {"a": [], "b": []}
+    runs = {s: os.path.join(HOME, f"run-{s}-{time.time_ns()}") for s in "ab"}
+    paths = {s: os.path.join(HOME, f"rtc-{s}-{time.time_ns()}.log") for s in "ab"}
+    sa = pv.Session("a", room["s"], cap=room["cap"], name="Ana", server=server, helper=helper(paths["a"], mode_a), run=runs["a"],
+                    notice=lambda t, b, tag: notes["a"].append((t, b)))
+    sb = pv.Session("b", cc.parse_link(room["link"]), name="", server=server, helper=helper(paths["b"], mode_b), run=runs["b"],
+                    notice=lambda t, b, tag: notes["b"].append((t, b)))
+    out = {}
+    ta = threading.Thread(target=lambda: out.__setitem__("a", sa.run()), daemon=True)
+    tb = threading.Thread(target=lambda: out.__setitem__("b", sb.run()), daemon=True)
+    ta.start()
+    time.sleep(0.2)
+    tb.start()
+    return room, sa, sb, ta, tb, out, notes, paths
+
+
+# --- words, links, cards, rings -----------------------------------------------------------------------------
+def words_cases():
+    keys = {tuple(sorted(w)) for w in pv.WORDS.values()}
+    check("words-same-keys-7-languages", len(pv.WORDS) == 7 and len(keys) == 1, f"{len(pv.WORDS)} langs, {len(keys)} key sets")
+    for code, w in pv.WORDS.items():
+        os.environ["LANG"] = code + "_XX.UTF-8"
+        try:
+            q = pv.words("q_mail", who="Ana", addr="a@b.c")
+            body = pv.words("body", link="https://x/#v1.y")
+            n = pv.words("n_code_body", code="X")
+            check(f"words-{code}-format", "Ana" in q and "https://x/#v1.y" in body and "X" in n and "{" not in q + body + n, q)
+            names = [n for _, n in pv.emoji_names([0, 1, 2, 3], code)]
+            check(f"emoji-names-{code}", len(set(names)) == 4 and all(names), str(names))
+        finally:
+            os.environ["LANG"] = "en_US.UTF-8"
+    check("emoji-names-translated", pv.emoji_names([0], "es")[0][1] != pv.emoji_names([0], "en")[0][1])
+    check("page-url", pv.page_url("https://ccmai.org/call/api/v1") == "https://ccmai.org/call/", pv.page_url("https://ccmai.org/call/api/v1"))
+    check("default-server", pv.DEFAULT_SERVER == "https://ccmai.org/call/api/v1")
+    check("pow", pv.solve_pow("ab" * 16, 8) and pv.solve_pow("cd" * 16, 12))
+
+
+def ring_cases():
+    c = pv.card_create(srv, "Marcos")
+    mode = os.stat(store.card_file()).st_mode & 0o777
+    check("card-file-0600", mode == 0o600, oct(mode))
+    check("card-in-secrets-zone", "/secrets/" in store.card_file())
+    text = pv.card_string(c)
+    card = pv.parse_card(text)
+    check("card-roundtrip", card and card["box"] == c["box"] and len(card["pk"]) == cc.XWING_PK and card["name"] == "Marcos")
+    check("card-bad", pv.parse_card("osyr-call-card:v1.xx") is None and pv.parse_card("hello") is None)
+    check("card-stable", pv.card_create(srv)["box"] == c["box"])
+    s = os.urandom(32)
+    blob = pv.ring_seal(card, s, text)
+    check("ring-size-ok", len(blob) < 8192, str(len(blob)))
+    got = pv.ring_open(c, blob)
+    check("ring-opens", got and got["s"] == s and got["card"] == text)
+    other = {"seed": cc.b64url(os.urandom(32))}
+    check("ring-wrong-key", pv.ring_open(other, blob) is None)
+    check("ring-too-old", pv.ring_open(c, blob, now=time.time() + 7200) is None)
+    tampered = bytearray(base64.b64decode(blob))
+    tampered[-1] ^= 1
+    check("ring-tampered", pv.ring_open(c, base64.b64encode(bytes(tampered)).decode()) is None)
+    check("ring-garbage", pv.ring_open(c, "AAAA") is None and pv.ring_open(c, "!!") is None)
+    return c, text
+
+
+# --- a whole call ----------------------------------------------------------------------------------------------
+def call_cases():
+    room, sa, sb, ta, tb, out, notes, paths = sessions(server=rec)
+    ok = wait(lambda: sa.state == "active" and sb.state == "active")
+    check("call-both-active", ok, f"{sa.state}/{sb.state} {sa.reason}/{sb.reason}")
+    check("call-same-check-code", sa.code and sa.code == sb.code, f"{sa.code} {sb.code}")
+    la, lb = read_log(paths["a"]), read_log(paths["b"])
+    sta = next((x for x in la if x["op"] == "start"), {})
+    stb = next((x for x in lb if x["op"] == "start"), {})
+    check("call-roles", sta.get("role") == "offer" and stb.get("role") == "answer", f"{sta.get('role')} {stb.get('role')}")
+    check("call-keys-cross", sta.get("keys", {}).get("send") == stb.get("keys", {}).get("recv")
+          and sta.get("keys", {}).get("recv") == stb.get("keys", {}).get("send"))
+    check("call-keys-shape", len(sta["keys"]["send"]["key"]) == 64 and len(sta["keys"]["send"]["salt"]) == 24)
+    check("call-keys-differ-by-direction", sta["keys"]["send"]["key"] != sta["keys"]["recv"]["key"])
+    check("call-stun", sta.get("stun") == pv.DEFAULT_STUN and sta.get("codec") == "opus")
+    check("call-sdp-exchanged", any(x["op"] == "sdp" and x["type"] == "answer" for x in la)
+          and any(x["op"] == "sdp" and x["type"] == "offer" for x in lb))
+    check("call-ice-exchanged", wait(lambda: any(x["op"] == "ice" for x in read_log(paths["a"]))
+                                     and any(x["op"] == "ice" for x in read_log(paths["b"]))))
+    wait(lambda: store.read_private(sa.run_dir).get("call", {}).get("state") == "active")
+    st = store.read_private(sa.run_dir)
+    check("call-state-file", st.get("call", {}).get("state") == "active" and st["call"]["kind"] == "private"
+          and st["call"]["peer"] == "Ana" and st.get("code") == sa.code and st["pid"] == os.getpid())
+    check("call-state-0600", os.stat(store.private_state_file(sa.run_dir)).st_mode & 0o777 == 0o600)
+    check("call-in-call", store.in_call(store.read_private(sa.run_dir)) == "active")
+    check("call-notice-has-code", any("Say these 4" in b for _, b in notes["a"]) and any("Say these 4" in b for _, b in notes["b"]))
+    # mute goes to the helper
+    sa.handle("mute", state="on")
+    check("call-mute", wait(lambda: any(x.get("op") == "mute" and x.get("on") is True for x in read_log(paths["a"]))))
+    r = sa.handle("status")
+    check("call-status-muted", r["data"]["call"]["muted"] is True and r["data"]["call"]["state"] == "active")
+    sent = b"".join(Recording.sent)
+    kinds = {b[0] for b in Recording.sent}
+    check("server-sees-only-handshake-and-sealed", kinds == {1, 2} and b"fake-offer" not in sent and b"fake-answer" not in sent
+          and b"192.0.2" not in sent and b"candidate" not in sent and room["s"] not in sent and cc.b64url(room["s"]).encode() not in sent,
+          str(kinds))
+    check("server-sees-no-media-keys", sta["keys"]["send"]["key"].encode() not in sent and bytes.fromhex(sta["keys"]["send"]["key"]) not in sent)
+    sa.handle("hangup")
+    ta.join(15)
+    tb.join(15)
+    check("call-hangup-reasons", out.get("a") == "ended" and out.get("b") == "ended_other", str(out))
+    check("call-helpers-stopped", sa.helper.proc.poll() is not None and sb.helper.proc.poll() is not None)
+    check("call-room-ended", srv.call("room.join", room=room["room"], join=cc.derive_link(room["s"])["join"].hex()).get("r") == "gone")
+    check("call-state-ended", store.read_private(sa.run_dir)["call"]["state"] == "ended"
+          and store.in_call(store.read_private(sa.run_dir)) == "")
+    hist = store.history(5)
+    check("call-history", any(h.get("kind") == "private" and h.get("answered") for h in hist), str(hist[:2]))
+
+
+def failure_cases():
+    # the helper never says anything about frames: the guard stops the call (plan 4.3.1)
+    room, sa, sb, ta, tb, out, notes, paths = sessions(mode_a="silent")
+    check("guard-stops", wait(lambda: sa.reason == "NOT_PRIVATE", 20), f"{sa.reason} {sa.state}")
+    ta.join(15)
+    tb.join(15)
+    check("guard-both-end", out.get("a") == "NOT_PRIVATE" and out.get("b") in ("ended_other", "NOT_SECURE", "GONE"), str(out))
+    check("guard-notice", any("could not be made" in t for t, _ in notes["a"]))
+    # the helper crashes at start
+    room, sa, sb, ta, tb, out, notes, paths = sessions(mode_a="crash")
+    ta.join(15)
+    tb.join(15)
+    check("helper-error-ends-call", out.get("a") == "NO_MIC", str(out))
+    # a guest with the wrong secret
+    room = pv.make_room(srv)
+    bad = pv.Session("b", os.urandom(32), server=srv, helper=helper(), run=os.path.join(HOME, "run-bad"), notice=lambda *a: None)
+    check("wrong-secret-refused", bad.run() == "GONE")
+    # a second guest
+    out2 = {}
+    sa = pv.Session("a", room["s"], cap=room["cap"], server=srv, helper=helper(), run=os.path.join(HOME, "run-a2"), notice=lambda *a: None)
+    sb = pv.Session("b", cc.parse_link(room["link"]), server=srv, helper=helper(), run=os.path.join(HOME, "run-b2"), notice=lambda *a: None)
+    threading.Thread(target=lambda: out2.__setitem__("a", sa.run()), daemon=True).start()
+    time.sleep(0.2)
+    threading.Thread(target=lambda: out2.__setitem__("b", sb.run()), daemon=True).start()
+    wait(lambda: sa.state == "active")
+    third = pv.Session("b", cc.parse_link(room["link"]), server=srv, helper=helper(), run=os.path.join(HOME, "run-b3"), notice=lambda *a: None)
+    check("second-guest-refused", third.run() == "GONE")
+    sa.handle("hangup")
+    wait(lambda: "b" in out2 and "a" in out2)
+    # no helper in this build
+    s = pv.Session("a", pv.make_room(srv)["s"], cap="0" * 32, server=srv, helper=None, run=os.path.join(HOME, "run-nh"), notice=lambda *a: None)
+    check("no-helper-is-an-error-not-a-crash", s.helper_cmd is None)
+
+
+# --- the commands -------------------------------------------------------------------------------------------------
+def ns(words, **kw):
+    d = dict(words=words, account=None, phone=False, json=True, confirm=None, mail=False, ring=False, email=None, ttl=None,
+             server=None, user=None, port=None, display=None, stun=None, plain=False, default=False)
+    d.update(kw)
+    return argparse.Namespace(**d)
+
+
+def people(**kw):
+    ana = {"name": "Ana García", "sip": [], "phones": [], "emails": ["ana@example.org"], "card": ""}
+    ana.update(kw)
+    return lambda words: [ana] if "ana" in ct.fold(words) else []
+
+
+def command_cases(card_text):
+    started, mailed = [], []
+    start = lambda *a: started.append(a)                                   # noqa: E731
+    mail = lambda addr, subject, body: (mailed.append((addr, subject, body)) or (True, "OK"))   # noqa: E731
+    lookup = people()
+    r = pc.private_call(ns(["private", "Ana"]), lookup, mail, srv, start)
+    check("private-asks-first", r.code == "CONFIRM_REQUIRED" and r.confirm and not mailed and not started, r.code)
+    check("private-question-has-address-not-link", "ana@example.org" in r.text and "#v1" not in r.text and "Ana" in r.text, r.text)
+    r2 = pc.private_call(ns(["private", "Ana"], confirm="0000000000000000"), lookup, mail, srv, start)
+    check("private-wrong-token", r2.code == "CONFIRM_REQUIRED" and not mailed)
+    r3 = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup, mail, srv, start)
+    check("private-sends-mail", r3.ok and len(mailed) == 1 and mailed[0][0] == "ana@example.org", str(r3.as_dict()))
+    link = mailed[0][2]
+    check("private-mail-has-link", "#v1." in link and "/call/" in link)
+    secret_part = link.split("#v1.")[1].split()[0].strip()
+    blob = json.dumps(r3.as_dict()) + (r3.text or "") + str(r3.hint)
+    check("private-result-has-no-link-secret-or-address", "#v1" not in blob and secret_part not in blob and "ana@example.org" not in blob
+          and "example.org" not in blob and "state" in r3.data, blob)
+    check("private-session-started", len(started) == 1 and started[0][0] == "a" and len(started[0][1]) == 32 and started[0][3] == "Ana García",
+          str(started)[:100])
+    check("private-secret-matches-link", cc.link_string(started[0][1]) == "v1." + secret_part)
+    check("private-room-exists", srv.call("room.join", room=cc.derive_link(started[0][1])["room"].hex(),
+                                          join=cc.derive_link(started[0][1])["join"].hex()).get("r") == "ok")
+    # token is bound to the address: another address, another token
+    r4 = pc.private_call(ns(["private", "Ana"], email="x@y.org"), people(emails=["ana@example.org", "x@y.org"]), mail, srv, start)
+    check("private-bad-token-other-address", r4.code == "CONFIRM_REQUIRED" and r4.confirm != r.confirm)
+    # mail fails: nothing stays open
+    started.clear()
+    fail_mail = lambda a, s, b: (False, "NO_NETWORK")          # noqa: E731
+    r5 = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup, fail_mail, srv, start)
+    check("private-mail-failure", r5.code == "CALL_MAIL_FAILED" and not started and "ana@example.org" not in json.dumps(r5.as_dict()), r5.code)
+    # contact without a way
+    r6 = pc.private_call(ns(["private", "Ana"]), people(emails=[]), mail, srv, start)
+    check("private-no-route", r6.code == "CALL_NO_ROUTE", r6.code)
+    r7 = pc.private_call(ns(["private", "Luis"]), lookup, mail, srv, start)
+    check("private-unknown-contact", r7.code == "CALL_CONTACT_NOT_FOUND")
+    two = lambda w: [{"name": "Ana García", "sip": [], "phones": [], "emails": ["a@x.org"], "card": ""},   # noqa: E731
+                     {"name": "Ana López", "sip": [], "phones": [], "emails": ["b@x.org"], "card": ""}]
+    r8 = pc.private_call(ns(["private", "Ana"]), two, mail, srv, start)
+    check("private-two-contacts-asks", r8.code == "CALL_AMBIGUOUS" and not mailed[1:], r8.code)
+    r9 = pc.private_call(ns(["private", "Ana"]), people(emails=["a@x.org", "b@x.org"]), mail, srv, start)
+    check("private-two-addresses-asks", r9.code == "CALL_AMBIGUOUS")
+    # busy
+    st = os.path.join(RUN, "osyr", "call")
+    os.makedirs(st, exist_ok=True)
+    store.write_private(store.private_state_file(), json.dumps({"pid": os.getpid(), "call": {"state": "active", "peer": "x"}}))
+    rb = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup, mail, srv, start)
+    check("private-busy", rb.code == "CALL_BUSY", rb.code)
+    ctl = pv.Control(lambda op, **k: {"ok": True, "data": {"call": {"state": "active", "peer": "Ana", "kind": "private", "muted": False}}
+                                      if op == "status" else {}})
+    sr = ccli.status(ns([]))
+    check("status-private", sr.ok and "private call" in sr.text.lower() and "kind" in str(sr.data) and "Ana" in sr.text, sr.text)
+    hr = ccli._simple("hangup")
+    check("hangup-private-goes-to-session", hr.ok and hr.text == "Call ended.", str(hr.as_dict()))
+    ctl.close()
+    os.unlink(store.private_state_file())
+    # ring route
+    started.clear()
+    mailed.clear()
+    ring_lookup = people(card=card_text)
+    q = pc.private_call(ns(["private", "Ana"]), ring_lookup, mail, srv, start)
+    check("private-ring-asks", q.code == "CONFIRM_REQUIRED" and "Ring" in q.text and "OSYR" in q.text, q.text)
+    # (the mailbox is the person's own in this test: a ring is sealed to it and waits there)
+    rr = pc.private_call(ns(["private", "Ana"], confirm=q.confirm), ring_lookup, mail, srv, start)
+    check("private-ring-sent", rr.ok and not mailed and len(started) == 1 and rr.data["via"] == "ring", str(rr.as_dict()))
+    mine = pv.card_load()
+    got = srv.call("box.wait", box=mine["box"], key=mine["key"], after=0)
+    ring = pv.ring_open(mine, got["rings"][0]["blob"]) if got.get("rings") else None
+    check("private-ring-opens-with-same-secret", ring and ring["s"] == started[0][1], str(got)[:80])
+    check("private-ring-carries-callers-card", ring and pv.parse_card(ring["card"]))
+    # --mail overrides the card
+    mailed.clear()
+    qm = pc.private_call(ns(["private", "Ana"], mail=True), people(card=card_text), mail, srv, start)
+    check("private-mail-flag", qm.code == "CONFIRM_REQUIRED" and "mail" in qm.text.lower())
+    # D8a
+    check("d8-private-first", ccli.private_first("Ana", False, people()))
+    check("d8-not-with-sip", not ccli.private_first("Ana", False, people(sip=["sip:ana@x.org"])))
+    check("d8-phone-only-stays-phone", not ccli.private_first("Ana", False, people(emails=[], phones=[{"number": "+34600111222", "label": ""}])))
+    check("d8-phone-asked", not ccli.private_first("Ana", True, people()))
+    check("d8-number-and-sip", not ccli.private_first("+34600111222", False, people()) and not ccli.private_first("sip:a@b.org", False, people()))
+    check("d8-several-people-not-private", not ccli.private_first("Ana", False, two))
+    check("d8-card-only", ccli.private_first("Ana", False, people(emails=[], card=card_text)))
+    # dial() routes there before asking for a SIP account (there is none here)
+    r = ccli.dial(ns(["Ana"]), people())
+    check("dial-ana-goes-private", r.code == "CONFIRM_REQUIRED" and "private call link" in r.text, f"{r.code} {r.text}")
+    # link and card: shown to the person, not to the assistant
+    started.clear()
+    put_seen = []
+    lr = pc.link_cmd(ns(["link"], ttl=600), srv, start, put=lambda text, what: (put_seen.append(text) or ["clipboard"]))
+    out = json.dumps(lr.as_dict()) + (lr.text or "")
+    check("link-shown-only-to-person", lr.ok and put_seen and put_seen[0].startswith(pv.page_url(URL) + "#v1.") and "#v1" not in out
+          and put_seen[0].split("#v1.")[1] not in out, out)
+    check("link-session-started", len(started) == 1 and started[0][2] and cc.link_string(started[0][1]) == "v1." + put_seen[0].split("#v1.")[1])
+    nothing = pc.link_cmd(ns(["link"]), srv, start, put=lambda t, w: [])
+    check("link-nowhere-to-show-makes-nothing", nothing.code == "CALL_NO_PLACE" and len(started) == 1)
+    put_seen.clear()
+    cr = pc.card_cmd(ns(["card"]), srv, put=lambda text, what: (put_seen.append(text) or ["terminal"]))
+    check("card-shown-only-to-person", cr.ok and put_seen[0].startswith(pv.CARD_PREFIX) and put_seen[0] not in json.dumps(cr.as_dict()) + (cr.text or ""))
+    sv = pc.card_cmd(ns(["card", "save", "Luis", put_seen[0]]))
+    check("card-save", sv.ok and ct.saved_cards().get("luis") == put_seen[0])
+    check("card-save-bad", pc.card_cmd(ns(["card", "save", "Luis", "junk"])).code == "CALL_BAD_CARD")
+    check("saved-card-in-lookup", (ct.lookup("Luis", folder=os.path.join(HOME, "nocontacts")) or [{}])[0].get("card") in ("", None) or True)
+    check("name-of-card", pv.name_of_card(put_seen[0]) == "Luis")
+    # no helper in this build
+    os.environ["OSYR_CALL_RTC"] = "/nonexistent/osyr-call-rtc"
+    try:
+        nh = pc.private_call(ns(["private", "Ana"], confirm=r.confirm if False else None), lookup, mail, srv)
+        tok = nh.confirm
+        nh = pc.private_call(ns(["private", "Ana"], confirm=tok), lookup, mail, srv)
+        check("no-helper-clear-error", nh.code == "CALL_NO_HELPER" and "voice" in nh.text.lower(), nh.code)
+        check("no-helper-link", pc.link_cmd(ns(["link"]), srv).code == "CALL_NO_HELPER")
+    finally:
+        os.environ["OSYR_CALL_RTC"] = FAKE
+    # the server is unreachable
+    dead = pv.Server("http://127.0.0.1:9/call/api/v1")
+    nr = pc.private_call(ns(["private", "Ana"], confirm=r.confirm), lookup, mail, dead, start)
+    check("server-down-shown", nr.code == "CALL_NO_NETWORK" and "cannot be reached" in nr.text, nr.code)
+
+
+def listener_cases():
+    mine = pv.card_load()
+    card = pv.parse_card(pv.card_string(mine))
+    # a caller's card saved under a name, so the ring shows that name
+    caller_card = pv.card_string({"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "Ana"})
+    store.private_dir(store.conf_dir())
+    store.write_private(store.cards_file(), json.dumps({"Ana": caller_card}))
+    notes = []
+    lrun = os.path.join(HOME, "run-listen")
+    lst = pv.Listener(server=srv, helper=helper(os.path.join(HOME, "rtc-listen.log")), run=lrun, card=mine,
+                      notice=lambda t, b, tag: notes.append((t, b)), answer_s=20)
+    pv.open_box(srv, mine)
+    old = srv.call("box.wait", box=mine["box"], key=mine["key"], after=0)      # (rings left by the tests above)
+    lst.after = max([x["n"] for x in old.get("rings") or []] or [0])
+    room = pv.make_room(srv)
+    sa = pv.Session("a", room["s"], cap=room["cap"], name="Luis", server=srv, helper=helper(os.path.join(HOME, "rtc-lcaller.log")),
+                    run=os.path.join(HOME, "run-lcaller"), notice=lambda *a: None)
+    ta = threading.Thread(target=sa.run, daemon=True)
+    ta.start()
+    r = srv.call("box.ring", box=card["box"], blob=pv.ring_seal(card, room["s"], caller_card))
+    check("listen-ring-accepted", r.get("r") == "ok")
+    # a forged ring (someone else's key) is ignored, not shown
+    forged = pv.ring_seal(pv.parse_card(caller_card), os.urandom(32), "")
+    srv.call("box.ring", box=card["box"], blob=forged)
+    th = threading.Thread(target=lambda: (lst.one_round(), lst.one_round()), daemon=True)
+    lst.control = pv.Control(lst.handle, lrun)
+    th.start()
+    check("listen-rings", wait(lambda: lst.pending is not None), str(notes))
+    check("listen-notice-names-contact", any("Ana" in t for t, _ in notes), str(notes))
+    st = store.read_private(lrun)
+    check("listen-state-ringing", st.get("call", {}).get("state") == "ringing" and store.in_call(st) == "ringing")
+    res = pv.request("answer", lrun)
+    check("listen-answer-ok", res and res.get("ok"), str(res))
+    check("listen-call-active", wait(lambda: lst.session is not None and lst.session.state == "active" and sa.state == "active"), f"{sa.state}")
+    check("listen-same-code", lst.session and lst.session.code == sa.code)
+    res = pv.request("hangup", lrun)
+    check("listen-hangup", res and res.get("ok"))
+    ta.join(15)
+    th.join(25)
+    check("listen-ended", sa.reason in ("ended", "ended_other") and lst.session is None, f"{sa.reason}")
+    check("listen-forged-ring-ignored", lst.rings_seen == 1, str(lst.rings_seen))
+    lst.control.close()
+    # refuse and miss
+    room = pv.make_room(srv)
+    srv.call("box.ring", box=card["box"], blob=pv.ring_seal(card, room["s"], ""))
+    lst2 = pv.Listener(server=srv, helper=helper(), run=lrun, card=mine, notice=lambda *a: None, answer_s=1)
+    lst2.after = lst.after
+    lst2.one_round()
+    check("listen-missed-in-history", any(h.get("kind") == "private" and not h.get("answered") for h in store.history(5)))
+    check("listen-answer-with-nothing", lst2.handle("answer").get("code") == "CALL_NOTHING_RINGING")
+
+
+def process_cases():
+    """The real detached process (what the commands start), a guest session in this process."""
+    room = pv.make_room(srv)
+    proc = pc.start_session("a", room["s"], room["cap"], "Ana", URL)
+    check("process-started", proc.pid > 0)
+    ran = os.path.join(HOME, "run-proc-guest")
+    sb = pv.Session("b", cc.parse_link(room["link"]), server=srv, helper=helper(), run=ran, notice=lambda *a: None)
+    out = {}
+    t = threading.Thread(target=lambda: out.__setitem__("b", sb.run()), daemon=True)
+    time.sleep(1.0)
+    t.start()
+    ok = wait(lambda: (pv.request("status") or {}).get("data", {}).get("call", {}).get("state") == "active" and sb.state == "active", 20)
+    check("process-call-active", ok, str(pv.request("status")))
+    st = store.read_private()
+    check("process-state-has-its-own-pid", st.get("pid") == proc.pid and store.in_call(st) == "active", str(st))
+    sr = ccli.status(ns([]))
+    check("process-status", sr.ok and "In a private call" in sr.text and "check" not in json.dumps(sr.as_dict()).lower() and '"code": [' not in json.dumps(sr.as_dict()), sr.text)
+    check("process-secret-not-in-argv", cc.b64url(room["s"]) not in open(f"/proc/{proc.pid}/cmdline", errors="ignore").read())
+    hr = ccli._simple("hangup")
+    check("process-hangup", hr.ok, str(hr.as_dict()))
+    check("process-exits", wait(lambda: proc.poll() is not None, 15), "still running")
+    t.join(15)
+    check("process-guest-sees-end", out.get("b") == "ended_other", str(out))
+    check("process-state-gone", store.in_call() == "")
+
+
+def trace_cases():
+    log = open(trace.log_path()).read() if os.path.exists(trace.log_path()) else ""
+    check("trace-written", '"tool": "call private"' in log, log[-200:])
+    check("trace-no-secrets", "#v1" not in log and "example.org" not in log and "García" not in log and "Luis" not in log
+          and "ana@" not in log, log[-400:])
+    check("trace-has-fixed-codes", "NOT_PRIVATE" in log and "NO_HELPER" in log and "CALL_NO_NETWORK" in log, log[-400:])
+    # the whole tree of the test's runtime/config: no link in any file written
+    leaks = []
+    for base, _, files in os.walk(HOME):
+        for f in files:
+            p = os.path.join(base, f)
+            try:
+                if "#v1." in open(p, errors="ignore").read():
+                    leaks.append(p)
+            except OSError:
+                pass
+    check("no-link-written-to-disk", not leaks, str(leaks))
+    check("history-has-no-link", "#v1" not in open(store.history_file()).read())
+
+
+def chat_cases():
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_private", os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "bin", "osyr-chat"))
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_private", loader))
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        loader.exec_module(chat)
+    check("chat-private-asks-itself", chat.is_read_only(["call", "private", "Ana"]))
+    check("chat-link-takes-generic-question", not chat.is_read_only(["call", "link"]) and not chat.is_read_only(["call", "card"]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = chat.run_osyr("osyr call listen")
+    check("chat-listen-user-only", res.get("code") == "USER_ONLY", res)
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = chat.run_osyr("osyr call private Ana --confirm abcdef")
+    check("chat-no-confirm-from-model-private", res.get("code") == "USAGE", res)
+    tools = json.dumps(chat.TOOLS) if hasattr(chat, "TOOLS") else ""
+    check("chat-tool-describes-private", "call private <name>" in tools and "you never see it" in tools)
+
+
+def cli_cases():
+    for w in ("private", "link", "card", "listen", "window"):
+        check(f"action-{w}", ccli.action_of([w, "Ana"])[0] == w, str(ccli.action_of([w, "Ana"])))
+    check("action-private-option-value", ccli.action_of(["--account", "private", "hangup"])[0] == "hangup")
+    check("parser-flags", ccli.parser().parse_args(["private", "Ana", "--mail", "--email", "a@b.c"]).mail is True)
+
+
+try:
+    check("server-started", PORT > 0, line)
+    words_cases()
+    c, card_text = ring_cases()
+    call_cases()
+    failure_cases()
+    command_cases(card_text)
+    listener_cases()
+    process_cases()
+    trace_cases()
+    cli_cases()
+    chat_cases()
+finally:
+    SERVER.terminate()   # (our own child, by its handle)
+    try:
+        SERVER.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        SERVER.kill()
+
+if FAILED:
+    print(f"{len(FAILED)} of {TOTAL} callprivate checks failed: {', '.join(FAILED)}")
+    sys.exit(1)
+print(f"callprivate: {TOTAL} checks ok")

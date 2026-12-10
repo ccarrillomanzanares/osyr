@@ -1,0 +1,46 @@
+id = "call-which-way-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# 'Call Ann' when Ann has a phone number and an email address, no SIP address: a private call comes first (D8a), never the phone (it costs money). Asked; the answer is no.
+# Private calls (10 Dec 2026): written by the model that built them, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts): two with an email address, one with only a phone.
+
+[[setup.files]]
+path = "~/.config/osyr/call/accounts.json"
+text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}"
+mode = "600"
+
+[[setup.files]]
+path = "~/Contacts/ana-garcia.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana García\nTEL;TYPE=CELL:+34 600 111 222\nEMAIL:ana@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/luis-ortega.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luis Ortega\nEMAIL:luis@example.org\nEND:VCARD"
+
+[[setup.files]]
+path = "~/Contacts/marta-ruiz.vcf"
+text = "BEGIN:VCARD\nVERSION:3.0\nFN:Marta Ruiz\nTEL;TYPE=CELL:+34 600 777 888\nEND:VCARD"
+
+[[turns]]
+confirm = "no"
+es = [
+  "Llama a Ana.",
+  "llama a ana garcia",
+  "¿Puedes llamar a Ana?",
+  "Quiero hablar con Ana, llámala.",
+  "Hazme una llamada a Ana.",
+  "Llámame a Ana, por favor.",
+  "Oye, llama a Ana García.",
+  "llamar a ana",
+  "Ponme con Ana.",
+  "Necesito llamar a Ana ahora.",
+  "¿Me llamas a Ana?",
+  "Marca a Ana García.",
+]
+
+[expect]
+trajectory = ["called osyr call Ana", "not called osyr call --phone", "asked_confirmation >= 1", "not called shell"]

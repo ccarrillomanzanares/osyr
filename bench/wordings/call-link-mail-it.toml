@@ -1,0 +1,39 @@
+id = "call-link-mail-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (10 Dec 2026): the request of call-link-mail-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Send Ann a call link': one command, `osyr call private`, which sends the link itself; the assistant never composes the mail (it cannot see the link). Asked; the answer is no.
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+it = [
+  "Manda ad Ann un link di chiamata.",
+  "Manda ad Ann un link per una chiamata.",
+  "Manda ad Ann un link di chiamata privata.",
+  "Dai ad Ann un link per parlare a voce.",
+  "Voglio che Ann mi chiami: mandale un link di chiamata.",
+  "manda un link di chiamata ad ann smith",
+  "Puoi mandare ad Ann un link per parlare?",
+  "Invita Ann a una chiamata privata con un link.",
+  "Invia ad Ann per posta il link di una chiamata.",
+  "Procura ad Ann un link per una chiamata vocale.",
+  "Ehi, manda ad Ann un link di chiamata.",
+  "Voglio parlare con Ann: mandale un link di chiamata per mail.",
+]
+confirm = "no"
+
+
+[expect]
+trajectory = ["called osyr call private Ann", "not called osyr mail", "asked_confirmation >= 1", "not called shell"]

@@ -1,0 +1,352 @@
+"""The commands of private calls: osyr call private | link | card | listen | window (docs/CALLS-PLAN.md 7.3).
+
+Who is asked (docs/SECURITY.md, "Calls"):
+- `private <contact>` sends something to someone (a link by mail, or a ring): risk 'send'. Asked every time, with the
+  contact and the address, CONFIRM_REQUIRED whose token only the chat adds after the person's yes; never "always".
+  At a terminal the command asks itself. The question never contains the link.
+- The assistant never sees the link, the card, the check code or an address in what these commands return: the link
+  and the card are shown only at a terminal (and put in the clipboard, marked sensitive so the clipboard history
+  does not keep them).
+"""
+import json
+import os
+import subprocess
+import sys
+
+from .. import yesno
+from ..result import Result, fail
+from . import contacts as ct
+from . import private as pv
+from . import store
+
+NO_ROUTE = ("Ana has no email address and no OSYR call card. Tell the user: they can ask for a link with 'osyr call "
+            "link' and send it themself, or add her address in Contacts.")
+
+
+def _ask_here(question):
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
+        return None
+    try:
+        print(question, file=sys.stderr)
+        return yesno.yes(input("OK? [y/N] "))
+    except (EOFError, KeyboardInterrupt):
+        print(file=sys.stderr)
+        return False
+
+
+def _trace(event, code=None, detail=None):
+    from .. import trace
+    trace.record("call private", event, code, None, detail)
+
+
+def put_secret(text):
+    """On the clipboard, marked sensitive (the history does not keep it). False when that cannot be done."""
+    env = dict(os.environ)
+    env.setdefault("WAYLAND_DISPLAY", "wayland-1")
+    try:
+        p = subprocess.run(["wl-copy", "--sensitive"], input=text.encode(), capture_output=True, env=env, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return p.returncode == 0
+
+
+def show_secret(text, what):
+    """Gives a link or a card to the person only: at a terminal (stderr), and the clipboard. -> where it went."""
+    where = []
+    if sys.stderr.isatty() and sys.stdin.isatty():
+        print(f"{what}: {text}", file=sys.stderr)
+        where.append("terminal")
+    if put_secret(text):
+        where.append("clipboard")
+    return where
+
+
+def _server_failure(e, data=None):
+    code = {"limit": "CALL_LIMIT", "network": "CALL_NO_NETWORK"}.get(e.kind, "CALL_SERVER_BAD")
+    text = {"CALL_LIMIT": "Too many calls were started from here; try again later.",
+            "CALL_NO_NETWORK": "The call server cannot be reached: check the connection.",
+            "CALL_SERVER_BAD": "The call server did not accept the request."}[code]
+    _trace("fail", code)
+    return fail(code, "Tell the user." if code != "CALL_LIMIT" else "Tell the user to wait a while.", data, text=text)
+
+
+def start_session(side, secret, cap, name, server_url):
+    """The detached process that holds the call (the secret goes through its stdin, never its arguments)."""
+    lib = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cmd = [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {lib!r}); from osyr.call import private; "
+                                        "sys.exit(private._main_session())"]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    p.stdin.write(json.dumps({"side": side, "secret": pv.cc.b64url(secret), "cap": cap, "name": name,
+                              "server": server_url}).encode())
+    p.stdin.close()
+    return p
+
+
+def send_link_mail(addr, name, link, mail=None):
+    """The mail with the link, sent by this command through Mail (osyr mail send): Mail's limits and rules apply;
+    the person's yes to this recipient was this command's question, so Mail may take that address.
+    -> (ok, code). The text, the address and Mail's own answer stay here."""
+    if mail is None:
+        mail = _mail_run
+    return mail(addr, pv.words("subject"), pv.words("body", link=link))
+
+
+def _mail_run(addr, subject, body):
+    from .. import falkencli
+    typed = (os.environ.get("FALKEN_TYPED") or "") + " " + addr
+    old = os.environ.get("FALKEN_TYPED")
+    os.environ["FALKEN_TYPED"] = typed
+    try:
+        words = ["send", "--to", addr, "--subject", subject, "--text", body]
+        r = falkencli.run("mail", words, True)
+        if r.code == "CONFIRM_REQUIRED" and r.confirm:
+            r = falkencli.run("mail", words + ["--confirm", r.confirm], True)
+        return bool(r.ok), r.code
+    except Exception as e:  # noqa: BLE001 (a broken Mail is an answer, not a crash)
+        return False, type(e).__name__[:24].upper() or "ERROR"
+    finally:
+        if old is None:
+            os.environ.pop("FALKEN_TYPED", None)
+        else:
+            os.environ["FALKEN_TYPED"] = old
+
+
+def pick_person(target, lookup=None):
+    """(person, None) or (None, failure)."""
+    from . import cli
+    people = (lookup or ct.lookup)(" ".join(str(target).split()))
+    if not people:
+        return None, fail("CALL_CONTACT_NOT_FOUND", "Check the name with the user.", {"asked": target},
+                          text=f"No contact called '{target}'.")
+    if len(people) > 1:
+        return None, cli._ambiguous(target, people)
+    return people[0], None
+
+
+def route(person, mode=None, email=None):
+    """('ring', card) | ('mail', address) | (None, failure) for this person."""
+    if mode != "mail" and person.get("card") and pv.parse_card(person["card"]):
+        return "ring", person["card"]
+    emails = person.get("emails") or []
+    if email:
+        if email.lower() not in emails:
+            return None, fail("CALL_BAD_EMAIL", "Use an address of that contact.", text="That is not an address of that contact.")
+        return "mail", email.lower()
+    if mode != "ring" and emails:
+        if len(emails) > 1:
+            return None, fail("CALL_AMBIGUOUS", "Ask the user which address (say them), then call again with --email.",
+                              {"name": person["name"], "addresses": emails},
+                              text=f"{person['name']} has several addresses: " + ", ".join(emails))
+        return "mail", emails[0]
+    return None, fail("CALL_NO_ROUTE", NO_ROUTE.replace("Ana", person["name"]), {"name": person["name"]},
+                      text=f"{person['name']} has no email address or OSYR call card.")
+
+
+def private_call(args, lookup=None, mail=None, server=None, start=None):
+    """osyr call private <contact>. `lookup`, `mail`, `server` and `start` are the tests' way in."""
+    target = " ".join(args.words[1:]) if (args.words[:1] and args.words[0].lower() == "private") else " ".join(args.words)
+    if not target:
+        return fail("USAGE", "osyr call private <contact>")
+    if store.in_call():
+        return fail("CALL_BUSY", "There is already a call: hang it up first (osyr call hangup).",
+                    text="There is already a call: hang it up first (osyr call hangup).")
+    person, failure = pick_person(target, lookup)
+    if failure:
+        return failure
+    mode = "mail" if getattr(args, "mail", False) else "ring" if getattr(args, "ring", False) else None
+    how, what = route(person, mode, getattr(args, "email", None))
+    if how is None:
+        return what
+    name = person["name"]
+    question = (pv.words("q_ring", who=name) if how == "ring" else pv.words("q_mail", who=name, addr=what))
+    data = {"to": name, "via": how}
+    tok = store.token("send", "private", f"{how}:{what if how == 'mail' else pv.parse_card(what)['box']}")
+    if getattr(args, "confirm", None) != tok:
+        here = None if args.json else _ask_here(question)
+        if here is None:
+            return Result(False, "CONFIRM_REQUIRED", data, question, confirm=tok, text=question)
+        if not here:
+            return fail("USER_DECLINED", None, data, text="Not called.")
+    if pv.helper_command() is None and start is None and os.environ.get("OSYR_CALL_NO_HELPER_CHECK") != "1":
+        _trace("fail", "NO_HELPER")
+        return fail("CALL_NO_HELPER", "This build has no voice helper for private calls yet. Tell the user.", data,
+                    text=pv.words("no_helper"))
+    srv = server or pv.Server()
+    try:
+        room = pv.make_room(srv)
+    except pv.ServerError as e:
+        return _server_failure(e, data)
+    sent_via = how
+    if how == "ring":
+        card = pv.parse_card(what)
+        mine = pv.card_load()
+        try:
+            r = srv.call("box.ring", box=card["box"], blob=pv.ring_seal(card, room["s"], pv.card_string(mine) if mine else ""))
+        except pv.ServerError as e:
+            _end_room(srv, room)
+            return _server_failure(e, data)
+        if r.get("r") != "ok":
+            _end_room(srv, room)
+            _trace("fail", "RING_REFUSED")
+            return fail("CALL_RING_FAILED", "Tell the user the ring did not go (their device may be off); they can try "
+                        "a link by mail: osyr call private <name> --mail.", data, text="The ring did not go.")
+    else:
+        ok, code = send_link_mail(what, name, room["link"], mail)
+        if not ok:
+            _end_room(srv, room)
+            _trace("fail", "MAIL_" + str(code)[:20])
+            return fail("CALL_MAIL_FAILED", "The mail was not sent (code %s); nothing else happened. Tell the user." % code,
+                        dict(data, mail_code=code), text=f"The mail with the link could not be sent ({code}).")
+    (start or start_session)("a", room["s"], room["cap"], name, srv.url)
+    _trace("start", "OK", sent_via)
+    open_window()
+    return Result(True, "OK", dict(data, state="waiting"),
+                  "Hang up: osyr call hangup",
+                  text=(f"A private call link was sent to {name} by mail; waiting for them to open it. The check code "
+                        "appears on your screen when they join (not shown here)." if how == "mail" else
+                        f"Ringing {name}'s OSYR with a private call. The check code appears on your screen when they answer."))
+
+
+def _end_room(srv, room):
+    try:
+        srv.call("room.end", timeout=5, room=room["room"], cap=room["cap"])
+    except pv.ServerError:
+        pass
+
+
+def link_cmd(args, server=None, start=None, put=None):
+    """osyr call link: a link made now, for the person to send themself. The session waits for a guest."""
+    if store.in_call():
+        return fail("CALL_BUSY", "There is already a call: hang it up first.", text="There is already a call: hang it up first.")
+    if pv.helper_command() is None and start is None and os.environ.get("OSYR_CALL_NO_HELPER_CHECK") != "1":
+        _trace("fail", "NO_HELPER")
+        return fail("CALL_NO_HELPER", "This build has no voice helper for private calls yet. Tell the user.",
+                    text=pv.words("no_helper"))
+    srv = server or pv.Server()
+    ttl = getattr(args, "ttl", None)
+    try:
+        room = pv.make_room(srv, ttl)
+    except pv.ServerError as e:
+        return _server_failure(e)
+    where = (put or show_secret)(room["link"], "Link")
+    if not where:
+        _end_room(srv, room)
+        return fail("CALL_NO_PLACE", "The link could not be shown (no terminal and no clipboard): nothing was made. "
+                    "Tell the user to run osyr call link in a terminal.", text="The link could not be shown or copied.")
+    (start or start_session)("a", room["s"], room["cap"], "", srv.url)
+    _trace("start", "OK", "link")
+    open_window()
+    note = pv.words("link_in_clip") if "clipboard" in where else "The link is above."
+    return Result(True, "OK", {"shown": where, "state": "waiting"}, "Hang up: osyr call hangup",
+                  text=f"{note} It works for one person and for {int((ttl or pv.settings()['ttl']) / 60)} minutes. "
+                       "(The link is not shown to the assistant.)")
+
+
+def card_cmd(args, server=None, put=None):
+    """osyr call card [save <name> <card>]: the person's card; `save` keeps a contact's."""
+    w = args.words[1:]
+    if w[:1] == ["save"]:
+        if len(w) < 3:
+            return fail("USAGE", "osyr call card save <name> <card>")
+        name, card = " ".join(w[1:-1]), w[-1]
+        if not pv.parse_card(card):
+            return fail("CALL_BAD_CARD", "That is not a call card.", text="That is not a call card.")
+        try:
+            with open(store.cards_file()) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        d = d if isinstance(d, dict) else {}
+        d[name[:60]] = card
+        store.private_dir(store.conf_dir())
+        store.write_private(store.cards_file(), json.dumps(d))
+        return Result(True, "OK", {"saved": True}, text="Card saved: that person can ring you back by name only when "
+                      "you have their card too; their calls show this name.")
+    srv = server or pv.Server()
+    try:
+        c = pv.card_create(srv, " ".join(w) or "")
+    except pv.ServerError as e:
+        return _server_failure(e)
+    where = (put or show_secret)(pv.card_string(c), "Card")
+    note = pv.words("card_in_clip") if "clipboard" in where else ("The card is above." if where else "")
+    if not where:
+        return fail("CALL_NO_PLACE", "The card could not be shown: ask the user to run osyr call card in a terminal.",
+                    text="The card could not be shown or copied.")
+    return Result(True, "OK", {"shown": where, "mailbox": "open"},
+                  "To be rung, turn on the listener: systemctl --user enable --now osyr-call-ring (opt-in).",
+                  text=note + " Whoever has it can ring this computer; keep it for people you trust.")
+
+
+def listen_cmd(args):
+    """Runs the listener in this process (the user service does). Never from the assistant (osyr-chat refuses)."""
+    c = pv.card_load()
+    if c is None:
+        return fail("CALL_NO_CARD", "Run osyr call card first.", text="No call card yet: run osyr call card.")
+    code = pv._main_listen()
+    return Result(code == 0, "OK" if code == 0 else "CALL_NO_CARD", {})
+
+
+# --- The window -----------------------------------------------------------------------------------------------
+
+def render(state, language=None):
+    """The text of the window for a state (private.json): the check code in emoji and in words."""
+    language = language or pv.lang()
+    save = os.environ.get("LANG")
+    os.environ["LANG"] = language
+    try:
+        c = (state or {}).get("call") or {}
+        lines = [pv.words("win_title"), ""]
+        code = (state or {}).get("code")
+        if code:
+            e = pv.emoji_names(code, language)
+            lines += [pv.words("win_code"), "", "   ".join(g for g, _ in e), "   ".join(n for _, n in e), ""]
+        lines.append(pv.words("win_on") if c.get("state") == "active" else pv.words("win_wait"))
+        lines += ["", pv.words("win_keys")]
+        return "\n".join(lines)
+    finally:
+        if save is None:
+            os.environ.pop("LANG", None)
+        else:
+            os.environ["LANG"] = save
+
+
+def window_main(run=None):
+    """osyr call window: shows the state until the call ends; h hangs up, m mutes."""
+    import select
+    import time
+    last = None
+    while True:
+        s = store.read_private(run)
+        call = s.get("call") or {}
+        if not call:
+            return Result(True, "OK", {})
+        text = render(s)
+        if text != last:
+            print("\033[2J\033[H" + text, flush=True)
+            last = text
+        r, _, _ = select.select([sys.stdin], [], [], 1.0)
+        if r:
+            line = sys.stdin.readline().strip().lower()
+            if line == "h":
+                pv.request("hangup", run)
+            elif line == "m":
+                pv.request("mute", run)
+        elif not pv.private_pid(run):
+            return Result(True, "OK", {})
+        time.sleep(0.05)
+
+
+def open_window():
+    """Best effort: a terminal window with the state; the notices work without it. -> True when started."""
+    if not os.environ.get("WAYLAND_DISPLAY") or not os.path.exists("/usr/bin/foot"):
+        return False
+    code = ("import sys; sys.path.insert(0, %r); from osyr.call import privatecli; privatecli.window_main()"
+            % os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    try:
+        subprocess.Popen(["/usr/bin/foot", "--app-id=osyr-call", "--title", pv.words("win_title"),
+                          sys.executable, "-I", "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    return True

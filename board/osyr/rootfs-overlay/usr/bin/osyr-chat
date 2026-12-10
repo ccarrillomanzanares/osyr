@@ -337,7 +337,9 @@ TOOLS = [
             "- routine add <when> <request>: done by you at set times or once, reading (changes become drafts to "
             "approve); when = 'daily 8:00', 'mon 9:00', 'weekdays 7:30', 'tomorrow 9:00' | routine list|last|run-now|"
             "remove <id> | routine drafts|approve <draft>\n"
-            "- call <name|number|sip:addr> (asks) | call answer|hangup|mute|hold|dtmf|status|history\n"
+            "- call <name|number|sip:addr> (asks) | call private <name> [--mail]: a contact with no SIP address is called "
+            "privately first (a link sent by mail, or a ring; no phone number or account) | call link: a link the user "
+            "sends themself (you never see it) | call answer|hangup|mute|hold|dtmf|status|history\n"
             "- disk list: USB sticks and external disks | disk eject <name> | backup run|restore <disk>: the user's folder | backup status\n"
             "- share <files...>: to the user's phone | share receive | share stop\n"
             "- files find <words> [--in <folder>] [--content] | files search <what it says>: documents by "
@@ -1470,7 +1472,9 @@ def records_voice(args):
 # 'osyr call ...' with no generic question: ending, answering, muting or holding a call the person is in, its
 # status and history; 'dtmf' asks its own question when it must (run_osyr); a call to someone asks with the number
 # and the account every time (CONFIRM_REQUIRED, never "always"). 'account remove' asks; 'account add' is refused.
-CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call")
+# 'private <contact>' asks itself too (the contact and the address, never the link); 'link' and 'card' take the generic
+# question (they open a room or a mailbox on the call server and put something on the clipboard).
+CALL_NO_QUESTION = ("status", "history", "account list", "answer", "hangup", "mute", "hold", "dtmf", "call", "private")
 
 
 def call_action(args):
@@ -1679,6 +1683,11 @@ def _run_osyr_args(args, sess=None, text=None):
         if (sess is not None and getattr(sess, "tainted", False)) or len(keys) > 3:
             if not ask_yes(f"Send the keys {keys} into the call?"):
                 return {"ok": False, "code": "USER_DECLINED", "data": {}}
+    if action in ("listen", "window"):
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Waiting for private calls (osyr call listen) is a service the user turns on, and the call window "
+                        "opens by itself. Tell the user; do not try another way."}
     if action == "account add":
         # The SIP password is the person's, typed at a terminal prompt: never through the assistant
         print(f"{DIM}[not run: a call account is added by the user in a terminal]{RESET}")
