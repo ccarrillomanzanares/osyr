@@ -1,0 +1,89 @@
+# The look: a more professional desktop, with the same philosophy
+
+Approved by the owner on 10 Dec 2026 from a sketch (dark and light palettes, a thin bar on top, Inter for the interface,
+gaps, one accent colour), on one condition: OSYR's and Falken's philosophy stays intact. Branch `look`, from `v051`.
+Previews of the real configuration files: [look/](look/) (`dark.png`, `light.png`, `light-orange.png`,
+`contrast.png`, `classic.png`), made by `scripts/look-preview.sh`.
+
+## 1. The philosophy, and where it is written
+
+- **Keyboard and voice first; the screen is where you look, confirm and choose.** The agent console is the main
+  screen and applications open in other workspaces ([ARCHITECTURE.md](ARCHITECTURE.md), "Voice, vision and the WarGames
+  interface"). Falken: "intent first, interface on demand"; a view does not edit, every change is asked of the agent
+  (Falken MANIFESTO, principles 1 and 8).
+- **Applications never draw.** "An application draws nothing … Only the terminal's own colours are used: bold, dim,
+  italic and reverse" (`falken/view.py`); the system presents views once for every application (MANIFESTO, "Fewer
+  layers", principle 11).
+- **Small and light.** "Fewer layers is not an aesthetic preference: it is what lets a complete system, with a local AI
+  agent, run on a years-old laptop" (MANIFESTO); target 16 GB laptops running the 4B (CLAUDE.md,
+  [TRAINING-PLAN.md](TRAINING-PLAN.md)).
+- **Everything leaves a trace, errors are shown** (tools.log, [TRACES.md](TRACES.md)); nothing private in it.
+- **Accessibility is not optional**: high contrast, zoom, a bigger font and the screen reader keep working
+  ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)).
+- **The identity**: the WarGames film inspires OSYR's look (MANIFESTO, the name Falken; ARCHITECTURE.md). Kept: the
+  classic look is today's exactly, and the accent list has `phosphor`, the WarGames green.
+- **Privacy signals are never quiet**: the camera, the microphone and calls show on the bar first and in red, in
+  every look, high contrast included (`ff6060` on black, 7:1) (osyr-status; [SECURITY.md](SECURITY.md)); the red
+  recording band cannot be turned off. No accent is red, so red keeps meaning only that.
+
+## 2. What changed, and how each change keeps to it
+
+| Piece | Change | Why it keeps the philosophy |
+| --- | --- | --- |
+| Looks | `osyr ui theme dark\|light\|contrast\|classic`, `osyr ui accent <name>` (`osyr/theme.py`), settings in `~/.config/osyr/theme.conf`; also asked of the assistant in any language (one line in the `osyr` tool, no question: colours only, undone by asking again) | Keyboard and voice: a command and a sentence, no settings panel. Traced like every command (`ui theme`, `theme=… accent=… applied=…`); an unknown name is an error with its hint (`UI_UNKNOWN_THEME`, `UI_UNKNOWN_ACCENT`) |
+| Fixed text only | Every file written (sway, foot options, mako modes, swaylock options) comes from the tables of `theme.py`; nothing typed reaches a file. Programs keep the system's own configuration files (`foot -c /etc/xdg/foot/foot.ini`, `swaylock -C /etc/…`, `mako -c /etc/…`), as before | Same rule as `osyr a11y`'s file: no new way for a program to change the session's settings |
+| sway | Default look in `/etc/osyr/theme/sway.conf` (its generated part checked by the tests); others in `~/.config/sway/config.d/30-osyr-theme.conf`, read before the accessibility's `40-…` so high contrast always wins. Gaps 8 px (none with a single window, `smart_gaps`), 2 px borders, the accent on the focused window, Inter SemiBold titles | sway cannot round windows: gaps and thin borders give the "cards" of the sketch. Mako's notifications are rounded (10 px) |
+| The bar | On top, 26 px at Inter 10, taller with a bigger font (`osyr a11y font`, `theme.bar_height`); swaybar's JSON blocks (pango): camera/microphone/calls in red first, a dot and "Assistant ready / starting / off / Assistant: <provider>", network, volume, battery, date and time; the chat's context only from 75 %, the CPU only hot or slowed, memory only under 1 GB. Seven languages, the short labels too (`theme.BAR_WORDS`: Wi-Fi/WLAN, Vol, Bat/Akku, CAM/CÁMARA...). Classic keeps the one line of before, word for word | Same process (`osyr-status`), same 5 s cycle and the same immediate redraw on SIGUSR1: formatting a redraw takes ~11 µs. A provider outside the computer is still named on the bar |
+| Terminals | foot's `[colors-dark]` is the dark palette (16 colours readable at 4.5:1 on the panel, tested), cursor in the accent, 12×10 padding. Other looks: `-o colors-dark.…` from `osyr-term` (only if `foot -C` accepts them, as the accessibility's). The same options reach every terminal OSYR opens (`a11y.terminal`: the QR code, the vault, a meeting's question, a translation), so in the classic look all of them are exactly v0.51's. Terminals already open are recoloured at once by the standard colour sequences (OSC 4/10/11/12) written to their own terminal | DejaVu Sans Mono stays: no new monospace in the image. High contrast is still foot's `[colors-light]`, switched by SIGUSR2/SIGUSR1 |
+| Falken views | `FALKEN_VIEW_STYLE=framed` (`falken/view.py`, set by `osyr` except in the classic look): the status beside the title, a dim rule under it and above the footer, the footer's keys in bold. The body does not move, the default frame is unchanged (Falken's own `tests/test_view.py` pass) | Still only bold, dim, italic and reverse: the view follows the terminal's palette, so every look and high contrast apply to it; applications get no drawing power. In the Falken repository too (branch `view-framed`, with its test); `usr/lib/falken/VERSION` names that commit and `tests/theme_cases.py` fails if a sync loses it |
+| Notifications | mako: Inter 10, rounded, the bar's colour; modes `theme-light`, `theme-classic`; the accessibility's mode stays last | The red of a critical notice, the camera and a recording stays in every look (a deeper red on light) |
+| Lock | `/etc/swaylock/config` is the dark look; `/etc/osyr/theme/swaylock-{light,contrast,classic}.conf`; osyr-idle picks it (`lock_look`, fixed names only, its accent table checked against `theme.py`); the lock picture in the look's colours with Inter. The ring while nobody types is at least 3:1 on the ground (`theme.LOCK_RING`) | The lock in high contrast was point 3 of the accessibility plan: done. Nothing private on it, as before |
+| Menus | `/usr/lib/osyr/osyr-menu`: wmenu with the look's font and colours (Super+D, Super+O, Super+V) | Any failure opens the menu in the classic colours |
+| Recording band | Inter SemiBold, 26 px; still red (`#cc0000`, white text 5.9:1) and shown whenever something records | Unchanged rule: no key turns it off |
+| First start | Each step's title in bold with "n / 6" and a dim rule (classic keeps the typed capitals) | Terminal attributes only |
+
+**High contrast** stays the accessibility's switch (`osyr a11y contrast on`, Super+Ctrl+C): `osyr ui theme contrast`
+turns it on over the dark or light layout, choosing another look by name turns it off. The accent shows in dark and
+light only.
+
+**Accents** (dark / light): blue `5b8def`/`3d6fe6` (default), green, teal, orange, pink, purple, amber,
+phosphor (no red: it stays the privacy signals' colour). Each is at least 4.5:1 against the terminal's background, 3:1 against the bar, and the text over it
+(dark ground or white, whichever reads better) at least 4.5:1 (`tests/theme_cases.py`).
+
+## 3. Size and memory
+
+- **Image**: +860 KB (Inter 4.1, one variable font, `package/inter-font`, OFL; fontconfig maps the name "Inter" to its
+  family "Inter Variable"). Buildroot has no Inter: its Cantarell (0.0.25, 2016) and Inconsolata (2009, one weight) were
+  the alternatives; JetBrains Mono was left out, DejaVu Sans Mono (already in the image, wide Unicode coverage for the
+  views' ☐ ☑ ─ │) stays for terminals. Configuration and code: a few tens of KB.
+- **RAM**: no new resident process. The bar is the same process; the font is memory-mapped and shared by sway,
+  swaybar, mako and wmenu (under 1 MB of page cache). `osyr-menu` is a Python start before wmenu: ~60 ms and ~14 MB
+  for that moment, freed when wmenu starts (exec).
+- **CPU**: changing the look reloads sway once (as `osyr a11y` does); nothing polls the look.
+- **Prompt**: +16 tokens (Qwen3.5-4B tokenizer, `llama-tokenize` on the `ui` line of the `osyr` tool before and after:
+  18 → 34).
+
+## 4. Tests and measurements
+
+- `tests/theme_cases.py`: settings read strictly, contrast of every colour and accent, the system files equal to what the
+  tables generate, classic equal to the v0.51 files, osyr-idle's choice of lock file, the commands with sway/mako
+  recorders and their traces in tools.log, the bar's words and blocks in seven languages, the views' framed style
+  (attributes only), the bench's checks. After the review of 10 Dec 2026 also: no accent is red, the privacy blocks red in high contrast,
+  the bar's height with bigger fonts, the border restored after high contrast, classic terminals opened outside
+  `osyr-term` equal to v0.51, the lock ring at 3:1, a theme and an accent changed at the same moment (both kept, no
+  temporary file left), the view style seen from `osyr` in each look, and the lock picture with the interface font
+  (Inter when `OSYR_TEST_INTER` or the system has it; it says so when it falls back). Updated: `a11y_cases` (the bar font follows the look), `settings_cases` (lock
+  picture and swaylock options), `factory_cases` (the title is `heading`), `browser_cases` (`osyr-menu`).
+- vm `[look]`: Inter found, foot accepts every look's options, light/classic/dark move the bar, traced.
+- Bench: `look-light`, `look-classic`, `look-accent` in es, en (train and measure) and fr, ca, de, it, pt
+  (`measure_only`, held out); checks `theme <name>`, `accent <name>` (`bench/verify.py`).
+
+## 5. Not done, and why
+
+- Rounded window corners and shadows: sway has none (SwayFX would be a fork of the compositor).
+- Icons on the bar: words are clearer for the screen reader and need no icon font.
+- The chat's own text keeps its current marks (dim, `>`): changing the chat's output was left for its own branch.
+- Live recolouring of an open terminal cannot change foot's dim blending: in a terminal opened in the dark look and
+  switched to light, dim text is darker rather than lighter until it is opened again; a later high-contrast off puts
+  back the colours it started with, then the look's are written again.
+- Not built into an image nor seen on hardware: previews come from Alpine's sway 1.12 (the image's) / foot 1.28 (the image has 1.26) with the real files.

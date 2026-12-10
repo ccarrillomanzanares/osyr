@@ -1,9 +1,9 @@
 #!/bin/sh
 # OSYR — Super+O: type an address or what to search for and open it in the
 # Falken browser (osyr browser open: the same entry point as asking the assistant, or
-# a person running it in a terminal). Same look as the launcher (Super+D).
-q=$(printf '' | wmenu -p "Open or search:" -f "DejaVu Sans Mono 10" \
-    -N 000000 -n 00ff66 -S 00ff66 -s 000000) || exit 0
+# a person running it in a terminal). Same look as the launcher (Super+D): osyr-menu, wmenu in the person's look.
+MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
+q=$(printf '' | "$MENU" -p "Open or search:") || exit 0
 [ -n "$q" ] || exit 0
 # (--target=: what is typed is the address or the words whole, even when it starts with '--')
 out=$(osyr browser open "--target=$q" --json 2>&1) && exit 0

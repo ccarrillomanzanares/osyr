@@ -316,7 +316,8 @@ TOOLS = [
             "- audio voice status | audio voice speaker <n> | audio voice listen fast|accurate | "
             "audio voice engine auto|natural|fast\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
-            "screen off, sleep when unused | ui lid suspend|lock|nothing --plugged | ui keyboard <layout> | ui clock 24|12\n"
+            "screen off, sleep when unused | ui lid suspend|lock|nothing --plugged | ui keyboard <layout> | ui clock 24|12 "
+            "| ui theme dark|light|contrast|classic | ui accent <colour>\n"
             "- sys time | sys time zones <country or city> | sys time zone <Area/City>\n"
             "- ui display list|extend|mirror | "
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
@@ -513,6 +514,8 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              # how the person sees the screen: read aloud, zoom, contrast, font (a key undoes each; a question
              # in the way of a screen reader is a barrier, and its text never comes back to the model)
              ("a11y",),
+             # the look (osyr ui theme|accent): colours and fonts only, undone by asking again (docs/LOOK-PLAN.md)
+             ("ui", "theme"), ("ui", "accent"),
              ("camera", "status"),
              # ('call ...' is decided by call_action, through the command's own parser: CALL_NO_QUESTION)
              ("print", "list"), ("print", "queue"), ("scan", "list"),

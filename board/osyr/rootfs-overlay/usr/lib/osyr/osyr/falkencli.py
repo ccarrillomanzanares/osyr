@@ -51,7 +51,14 @@ def host():
     # --log-level=error: foot's warnings about what sway lacks (xdg-toplevel-icon) are not errors, and
     # each view left one in views.err, which the problem report counted (report of 8 Dec 2026)
     if os.path.exists(FOOT_INI) and "FALKEN_VIEW_CMD" not in os.environ and os.environ.get("WAYLAND_DISPLAY"):
-        start = (f"import os, sys; os.environ.setdefault('FALKEN_SIXEL', '1'); sys.path.insert(0, {LIB!r}); "
+        # (the views' frame in the person's look: rules and bold keys, except in the classic look; osyr ui theme)
+        try:
+            from . import theme
+            style = "plain" if theme.load()["theme"] == "classic" else "framed"
+        except Exception:  # noqa: BLE001 (a view always opens)
+            style = "plain"
+        start = (f"import os, sys; os.environ.setdefault('FALKEN_SIXEL', '1'); "
+                 f"os.environ.setdefault('FALKEN_VIEW_STYLE', {style!r}); sys.path.insert(0, {LIB!r}); "
                  "from falken import view; sys.exit(view.main(sys.argv[1:]))")
         # (with the person's accessibility options: high contrast, font size; osyr/a11y.py)
         from . import a11y

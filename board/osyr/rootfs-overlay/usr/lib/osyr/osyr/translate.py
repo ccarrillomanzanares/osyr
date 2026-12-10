@@ -734,10 +734,9 @@ def show_window(title, text):
     fd, path = tempfile.mkstemp(prefix="translation-", suffix=".txt", dir=folder)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write((title + "\n\n" if title else "") + text + "\n")
-    ini = "/etc/xdg/foot/foot.ini"
-    cmd = ["foot"] + (["-c", ini] if os.path.exists(ini) else []) + [
-        "--log-level=error", "--app-id=osyr-translation", "--title", "Translation",
-        "sh", "-c", 'less -R -- "$1"; rm -f -- "$1"', "sh", path]
+    from . import a11y   # (the person's look and accessibility options, as every terminal of OSYR's)
+    cmd = a11y.terminal("--log-level=error", "--app-id=osyr-translation", "--title", "Translation",
+                        "sh", "-c", 'less -R -- "$1"; rm -f -- "$1"', "sh", path)
     try:
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_INTER_FONT
+	bool "inter-font"
+	depends on BR2_PACKAGE_FONTCONFIG
+	help
+	  Inter: a sans-serif typeface for screens (OFL), as one
+	  variable font (every weight, 860 KB). OSYR's bar, window
+	  titles, notifications, menus and lock picture use it in the
+	  dark and light looks; the terminals keep DejaVu Sans Mono.
+
+	  https://rsms.me/inter/

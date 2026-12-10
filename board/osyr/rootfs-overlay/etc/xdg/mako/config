@@ -1,4 +1,27 @@
-# OSYR — notifications (mako) with the WarGames theme
+# OSYR — notifications (mako): the default look (dark), and the others as modes (docs/LOOK-PLAN.md).
+# osyr ui theme sets the mode theme-light or theme-classic (makoctl mode); high contrast is the mode a11y-contrast,
+# last, so it wins over everything. A later section changes what an earlier one set: the order matters.
+font=Inter 10
+background-color=#151922f2
+text-color=#e4e8ef
+border-color=#2c3340
+border-size=1
+border-radius=10
+padding=12,14
+margin=10
+outer-margin=4,4,0,0
+width=380
+default-timeout=8000
+anchor=top-right
+
+# The light look
+[mode=theme-light]
+background-color=#fffffff5
+text-color=#1b2029
+border-color=#d5dae2
+
+# The classic look: as it was until December 2026 (WarGames green)
+[mode=theme-classic]
 font=DejaVu Sans Mono 10
 background-color=#000000ee
 text-color=#00ff66
@@ -7,9 +30,8 @@ border-size=1
 border-radius=0
 padding=8
 margin=10
+outer-margin=0
 width=420
-default-timeout=8000
-anchor=top-right
 
 [urgency=critical]
 border-color=#ff3333
@@ -31,6 +53,19 @@ layer=overlay
 border-color=#ff3333
 text-color=#ff3333
 default-timeout=0
+
+# The same three in the light look: a deeper red, readable on white
+[mode=theme-light urgency=critical]
+border-color=#c0392b
+text-color=#c0392b
+
+[mode=theme-light app-name="OSYR camera"]
+border-color=#c0392b
+text-color=#c0392b
+
+[mode=theme-light app-name="OSYR recording"]
+border-color=#c0392b
+text-color=#c0392b
 
 # High contrast (osyr a11y contrast on: makoctl mode -a a11y-contrast)
 [mode=a11y-contrast]

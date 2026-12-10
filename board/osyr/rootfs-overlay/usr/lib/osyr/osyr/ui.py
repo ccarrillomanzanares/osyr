@@ -229,7 +229,7 @@ def screenshot(args):
 
 
 def register(sub):
-    p = sub.add_parser("ui", help="interface: brightness, lock, screen off, sleep, lid, keyboard, clock and displays")
+    p = sub.add_parser("ui", help="interface: brightness, lock, screen off, sleep, lid, keyboard, clock, look (theme, accent) and displays")
     s = p.add_subparsers(dest="action", required=True)
     b = s.add_parser("brightness", help="show or set the screen brightness")
     b.add_argument("level", nargs="?", type=level_arg, help="up, down or a percentage (5-100)")
@@ -243,5 +243,7 @@ def register(sub):
     c.add_argument("hours", nargs="?", choices=("24", "12"))
     c.set_defaults(func=clock)
     s.add_parser("screenshot", help="save a picture of the screen in Pictures/Screenshots").set_defaults(func=screenshot)
+    from . import theme  # the look: osyr ui theme, osyr ui accent
+    theme.register(s)
     from . import display  # displays: osyr ui display ...
     display.register(s)

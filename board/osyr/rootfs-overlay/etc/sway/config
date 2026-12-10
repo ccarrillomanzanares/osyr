@@ -5,10 +5,8 @@ set $mod Mod4
 # folder by another program would otherwise replace it whole, the lock included)
 # (osyr-term: foot -c /etc/xdg/foot/foot.ini with the person's contrast and font size, osyr a11y)
 set $term osyr-term
-font pango:DejaVu Sans Mono 9
+# (fonts, borders, gaps and colours: the look, /etc/osyr/theme/sway.conf below; osyr ui theme)
 floating_modifier $mod normal
-default_border pixel 1
-default_floating_border pixel 1
 focus_follows_mouse no
 
 # --- Keyboard and screen -------------------------------------------------------
@@ -21,7 +19,6 @@ input type:touchpad {
     tap enabled
     natural_scroll disabled
 }
-output * bg #000000 solid_color
 
 # --- X11 programs ----------------------------------------------------------------
 # Programs that only speak X11 (Blender from the box) run through Xwayland, which sway
@@ -30,7 +27,7 @@ output * bg #000000 solid_color
 # class/instance instead, and none of the rules needs them.
 xwayland enable
 
-# --- Theme (window and bar colours) --------------------------------------------
+# --- The look: fonts, borders, gaps, window and bar colours (osyr ui theme, docs/LOOK-PLAN.md) ---------
 include /etc/osyr/theme/sway.conf
 
 # --- Shortcuts ------------------------------------------------------------------
@@ -38,7 +35,8 @@ bindsym $mod+Return exec $term
 # Help: shortcuts, locked screen, commands (/usr/share/osyr/help.md)
 bindsym $mod+F1 exec $term --title "OSYR help" osyr-help
 bindsym $mod+c exec $term -e osyr-chat
-bindsym $mod+d exec wmenu-run -f "DejaVu Sans Mono 10" -N 000000 -n 00ff66 -S 00ff66 -s 000000
+# (osyr-menu: wmenu with the look's font and colours)
+bindsym $mod+d exec /usr/lib/osyr/osyr-menu --run
 # Browser (osyr browser, the Falken browser): Super+O opens an address or searches. It goes to workspace 2,
 # in tabs, so the chat stays on 1.
 bindsym $mod+o exec osyr-web-prompt

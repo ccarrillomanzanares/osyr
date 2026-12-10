@@ -306,6 +306,14 @@ to measure for each model, not something to assume.
   `a11y contrast on|off` and `a11y bigger` read that file. Written by the model that built `osyr a11y` (the same
   caveat as Slides).
 
+- **The look** (10 Dec 2026, [LOOK-PLAN.md](../../docs/LOOK-PLAN.md)): three requests, `look-<request>-<lang>.toml` in
+  es and en and (measure-only, `measure_only = true`, held out) fr, ca, de, it, pt, no setup: the light theme
+  (`light`: `theme light`), back to the old green look (`classic`: `theme classic`), a green accent (`accent`:
+  `accent green`); every one also `not called look`. The bench has no graphical session, so the look is saved and
+  not shown; the checks `theme dark|light|classic|contrast` and `accent <name>` read `~/.config/osyr/theme.conf`
+  (and `a11y.json`: `theme contrast` is the accessibility's high contrast; the other looks need it off). Written by
+  the model that built `osyr ui theme` (the same caveat as Slides).
+
 - **Printing and scanning** (8 Dec 2026): nine requests, `print-<request>-<es|en>.toml` and `scan-<request>-<es|en>.toml`,
   written by the model that built `osyr print` and `osyr scan` (the same caveat as Slides). Print a PDF by its name
   (`doc`), two copies on both sides (`copies`), the beach photo (`photo`, a file under a folder named for the beach),

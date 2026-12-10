@@ -2,8 +2,9 @@
 qué hacer").
 
 swaylock draws a background picture and its ring, and no text of its own. Just before it starts, osyr-idle has
-this module draw the picture (/usr/lib/osyr/osyr-lockimage): black, with the WarGames green, the word "Locked"
-above the ring, "Type your password and press Enter." below it and, smaller, when it was locked. All in the
+this module draw the picture (/usr/lib/osyr/osyr-lockimage) in the person's look (osyr ui theme: the dark or light
+ground with Inter, black with the WarGames green in the classic one, white and yellow on black in high contrast): the
+word "Locked" above the ring, "Type your password and press Enter." below it and, smaller, when it was locked. All in the
 person's language. The ring is always shown (indicator-idle-visible in /etc/swaylock/config).
 
 Why a picture and not a swaylock with a clock (docs/MILESTONE-0.md, "The lock screen says what to do"): no fork with
@@ -21,7 +22,24 @@ import time
 from . import voice
 
 FONT = os.environ.get("OSYR_LOCK_FONT", "/usr/share/fonts/dejavu/DejaVuSansMono.ttf")
+UI_FONT = os.environ.get("OSYR_LOCK_UI_FONT", "/usr/share/fonts/inter/InterVariable.ttf")
 GREEN, DIM = (0x00, 0xff, 0x66), (0x00, 0xaa, 0x44)
+
+
+def rgb(hexrgb):
+    return tuple(int(hexrgb[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def look():
+    """(background, title, text, small text, the font's file) of the person's look; the classic one if it cannot
+    be read."""
+    try:
+        from . import theme
+        bg, title, text, small, base = theme.lock_colours()
+    except Exception:  # noqa: BLE001 (the lock never waits on the look)
+        return (0, 0, 0), GREEN, GREEN, DIM, FONT
+    font = UI_FONT if base in ("dark", "light") and os.path.exists(UI_FONT) else FONT
+    return rgb(bg), rgb(title), rgb(text), rgb(small), font
 RING = 98   # swaylock's indicator-radius + indicator-thickness (/etc/swaylock/config), in logical pixels
 
 WORDS = {
@@ -105,22 +123,32 @@ def render(path, now=None, lang=None, size=None):
     from PIL import Image, ImageDraw, ImageFont
     width, height, scale = size or screen_size()
     title, line, stamp = lines(now, lang)
-    img = Image.new("RGB", (width, height), (0, 0, 0))
+    bg, c_title, c_text, c_small, font = look()
+    img = Image.new("RGB", (width, height), bg)
     d = ImageDraw.Draw(img)
     unit = max(14, height // 30)
 
-    def text(s, y, size, colour):
-        f = ImageFont.truetype(FONT, size)
+    def face(size, weight):
+        f = ImageFont.truetype(font, size)
+        if weight and font != FONT:
+            try:
+                f.set_variation_by_name(weight)
+            except (OSError, ValueError, AttributeError):
+                pass
+        return f
+
+    def text(s, y, size, colour, weight=None):
+        f = face(size, weight)
         while d.textlength(s, font=f) > width * 0.9 and size > 10:
             size -= 2
-            f = ImageFont.truetype(FONT, size)
+            f = face(size, weight)
         d.text((width / 2, y), s, font=f, fill=colour, anchor="mm")
 
     ring = RING * scale
     mid = height / 2
-    text(title, mid - ring - unit * 2.2, int(unit * 2.4), GREEN)
-    text(line, mid + ring + unit * 1.8, int(unit * 1.3), GREEN)
-    text(stamp, mid + ring + unit * 3.6, int(unit * 0.9), DIM)
+    text(title, mid - ring - unit * 2.2, int(unit * 2.4), c_title, "SemiBold")
+    text(line, mid + ring + unit * 1.8, int(unit * 1.3), c_text)
+    text(stamp, mid + ring + unit * 3.6, int(unit * 0.9), c_small)
     tmp = path + ".tmp"
     img.save(tmp, "PNG")
     os.replace(tmp, path)

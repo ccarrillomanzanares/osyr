@@ -1,15 +1,15 @@
 #!/bin/sh
 # OSYR — Super+V: pick one of the last text copies and put it back on the clipboard
-# (osyr clipboard history). Same look as the launcher (Super+D). Nothing is typed for you:
+# (osyr clipboard history). Same look as the launcher (Super+D): osyr-menu, wmenu in the person's look. Nothing is typed for you:
 # after choosing, press Ctrl+V where you want it.
+MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
 lines=$(osyr clipboard history menu 2>/dev/null)
 if [ -z "$lines" ]; then
     python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import notify
 notify.send("Clipboard", sys.argv[1])' "The clipboard history is empty."
     exit 0
 fi
-choice=$(printf '%s\n' "$lines" | wmenu -l 12 -p "Clipboard:" -f "DejaVu Sans Mono 10" \
-    -N 000000 -n 00ff66 -S 00ff66 -s 000000) || exit 0
+choice=$(printf '%s\n' "$lines" | "$MENU" -l 12 -p "Clipboard:") || exit 0
 id=${choice%%:*}
 case "$id" in ''|*[!0-9a-f]*) exit 0 ;; esac
 out=$(osyr clipboard history paste --id "$id" 2>&1) && exit 0

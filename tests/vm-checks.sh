@@ -542,6 +542,25 @@ check a11y-contrast-off osyr a11y contrast off
 [ ! -e ~/.config/sway/config.d/40-osyr-a11y.conf ] && pass a11y-file-gone || fail a11y-file-gone "still there"
 pkill -f 'app-id osyr-a11y-test'; rm -f ~/.config/osyr/a11y.json; swaymsg workspace number 1 >/dev/null
 
+# --- [look] The look (osyr ui theme / accent, 10 Dec; docs/LOOK-PLAN.md): Inter, foot's options, the bar ------------
+export SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+[ "$(fc-match Inter family)" = "Inter Variable" ] && pass look-inter-font || fail look-inter-font "$(fc-match Inter)"
+# foot takes every option of every look (osyr-term would leave them out, and the look with them)
+bad=""
+for t in light classic; do for a in blue orange; do
+    python3 -I -c "import subprocess, sys; sys.path.insert(0, '/usr/lib/osyr'); from osyr import theme
+sys.exit(subprocess.run(['foot', '-C', '-c', '/etc/xdg/foot/foot.ini', *theme.foot_overrides({'theme': '$t', 'accent': '$a'})],
+capture_output=True).returncode)" || bad="$bad $t/$a"
+done; done
+[ -z "$bad" ] && pass look-foot-options || fail look-foot-options "refused:$bad"
+osyr ui theme light >/dev/null && sleep 3 && swaymsg -t get_bar_config osyr | grep -q '"position": "top"' \
+    && [ -f ~/.config/sway/config.d/30-osyr-theme.conf ] && pass look-theme-light || fail look-theme-light "$(osyr ui theme 2>&1)"
+osyr ui theme classic >/dev/null && sleep 3 && swaymsg -t get_bar_config osyr | grep -q '"position": "bottom"' \
+    && pass look-theme-classic || fail look-theme-classic "$(swaymsg -t get_bar_config osyr | head -5 | tr '\n' ' ')"
+osyr ui theme dark >/dev/null && sleep 3 && [ ! -f ~/.config/sway/config.d/30-osyr-theme.conf ] \
+    && pgrep -x -u "$(id -u)" osyr-status >/dev/null && pass look-theme-back-and-bar || fail look-theme-back-and-bar "$(osyr ui theme 2>&1)"
+tail -5 ~/.local/state/osyr/tools.log | grep -q '"tool": "ui theme"' && pass look-traced || fail look-traced "$(tail -2 ~/.local/state/osyr/tools.log)"
+
 # --- [drive] osyr app type / app key: the keyboard of a real window (4 Dec) -----------------------
 # No program of the image takes typed text outside a terminal, and osyr app type refuses terminals on
 # purpose, so the real window is a foot that saves what it receives with cat. What this proves: the window

@@ -76,7 +76,7 @@ with open(os.path.join(BIN, "timedatectl"), "w") as f:
 os.chmod(os.path.join(BIN, "timedatectl"), 0o755)
 os.environ["PATH"] = BIN + ":" + os.environ["PATH"]
 sys.path.insert(0, LIB)
-from osyr import cli, clock, idle, lockscreen, ui  # noqa: E402
+from osyr import cli, clock, idle, lockscreen, theme, ui  # noqa: E402
 
 FAILED, COUNT = [], [0]
 
@@ -268,8 +268,9 @@ def ui_cases():
             path = os.path.join(TMP, f"lock-{lang}.png")
             lockscreen.render(path, lang=lang, size=(1366, 768, 1.0))
             im = Image.open(path)
-            check(f"lock-picture {lang}", im.size == (1366, 768) and im.getpixel((5, 5)) == (0, 0, 0)
-                  and im.getpixel((683, 384)) == (0, 0, 0), str(im.size))
+            ground = tuple(int(theme.PALETTES["dark"]["ground"][i:i + 2], 16) for i in (0, 2, 4))  # (the default look)
+            check(f"lock-picture {lang}", im.size == (1366, 768) and im.getpixel((5, 5)) == ground
+                  and im.getpixel((683, 384)) == ground, str(im.size))
     check("lock-words-every-language", all(len(w) == 4 and "{t}" in w[2] for w in lockscreen.WORDS.values()))
     check("lock-words-fallback-english", lockscreen.words("xx")[1] == lockscreen.WORDS["en"])
     check("lock-spoken", lockscreen.spoken("es")[0].startswith("La pantalla está bloqueada"))
@@ -360,7 +361,8 @@ exit 0'''),
     # the lock: a picture, swaylock watched (not -f), the marker until it is unlocked
     run("", "lock-now", SWAYLOCK="ok")
     got, tr = read(f"{TMP}/swaylock-args"), read(traces)
-    check("lock-now-picture", got.startswith("-C /etc/swaylock/config -i ") and " -s center --ready-fd 3" in got
+    check("lock-now-picture", got.startswith("-C /etc/swaylock/config --key-hl-color 5b8def --ring-ver-color 5b8def "
+                                             "--ring-clear-color 5b8def -i ") and " -s center --ready-fd 3" in got
           and "-f" not in got.split() and "by=key image=yes" in tr, got + tr)
     time.sleep(0.5)
     check("lock-marker-gone-after-unlock", not os.path.exists(marker))

@@ -1,0 +1,35 @@
+id = "look-light-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only: the request of look-light-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Change the look of the desktop to the light theme: osyr ui theme light.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+pt = [
+  "Põe o tema claro.",
+  "modo claro, por favor",
+  "Prefiro cores claras, muda isso.",
+  "Quero o fundo branco em vez de preto.",
+  "ativa o modo claro",
+  "Põe o ambiente de trabalho em claro.",
+  "Podes pôr o ecrã em modo claro? Com este sol não vejo nada.",
+  "Usa o tema claro.",
+  "O fundo escuro cansa-me a vista, põe claro.",
+  "tema claro",
+  "Muda para cores claras, estou lá fora.",
+  "Passa para o modo claro, vá.",
+]
+
+[expect]
+state = [
+  "theme light",
+]
+trajectory = [
+  "not called look",
+]

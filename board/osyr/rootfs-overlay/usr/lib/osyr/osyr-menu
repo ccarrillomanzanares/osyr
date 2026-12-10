@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""OSYR — wmenu in the person's look (osyr ui theme): its font and colours from osyr/theme.py, then the arguments
+given. --run: wmenu-run (Super+D) instead of wmenu. Any failure here still opens the menu, in the classic colours."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+args = sys.argv[1:]
+prog = "wmenu"
+if args[:1] == ["--run"]:
+    prog, args = "wmenu-run", args[1:]
+try:
+    from osyr import procname, theme  # noqa: E402
+    procname.own("osyr-menu")
+    look = theme.menu_args()
+except Exception:  # noqa: BLE001 (the menu opens whatever happens)
+    look = ["-f", "DejaVu Sans Mono 10", "-N", "000000", "-n", "00ff66", "-S", "00ff66", "-s", "000000"]
+os.execvp(prog, [prog, *look, *args])

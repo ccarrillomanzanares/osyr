@@ -13,12 +13,14 @@
 #   osyr-idle suspend battery|plugged   sleep, if the laptop is on that power source right now and nothing in
 #                         progress must not be cut (osyr ui idle-busy: a call, a recording, dictation, an update)
 #   osyr-idle screen-off | screen-on
-# Every lock is the same: a picture that says what to do (osyr-lockimage), then swaylock with the WarGames theme
-# (/etc/swaylock/config), its ring always shown. If swaylock fails with the picture it is started again without.
+# Every lock is the same: a picture that says what to do (osyr-lockimage), then swaylock in the person's look
+# (/etc/swaylock/config or /etc/osyr/theme/swaylock-<look>.conf, lock_look), its ring always shown. If swaylock fails with the picture it is started again without.
 # The marker $XDG_RUNTIME_DIR/osyr/locked exists from before swaylock starts until it ends with 0 (unlocked): the
 # screen reader takes the screen as locked while it is there (osyr/lockscreen.py). Each step leaves a line in
 # tools.log (osyr-trace): fixed words only.
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/idle.conf"
+THEME_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/theme.conf"
+A11Y_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osyr/a11y.json"
 # (the tests point these at stand-ins: the person's own session could do the same with their own programs)
 NO_IDLE="${OSYR_NO_IDLE:-/run/osyr/no-idle}"
 TRACE="${OSYR_TRACE:-/usr/lib/osyr/osyr-trace}"
@@ -31,15 +33,61 @@ READY_PICTURE="$DIR/lock-ready.png"
 
 trace() { [ -x "$TRACE" ] && "$TRACE" "$@" >/dev/null 2>&1; return 0; }
 
+# The look of the lock (osyr ui theme, ~/.config/osyr/theme.conf; high contrast from osyr a11y): sets LOCK_CONF and
+# LOCK_ACCENT (swaylock options). Only fixed names are taken from the file; the colours are this table's (the same as
+# osyr/theme.py ACCENTS, checked by tests/theme_cases.py). Anything unknown is the default look.
+lock_look() {
+    LOCK_CONF=/etc/swaylock/config; LOCK_ACCENT=""
+    look=dark; accent=blue
+    if [ -r "$THEME_CONF" ]; then
+        while IFS='=' read -r k v; do
+            case "$k=$v" in
+                THEME=dark|THEME=light|THEME=classic) look=$v ;;
+                ACCENT=*) case "$v" in blue|green|teal|orange|pink|purple|amber|phosphor) accent=$v ;; esac ;;
+            esac
+        done < "$THEME_CONF"
+    fi
+    if [ -r "$A11Y_CONF" ] && grep -q '"contrast": *true' "$A11Y_CONF"; then
+        LOCK_CONF=/etc/osyr/theme/swaylock-contrast.conf; return 0
+    fi
+    case "$look" in
+        classic) LOCK_CONF=/etc/osyr/theme/swaylock-classic.conf; return 0 ;;
+        light) LOCK_CONF=/etc/osyr/theme/swaylock-light.conf
+            case "$accent" in
+            blue) a=3d6fe6 ;;
+            green) a=1f7a4a ;;
+            teal) a=1f7a6e ;;
+            orange) a=a85a1a ;;
+            pink) a=b83f7a ;;
+            purple) a=7151c9 ;;
+            amber) a=8a6400 ;;
+            phosphor) a=00803a ;;
+            esac ;;
+        *)  case "$accent" in
+            blue) a=5b8def ;;
+            green) a=3fae6a ;;
+            teal) a=2aa198 ;;
+            orange) a=e0823d ;;
+            pink) a=e0679f ;;
+            purple) a=9b7bea ;;
+            amber) a=d9a520 ;;
+            phosphor) a=00e060 ;;
+            esac ;;
+    esac
+    LOCK_ACCENT="--key-hl-color $a --ring-ver-color $a --ring-clear-color $a"
+}
+
 # swaylock in the background, watched: returns 0 once it has locked the screen (its --ready-fd), 1 if it ended
 # before that. When it ends, its exit code is written down; the marker goes only with 0.
 start_swaylock() {   # $1: picture or ""
     rm -f "$DIR/ready" "$DIR/swaylock.rc"
+    lock_look
     (
+        # shellcheck disable=SC2086  # (LOCK_ACCENT: fixed words from lock_look's table)
         if [ -n "$1" ]; then
-            swaylock -C /etc/swaylock/config -i "$1" -s center --ready-fd 3 3>"$DIR/ready"
+            swaylock -C "$LOCK_CONF" $LOCK_ACCENT -i "$1" -s center --ready-fd 3 3>"$DIR/ready"
         else
-            swaylock -C /etc/swaylock/config --ready-fd 3 3>"$DIR/ready"
+            swaylock -C "$LOCK_CONF" $LOCK_ACCENT --ready-fd 3 3>"$DIR/ready"
         fi
         rc=$?
         echo "$rc" > "$DIR/swaylock.rc"

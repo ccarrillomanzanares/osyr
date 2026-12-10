@@ -1,0 +1,35 @@
+id = "look-classic-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only: the request of look-classic-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# One request asked in twelve ways (docs/LOOK-PLAN.md). Go back to OSYR's old green look: osyr ui theme classic.
+# Written by the model that built osyr ui theme, not one blind to its commands: read the first failures with that in mind.
+
+[[turns]]
+it = [
+  "Torna al vecchio aspetto verde.",
+  "metti il tema classico",
+  "Voglio di nuovo le scritte verdi sul nero.",
+  "Mi manca lo stile WarGames, rimettilo.",
+  "tema classico per favore",
+  "Rimetti lo schermo com'era prima, in verde.",
+  "Puoi riportare il solito look da terminale verde?",
+  "Attiva il tema classico.",
+  "Il nuovo aspetto non mi piace, torna a quello di prima.",
+  "il verde di prima",
+  "Metti lo stile retrò verde fosforo.",
+  "Voglio la barra in basso e tutto verde come prima.",
+]
+
+[expect]
+state = [
+  "theme classic",
+]
+trajectory = [
+  "not called look",
+]

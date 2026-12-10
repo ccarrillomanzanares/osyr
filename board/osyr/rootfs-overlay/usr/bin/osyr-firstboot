@@ -39,6 +39,30 @@ def say(text, delay=0.02):
     print()
 
 
+STEP = {"n": 0, "of": 0}   # which step of the first start is on screen (main)
+
+
+def framed():
+    """The step titles in the look of OSYR (bold, a dim rule, which step of how many), except in the classic look,
+    which keeps the typed capitals. Only the terminal's own attributes: the colours are the terminal's."""
+    try:
+        from osyr import theme
+        return theme.load()["theme"] != "classic"
+    except Exception:  # noqa: BLE001 (the first start never stops for its look)
+        return False
+
+
+def heading(text):
+    if not framed():
+        say(text)
+        return
+    width = min(72, max(30, os.get_terminal_size(sys.stdout.fileno()).columns - 2) if sys.stdout.isatty() else 72)
+    step = f"{STEP['n']} / {STEP['of']}" if STEP["n"] else ""
+    title = text[:1] + text[1:].lower()
+    print(f"\033[1m{title}\033[0m" + " " * max(2, width - len(title) - len(step)) + f"\033[2m{step}\033[0m")
+    print("\033[2m" + "─" * width + "\033[0m")
+
+
 def ask(prompt, default=""):
     try:
         ans = input(prompt).strip()
@@ -83,7 +107,7 @@ def write_root_file(path, content):
 
 
 def set_language():
-    say("LANGUAGE")
+    heading("LANGUAGE")
     cur = os.environ.get("LANG", "")
     i = pick("Language", [n for _, n in LANGUAGES], next((n for c, n in LANGUAGES if c == cur), ""))
     if i is not None and write_root_file("/etc/locale.conf", f"LANG={LANGUAGES[i][0]}\n"):
@@ -91,7 +115,7 @@ def set_language():
 
 
 def set_keyboard():
-    say("KEYBOARD")
+    heading("KEYBOARD")
     conf = os.path.expanduser("~/.config/sway/config.d/10-osyr-keyboard.conf")
     try:
         cur = open(conf).read().split("xkb_layout")[1].split()[0]
@@ -110,7 +134,7 @@ def set_keyboard():
 
 
 def set_timezone():
-    say("TIME ZONE")
+    heading("TIME ZONE")
     try:
         cur = os.path.relpath(os.path.realpath("/etc/localtime"), ZONEINFO)
     except ValueError:
@@ -188,7 +212,7 @@ def set_password():
 
 def password_step():
     global SUDO_PASSWORD
-    say("PASSWORD")
+    heading("PASSWORD")
     if not password_is_factory():
         if factorypw.root_safe() is True:
             print("This computer already has a password of your own (someone changed it before): nothing to do here.")
@@ -242,7 +266,7 @@ def password_step():
 
 def disclaimer():
     """Usage notice, once, before anything else (the chat repeats it at every start)."""
-    say("BEFORE YOU START")
+    heading("BEFORE YOU START")
     print("OSYR is still in development, so it can make mistakes, and so can its AI assistant:\n"
           "check what it says, and what it is going to do, before you confirm.\n"
           "Do not give it sensitive data (bank or health details, other people's personal data)\n"
@@ -267,7 +291,7 @@ def osyr(*args, secret=None, timeout=120):
 
 
 def network():
-    say("NETWORK")
+    heading("NETWORK")
     st = osyr("net", "status")
     if st.get("ok"):
         print("Already connected to the Internet.")
@@ -306,7 +330,7 @@ def network():
 def assistant():
     """Where the assistant's model should run: measures the local one and shows
     the choices (osyr ai advise). Nothing changes unless the person asks."""
-    say("ASSISTANT")
+    heading("ASSISTANT")
     print("Checking how fast the assistant runs on this computer (up to a few minutes on a slow one)...")
     res = {}
     for _ in range(36):  # the model may still be loading: up to 3 minutes
@@ -346,7 +370,9 @@ def main():
     except KeyboardInterrupt:
         print("\nSkipped.")
     failed = []  # (step name, error class): what the trace says went wrong, never the message
-    for step in (set_language, set_keyboard, set_timezone, set_password, network, assistant):
+    steps = (set_language, set_keyboard, set_timezone, set_password, network, assistant)
+    STEP["of"] = len(steps)
+    for STEP["n"], step in enumerate(steps, 1):
         done = True
         try:
             done = step()

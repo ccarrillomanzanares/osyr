@@ -427,7 +427,7 @@ res, out = drive(fb.set_password, *["good-pass-9", "good-pass-9"] * 3)
 check("wizard-failing-chpasswd", res is False and out.count("Could not change it") == 3 and "keeps failing" in out, out)
 
 # Ctrl+C anywhere in the step (the title, the sudo check, the change itself) does not leave it
-real = {n: getattr(fb, n) for n in ("say", "password_is_factory", "sudo")}
+real = {n: getattr(fb, n) for n in ("heading", "password_is_factory", "sudo")}  # (heading: the step's title)
 
 
 def once(fn):
@@ -442,7 +442,7 @@ def once(fn):
     return wrapper
 
 
-for name, only_for in (("say", None), ("password_is_factory", None), ("sudo", "chpasswd")):
+for name, only_for in (("heading", None), ("password_is_factory", None), ("sudo", "chpasswd")):
     state()
     fn = real[name]
     if only_for:  # only the call that changes the password is interrupted

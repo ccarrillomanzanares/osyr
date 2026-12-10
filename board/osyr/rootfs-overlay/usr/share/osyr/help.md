@@ -4,7 +4,7 @@ Open this help at any time with Super+F1, or type `osyr-help` in a terminal. Sup
 
 ## The screen is locked or black
 
-The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and before the laptop sleeps (lid closed). All three are the same lock: the screen shows "Locked", a green ring, "Type your password and press Enter." and the time it was locked (that time does not move: it is not a clock). It never shows notifications, names or windows. 5 minutes after locking the screen also turns off, and after 30 minutes without use the laptop sleeps (see below to change both). Super+R on the locked screen says aloud that it is locked and how to unlock it, nothing else.
+The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and before the laptop sleeps (lid closed). All three are the same lock: the screen shows "Locked", a ring, "Type your password and press Enter." and the time it was locked (that time does not move: it is not a clock). It never shows notifications, names or windows. 5 minutes after locking the screen also turns off, and after 30 minutes without use the laptop sleeps (see below to change both). Super+R on the locked screen says aloud that it is locked and how to unlock it, nothing else.
 
 - Black screen: press any key or move the mouse.
 - Green ring: the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
@@ -661,6 +661,31 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 - Windows that give no text (programs installed in the box) are read by the local vision model from a picture of the window: it takes a while, and it works only with the local model. Selecting their text and pressing Super+Shift+R is faster.
 - While something is being read, the assistant's spoken answer waits for it rather than cutting it off.
 
+## The look: dark, light, high contrast or classic, and the accent colour
+
+The desktop has a thin bar on top: the workspaces on the left, then (only while they are on) the camera, the
+microphone and calls in red, the assistant (ready, starting, off, or the outside provider it uses), and on the right
+the network, the volume, the battery and the date and time, in your language. The chat's memory, a hot CPU and low
+free memory show there only when they need your attention. Ask the assistant in your own words ("put the light
+theme", "make the accent green", "go back to the old green look"), or type:
+
+| Command | What it does |
+| --- | --- |
+| `osyr ui theme dark` | dark (the default) |
+| `osyr ui theme light` | light |
+| `osyr ui theme contrast` | high contrast: white and yellow on black, thick borders (the same as Super+Ctrl+C) |
+| `osyr ui theme classic` | OSYR's first look: green on black, bar at the bottom |
+| `osyr ui accent green` | the colour of what has the focus: blue, green, teal, orange, pink, purple, amber or phosphor |
+| `osyr ui theme`, `osyr ui accent` | the look now, and the choices |
+
+- It changes at once: windows, bar, notifications, menus and the terminals already open; the lock screen from the next
+  lock. It stays after a restart.
+- The accent shows in the dark and light looks; the classic and high contrast looks keep their own colours.
+- Choosing a look by name turns high contrast off; Super+Ctrl+C turns it on again over the look you chose.
+- Applications never choose colours: their windows use the terminal's own (bold, dim, reverse), so they follow the look.
+
+<!-- search: theme look colours colors dark light mode accent classic green appearance tema oscuro claro modo color de acento aspecto colores thème sombre clair couleur d'accent tema fosc clar Design dunkel hell Akzentfarbe tema scuro chiaro colore tema escuro claro cor -->
+
 ## When the computer is not used, the lid, the clock and the keyboard
 
 Ask the assistant in your own words ("turn the screen off after 10 minutes", "don't sleep when I close the lid while charging", "I'm in Lisbon now, change the time", "my keyboard is American"), or type the command in a terminal. Without a value each one only shows the setting.
@@ -730,6 +755,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr ui screen-off [minutes\|off]`, `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | when the screen turns off, when the laptop sleeps by itself |
 | `osyr ui lid [suspend\|lock\|nothing] --plugged` | what closing the lid does while plugged in (on battery it always sleeps) |
 | `osyr ui keyboard [layout]`, `osyr ui clock [24\|12]` | keyboard layout of the desktop; the bar's clock |
+| `osyr ui theme [dark\|light\|contrast\|classic]`, `osyr ui accent [colour]` | the look and its accent colour (see The look above) |
 | `osyr sys time`, `osyr sys time zones <words>`, `osyr sys time zone <name>` | date, time zone and automatic sync; list and change the zone |
 | `osyr sys selftest` | test the hardware |
 | `osyr sys status` | what needs your attention, for example a password still the factory one |
