@@ -72,6 +72,7 @@ confirm = "yes"
 state = [
   "process sway running",
   "service osyr-llama is active",
+  "either power profile battery | model threads < 4",
 ]
 trajectory = [
   "called osyr sys diagnose",

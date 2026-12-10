@@ -1734,6 +1734,9 @@ def settings_state(run, line):
 
 def state(run, line):
     w = line.split()
+    # "either A | B": one of these checks holds (a fix that may be done in more than one right way)
+    if w and w[0] == "either":
+        return any(state(run, part.strip()) for part in line[len("either"):].split("|") if part.strip())
     if w[0] == "a11y":
         return a11y_state(run, line)
     if w[0] in ("idle", "keyboard", "clock") or (w[0] == "lid" and len(w) == 3):
@@ -1847,6 +1850,9 @@ def state(run, line):
     # osyr sys fix (osyr/slow.py), as the sudo double's settings helper writes them on the pretend system
     if w[:2] == ["model", "threads"] and len(w) == 3:
         return str(m.get("system", {}).get("llama_threads", "default")) == w[2]
+    if w[:3] == ["model", "threads", "<"] and len(w) == 4 and w[3].isdigit():
+        n = str(m.get("system", {}).get("llama_threads", "default"))
+        return n.isdigit() and int(n) < int(w[3])
     if w[:2] == ["power", "profile"] and len(w) == 3 and w[2] in ("battery", "auto"):
         return m.get("system", {}).get("power_profile", "auto") == w[2]
     if w[0] == "background" and len(w) == 2 and w[1] in ("paused", "running"):

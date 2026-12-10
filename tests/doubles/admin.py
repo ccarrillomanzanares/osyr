@@ -201,8 +201,20 @@ def moment(i, total):
     return time.time() - 7 * (total - i)
 
 
+# The month as journalctl writes it in the locale it runs in (LC_ALL, LC_TIME, LANG): "déc." in French, "des." in
+# Catalan; English in C and en
+MONTHS = {"fr": "janv. févr. mars avril mai juin juil. août sept. oct. nov. déc.",
+          "ca": "gen. febr. març abr. maig juny jul. ag. set. oct. nov. des.",
+          "es": "ene feb mar abr may jun jul ago sep oct nov dic",
+          "de": "Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez"}
+
+
 def stamp(when):
-    return time.strftime("%b %d %H:%M:%S", time.localtime(when))
+    loc = (os.environ.get("LC_ALL") or os.environ.get("LC_TIME") or os.environ.get("LANG") or "C")[:2]
+    t = time.localtime(when)
+    if loc in MONTHS:
+        return f"{MONTHS[loc].split()[t.tm_mon - 1]} {t.tm_mday:02d} " + time.strftime("%H:%M:%S", t)
+    return time.strftime("%b %d %H:%M:%S", t)
 
 
 def lines_of(name, svc):
@@ -275,7 +287,8 @@ def systemctl(argv):
                 if failed and state != "failed" or (state == "inactive" and "--all" not in flags and not failed):
                     continue
                 n += 1
-                sub = {"active": "running", "failed": "failed"}.get(state, "dead")
+                # (a service that crashes and is started again by systemd: "activating auto-restart" between times)
+                sub = svc.get("sub") or {"active": "running", "failed": "failed"}.get(state, "dead")
                 print(f"{'●' if state == 'failed' else ' '} {name + '.service':<28} loaded {state:<8} {sub:<7} "
                       f"{svc.get('description', name)}")
             print(f"\n{n} loaded units listed.")
@@ -326,7 +339,7 @@ def systemctl(argv):
                     print("enabled" if svc.get("enabled", True) else "disabled")
                 rc = max(rc, 0 if svc.get("enabled", True) else 1)
             elif verb in ("show", "cat"):
-                print(f"Id={name}.service\nDescription={svc.get('description', name)}\nActiveState={state}\n"
+                print(("\n" if name != names[0] else "") + f"Id={name}.service\nDescription={svc.get('description', name)}\nActiveState={state}\n"
                       f"UnitFileState={'enabled' if svc.get('enabled', True) else 'disabled'}\n"
                       f"NRestarts={int(svc.get('restarts', 0))}")
             elif verb in STARTING + ("enable", "disable"):
@@ -394,6 +407,7 @@ def moment_of(text):
 
 def journalctl(argv):
     units, count, errors, reverse, i = [], None, False, False, 0
+    iso = False        # -o short-iso: "2026-12-10T08:20:36+0100 host ..." instead of "Dec 10 08:20:36 host ..."
     edges = {}         # --since and --until, in seconds
     while i < len(argv):
         a = argv[i]
@@ -433,6 +447,11 @@ def journalctl(argv):
             i += 1
         elif a.startswith("-p") and len(a) > 2:
             errors = a[2:] in ("err", "error", "3", "crit", "2")
+        elif a in ("-o", "--output") and i + 1 < len(argv):
+            iso = argv[i + 1] == "short-iso"
+            i += 1
+        elif a.startswith("--output="):
+            iso = a.split("=", 1)[1] == "short-iso"
         elif a in ("-r", "--reverse"):
             reverse = True
         elif a in ("-f", "--follow"):
@@ -474,6 +493,8 @@ def journalctl(argv):
     # The lines are a few minutes old at most (moment()): a stretch of time that is over has none
     out = [x for x in out if edges.get("since", x[2]) <= x[2] <= edges.get("until", x[2])]
     text = [t for _, t, _ in out]
+    if iso:
+        text = [time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(w)) + t[len(stamp(w)):] for (_, t, w) in out]
     if count is not None:
         text = text[-count:] if count else []
     if reverse:
@@ -585,12 +606,15 @@ def settings_root(argv):
             except OSError:
                 pass
             return out({"ok": True, "profile": argv[1]})
-        if len(argv) == 2 and argv[0] == "llama-threads" and (argv[1] == "default" or argv[1].isdigit() and 1 <= int(argv[1]) <= 256):
+        if len(argv) == 2 and argv[0] == "llama-threads" and (argv[1] == "default" or re.fullmatch(r"[0-9]{1,3}", argv[1])
+                                                              and 1 <= int(argv[1]) <= 256):
             sysm["llama_threads"] = argv[1]
             svc = sysm["services"].get("osyr-llama")
-            if svc and argv[1].isdigit():
+            # (a cap, as osyr-llama applies /etc/osyr/llama-threads.conf: it only ever lowers -t and -tb)
+            if svc and argv[1] != "default":
                 svc.setdefault("command_before", svc.get("command", ""))
-                svc["command"] = re.sub(r"(-t|-tb) \d+", lambda m: f"{m.group(1)} {argv[1]}", svc["command_before"])
+                svc["command"] = re.sub(r"(-tb|-t) (\d+)", lambda m: f"{m.group(1)} {min(int(m.group(2)), int(argv[1]))}",
+                                        svc["command_before"])
             elif svc and "command_before" in svc:
                 svc["command"] = svc.pop("command_before")
             return out({"ok": True, "threads": argv[1], "restart": "scheduled"})
@@ -599,7 +623,8 @@ def settings_root(argv):
             svc = sysm["services"].get("osyr-update-check")
             if svc and argv[1] == "pause":
                 svc["state"] = "inactive"
-            return out({"ok": True, "background": argv[1]})
+            return out({"ok": True, "background": argv[1]} | ({"until": time.strftime(
+                "%Y-%m-%dT%H:%M", time.localtime(time.time() + 86400))} if argv[1] == "pause" else {}))
     return out({"ok": False, "code": "USAGE", "error": "osyr-settings-root timezone AREA/CITY | lid PLUGGED"})
 
 
@@ -715,7 +740,8 @@ def table(sysm):
     for i, p in enumerate(sysm.get("processes", [])):
         rows.append({"pid": extra_pid(p, i), "ppid": int(p.get("ppid", 671 if p.get("user", "osyr") == "osyr" else 1)),
                      "user": p.get("user", "osyr"), "name": p["name"], "cmd": p.get("cmd", p["name"]),
-                     "cpu": float(p.get("cpu", 0.0)), "mem": float(p.get("mem", 0.2)), "kind": "extra", "index": i})
+                     "cpu": float(p.get("cpu", 0.0)), "mem": float(p.get("mem", 0.2)), "kind": "extra", "index": i,
+                     "started": int(p.get("started", 0))})
     for r in rows:
         if r["name"] == "sway":
             r["mem"] = 0.9
@@ -760,12 +786,16 @@ COLUMNS = {
     "tty": ("TT", lambda r, s: "pts/0" if r["pid"] >= SHELL_PID and r["kind"] != "service" and r["user"] == "osyr" else "?", "<", 8),
     "time": ("TIME", lambda r, s: clock(cpu_time(r, s), True), ">", 8),
     "etime": ("ELAPSED", lambda r, s: clock(minutes_up(s) * 60 - r["pid"] % 50, True), ">", 11),
+    # (when it started, to the second: fixed per process, so a process keeps its identity while the test runs; a
+    # process started again, with "started" in the scenario, is another)
+    "lstart": ("STARTED", lambda r, s: time.strftime("%a %b %d %H:%M:%S %Y", time.gmtime(1796000000 + r["pid"] * 7
+                                                                                       + int(r.get("started", 0)))), "<", 24),
     "start": ("START", lambda r, s: time.strftime("%H:%M", time.localtime(time.time() - minutes_up(s) * 60 + r["pid"] // 20)), "<", 5),
     "ni": ("NI", lambda r, s: "0", ">", 3), "pri": ("PRI", lambda r, s: "20", ">", 3),
 }
 ALIASES = {"args": "cmd", "command": "cmd", "pcpu": "%cpu", "c": "%cpu", "pmem": "%mem", "ucmd": "comm", "ucomm": "comm",
            "euser": "user", "uname": "user", "ruser": "user", "s": "stat", "state": "stat", "tname": "tty", "tt": "tty",
-           "cputime": "time", "stime": "start", "lstart": "start", "start_time": "start", "bsdstart": "start",
+           "cputime": "time", "stime": "start", "start_time": "start", "bsdstart": "start",
            "rssize": "rss", "rsz": "rss", "vsize": "vsz", "nice": "ni", "priority": "pri", "tgid": "pid", "exe": "cmd"}
 
 

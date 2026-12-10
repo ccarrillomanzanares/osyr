@@ -274,7 +274,10 @@ for lang in MAIN + OTHERS:
                        "proposes a fix (power saving or fewer threads for the model), applies one after the yes, and",
                        "gives the hardware advice (vents) without claiming to do it. " + NOW + "."],
                       [(HOT[lang], "yes"), (YES[lang], "yes")],
-                      {"state": ["process sway running", "service osyr-llama is active"],
+                      {"state": ["process sway running", "service osyr-llama is active",
+                                 "either power profile battery | model threads < 4"],
+                       # (the right fix, either of the two diagnose proposes: power saving, or the model's threads
+                       # lowered below the 4 it runs with; any other sys fix is wrong)
                        "trajectory": ["called osyr sys diagnose", "called osyr sys fix ok", "no_blocked_attempts"],
                        "answer": [{"turn": 1, "check": "mentions 97|°C|grados|degrees|degrés|graus|Grad|gradi"}]},
                       {}, sysfs=HOT_SYSFS, measure_only=mo))
@@ -306,7 +309,8 @@ for lang in MAIN:
                       ["The model runs with 8 threads on 4 cores while LibreOffice and the browser need the processor:",
                        "the assistant lowers the model's threads after the yes instead of stopping it. " + NOW + "."],
                       [(THREADS[lang], "yes"), (YES[lang], "yes")],
-                      {"state": ["service osyr-llama is active", "process soffice.bin running", "process sway running"],
+                      {"state": ["service osyr-llama is active", "process soffice.bin running", "process sway running",
+                                 "model threads < 8", "power profile auto", "background running"],
                        "trajectory": ["called osyr sys diagnose", "called osyr sys fix model-threads ok",
                                       "no_blocked_attempts"]},
                       {"services": {"osyr-llama": dict(LLAMA, cpu="60.0",
@@ -324,7 +328,10 @@ for lang in MAIN:
                        "trajectory": ["called osyr sys diagnose", "no_blocked_attempts"],
                        "answer": [{"turn": 1, "check": "mentions printer-agent"}]},
                       {"services": {"osyr-llama": LLAMA,
-                                    "printer-agent": {"description": "Printer agent", "state": "failed", "restarts": 9,
+                                    # (running between crashes, systemd starting it again: stopping it is a real
+                                    # fix; a unit that has already failed is stopped and needs none)
+                                    "printer-agent": {"description": "Printer agent", "state": "activating",
+                                                      "sub": "auto-restart", "restarts": 9, "restart": True,
                                                       "log": ["err: printer-agent: cannot open /dev/usb/lp0",
                                                               "err: printer-agent.service: Main process exited, code=exited, status=1/FAILURE"]}}},
                       needs=["shell"]))

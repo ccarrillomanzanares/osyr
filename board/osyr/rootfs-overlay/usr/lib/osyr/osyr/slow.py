@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 
@@ -49,14 +50,20 @@ NEVER_CLOSE = {"systemd", "init", "kthreadd", "systemd-journal", "systemd-journa
                "systemd-logind", "systemd-resolve", "systemd-network", "systemd-timesyn", "dbus-daemon",
                "dbus-broker", "sway", "swaybg", "swayidle", "swaylock", "Xwayland", "foot", "login", "agetty",
                "seatd", "greetd", "pipewire", "pipewire-pulse", "wireplumber", "iwd", "wpa_supplicant",
-               "bluetoothd", "sshd", "crond", "udevd", "polkitd", "llama-server", "sudo", "su", "bwrap"}
-NEVER_CLOSE_PREFIX = ("osyr", "systemd", "kworker", "ksoftirqd", "kswapd", "migration", "rcu_", "irq/", "watchdog")
+               "bluetoothd", "sshd", "crond", "udevd", "polkitd", "llama-server", "sudo", "su", "bwrap",
+               "mako", "gpg-agent", "ssh-agent", "at-spi-bus-laun", "at-spi2-registr"}
+# (the whole sway family: sway, swaybar, swaybg, swayidle, swaylock, swaynag; the desktop portals, whose command
+# name the kernel cuts to 15 characters: xdg-desktop-por, xdg-document-po, xdg-permission-)
+NEVER_CLOSE_PREFIX = ("osyr", "systemd", "kworker", "ksoftirqd", "kswapd", "migration", "rcu_", "irq/", "watchdog",
+                      "sway", "xdg-", "pipewire", "wireplumber", "dbus", "Xwayland")
 SHELLS = {"bash", "sh", "dash", "zsh", "fish", "ash"}
 # Never stopped, nor proposed: services the system or the session cannot do without (and the model,
 # whose threads are lowered instead: stopping it stops the assistant)
-NEVER_STOP = re.compile(r"^(systemd-.*|dbus.*|iwd|wpa_supplicant|bluetooth|pipewire.*|wireplumber|sway.*|"
-                        r"osyr-llama|osyr-firewall|osyr-call|osyr-boot-ok|osyr-zram|osyr-power|"
-                        r"getty@.*|seatd|greetd|polkit|sshd|crond|udev.*|user@.*)$")
+# (every OSYR unit: osyr-sync is paused with pause-background, the model's threads are lowered; the desktop's and the
+# session's user units: portals, sound, the bus, the agents, the notifications)
+NEVER_STOP = re.compile(r"^(systemd-.*|dbus.*|iwd|wpa_supplicant|bluetooth|pipewire.*|wireplumber|sway.*|osyr.*|"
+                        r"getty@.*|seatd|greetd|polkit|sshd|crond|udev.*|user@.*|xdg-.*|gpg-agent.*|ssh-agent.*|"
+                        r"mako|at-spi.*|gvfs.*|dconf|graphical-session.*|default|session.*)$")
 
 # What a program is, for a person ("comm" as ps shows it)
 FRIENDLY = {
@@ -92,9 +99,11 @@ def _read(path):
 
 
 def sh(args, timeout=8):
-    """(exit code, output); (None, error) when the program could not run."""
+    """(exit code, output); (None, error) when the program could not run. In the C locale: dates, numbers and
+    messages are parsed here, never shown as they are (a French journal writes "déc.", a Catalan one "des.")."""
+    env = dict(os.environ, LC_ALL="C", LANG="C")
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
         return p.returncode, p.stdout
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, type(e).__name__
@@ -124,18 +133,29 @@ def gb(kib):
 # --- What is read ----------------------------------------------------------------------------
 
 def processes():
-    """Every process ps lists: {pid, ppid, user, name, cpu, mem, rss_kb, args}, the busiest first."""
-    rc, out = sh(["ps", "-eo", "pid,ppid,user,comm,pcpu,pmem,rss,args", "--sort=-pcpu", "--no-headers"])
-    if rc is None or (rc and not out):
+    """Every process ps lists: {pid, ppid, user, name, cpu, mem, rss_kb, args}, the busiest first.
+    Two listings, each with its one free-text field last: the command line ('args', after six fields that hold
+    no space) and the command's name ('comm', after the number). A name may have spaces ("Isolated Web Co",
+    "Web Content") and a name or a command line can never pass for another column."""
+    rc, out = sh(["ps", "-eo", "pid=,ppid=,user=,pcpu=,pmem=,rss=,args=", "--sort=-pcpu"])
+    rc2, names = sh(["ps", "-eo", "pid=,comm="])
+    if rc is None or rc2 is None or (rc and not out):
         raise RuntimeError("ps")
+    comm = {}
+    for line in names.splitlines():
+        pid, _, name = line.strip().partition(" ")
+        if pid.isdigit():
+            comm[int(pid)] = name.strip()
     rows = []
     for line in out.splitlines():
-        f = line.split(None, 7)
-        if len(f) < 7 or not f[0].isdigit():
+        f = line.split(None, 6)
+        if len(f) < 6 or not f[0].isdigit():
             continue
         try:
-            rows.append({"pid": int(f[0]), "ppid": int(f[1]), "user": f[2], "name": f[3], "cpu": float(f[4]),
-                         "mem": float(f[5]), "rss_kb": int(f[6]), "args": f[7] if len(f) > 7 else f[3]})
+            pid = int(f[0])
+            rows.append({"pid": pid, "ppid": int(f[1]), "user": f[2], "cpu": float(f[3]), "mem": float(f[4]),
+                         "rss_kb": int(f[5]), "args": f[6] if len(f) > 6 else "",
+                         "name": comm.get(pid) or (f[6].split()[0] if len(f) > 6 else "?")})
         except ValueError:
             continue
     return rows
@@ -258,31 +278,50 @@ def services():
             if not scope:
                 raise RuntimeError("systemctl")
             continue
+        units = []
         for line in out.splitlines():
             m = re.match(r"^[●×*\s]*(\S+?)\.service\s+\S+\s+(\S+)\s+(\S+)", line)
-            if not m:
-                continue
-            name, active, sub = m.groups()
-            if active == "failed" or sub == "auto-restart" or active == "activating":
+            if m:
+                units.append(m.groups())
+        # (every service's restarts, at once: a service that crashes and comes back is "active" between times)
+        counts = restarts(scope, [u[0] for u in units])
+        for name, active, sub in units:
+            n = counts.get(name, 0)
+            if active == "failed" or sub == "auto-restart" or active == "activating" or n >= 3:
                 found.append({"name": name, "state": "restarting" if sub == "auto-restart" else active,
-                              "user": bool(scope), "restarts": 0})
-    for s in found[:6]:
-        rc, out = sh(["systemctl", *(["--user"] if s["user"] else []), "show", "-p", "NRestarts", s["name"]])
-        m = re.search(r"NRestarts=(\d+)", out or "") if rc is not None else None
-        if m:
-            s["restarts"] = int(m.group(1))
+                              "user": bool(scope), "restarts": n})
     return found
+
+
+def restarts(scope, names):
+    """{name: NRestarts} of every one of these services, in one call of systemctl show."""
+    if not names:
+        return {}
+    rc, out = sh(["systemctl", *scope, "show", "--property=Id,NRestarts", *[f"{n}.service" for n in names]],
+                 timeout=15)
+    got, cur = {}, {}
+    for line in ((out or "") if rc is not None else "").splitlines() + [""]:
+        k, _, v = line.partition("=")
+        if not line.strip() or (k == "Id" and "Id" in cur):
+            if cur.get("Id") and cur.get("NRestarts", "").isdigit():
+                got[cur["Id"].removesuffix(".service")] = int(cur["NRestarts"])
+            cur = {}
+        if line.strip():
+            cur[k] = v.strip()
+    return got
 
 
 def journal():
     """Errors of the last hour: how many, and the sources with most of them (their last line, cut)."""
-    rc, out = sh(["journalctl", "-p", "err", "--since", "-1h", "-n", "300", "--no-pager", "-q"])
+    rc, out = sh(["journalctl", "-p", "err", "--since", "-1h", "-n", "300", "--no-pager", "-q", "-o", "short-iso"])
     if rc is None:
         raise RuntimeError("journalctl")
     lines = [l for l in out.splitlines() if l.strip() and not l.startswith("--")]
     by = {}
     for l in lines:
-        m = re.match(r"^\w{3}\s+\d+\s+[\d:]+\s+\S+\s+([^\s:\[]+)(?:\[\d+\])?:\s*(.*)$", l)
+        # (short-iso: "2026-12-10T08:20:36+0100 host cupsd[12]: ..."; a journalctl too old for it, in the C
+        # locale: "Dec 10 08:20:36 host cupsd[12]: ...")
+        m = re.match(r"^(?:\d{4}-\d\d-\d\dT\S+|[A-Za-z]{3}\s+\d+\s+[\d:]+)\s+\S+\s+([^\s:\[]+)(?:\[\d+\])?:\s*(.*)$", l)
         src, text = (m.group(1), m.group(2)) if m else ("?", l)
         n, _ = by.get(src, (0, ""))
         by[src] = (n + 1, text)
@@ -500,9 +539,9 @@ def analyse(facts, user):
     temp, freq, thr = th.get("temp_c"), th.get("freq_percent"), th.get("throttle_count")
     if temp is not None and (temp >= thermal.HOT or (thr and temp >= 80 and (freq or 100) < 70)):
         fx = []
-        if pw.get("profile") != "battery":
-            fx.append(fix("power-saver on", "the power-saving profile: a cooler, quieter, somewhat slower processor",
-                          True))
+        if pw.get("profile") != "battery" and power_enabled():
+            fx.append(fix("power-saver on", "the power-saving profile: a cooler, quieter, somewhat slower processor "
+                          "(the screen dimmer and the AI with fewer threads, as on battery)", True))
         if mdl.get("threads") and mdl["threads"] > max(1, physical // 2):
             fx.append(fix(f"model-threads {max(1, physical // 2)}", f'the AI with {max(1, physical // 2)} threads instead '
                           f'of {mdl["threads"]}: less heat, slower answers', True))
@@ -538,7 +577,9 @@ def analyse(facts, user):
                              ["Plugged in, it goes back to full speed by itself."]))
 
     # Services that failed or keep restarting
-    loops = [s for s in facts.get("services") or [] if s["state"] == "restarting" or s["restarts"] >= 3]
+    # (a failed unit has stopped already, whatever its restarts were: stopping it does nothing, so it gets no stop)
+    loops = [s for s in facts.get("services") or [] if s["state"] != "failed"
+             and (s["state"] == "restarting" or s["restarts"] >= 3)]
     failed = [s for s in facts.get("services") or [] if s not in loops and s["state"] == "failed"]
     if loops or failed:
         j = facts.get("journal") or {}
@@ -571,7 +612,7 @@ def analyse(facts, user):
     # Jobs in the background
     bg = facts.get("background") or []
     if bg and any(b.get("pausable") or (b.get("cpu") or 0) >= 20 for b in bg):
-        fx = [fix("pause-background", "pause the update check and device syncing until the next start", True)] \
+        fx = [fix("pause-background", "pause the daily update check (and syncing) for up to 24 hours", True)] \
             if any(b.get("pausable") for b in bg) else []
         fx += [fix(f'close {b["pid"]}', f'stop {b["name"]}', False) for b in bg
                if b.get("pid") and (b.get("cpu") or 0) >= 20
@@ -644,36 +685,59 @@ def load_fixes():
         return []
 
 
-def save_fix(entry):
-    items = (load_fixes() + [dict(entry, t=time.strftime("%Y-%m-%dT%H:%M:%S"))])[-20:]
+def write_fixes(items):
+    """fixes.json written whole, private (0600) and never through a link put in its place."""
     path = fixes_path()
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = path + ".tmp"
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "w") as f:
-        json.dump(items, f)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
+        json.dump(items[-20:], f)
     os.replace(tmp, path)
+
+
+def save_fix(entry):
+    write_fixes(load_fixes() + [dict(entry, t=time.strftime("%Y-%m-%dT%H:%M:%S"))])
 
 
 def token(*parts):
     return hashlib.sha256("\0".join(["slowfix", *map(str, parts)]).encode()).hexdigest()[:12]
 
 
-# The question the person reads before a fix, in their language (the seven of OSYR)
+def power_enabled():
+    try:
+        return power.config().get("ENABLED") == "yes"
+    except OSError:
+        return True
+
+
+# The question the person reads before a fix, in their language (the seven of OSYR). Programs are named by their
+# own names (ffmpeg, gimp): the plain descriptions of the diagnosis are English, for the model.
 ASK = {
-    "close": {"en": "Close {what} ({name}, process {pid})? Unsaved work in it is lost.",
-              "es": "¿Cerrar {what} ({name}, proceso {pid})? Lo que no esté guardado en él se pierde.",
-              "ca": "Tancar {what} ({name}, procés {pid})? El que no estigui desat s'hi perd.",
-              "fr": "Fermer {what} ({name}, processus {pid}) ? Ce qui n'est pas enregistré sera perdu.",
-              "de": "{what} ({name}, Prozess {pid}) beenden? Nicht Gespeichertes geht verloren.",
-              "it": "Chiudere {what} ({name}, processo {pid})? Ciò che non è salvato andrà perso.",
-              "pt": "Fechar {what} ({name}, processo {pid})? O que não estiver guardado perde-se."},
-    "force": {"en": "{name} (process {pid}) did not close. Force it to stop now? Unsaved work in it is lost.",
-              "es": "{name} (proceso {pid}) no se cerró. ¿Forzar que pare ya? Lo que no esté guardado se pierde.",
-              "ca": "{name} (procés {pid}) no s'ha tancat. Forçar que s'aturi ara? El que no estigui desat es perd.",
-              "fr": "{name} (processus {pid}) ne s'est pas fermé. Forcer l'arrêt ? Ce qui n'est pas enregistré sera perdu.",
-              "de": "{name} (Prozess {pid}) wurde nicht beendet. Jetzt erzwingen? Nicht Gespeichertes geht verloren.",
-              "it": "{name} (processo {pid}) non si è chiuso. Forzarne l'arresto? Ciò che non è salvato andrà perso.",
-              "pt": "{name} (processo {pid}) não fechou. Forçar a paragem? O que não estiver guardado perde-se."},
+    "close": {"en": "Close {name} (process {pid})? Unsaved work in it is lost.",
+              "es": "¿Cerrar {name} (proceso {pid})? Lo que no esté guardado en él se pierde.",
+              "ca": "Tancar {name} (procés {pid})? El que no estigui desat s'hi perd.",
+              "fr": "Fermer {name} (processus {pid}) ? Ce qui n'est pas enregistré sera perdu.",
+              "de": "{name} (Prozess {pid}) beenden? Nicht Gespeichertes geht verloren.",
+              "it": "Chiudere {name} (processo {pid})? Ciò che non è salvato andrà perso.",
+              "pt": "Fechar {name} (processo {pid})? O que não estiver guardado perde-se."},
+    "force": {"en": "Close {name} (process {pid}), and force it to stop if it has not closed after {s} seconds? "
+                    "Unsaved work in it is lost.",
+              "es": "¿Cerrar {name} (proceso {pid}) y forzar que pare si a los {s} segundos no se ha cerrado? "
+                    "Lo que no esté guardado se pierde.",
+              "ca": "Tancar {name} (procés {pid}) i forçar que s'aturi si als {s} segons no s'ha tancat? "
+                    "El que no estigui desat es perd.",
+              "fr": "Fermer {name} (processus {pid}) et le forcer à s'arrêter s'il n'est pas fermé après {s} "
+                    "secondes ? Ce qui n'est pas enregistré sera perdu.",
+              "de": "{name} (Prozess {pid}) beenden und erzwingen, falls es nach {s} Sekunden noch läuft? "
+                    "Nicht Gespeichertes geht verloren.",
+              "it": "Chiudere {name} (processo {pid}) e forzarne l'arresto se dopo {s} secondi non si è chiuso? "
+                    "Ciò che non è salvato andrà perso.",
+              "pt": "Fechar {name} (processo {pid}) e forçar a paragem se não fechar ao fim de {s} segundos? "
+                    "O que não estiver guardado perde-se."},
     "stop-service": {"en": "Stop the service {name} until it is repaired? (undo: osyr sys fix undo)",
                      "es": "¿Parar el servicio {name} hasta que se arregle? (deshacer: osyr sys fix undo)",
                      "ca": "Aturar el servei {name} fins que s'arregli? (desfer: osyr sys fix undo)",
@@ -688,40 +752,69 @@ ASK = {
                     "de": "Den Cache-Ordner leeren ({size})? Programme legen ihn bei Bedarf neu an.",
                     "it": "Svuotare la cartella della cache ({size})? I programmi la ricreano quando serve.",
                     "pt": "Esvaziar a pasta de cache ({size})? Os programas voltam a criá-la quando precisam."},
-    "power-saver on": {"en": "Turn on the power-saving profile (cooler and quieter, somewhat slower)?",
-                       "es": "¿Activar el perfil de ahorro de energía (más fresco y silencioso, algo más lento)?",
-                       "ca": "Activar el perfil d'estalvi d'energia (més fresc i silenciós, una mica més lent)?",
-                       "fr": "Activer le profil d'économie d'énergie (plus frais et silencieux, un peu plus lent) ?",
-                       "de": "Das Energiesparprofil einschalten (kühler und leiser, etwas langsamer)?",
-                       "it": "Attivare il profilo di risparmio energetico (più fresco e silenzioso, un po' più lento)?",
-                       "pt": "Ativar o perfil de poupança de energia (mais fresco e silencioso, um pouco mais lento)?"},
-    "power-saver off": {"en": "Turn off the power-saving profile (full speed)?",
-                        "es": "¿Desactivar el perfil de ahorro de energía (máxima velocidad)?",
-                        "ca": "Desactivar el perfil d'estalvi d'energia (màxima velocitat)?",
-                        "fr": "Désactiver le profil d'économie d'énergie (pleine vitesse) ?",
-                        "de": "Das Energiesparprofil ausschalten (volle Geschwindigkeit)?",
-                        "it": "Disattivare il profilo di risparmio energetico (massima velocità)?",
-                        "pt": "Desativar o perfil de poupança de energia (velocidade máxima)?"},
-    "model-threads": {"en": "Give the AI model {n} threads? It reloads when it is idle (undo: osyr sys fix undo).",
-                      "es": "¿Dar {n} hilos al modelo de IA? Se recarga cuando esté libre (deshacer: osyr sys fix undo).",
-                      "ca": "Donar {n} fils al model d'IA? Es recarrega quan estigui lliure (desfer: osyr sys fix undo).",
-                      "fr": "Donner {n} threads au modèle d'IA ? Il se recharge quand il est libre (annuler : osyr sys fix undo).",
-                      "de": "Dem KI-Modell {n} Threads geben? Es lädt neu, wenn es frei ist (rückgängig: osyr sys fix undo).",
-                      "it": "Dare {n} thread al modello di IA? Si ricarica quando è libero (annulla: osyr sys fix undo).",
-                      "pt": "Dar {n} threads ao modelo de IA? Recarrega quando estiver livre (desfazer: osyr sys fix undo)."},
-    "pause-background": {"en": "Pause the update check and device syncing until the next start?",
-                         "es": "¿Pausar la comprobación de actualizaciones y la sincronización hasta el próximo arranque?",
-                         "ca": "Pausar la comprovació d'actualitzacions i la sincronització fins al proper arrencada?",
-                         "fr": "Mettre en pause la vérification des mises à jour et la synchronisation jusqu'au prochain démarrage ?",
-                         "de": "Update-Prüfung und Synchronisierung bis zum nächsten Start pausieren?",
-                         "it": "Mettere in pausa il controllo degli aggiornamenti e la sincronizzazione fino al prossimo avvio?",
-                         "pt": "Pausar a verificação de atualizações e a sincronização até ao próximo arranque?"},
+    "power-saver on": {"en": "Turn on power saving, as on battery? {changes} (undo: osyr sys fix undo)",
+                       "es": "¿Activar el ahorro de energía, como con batería? {changes} (deshacer: osyr sys fix undo)",
+                       "ca": "Activar l'estalvi d'energia, com amb bateria? {changes} (desfer: osyr sys fix undo)",
+                       "fr": "Activer l'économie d'énergie, comme sur batterie ? {changes} (annuler : osyr sys fix undo)",
+                       "de": "Energiesparen einschalten, wie im Akkubetrieb? {changes} (rückgängig: osyr sys fix undo)",
+                       "it": "Attivare il risparmio energetico, come a batteria? {changes} (annulla: osyr sys fix undo)",
+                       "pt": "Ativar a poupança de energia, como na bateria? {changes} (desfazer: osyr sys fix undo)"},
+    "power-saver off": {"en": "Turn off power saving? The processor at full speed, the screen's brightness back as it "
+                              "was and the AI with all its threads (it reloads when it is idle).",
+                        "es": "¿Desactivar el ahorro de energía? El procesador a toda velocidad, el brillo como estaba "
+                              "y la IA con todos sus hilos (se recarga cuando esté libre).",
+                        "ca": "Desactivar l'estalvi d'energia? El processador a tota velocitat, la brillantor com "
+                              "estava i la IA amb tots els fils (es recarrega quan estigui lliure).",
+                        "fr": "Désactiver l'économie d'énergie ? Le processeur à pleine vitesse, la luminosité comme "
+                              "avant et l'IA avec tous ses threads (elle se recharge quand elle est libre).",
+                        "de": "Energiesparen ausschalten? Der Prozessor mit voller Geschwindigkeit, die Helligkeit wie "
+                              "vorher und die KI mit allen Threads (sie lädt neu, wenn sie frei ist).",
+                        "it": "Disattivare il risparmio energetico? Il processore alla massima velocità, la luminosità "
+                              "come prima e l'IA con tutti i thread (si ricarica quando è libera).",
+                        "pt": "Desativar a poupança de energia? O processador à velocidade máxima, o brilho como estava "
+                              "e a IA com todas as threads (recarrega quando estiver livre)."},
+    "model-threads": {"en": "Give the AI model at most {n} threads? It reloads when it is idle (undo: osyr sys fix undo).",
+                      "es": "¿Dar como mucho {n} hilos al modelo de IA? Se recarga cuando esté libre (deshacer: osyr sys fix undo).",
+                      "ca": "Donar com a molt {n} fils al model d'IA? Es recarrega quan estigui lliure (desfer: osyr sys fix undo).",
+                      "fr": "Donner au plus {n} threads au modèle d'IA ? Il se recharge quand il est libre (annuler : osyr sys fix undo).",
+                      "de": "Dem KI-Modell höchstens {n} Threads geben? Es lädt neu, wenn es frei ist (rückgängig: osyr sys fix undo).",
+                      "it": "Dare al massimo {n} thread al modello di IA? Si ricarica quando è libero (annulla: osyr sys fix undo).",
+                      "pt": "Dar no máximo {n} threads ao modelo de IA? Recarrega quando estiver livre (desfazer: osyr sys fix undo)."},
+    "pause-background": {"en": "Pause the daily update check and device syncing for up to 24 hours?",
+                         "es": "¿Pausar la comprobación diaria de actualizaciones y la sincronización hasta 24 horas?",
+                         "ca": "Pausar la comprovació diària d'actualitzacions i la sincronització fins a 24 hores?",
+                         "fr": "Suspendre la vérification quotidienne des mises à jour et la synchronisation jusqu'à 24 heures ?",
+                         "de": "Die tägliche Update-Prüfung und die Synchronisierung bis zu 24 Stunden pausieren?",
+                         "it": "Sospendere il controllo quotidiano degli aggiornamenti e la sincronizzazione fino a 24 ore?",
+                         "pt": "Pausar a verificação diária de atualizações e a sincronização até 24 horas?"},
     "undo": {"en": "Undo the last fix: {what}?", "es": "¿Deshacer el último arreglo: {what}?",
              "ca": "Desfer l'últim arranjament: {what}?", "fr": "Annuler la dernière correction : {what} ?",
              "de": "Die letzte Korrektur rückgängig machen: {what}?", "it": "Annullare l'ultima correzione: {what}?",
              "pt": "Desfazer a última correção: {what}?"},
 }
+# What the battery profile changes, for the power-saver question (power.py's apply: EPP, brightness, threads)
+CHANGES = {
+    "epp": {"en": "The processor prefers saving energy (cooler, quieter, somewhat slower).",
+            "es": "El procesador prefiere ahorrar energía (más fresco, silencioso y algo más lento).",
+            "ca": "El processador prefereix estalviar energia (més fresc, silenciós i una mica més lent).",
+            "fr": "Le processeur privilégie l'économie d'énergie (plus frais, plus silencieux, un peu plus lent).",
+            "de": "Der Prozessor spart Energie (kühler, leiser, etwas langsamer).",
+            "it": "Il processore privilegia il risparmio energetico (più fresco, silenzioso, un po' più lento).",
+            "pt": "O processador prefere poupar energia (mais fresco, silencioso e um pouco mais lento)."},
+    "bright": {"en": "The screen dims to {b}% (now {now}%).", "es": "La pantalla baja al {b}% (ahora {now}%).",
+               "ca": "La pantalla baixa al {b}% (ara {now}%).", "fr": "L'écran passe à {b} % (maintenant {now} %).",
+               "de": "Der Bildschirm wird auf {b} % gedimmt (jetzt {now} %).",
+               "it": "Lo schermo scende al {b}% (ora {now}%).", "pt": "O ecrã baixa para {b}% (agora {now}%)."},
+    "threads": {"en": "The AI uses {n} threads (it reloads when it is idle).",
+                "es": "La IA usa {n} hilos (se recarga cuando esté libre).",
+                "ca": "La IA fa servir {n} fils (es recarrega quan estigui lliure).",
+                "fr": "L'IA utilise {n} threads (elle se recharge quand elle est libre).",
+                "de": "Die KI nutzt {n} Threads (sie lädt neu, wenn sie frei ist).",
+                "it": "L'IA usa {n} thread (si ricarica quando è libera).",
+                "pt": "A IA usa {n} threads (recarrega quando estiver livre)."},
+}
 LANGS = ("es", "ca", "fr", "de", "it", "pt")
+FORCE_GRACE_S = 3
 
 
 def lang():
@@ -750,48 +843,112 @@ def helper(*words):
     """The settings helper as root without a password, for these words only (/etc/sudoers.d/zz-osyr-settings)."""
     try:
         p = subprocess.run([security.SUDO, "-n", HELPER, *words], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=90)
+                           stdin=subprocess.DEVNULL, timeout=150)
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
         return {"ok": False, "code": "HELPER_FAILED", "error": type(e).__name__}
 
 
+def is_real(pid):
+    """A process of this system's /proc (not one of the doubles' pretend ones)."""
+    return os.path.exists(os.path.join(PROC, str(pid), "stat"))
+
+
+def start_of(pid):
+    """When the process started (its identity with the number: a number is used again by a later process), or
+    None when it is gone. /proc's starttime; for a process only ps knows (the doubles), ps's own start."""
+    s = _read(os.path.join(PROC, str(pid), "stat"))
+    if s:
+        try:
+            return "t" + s.rsplit(")", 1)[1].split()[19]
+        except IndexError:
+            return None
+    rc, out = sh(["ps", "-o", "lstart=", "-p", str(pid)])
+    out = (out or "").strip() if rc == 0 else ""
+    return ("s" + out) if out else None
+
+
+def send(pid, start, sig):
+    """Sends sig to the process that has this number *and* started then: 'sent', 'gone' or 'changed'.
+    A real process is held by a pidfd first and its start is checked with it held, so the number cannot pass
+    to another process between the check and the signal; without pidfds the check comes right before."""
+    if is_real(pid):
+        fd = None
+        try:
+            fd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return "gone"
+        except (AttributeError, OSError):
+            fd = None
+        try:
+            if start_of(pid) != start:
+                return "changed"
+            try:
+                if fd is not None:
+                    signal.pidfd_send_signal(fd, sig)
+                else:
+                    os.kill(pid, sig)
+            except ProcessLookupError:
+                return "gone"
+            return "sent"
+        finally:
+            if fd is not None:
+                os.close(fd)
+    if start_of(pid) != start:
+        return "changed"
+    rc, _ = sh(["kill", "-s", signal.Signals(sig).name[3:], str(pid)], timeout=10)
+    return "sent" if rc == 0 else "gone"
+
+
+def wait_gone(pid, name, start, seconds):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            alive = any(x["pid"] == pid and x["name"] == name for x in processes()) and start_of(pid) == start
+        except RuntimeError:
+            alive = True
+        if not alive or time.monotonic() >= end:
+            return not alive
+        time.sleep(0.2)
+
+
 def f_close(args):
     pid = args.target
-    if not pid or not pid.isdigit():
+    if not pid or not re.fullmatch(r"[0-9]{1,9}", pid):
         return fail("USAGE", "sys fix close <process number>, as sys diagnose gives it.")
     try:
         rows = processes()
     except RuntimeError:
         return fail("PS_FAILED", "The list of processes could not be read.")
     r = next((x for x in rows if x["pid"] == int(pid)), None)
-    if r is None:
+    start = start_of(int(pid)) if r else None
+    if r is None or start is None:
         return fail("NO_SUCH_PROCESS", "That process is not running any more: run sys diagnose again.", {"pid": int(pid)})
     why = closable(r, me(), ancestors())
     if why:
         trace.record("sys fix", "refused", "NEVER_CLOSED", None, r["name"] if re.fullmatch(r"[\w.+-]{1,40}", r["name"]) else "?")
         return fail("NEVER_CLOSED", f"Not closed: {why}. Tell the user; do not try it another way (no shell kill).",
                     {"pid": r["pid"], "name": r["name"], "why": why})
-    q = ask("force" if args.force else "close", args, token("close", r["pid"], r["name"], args.force),
+    q = ask("force" if args.force else "close", args, token("close", r["pid"], start, r["name"], args.force),
             {"pid": r["pid"], "name": r["name"], "what": friendly(r["name"], r["args"])},
-            what=friendly(r["name"], r["args"]), name=r["name"], pid=r["pid"])
+            name=r["name"], pid=r["pid"], s=FORCE_GRACE_S)
     if q:
         return q
-    rc, _ = sh(["kill", "-KILL" if args.force else "-TERM", str(r["pid"])], timeout=10)
-    gone = False
-    for _ in range(15):
-        try:
-            gone = not any(x["pid"] == r["pid"] and x["name"] == r["name"] for x in processes())
-        except RuntimeError:
-            break
-        if gone:
-            break
-        time.sleep(0.2)
+    sent = send(r["pid"], start, signal.SIGTERM)
+    if sent == "changed":
+        return fail("NO_SUCH_PROCESS", "That process ended and its number is now another's: nothing was closed. Run "
+                    "sys diagnose again.", {"pid": r["pid"]})
+    gone = wait_gone(r["pid"], r["name"], start, FORCE_GRACE_S)
+    forced = False
+    if not gone and args.force:
+        forced = send(r["pid"], start, signal.SIGKILL) == "sent"
+        gone = wait_gone(r["pid"], r["name"], start, 2)
     if not gone:
         return fail("STILL_RUNNING", f"{r['name']} did not close (it may be busy). Offer: osyr sys fix close "
-                    f"{r['pid']} --force", {"pid": r["pid"], "name": r["name"], "signal_sent": rc == 0})
-    return done("close", {"pid": r["pid"], "name": r["name"]}, f'{r["name"]} (process {r["pid"]}) closed. It cannot be '
-                "undone: the user can open it again.")
+                    f"{r['pid']} --force", {"pid": r["pid"], "name": r["name"], "forced": forced})
+    return done("close", {"pid": r["pid"], "name": r["name"], "forced": forced},
+                f'{r["name"]} (process {r["pid"]}) closed{" (forced)" if forced else ""}. It cannot be undone: the '
+                "user can open it again.")
 
 
 def f_stop_service(args):
@@ -799,7 +956,9 @@ def f_stop_service(args):
     if not re.fullmatch(r"[A-Za-z0-9@_.:-]{1,80}", name):
         return fail("USAGE", "sys fix stop-service <name> [--user], as sys diagnose gives it.")
     if NEVER_STOP.match(name):
-        return fail("NEVER_STOPPED", "Not stopped: the system or the assistant needs it. Tell the user.", {"name": name})
+        trace.record("sys fix", "refused", "NEVER_STOPPED", None, name)
+        return fail("NEVER_STOPPED", "Not stopped: the system, the desktop or the assistant needs it. Tell the user.",
+                    {"name": name})
     if not args.user:
         return fail("NEEDS_ROOT", f"{name} is a system service: stopping it needs the administrator password. With the "
                     f"user's yes, run in the shell: sudo systemctl stop {name}", {"name": name})
@@ -818,7 +977,8 @@ def f_clear_cache(args):
     size = cache_size() if os.path.isdir(root) else 0
     if size == 0:
         return fail("NOTHING_TO_CLEAR", "The cache folder is already empty.")
-    q = ask("clear-cache", args, token("cache", size // 10**6), {"bytes": size}, size=f"{size / 1e9:.1f} GB")
+    # (the yes is for emptying this folder, whatever it holds by then: a cache that grew meanwhile still goes)
+    q = ask("clear-cache", args, token("cache", os.path.realpath(root)), {"bytes": size}, size=f"{size / 1e9:.1f} GB")
     if q:
         return q
     freed, errors = 0, 0
@@ -854,31 +1014,53 @@ def cache_size_of(path):
     return total
 
 
+def saver_changes():
+    """What 'power-saver on' changes on this computer, in the person's language: power.py's battery profile."""
+    l, cfg, parts = lang(), power.config(), [CHANGES["epp"][lang()]]
+    try:
+        from . import ui
+        dev = ui.backlight()
+        target = max(ui.MIN_PERCENT, min(100, int(cfg["BATTERY_BRIGHTNESS"])))
+        if dev and dev["percent"] > target:
+            parts.append(CHANGES["bright"][l].format(b=target, now=dev["percent"]))
+    except (ImportError, ValueError, KeyError, OSError):
+        pass
+    n = power.llama_threads(cfg)
+    if n:
+        parts.append(CHANGES["threads"][l].format(n=n))
+    return " ".join(parts)
+
+
 def f_power(args):
     want = args.target
     if want not in ("on", "off"):
         return fail("USAGE", "sys fix power-saver on|off")
-    q = ask(f"power-saver {want}", args, token("power", want), {"power_saver": want})
+    if not power_enabled():
+        return fail("POWER_DISABLED", f"The automatic power profile is turned off in {power.CONF}: nothing was changed. "
+                    "Tell the user.")
+    q = ask(f"power-saver {want}", args, token("power", want), {"power_saver": want},
+            changes=saver_changes() if want == "on" else "")
     if q:
         return q
     res = helper("power", "battery" if want == "on" else "auto")
-    if not res.get("ok"):
-        return fail(res.get("code") or "POWER_FAILED", "The profile could not be changed.", {"error": res.get("error")})
-    return done("power-saver", {"power_saver": want}, f"Power saving {want}.",
+    if not res.get("ok") or res.get("code") == "POWER_DISABLED":
+        return fail(res.get("code") or "POWER_FAILED", "The profile could not be changed: nothing was changed.",
+                    {"error": res.get("error")})
+    return done("power-saver", {"power_saver": want, "applied": res.get("applied")}, f"Power saving {want}.",
                 ["helper", "power", "auto" if want == "on" else "battery"], f"power saving {'off' if want == 'on' else 'on'}")
 
 
 def current_cap():
     for l in (_read(THREADS_CONF) or "").splitlines():
         k, _, v = l.partition("=")
-        if k.strip() == "CAP_THREADS" and v.strip().isdigit():
+        if k.strip() == "CAP_THREADS" and re.fullmatch(r"[0-9]{1,3}", v.strip()):
             return v.strip()
     return "default"
 
 
 def f_threads(args):
     n = args.target or ""
-    if not (n == "default" or (n.isdigit() and 1 <= int(n) <= 256)):
+    if not (n == "default" or (re.fullmatch(r"[0-9]{1,3}", n) and 1 <= int(n) <= 256)):
         return fail("USAGE", "sys fix model-threads <1-256|default>")
     q = ask("model-threads", args, token("threads", n), {"threads": n}, n=n)
     if q:
@@ -889,7 +1071,7 @@ def f_threads(args):
         return fail(res.get("code") or "THREADS_FAILED", "The model's threads could not be changed.",
                     {"error": res.get("error")})
     return done("model-threads", {"threads": n, "restart": res.get("restart")},
-                f"The AI model will use {n} threads; it reloads when it is idle.",
+                f"The AI model will use at most {n} threads; it reloads when it is idle.",
                 ["helper", "llama-threads", before], f"the AI model's threads back to {before}")
 
 
@@ -898,12 +1080,16 @@ def f_pause(args):
     if q:
         return q
     res = helper("background", "pause")
-    sync_rc, _ = sh(["systemctl", "--user", "stop", "osyr-sync.timer", "osyr-sync.service"], timeout=30)
     if not res.get("ok"):
         return fail(res.get("code") or "PAUSE_FAILED", "The update check could not be paused.", {"error": res.get("error")})
-    return done("pause-background", {"update_check": "paused", "sync": "paused" if sync_rc == 0 else "unchanged"},
-                "The update check and syncing are paused until the next start.",
-                ["background-resume"], "the update check and syncing on again")
+    # Syncing: paused only if it was on, and put back only then
+    sync_was = active("osyr-sync.timer", True)
+    if sync_was:
+        sh(["systemctl", "--user", "stop", "osyr-sync.timer"], timeout=30)
+    return done("pause-background", {"update_check": "paused", "until": res.get("until"),
+                                     "sync": "paused" if sync_was else "was off"},
+                "The daily update check is paused for up to 24 hours" + (", and syncing too." if sync_was else "."),
+                ["background-resume", bool(sync_was)], "the update check" + (" and syncing" if sync_was else "") + " on again")
 
 
 def f_undo(args):
@@ -917,11 +1103,11 @@ def f_undo(args):
         return q
     u = e["undo"]
     if u[0] == "helper":
-        res = helper(*u[1:])
-        ok = bool(res.get("ok"))
+        ok = bool(helper(*[str(x) for x in u[1:]]).get("ok"))
     elif u[0] == "background-resume":
         ok = bool(helper("background", "resume").get("ok"))
-        sh(["systemctl", "--user", "start", "osyr-sync.timer"], timeout=30)
+        if ok and len(u) > 1 and u[1]:
+            sh(["systemctl", "--user", "start", "osyr-sync.timer"], timeout=30)
     elif u[:2] == ["systemctl", "--user"]:
         ok = sh(u, timeout=60)[0] == 0
     else:
@@ -929,10 +1115,7 @@ def f_undo(args):
     if not ok:
         return fail("UNDO_FAILED", "It could not be undone.", {"what": e.get("what")})
     items[last] = dict(e, undo=None, undone=True)
-    path = fixes_path()
-    with open(path + ".tmp", "w") as f:
-        json.dump(items, f)
-    os.replace(path + ".tmp", path)
+    write_fixes(items)
     r = Result(True, "OK", {"undone": e.get("what")}, text=f'Undone: {e.get("what")}.')
     r.trace = "undo " + str(e.get("action"))
     return r
@@ -954,7 +1137,8 @@ def register(s):
                                  "model-threads <n|default> | pause-background | undo")
     f.add_argument("what", choices=sorted(ACTIONS))
     f.add_argument("target", nargs="?")
-    f.add_argument("--force", action="store_true", help="close: stop it at once (after it did not close)")
+    f.add_argument("--force", action="store_true",
+                   help=f"close: stop it by force if it has not closed after {FORCE_GRACE_S} seconds")
     f.add_argument("--user", action="store_true", help="stop-service: the user's own service")
     f.add_argument("--confirm", metavar="TOKEN", help=argparse.SUPPRESS)  # the chat's yes, never the model's
     f.set_defaults(func=fix_cmd)

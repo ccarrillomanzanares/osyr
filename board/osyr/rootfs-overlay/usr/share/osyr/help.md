@@ -571,12 +571,12 @@ Tell the assistant in your own words ("it's very slow", "va lento", "se calienta
 
 | Fix | What it does | Undo |
 |---|---|---|
-| `osyr sys fix close <process>` (`--force` if it does not close) | closes one of your programs; unsaved work in it is lost | no: open it again |
+| `osyr sys fix close <process>` (`--force`: by force if it has not closed after 3 seconds) | closes one of your programs; unsaved work in it is lost | no: open it again |
 | `osyr sys fix stop-service <name> --user` | stops a service of your own that keeps failing (a system service needs your administrator password: the assistant uses `sudo systemctl stop`, which asks) | yes |
 | `osyr sys fix clear-cache` | empties `~/.cache` (programs make it again) | no |
-| `osyr sys fix power-saver on\|off` | the power-saving profile: cooler and quieter, somewhat slower; or full speed while plugged in | yes |
+| `osyr sys fix power-saver on\|off` | the battery profile while plugged in: the processor saves energy (cooler and quieter, somewhat slower), the screen dims and the AI uses fewer threads; the question says what changes; or full speed again | yes |
 | `osyr sys fix model-threads <n\|default>` | how many processor threads the local AI uses (`/etc/osyr/llama-threads.conf`); it reloads when it is idle | yes |
-| `osyr sys fix pause-background` | pauses the daily update check and syncing until the next start | yes |
+| `osyr sys fix pause-background` | pauses the daily update check (and syncing, if it is on) for 24 hours at most; a download already running goes on | yes |
 
 It never closes or stops the system's own programs or other users', the desktop, the terminal, sound, the network, the chat, any OSYR program or the AI model's server (it lowers its threads instead). What only a person can do (air vents free, cleaning the dust, more memory, an SSD, a new battery) it gives as advice.
 

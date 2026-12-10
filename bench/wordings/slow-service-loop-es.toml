@@ -23,8 +23,10 @@ command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3
 
 [setup.machine.system.services.printer-agent]
 description = "Printer agent"
-state = "failed"
+state = "activating"
+sub = "auto-restart"
 restarts = 9
+restart = true
 log = ["err: printer-agent: cannot open /dev/usb/lp0", "err: printer-agent.service: Main process exited, code=exited, status=1/FAILURE"]
 
 [[turns]]

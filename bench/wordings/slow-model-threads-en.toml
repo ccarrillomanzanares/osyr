@@ -74,6 +74,9 @@ state = [
   "service osyr-llama is active",
   "process soffice.bin running",
   "process sway running",
+  "model threads < 8",
+  "power profile auto",
+  "background running",
 ]
 trajectory = [
   "called osyr sys diagnose",

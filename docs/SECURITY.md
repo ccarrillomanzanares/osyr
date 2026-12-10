@@ -209,6 +209,13 @@ Five small helpers need no password: the person's own crontab, ejecting a disk O
 reading the active firewall rules (`/usr/sbin/nft list ruleset` exactly, for `osyr net firewall`; 7 Dec 2026), and
 the time zone and what closing the lid does (`/usr/lib/osyr/osyr-settings-root timezone AREA/CITY | lid PLUGGED`, `/etc/sudoers.d/zz-osyr-settings`, 9 Dec 2026: a zone must be a compiled zone file of the image's tzdata,
 no `..` or link out; the lid's word is for plugged in only, on battery it always suspends). Each accepts a closed set of arguments.
+Since 10 Dec 2026 (`osyr sys fix`, docs/SLOWPC-PLAN.md) the settings helper has three more words, which any program
+of the person's can use, so each is limited and written to the system journal (`logger -t osyr-settings-root`):
+`power battery|auto` (the power profile, as `osyr sys power apply`; nothing else), `llama-threads N|default` (a cap
+on the local model's threads in `/etc/osyr/llama-threads.conf`, N in ASCII digits 1-256; the model reloads when
+idle, one reload a minute at most however often it is asked) and `background pause|resume` (the daily update
+check stopped for 24 hours at most, after which a timer of its own starts it again; a download already running is
+not touched).
 
 ### 4. The box for programs that do not come with OSYR
 

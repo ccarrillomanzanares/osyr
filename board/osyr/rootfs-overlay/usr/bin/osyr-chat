@@ -1752,6 +1752,9 @@ def _run_osyr_args(args, sess=None, text=None):
             if "--password-stdin" not in args:
                 args = args + ["--password-stdin"]
             continue
+        # The diagnosis quotes the journal and the programs' own names and command lines: outside content (1.2)
+        if sess is not None and rules.osyr_outside(words):
+            sess.from_app = rules.osyr_outside(words)
         # A translated page is what the page says: outside content (1.2), and the same question as the
         # browser's own read before it goes to a remote provider
         if words[:2] == ["translate", "page"] and res.get("ok"):

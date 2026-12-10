@@ -139,7 +139,8 @@ def helper_cases():
           and '"HandleLidSwitchExternalPower"' in src_reload and "busctl" in src, "")
     check("sudoers-exact", [l.strip() for l in rule if l.strip()] == [
         "osyr ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, "
-        "/usr/lib/osyr/osyr-settings-root lid *"], str(rule))
+        "/usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, "
+        "/usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *"], str(rule))
 
 
 # --- osyr ui lock | screen-off | suspend | lid --------------------------------------------------------
