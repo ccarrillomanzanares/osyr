@@ -235,8 +235,8 @@ def busctl(argv):
                 if not b["powered"]:
                     die("Call failed: Resource Not Ready")
                 if member == "StartDiscovery":
-                    for d in b["devices"]:
-                        d["seen"] = d.get("in_range", True)
+                    # like BlueZ: a discovery lasts only while the client that started it stays
+                    # on the bus, and this call is over when it answers: nothing is scanned
                     reply()
                 if member == "StopDiscovery":
                     reply()
@@ -692,7 +692,24 @@ def make_sysfs(root):
             f.write(text + "\n")
 
 
-DOUBLES = {"busctl": busctl, "iwctl": iwctl, "ip": ip, "wpctl": wpctl, "pw-dump": pw_dump,
+def bluetoothctl(argv):
+    """Only 'bluetoothctl [--timeout N] scan on': one process that stays on the bus, so the
+    discovery lasts and the devices in range are seen (BlueZ ends it when this process exits)."""
+    args = [a for a in argv if a != "--timeout"]
+    if args[-2:] != ["scan", "on"]:
+        die("bluetoothctl double: only 'scan on' is answered")
+    with Machine() as s:
+        b = s["bt"]
+        if not b.get("present", True):
+            die("No default controller available")
+        if not b["powered"]:
+            die("Failed to start discovery: org.bluez.Error.NotReady")
+        for d in b["devices"]:
+            d["seen"] = d.get("in_range", True)
+    sys.exit(0)
+
+
+DOUBLES = {"busctl": busctl, "bluetoothctl": bluetoothctl, "iwctl": iwctl, "ip": ip, "wpctl": wpctl, "pw-dump": pw_dump,
            "pw-play": pw_play, "swaymsg": swaymsg, "wl-mirror": wl_mirror, "grim": grim,
            "wl-copy": wl_copy, "wl-paste": wl_paste}
 

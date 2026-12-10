@@ -2328,3 +2328,13 @@ Previews: `docs/look/login-{dark,light,contrast,classic,dark-orange,light-teal}.
 - **Bench:** `notes-list-items-<es|en>` (twelve wordings: "note cucumbers, chicken and meat" in a new note; the note
   must hold one item per thing, each on its own line: new state check `note items a|b, c, d`), and measure-only in
   fr, ca, de, it and pt.
+
+
+## Bluetooth scan finds nothing (fix, branch `btscan`)
+
+- **Found on the owner's laptop (v0.52.0):** `osyr bt scan` gave `BT_NONE_FOUND` 8 times, even with neighbours' devices around. Two causes.
+  1. The scan started discovery with a short `busctl` call, and BlueZ ends a discovery when the D-Bus client that started it goes away: nothing was scanned during the wait. Now one `bluetoothctl --timeout N scan on` stays alive for the whole scan (BlueZ ends the discovery when it exits); if it fails, `BT_SCAN_FAILED` shows the error instead of "no devices". `osyr-hwtest` `bt-scan` calls `osyr bt scan`, so it uses the same path.
+  2. After a scan, `busctl --json` cannot write a device's `ManufacturerData` (a dictionary with number keys: "Failed to dump DBus message to JSON object"), so `GetManagedObjects` failed and `osyr bt` said "The Bluetooth service is not running". The list is now read object by object, and a device that still fails property by property (`objects_by_parts`).
+- **Tests:** `tests/bt_cases.py` models BlueZ's rule (a discovery lasts as long as its starter): the v0.52.0 scan finds nothing, the new one finds the devices; also the failed-scan and unreadable-device cases. `tests/doubles/hw.py` has the same rule and a `bluetoothctl` double.
+- **Checked on the laptop** (read-only, temp copy): 6 devices found in 8 s, the unreadable ones read by parts.
+- Tracing unchanged (`osyr bt` still goes to tools.log).
