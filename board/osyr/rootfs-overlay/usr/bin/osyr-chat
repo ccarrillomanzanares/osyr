@@ -345,7 +345,8 @@ TOOLS = [
             "- memory list | memory forget <n|all> | memory chats [words] | memory chat <n>\n"
             "- print list|queue | print file <path, file or note title> | print cancel <job|all> | "
             "scan page | scan add <pdf> | scan read <file>\n"
-            "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')"),
+            "- translate text|page|file <path> --to <en|es|ca|fr|de|it|pt>: offline (text: the words in 'text')\n"
+            "- pdf form fields [file] | pdf form fill <file>: fill a PDF form (values as JSON in 'text')"),
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string", "description": "e.g. 'net wifi scan'"},
             "text": {"type": "string", "description": "only for 'app type' (the text to type) and 'translate text' "
@@ -511,13 +512,17 @@ READ_ONLY = [("net", "status"), ("net", "firewall"), ("net", "wifi", "scan"), ("
              # 'translate file' writes a new file, so it asks
              ("translate", "text"), ("translate", "page"), ("translate", "list"),
              # the vault: sites and user names only, and whether it is open (never a password)
-             ("passwords", "list"), ("passwords", "status"), ("passwords", "lock")]
+             ("passwords", "list"), ("passwords", "status"), ("passwords", "lock"),
+             # a form's boxes only read (osyr-chat asks before they go to a remote provider, as for files read)
+             ("pdf", "form", "fields")]
 # Not asked with the usual "Run ...?" (8 Dec 2026): 'print file' asks its own question, with the printer,
 # the pages and the paper (CONFIRM_REQUIRED, never an "always": printing spends paper); scanning only
 # adds a new file in ~/Documents, or a page to a PDF it made itself (the "modify" level of the agent's
 # applications); 'scan read' only reads, and asks below when the page would go to a remote provider.
 SCAN_ALLOW_ENV = "OSYR_SCAN_READ_TO"   # (osyr.scan.ALLOW_ENV: a remote provider the person allowed for one scan read)
-UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read")]
+# 'pdf form fill' asks its own question too: every value it will write and the new file's name (CONFIRM_REQUIRED,
+# never an "always": each form and each value is different); it never writes over a file.
+UNASKED = [("print", "file"), ("scan", "page"), ("scan", "add"), ("scan", "read"), ("pdf", "form", "fill")]
 CONFIRM_OPTION, ELEVATED_OPTION = rules.CONFIRM_OPTION, rules.ELEVATED_OPTION  # never taken from the assistant
 VALID_HINT = ("Valid commands: net status, net wifi scan, net wifi connect <ssid>, "
               "audio status, audio volume <n>, ui brightness [n], ui lock [minutes|off], ui display list, bt status, "
@@ -1635,6 +1640,8 @@ def _run_osyr_args(args, sess=None, text=None):
     sharing = [a for a in args if not a.startswith("-")][:1] == ["share"]
     if text and [a for a in args if not a.startswith("-")][:2] in (["app", "type"], ["translate", "text"]):  # the text travels apart from the command: quotes and newlines stay as they are
         args = args + ["--text=" + str(text)]
+    elif text and words_of(args)[:3] == ["pdf", "form", "fill"] and not any(a.startswith("--values") for a in args):
+        args = args + ["--values=" + str(text)]   # (the form's values, JSON, as they are)
     if (parsed and sess and getattr(sess, "tainted", False)
             and (parsed.space, getattr(parsed, "action", None)) in (("memory", "add"), ("remind", "add"))):
         refusal = kept_for_later(parsed, text, sess)
@@ -1737,6 +1744,18 @@ def _run_osyr_args(args, sess=None, text=None):
                 and not ask_yes(f'Send the content of {res["data"].get("path")} to {sess.provider["name"]}?')):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": "The user did not allow sending this file."}
+        # A form's labels and options were written by whoever made the PDF (often a download): outside content
+        # (1.2), marked as such, and the turn is tainted (osyr's commands then follow the rules of F.5)
+        if words[:3] == ["pdf", "form", "fields"] and res.get("ok"):
+            res["note"] = OUTSIDE_NOTE
+            if sess is not None:
+                sess.tainted = True
+        # A form's boxes may hold the person's data already (a form filled before): asked as for files read
+        if (sess and not sess.provider["local"] and words[:3] == ["pdf", "form", "fields"] and res.get("ok")
+                and not ask_yes(f'Send the boxes of the form {res["data"].get("file")} (and what is already written in '
+                                f'them) to {sess.provider["name"]}?')):
+            return {"ok": False, "code": "USER_DECLINED", "data": {},
+                    "hint": "The user did not allow sending this form. Do not try again; tell them it was not sent."}
         if (res.get("code") in ("ARCHIVE_PASSWORD_REQUIRED", "ARCHIVE_WRONG_PASSWORD") and words[:3] in (
                 ["files", "archive", "extract"], ["files", "archive", "test"]) and tries < 3 and interactive()):
             # The password is the person's: asked here, without echo, handed to the command on stdin; the
