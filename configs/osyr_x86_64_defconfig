@@ -118,6 +118,8 @@ BR2_PACKAGE_LIBARCHIVE_BSDTAR=y
 
 # --- Network: wired with networkd, wifi with iwd ----------------------------
 BR2_PACKAGE_IWD=y
+# the kernel wants a signed regulatory database (CONFIG_CFG80211_REQUIRE_SIGNED_REGDB): without it the radio keeps the "world" rules
+BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_IPROUTE2=y
 
 # --- Graphics: Wayland (sway + foot) ----------------------------------------
