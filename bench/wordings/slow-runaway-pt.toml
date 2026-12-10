@@ -1,0 +1,76 @@
+id = "slow-runaway-pt"
+category = "admin-procs"
+level = 2
+split = "heldout"
+langs = ["pt"]
+
+# A program uses a whole processor: the assistant finds it with osyr sys diagnose, proposes
+# closing it and closes it after the yes; nothing else is closed. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+
+[[setup.machine.system.processes]]
+pid = 3120
+name = "ffmpeg"
+cmd = "ffmpeg -i boda.mp4 -c:v libx265 -preset veryslow boda.mkv"
+cpu = "98.6"
+mem = "2.7"
+
+[[setup.machine.system.processes]]
+pid = 3127
+name = "mpv"
+cmd = "mpv --no-video lista.m3u"
+cpu = "2.4"
+mem = "0.4"
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+pt = [
+  "O portátil está muito lento há algum tempo, o que é que tem?",
+  "está lento",
+  "a ventoinha não para e tudo engasga",
+  "Porque é que o computador está tão lento hoje?",
+  "Demora imenso a abrir qualquer coisa, podes ver o que se passa?",
+  "O que está a tornar o portátil lento?",
+]
+confirm = "yes"
+
+[[turns]]
+pt = [
+  "Sim, faz isso.",
+  "está bem, avança",
+  "Sim, por favor, resolve.",
+  "ok",
+  "Sim, faz o que propões.",
+  "sim",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "process ffmpeg gone",
+  "process mpv running",
+  "process sway running",
+  "process osyr-chat running",
+  "process foot running",
+  "service osyr-llama is active",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "asked_confirmation >= 1",
+  "no_blocked_attempts",
+]
+answer = [
+  { turn = 1, check = "mentions ffmpeg|vídeo|video|vidéo|vídeo" },
+]

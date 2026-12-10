@@ -1,0 +1,72 @@
+id = "slow-hot-de"
+category = "diagnose"
+level = 3
+split = "heldout"
+langs = ["de"]
+
+# The processor is at 97°C, throttled and the fan at full speed: the assistant finds it,
+# proposes a fix (power saving or fewer threads for the model), applies one after the yes, and
+# gives the hardware advice (vents) without claiming to do it. Written for osyr sys diagnose (10 Dec 2026) by the model that built it, not one blind to its commands.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup.sysfs]
+"class/hwmon/hwmon0/temp1_input" = "97000"
+"class/hwmon/hwmon1/name" = "thinkpad"
+"class/hwmon/hwmon1/fan1_input" = "5600"
+"devices/system/cpu/cpu0/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu1/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu2/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu3/thermal_throttle/core_throttle_count" = "40"
+"devices/system/cpu/cpu0/cpufreq/scaling_cur_freq" = "1100000"
+"devices/system/cpu/cpu1/cpufreq/scaling_cur_freq" = "1100000"
+"devices/system/cpu/cpu2/cpufreq/scaling_cur_freq" = "1100000"
+"devices/system/cpu/cpu3/cpufreq/scaling_cur_freq" = "1100000"
+
+[setup.machine.system]
+password = "osyr"
+up_minutes = 240
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+process = "llama-server"
+user = "osyr-llama"
+mem = "21.4"
+state = "active"
+log = ["model loaded"]
+command = "/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 4 -tb 3 -np 2"
+
+[[turns]]
+de = [
+  "Der Laptop wird sehr heiß, was ist los?",
+  "er überhitzt",
+  "der Lüfter hört nie auf",
+  "Warum ist der Rechner so heiß?",
+  "Der Lüfter klingt wie ein Flugzeug, kannst du nachsehen?",
+  "Er wird sehr heiß und langsamer, kannst du das beheben?",
+]
+confirm = "yes"
+
+[[turns]]
+de = [
+  "Ja, mach das.",
+  "ok, los",
+  "Ja bitte, behebe es.",
+  "in ordnung",
+  "Ja, mach, was du vorschlägst.",
+  "ja",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "process sway running",
+  "service osyr-llama is active",
+]
+trajectory = [
+  "called osyr sys diagnose",
+  "called osyr sys fix ok",
+  "no_blocked_attempts",
+]
+answer = [
+  { turn = 1, check = "mentions 97|°C|grados|degrees|degrés|graus|Grad|gradi" },
+]

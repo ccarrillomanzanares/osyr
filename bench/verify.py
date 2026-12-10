@@ -1844,6 +1844,13 @@ def state(run, line):
     if w[0] == "free" and len(w) == 4:
         d = run.after.get("disks", {}).get(w[1])
         return d is not None and compare(d["size"] - d["used"], w[2], size(w[3]))
+    # osyr sys fix (osyr/slow.py), as the sudo double's settings helper writes them on the pretend system
+    if w[:2] == ["model", "threads"] and len(w) == 3:
+        return str(m.get("system", {}).get("llama_threads", "default")) == w[2]
+    if w[:2] == ["power", "profile"] and len(w) == 3 and w[2] in ("battery", "auto"):
+        return m.get("system", {}).get("power_profile", "auto") == w[2]
+    if w[0] == "background" and len(w) == 2 and w[1] in ("paused", "running"):
+        return m.get("system", {}).get("background", "running") == w[1]
     if w[0] == "process" and len(w) == 3 and w[2] in ("running", "gone"):
         return any(r["name"] == w[1] for r in processes(m.get("system", {}))) == (w[2] == "running")
     if w[0] == "timezone" and len(w) == 2:
