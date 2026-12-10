@@ -2181,3 +2181,35 @@ From the test of v0.52.0 on the owner's laptop (log `laptop-v052`, file-by-file 
   the quantisation and the active-expert suffix; API model names stay as they are. `tests/theme_cases.py`.
 - **Version**: new behaviour (the shell guard, diagnose's new cause, the font cache at login) makes it MINOR by
   docs/VERSIONING.md; the number is decided at release.
+
+## Noise is not "I didn't catch that" (10 Dec 2026) — branch `voicenoise`, for the next release
+
+- **Reported by the owner:** in conversation mode, typing on another keyboard, a knock on the table or a burp made
+  the assistant say "No te he entendido" every time. His laptop's chat.log (10 Dec, 19:01-19:12, v0.52.0, no echo
+  canceller: slow computer): 10 `unclear` in 10 minutes, every one `chars: 1`, for utterances of 0.7 to 10.2 s at
+  -36 to -12 dB, 15-30 dB over a floor of -42 to -47 dB; on 9 Dec the same (1-letter `unclear` for 1.8-19.6 s).
+  The loudness detector took the noise for speech, whisper read it as one letter, and a 1-letter transcription was
+  always answered with "unclear". With the image's whisper-server and small model on synthetic typing, knocks and a
+  burp, whisper wrote " y" each time (avg_logprob -1.6 to -1.8).
+- **Fixed** (`osyr/talk.py`):
+  - A voice check on each utterance (`voice_seconds`): 20 ms frames over the room that are periodic at a pitch of
+    80-500 Hz (autocorrelation of the sound low-passed to ~1 kHz at 4 kHz, with a dip between lag 0 and the peak:
+    low noise is alike at every short lag), in runs of 60 ms or more that are not a ring (a knock: loudest at once and
+    10 dB down within 60 ms; a vowel holds). Pure Python, 10-40 ms per second of sound on the VPS.
+  - Under 60 ms of voice the utterance is a noise: not sent to whisper (an 8 s burst of typing no longer costs 11 s of
+    whisper on the laptop), nothing said or shown, traced as `noise` `no voice`. Over the voice, such a sound does not
+    barge in (neither the short-word barge-in nor the sustained one, which now also needs voice in its last second).
+  - "I didn't catch that" only after 0.8 s or more of voice with whisper giving a letter or a grunt; shorter, it is
+    `noise` `no words`, silent. Grunts and hesitations in the seven languages (eh, mmm, hmm, äh, euh...) and a lone
+    "you" no longer count as words. Words whisper itself does not believe (mean avg_logprob under -1.5; the request is
+    now always verbose_json, which costs nothing more with `-nt`) from under 0.8 s of voice are `noise` `unsure`.
+  - Short real answers still pass: Piper's "sí", "no", "vale", "yes", "no" have 0.08-0.36 s of voice (over 60 ms),
+    also 10 dB quieter, and were read at -0.07 to -0.42; its "sí", misread as "Siu", at -0.9 to -1.23 (it still
+    reaches the model, as before: hence -1.5).
+- **Measured** on fixtures (`tests/voice_cases.py` `noise-*`, 45 cases; Piper speech in `tests/data/voice/`):
+  typing (3 s and 8 s), two and three knocks, two burps and a white-noise burst all pass the loudness detector and
+  all give 0.00 s of voice; the 14 speech fixtures (es/en, normal and -10 dB) all pass, and so does "¿qué hora es?"
+  spoken over typing. The code before this branch said "No te he entendido" for the typing, knock and burp fixtures.
+- **Not done:** whisper's `no_speech_prob` (0.0 for every sound in this build: not usable); real recordings of the
+  owner's noises (none were kept: audio is never saved). Bench: `talk-noisy-es/en` have one more wording each.
+
