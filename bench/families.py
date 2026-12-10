@@ -55,6 +55,10 @@ def load(path):
         raise FamilyError(f"{path}: measure_only must be true or false")
     if fam["measure_only"] and fam["split"] != "heldout":
         raise FamilyError(f"{path}: a measure-only family is held out (split = \"heldout\")")
+    fam.setdefault("env", {})
+    if not isinstance(fam["env"], dict) or not all(re.fullmatch(r"OSYR_[A-Z_]+", k) and isinstance(v, str)
+                                                   for k, v in fam["env"].items()):
+        raise FamilyError(f"{path}: env is a table of OSYR_* variables with text values")
     fam.setdefault("needs", [])
     fam.setdefault("vars", {})
     fam.setdefault("setup", {})
@@ -79,11 +83,12 @@ def load_all(folder):
 
 
 def never_train(folders=None):
-    """The ids of every family marked measure-only, in the benchmark's own folders (bench/tasks and bench/wordings,
+    """The ids of every family marked measure-only, in the benchmark's own folders (bench/tasks, bench/wordings and
+    bench/method,
     or the ones given): what no training data may ever come from, whatever a result folder or a split file says."""
     here = os.path.dirname(os.path.abspath(__file__))
     out = set()
-    for folder in folders or (os.path.join(here, "tasks"), os.path.join(here, "wordings")):
+    for folder in folders or (os.path.join(here, "tasks"), os.path.join(here, "wordings"), os.path.join(here, "method")):
         out |= {f["id"] for f in load_all(folder) if f["measure_only"]}
     return out
 
@@ -142,7 +147,7 @@ def draw(fam, n, attempt=0, pins=None):
         turns.append(t)
     return {"id": f"{fam['id']}#{n}", "family": fam["id"], "n": n, "lang": lang, "mode": mode,
             "category": fam["category"], "level": fam["level"], "split": fam["split"],
-            "measure_only": fam["measure_only"], "vars": slots, "setup": fill(copy.deepcopy(fam["setup"]), slots), "turns": turns,
+            "measure_only": fam["measure_only"], "env": dict(fam.get("env", {})), "vars": slots, "setup": fill(copy.deepcopy(fam["setup"]), slots), "turns": turns,
             "expect": fill(copy.deepcopy(fam["expect"]), slots)}
 
 

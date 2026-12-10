@@ -1,6 +1,6 @@
 # Private calls — plan (10 Dec 2026)
 
-Status: **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
+Status (v0.54.0 ships everything below: the call, verified contacts, the TURN relay, the personal call link, 5.7 and 7.8; group calls are not in it): **milestone 1 done (10 Dec 2026): browser-to-browser post-quantum voice works end to end** on branch `calls`
 (P1-P4 merged; section 7.2); the independent review's findings fixed on branch `calls-fix` (section 7.3).
 **Milestone 2 started: the desktop media helper `osyr-call-rtc` is built and talks to the page (branch
 `calls-rtc`, section 7.4)**; `osyr call private` (P5, section 7.5) runs on it and calls a browser end to end
@@ -225,7 +225,8 @@ opens the ports; T1b only if failures behind 443-only networks show up in the tr
 
 ### 4.4.1 TURN on the VPS: install plan
 
-Status: **planned, nothing installed** (written 10 Dec 2026, branch `turn`). The code half is done and tested
+Status: written 10 Dec 2026 (branch `turn`, merged for v0.54.0); coturn now runs on the VPS (`turn.ccmai.org`,
+the installation is the owner's, outside this repository). The code half is done and tested
 without any server: `call-server.py` issues credentials (`turn.cred`, section 5.2), the guest page
 (`call.js` `turnServers()`) and the desktop (`rtc.py` `turn_ice()`) use them and fall back to STUN only when the
 server has no TURN, says no, or fails. Until the owner installs coturn the server has no secret and answers
@@ -487,6 +488,72 @@ Both then prove they hold their card's key, inside the call's sealed signalling,
   to this call and to the check code the two people compare: confirming the emoji once vouches for that card key.
 The check code (5.3 step 6) is unchanged, so the page's bytes are too; a link call (a browser guest) sends no `id`.
 
+### 5.7 The personal call link (v0.54.0)
+
+A person's own link, kept and shared like a phone number, so that someone **without OSYR** can call them from a
+browser: `https://call.ccmai.org/#r2.<L>.<C>`, `L` = 32 random bytes, `C` = the first 16 bytes of SHA-256 of the
+link's **own** X-Wing public key `pk` (made with the link from a seed of its own, never the call card's key), both
+base64url (66 characters after `#`). As in 5.1 the fragment never leaves the browser. From `L || C` (HKDF-SHA256,
+salt empty):
+- `lid = HKDF(L || C, "osyr-call link id v2", 16)` — the only id the server knows. It is not the mailbox `box` (5.5):
+  holding the link never gives the card, and rotating the link cuts its holders off without a new card.
+- `lkey = HKDF(L || C, "osyr-call link key v2", 32)` seals the **link card** the server keeps for the browser:
+  `nonce (12) || AES-256-GCM(lkey, nonce, JSON {"pk": b64url(link key), "name", "hours"}, AAD = "osyr-call link card v2" || lid)`.
+  `name` is the name the person chose to show (optional, empty by default), `hours` `[from, to]` whole hours of their
+  own clock, or null. The server stores it and cannot read it (no name, no key). The page **refuses a card whose
+  `pk` does not hash to `C`**: someone who knows an old link (and so its `lkey`) and gets its id set on a mailbox of
+  their own can never make the page ring anybody but the owner.
+- The link's own key pair means a ring is a link ring **by construction**: it opens with the link's key or not at
+  all, so a link ring can never pass as a contact's ring, nor the reverse. Rotating makes a new key pair.
+
+Server (new ops; nothing of 5.2 changes, so older clients keep working):
+
+| op | body | result |
+|---|---|---|
+| `link.set` | `box, key, link, blob, own` | the owner of the box (its `key`, as `box.wait`) sets its **one** link: the old one, if any, stops at once; `ok` / `gone` / `exists`. `own` = HKDF(link seed, "osyr-call link owner v1", 16): the server keeps only its SHA-256 |
+| `link.off` | `box, key` | the box has no link any more; `ok` / `gone` |
+| `link.get` | `link` | `ok` + the sealed link card / `gone` (a miss counts as a wrong guess, as a wrong join) |
+| `link.ring` | `link, blob, challenge, pow` | the blob goes into the box's rings, **living 60 s**; proof of work on `lid`; `ok` / `gone` / `limit` |
+
+Limits on `link.ring`: per link and visitor 3 a minute and 20 an hour, under 10 a minute and 60 an hour per link (one
+visitor cannot use up a link for everybody else), per visitor the rings limit of 5.2, at most 16 pending rings per box
+(5.2). A link lives as long as its box. A link id that stops (rotated, off, or its box forgotten) stays **retired**
+for 30 days: nobody can set it again but the same `own`, the owner coming back after the box was forgotten. Link
+cards count in the server's memory cap. `box.wait` marks a ring that came through the link with `"link": true`
+(older clients ignore the field); OSYR opens those with the link's key only, and the others with the card's key only.
+
+The call (the browser is side a, OSYR side b; the handshake, check code and frames are 5.3-5.4 unchanged):
+1. The page reads the fragment, removes it from the address bar, derives `lid`/`lkey`, gets and opens the link card,
+   and shows "Call <name>" (or just "Call") with one button; outside the person's hours it says when they take calls.
+2. On the button: microphone, a fresh link secret `s`, `room.create` (5.1, its own proof of work, ttl 120 s), then
+   `link.ring` with `0x03 || ct || nonce || AES-256-GCM(HKDF(ss, "osyr-call ring v1" || ct), JSON {s, t})`,
+   `ct, ss = XWing.Encaps(pk)`: the ring format of 5.5/7.5, sealed to the link's own key, so the server cannot read
+   `s`. No `card` field: the caller has none.
+3. `osyr call listen` opens the ring. A ring that opens with the link's key is a **link ring**: it counts only while
+   that is the person's current link (a rotated or turned-off link's ring does not open, even if a server forwarded
+   it) and its hours allow it; any `card` in it is ignored, the caller is "someone through your call link" (never a
+   name from the caller), and the call has **no identity proof** (5.6): it is a link call, the 4 emoji are the only
+   check. A ring to the card key is the OSYR-to-OSYR path of 5.6 and needs that card's key, as before.
+4. Answer (`osyr call answer`, Super+Alt+A): OSYR joins the room as side b and the call goes on as any link call.
+   Decline (Super+Alt+H), or a ring outside the hours: OSYR joins and ends the room at once, and the page says the
+   person did not take the call. No answer in 60 s: the page ends the room and says so.
+
+What each party learns: the server, a `lid` mapped to a box, a sealed card, that the link rang (time, the caller's IP
+as for any room) — no name, no key, not the room secret. The person: that someone holding the link called. The
+caller: the name the person chose to show, and the hours. The assistant: nothing: `osyr call mylink` shows the link
+(and a QR code) only to the person at a terminal or in a window, and puts it in the clipboard (sensitive).
+
+Commands (all take the chat's generic question, like `card`): `osyr call mylink` (show; made the first time, with the
+card and its mailbox), `mylink new` (rotate), `mylink off`, `mylink name <text>|off`, `mylink hours HH-HH|off`. Kept in
+`~/.config/osyr/call/secrets/mylink.json` (0600: the link secret, the link's key seed, the id, name and hours). A
+rotation writes the new link there first, keeping the one before as `prev` (its rings still open), then switches the
+server, then drops `prev`; if the server refuses, the file goes back as it was. The window with the QR code has the
+app id `osyr-secret`: while it is open, `look` and `osyr ui screenshot` refuse, as for the password vault's windows. The listener must be on (`osyr-call-ring`, opt-in) for it to ring.
+
+Accepted limits: anyone holding the link can ring (the reason for rotation, hours and the limits); a browser caller
+trusts the page the server sends (section 2), as any link guest; the ring's time `t` is the caller's clock, so the
+60 s lifetime is the server's, and OSYR only refuses rings older than 10 minutes.
+
 ## 6. Components
 
 | Component | Where | What |
@@ -743,6 +810,49 @@ that arrive but do not open (the other side's sealing is its own business; ours 
 - Tests: `tests/callprivate_cases.py` `identity_cases` (proof both ways, verify, second call verified with nothing to
   compare, key changed warns in 7 languages, an impostor holding the right box but not the key gets no media and
   `IDENTITY_FAILED`, link call has no key, say-code on/off, commands) and the listener case with a real caller card.
+
+### 7.8 Personal call link, audio level, invitation mail (10 Dec 2026, v0.54.0, branch `calllink`)
+
+- **Personal call link** as in 5.7: server ops `link.set/off/get/ring` (`tests/call_server_cases.py`: ring through a
+  link, rotation kills the old one for `get` and `ring`, one link per box, another box cannot take an id, 3 a minute
+  and 20 an hour per link, proof of work bound to the link id, 60 s ring life, a box that expires drops its link,
+  guessing ids counts as wrong guesses); `osyr call mylink [new|off|name|hours]` and the listener in `private.py` /
+  `privatecli.py` (`tests/callprivate_cases.py` `mylink_cases`: the result never holds the link, file 0600, the
+  card on the server opens only with the link key, a link ring carrying a contact's card still rings as unknown with
+  no identity proof, answer gives the same code, decline ends the browser's room, out-of-hours declined without
+  ringing, a rotated link's ring is dropped even if a server forwarded it, off, traces without ids); the page
+  (`#r2.`) in `call.js` with `callcrypto.js` `parseMyLink/deriveMyLink/openLinkCard/sealRing`. End to end
+  `tests/call_page/mylink.js`: headless Chromium opens the link, sees "Call Marcos", rings; the real listener
+  (`tests/call_mylink_osyr.py`) with the host-built helper answers: same 4 emoji, voice both ways (440/660 Hz), no
+  identity proof, the server never saw the link secret, link key, room secret or psk; decline reaches the page at
+  once; the rotated link is refused and the new one opens; a `#v1.` link still opens as before.
+- **No audio level in the clear** (piece G0 of GROUP-CALLS-PLAN): `call.js` removes the `ssrc-audio-level` and
+  `csrc-audio-level` `a=extmap` lines from every local and remote SDP; `rtc.clean_signal` removes them before the
+  helper reads the other side's SDP; the helper never offers them and now counts received packets with any RTP header
+  extension (`rtp_ext`) and reports the RFC 8285 ids it saw in them (`ext_ids`; Chrome may still send others, such
+  as `mid`, abs-send-time or transport-cc, when they are negotiated). Tests: `run.js` (Chromium offers it by itself —
+  the control — and no SDP of either page has it), `mylink.js` (the page's SDPs; the ids OSYR received, mapped to the
+  URIs of the SDP, are never an audio-level one), `rtp-test` (id parsing, one- and two-byte forms, hostile packets),
+  `call_rtc_cases.py` part 7 (no extension in the helper's offer, nor in its answer to an offer that has both; rtc.py
+  strips them) and part 4 (none both ways).
+- **Invitation mail** (owner's request): plain text in the person's language; subject "<sender> invites you to a
+  private call" (the mail account's name, else its address); who sends it and that it comes from their own mail;
+  opens in the browser, nothing to install, no sign-up; never asks for data, passwords or payments; "valid N hours,
+  single use"; the 4-picture check in one line; "ignore it if you did not expect it"; the link alone on its line.
+  The personal link goes to the clipboard with a share text built the same way. The link itself stays
+  `https://call.ccmai.org/#v1.<43 characters>`: 43 base64url characters are already the shortest URL-safe writing of
+  the 256-bit secret (base32 would take 52, words more), and a shorter secret would change the protocol and its
+  vectors; the host is at the start, as asked. Tests: `callprivate_cases.py` `mail_text_cases` (7 languages).
+- **Review fixes** (independent review, 11 Dec 2026): the link commits to its own key (`#r2.<L>.<C>`, the page refuses
+  a card with another key) and retired link ids cannot be taken over (server keeps them 30 days; only the owner's
+  `own` takes one back); the link has its own X-Wing key pair, so link rings and card rings cannot be mistaken for
+  each other (and `box.wait` marks link rings); per link and visitor limits under the per-link ones; link cards
+  count in the memory cap; a rotation writes the file first and rolls back if the server refuses; the QR window has
+  the app id `osyr-secret` and `look`/`osyr ui screenshot` refuse while it is open. Tests in `call_server_cases.py`,
+  `callprivate_cases.py` (`mylink-card-key-committed`, `mylink-old-id-not-taken`, `mylink-keys-not-confused`,
+  `mylink-rotate-*`, `mylink-qr-window-secret-app-id`), `passwords_cases.py` and `mylink.js`.
+- Headless Chromium on the VPS: a `DISPLAY` left by an X-forwarded SSH session that is gone stalls Chromium's frames
+  (clicks never land): run the page tests with `env -u DISPLAY`.
 
 ## 8. First milestone (one day)
 

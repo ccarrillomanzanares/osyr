@@ -122,6 +122,11 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     ok(sz[0] === '144' && sz[1] === '144', 'every sealed voice frame has the same size on the wire (' + sz.join(' / ') + ')');
     const sdps = [await A.evaluate(() => window.__pcs[0].remoteDescription.sdp), await B.evaluate(() => window.__pcs[0].remoteDescription.sdp)];
     ok(sdps.every((x) => /a=fmtp:\d+ [^\r\n]*cbr=1/.test(x) && /usedtx=0/.test(x)), 'both sides ask for Opus CBR without DTX');
+    // the RTP audio-level header extensions travel outside the encryption (who talks when): never negotiated
+    const all = [A, B].map((p) => p.evaluate(() => window.__pcs.map((pc) => pc.localDescription.sdp + pc.remoteDescription.sdp).join('')));
+    const plainOffer = await A.evaluate(async () => { const pc = new RTCPeerConnection(); pc.addTransceiver('audio'); const o = await pc.createOffer(); pc.close(); return o.sdp; });
+    ok(/ssrc-audio-level/.test(plainOffer), 'this browser offers the audio-level extension by itself (the control)');
+    ok((await Promise.all(all)).every((x) => /m=audio/.test(x) && !/audio-level/i.test(x)), 'no audio-level extension in any SDP either page set (local and remote)');
     ok(A.viol.length === 0 && B.viol.length === 0, 'no CSP violations ' + (A.viol[0] || B.viol[0] || ''));
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page errors ' + (A.errs[0] || B.errs[0] || ''));
 
@@ -289,7 +294,8 @@ const bothConnected = (A, B) => until(async () => /end-to-end/.test(await txt(A,
     await B.goto(base + '#v1.' + b64u(secret()));
     ok((await shown(B, '#error')) && /cannot make a private call/.test(await txt(B, '#error')), 'refuses with a message');
     ok(await B.$eval('#view-start', (e) => e.hidden), 'no start button');
-    ok(web.log.api.length === before, 'nothing sent to the server');
+    // long polls of earlier sections' pages may still land; only a new request from this page counts
+    ok(web.log.api.slice(before).every((e) => e.req.op === 'room.recv'), 'nothing sent to the server');
     await B.context().close();
 
     // 8. languages and phone layout

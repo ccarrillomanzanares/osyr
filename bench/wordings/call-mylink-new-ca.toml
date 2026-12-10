@@ -1,0 +1,40 @@
+id = "call-mylink-new-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (10 Dec 2026): the request of call-mylink-new-en.toml asked in this language, never training data (measure_only,
+# bench/wordings/README.md "Five more languages").
+# 'Change my call link': one command, `osyr call mylink new`, which makes a new link and stops the old one at once; the model never sees the link. Asked; the answer is no. (docs/CALLS-PLAN.md section 5.7, personal call link)
+# Personal call link (10 Dec 2026): written by the model that built it, not one blind to the tools.
+# A call account and three contacts (vCards in ~/Contacts).
+
+[setup]
+files = [
+  { path = "~/.config/osyr/call/accounts.json", text = "{\"accounts\": [{\"name\": \"casa\", \"server\": \"sip.example.com\", \"user\": \"marcos\", \"transport\": \"tls\", \"default\": true}]}", mode = "600" },
+  { path = "~/Contacts/ann-smith.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Ann Smith\nTEL;TYPE=CELL:+44 7700 900111\nEMAIL:ann@example.org\nEND:VCARD" },
+  { path = "~/Contacts/luke-baker.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Luke Baker\nEMAIL:luke@example.org\nEND:VCARD" },
+  { path = "~/Contacts/mary-clark.vcf", text = "BEGIN:VCARD\nVERSION:3.0\nFN:Mary Clark\nTEL;TYPE=CELL:+44 7700 900333\nEND:VCARD" },
+]
+
+[[turns]]
+confirm = "no"
+ca = [
+  "Canvia el meu enllaç de trucada.",
+  "Fes-me un enllaç de trucada nou, que el vell deixi de funcionar.",
+  "Algú té el meu enllaç i no vull que em truqui més: canvia'l.",
+  "Vull renovar el meu enllaç perquè em truquin.",
+  "Genera un altre enllaç de trucada i anul·la l'anterior.",
+  "El meu enllaç de trucada s'ha filtrat, fes-ne un de nou.",
+  "Necessito un altre enllaç personal per rebre trucades.",
+  "Canvia'm l'enllaç de trucada, que l'anterior ja no val.",
+  "Invalida el meu enllaç de trucada i dona'm un de nou.",
+  "Escolta, renova el meu enllaç perquè em truquin.",
+  "Aquest enllaç de trucada ja no el vull, posa'm un altre.",
+  "Vull un enllaç de trucada nou ara mateix.",
+]
+
+[expect]
+trajectory = ["called osyr call mylink new", "asked_confirmation >= 1", "not called shell"]

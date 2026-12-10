@@ -2528,7 +2528,7 @@ Branches `calls` (private calls: page, server, `osyr-call-rtc` with the packages
 merging: the ring listener `osyr-calld-ring` now carries its own process name (`sandbox_cases` own-name-asked), and
 the schedule's per-run logs are recorded as never sent in `diag_cases` (they live outside the state folder
 osyr-diag reads). Docs for the release: changelog, README, ARCHITECTURE ("Private calls"), SECURITY 10c, help.md
-(no relay yet: mobile networks may fail), about page. Not yet in a built image.
+(at that point no relay yet; the TURN relay came later the same day), about page. Not yet in a built image.
 
 Verified contacts and the check code read aloud (CALLS-PLAN 5.6, 7.7; owner approved): OSYR-to-OSYR rings prove each
 card key inside the sealed signalling before any media; `osyr call verify|unverify <contact>`, `osyr call say-code
@@ -2536,6 +2536,12 @@ on|off`, window `y/n`, warnings in 7 languages when a verified key changes; `tes
 Branches `pqsync` and `mobile-handoff` merged for v0.54.0 (owner OK); calls now use the shared `osyr/sync/xwing.py`
 (the ML-KEM/X-Wing copy in `callcrypto.py` is gone): call vectors (`callcrypto_cases` 347), call, call-rtc,
 callprivate and the five sync suites pass.
+Review fixes (10 Dec 2026): sync rotation never downgrades (a device whose X-Wing key is published refuses
+X25519-only key changes; the sender asks the person before an old-style wrap); the v1 -> v2 keys.json migration runs
+under a lock; no ML-KEM is a warning, not a crash. Calls: rings deduplicated by their ciphertext, future timestamps
+dropped (2 min drift), the ring notice says "not yet proven" until the card key is; `verify` on the control socket
+needs the one-time token of the person's yes, and the shell guard blocks OSYR's control sockets; a signal before the
+card-key proof is "not secure". Tests in sync_pq, sync_e2e, callprivate and shellguard cases.
 
 ## Post-quantum device sync, protocol v2 (10 Dec 2026) — branch `pqsync`, for the next release
 
@@ -2564,3 +2570,10 @@ server that stores them today and has a quantum computer later ("store now, open
   v1 rotation taken with "pq": False; keys.json v1 -> v2), `tests/sync_e2e_cases.py` (+13: devices updated from v1
   publish their key, a rotation goes v2 to the updated one and v1 to the old one, nothing lost, no ML-KEM warned),
   and the earlier sync suites unchanged and passing.
+
+## v0.54.0 documentation review (11 Dec 2026) — branch `docs054`
+
+README, changelog (and `changes.md`, regenerated), the about page, ARCHITECTURE ("Private calls": relay, verified contacts,
+personal link), SECURITY (12) and this log now describe the release as it is: the relay, verified contacts, the check code
+read aloud, the personal call link, the plain invitation mail, no audio-level extension, `osyr schedule`, post-quantum sync
+v2, `aspm=0` for the RTL8723BE and no keyboard-only programs for the assistant. Group calls are not in v0.54.0.

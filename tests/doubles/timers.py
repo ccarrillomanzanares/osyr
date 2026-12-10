@@ -782,6 +782,11 @@ def main():
         if name == "systemctl":
             if "--user" in argv:
                 return systemctl(argv) or 0
+            if os.environ.get("OSYR_DOUBLES_VISION") == "1" and [a for a in argv if not a.startswith("-")] == \
+                    ["is-enabled", "osyr-llama-vision-proxy.socket"]:
+                # the image's on-demand vision server, which bench/driver.py stands in for on its port (setup.gui)
+                print("enabled")
+                return 0
             os.execv("/usr/bin/systemctl", ["systemctl", *argv])
         die(f"timers.py: called as '{name}'; it stands in for systemd-run, crontab and 'systemctl --user'", 2)
     except BrokenPipeError:

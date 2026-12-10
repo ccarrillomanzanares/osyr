@@ -5,6 +5,8 @@ The screen may hold a password while:
 - `osyr passwords show` shows one in a terminal (a marker shown.PID in the vault's runtime folder, there while it
   shows; one whose process has ended is not counted),
 - a window of the vault (app id falken-passwords: its key prompt, `fill --window`) is open, or its prompt is up,
+- a window of another secret is open (app id osyr-secret: the personal call link and its QR code, `osyr call
+  mylink`; whoever sees it can call the person),
 - the vault filled a password in this session (the list "filled", written before the page gets the password)
   and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
   and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
@@ -18,6 +20,7 @@ import stat
 import subprocess
 
 APP_ID = "falken-passwords"
+SECRET_APP_ID = "osyr-secret"          # a window that shows another secret (the personal call link)
 
 
 def folder():
@@ -62,7 +65,8 @@ def showing(d):
 
 
 def vault_window():
-    """A window of the vault on any workspace (sway's tree). False when sway does not answer: no screen then."""
+    """A window of the vault, or of another secret, on any workspace (sway's tree): its app id, or False (also when
+    sway does not answer: no screen then)."""
     try:
         out = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, text=True, timeout=5).stdout
         tree = json.loads(out)
@@ -73,8 +77,8 @@ def vault_window():
         node = todo.pop()
         if not isinstance(node, dict):
             continue
-        if node.get("app_id") == APP_ID:
-            return True
+        if node.get("app_id") in (APP_ID, SECRET_APP_ID):
+            return node["app_id"]
         todo += (node.get("nodes") or []) + (node.get("floating_nodes") or [])
     return False
 
@@ -122,16 +126,22 @@ def fills_noted():
     return stat.S_ISREG(st.st_mode) and st.st_size > 0
 
 
+def window_code():
+    w = vault_window()
+    return None if not w else "window" if w == APP_ID else "secret"
+
+
 def reason():
     d = folder()
     if d is None:
-        return "window" if vault_window() else None
+        return window_code()
     if os.path.exists(os.path.join(d, "prompt.up")):
         return "prompt"
     if showing(d):
         return "show"
-    if vault_window():
-        return "window"
+    code = window_code()
+    if code:
+        return code
     if fills_noted() and browser_open():
         return "browser"
     return None
@@ -140,6 +150,7 @@ def reason():
 TEXT = {"prompt": "a window of the password vault is open",
         "show": "a password is shown in a terminal (osyr passwords show)",
         "window": "a window of the password vault is open",
+        "secret": "a window showing a secret (the personal call link and its QR code) is open",
         "browser": "the password vault filled a password in this session and the browser is open"}
 
 

@@ -42,4 +42,38 @@ inline bool rtp_payload(const uint8_t *b, size_t n, int want_pt, RtpInfo &r) {
     return true;
 }
 
+// The ids of the RFC 8285 header extension elements of an RTP packet (one-byte profile 0xBEDE: ids 1-14; two-byte
+// profile 0x100X: ids 1-255), each passed to f(id); nothing for a packet without an extension or a malformed one.
+// The helper reports them (stats "ext_ids") so that a test can map them to the negotiated URIs and check that no
+// audio-level extension (who talks when, in the clear) ever arrives.
+template <class F>
+inline void rtp_ext_ids(const uint8_t *b, size_t n, F f) {
+    if (!b || n < 12 || (b[0] >> 6) != 2 || !(b[0] & 0x10)) return;
+    size_t h = 12 + 4 * (size_t)(b[0] & 0x0f);
+    if (h > n || n - h < 4) return;
+    unsigned profile = (unsigned)(b[h] << 8 | b[h + 1]);
+    size_t len = 4 * (size_t)((b[h + 2] << 8) | b[h + 3]);
+    if (n - h - 4 < len) return;
+    const uint8_t *e = b + h + 4, *end = e + len;
+    if (profile == 0xBEDE) {
+        while (e < end) {
+            if (*e == 0) { e++; continue; }       // padding
+            unsigned id = *e >> 4, l = (*e & 0x0f) + 1;
+            if (id == 15) return;                  // reserved: stop
+            if ((size_t)(end - e) < 1 + l) return;
+            f(id);
+            e += 1 + l;
+        }
+    } else if ((profile & 0xfff0) == 0x1000) {
+        while (e < end) {
+            if (*e == 0) { e++; continue; }
+            if (end - e < 2) return;
+            unsigned id = e[0], l = e[1];
+            if ((size_t)(end - e) < 2 + (size_t)l) return;
+            f(id);
+            e += 2 + l;
+        }
+    }
+}
+
 }  // namespace osyr

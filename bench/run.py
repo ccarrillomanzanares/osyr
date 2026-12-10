@@ -151,7 +151,8 @@ def one(variant, run, host, port, opts):
             threading.Thread(target=relay.serve_forever, args=(srv, (host, port)), daemon=True).start()
         env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", "OSYR_TEMPERATURE=0", f"OSYR_SEED={run + 1}",
                "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json",
-               f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"] + list(opts.env)
+               f"OSYR_SHELL={0 if opts.no_shell else 1}", f"OSYR_WRITE={1 if opts.write else 0}"] + list(opts.env) \
+            + [f"{k}={v}" for k, v in sorted(variant.get("env", {}).items())]   # (the family's own: OSYR_METHOD)
         # (a home folder with room for the box: osyr box installs nothing with less than 500 MB free)
         cmd = [os.path.join(ROOT, "sandbox", "session"), "--minutes", str(opts.minutes), "--home-mb", "2048",
                "--share", share]

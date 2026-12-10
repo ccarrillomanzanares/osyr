@@ -4,6 +4,7 @@
     osyr call link [--ttl N]                        a link for the person to send themself
     osyr call card [save <name> <card>]             the person's call card (for OSYR-to-OSYR ringing)
     osyr call listen                                wait for rings (opt-in service: osyr-call-ring.service)
+    osyr call mylink [new | off | name <t>|off | hours HH-HH|off]   the person's personal call link (plan 5.7)
 
 The handshake (X-Wing key agreement, check code, sealed signalling) runs here, in Python, on callcrypto.py: the same
 bytes as the page a guest opens in a browser. Only the media (WebRTC, Opus, sealing each frame) is the helper's
@@ -15,6 +16,7 @@ carry none of them, and the link or the card is shown only to a person at a term
 """
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -41,23 +43,30 @@ POW_PREFIX = b"osyr-call pow v1"
 HELPER = "osyr-call-rtc"
 CAPS = "codec=opus"   # (nothing in the clear about this side: plan 7.3, finding 5)
 RING_MAX_AGE = 3600
+RING_SKEW = 120        # seconds a ring may seem to come from the future (two clocks)
 RING_ANSWER_S = 40
 CARD_PREFIX = "osyr-call-card:v1."
 RING_TAG = 3
+MYLINK_PREFIX = "r2."
+LINK_RING_MAX_AGE = 600   # (the server keeps a link ring 60 s; this only bounds the caller's clock)
+LINK_CARD_AAD = b"osyr-call link card v2"
+LINK_COMMIT = 16          # bytes of SHA-256(link public key) in the link itself
 UA = "osyr-call/1"   # (Cloudflare refuses urllib's own agent: error 1010)
 HEX32, HEX64 = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}")
 
 WORDS = {
-    "es": {"q_mail": "¿Enviar por correo un enlace de llamada privada a {who} ({addr})? Solo ella o él lo abre; la llamada va cifrada.",
+    "es": {"n_in_link": "Llamada privada a través de tu enlace", "via_link": "alguien con tu enlace de llamada",
+           "mylink_in_clip": "Tu enlace de llamada está en el portapapeles (y en la pantalla, con su código QR). Quien lo tenga puede llamarte desde un navegador.",
+           "q_mail": "¿Enviar por correo un enlace de llamada privada a {who} ({addr})? Solo ella o él lo abre; la llamada va cifrada.",
            "q_ring": "¿Hacer sonar la llamada privada en el OSYR de {who}?",
-           "subject": "Te invito a una llamada privada",
-           "body": "Hola,\n\nTe invito a una llamada de voz privada, cifrada de extremo a extremo. Abre este enlace en tu navegador "
-                   "(móvil u ordenador), pulsa «Empezar» y habla:\n\n{link}\n\nEl enlace sirve para una sola persona. En las dos "
-                   "pantallas aparecerán 4 dibujos: dilos en voz alta; si no coinciden, cuelga.\n",
+           "subject": "{who} te invita a una llamada privada",
+           "body": "{who} te invita a una llamada de voz privada. Este correo lo ha enviado {who} desde su propia cuenta de correo.\n\nSe abre en el navegador del móvil o del ordenador: no hay que instalar nada ni registrarse. Abre el enlace, pulsa «Empezar» y habla.\n\n{link}\n\nVálido {dur}, un solo uso.\nAl conectar, las dos pantallas muestran 4 dibujos: decidlos en voz alta; si no coinciden, cuelga.\nNunca te pediremos datos, contraseñas ni pagos.\nSi no esperabas esta llamada, ignora este correo.\n",
+           "share": "Mi enlace de llamada privada (de {who}). Se abre en el navegador: no hay que instalar nada ni registrarse; pulsa «Llamar».\n\n{link}\n\nSirve hasta que lo cambie. Al conectar, las dos pantallas muestran 4 dibujos: decidlos en voz alta; si no coinciden, cuelga.\nNunca te pediremos datos, contraseñas ni pagos.\n",
+           "dur_h1": "1 hora", "dur_hn": "{n} horas", "dur_mn": "{n} minutos",
            "n_wait": "Llamada privada: esperando a que abran el enlace", "n_code": "Llamada privada · código de comprobación",
            "n_code_body": "Decid estos 4 dibujos en voz alta: {code}. Si no coinciden, cuelga.",
            "n_in": "Llamada privada de {who}", "n_in_keys": "Super+Alt+A contesta · Super+Alt+H rechaza",
-           "unknown": "alguien que no está en tus contactos", "n_fail": "La llamada privada no se pudo hacer",
+           "unproven": '{who} (aún sin comprobar que es su clave)', "unknown": "alguien que no está en tus contactos", "n_fail": "La llamada privada no se pudo hacer",
            "n_end": "Llamada privada terminada", "ended": "Llamada privada terminada.",
            "win_title": "Llamada privada", "win_code": "Código de comprobación (decidlo en voz alta; si no coincide, cuelga)",
            "win_keys": "h + Intro: colgar · m + Intro: silenciar", "win_wait": "Esperando…", "win_on": "En llamada",
@@ -75,16 +84,18 @@ WORDS = {
            "say_verified": 'Contacto verificado.',
            "say_changed": 'Atención: la clave de seguridad de este contacto ha cambiado. Comparad los dibujos antes de hablar: {code}.',
            "identity_fail": 'El otro lado no pudo demostrar que es {who}: la llamada se ha cortado.'},
-    "en": {"q_mail": "Send a private call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted.",
+    "en": {"n_in_link": "Private call through your call link", "via_link": "someone with your call link",
+           "mylink_in_clip": "Your call link is in the clipboard (and on the screen, with its QR code). Whoever has it can call you from a browser.",
+           "q_mail": "Send a private call link to {who} ({addr}) by mail? Only they open it; the call is end-to-end encrypted.",
            "q_ring": "Ring {who}'s OSYR with a private call?",
-           "subject": "An invitation to a private call",
-           "body": "Hi,\n\nI would like to talk with you in a private voice call, end-to-end encrypted. Open this link in your browser "
-                   "(phone or computer), press \"Start\" and talk:\n\n{link}\n\nThe link works for one person only. Both screens "
-                   "show 4 pictures: say them out loud to each other; if they differ, hang up.\n",
+           "subject": "{who} invites you to a private call",
+           "body": "{who} invites you to a private voice call. {who} sent this mail from their own mail account.\n\nIt opens in the browser of your phone or computer: nothing to install, no sign-up. Open the link, press \"Start\" and talk.\n\n{link}\n\nValid for {dur}, single use.\nOnce connected, both screens show 4 pictures: say them out loud; if they differ, hang up.\nWe will never ask you for personal data, passwords or payments.\nIf you were not expecting this call, ignore this mail.\n",
+           "share": "My private call link (from {who}). It opens in the browser: nothing to install, no sign-up; press \"Call\".\n\n{link}\n\nIt works until I change it. Once connected, both screens show 4 pictures: say them out loud; if they differ, hang up.\nWe will never ask you for personal data, passwords or payments.\n",
+           "dur_h1": "1 hour", "dur_hn": "{n} hours", "dur_mn": "{n} minutes",
            "n_wait": "Private call: waiting for the link to be opened", "n_code": "Private call · check code",
            "n_code_body": "Say these 4 pictures to each other: {code}. If they differ, hang up.",
            "n_in": "Private call from {who}", "n_in_keys": "Super+Alt+A answers · Super+Alt+H refuses",
-           "unknown": "someone who is not in your contacts", "n_fail": "The private call could not be made",
+           "unproven": '{who} (not yet proven to be their key)', "unknown": "someone who is not in your contacts", "n_fail": "The private call could not be made",
            "n_end": "Private call ended", "ended": "Private call ended.",
            "win_title": "Private call", "win_code": "Check code (say it out loud; if it differs, hang up)",
            "win_keys": "h + Enter: hang up · m + Enter: mute", "win_wait": "Waiting…", "win_on": "In a call",
@@ -102,16 +113,18 @@ WORDS = {
            "say_verified": 'Verified contact.',
            "say_changed": "Warning: this contact's security key changed. Compare the emoji before talking: {code}.",
            "identity_fail": 'The other side could not prove it is {who}: the call was ended.'},
-    "fr": {"q_mail": "Envoyer par courrier un lien d'appel privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout.",
+    "fr": {"n_in_link": "Appel privé par ton lien d'appel", "via_link": "quelqu'un qui a ton lien d'appel",
+           "mylink_in_clip": "Ton lien d'appel est dans le presse-papiers (et à l'écran, avec son code QR). Qui l'a peut t'appeler depuis un navigateur.",
+           "q_mail": "Envoyer par courrier un lien d'appel privé à {who} ({addr}) ? Seule cette personne l'ouvre ; l'appel est chiffré de bout en bout.",
            "q_ring": "Faire sonner l'appel privé sur l'OSYR de {who} ?",
-           "subject": "Invitation à un appel privé",
-           "body": "Bonjour,\n\nJe voudrais te parler dans un appel vocal privé, chiffré de bout en bout. Ouvre ce lien dans ton navigateur "
-                   "(téléphone ou ordinateur), appuie sur « Démarrer » et parle :\n\n{link}\n\nLe lien ne sert qu'à une personne. Les deux "
-                   "écrans montrent 4 images : dites-les à voix haute ; si elles diffèrent, raccroche.\n",
+           "subject": "{who} t'invite à un appel privé",
+           "body": "{who} t'invite à un appel vocal privé. Ce courrier a été envoyé par {who} depuis son propre compte de courrier.\n\nIl s'ouvre dans le navigateur du téléphone ou de l'ordinateur : rien à installer, aucune inscription. Ouvre le lien, appuie sur « Démarrer » et parle.\n\n{link}\n\nValable {dur}, une seule utilisation.\nUne fois connectés, les deux écrans montrent 4 images : dites-les à voix haute ; si elles diffèrent, raccroche.\nNous ne te demanderons jamais de données personnelles, de mots de passe ni de paiements.\nSi tu n'attendais pas cet appel, ignore ce courrier.\n",
+           "share": "Mon lien d'appel privé (de {who}). Il s'ouvre dans le navigateur : rien à installer, aucune inscription ; appuie sur « Appeler ».\n\n{link}\n\nIl marche jusqu'à ce que je le change. Une fois connectés, les deux écrans montrent 4 images : dites-les à voix haute ; si elles diffèrent, raccroche.\nNous ne te demanderons jamais de données personnelles, de mots de passe ni de paiements.\n",
+           "dur_h1": "1 heure", "dur_hn": "{n} heures", "dur_mn": "{n} minutes",
            "n_wait": "Appel privé : en attente que le lien soit ouvert", "n_code": "Appel privé · code de vérification",
            "n_code_body": "Dites-vous ces 4 images : {code}. Si elles diffèrent, raccrochez.",
            "n_in": "Appel privé de {who}", "n_in_keys": "Super+Alt+A répond · Super+Alt+H refuse",
-           "unknown": "quelqu'un qui n'est pas dans tes contacts", "n_fail": "L'appel privé n'a pas pu être passé",
+           "unproven": '{who} (clé pas encore prouvée)', "unknown": "quelqu'un qui n'est pas dans tes contacts", "n_fail": "L'appel privé n'a pas pu être passé",
            "n_end": "Appel privé terminé", "ended": "Appel privé terminé.",
            "win_title": "Appel privé", "win_code": "Code de vérification (dites-le à voix haute ; s'il diffère, raccrochez)",
            "win_keys": "h + Entrée : raccrocher · m + Entrée : couper le micro", "win_wait": "En attente…", "win_on": "En appel",
@@ -129,16 +142,18 @@ WORDS = {
            "say_verified": 'Contact vérifié.',
            "say_changed": 'Attention : la clé de sécurité de ce contact a changé. Comparez les images avant de parler : {code}.',
            "identity_fail": "L'autre côté n'a pas pu prouver qu'il est {who} : l'appel a été coupé."},
-    "ca": {"q_mail": "Enviar per correu un enllaç de trucada privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada.",
+    "ca": {"n_in_link": "Trucada privada pel teu enllaç de trucada", "via_link": "algú amb el teu enllaç de trucada",
+           "mylink_in_clip": "El teu enllaç de trucada és al porta-retalls (i a la pantalla, amb el codi QR). Qui el tingui et pot trucar des d'un navegador.",
+           "q_mail": "Enviar per correu un enllaç de trucada privada a {who} ({addr})? Només aquesta persona l'obre; la trucada va xifrada.",
            "q_ring": "Fer sonar la trucada privada a l'OSYR de {who}?",
-           "subject": "Et convido a una trucada privada",
-           "body": "Hola,\n\nEt convido a una trucada de veu privada, xifrada d'extrem a extrem. Obre aquest enllaç al navegador "
-                   "(mòbil o ordinador), prem «Comença» i parla:\n\n{link}\n\nL'enllaç serveix per a una sola persona. A les dues "
-                   "pantalles apareixeran 4 dibuixos: digueu-los en veu alta; si no coincideixen, penja.\n",
+           "subject": "{who} et convida a una trucada privada",
+           "body": "{who} et convida a una trucada de veu privada. Aquest correu l'ha enviat {who} des del seu propi compte de correu.\n\nS'obre al navegador del mòbil o de l'ordinador: no cal instal·lar res ni registrar-se. Obre l'enllaç, prem «Comença» i parla.\n\n{link}\n\nVàlid {dur}, un sol ús.\nEn connectar, les dues pantalles mostren 4 dibuixos: digueu-los en veu alta; si no coincideixen, penja.\nMai et demanarem dades, contrasenyes ni pagaments.\nSi no esperaves aquesta trucada, ignora aquest correu.\n",
+           "share": "El meu enllaç de trucada privada (de {who}). S'obre al navegador: no cal instal·lar res ni registrar-se; prem «Trucar».\n\n{link}\n\nFunciona fins que el canviï. En connectar, les dues pantalles mostren 4 dibuixos: digueu-los en veu alta; si no coincideixen, penja.\nMai et demanarem dades, contrasenyes ni pagaments.\n",
+           "dur_h1": "1 hora", "dur_hn": "{n} hores", "dur_mn": "{n} minuts",
            "n_wait": "Trucada privada: esperant que s'obri l'enllaç", "n_code": "Trucada privada · codi de comprovació",
            "n_code_body": "Digueu-vos aquests 4 dibuixos: {code}. Si no coincideixen, penjeu.",
            "n_in": "Trucada privada de {who}", "n_in_keys": "Super+Alt+A contesta · Super+Alt+H rebutja",
-           "unknown": "algú que no és als teus contactes", "n_fail": "La trucada privada no s'ha pogut fer",
+           "unproven": '{who} (encara sense comprovar que és la seva clau)', "unknown": "algú que no és als teus contactes", "n_fail": "La trucada privada no s'ha pogut fer",
            "n_end": "Trucada privada acabada", "ended": "Trucada privada acabada.",
            "win_title": "Trucada privada", "win_code": "Codi de comprovació (digueu-lo en veu alta; si no coincideix, penja)",
            "win_keys": "h + Retorn: penjar · m + Retorn: silenciar", "win_wait": "Esperant…", "win_on": "En trucada",
@@ -156,16 +171,18 @@ WORDS = {
            "say_verified": 'Contacte verificat.',
            "say_changed": "Atenció: la clau de seguretat d'aquest contacte ha canviat. Compareu els dibuixos abans de parlar: {code}.",
            "identity_fail": "L'altre costat no ha pogut demostrar que és {who}: la trucada s'ha tallat."},
-    "de": {"q_mail": "Einen Link zu einem privaten Anruf per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt.",
+    "de": {"n_in_link": "Privater Anruf über deinen Anruf-Link", "via_link": "jemand mit deinem Anruf-Link",
+           "mylink_in_clip": "Dein Anruf-Link liegt in der Zwischenablage (und auf dem Bildschirm, mit QR-Code). Wer ihn hat, kann dich aus einem Browser anrufen.",
+           "q_mail": "Einen Link zu einem privaten Anruf per Mail an {who} ({addr}) senden? Nur diese Person öffnet ihn; der Anruf ist Ende-zu-Ende-verschlüsselt.",
            "q_ring": "Den privaten Anruf auf dem OSYR von {who} klingeln lassen?",
-           "subject": "Einladung zu einem privaten Anruf",
-           "body": "Hallo,\n\nich möchte mit dir in einem privaten, Ende-zu-Ende-verschlüsselten Sprachanruf sprechen. Öffne diesen Link in deinem Browser "
-                   "(Handy oder Computer), tippe auf „Start“ und sprich:\n\n{link}\n\nDer Link gilt nur für eine Person. Beide "
-                   "Bildschirme zeigen 4 Bilder: Sagt sie euch laut; wenn sie sich unterscheiden, leg auf.\n",
+           "subject": "{who} lädt dich zu einem privaten Anruf ein",
+           "body": "{who} lädt dich zu einem privaten Sprachanruf ein. {who} hat diese Mail vom eigenen Mailkonto gesendet.\n\nEr öffnet sich im Browser von Handy oder Computer: nichts zu installieren, keine Anmeldung. Öffne den Link, tippe auf „Start“ und sprich.\n\n{link}\n\nGültig {dur}, nur einmal nutzbar.\nNach dem Verbinden zeigen beide Bildschirme 4 Bilder: sagt sie euch laut; wenn sie sich unterscheiden, leg auf.\nWir fragen dich nie nach persönlichen Daten, Passwörtern oder Zahlungen.\nWenn du diesen Anruf nicht erwartet hast, ignoriere diese Mail.\n",
+           "share": "Mein Link für private Anrufe (von {who}). Er öffnet sich im Browser: nichts zu installieren, keine Anmeldung; tippe auf „Anrufen“.\n\n{link}\n\nEr gilt, bis ich ihn ändere. Nach dem Verbinden zeigen beide Bildschirme 4 Bilder: sagt sie euch laut; wenn sie sich unterscheiden, leg auf.\nWir fragen dich nie nach persönlichen Daten, Passwörtern oder Zahlungen.\n",
+           "dur_h1": "1 Stunde", "dur_hn": "{n} Stunden", "dur_mn": "{n} Minuten",
            "n_wait": "Privater Anruf: warte, bis der Link geöffnet wird", "n_code": "Privater Anruf · Prüfcode",
            "n_code_body": "Sagt euch diese 4 Bilder: {code}. Wenn sie sich unterscheiden, legt auf.",
            "n_in": "Privater Anruf von {who}", "n_in_keys": "Super+Alt+A nimmt ab · Super+Alt+H lehnt ab",
-           "unknown": "jemand, der nicht in deinen Kontakten ist", "n_fail": "Der private Anruf kam nicht zustande",
+           "unproven": '{who} (Schlüssel noch nicht bestätigt)', "unknown": "jemand, der nicht in deinen Kontakten ist", "n_fail": "Der private Anruf kam nicht zustande",
            "n_end": "Privater Anruf beendet", "ended": "Privater Anruf beendet.",
            "win_title": "Privater Anruf", "win_code": "Prüfcode (laut sagen; wenn er sich unterscheidet, auflegen)",
            "win_keys": "h + Eingabe: auflegen · m + Eingabe: stumm", "win_wait": "Warte…", "win_on": "Im Gespräch",
@@ -183,16 +200,18 @@ WORDS = {
            "say_verified": 'Verifizierter Kontakt.',
            "say_changed": 'Achtung: der Sicherheitsschlüssel dieses Kontakts hat sich geändert. Vergleicht die Bilder, bevor ihr sprecht: {code}.',
            "identity_fail": 'Die andere Seite konnte nicht beweisen, dass sie {who} ist: der Anruf wurde beendet.'},
-    "it": {"q_mail": "Inviare per posta un link di chiamata privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end.",
+    "it": {"n_in_link": "Chiamata privata dal tuo link di chiamata", "via_link": "qualcuno con il tuo link di chiamata",
+           "mylink_in_clip": "Il tuo link di chiamata è negli appunti (e sullo schermo, con il codice QR). Chi lo ha può chiamarti da un browser.",
+           "q_mail": "Inviare per posta un link di chiamata privata a {who} ({addr})? Solo questa persona lo apre; la chiamata è cifrata end-to-end.",
            "q_ring": "Far squillare la chiamata privata sull'OSYR di {who}?",
-           "subject": "Invito a una chiamata privata",
-           "body": "Ciao,\n\nvorrei parlare con te in una chiamata vocale privata, cifrata end-to-end. Apri questo link nel browser "
-                   "(telefono o computer), premi «Inizia» e parla:\n\n{link}\n\nIl link vale per una sola persona. Su entrambi gli "
-                   "schermi compaiono 4 immagini: ditele ad alta voce; se sono diverse, riaggancia.\n",
+           "subject": "{who} ti invita a una chiamata privata",
+           "body": "{who} ti invita a una chiamata vocale privata. Questa mail l'ha inviata {who} dal proprio account di posta.\n\nSi apre nel browser del telefono o del computer: niente da installare, nessuna registrazione. Apri il link, premi «Inizia» e parla.\n\n{link}\n\nValido {dur}, un solo uso.\nUna volta collegati, i due schermi mostrano 4 immagini: ditele ad alta voce; se sono diverse, riaggancia.\nNon ti chiederemo mai dati personali, password o pagamenti.\nSe non aspettavi questa chiamata, ignora questa mail.\n",
+           "share": "Il mio link di chiamata privata (di {who}). Si apre nel browser: niente da installare, nessuna registrazione; premi «Chiama».\n\n{link}\n\nVale finché non lo cambio. Una volta collegati, i due schermi mostrano 4 immagini: ditele ad alta voce; se sono diverse, riaggancia.\nNon ti chiederemo mai dati personali, password o pagamenti.\n",
+           "dur_h1": "1 ora", "dur_hn": "{n} ore", "dur_mn": "{n} minuti",
            "n_wait": "Chiamata privata: in attesa che il link sia aperto", "n_code": "Chiamata privata · codice di verifica",
            "n_code_body": "Ditevi queste 4 immagini: {code}. Se sono diverse, riagganciate.",
            "n_in": "Chiamata privata da {who}", "n_in_keys": "Super+Alt+A risponde · Super+Alt+H rifiuta",
-           "unknown": "qualcuno che non è nei tuoi contatti", "n_fail": "La chiamata privata non è riuscita",
+           "unproven": '{who} (chiave non ancora verificata)', "unknown": "qualcuno che non è nei tuoi contatti", "n_fail": "La chiamata privata non è riuscita",
            "n_end": "Chiamata privata terminata", "ended": "Chiamata privata terminata.",
            "win_title": "Chiamata privata", "win_code": "Codice di verifica (ditelo ad alta voce; se è diverso, riaggancia)",
            "win_keys": "h + Invio: riagganciare · m + Invio: silenzio", "win_wait": "In attesa…", "win_on": "In chiamata",
@@ -210,16 +229,18 @@ WORDS = {
            "say_verified": 'Contatto verificato.',
            "say_changed": 'Attenzione: la chiave di sicurezza di questo contatto è cambiata. Confrontate le immagini prima di parlare: {code}.',
            "identity_fail": "L'altra parte non ha potuto dimostrare di essere {who}: la chiamata è stata chiusa."},
-    "pt": {"q_mail": "Enviar por correio uma ligação de chamada privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta.",
+    "pt": {"n_in_link": "Chamada privada pela tua ligação de chamada", "via_link": "alguém com a tua ligação de chamada",
+           "mylink_in_clip": "A tua ligação de chamada está na área de transferência (e no ecrã, com o código QR). Quem a tiver pode ligar-te a partir de um navegador.",
+           "q_mail": "Enviar por correio uma ligação de chamada privada a {who} ({addr})? Só essa pessoa a abre; a chamada é cifrada de ponta a ponta.",
            "q_ring": "Fazer tocar a chamada privada no OSYR de {who}?",
-           "subject": "Convite para uma chamada privada",
-           "body": "Olá,\n\nqueria falar contigo numa chamada de voz privada, cifrada de ponta a ponta. Abre esta ligação no navegador "
-                   "(telemóvel ou computador), carrega em «Começar» e fala:\n\n{link}\n\nA ligação serve só para uma pessoa. Nos dois "
-                   "ecrãs aparecem 4 desenhos: dizei-os em voz alta; se forem diferentes, desliga.\n",
+           "subject": "{who} convida-te para uma chamada privada",
+           "body": "{who} convida-te para uma chamada de voz privada. Este correio foi enviado por {who} a partir da sua própria conta de correio.\n\nAbre no navegador do telemóvel ou do computador: nada para instalar, sem registo. Abre a ligação, carrega em «Começar» e fala.\n\n{link}\n\nVálido {dur}, uma só utilização.\nAo ligar, os dois ecrãs mostram 4 desenhos: dizei-os em voz alta; se forem diferentes, desliga.\nNunca te pediremos dados, palavras-passe nem pagamentos.\nSe não esperavas esta chamada, ignora este correio.\n",
+           "share": "A minha ligação de chamada privada (de {who}). Abre no navegador: nada para instalar, sem registo; carrega em «Ligar».\n\n{link}\n\nFunciona até eu a mudar. Ao ligar, os dois ecrãs mostram 4 desenhos: dizei-os em voz alta; se forem diferentes, desliga.\nNunca te pediremos dados, palavras-passe nem pagamentos.\n",
+           "dur_h1": "1 hora", "dur_hn": "{n} horas", "dur_mn": "{n} minutos",
            "n_wait": "Chamada privada: à espera de que a ligação seja aberta", "n_code": "Chamada privada · código de verificação",
            "n_code_body": "Dizei estes 4 desenhos: {code}. Se forem diferentes, desligai.",
            "n_in": "Chamada privada de {who}", "n_in_keys": "Super+Alt+A atende · Super+Alt+H recusa",
-           "unknown": "alguém que não está nos teus contactos", "n_fail": "A chamada privada não se pôde fazer",
+           "unproven": '{who} (chave ainda não comprovada)', "unknown": "alguém que não está nos teus contactos", "n_fail": "A chamada privada não se pôde fazer",
            "n_end": "Chamada privada terminada", "ended": "Chamada privada terminada.",
            "win_title": "Chamada privada", "win_code": "Código de verificação (dizei-o em voz alta; se for diferente, desliga)",
            "win_keys": "h + Enter: desligar · m + Enter: silenciar", "win_wait": "À espera…", "win_on": "Em chamada",
@@ -298,6 +319,53 @@ def say(text, language=None):
         voice.speak(text, language or lang())
     except Exception:  # noqa: BLE001 (no voice is no reason to end a call)
         trace.record("call private", "say", "VOICE_FAILED")
+
+
+def verify_token(name, pid):
+    """The token of the person's yes to "same emoji?" for the call of this process: from the secret salt of OSYR's
+    runtime folder (which the assistant's tools cannot read), the contact and the call's pid."""
+    return store.token("verify", "private", f"{ct.fold(name or '')}:{pid}")
+
+
+def sender_name():
+    """How the person's invitations say who sends them: the name of their mail account, else its address ("" with no
+    account). Read from Mail's own account file (MAIL_ACCOUNT, else ~/.config/osyr/mail/account.json); nothing else
+    of it is read or kept."""
+    path = os.environ.get("MAIL_ACCOUNT") or os.path.join(os.path.expanduser("~"), ".config", "osyr", "mail", "account.json")
+    try:
+        with open(path) as f:
+            acc = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(acc, dict):
+        return ""
+    name = " ".join(str(acc.get("name") or "").split())[:60]
+    addr = str(acc.get("address") or "").strip()[:120]
+    return name or addr
+
+
+def duration(seconds):
+    """"1 hour", "2 hours", "30 minutes" in the person's language (how long an invitation link is valid)."""
+    seconds = int(seconds)
+    if seconds % 3600 == 0 and seconds >= 3600:
+        return words("dur_h1") if seconds == 3600 else words("dur_hn", n=seconds // 3600)
+    return words("dur_mn", n=max(1, round(seconds / 60)))
+
+
+def invitation(link, ttl, who=None):
+    """(subject, body) of the mail with a one-person link: plain text, who sends it first, what happens, validity, the
+    check code in one line, never asks for data, "ignore it if you did not expect it", the link on its own line."""
+    who = who if who is not None else sender_name()
+    who = who or "OSYR"
+    return words("subject", who=who), words("body", who=who, link=link, dur=duration(ttl))
+
+
+def share_text(link, who=""):
+    """The text that goes with the personal call link (plan 5.7), the link on its own line."""
+    text = words("share", who=who or "x", link=link)
+    if not who:
+        text = re.sub(r" \([^()\n]*\bx\)", "", text, count=1)
+    return text
 
 
 def page_url(server):
@@ -457,19 +525,24 @@ def identity_for(peer_card_text, mine=None):
     return {"seed": seed, "pk": cc.xwing_keygen(seed), "peer": peer["pk"]}
 
 
-def ring_seal(card, secret, my_card_string="", now=None):
-    """The blob that rings the owner of `card` (parse_card): the link secret, sealed to their key."""
+def ring_seal(card, secret, my_card_string="", now=None, link=False):
+    """The blob that rings the owner of `card` (parse_card; for a personal link, {"pk": the link's own key}): the link
+    secret, sealed to that key. `link` makes it a link ring, as the page's: {s, t} and no card."""
     ct, ss = cc.xwing_encaps(card["pk"], os.urandom(64))
     key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
     nonce = os.urandom(12)
-    pt = json.dumps({"s": cc.link_string(secret), "t": int(now or time.time()), "card": my_card_string},
-                    separators=(",", ":")).encode()
+    body = {"s": cc.link_string(secret), "t": int(now or time.time())}
+    if not link:
+        body["card"] = my_card_string
+    pt = json.dumps(body, separators=(",", ":")).encode()
     box = cc._c._encrypt(key, nonce, pt, bytes([RING_TAG]) + ct)
     return base64.b64encode(bytes([RING_TAG]) + ct + nonce + box).decode()
 
 
-def ring_open(c, blob, now=None):
-    """{"s": link secret bytes, "t", "card": caller's card string} or None (not for us, broken, too old)."""
+def ring_open(c, blob, now=None, link=False):
+    """{"s": link secret bytes, "t", "card": caller's card string, "link": bool, "mark"} or None (not for this key,
+    broken, too old). `c["seed"]` is the key it is opened with: the card's, or with `link` the personal link's own
+    (plan 5.7). A ring that opens with the link's key is a link ring by construction: no card, whatever it says."""
     try:
         raw = base64.b64decode(blob, validate=True)
         if raw[0] != RING_TAG or len(raw) < 1 + cc.XWING_CT + 12 + 16:
@@ -478,9 +551,11 @@ def ring_open(c, blob, now=None):
         ss = cc.xwing_decaps(ct, cc.from_b64url(c["seed"], 32))
         key = cc._c.hkdf(ss, b"osyr-call ring v1" + ct, 32)
         pt = json.loads(cc._c._decrypt(key, nonce, box[:-16], box[-16:], bytes([RING_TAG]) + ct))
-        if abs((now or time.time()) - int(pt["t"])) > RING_MAX_AGE:
+        age = (now or time.time()) - int(pt["t"])
+        if not -RING_SKEW <= age <= (LINK_RING_MAX_AGE if link else RING_MAX_AGE):   # (too old, or from the future beyond a clock's drift)
             return None
-        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": str(pt.get("card") or "")}
+        return {"s": cc.parse_link(pt["s"]), "t": int(pt["t"]), "card": "" if link else str(pt.get("card") or ""),
+                "mark": hashlib.sha256(ct).hexdigest(), "link": bool(link)}
     except Exception:  # noqa: BLE001 (a ring that does not open is somebody else's or forged: ignored)
         return None
 
@@ -501,6 +576,192 @@ def name_of_card(card_text):
         if got and got["pk"] == want["pk"]:
             return str(name)[:60]
     return ""
+
+
+# --- The personal call link (plan 5.7) ---------------------------------------------------------------------
+
+def link_commit(pk):
+    """What the link itself says about its key: the first LINK_COMMIT bytes of SHA-256 of the link's public key. The
+    page refuses a link card whose key does not match, so a link id taken over by someone else (who knows the link
+    but not the owner's key) can never ring anybody but the owner."""
+    return hashlib.sha256(pk).digest()[:LINK_COMMIT]
+
+
+def mylink_derive(secret, commit):
+    """(link id hex, link key) of a personal link: its secret (32 bytes) and its key commitment (LINK_COMMIT)."""
+    ikm = secret + commit
+    return cc._c.hkdf(ikm, b"osyr-call link id v2", 16).hex(), cc._c.hkdf(ikm, b"osyr-call link key v2", 32)
+
+
+def mylink_string(server_url, secret, commit):
+    return page_url(server_url) + "#" + MYLINK_PREFIX + cc.b64url(secret) + "." + cc.b64url(commit)
+
+
+def parse_mylink(text):
+    """(secret, commit) of a personal link (a URL or "r2.<L>.<C>"), or None."""
+    frag = (text or "").strip().split("#", 1)[-1]
+    if not frag.startswith(MYLINK_PREFIX):
+        return None
+    try:
+        a, b = frag[len(MYLINK_PREFIX):].split(".")
+        return cc.from_b64url(a, 32), cc.from_b64url(b, LINK_COMMIT)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def link_card_seal(key, lid, pk, name="", hours=None):
+    """nonce || AES-256-GCM of {pk, name, hours}: what the server keeps for the page and cannot read."""
+    nonce = os.urandom(12)
+    pt = json.dumps({"pk": cc.b64url(pk), "name": (name or "")[:40], "hours": hours}, separators=(",", ":")).encode()
+    return cc.b64url(nonce + cc._c._encrypt(key, nonce, pt, LINK_CARD_AAD + bytes.fromhex(lid)))
+
+
+def link_card_open(key, lid, blob, commit):
+    """{"pk", "name", "hours"} or None (also when its key is not the one the link commits to)."""
+    try:
+        raw = cc.from_b64url(blob)
+        d = json.loads(cc._c._decrypt(key, raw[:12], raw[12:-16], raw[-16:], LINK_CARD_AAD + bytes.fromhex(lid)))
+        pk = cc.from_b64url(d["pk"], cc.XWING_PK)
+        if not hmac.compare_digest(link_commit(pk), commit):
+            return None
+        return {"pk": pk, "name": str(d.get("name") or "")[:40], "hours": d.get("hours")}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def mylink_keys(ml):
+    """Everything of a stored link: {"secret", "seed", "pk", "commit", "lid", "key", "own"}. `seed` is the link's own
+    X-Wing key (rings through the link are sealed to it, never to the card's); `own` proves to the server that the
+    link id is this person's (link.set), also after the server forgot the mailbox."""
+    secret, seed = cc.from_b64url(ml["secret"], 32), cc.from_b64url(ml["seed"], 32)
+    pk = cc.xwing_keygen(seed)
+    commit = link_commit(pk)
+    lid, key = mylink_derive(secret, commit)
+    return {"secret": secret, "seed": seed, "pk": pk, "commit": commit, "lid": lid, "key": key,
+            "own": cc._c.hkdf(seed, b"osyr-call link owner v1", 16).hex()}
+
+
+def mylink_new(name="", hours=None):
+    secret, seed = os.urandom(32), os.urandom(32)
+    ml = {"secret": cc.b64url(secret), "seed": cc.b64url(seed), "name": name, "hours": hours}
+    ml["lid"] = mylink_keys(ml)["lid"]
+    return ml
+
+
+def mylink_file():
+    return os.path.join(store.secrets_dir(), "mylink.json")
+
+
+def mylink_load():
+    """{"secret", "seed" (b64url), "lid", "name", "hours", and "prev" (the link before a rotation still in progress)}
+    or None (no link, or turned off)."""
+    try:
+        with open(mylink_file()) as f:
+            d = json.load(f)
+        if isinstance(d, dict) and d.get("secret") and d.get("seed") and HEX32.fullmatch(str(d.get("lid", ""))):
+            return d
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def parse_hours(text):
+    """"9-21" / "09-21" / "22-7" -> [9, 21]; None when it is not that."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::00)?\s*-\s*(\d{1,2})(?::00)?\s*", text or "")
+    if not m:
+        return None
+    a, b = int(m.group(1)), int(m.group(2))
+    return [a, b] if 0 <= a <= 23 and 0 <= b <= 24 and a % 24 != b % 24 else None
+
+
+def hours_ok(hours, when=None):
+    """True when a link ring may ring now: no hours set, or this computer's clock is inside them (they may cross
+    midnight: 22-7)."""
+    if not (isinstance(hours, list) and len(hours) == 2):
+        return True
+    h = time.localtime(when).tm_hour
+    a, b = hours[0], hours[1] % 24
+    return a <= h < b if a < b else (h >= a or h < b)
+
+
+def mylink_publish(server, ml, card=None):
+    """Puts the link (its id and sealed card) on the server for the person's mailbox. Raises ServerError."""
+    c = card or card_load()
+    k = mylink_keys(ml)
+    blob = link_card_seal(k["key"], k["lid"], k["pk"], ml.get("name", ""), ml.get("hours"))
+    r = server.call("link.set", box=c["box"], key=c["key"], link=k["lid"], blob=blob, own=k["own"])
+    if r.get("r") == "gone":           # the mailbox was forgotten (7 days unused): open it again, once
+        open_box(server, c)
+        r = server.call("link.set", box=c["box"], key=c["key"], link=k["lid"], blob=blob, own=k["own"])
+    if r.get("r") == "limit":
+        raise ServerError("limit")
+    if r.get("r") != "ok":
+        raise ServerError("bad")
+
+
+def mylink_save(ml):
+    store.private_dir(store.secrets_dir())
+    store.write_private(mylink_file(), json.dumps(ml))
+
+
+def mylink_make(server, new=False, name=None, hours=False):
+    """The person's link (made the first time, or a new one with `new`), on the server. `name`/`hours` change those
+    (hours=None clears them). Returns the stored dict. Raises ServerError. The file is written first, keeping the
+    link before as "prev" (the listener still answers rings sealed to it), then the server switches, then "prev"
+    goes; when the server refuses, the file goes back to what it was."""
+    c = card_create(server)
+    old = mylink_load()
+    if old is None or new:
+        ml = mylink_new((old or {}).get("name", ""), (old or {}).get("hours"))
+    else:
+        ml = {k: v for k, v in old.items() if k != "prev"}
+    if name is not None:
+        ml["name"] = name[:40]
+    if hours is not False:
+        ml["hours"] = hours
+    if old is not None and old.get("lid") != ml["lid"]:
+        ml["prev"] = {k: v for k, v in old.items() if k != "prev"}
+    mylink_save(ml)
+    try:
+        mylink_publish(server, ml, c)
+    except BaseException:
+        if old is None:
+            try:
+                os.unlink(mylink_file())
+            except OSError:
+                pass
+        else:
+            mylink_save(old)
+        raise
+    ml.pop("prev", None)
+    mylink_save(ml)
+    return ml
+
+
+def mylink_off(server):
+    """Turns the personal link off: on the server first, then here. -> True when there was one."""
+    c = card_load()
+    had = mylink_load() is not None
+    if c is not None:
+        r = server.call("link.off", box=c["box"], key=c["key"])
+        if r.get("r") == "limit":
+            raise ServerError("limit")
+    try:
+        os.unlink(mylink_file())
+    except OSError:
+        pass
+    return had
+
+
+def decline_room(server, secret):
+    """Tells a browser caller no: joins its room and ends it at once (the page says the call was not taken)."""
+    d = cc.derive_link(secret)
+    try:
+        r = server.call("room.join", timeout=10, room=d["room"].hex(), join=d["join"].hex())
+        if r.get("r") == "ok":
+            server.call("room.end", timeout=5, room=d["room"].hex(), cap=r["cap"])
+    except ServerError:
+        pass
 
 
 # --- Emoji of the check code -------------------------------------------------------------------------
@@ -558,6 +819,7 @@ class Session:
         # None: no long-term keys (a link call); "pending": waiting for the other's proof; then "verified" (same key
         # as when the person confirmed the emoji), "changed" (another key: warn) or "new" (proven, not yet verified)
         self.trust = "pending" if identity else None
+        self.used_tokens = set()
         self.room = self.peer.room
         self.reason = None
         self.state = "calling"
@@ -618,7 +880,7 @@ class Session:
         elif kind == "guard":
             self.trace("guard", "OK")
         elif kind == "stats" and isinstance(data, dict):
-            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped")}
+            self.stats = {k: data.get(k) for k in ("sent", "opened", "dropped", "rtp_ext", "ext_ids")}
 
     def tell_code(self):
         """The check code in a notice and aloud (this computer only): or, for a verified contact, just that."""
@@ -636,8 +898,12 @@ class Session:
             self.notice(words("n_code"), words("n_code_body", code=f"{shown} ({spoken})"), "osyr-call-private")
             self.speak(words("say_code", code=spoken))
 
-    def verify(self):
-        """The person said both screens show the same emoji: remember this contact's card key as verified."""
+    def verify(self, token=None):
+        """The person said both screens show the same emoji: remember this contact's card key as verified. Needs the
+        token of the person's yes (verify_token: the confirmation of osyr call verify, or the call window's y), once."""
+        if not token or token in self.used_tokens or not hmac.compare_digest(str(token), verify_token(self.name, os.getpid())):
+            return {"ok": False, "code": "CALL_VERIFY_NO_YES"}
+        self.used_tokens.add(token)
         if self.trust is None:
             return {"ok": False, "code": "CALL_VERIFY_NO_KEY"}
         if self.trust == "pending" or not self.code:
@@ -665,7 +931,7 @@ class Session:
             return {"ok": True, "data": {"call": {"state": self.state, "peer": self.name or "guest", "kind": "private",
                                                   "muted": self.muted, "trust": self.trust}}}
         if op == "verify":
-            return self.verify()
+            return self.verify(kw.get("token"))
         if op == "unverify":
             if self.trust in ("verified", "changed"):
                 self.trust = "new"
@@ -826,6 +1092,7 @@ class Listener:
         self.session = None
         self.control = None
         self.rings_seen = 0
+        self.seen = {}           # hash of a ring's X-Wing ciphertext -> when: a ring replayed by the server rings once
 
     def handle(self, op, **kw):
         if self.session is not None:
@@ -860,11 +1127,31 @@ class Listener:
         if r.get("r") != "ok":
             raise ServerError("bad")
         n = 0
+        ml = None
         for ring in r.get("rings") or []:
             self.after = max(self.after, int(ring["n"]))
-            info = ring_open(self.card, ring["blob"])
+            if ring.get("link"):                # through the personal link (plan 5.7): only the link's own key opens it
+                ml = ml or mylink_load()
+                info = None
+                for m in ([ml] + ([ml["prev"]] if isinstance(ml.get("prev"), dict) else [])) if ml else []:
+                    info = info or ring_open(m, ring["blob"], link=True)
+                if ml is None or info is None:
+                    trace.record("call private", "ring", "OLD_LINK")    # rotated, off, or not for us: never rings
+                    continue
+            else:
+                info = ring_open(self.card, ring["blob"])
             if info is None:
                 trace.record("call private", "ring", "IGNORED")
+                continue
+            now = time.time()
+            self.seen = {m: t for m, t in self.seen.items() if now - t <= RING_MAX_AGE + RING_SKEW}
+            if info["mark"] in self.seen:
+                trace.record("call private", "ring", "REPLAYED")
+                continue
+            self.seen[info["mark"]] = now
+            if info["link"] and not hours_ok(ml.get("hours")):
+                trace.record("call private", "ring", "OUT_OF_HOURS")
+                decline_room(self.server, info["s"])
                 continue
             self.rings_seen += 1
             n += 1
@@ -872,14 +1159,22 @@ class Listener:
         return n
 
     def ring(self, info):
-        name = name_of_card(info["card"]) if info["card"] else ""
-        shown = name or words("unknown")
-        self.pending = {"s": info["s"], "name": name, "card": info["card"]}
+        via_link = bool(info.get("link"))
+        # a link ring's caller is unknown whatever it says: no name, no card, no identity proof (plan 5.7); a card
+        # ring's name is only claimed until the call proves the card key: the notice says so
+        name = name_of_card(info["card"]) if info["card"] and not via_link else ""
+        shown = words("unproven", who=name) if name else words("unknown")
+        self.pending = {"s": info["s"], "name": name, "card": "" if via_link else info["card"]}
         self.answer.clear()
         self.refuse.clear()
         self.write_idle()
-        self.notice(words("n_in", who=shown), words("n_in_keys"), "osyr-call-private")
-        trace.record("call private", "ring", "OK", None, "known" if name else "unknown")
+        if via_link:
+            self.notice(words("n_in_link"), words("via_link") + " · " + words("n_in_keys"), "osyr-call-private")
+            if self.speak:
+                self.speak(words("n_in_link"))
+        else:
+            self.notice(words("n_in", who=shown), words("n_in_keys"), "osyr-call-private")
+        trace.record("call private", "ring", "OK", None, "link" if via_link else "known" if name else "unknown")
         end = time.time() + self.answer_s
         while time.time() < end and not (self.answer.is_set() or self.refuse.is_set() or self.stop.is_set()):
             time.sleep(0.05)
@@ -888,6 +1183,8 @@ class Listener:
             store.add_history({"t": store.now(), "dir": "in", "peer": "private", "name": name, "answered": False,
                                "seconds": 0, "kind": "private"})
             trace.record("call private", "ring", "MISSED" if not self.refuse.is_set() else "REFUSED")
+            if via_link:                        # the browser caller is told at once, not after its own 60 s
+                decline_room(self.server, pending["s"])
             self.write_idle()
             return
         self.session = Session("b", pending["s"], name=name, server=self.server, helper=self.helper, run=self.run_dir,

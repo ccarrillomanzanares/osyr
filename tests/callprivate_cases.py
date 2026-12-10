@@ -14,11 +14,14 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (tmpclean, also under python3 -I)
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-callprivate-"))
@@ -119,17 +122,54 @@ def words_cases():
         os.environ["LANG"] = code + "_XX.UTF-8"
         try:
             q = pv.words("q_mail", who="Ana", addr="a@b.c")
-            body = pv.words("body", link="https://x/#v1.y")
+            body = pv.words("body", link="https://x/#v1.y", who="Bea", dur=pv.duration(3600))
             n = pv.words("n_code_body", code="X")
             check(f"words-{code}-format", "Ana" in q and "https://x/#v1.y" in body and "X" in n and "{" not in q + body + n, q)
             names = [n for _, n in pv.emoji_names([0, 1, 2, 3], code)]
             check(f"emoji-names-{code}", len(set(names)) == 4 and all(names), str(names))
         finally:
             os.environ["LANG"] = "en_US.UTF-8"
+    mail_text_cases()
     check("emoji-names-translated", pv.emoji_names([0], "es")[0][1] != pv.emoji_names([0], "en")[0][1])
     check("page-url", pv.page_url("https://call.ccmai.org/api/v1") == "https://call.ccmai.org/", pv.page_url("https://call.ccmai.org/api/v1"))
     check("default-server", pv.DEFAULT_SERVER == "https://call.ccmai.org/api/v1")
     check("pow", pv.solve_pow("ab" * 16, 8, "c.d.e") and pv.solve_pow("cd" * 16, 12))
+
+
+def mail_text_cases():
+    """The invitation must not look like phishing (owner's request, 10 Dec 2026): plain text, who sends it and from
+    their own mail, what happens, never asks for data, validity, the check code in one line, ignore if unexpected, the
+    link alone on its line and starting with the call host; the same rules for the personal link's text."""
+    acc = os.path.join(HOME, "mail-account.json")
+    with open(acc, "w") as f:
+        json.dump({"address": "bea@example.org", "name": "Bea Soler", "password": "not-read"}, f)
+    os.environ["MAIL_ACCOUNT"] = acc
+    link = "https://call.ccmai.org/#v1." + cc.b64url(os.urandom(32))
+    want = {"es": ("Bea Soler te invita", "propia cuenta de correo", "instalar nada ni registrarse", "Nunca te pediremos datos, contraseñas ni pagos",
+                   "Válido 1 hora, un solo uso", "4 dibujos", "Si no esperabas esta llamada, ignora este correo"),
+            "en": ("Bea Soler invites you", "own mail account", "nothing to install, no sign-up", "never ask you for personal data, passwords or payments",
+                   "Valid for 1 hour, single use", "4 pictures", "If you were not expecting this call, ignore this mail")}
+    try:
+        for code in pv.WORDS:
+            os.environ["LANG"] = code + "_XX.UTF-8"
+            subject, body = pv.invitation(link, 3600)
+            check(f"mail-{code}-subject-names-sender", subject.startswith("Bea Soler ") and "{" not in subject, subject)
+            check(f"mail-{code}-plain-text", not re.search(r"<[a-zA-Z/!]", body) and "{" not in body and "http" not in body.replace(link, ""), body)
+            lines = body.splitlines()
+            check(f"mail-{code}-link-alone", link in lines and lines.index(link) > 0, body)
+            check(f"mail-{code}-says-who-validity-warning", body.count("Bea Soler") >= 2 and pv.duration(3600) in body and len(lines) >= 8, body)
+            for frag in want.get(code, ()):
+                check(f"mail-{code}-has: {frag[:30]}", frag in subject + body, body)
+            share = pv.share_text("https://call.ccmai.org/#r1." + "A" * 43, "Bea Soler")
+            check(f"share-{code}", "Bea Soler" in share and "\nhttps://call.ccmai.org/#r1." + "A" * 43 + "\n" in share and "{" not in share, share)
+            check(f"share-{code}-no-name", "x)" not in pv.share_text("https://call.ccmai.org/#r1.B", "") and "(" not in pv.share_text("https://call.ccmai.org/#r1.B", "").split("\n")[0], pv.share_text("https://call.ccmai.org/#r1.B", ""))
+        os.environ["LANG"] = "es_ES.UTF-8"
+        check("mail-duration-minutes", pv.duration(1800) == "30 minutos" and pv.duration(7200) == "2 horas", pv.duration(1800))
+        check("mail-link-starts-with-host", link.startswith("https://call.ccmai.org/#"))
+        check("mail-sender-address-when-no-name", (json.dump({"address": "bea@example.org"}, open(acc, "w")), pv.sender_name())[1] == "bea@example.org")
+    finally:
+        os.environ["LANG"] = "en_US.UTF-8"
+        os.environ.pop("MAIL_ACCOUNT", None)
 
 
 def ring_cases():
@@ -154,6 +194,9 @@ def ring_cases():
     tampered[-1] ^= 1
     check("ring-tampered", pv.ring_open(c, base64.b64encode(bytes(tampered)).decode()) is None)
     check("ring-garbage", pv.ring_open(c, "AAAA") is None and pv.ring_open(c, "!!") is None)
+    check("ring-from-the-future", pv.ring_open(c, pv.ring_seal(card, s, text, now=time.time() + 3000)) is None)
+    check("ring-small-clock-drift-ok", pv.ring_open(c, pv.ring_seal(card, s, text, now=time.time() + 60)) is not None)
+    check("ring-has-mark", got and len(got.get("mark", "")) == 64)
     return c, text
 
 
@@ -402,8 +445,10 @@ def listener_cases():
                     identity=pv.identity_for(pv.card_string(mine), caller))
     ta = threading.Thread(target=sa.run, daemon=True)
     ta.start()
-    r = srv.call("box.ring", box=card["box"], blob=pv.ring_seal(card, room["s"], caller_card))
+    blob = pv.ring_seal(card, room["s"], caller_card)
+    r = srv.call("box.ring", box=card["box"], blob=blob)
     check("listen-ring-accepted", r.get("r") == "ok")
+    srv.call("box.ring", box=card["box"], blob=blob)   # (the same ring again: a server replaying it)
     # a forged ring (someone else's key) is ignored, not shown
     forged = pv.ring_seal(pv.parse_card(caller_card), os.urandom(32), "")
     srv.call("box.ring", box=card["box"], blob=forged)
@@ -412,6 +457,7 @@ def listener_cases():
     th.start()
     check("listen-rings", wait(lambda: lst.pending is not None), str(notes))
     check("listen-notice-names-contact", any("Ana" in t for t, _ in notes), str(notes))
+    check("listen-notice-not-yet-proven", any("Ana (not yet proven" in t for t, _ in notes), str(notes))
     st = store.read_private(lrun)
     check("listen-state-ringing", st.get("call", {}).get("state") == "ringing" and store.in_call(st) == "ringing")
     res = pv.request("answer", lrun)
@@ -425,7 +471,7 @@ def listener_cases():
     ta.join(15)
     th.join(25)
     check("listen-ended", sa.reason in ("ended", "ended_other") and lst.session is None, f"{sa.reason}")
-    check("listen-forged-ring-ignored", lst.rings_seen == 1, str(lst.rings_seen))
+    check("listen-forged-and-replayed-rings-ignored", lst.rings_seen == 1, str(lst.rings_seen))
     lst.control.close()
     # refuse and miss
     room = pv.make_room(srv)
@@ -435,6 +481,222 @@ def listener_cases():
     lst2.one_round()
     check("listen-missed-in-history", any(h.get("kind") == "private" and not h.get("answered") for h in store.history(5)))
     check("listen-answer-with-nothing", lst2.handle("answer").get("code") == "CALL_NOTHING_RINGING")
+
+
+def mylink_cases():
+    """The personal call link (plan 5.7): command, server state, rings through it, rotation, off, hours, decline."""
+    # (a server of its own: the rooms made here would pass the per-address room limit of the shared one)
+    proc = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
+                             "--pow-bits", "8"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    first = proc.stdout.readline()
+    url2 = f"http://127.0.0.1:{int(first.split(':')[1].split(',')[0])}/call/api/v1"
+    srv2 = pv.Server(url2)
+    try:
+        _mylink_cases(srv2, url2)
+    finally:
+        proc.terminate()   # (our own child, by its handle)
+        proc.wait(timeout=5)
+
+
+def _mylink_cases(srv2, url2):
+    mine = pv.card_load()
+    pk = cc.xwing_keygen(cc.from_b64url(mine["seed"], 32))
+    # the sealed link card: only the link holder opens it, and only with the key the link commits to
+    L, lpk = os.urandom(32), cc.xwing_keygen(os.urandom(32))
+    C = pv.link_commit(lpk)
+    lid, key = pv.mylink_derive(L, C)
+    blob = pv.link_card_seal(key, lid, lpk, "Marcos", [9, 21])
+    got = pv.link_card_open(key, lid, blob, C)
+    check("mylink-card-opens", got and got["pk"] == lpk and got["name"] == "Marcos" and got["hours"] == [9, 21], str(got))
+    check("mylink-card-bound-to-id", pv.link_card_open(key, os.urandom(16).hex(), blob, C) is None)
+    check("mylink-card-unreadable", b"Marcos" not in cc.from_b64url(blob) and lpk[:32] not in cc.from_b64url(blob))
+    # whoever knows the link (and so its card key) but not the owner's link key cannot make a card the link accepts
+    forged = pv.link_card_seal(key, lid, cc.xwing_keygen(os.urandom(32)), "Marcos")
+    check("mylink-card-key-committed", pv.link_card_open(key, lid, forged, C) is None)
+    check("mylink-parse", pv.parse_mylink(pv.mylink_string(url2, L, C)) == (L, C) and pv.parse_mylink("#v1.abc") is None
+          and pv.parse_mylink("#r2." + cc.b64url(L)) is None)
+    check("mylink-hours", pv.parse_hours("9-21") == [9, 21] and pv.parse_hours("22-7") == [22, 7] and pv.parse_hours("9-9") is None
+          and pv.parse_hours("25-3") is None and pv.hours_ok(None) and pv.hours_ok([0, 24]))
+    # the command: the link goes to the person only
+    shown = []
+    res = pc.mylink_cmd(ns(["mylink"]), server=srv2, put=lambda text, what: (shown.append(text), ["clipboard"])[1],
+                        qr=lambda text: shown.append("qr:" + text) or True)
+    ml = pv.mylink_load()
+    mk = pv.mylink_keys(ml) if ml else {}
+    check("mylink-show-ok", res.ok and ml is not None and shown and (pv.page_url(url2) + "#r2.") in shown[0], f"{res.code} {shown}")
+    check("mylink-share-text", shown and pv.mylink_string(url2, mk["secret"], mk["commit"]) in shown[0].splitlines()
+          and "Marcos" not in shown[0], shown[:1])
+    out = json.dumps(res.data) + (res.text or "") + (res.hint or "")
+    check("mylink-result-has-no-link", ml and ml["secret"] not in out and ml["seed"] not in out and ml["lid"] not in out
+          and "#r2." not in out, out)
+    # the window with the QR code carries the secret app id that makes look / ui screenshot refuse
+    seen_cmd = []
+    real_popen, real_which = pc.subprocess.Popen, shutil.which
+    import shutil as _sh
+    saved_env = {k: os.environ.get(k) for k in ("WAYLAND_DISPLAY",)}
+    try:
+        os.environ["WAYLAND_DISPLAY"] = "wayland-test"
+        pc.subprocess.Popen = lambda cmd, **kw: seen_cmd.append(cmd)
+        _sh.which = lambda name: "/usr/bin/" + name
+        pc.show_link_qr("https://call.example/#r2.x.y")
+    finally:
+        pc.subprocess.Popen, _sh.which = real_popen, real_which
+        for k, v in saved_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    from osyr.passwords import onscreen
+    check("mylink-qr-window-secret-app-id", seen_cmd and "--app-id=" + onscreen.SECRET_APP_ID in seen_cmd[0]
+          and not any("#r2." in x for x in seen_cmd[0]), str(seen_cmd)[:300])
+    for f in os.listdir(store.run_dir()):
+        if f.startswith("mylink-"):
+            os.unlink(os.path.join(store.run_dir(), f))   # (the window never ran to delete it)
+    check("mylink-qr-shown", any(x.startswith("qr:") for x in shown) and "qr" in res.data.get("shown", []), str(res.data))
+    check("mylink-file-private", oct(os.stat(pv.mylink_file()).st_mode & 0o777) == "0o600")
+    r = srv2.call("link.get", link=ml["lid"])
+    card = pv.link_card_open(mk["key"], ml["lid"], r.get("blob", ""), mk["commit"])
+    check("mylink-on-server", card and card["pk"] == mk["pk"] and card["name"] == "", str(r)[:80])
+    check("mylink-own-key", card and card["pk"] != pk)      # the link has its own key, never the call card's
+    res2 = pc.mylink_cmd(ns(["mylink"]), server=srv2, put=lambda *a: ["clipboard"], qr=lambda *a: False)
+    check("mylink-show-again-same", res2.ok and pv.mylink_load()["lid"] == ml["lid"])
+    res3 = pc.mylink_cmd(ns(["mylink", "name", "Marcos"]), server=srv2, put=lambda *a: ["clipboard"], qr=lambda *a: False)
+    r = srv2.call("link.get", link=ml["lid"])
+    card = pv.link_card_open(mk["key"], ml["lid"], r.get("blob", ""), mk["commit"])
+    check("mylink-name", res3.ok and card and card["name"] == "Marcos" and "Marcos" not in json.dumps(res3.data), str(card))
+    check("mylink-hours-bad", pc.mylink_cmd(ns(["mylink", "hours", "nine"]), server=srv2).code == "USAGE")
+    # rings through the link reach the listener as an unknown caller, with no identity proof
+    pv.open_box(srv2, mine)
+    old = srv2.call("box.wait", box=mine["box"], key=mine["key"], after=0)
+    after0 = max([x["n"] for x in old.get("rings") or []] or [0])
+    notes = []
+    lrun = os.path.join(HOME, "run-mylink")
+    lst = pv.Listener(server=srv2, helper=helper(), run=lrun, card=mine, notice=lambda t, b, tag: notes.append((t, b)), answer_s=20)
+    lst.after = after0
+    lst.control = pv.Control(lst.handle, lrun)
+    room = pv.make_room(srv2, 120)
+    # a browser caller putting a contact's card in a link ring gets no name and no proof (plan 5.7, step 3)
+    caller = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "name": "Ana"}
+    store.write_private(store.cards_file(), json.dumps({"Ana": pv.card_string(caller)}))
+    lpk = mk["pk"]
+    ct_, ss = cc.xwing_encaps(lpk, os.urandom(64))
+    k = cc._c.hkdf(ss, b"osyr-call ring v1" + ct_, 32)
+    nonce = os.urandom(12)
+    body = json.dumps({"s": cc.link_string(room["s"]), "t": int(time.time()), "card": pv.card_string(caller)}).encode()
+    ring = base64.b64encode(bytes([3]) + ct_ + nonce + cc._c._encrypt(k, nonce, body, bytes([3]) + ct_)).decode()
+    pow_ = pv.proof(srv2, ml["lid"])
+    r = srv2.call("link.ring", link=ml["lid"], blob=ring, **pow_)
+    check("mylink-ring-sent", r.get("r") == "ok", str(r))
+    sa = pv.Session("a", room["s"], cap=room["cap"], name="", server=srv2, helper=helper(), run=os.path.join(HOME, "run-mylink-a"),
+                    notice=lambda *a: None)
+    ta = threading.Thread(target=sa.run, daemon=True)
+    ta.start()
+    th = threading.Thread(target=lst.one_round, daemon=True)
+    th.start()
+    check("mylink-rings", wait(lambda: lst.pending is not None), str(notes))
+    check("mylink-ring-unknown", lst.pending and lst.pending["name"] == "" and lst.pending["card"] == "" and
+          any(pv.words("n_in_link") in t for t, _ in notes) and not any("Ana" in t + b for t, b in notes), str(notes))
+    pv.request("answer", lrun)
+    check("mylink-call-active", wait(lambda: lst.session is not None and lst.session.state == "active" and sa.state == "active"), sa.state)
+    check("mylink-same-code", lst.session and lst.session.code == sa.code and sa.code)
+    check("mylink-no-identity", lst.session and lst.session.identity is None and lst.session.trust is None)
+    pv.request("hangup", lrun)
+    ta.join(15)
+    th.join(25)
+    check("mylink-call-ended", sa.reason in ("ended", "ended_other"), sa.reason)
+    # decline: the browser's room is ended at once
+    room = pv.make_room(srv2, 120)
+    srv2.call("link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": lpk}, room["s"], link=True), **pv.proof(srv2, ml["lid"]))
+    th = threading.Thread(target=lst.one_round, daemon=True)
+    th.start()
+    wait(lambda: lst.pending is not None)
+    pv.request("hangup", lrun)
+    th.join(10)
+    r = srv2.call("room.recv", room=room["room"], side="a", cap=room["cap"], after=0)
+    check("mylink-decline-ends-room", r.get("ended") is True and r.get("joined") is True, str(r))
+    # hours that exclude now: declined without ringing
+    h = time.localtime().tm_hour
+    pc.mylink_cmd(ns(["mylink", "hours", f"{(h + 2) % 24}-{(h + 3) % 24}"]), server=srv2)
+    room = pv.make_room(srv2, 120)
+    srv2.call("link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": lpk}, room["s"], link=True), **pv.proof(srv2, ml["lid"]))
+    seen = lst.rings_seen
+    lst.one_round()
+    r = srv2.call("room.recv", room=room["room"], side="a", cap=room["cap"], after=0)
+    check("mylink-out-of-hours", lst.rings_seen == seen and r.get("ended") is True, str(r))
+    pc.mylink_cmd(ns(["mylink", "hours", "off"]), server=srv2)
+    # a ring sealed to the CARD key never counts as a link ring, nor a ring sealed to the link key as a card ring
+    room = pv.make_room(srv2, 120)
+    import urllib.request     # (from another visitor: this one has used its 3 link rings of the minute)
+    req = urllib.request.Request(url2, data=json.dumps(dict(op="link.ring", link=ml["lid"], blob=pv.ring_seal({"pk": pk}, room["s"], pv.card_string(caller)),
+                                 **pv.proof(srv2, ml["lid"]))).encode(), headers={"Content-Type": "application/json", "X-Forwarded-For": "192.0.2.77"})
+    r = json.loads(urllib.request.urlopen(req, timeout=10).read())
+    srv2.call("box.ring", box=mine["box"], blob=pv.ring_seal({"pk": lpk}, room["s"], link=True))
+    seen = lst.rings_seen
+    lst.one_round()
+    check("mylink-keys-not-confused", r.get("r") == "ok" and lst.rings_seen == seen and lst.pending is None, str(r))
+    # rotation: the file keeps the link before while the server switches, and goes back when the server refuses
+    old_lid = ml["lid"]
+
+    class Refusing:
+        url = srv2.url
+
+        def __init__(self, fail):
+            self.fail, self.prev = fail, None
+
+        def call(self, op, **kw):
+            if op == "link.set":
+                cur = pv.mylink_load()
+                self.prev = (cur or {}).get("prev", {}).get("lid")
+                if self.fail:
+                    raise pv.ServerError("network")
+            return srv2.call(op, **kw)
+    res = pc.mylink_cmd(ns(["mylink", "new"]), server=Refusing(True), put=lambda *a: ["clipboard"], qr=lambda *a: False)
+    check("mylink-rotate-refused-rolls-back", not res.ok and pv.mylink_load()["lid"] == old_lid and "prev" not in pv.mylink_load()
+          and srv2.call("link.get", link=old_lid).get("r") == "ok", res.code)
+    spy = Refusing(False)
+    # the old link is refused by the server at once, and an old-link ring is dropped by OSYR
+    res = pc.mylink_cmd(ns(["mylink", "new"]), server=spy, put=lambda *a: ["clipboard"], qr=lambda *a: False)
+    ml2 = pv.mylink_load()
+    check("mylink-rotate-file-first", spy.prev == old_lid and "prev" not in ml2, spy.prev)
+    check("mylink-new", res.ok and ml2["lid"] != old_lid and res.data.get("new") is True and pv.mylink_load()["name"] == "Marcos")
+    check("mylink-old-get-gone", srv2.call("link.get", link=old_lid).get("r") == "gone")
+    room = pv.make_room(srv2, 120)
+    r = srv2.call("link.ring", link=old_lid, blob=pv.ring_seal({"pk": lpk}, room["s"], link=True), **pv.proof(srv2, old_lid))
+    check("mylink-old-ring-gone", r.get("r") == "gone", str(r))
+    # someone who knows the old link cannot take its id over on their own mailbox
+    other = {"seed": cc.b64url(os.urandom(32)), "box": os.urandom(16).hex(), "key": os.urandom(32).hex()}
+    pv.open_box(srv2, other)
+    r = srv2.call("link.set", box=other["box"], key=other["key"], link=old_lid, own=os.urandom(16).hex(),
+                  blob=pv.link_card_seal(mk["key"], old_lid, cc.xwing_keygen(os.urandom(32))))
+    check("mylink-old-id-not-taken", r.get("r") == "exists", str(r))
+    real = lst.server
+
+    class Forwarding:          # as if a server still forwarded a ring sealed to the old link's key
+        url = srv2.url
+
+        def call(self, op, **kw):
+            if op == "box.wait":
+                return {"r": "ok", "rings": [{"n": lst.after + 1, "blob": pv.ring_seal({"pk": lpk}, room["s"], link=True), "link": True}]}
+            return srv2.call(op, **kw)
+    lst.server = Forwarding()
+    seen = lst.rings_seen
+    lst.one_round()
+    lst.server = real
+    check("mylink-old-ring-dropped", lst.rings_seen == seen)
+    # off
+    res = pc.mylink_cmd(ns(["mylink", "off"]), server=srv2)
+    check("mylink-off", res.ok and pv.mylink_load() is None and srv2.call("link.get", link=ml2["lid"]).get("r") == "gone")
+    lst.control.close()
+    tl = open(trace.log_path()).read() if os.path.exists(trace.log_path()) else ""
+    check("mylink-traced", "OLD_LINK" in tl and "OUT_OF_HOURS" in tl, tl[-300:])
+    check("mylink-trace-has-no-link", all(x not in tl for x in (ml["lid"], ml2["lid"], ml["secret"], ml2["secret"])))
+    check("mylink-action", ccli.action_of(["mylink", "new"])[0] == "mylink")
+    chat_src = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/bin/osyr-chat")).read()
+    nq = chat_src.split("CALL_NO_QUESTION = (", 1)[1].split(")", 1)[0]
+    check("mylink-takes-the-chat-question", '"mylink"' not in nq and '"card"' not in nq, nq)
+    sys.path.insert(0, os.path.join(ROOT, "bench"))
+    import families
+    fams = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings")) if f["id"].startswith("call-mylink")}
+    langs = ("es", "en", "fr", "ca", "de", "it", "pt")
+    check("mylink-bench-families", sorted(fams) == sorted([f"call-mylink-{x}" for x in langs] + [f"call-mylink-new-{x}" for x in langs])
+          and all(fams[f"call-mylink{n}-{x}"]["measure_only"] == (x not in ("es", "en")) for n in ("", "-new") for x in langs), sorted(fams))
 
 
 def two_cards():
@@ -480,7 +742,13 @@ def identity_cases():
     st = sa.handle("status")["data"]["call"]
     check("id-status-word", st["trust"] == "new" and "pk" not in json.dumps(st) and "fp" not in json.dumps(st), str(st))
     r = sa.handle("verify")
+    check("verify-needs-the-yes", r.get("code") == "CALL_VERIFY_NO_YES" and sa.trust == "new", str(r))
+    r = sa.handle("verify", token="0" * 16)
+    check("verify-wrong-token", r.get("code") == "CALL_VERIFY_NO_YES" and sa.trust == "new", str(r))
+    tok = pv.verify_token("Bea", os.getpid())
+    r = sa.handle("verify", token=tok)
     check("verify-in-call", r.get("ok") and sa.trust == "verified", str(r))
+    check("verify-token-once", sa.handle("verify", token=tok).get("code") == "CALL_VERIFY_NO_YES")
     vf = os.path.join(store.secrets_dir(), "verified.json")
     check("verified-file-0600", os.stat(vf).st_mode & 0o777 == 0o600 and "/secrets/" in vf)
     raw = open(vf).read()
@@ -528,7 +796,8 @@ def identity_cases():
     room, sa, sb, ta, tb, out, notes, paths = sessions()
     sa.speak = lambda t, *x: notes.setdefault("said", []).append(t)
     check("link-active", wait(lambda: sa.state == "active" and sb.state == "active"))
-    check("link-no-trust", sa.trust is None and sa.handle("verify").get("code") == "CALL_VERIFY_NO_KEY")
+    check("link-no-trust", sa.trust is None and sa.handle("verify", token=pv.verify_token("Ana", os.getpid())).get("code")
+          == "CALL_VERIFY_NO_KEY")
     sa.handle("hangup")
     ta.join(15)
     tb.join(15)
@@ -570,6 +839,24 @@ def identity_cases():
         check(f"bench-{fid}-card", any(c and pv.parse_card(c.group(0)) for c in cards))
     for w in ("verify", "unverify", "say-code"):
         check(f"action-{w}", ccli.action_of([w, "Bea"])[0] == w)
+
+
+def rtc_identity_order_cases():
+    """A sealed SDP before the other side proved its card key: not secure (it was an AttributeError)."""
+    import struct
+    from osyr.call import rtc
+    a, b = two_cards()
+    p = rtc.Peer("b", os.urandom(32), lambda *x, **k: {"r": "ok"}, None, identity=pv.identity_for(pv.card_string(a), b))
+    p.sealed_ready = True
+    p.hs.open_signal = lambda m: json.dumps({"t": "sdp", "d": {"type": "offer", "sdp": "v=0"}})
+    try:
+        p._on_blob(b"\x02" + struct.pack(">I", 0) + b"x")
+        got = "accepted"
+    except cc.NotSecure:
+        got = "NotSecure"
+    except Exception as e:  # noqa: BLE001
+        got = type(e).__name__
+    check("rtc-signal-before-proof-not-secure", got == "NotSecure", got)
 
 
 def process_cases():
@@ -659,7 +946,9 @@ try:
     failure_cases()
     command_cases(card_text)
     listener_cases()
+    mylink_cases()
     identity_cases()
+    rtc_identity_order_cases()
     process_cases()
     trace_cases()
     cli_cases()

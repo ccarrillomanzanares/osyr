@@ -10,6 +10,8 @@
   6. hostile input (security review of 10 Dec 2026): RTP parsing bounds (rtp-test), malformed SDP from the other
      side fails closed (error, exit 1, never a crash), a flood of candidates and deep JSON survive, a line too
      long is refused, the key text is not left in the helper's memory after the keys line
+  7. no RTP audio-level header extension: not in the helper's offer, nor in its answer to an offer that has it; rtc.py
+     removes it from the other side's SDP; no packet received carries a header extension (part 4)
 
 The helper is built by scripts/call-rtc-hostbuild.sh (build/host/rtc-build; OSYR_RTC_BUILD to change).
 The page <-> helper test is tests/call_page/rtc.js. Kills only its own children.
@@ -138,6 +140,26 @@ def key_left_in_memory(key_hex):
     return found
 
 
+def audio_level_cases():
+    """The RTP audio-level header extensions (who talks when, in the clear): the helper never offers or answers them,
+    and rtc.py removes them from the other side's SDP before the helper reads it."""
+    print("7. no audio-level header extension")
+    rc, ev = helper_lines([KEYS, '{"op":"start","role":"offer"}'], timeout=10)
+    offer = next((e["m"]["d"]["sdp"] for e in ev if e.get("ev") == "signal" and e["m"].get("t") == "sdp"), "")
+    ok("m=audio" in offer and "extmap" not in offer, "the helper's offer has no header extension at all")
+    level = "a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=extmap:2/sendrecv urn:ietf:params:rtp-hdrext:csrc-audio-level vad=on\r\n"
+    hostile = offer.replace("a=mid:0\r\n", "a=mid:0\r\n" + level, 1)
+    ok("audio-level" in hostile, "(an offer with both audio-level extensions, as a browser would send)")
+    rc, ev = helper_lines([KEYS, '{"op":"start","role":"answer"}', json.dumps({"op": "signal", "m": {"t": "sdp", "d": {"type": "offer", "sdp": hostile}}})],
+                          timeout=10)
+    answer = next((e["m"]["d"]["sdp"] for e in ev if e.get("ev") == "signal" and e["m"].get("t") == "sdp"), "")
+    ok("m=audio" in answer and "extmap" not in answer, "the helper answers such an offer without any header extension")
+    sys.path.insert(0, os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr"))
+    from osyr.call import rtc
+    cleaned = rtc.clean_signal({"t": "sdp", "d": {"type": "offer", "sdp": hostile}})["d"]["sdp"]
+    ok("audio-level" not in cleaned and "a=mid:0" in cleaned, "rtc.py removes the audio-level lines before the helper reads them")
+
+
 def hostile_cases():
     print("6. hostile input")
     r = subprocess.run([os.path.join(BUILD, "rtp-test")], capture_output=True, text=True, timeout=60)
@@ -202,6 +224,7 @@ def main():
     ok(rc == 0 and ev[0]["ev"] == "hello" and ev[-1]["ev"] == "ended", "end of input: hello ... ended, exit 0")
 
     hostile_cases()
+    audio_level_cases()
 
     cs, port = call_server()
     tmp = tempfile.mkdtemp(prefix="callrtc-")
@@ -221,6 +244,9 @@ def main():
         print(f"  b: sent {sb.get('sent')} opened {sb.get('opened')} dropped {sb.get('dropped')} playout {sb.get('playout')}")
         ok(sa.get("opened", 0) > 150 and sb.get("opened", 0) > 150 and sa.get("dropped") == 0 and sb.get("dropped") == 0,
            "frames sealed and opened both ways, none dropped")
+        ok(sa.get("rtp_ext") == 0 and sb.get("rtp_ext") == 0 and sa.get("ext_ids") == [] and sb.get("ext_ids") == [],
+           f"no RTP header extension in any packet received (rtp_ext {sa.get('rtp_ext')} / {sb.get('rtp_ext')}, "
+           f"ids {sa.get('ext_ids')} / {sb.get('ext_ids')})")
         ok(sa.get("sealed_body") == [144, 144] and sb.get("sealed_body") == [144, 144],
            f"every sealed frame the same size after its header (CBR + padding): {sa.get('sealed_body')}")
         pa = (sa.get("playout") or {})

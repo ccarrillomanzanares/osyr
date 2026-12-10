@@ -1,5 +1,5 @@
-"""The commands of private calls: osyr call private | link | card | listen | window | verify | unverify | say-code
-(docs/CALLS-PLAN.md 7.5, 7.7).
+"""The commands of private calls: osyr call private | link | card | mylink | listen | window | verify | unverify |
+say-code (docs/CALLS-PLAN.md 5.7, 7.5, 7.7).
 
 Who is asked (docs/SECURITY.md, "Calls"):
 - `private <contact>` sends something to someone (a link by mail, or a ring): risk 'send'. Asked every time, with the
@@ -85,13 +85,15 @@ def start_session(side, secret, cap, name, server_url, peer_card=""):
     return p
 
 
-def send_link_mail(addr, name, link, mail=None):
+def send_link_mail(addr, name, link, mail=None, ttl=None):
     """The mail with the link, sent by this command through Mail (osyr mail send): Mail's limits and rules apply;
     the person's yes to this recipient was this command's question, so Mail may take that address.
-    -> (ok, code). The text, the address and Mail's own answer stay here."""
+    Plain text (pv.invitation: who sends it, validity, never asks for data). -> (ok, code). The text, the address
+    and Mail's own answer stay here."""
     if mail is None:
         mail = _mail_run
-    return mail(addr, pv.words("subject"), pv.words("body", link=link))
+    subject, body = pv.invitation(link, ttl or min(pv.settings()["ttl"], pv.DEFAULT_TTL))
+    return mail(addr, subject, body)
 
 
 def _mail_run(addr, subject, body):
@@ -289,6 +291,100 @@ def card_cmd(args, server=None, put=None):
                   text=note + " Whoever has it can ring this computer; keep it for people you trust.")
 
 
+# --- The personal call link (plan 5.7) ----------------------------------------------------------------------
+
+def show_link_qr(link):
+    """The personal link for the person's eyes only: a QR code (and the link) at a terminal, else a window with both;
+    the link goes to qrencode on stdin and to the window through a 0600 file it deletes at once (never argv). The
+    window's app id (osyr-secret) makes the assistant's screen pictures (look, osyr ui screenshot) refuse while it
+    is open, as for the password vault's windows."""
+    import shutil
+    if not shutil.which("qrencode"):
+        return False
+    if sys.stderr.isatty() and sys.stdin.isatty():
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2"], input=link.encode(), stdout=sys.stderr)
+        return True
+    if not (os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot")):
+        return False
+    import secrets as _s
+    from .. import a11y
+    run = store.private_dir(store.run_dir())
+    path = os.path.join(run, f"mylink-{os.getpid()}-{_s.token_hex(4)}")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(link)
+    script = 'u=$(cat "$1"); rm -f "$1"; printf %s "$u" | qrencode -t ANSIUTF8 -m 2; printf "\\n%s\\n\\n%s\\n" "$u" "$2"; exec sleep 120'
+    try:
+        from ..passwords import onscreen
+        cmd = a11y.terminal("--app-id=" + onscreen.SECRET_APP_ID, "--title", pv.words("win_title"),
+                            "--window-size-chars=60x36")
+        subprocess.Popen(cmd + ["-e", "sh", "-c", script, "sh", path, pv.words("mylink_in_clip")],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        os.unlink(path)
+        return False
+    return True
+
+
+def mylink_cmd(args, server=None, put=None, qr=None):
+    """osyr call mylink [new | off | name <text>|off | hours HH-HH|off]: the person's personal call link, for people
+    without OSYR to call them from a browser. The link and its QR code go to the person only (terminal, a window, the
+    clipboard marked sensitive); the result says where, never the link."""
+    w = [x for x in args.words[1:]]
+    sub = w[0].lower() if w else "show"
+    srv = server or pv.Server()
+    name, hours, new = None, False, False
+    if sub == "off":
+        try:
+            had = pv.mylink_off(srv)
+        except pv.ServerError as e:
+            return _server_failure(e)
+        _trace("mylink", "OFF")
+        return Result(True, "OK", {"mylink": "off"},
+                      text="Your call link is off: nobody can call you with it any more." if had else
+                      "You had no call link.")
+    if sub == "name":
+        if len(w) < 2:
+            return fail("USAGE", "osyr call mylink name <text>|off")
+        name = "" if [x.lower() for x in w[1:]] == ["off"] else " ".join(w[1:])[:40]
+    elif sub == "hours":
+        if len(w) != 2:
+            return fail("USAGE", "osyr call mylink hours HH-HH|off (for example 9-21)")
+        hours = None if w[1].lower() == "off" else pv.parse_hours(w[1])
+        if hours is None and w[1].lower() != "off":
+            return fail("USAGE", "Hours as HH-HH, for example 9-21 (or 22-7), or off.", text="Hours as HH-HH, e.g. 9-21.")
+    elif sub == "new":
+        new = True
+    elif sub != "show":
+        return fail("USAGE", "osyr call mylink [new | off | name <text>|off | hours HH-HH|off]")
+    if sub in ("name", "hours") and pv.mylink_load() is None:
+        return fail("CALL_NO_MYLINK", "There is no call link yet: osyr call mylink makes one.",
+                    text="You have no call link yet (osyr call mylink makes one).")
+    try:
+        ml = pv.mylink_make(srv, new=new, name=name, hours=hours)
+    except pv.ServerError as e:
+        return _server_failure(e)
+    _trace("mylink", "OK", sub)
+    data = {"mylink": "on", "name": "set" if ml.get("name") else "none",
+            "hours": "%02d-%02d" % tuple(ml["hours"]) if ml.get("hours") else "any time"}
+    listen = "Rings need the listener on (opt-in): systemctl --user enable --now osyr-call-ring."
+    if sub in ("name", "hours"):
+        return Result(True, "OK", data, listen, text="Call link updated (the link itself is the same).")
+    k = pv.mylink_keys(ml)
+    link = pv.mylink_string(srv.url, k["secret"], k["commit"])
+    where = (put or show_secret)(pv.share_text(link, ml.get("name") or pv.sender_name()), "Your call link, with a text to send")
+    if (qr or show_link_qr)(link):
+        where.append("qr")
+    if not where:
+        return fail("CALL_NO_PLACE", "The link could not be shown: ask the user to run osyr call mylink in a terminal.",
+                    text="The call link could not be shown or copied.")
+    note = pv.words("mylink_in_clip") if "clipboard" in where else "Your call link is above."
+    return Result(True, "OK", dict(data, shown=where, new=new), listen,
+                  text=(("A new call link: the old one no longer works. " if new else "") + note +
+                        " (The link is not shown to the assistant.)"))
+
+
 def listen_cmd(args):
     """Runs the listener in this process (the user service does). Never from the assistant (osyr-chat refuses)."""
     c = pv.card_load()
@@ -334,14 +430,14 @@ def verify_cmd(args, lookup=None):
                     text=f"Verify {name} during a private call with them, after you both see the same 4 emoji.")
     question = (f"Do both screens show the same 4 emoji in this call with {name}? Yes remembers {name}'s security key "
                 "as verified.")
-    tok = store.token("verify", "private", f"{name}:{pv.private_pid()}")   # (a yes for this call only)
+    tok = pv.verify_token(call.get("peer"), pv.private_pid())   # (a yes for this call only; the session checks it)
     if getattr(args, "confirm", None) != tok:
         here = None if args.json else _ask_here(question)
         if here is None:
             return Result(False, "CONFIRM_REQUIRED", {"name": name}, question, confirm=tok, text=question)
         if not here:
             return fail("USER_DECLINED", "If the emoji differ, tell the user to hang up.", {"name": name}, text="Not verified.")
-    res = pv.request("verify") or {"ok": False, "code": "CALL_NO_CALL"}
+    res = pv.request("verify", token=tok) or {"ok": False, "code": "CALL_NO_CALL"}
     if not res.get("ok"):
         code = res.get("code") or "CALL_NO_CALL"
         text, hint = VERIFY_TEXT.get(code, ("There is no private call now.", None))
@@ -431,7 +527,8 @@ def window_main(run=None):
             if line in ("h", "n"):
                 pv.request("hangup", run)
             elif line in ("y", "s", "o", "j"):   # (yes in the 7 languages: y, sí/sim/sì, oui, ja)
-                pv.request("verify", run)
+                # (the person's own key press in the call window: its token, which only OSYR's processes can make)
+                pv.request("verify", run, token=pv.verify_token(call.get("peer"), s.get("pid")))
             elif line == "m":
                 pv.request("mute", run)
         elif not pv.private_pid(run):

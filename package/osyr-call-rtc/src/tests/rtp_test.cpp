@@ -57,6 +57,22 @@ int main() {
         }
     }
     ok(inside, "every prefix of a hostile packet: payload inside or nothing");
+    // extension ids (RFC 8285)
+    auto ids = [](const std::vector<uint8_t> &p) { std::vector<uint8_t> c(p); c.shrink_to_fit(); std::vector<unsigned> v;
+                                                   osyr::rtp_ext_ids(c.data(), c.size(), [&](unsigned id) { v.push_back(id); }); return v; };
+    ok(ids(pkt(0x90, 111, {0xbe, 0xde, 0, 2, 0x10, 0x55, 0, 0x30, 0x66, 0, 0, 0, 9})) == std::vector<unsigned>({1, 3}), "one-byte ids 1 and 3 (padding skipped)");
+    ok(ids(pkt(0x90, 111, {0x10, 0x00, 0, 1, 5, 1, 0xaa, 0, 9})) == std::vector<unsigned>({5}), "two-byte id 5");
+    ok(ids(pkt(0x80, 111, {9})).empty(), "no extension, no ids");
+    ok(ids(pkt(0x90, 111, {0xbe, 0xde, 0, 1, 0x1f, 0, 0, 0, 9})).empty(), "an element longer than the extension: nothing");
+    ok(ids(pkt(0x90, 111, {0xbe, 0xde, 0, 1, 0xf0, 0, 0, 0, 9})).empty(), "id 15 stops");
+    bool safe = true;
+    for (size_t n = 0; n <= big.size(); n++) {
+        std::vector<uint8_t> p(big.begin(), big.begin() + n);
+        if (!p.empty()) p[0] = 0x90;
+        if (p.size() > 13) { p[12] = 0xbe; p[13] = 0xde; }
+        for (unsigned id : ids(p)) safe &= id >= 1 && id <= 14;
+    }
+    ok(safe, "every prefix of a hostile packet: ids in range, no read past the end");
     std::printf("rtp: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

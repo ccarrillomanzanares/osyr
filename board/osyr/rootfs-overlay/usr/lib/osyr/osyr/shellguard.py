@@ -80,6 +80,10 @@ RAW_BLOCK = [
      "it runs code straight from the network; install software with osyr ext or osyr box"),
     (re.compile(r"\b(ba|z|da)?sh\b[^;|&]*(\$\(|`|<\()\s*(curl|wget)\b"),
      "it runs code straight from the network; install software with osyr ext or osyr box"),
+    # OSYR's own sockets (a private call's control socket takes hang up, mute and verify): only the osyr commands,
+    # which ask the person, talk to them; a socket path inside a script or a socat address is blocked anywhere
+    (re.compile(r"(/run/user/\d+|\$\{?XDG_RUNTIME_DIR\}?)/(osyr|falken)/\S*\.sock\b"),
+     "it talks to one of OSYR's own control sockets; use the osyr commands (they ask the user when needed)"),
 ]
 # In a command that cannot be analysed, these words are enough to block it
 RAW_DISK = re.compile(r"\b(mkfs(\.\w+)?|mke2fs|wipefs|blkdiscard|sgdisk|sfdisk|fdisk|parted)\b|\bdd\b[^;|&]*\bof=/dev/")

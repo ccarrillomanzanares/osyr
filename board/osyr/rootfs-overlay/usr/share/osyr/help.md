@@ -631,6 +631,12 @@ it (`--phone`).
 - **You are asked every time** ("Send a private call link to Ana (her address) by mail?"), with her name and address.
   The assistant never sees the link, her address in the answer, the check code or any key: the command sends the mail
   and shows the rest only to you.
+- **The mail** is plain text in your language, made not to look like a trap: its subject and first line say that you
+  (your mail account's name, or its address) invite her and that it comes from your own mail; it says the call opens
+  in her browser with nothing to install or sign up for, that nobody will ever ask her for data, passwords or
+  payments, how long the link is valid (one use), how to check the 4 pictures, and to ignore it if she was not
+  expecting the call. The link stands on its own line and starts with `https://call.ccmai.org/`. Your personal call
+  link (below) goes to the clipboard with a short text written the same way.
 - **The check code**: when she joins, both screens show 4 pictures (with their names, in your language). Say them out
   loud to each other; if they differ, hang up: someone is in the middle. The voice is encrypted end to end with a
   post-quantum key agreement (X-Wing: X25519 + ML-KEM-768) and AES-256-GCM on every voice frame. The server only
@@ -644,6 +650,16 @@ it (`--phone`).
   name shown when they ring comes from your contacts, never from what the caller says. To be rung you turn on the
   listener, which is off by default: `systemctl --user enable --now osyr-call-ring`. A ring shows a notice; Super+Alt+A
   answers, Super+Alt+H refuses.
+- **Your personal call link** ("dame mi enlace de llamada", "give me my call link", or `osyr call mylink`): a link of
+  your own, like a phone number, so that someone **without OSYR** can call you from any browser. You are asked first;
+  then it is shown to you with a QR code (in the terminal, or in a window) and put in the clipboard; the assistant never
+  sees it (while that window is open it cannot take pictures of the screen). Whoever opens it sees "Call <name>" (`osyr call mylink name Marcos` sets the name shown; none by default) and
+  a Call button; your OSYR rings with "private call through your call link" (the caller is unknown: compare the 4
+  pictures), Super+Alt+A answers, Super+Alt+H declines and the caller is told at once. A ring lasts 60 seconds.
+  `osyr call mylink hours 9-21` takes such calls only between those hours of your clock (`off` for any time);
+  `osyr call mylink new` ("cambia mi enlace de llamada") makes a new link and the old one stops working at once;
+  `osyr call mylink off` turns it off. The server keeps your link only in a sealed form it cannot read (no name, no
+  key) and limits how often a link can ring. It needs the listener on (the call card, above).
 - **Verified contacts** (between two OSYR computers, when she rang you or you rang her with her card): each computer
   also proves it holds the key of its call card. Once you both see the same 4 pictures, answer `y` in the call window
   (`n` hangs up), or ask "verifica a Ana" / `osyr call verify Ana` during the call (it asks you first). From then on a
@@ -661,8 +677,9 @@ it (`--phone`).
 - If the other side's browser cannot protect the voice (too old), the call stops instead of going without protection.
   The voice program of the computer (`osyr-call-rtc`) is part of the image; without it, the command says so and makes
   nothing.
-- There is no relay server yet: the two sides must reach each other directly. On wifi and most home networks that
-  works; on mobile data (or a strict company network) a call may not connect. Try again on wifi if it does not.
+- When the two sides cannot reach each other directly (mobile data, a strict company network), the call goes through
+  ccmai.org's own relay (TURN), which passes only the sealed voice: it never has the keys. The relay then sees both
+  addresses instead of each side seeing the other's.
 
 ## When the computer is slow, hot or noisy
 

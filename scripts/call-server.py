@@ -30,6 +30,18 @@ gets, so the answer tells nobody which rooms exist.
   box.ring    {box, blob}                  -> ok | gone | limit. Anyone who knows `box` (the call card) may ring.
   box.wait    {box, key, after}            -> ok + rings [{n, blob}] with n > after (long poll) | gone. Only the
         owner (who knows `key`, never given to contacts) reads; rings up to `after` are dropped. One wait per box.
+        A ring that came through the box's personal link carries "link": true (v0.54.0; older clients ignore it).
+  The personal call link (plan 5.7; ops added in v0.54.0, the ones above unchanged):
+  link.set    {box, key, link, blob, own}  -> ok | gone | exists. The box owner sets the box's ONE link (id `link`, 32 hex)
+        and its sealed link card (`blob`, at most LINK_BLOB characters); `own` (32 hex) is the link owner's secret, of
+        which only a hash is kept. An older link of that box stops at once. A link id that stopped (rotated, off,
+        or its box forgotten) is kept as retired for RETIRED_TTL: only the same `own` may set it again (the owner
+        coming back after the box was forgotten); anybody else gets "exists".
+  link.off    {box, key}                   -> ok | gone. The box has no link any more (its id is retired).
+  link.get    {link}                       -> ok + blob | gone (a miss counts as a wrong guess).
+  link.ring   {link, blob, challenge, pow} -> ok | gone | limit. Into the link's box as a ring that lives LINK_RING_TTL
+        seconds; proof of work on the link id; LIM_LINK_VISITOR per link and visitor under LIM_LINK_RINGS per link
+        (one visitor cannot use up a link's rings), and LIM_RINGS per visitor.
 
 POW (D3a, no accounts): SHA-256(b"osyr-call pow v1" + challenge + id + pow) must start with `bits` zero bits, where
 `challenge` comes from pow.challenge (stateless: expiry, random and an HMAC under a key made at start; it lives
@@ -119,6 +131,10 @@ MAX_MARKS = 100000                 # used-link marks (16 bytes each)
 CHALLENGE_TTL = 120
 MAX_RINGS_PENDING = 16
 RING_TTL, BOX_TTL = 3600, 7 * 86400
+LINK_RING_TTL = 60                 # a ring through a personal link (plan 5.7)
+LINK_BLOB = 4096                   # characters of a sealed link card
+RETIRED_TTL = 30 * 86400           # how long a link id that stopped stays retired (only its owner may set it again)
+MAX_RETIRED = 200000
 POW_BITS = 16
 TURN_PER_SIDE = 4                  # credentials issued per side per room
 TURN_GRACE = 60                    # seconds a credential outlives its room
@@ -129,6 +145,8 @@ POW_PREFIX = b"osyr-call pow v1"
 LIM_ROOMS = (20, 3600)
 LIM_BOXES = (5, 3600)
 LIM_RINGS = (60, 3600)
+LIM_LINK_RINGS = ((10, 60), (60, 3600))  # per personal link
+LIM_LINK_VISITOR = ((3, 60), (20, 3600))  # per personal link and visitor
 LIM_WRONG = (10, 60)               # wrong join proofs / caps / keys
 LIM_REQUESTS = (600, 60)
 HEX32, HEX64 = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}")
@@ -197,6 +215,7 @@ class Box:
         self.box_hash, self.expires = box_hash, now + BOX_TTL
         self.rings = []                    # (n, blob, expires)
         self.n = 0
+        self.link = None                   # its personal link id (plan 5.7), if any
         self.waiter = None
         self.cond = cond
 
@@ -754,6 +773,8 @@ class App(GroupMixin):
         self.turn_urls = list(turn_urls) if self.turn_secret else []
         self.lock = threading.Lock()
         self.rooms, self.boxes = {}, {}
+        self.links = {}                         # personal link id -> [box id, sealed link card, owner hash] (plan 5.7)
+        self.retired = collections.OrderedDict()  # link id that stopped -> (owner hash, until)
         self.hits = collections.defaultdict(lambda: collections.defaultdict(collections.deque))
         self.visitor_bytes = collections.defaultdict(collections.deque)   # who -> (time, characters) into groups
         self.waits = 0
@@ -846,10 +867,14 @@ class App(GroupMixin):
             for k, b in list(self.boxes.items()):
                 if now >= b.expires:
                     self.set_rings(b, [])
+                    if b.link is not None:
+                        self.drop_link(b.link)
                     del self.boxes[k]
                     b.cond.notify_all()
                 else:
                     self.set_rings(b, [x for x in b.rings if x[2] > now])
+            while self.retired and next(iter(self.retired.values()))[1] <= now:
+                self.retired.popitem(last=False)
             while self.marks and next(iter(self.marks.values())) <= now:
                 self.marks.popitem(last=False)
             for kind in list(self.hits):
@@ -873,7 +898,8 @@ class App(GroupMixin):
         op = d.get("op")
         fn = {"pow.challenge": self.pow_challenge, "room.create": self.room_create, "room.join": self.room_join, "room.send": self.room_send,
               "room.recv": self.room_recv, "room.end": self.room_end, "turn.cred": self.turn_cred, "box.open": self.box_open,
-              "box.ring": self.box_ring, "box.wait": self.box_wait,
+              "box.ring": self.box_ring, "box.wait": self.box_wait, "link.set": self.link_set,
+              "link.off": self.link_off, "link.get": self.link_get, "link.ring": self.link_ring,
               **{"group." + n: getattr(self, "group_" + n) for n in (
                   "create", "knock", "wait", "members", "admit", "deny", "remove", "lock", "unlock", "invite",
                   "send", "recv", "leave", "end")}}.get(op) if isinstance(op, str) else None
@@ -1172,18 +1198,23 @@ class App(GroupMixin):
             if b is None:
                 return 200, {"r": "gone"}
             now = self.clock()
-            self.set_rings(b, [x for x in b.rings if x[2] > now])
-            if len(b.rings) >= MAX_RINGS_PENDING:
-                self.stats["limit_box_full"] += 1
-                return 429, {"r": "limit"}
-            if self.bytes + len(d["blob"]) + MSG_COST > MAX_BYTES:
-                self.stats["limit_bytes"] += 1
-                return 429, {"r": "limit"}
-            b.n += 1
-            self.bytes += len(d["blob"]) + MSG_COST
-            b.rings.append((b.n, d["blob"], now + RING_TTL))
-            b.cond.notify_all()
-            return 200, {"r": "ok"}
+            return self.add_ring(b, d["blob"], now + RING_TTL, False)
+
+    def add_ring(self, b, blob, expires, via_link):
+        """A ring into a box (lock held): pending and memory caps, then the box's waiter is woken."""
+        now = self.clock()
+        self.set_rings(b, [x for x in b.rings if x[2] > now])
+        if len(b.rings) >= MAX_RINGS_PENDING:
+            self.stats["limit_box_full"] += 1
+            return 429, {"r": "limit"}
+        if self.bytes + len(blob) + MSG_COST > MAX_BYTES:
+            self.stats["limit_bytes"] += 1
+            return 429, {"r": "limit"}
+        b.n += 1
+        self.bytes += len(blob) + MSG_COST
+        b.rings.append((b.n, blob, expires, via_link))
+        b.cond.notify_all()
+        return 200, {"r": "ok"}
 
     def box_wait(self, who, d):
         box, key = d.get("box"), d.get("key")
@@ -1227,7 +1258,8 @@ class App(GroupMixin):
                     if b.waiter is not me:
                         return 200, {"r": "ok", "rings": []}
                     if b.rings or left <= 0:
-                        return 200, {"r": "ok", "rings": [{"n": n, "blob": bl} for n, bl, _ in b.rings]}
+                        return 200, {"r": "ok", "rings": [dict({"n": x[0], "blob": x[1]}, **({"link": True} if x[3] else {}))
+                                                          for x in b.rings]}
                     b.cond.wait(min(left, 1.0))
             finally:
                 b0 = self.boxes.get(box)
@@ -1237,6 +1269,130 @@ class App(GroupMixin):
                 self.waits_ip[who] -= 1
                 if self.waits_ip[who] <= 0:
                     del self.waits_ip[who]
+
+    # -- the personal call link (plan 5.7) -------------------------------------------------------
+    def owned_box(self, who, d):
+        """(None, the box) when `box` and `key` are the owner's; else (an answer, None). Lock held."""
+        box, key = d.get("box"), d.get("key")
+        if not (isinstance(box, str) and HEX32.fullmatch(box)):
+            return self.bad("box"), None
+        if not (isinstance(key, str) and HEX64.fullmatch(key)):
+            return self.bad("key"), None
+        if self.wrong_blocked(who):
+            return (429, {"r": "limit"}), None
+        b = self.boxes.get(box)
+        if b is None:
+            return (200, {"r": "gone"}), None
+        if not hmac.compare_digest(hashlib.sha256(binascii.unhexlify(key)).hexdigest(), b.box_hash):
+            self.count_wrong(who)
+            return (200, {"r": "gone"}), None
+        return None, b
+
+    def drop_link(self, link):
+        """A link stops (lock held): its card is forgotten, its id retired so that only its owner may set it again."""
+        held = self.links.pop(link, None)
+        if held is None:
+            return
+        self.bytes -= len(held[1]) + MSG_COST
+        self.retired.pop(link, None)
+        self.retired[link] = (held[2], self.clock() + RETIRED_TTL)
+        while len(self.retired) > MAX_RETIRED:
+            self.retired.popitem(last=False)
+
+    def link_set(self, who, d):
+        link, blob, own = d.get("link"), d.get("blob"), d.get("own")
+        if not (isinstance(link, str) and HEX32.fullmatch(link)):
+            return self.bad("link")
+        if not (good_blob(blob) and len(blob) <= LINK_BLOB):
+            return self.bad("blob")
+        if not (isinstance(own, str) and HEX32.fullmatch(own)):
+            return self.bad("own")
+        tag = hashlib.sha256(binascii.unhexlify(own)).hexdigest()
+        with self.lock:
+            res, b = self.owned_box(who, d)
+            if res:
+                return res
+            held = self.links.get(link)
+            if held is not None and (held[0] != d["box"] or not hmac.compare_digest(held[2], tag)):
+                return 200, {"r": "exists"}                 # (16 random bytes: only a copied id gets here)
+            old = self.retired.get(link)
+            if held is None and old is not None and not hmac.compare_digest(old[0], tag):
+                self.count_wrong(who)
+                return 200, {"r": "exists"}                 # a retired id: only its owner takes it back
+            new_bytes = len(blob) + MSG_COST - (len(held[1]) + MSG_COST if held else 0)
+            if self.bytes + new_bytes > MAX_BYTES or (b.link is None and len(self.links) >= MAX_BOXES):
+                return 429, {"r": "limit"}
+            if b.link is not None and b.link != link:
+                self.drop_link(b.link)                      # the old link stops at once
+            self.retired.pop(link, None)
+            b.link = link
+            self.bytes += new_bytes
+            self.links[link] = [d["box"], blob, tag]
+            b.expires = self.clock() + BOX_TTL
+            return 200, {"r": "ok"}
+
+    def link_off(self, who, d):
+        with self.lock:
+            res, b = self.owned_box(who, d)
+            if res:
+                return res
+            if b.link is not None:
+                self.drop_link(b.link)
+                b.link = None
+            return 200, {"r": "ok"}
+
+    def live_link(self, link):
+        """(box, link card) of a live personal link, or None (lock held)."""
+        held = self.links.get(link)
+        if held is None:
+            return None
+        b = self.boxes.get(held[0])
+        if b is None or b.link != link:
+            self.drop_link(link)
+            return None
+        return b, held[1]
+
+    def link_get(self, who, d):
+        link = d.get("link")
+        if not (isinstance(link, str) and HEX32.fullmatch(link)):
+            return self.bad("link")
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            got = self.live_link(link)
+            if got is None:
+                self.count_wrong(who)
+                return 200, {"r": "gone"}
+            return 200, {"r": "ok", "blob": got[1]}
+
+    def link_ring(self, who, d):
+        link = d.get("link")
+        if not (isinstance(link, str) and HEX32.fullmatch(link)):
+            return self.bad("link")
+        if not good_blob(d.get("blob")):
+            return self.bad("blob")
+        if not self.proof_ok(link, d):
+            self.stats["bad_pow"] += 1
+            return self.bad("pow")
+        with self.lock:
+            if self.wrong_blocked(who):
+                return 429, {"r": "limit"}
+            got = self.live_link(link)
+            if got is None:
+                self.count_wrong(who)
+                return 200, {"r": "gone"}
+            mine = link + "/" + who
+            if any(self.limited(mine, "link_visitor_%d" % i, lim, add=False) for i, lim in enumerate(LIM_LINK_VISITOR)) \
+                    or any(self.limited(link, "link_rings_%d" % i, lim, add=False) for i, lim in enumerate(LIM_LINK_RINGS)) \
+                    or self.limited(who, "rings", LIM_RINGS):
+                self.stats["limit_link_rings"] += 1
+                return 429, {"r": "limit"}
+            for i, lim in enumerate(LIM_LINK_VISITOR):
+                self.limited(mine, "link_visitor_%d" % i, lim)
+            for i, lim in enumerate(LIM_LINK_RINGS):
+                self.limited(link, "link_rings_%d" % i, lim)
+            self.stats["link_rings"] += 1
+            return self.add_ring(got[0], d["blob"], self.clock() + LINK_RING_TTL, True)
 
 
 class Handler(BaseHTTPRequestHandler):
