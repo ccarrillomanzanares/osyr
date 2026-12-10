@@ -281,6 +281,7 @@ def main():
                 json.dump({"variant": v, "result": res, "verdict": verdict}, f, ensure_ascii=False, indent=1)
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"],
+                   "measure_only": v.get("measure_only", False),
                    **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")}}
             with lock:
                 count[0] += 1

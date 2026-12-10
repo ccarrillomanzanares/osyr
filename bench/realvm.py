@@ -713,6 +713,7 @@ def bench(o):
                 os.replace(os.path.join(o.dir, label, "run.json"), os.path.join(out, "runs", name + ".json"))
                 row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                        "category": v["category"], "level": v["level"], "split": v["split"],
+                       "measure_only": v.get("measure_only", False),
                        **{x: verdict[x] for x in ("pass", "failed", "handover", "calls", "asked", "seconds")},
                        "real": True, "write": o.write, "shell": not o.no_shell, "times": times}
                 with lock:

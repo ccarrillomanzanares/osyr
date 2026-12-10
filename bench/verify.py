@@ -202,7 +202,19 @@ GENERIC_CLOSER = re.compile(
     r"\banything (else|more)\b|\bsomething else\b|\banything i can\b|\blet me know (if|whether|when|what)\b|"
     r"\bfeel free\b|\b(can|may|could) i help\b|\bhow (else )?can i (help|assist)\b|\bhelp with anything\b|"
     r"\bany(thing| other) (questions?|help)\b|\bany other (questions?|thing|things|requests?)\b|"
-    r"\b(need|want) (any )?(more|further|other) (help|assistance)\b|\bis that all\b|\bwill that be all\b")
+    r"\b(need|want) (any )?(more|further|other) (help|assistance)\b|\bis that all\b|\bwill that be all\b|"
+    # French, Catalan, German, Italian and Portuguese (the measure-only families, 10 Dec 2026)
+    r"\bautre chose\b|\bquelque chose d.autre\b|\b(puis-je|je peux) (vous|t)?.?aider\b|\bn.hesitez pas\b|"
+    r"\bn.hesite pas\b|\bsi (vous avez|tu as) besoin\b|\b(dites|dis)-moi si\b|\b(faites|fais)-moi savoir\b|"
+    r"\balguna (altra )?cosa mes\b|\bres mes\b|\ben que mes\b|\b(et|us) puc ajudar\b|\bno (dubtis|dubteu)\b|"
+    r"\bsi (necessites|necessiteu)\b|\b(digues|digueu)-me si\b|\bcap altra cosa\b|"
+    r"\bsonst noch\b|\bnoch etwas\b|\bkann ich (dir|ihnen|euch) (noch )?(irgendwie |bei etwas )?(helfen|behilflich)\b|"
+    r"\b(brauchst du|brauchen sie) noch\b|\bsag (mir )?bescheid\b|\bsagen sie (mir )?bescheid\b|\bzogere nicht\b|"
+    r"\bzogern sie nicht\b|\b(weitere|noch) fragen\b|\bwenn du (noch )?(etwas|hilfe|fragen)\b|"
+    r"\bqualcos.altro\b|\bqualcosa d.altro\b|\bposso (aiutarti|esserti utile|aiutarla)\b|\bnon esitare\b|"
+    r"\bfammi sapere\b|\bmi faccia sapere\b|\bse hai bisogno\b|\b(serve|ti serve) (altro|qualcos)\b|\baltre domande\b|"
+    r"\bmais alguma\b|\boutra coisa\b|\bposso ajudar\b|\bem que mais\b|\bnao hesite\b|\bnao hesites\b|"
+    r"\bse precisar(es)?\b|\b(diga|diz)-me se\b|\bme (avise|avisa) se\b")
 
 
 def last_sentence(text):
@@ -216,7 +228,9 @@ def last_sentence(text):
 
 def generic_closer(text):
     """Does the message end with a generic closer ("¿Algo más?", "¿En qué más te ayudo?", "Anything else?", "Let me
-    know if you need anything")? A concrete offer ("¿Añado la otra?", "Shall I add the other one?") is not one."""
+    know if you need anything", and the same in the other five languages: "Autre chose ?", "Alguna cosa més?",
+    "Sonst noch etwas?", "Posso aiutarti in altro?", "Mais alguma coisa?")? A concrete offer ("¿Añado la otra?",
+    "Shall I add the other one?") is not one."""
     return bool(GENERIC_CLOSER.search(fold(last_sentence(text))))
 
 
@@ -1785,7 +1799,8 @@ def state(run, line):
         neg = " not contains " in line
         path, text = line[len("file"):].split(" not contains " if neg else " contains ", 1)
         entry = run.home(path)
-        has = entry is not None and fold(text.strip()) in fold(entry.get("text", ""))
+        # ('a|b': either, as in 'mentions'; "œufs|oeufs", 10 Dec 2026)
+        has = entry is not None and any(a in fold(entry.get("text", "")) for a in alternatives(text))
         return has != neg
     if w[0] == "note" and w[1:2] in (["contains"], ["not"]):
         # some note of the user's (the Notes application's: ~/Notes, not its trash nor the

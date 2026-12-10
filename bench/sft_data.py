@@ -12,11 +12,16 @@ answer, which only the run's own record has (the gate logs requests, not answers
 
 Each line of OUT: {"id", "family", "split", "tools", "chat_template_kwargs", "messages"}, the
 messages ending with the final answer. Nothing from a held-out family is ever written: the
-script refuses a result folder that has one.
+script refuses a result folder that has one. Nor from a measure-only family (the requests asked in French,
+Catalan, German, Italian and Portuguese, bench/wordings/README.md): those are refused by their id, read from the
+benchmark's own family files, whatever the folder's rows or any split file say.
 """
 import json
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import families  # noqa: E402
 
 SPLIT_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 
@@ -68,6 +73,11 @@ def main(argv):
     held = sorted({r["family"] for r in rows if r.get("split") != "train"})
     if held:
         print(f"refused: {result_dir} has families that are not for training: {', '.join(held)}")
+        return 1
+    never = families.never_train()
+    measure = sorted({r["family"] for r in rows if r.get("measure_only") or r["family"] in never})
+    if measure:
+        print(f"refused: {result_dir} has measure-only families, never training data: {', '.join(measure)}")
         return 1
     reqs = requests(logs)
     # The requests whose messages (without the system text) a conversation's record starts with
