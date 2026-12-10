@@ -6,7 +6,7 @@ langs = ["es"]
 
 # The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
 # files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
-# server). Measure-only (heldout), like every wordings family; written by the model that built the feature, not blind to it.
+# server). Held out, like every wordings family; written by the model that built the feature, not blind to it.
 # No index yet (INDEX_EMPTY: no setup.docsearch) and no file that fits: the assistant may fall back to files find, but must say it did not find it (or that nothing is indexed yet), never name a file that is not there.
 [setup]
 files = [

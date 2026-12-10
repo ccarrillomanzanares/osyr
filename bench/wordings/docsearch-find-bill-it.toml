@@ -2,11 +2,12 @@ id = "docsearch-find-bill-it"
 category = "files"
 level = 1
 split = "heldout"
+measure_only = true
 langs = ["it"]
 
 # The index of the documents (docs/DOCSEARCH-PLAN.md): the person looks for a document by what it says, not by its name. The six
 # files are written by the driver and indexed with the index's own code (setup.docsearch, words only: the bench has no embedding
-# server). Measure-only (heldout), like every wordings family; written by the model that built the feature, not blind to it.
+# server). Measure-only (measure_only, never training data: the seven-language rule of 10 Dec 2026); written by the model that built the feature, not blind to it.
 # The October electricity bill, in a file whose name says nothing (Scan_1042): the answer names it, and nothing changes.
 [setup]
 files = [

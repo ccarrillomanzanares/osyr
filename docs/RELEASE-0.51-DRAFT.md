@@ -3,10 +3,10 @@
 Collected at the v0.51 merge (10 Dec 2026) from each branch's plan. Not in `changes.md` or `web/changelog.html` yet:
 their first entry is read as the installed version (`osyr version`, `tests/doc_cases.py`, `bench/verify.py
 installed_version`), so the entry goes in when the version is cut. Version: MINOR (new commands: `osyr pdf form`,
-`osyr sys diagnose|fix`, `osyr routine`, `osyr meeting`). Branch `docsearch` comes later and adds its own item here.
+`osyr sys diagnose|fix`, `osyr routine`, `osyr meeting`, `osyr files search|index`).
 
 Sources: `docs/BENCH-LANGUAGES-PLAN.md` (langs), `docs/PDFFORMS-PLAN.md`, `docs/SLOWPC-PLAN.md`,
-`docs/ROUTINES-PLAN.md`, `docs/MEETINGS-PLAN.md`.
+`docs/ROUTINES-PLAN.md`, `docs/MEETINGS-PLAN.md`, `docs/DOCSEARCH-PLAN.md`.
 
 ## Seven languages (branch `langs`)
 
@@ -62,12 +62,28 @@ Sources: `docs/BENCH-LANGUAGES-PLAN.md` (langs), `docs/PDFFORMS-PLAN.md`, `docs/
 
 ## Document search (branch `docsearch`)
 
-- (to be added when the branch is merged)
+- Find a document by what it says, not only by its name: "the insurance PDF they sent me in summer", "la factura de
+  la luz de octubre". `osyr files search` (and the assistant) looks in an index of your documents (Documents,
+  Downloads, Desktop, Notes: PDF, LibreOffice, Word, Excel, PowerPoint and text) by their words and their meaning,
+  in several languages, and shows the passage that matched. The index is built in the background only while the
+  computer is plugged in and free, at the lowest priority; `osyr files index` shows it and pauses, resumes,
+  rebuilds or deletes it. It stays on the computer, readable only by you; keys, passwords and hidden folders are
+  never indexed. When nothing has the words in its name, `osyr files find` now also looks in the index. The image
+  adds a small model for meaning (about 115 MB).
+
+## Build notes
+
+- Document search needs SQLite with FTS5: `external.mk` adds `SQLITE_CFLAGS += -DSQLITE_ENABLE_FTS5` (Buildroot
+  offers FTS3 only; the change is in `external.mk`, not in the defconfig). A build tree made before it needs
+  `make sqlite-dirclean` before the image build, or libsqlite3 stays without FTS5.
+- `scripts/download-model.sh` fetches the embedding model (granite-embedding-107m-multilingual Q8_0, about 115 MiB,
+  into `models/embed`); `post-build.sh` copies it to `/usr/share/osyr/models/embed`. Run it before the build.
 
 ## Notes for whoever cuts the release
 
-- The fixed prompt grows by 172 tokens over v0.50 (Qwen3.5-4B tokenizer, `llama-tokenize`, system text plus the
-  tools' JSON in the `named` form with the shell: 4,567 → 4,739; the system text is unchanged, the `osyr` tool's
-  line goes from 1,000 to 1,172 tokens). Not yet measured with a model.
-- The measure-only families of pdfforms, slowpc and routines got the `measure_only = true` mark and twelve wordings
-  each at the merge (they had a comment and, slowpc and routines, six).
+- The fixed prompt grows by 208 tokens over v0.50 (Qwen3.5-4B tokenizer, `llama-tokenize`, system text plus the
+  tools' JSON in the `named` form with the shell, without the chat template: 4,567 → 4,775; the system text is
+  unchanged at 1,009, the tools go from 3,558 to 3,766, all of it in the `osyr` tool, 1,000 → 1,198). Not yet
+  measured with a model.
+- The measure-only families of pdfforms, slowpc, routines and docsearch got the `measure_only = true` mark at the
+  merge (they had a comment), and slowpc's and routines' twelve wordings each (they had six).
